@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mount } = require('./message_state_family.cjs');
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 const drain = () => new Promise(resolve => setImmediate(resolve));
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -30,7 +31,7 @@ async function check(routeScript, options = {}) {
     return new Promise(resolve => { finishForward = () => resolve({ message_id: 'forwarded' }); });
   } };
   const serviceFile = 'portal_resident_service.mjs';
-  const serviceSource = fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static', serviceFile), 'utf8');
+  const serviceSource = fixtureScript(path.resolve(__dirname, '../../../management_portal/static', serviceFile));
   window.eval((options.transform ? options.transform(serviceFile, serviceSource) : serviceSource) + `\n//# sourceURL=${serviceFile}`);
   const items = [
     { resident_id: 'resident_111111111111', message_id: 'one', content: '第一条' },

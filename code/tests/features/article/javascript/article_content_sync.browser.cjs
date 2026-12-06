@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../../support/native_fixture_modules.cjs");
 
 // Real Article document/event owners, refresh coordinator and Monaco editor.
 const assert = require('node:assert/strict');
@@ -29,7 +30,7 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
       res.writeHead(404); return res.end();
     }
     res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript');
-    res.end(fs.readFileSync(fixtureStaticPath(rel)));
+    res.end(rel.endsWith('.mjs') ? nativeScript(fixtureStaticPath(rel)) : fs.readFileSync(fixtureStaticPath(rel)));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;
@@ -80,6 +81,13 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
       window.loadSemanticIndex = async () => {};
       await docs.openArticleFile('main.tex');
       state.editor.setPosition({ lineNumber: 2, column: 3 });
+    });
+    // Production checks for file changes made outside Portal every 120 s; the case
+    // shortens that period so the periodic check runs within the case's waits.
+    await page.evaluate(() => {
+      const contentOptions = PortalRefreshCoordinator.contentOptions;
+      PortalRefreshCoordinator.contentOptions = (...args) => ({ ...contentOptions(...args),
+        interval: 5000, disconnectDelay: 5000, repairInterval: 5000 });
     });
     await page.addScriptTag({ content: syncSource });
     await page.evaluate(() => {

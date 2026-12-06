@@ -1,5 +1,4 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,6 +6,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const data = JSON.parse(fs.readFileSync(0, 'utf8'));
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -20,7 +20,7 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
     for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
       'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
       'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-      await page.addScriptTag({path: fixtureStaticPath(name)});
+      await page.addScriptTag({content: pageScript(name)});
     }
     await page.evaluate(historyPage => {
       window.workspace = window.PortalChatWorkspace.createWorkspace({

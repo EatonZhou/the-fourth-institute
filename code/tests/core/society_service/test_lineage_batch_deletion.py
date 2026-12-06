@@ -2,7 +2,9 @@
 :module: lineage.service
 """
 from __future__ import annotations
-from tests.support.resident_lifecycle_operations_test_support import task_relation
+from management_common.state import deletions
+from management_common.tasks.kinds import cleanup_kind
+from management_common.tasks.schema import task_table
 
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
 
@@ -18,6 +20,20 @@ from tests.support.isa_test_support import run
 from tests.support.lineage_member_projection_test_support import _family
 
 
+
+
+def _scheduled_cleanup_ids(store, ids):
+    def read(connection):
+        rows = connection.execute(
+            f"SELECT d.resource_id FROM {deletions.table()} d JOIN {task_table()} t "
+            "ON t.task_id=d.cause AND t.kind=%s WHERE d.kind='resident' "
+            "AND d.resource_id=ANY(%s) AND t.state='queued' "
+            "AND t.payload->'objects' @> jsonb_build_array("
+            "jsonb_build_object('kind',d.kind,'resource_id',d.resource_id))",
+            (cleanup_kind("SocietyService"), list(ids)),
+        )
+        return {row["resource_id"] for row in rows}
+    return store.database.write(read)
 
 
 def _execute(lineage_id, args, key="batch-delete", actor="sample_admin"):
@@ -73,7 +89,7 @@ def test_batch_deletion_commits_identity_set_graph_and_effects_once(deletion_set
     assert after["revision"] == before["revision"] + 1
     assert {node["id"] for node in after["nodes"]} == {leader_id}
     assert {row["resident_id"] for row in store.residents_for_lineage(lineage_id)} == {leader_id}
-    assert all(resident_record_domain.lifecycle_operations().pending(resident_id) for resident_id in ids)
+    assert _scheduled_cleanup_ids(store, ids) == set(ids)
     assert not any(item["id"] == component_id for item in after["program"]["components"])
 
 
@@ -107,9 +123,7 @@ def test_batch_commit_failure_rolls_back_identities_graph_and_cleanup(deletion_s
     before = store.lineage_definition(lineage_id)
     pending = resident_domain.ready_resident_lifecycle_operations()
     def fail(*args, **kwargs):
-        assert store.database.write(lambda connection: connection.execute(
-            f'SELECT count(*) FROM {task_relation()} WHERE resident_id IN (%s,%s)', ids,
-        ).fetchone()[0]) == len(ids)
+        assert _scheduled_cleanup_ids(store, ids) == set(ids)
         raise RuntimeError("graph write failed")
     monkeypatch.setattr(lineage_state, "_persist_lineage_state", fail)
     with pytest.raises(RuntimeError, match="graph write failed"):
@@ -119,6 +133,7 @@ def test_batch_commit_failure_rolls_back_identities_graph_and_cleanup(deletion_s
     assert store.lineage_definition(lineage_id) == before
     assert {row["resident_id"] for row in store.residents_for_lineage(lineage_id)} == {leader_id, *ids}
     assert resident_domain.ready_resident_lifecycle_operations() == pending
+    assert not _scheduled_cleanup_ids(store, ids)
 
 
 def test_a_resident_member_can_delete_through_the_isa_in_open_mode(deletion_set, monkeypatch):

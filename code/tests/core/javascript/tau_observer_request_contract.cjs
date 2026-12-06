@@ -8,6 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { randomUUID, webcrypto } = require('node:crypto');
 const { observeBrowser } = require("../../../management_portal/features/test_framework/tau_browser_observer");
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 
 const origin = 'http://observer.invalid';
 
@@ -333,9 +334,8 @@ async function residentContract(observe) {
     }},
   };
   const context = vm.createContext({window, URLSearchParams});
-  for (const name of ['portal_instruction_client', 'portal_resident_service']) {
-    const script = path.join(__dirname, '../../../management_portal/static', name + '.js');
-    vm.runInContext(fs.readFileSync(script, 'utf8'), context);
+  for (const name of ['portal_instruction_client.js', 'portal_resident_service.mjs']) {
+    vm.runInContext(fixtureScript(path.join(__dirname, '../../../management_portal/static', name)), context);
   }
   const client = window.PortalResidentService;
   for (const read of [
@@ -395,8 +395,8 @@ async function residentContract(observe) {
 async function resourceInstructionContract(observe) {
   const inputs=[];
   const window={addEventListener(){}};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,
-    '../../../management_portal/static/portal_resident_service.js'),'utf8'),{window,URLSearchParams});
+  vm.runInNewContext(fixtureScript(path.join(__dirname,
+    '../../../management_portal/static/portal_resident_service.mjs')),{window,URLSearchParams});
   const client=window.PortalResidentService.createClient({execute:async(instruction,args)=>{
     inputs.push({url:'/api/instructions/execute',method:'POST',body:{instruction,arguments:args}});
     throw Object.assign(new Error('private-response-body'),{status:404});

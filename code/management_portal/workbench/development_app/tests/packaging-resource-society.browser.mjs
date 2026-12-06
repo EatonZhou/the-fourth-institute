@@ -24,7 +24,7 @@ try{
     const id=ids[type];if(!id)continue;reasons.set(id,[...(reasons.get(id)||[]),'resource_types.'+type]);
    }
    for(const item of s.lineages)reasons.set(item.id,[...(reasons.get(item.id)||[]),'manual.lineages']);
-   return editor.syncProjectionFeatures({resource_dependencies:{schema:'tfi.release-resource-dependencies.v3',lineages:[...reasons].map(([id,required_by])=>({id,required_by})),projects:[],projections:[]}});
+   return editor.syncProjectionFeatures({resource_dependencies:{schema:'tfi.release-resource-dependencies',lineages:[...reasons].map(([id,required_by])=>({id,required_by})),projects:[],projections:[]}});
   };
   window.mount=async()=>{window.controller?.abort();window.controller=new AbortController();document.querySelector('main').replaceChildren();window.editor=UI.createSelectionEditor(document.querySelector('main'),{sdk,signal:controller.signal,value,onChange:()=>void refresh()});await editor.ready();await refresh();await editor.settle();};await mount();
  });

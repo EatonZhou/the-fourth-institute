@@ -1426,41 +1426,6 @@ def get_input_reconciliation_state(
     }
 
 
-def list_failed_message_references(
-    resident_id: str,
-    actor: str = "",
-    *,
-    limit: int = 20,
-    requested_by: str = "",
-) -> list[dict[str, Any]]:
-    target_id = _target(resident_id, actor).resident_id
-    requested_actor = canonical_actor_id(requested_by)
-    repository = resident_conversation_stream.get_repository()
-    references: list[dict[str, Any]] = []
-    for state in repository.input_statuses(target_id, states=("failed",)):
-        message_id = str(state.get("message_id") or "")
-        user_message = _repository_message(repository, target_id, message_id)
-        request_actor = canonical_actor_id(
-            user_message.get("author_id") or ""
-        )
-        if (
-            requested_actor
-            and request_actor.casefold() != requested_actor.casefold()
-        ):
-            continue
-        error = state.get("error") if isinstance(state.get("error"), Mapping) else {}
-        references.append({
-            "resident_id": target_id,
-            "message_id": message_id,
-            "failed_at": str(state.get("updated_at") or ""),
-            "request_actor": request_actor,
-            "failure_code": str(error.get("code") or "unknown"),
-        })
-        if len(references) >= max(1, min(int(limit or 20), 200)):
-            break
-    return references
-
-
 def get_subagent_run(
     resident_id: str,
     actor: str,

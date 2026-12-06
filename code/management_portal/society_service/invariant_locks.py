@@ -389,13 +389,6 @@ def resident_continuation_lock(resident_id: object) -> Iterator[bool]:
 
 
 @contextmanager
-def family_review_lock(facade_id: str) -> Iterator[bool]:
-    """Own a review dispatch without deferring its intake until lock release."""
-    with _try_ownership_scope(f"family-review:{facade_id}") as owned:
-        yield owned
-
-
-@contextmanager
 def family_reassignment_lock(facade_id: str, message_id: str) -> Iterator[bool]:
     """Own one handoff across processes without deferring intake callbacks."""
     if not facade_id or not message_id:

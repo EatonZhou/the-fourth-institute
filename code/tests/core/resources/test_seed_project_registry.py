@@ -63,7 +63,7 @@ def test_base_seed_index_and_permission_completion_keep_retained_knowledge(monke
         {**project, 'path': str(SEED / 'data/projects' / project['id'])}
         for project in document['projects']]}
     put_registry_document('project_registry', 'projects', document)
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     adapter = resource_index_knowledge.ProjectKnowledgeAdapter()
     service = SimpleNamespace(
         _collaboration=SimpleNamespace(list=lambda kind: []),

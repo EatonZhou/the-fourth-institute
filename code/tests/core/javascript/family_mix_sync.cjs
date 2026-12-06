@@ -1,8 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM} = require('jsdom');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const dom = new JSDOM('<main></main>', {runScripts: 'outside-only'});
 const w = dom.window;
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -38,7 +38,7 @@ w.PortalInstructionClient = {execute: async (name, args) => {
   return structuredClone(policy);
 }};
 w.PortalResidentProtocol = {loadSnapshot: () => { snapshotReads++; return snapshot.promise; }};
-w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/chat_workspace_family_status.js'), 'utf8'));
+w.eval(nativeScript(path.resolve(__dirname, '../../../management_portal/static/chat_workspace_family_status.mjs'), 'PortalChatWorkspaceFamilyStatus'));
 const api = w.PortalChatWorkspaceFamilyStatus.createFamilyStatus({escapeHtml: String, footerTime: String, sessionRestartActive: () => false});
 const family = () => ({members: [{resident_id: 'member', title: 'Member'}], chat_preferences: structuredClone(policy)});
 const root = w.document.createElement('div'); root.innerHTML = '<div data-family-reply-member="member"><span data-speaker-title="Member" data-family-reply-controls data-family-reply-chain=\'["member"]\'></span></div>';

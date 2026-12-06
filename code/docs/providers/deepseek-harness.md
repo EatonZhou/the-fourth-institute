@@ -140,4 +140,4 @@ Resident 的“允许开启 sub agent”打开时，DSH 的模型多一个 `suba
 
 测试在 `tests/core/execution/test_dsh_backend.py`：各 Provider 走同一条执行管线、运行设置在适配器边界转换、无法执行的授权方式被拒绝、DSH 只声明已实现的操作、目录与账号不暴露密钥、子 Agent 工具随“允许开启 sub agent”加载与重启。`tests/core/execution/test_dsh_bridge_handover.py` 在模拟运行时上驱动真实桥接插件，包括子 Agent 事件与卡片；`tests/core/execution/test_provider_turn_usage.py` 覆盖子 Agent 用量。`test_live_dsh_postgres_result_recovery_and_followup` 在设置 `PORTAL_TEST_DSH_LIVE` 时用真实 DSH 验证结果恢复和后续一轮。
 
-文件、Shell 和文件搜索插件依赖原生 workingDirectory 服务；会话配置必须加载 dsh-working-directory，并以 Execution 的 cwd 作为 defaultDirectory。仅进程启动或模型回复成功不证明工具可用。tests/cases/test_api_harness_routes.py 使用隔离登记和本地 Messages 服务驱动实际 DSH，核验自定义模型、两种认证、附加请求头以及工具实际写入文件；不使用真实凭据或外部模型。
+文件、Shell 和文件搜索插件依赖原生 workingDirectory 服务；会话配置必须加载 dsh-working-directory，并以 Execution 的 cwd 作为 defaultDirectory。仅进程启动或模型回复成功不证明工具可用。tests/core/execution/test_api_harness_routes.py 使用隔离登记和本地 Messages 服务驱动实际 DSH，核验自定义模型、两种认证、附加请求头以及工具实际写入文件；不使用真实凭据或外部模型。

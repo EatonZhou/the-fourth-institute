@@ -7,6 +7,8 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { routeScript } = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -32,7 +34,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
       response.setHeader('content-type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
       const file = fixtureStaticPath(name.replace(/^static\//, ''));
       if (name !== 'routes.js' && !fs.existsSync(file)) { response.statusCode = 404; response.end(); return; }
-      response.end(name === 'routes.js' ? routeScript : fs.readFileSync(file));
+      response.end(name === 'routes.js' ? routeScript : modules.includes(name) ? pageScript(name) : fs.readFileSync(file));
     }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -124,8 +126,10 @@ if (output) fs.mkdirSync(output, { recursive: true });
         const center = document.querySelector('.chatRoundDirectory').getBoundingClientRect().y + 15;
         PortalState.write('agent-inbox', 'device', { dockSide: 'right', verticalRatio: (center - 100 - 8) / (innerHeight - 120 - 16) });
       });
-      await page.addScriptTag({ url: '/static/portal_mailbox_todos.mjs' });
-      await page.addScriptTag({ url: '/static/portal_agent_inbox.mjs' });
+      // The inbox entry brings its mailbox todo module along; the todos watch
+      // content through the page's refresh coordinator.
+      await page.addScriptTag({ path: fixtureStaticPath('portal_refresh_coordinator.js') });
+      await page.addScriptTag({ content: nativeScript(fixtureStaticPath('portal_agent_inbox.mjs'), 'PortalAgentInbox') });
       await page.evaluate(() => PortalAgentInbox.mount());
       const assistant = page.locator('[data-personal-assistant-trigger]');
       const directory = page.locator('.chatRoundDirectory');

@@ -103,7 +103,8 @@ Once the server is up and everyone can open Portal in their browser, administrat
 ### 2. Permission System (PAR) Setup
 
 - **Assign permissions by scheme**: configure permissions in **Portal Management → Permission Entries** using explicit rules of *(who + action + project/resource)*, and switch or tailor schemes as your team grows.
-- **Private personal assistants**: every user's `Ask Me Anything` is strictly private to that user—other teammates and admins cannot read it (short of someone cracking the database directly from the host shell!).
+- **Start loose, tighten later**: the switch lives in **Portal Management → Execution Settings → Permission system**, and only Portal Admins can flip it. A small team of people who trust each other can turn the permission system off to skip early configuration; while it is off, every signed-in user and Resident can reach the resources a scheme protects. When the team grows or interns join, turn it on again and Portal immediately decides with the active scheme; entries and scheme edits made while it was off take effect at once.
+- **Private personal assistants**: every user's `Ask Me Anything` is strictly private to that user—other teammates and admins cannot read it, whether the permission system is on or off (short of someone cracking the database directly from the host shell!).
 - **How Resident authorization stays safe**: when a Resident works on your behalf, **it operates strictly under its own permissions and never silently borrows your admin rights**. If a task genuinely requires a permission you hold, it shows an **approval card** (or, if auto-request is enabled, requests a temporary task-scoped credential from the direct authenticated sender) that expires as soon as the task completes.
 
 ---
@@ -134,8 +135,9 @@ If teammates already run personal AI assistants on their own laptops (such as lo
 
 - **Permission system (PAR engine)**:
   - Composed of Principal tree (P), Action tree (A: `@viewer < @contributor < @admin`), and Resource tree (R);
-  - Key instructions: `GetPermissionSystem`, `ListPermissionSchemes`, `CreatePermissionEntry`, `UpdatePermissionEntry`, `DeletePermissionEntry`, `GetEffectivePermissions`.
-  - Admin safeguard: regardless of the active scheme, Portal Admins always retain fallback authority to list schemes and switch back to a working scheme so misconfiguration can never lock everyone out.
+  - Key instructions: `GetPermissionSystem`, `SetPermissionSystemEnabled`, `ListPermissionSchemes`, `CreatePermissionEntry`, `UpdatePermissionEntry`, `DeletePermissionEntry`, `GetEffectivePermissions`.
+  - Permission-system switch: only Portal Admins may call `SetPermissionSystemEnabled`; while it is off every signed-in principal passes permission checks, and schemes, entries and temporary credentials stay readable and editable; once it is on, the active scheme's current instance decides.
+  - Admin safeguard: regardless of the active scheme, Portal Admins always retain fallback authority to turn the permission system on or off, list schemes and switch back to a working scheme so misconfiguration can never lock everyone out.
 - **Account pool & scheduling**:
   - `ListProviderAccounts` / `UpdateProviderAccount` inspect and tune live concurrency caps, dispatch spacing, Close thresholds, and optional paid-credit usage;
   - Assign execution accounts when creating/configuring a Resident; account or model API owners manage sharing via `SetBackendUseScope`;

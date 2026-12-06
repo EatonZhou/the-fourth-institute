@@ -19,7 +19,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("registered_execution_defaults")
 
-from management_portal.society_service.resident import conversation_projection_domain as resident_conversation_projection_domain, execution_domain as resident_execution_domain, execution_work as resident_execution_work, lifecycle_domain as resident_lifecycle_domain, protocol as resident_protocol, record_domain as resident_record_domain, domain_common as resident_domain_common, input_queue_domain as resident_input_queue_domain, execution_engine_domain as resident_execution_engine_domain
+from management_portal.society_service.resident import execution_domain as resident_execution_domain, execution_work as resident_execution_work, lifecycle_domain as resident_lifecycle_domain, protocol as resident_protocol, record_domain as resident_record_domain, domain_common as resident_domain_common, input_queue_domain as resident_input_queue_domain, execution_engine_domain as resident_execution_engine_domain
 from management_portal.society_service import lifecycle
 from management_portal.society_service.resident.execution_work import bind_execution
 from management_portal.execution.agent_data.data_store import stable_segment_id
@@ -981,8 +981,8 @@ def test_resident_timeline_keeps_canonical_messages_without_attached_session(
         ],
     })
 
-    messages = resident_conversation_projection_domain.resident_conversation_messages(
-        resident_record,
+    messages = resident_conversation_stream.get_repository().read_messages(
+        str(resident_record["resident_id"]), limit=resident_domain_common.MAX_TIMELINE_ITEMS,
     )
 
     assert [resident_domain_common.protocol_message_text(item) for item in messages] == [

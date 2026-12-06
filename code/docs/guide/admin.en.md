@@ -21,7 +21,7 @@ The first account and its administrator classification are saved together. Once 
 
 ### 2.1 Verify administrator status
 
-Open the account menu → Portal Management. Visible sections depend on permission and include Users, Permission entries, Permission schemes, Resource types, AI Backend, Execution settings, and Data directories. Your user entry should show the Portal administrator category. The default scheme reserves Society terminal access for Portal administrators.
+Open the account menu → Portal Management. Visible sections depend on permission and include Users, Permission entries, Permission schemes, Resource types, AI Backend, Execution settings, and Data directories. Your user entry should show the Portal administrator category. With the permission system on, the default scheme reserves Society terminal access for Portal administrators.
 
 ### 2.2 Protect the account
 
@@ -100,11 +100,13 @@ The PostgreSQL programs are located by `dependencies.postgres` in the manifest `
 
 ## 4. Permissions
 
-### Permission checks
+### Permission checks and the switch
 
-Portal checks requests against the active scheme and its object entries. Only the owner can read a personal AMA conversation. Other people can send it messages. The same privacy rule applies to administrators.
+With the permission system on, Portal checks requests against the active scheme and its object entries. The Permission system switch in Execution settings decides whether Portal makes these checks: when it is off, signed-in Users and Residents can view, use, change, and delete every object, and Users can also open terminals. Only the owner can read a personal AMA conversation. Other people can send it messages. The same privacy rule applies to administrators; it is AMA's own rule, not part of the permission system, and holds whether the switch is on or off.
 
 ### Permission schemes
+
+Portal administrators can turn site-wide permission checks on or off in Portal Management → Execution settings → Permission system. It is on by default. When it is off, signed-in Users and Residents can reach resources the scheme protects. Turning it on again checks requests against the active scheme. While it is off, schemes can still be viewed and edited, entries written, changed, and deleted, and temporary credentials issued; instances keep following object changes but do not decide.
 
 A scheme contains rules and persisted instances: trees for principals (P), actions (A), and resources (R), plus permission entries. Calls evaluate the saved instances. Users appear under their account category; Projects contain knowledge and Lineages, which contain Residents. Shared non-project knowledge, the paper library, and unbound workbenches are under public content. Personal AMA Lineages occupy their owners' personal spaces. Action categories nest viewer under contributor under admin, so broader grants cover their descendants.
 
@@ -137,11 +139,11 @@ Time-based grants take effect on issue and can be extended with `UpdateTemporary
 
 ### User categories and administrators
 
-User categories are `portal_admin`, `member`, and `intern`. New Users are members. Change category in Users or through `UpdateUserCategory(user_id, category)`. Only Portal administrators can grant or remove administrator status or enable, disable, or delete administrator accounts, regardless of the active scheme. An administrator cannot remove or disable themselves. Keep at least two active administrators where practical.
+User categories are `portal_admin`, `member`, and `intern`. New Users are members. Change category in Users or through `UpdateUserCategory(user_id, category)`. Only Portal administrators can grant or remove administrator status or enable, disable, or delete administrator accounts, regardless of the permission-system switch and the active scheme. An administrator cannot remove or disable themselves. Keep at least two active administrators where practical.
 
-Member/intern changes follow ordinary instruction permissions. Resident identities do not become Portal administrators; grant appropriate resource access or temporary credentials instead.
+Member/intern changes follow ordinary instruction permissions when the permission system is on. Resident identities do not become Portal administrators; grant appropriate resource access or temporary credentials instead.
 
-Portal administrators can always list schemes and activate a working scheme to recover access if the current scheme blocks ordinary management operations.
+Portal administrators can always turn the permission system on or off (the Permission system switch in Execution settings, `SetPermissionSystemEnabled`), list schemes, and activate a working scheme, whatever the active scheme says; only Portal administrators (and an administrator's personal AMA, judged as its owner) can use the switch. If the current scheme blocks ordinary management operations, an administrator can recover access by choosing a working scheme in the Execution settings scheme list without turning the system off; turn it off when nobody should be restricted by a scheme. When the scheme denies an administrator the execution settings, Portal Management still shows the Execution settings tab to administrators with the permission-system switch and the scheme list available and the other settings disabled.
 
 ## 5. Day-to-day operations
 

@@ -1,4 +1,4 @@
-const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
+const {fixtureScript, nativeScript} = require('../../support/native_fixture_modules.cjs');
 // Exercise complete production modules at their transport/descriptor boundaries.
 // No browser, live ISA execution, storage migration, or real business writes.
 const assert = require('node:assert/strict');
@@ -11,6 +11,8 @@ const STATIC = path.resolve(__dirname, '../../../management_portal/static');
 const plain = value => JSON.parse(JSON.stringify(value));
 const i18n = { t: value => value, definition: value => value,
   message: value => value, requestLanguage: () => 'en' };
+// The window name a page script reads each native module's default export by.
+const NATIVE_GLOBALS = { 'lineage_program.mjs': 'PortalLineageProgram' };
 function load(file, globals = {}) {
   const context = vm.createContext({ console, setTimeout, clearTimeout,
     AbortController, TextDecoder, PortalI18n: i18n, ...globals });
@@ -22,7 +24,7 @@ function load(file, globals = {}) {
   vm.runInContext(fixtureScript(path.join(STATIC, 'portal_json.mjs')), context, {filename: 'portal_json.mjs'});
   vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8'), context,
     { filename: 'portal_state.js' });
-  vm.runInContext(fs.readFileSync(path.join(STATIC, file), 'utf8'), context, { filename: file });
+  vm.runInContext(nativeScript(path.join(STATIC, file), NATIVE_GLOBALS[file]), context, { filename: file });
   return context;
 }
 
@@ -55,7 +57,7 @@ test('execute sends the canonical envelope and retries with unchanged business i
   for (const request of requests) {
     assert.equal(request.url, '/api/instructions/execute');
     assert.deepEqual(request.body, {
-      schema: 'tfi.hatg-instruction.v2', instruction: 'UpdateSharedState', arguments: original,
+      schema: 'tfi.hatg-instruction', instruction: 'UpdateSharedState', arguments: original,
       idempotency_key: 'existing-business-key', expected_version: 0,
     });
     assert.equal(request.signal, controller.signal);
@@ -83,7 +85,7 @@ test('watch writes the canonical envelope while preserving cursor, idempotency, 
   await watch.done;
   assert.equal(requests.length, 1, 'explicit end settles instead of reconnecting');
   assert.deepEqual(requests[0].body, {
-    schema: 'tfi.hatg-instruction.v2', instruction: 'WatchLineage', arguments: args,
+    schema: 'tfi.hatg-instruction', instruction: 'WatchLineage', arguments: args,
     idempotency_key: 'existing-watch-key', expected_version: 'opaque-version',
   });
   assert.equal(requests[0].headers.Accept, 'text/event-stream');
@@ -100,11 +102,11 @@ test('new programs and the served primitive descriptor advertise canonical tags 
   });
   const api = context.PortalLineageProgram;
   const manifest = await api.loadPrimitiveDefinitions();
-  assert.equal(manifest.primitive_definitions_schema, 'tfi.hatg-primitive-definitions.v1');
+  assert.equal(manifest.primitive_definitions_schema, 'tfi.hatg-primitive-definitions');
   assert.equal(manifest.default_types.event, 'resident.work_finished');
-  assert.equal(manifest.program_schema, 'tfi.hatg-program.v2');
+  assert.equal(manifest.program_schema, 'tfi.hatg-program');
   assert.deepEqual(plain(api.authoredProgram({})), {
-    schema: 'tfi.hatg-program.v2', components: [], wires: [],
+    schema: 'tfi.hatg-program', components: [], wires: [],
   });
 });
 

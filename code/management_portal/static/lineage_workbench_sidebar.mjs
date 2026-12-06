@@ -103,16 +103,16 @@ export default (() => {
   // createSidebar builds the Agent and favourites side views. Its parts live in
   // module scripts that load before this one; sidebarPart(name) returns what a
   // script registers:
-  //   lineage_workbench_sidebar_targets.js  the Lineages, Residents, Projects
+  //   lineage_workbench_sidebar_targets.mjs  the Lineages, Residents, Projects
   //     and favourites the views list, and a card menu's target
-  //   lineage_workbench_sidebar_filters.js  searching and filtering the Agent
+  //   lineage_workbench_sidebar_filters.mjs  searching and filtering the Agent
   //     list
-  //   lineage_workbench_sidebar_snapshot.js  the Residents list snapshot and
+  //   lineage_workbench_sidebar_snapshot.mjs  the Residents list snapshot and
   //     its refresh
-  //   lineage_workbench_sidebar_agent_list.js  the Agent list and the personal
+  //   lineage_workbench_sidebar_agent_list.mjs  the Agent list and the personal
   //     assistant entry
-  //   lineage_workbench_sidebar_favorites.js  the favourites list
-  //   lineage_workbench_sidebar_reveal.js  revealing a Resident in the views
+  //   lineage_workbench_sidebar_favorites.mjs  the favourites list
+  //   lineage_workbench_sidebar_reveal.mjs  revealing a Resident in the views
   // createSidebar creates the parts in that order and returns the views'
   // functions; a part that calls a function of a part created after it gets
   // an arrow forwarding the call.

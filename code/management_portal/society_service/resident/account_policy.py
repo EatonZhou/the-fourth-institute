@@ -1,6 +1,5 @@
 """Account facts and eligibility for Resident migrations.
 
-Weekly headroom is distinct from the scheduler's minimum across all windows.
 Both failure recovery and Family supervision use the authenticated account list.
 """
 from __future__ import annotations
@@ -14,18 +13,6 @@ from management_portal.execution.accounts.selection import available
 
 def _percent(value: Any) -> bool:
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100
-
-
-def weekly_remaining(account: Mapping[str, Any]) -> float | None:
-    quota = account.get("quota_reserve") or {}
-    if quota.get("fresh") is not True:
-        return None
-    weekly = [w for w in quota.get("windows") or []
-              if w.get("window") in {"seven_day", "weekly", "week"}
-              or w.get("window_duration_mins") == 10080]
-    if not weekly or any(not _percent(w.get("remaining_percent")) for w in weekly):
-        return None
-    return min(float(w["remaining_percent"]) for w in weekly)
 
 
 def reserve_remaining(account: Mapping[str, Any]) -> float | None:

@@ -87,7 +87,6 @@ _COMPONENT_ID_RE = re.compile(
 _WIRE_ID_RE = re.compile(r"^wire_[a-z0-9][a-z0-9_-]{2,95}$")
 _CLIENT_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$")
 _FUNCTION_BLOCK_ID_RE = re.compile(r"^fbi_[0-9a-f]{12}$")
-_LINEAGE_ID_RE = re.compile(r"^lineage_[0-9a-f]{12}$")
 _RESIDENT_ID_RE = lineage_primitives.RESIDENT_ID_RE
 
 

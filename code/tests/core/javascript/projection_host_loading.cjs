@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 
 // One Chromium instance, sequential pages; complete production host/SDK/Workbench.
 // All HTTP is a loopback fixture. No live API, chat, model, or business operations.
@@ -19,7 +20,11 @@ const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_
 const styles = ['portal_design_system.css', ...PORTAL_COMPONENTS_STYLES.map(name => `${name}.css`), 'portal_workbench.css', 'workbench_studio.css', 'projection_host.css'];
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const hostPath = process.env.PROJECTION_HOST_SOURCE || path.join(staticRoot, 'projection_host.mjs');
-const hostSource = fs.readFileSync(hostPath, 'utf8');
+const hostText = fs.readFileSync(hostPath, 'utf8');
+// A native module is served as one classic bundle in the page's script order.
+const hostSource = require('esbuild').buildSync({ stdin: { contents: hostText,
+  resolveDir: staticRoot, sourcefile: 'projection_host.mjs' }, bundle: true, format: 'iife', write: false,
+  external: ['/static/*'] }).outputFiles[0].text;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const measureOnly = process.argv.includes('--measure');
 let scenario, origin;
@@ -42,7 +47,7 @@ function fixture(options = {}) {
   for (const [name, content] of Object.entries(files)) build.files[name] = { sha256: hash(content), size: Buffer.byteLength(content) };
   return { options, files, calls: [], pending: 0, peak: 0,
     app: { workbench_id: 'workbench_111111111111', revision: 56, published_revision: 56, title: 'Loading fixture', bindings: {},
-      application_build: build, manifest: { schema: 'tfi.projection.v2', sidebar:
+      application_build: build, manifest: { schema: 'tfi.projection', sidebar:
         ['architecture', 'progress', 'evolution'].map(id => ({ id, title: id, source: 'package:' + id })), context: [] } } };
 }
 const server = http.createServer(async (req, res) => {
@@ -58,7 +63,7 @@ const server = http.createServer(async (req, res) => {
   } else if (url.pathname.startsWith('/static/')) {
     const name = url.pathname.slice(8);
     if (![...modules, 'projection_sdk.js', ...styles].includes(name)) { status = 404; body = 'unknown static'; }
-    else { body = name === 'projection_host.mjs' ? hostSource : fs.readFileSync(fixtureStaticPath(name)); type = name.endsWith('.css') ? 'text/css' : 'text/javascript'; }
+    else { body = name === 'projection_host.mjs' ? hostSource : name.endsWith('.mjs') ? fixtureScript(fixtureStaticPath(name)) : fs.readFileSync(fixtureStaticPath(name)); type = name.endsWith('.css') ? 'text/css' : 'text/javascript'; }
     if (name === 'projection_sdk.js' || name.endsWith('.css')) delay = s.options.delays ? 120 : 0;
   } else if (url.pathname === '/api/instructions/execute') {
     let input = ''; for await (const chunk of req) input += chunk;
@@ -586,7 +591,7 @@ async function pagesNavigation(browser) {
     if (browser) await browser.close();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    const report = { passed, hostSource: hostPath, hostSha256: hash(hostSource), singleWorker: true, boundary: 'loopback fixture; production host/SDK/Workbench; no live application execution', reports };
+    const report = { passed, hostSource: hostPath, hostSha256: hash(hostText), singleWorker: true, boundary: 'loopback fixture; production host/SDK/Workbench; no live application execution', reports };
     if (process.env.PROJECTION_LOADING_REPORT) fs.writeFileSync(process.env.PROJECTION_LOADING_REPORT, JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report.reports.filter(x => x.name === 'timings' || x.name === 'overlap')));
   }

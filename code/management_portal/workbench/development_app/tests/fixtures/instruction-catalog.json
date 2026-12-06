@@ -4062,6 +4062,18 @@
         "streaming": false
       },
       {
+        "instruction": "SetPermissionSystemEnabled",
+        "category": "permission",
+        "category_title": "权限",
+        "surface": "instruction",
+        "discovery_group": "general",
+        "owner": "resource",
+        "owner_title": "ResourceService",
+        "description": "Portal 管理员开启或关闭全站权限方案检查。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
         "instruction": "SetPortalFeatureSwitch",
         "category": "environment",
         "category_title": "运行环境",
@@ -23422,6 +23434,35 @@
           }
         ],
         "target": "paper_id"
+      },
+      "SetPermissionSystemEnabled": {
+        "instruction": "SetPermissionSystemEnabled",
+        "category": "permission",
+        "category_title": "权限",
+        "surface": "instruction",
+        "discovery_group": "general",
+        "owner": "resource",
+        "owner_title": "ResourceService",
+        "description": "Portal 管理员开启或关闭全站权限方案检查。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "required": true,
+            "description": "是否启用权限系统"
+          }
+        ],
+        "result": [
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "required": true,
+            "description": "生效的权限系统开关"
+          }
+        ],
+        "target": ""
       },
       "SetPortalFeatureSwitch": {
         "instruction": "SetPortalFeatureSwitch",

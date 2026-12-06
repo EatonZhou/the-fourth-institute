@@ -22,7 +22,7 @@ def declarations():
 def snapshot():
     with store.database().read() as connection:
         return {table: sorted(store.read_rows(connection, table), key=repr) for table in
-                ("templates", "installed_builtins", "builtin_template_sources")}
+                ("templates", "builtin_template_sources")}
 
 
 def reject_dirty():
@@ -42,7 +42,7 @@ def test_empty_reads_and_ordinary_writes_never_install(monkeypatch):
     templates.update(identity, {"title": "My edit"}, "author")
     assert marketplace.publish(identity, "author")["item"]["title"] == "My edit"
     templates.delete(identity)
-    assert snapshot() == {"templates": [], "installed_builtins": [], "builtin_template_sources": []}
+    assert snapshot() == {"templates": [], "builtin_template_sources": []}
 
 
 def test_explicit_install_updates_only_untouched_and_restore_uses_published_source(monkeypatch):
@@ -113,14 +113,14 @@ def test_failure_rolls_back_sources_ledger_and_content_then_retries(monkeypatch,
     assert snapshot() == after
 
 
-def test_legacy_ledger_adopts_published_sources_without_resurrecting_or_overwriting():
+def test_publication_history_preserves_removed_and_edited_templates_on_reinstall():
     source = declarations()
     store.install_builtins(source)
     edited, deleted = (item["template_id"] for item in source[:2])
     templates.update(edited, {"title": "Existing edit"}, "author")
     templates.delete(deleted)
-    with store.database().transaction("templates") as connection:
-        connection.execute("DELETE FROM builtin_template_sources")
+    store.install_builtins([])
+    assert {row["template_id"] for row in snapshot()["builtin_template_sources"] if row["installed_at"]} == {item["template_id"] for item in source}
     for item in source:
         item["title"] += " new release"
     store.install_builtins(source)
@@ -139,7 +139,7 @@ def test_schema_installation_is_explicit_and_read_paths_do_not_create_source_tab
             store.install_builtins(declarations())
         with store.database().read() as connection:
             assert connection.execute("SELECT to_regclass('builtin_template_sources') AS name").fetchone()["name"] is None
-            assert store.read_rows(connection, "installed_builtins") == []
+            assert store.read_rows(connection, "templates") == []
     finally:
         store.database().install()
     assert store.install_builtins(declarations())

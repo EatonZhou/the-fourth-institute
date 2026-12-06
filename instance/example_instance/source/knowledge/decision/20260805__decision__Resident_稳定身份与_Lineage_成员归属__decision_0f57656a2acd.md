@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 73
+  number: 74
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:27Z"
+  updated_at: "2026-12-06T05:39:34Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -166,7 +166,7 @@ Resident 不保存通用 `extensions` 字段。
 
 可选字段使用对应列的空值表达未提供的事实。读取按同一数据库 snapshot 批量装配 Resident 字段和 Workspace Binding，路径解析使用该次读取的资源事实。每次读取都能从明确字段重建记录，不依赖任意附加键或目录投影恢复身份。
 
-Resident 和 Lineage 都不保存所有者列表。注册、Fork 和派生 Resident 使用 Lineage 与 Project 的归属。谁能管理 Resident 只由权限系统回答；按当前模板判定，个人 AMA 另受本人身份约束，其中 Resident 所在的 Lineage 和 Project 决定它在 P、R 两棵树上的位置（decision_b820faf42218、decision_600ae27b0538）。
+Resident 和 Lineage 都不保存所有者列表。注册、Fork 和派生 Resident 使用 Lineage 与 Project 的归属。谁能管理 Resident 只由权限系统回答。权限系统开启时按当前模板判定，其中 Resident 所在的 Lineage 和 Project 决定它在 P、R 两棵树上的位置；关闭时任何有效登录的 User 和 Resident 都能管理。个人 AMA 在两种状态下都另受本人身份约束（decision_b820faf42218、decision_600ae27b0538）。
 
 ### 登记必须建立同 ID Agent 与主 trace
 

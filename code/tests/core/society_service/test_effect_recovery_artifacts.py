@@ -340,7 +340,7 @@ def test_committed_cleanup_survives_lineage_deletion_and_service_restart(monkeyp
 
     :design-point:
     """
-    from management_portal.society_service.state_store import reset_lineage_data_store_for_tests
+    from tests.support.runtime_owner_support import reset_lineage_data_store
     lid = _lineage("lineage_aaaabbbb0001")["lineage_id"]
     store = get_lineage_data_store()
     journal.begin(lid, "key", effect_id="effect", trigger_path_id="", script_sha="sha")
@@ -353,7 +353,7 @@ def test_committed_cleanup_survives_lineage_deletion_and_service_restart(monkeyp
         assert not released
     store.remove_lineage(lid, deleted_by="sample_admin")
     assert store.effect_cleanup_task(lid, "key")
-    reset_lineage_data_store_for_tests()
+    reset_lineage_data_store()
     # A new worker takes only persisted tasks; no graph or next Effect is used.
     worker = _cleanup_scanner()
     assert _run_due(worker, 1) == ["key"]

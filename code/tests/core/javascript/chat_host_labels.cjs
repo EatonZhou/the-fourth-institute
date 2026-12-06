@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -41,7 +42,7 @@ const scripts = ['portal_state.js','portal_page_state.js','portal_text.js','port
     },fs.readFileSync(path.join(codeRoot,'management_portal/features/wall/templates/wall.html'),'utf8'));
     await page.addScriptTag({content:routeScript});
     for(const name of scripts){
-      await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(name),'utf8')});
+      await page.addScriptTag({content:nativeScript(fixtureStaticPath(name))});
     }
     const samples=[];
     for (const [kind,hostId,tabId] of [['work','wallWorkChat','wallWorkTab'],['discussion','wallChat','wallDiscussionTab']]) {

@@ -1,5 +1,4 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 
 // Production Article host, Chat panel and runtime controller; isolated transport.
 // One Chromium. No live Resident, message, settings or model task is created.
@@ -9,6 +8,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require("../../../core/javascript/chat_workspace_modules.cjs");
 const { portalWorkbenchScripts } = require("../../../core/javascript/portal_workbench_scripts.cjs");
+const { pageScript } = require("../../../core/javascript/chat_workspace_bundle.cjs");
 const repo = path.resolve(__dirname, "../../../..");
 const { chromium } = require(path.resolve(__dirname, "../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
@@ -27,7 +27,7 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
       body = '<!doctype html><meta charset="utf-8"><span id="portalUsername">alice</span><main id="articleChatWorkspace"></main>' +
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routes;
-    else if (modules.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
+    else if (modules.includes(name)) body = pageScript(name);
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'unexpected request');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

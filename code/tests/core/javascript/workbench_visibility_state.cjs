@@ -8,6 +8,7 @@ const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { babelParse } = require('./babel_parse.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 
 const repository = path.resolve(__dirname, '../../..');
 const scripts = [
@@ -70,7 +71,7 @@ function createHarness({ sourceTransform = (_name, source) => source } = {}) {
     const identityModule = babelParse(identitySource, 'portal_state.js').program.body[0];
     window.eval(identitySource.slice(identityModule.start, identityModule.end));
     for (const name of scripts) {
-      const source = fs.readFileSync(fixtureStaticPath(name), 'utf8');
+      const source = fixtureScript(fixtureStaticPath(name));
       window.eval(sourceTransform(name, source) + `\n//# sourceURL=${name}`);
     }
   } catch (error) {

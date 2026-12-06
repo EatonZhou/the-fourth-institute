@@ -20,7 +20,8 @@ def _child_event(projector, request, method: str, item: dict, at: str) -> None:
     projector.observe(
         provider="claude", backend_route_id="one", backend_session_id="session-1", execution_id=request.execution_id,
         event={"method": "subagent/event", "timestamp": at, "params": {
-            "parentToolUseId": "toolu_agent", "traceKey": "toolu_agent",
+            # The run was started by the root: an empty ancestor chain proves its parent.
+            "parentToolUseId": "toolu_agent", "traceKey": "toolu_agent", "ancestorTraceKeys": [],
             "event": {"method": method, "params": {"turnId": "turn-1", "item": item}},
         }},
     )

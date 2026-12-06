@@ -9,6 +9,7 @@ from management_common.clock import utc_now
 from management_common.feature_contributions import contribution
 
 from management_common.canonical_json import canonical_json_digest as digest
+import logging
 import re
 import time
 from collections import Counter
@@ -16,6 +17,13 @@ from typing import Callable
 
 from management_portal.hatg.contracts import InstructionContext
 from management_portal.hatg.routing import execute_or_raise
+
+_LOG = logging.getLogger(__name__)
+# A source the caller cannot read now is left out with a visible warning:
+# refusals, missing or invalid sources (instruction errors are ValueErrors)
+# and unavailable owners. Other errors are code faults and fail the report.
+UNREADABLE = (PermissionError, LookupError, ValueError, OSError, RuntimeError)
+_ROUTINE_CODES = frozenset({"instruction.forbidden", "instruction.not_found"})
 
 FRONTIER_KEY = "exploration.frontier.v1"
 MAX_ROWS = 80
@@ -97,6 +105,14 @@ class ReportReader:
         self.resolved[address] = key
         return key
 
+    def unreadable(self, warning, error, what):
+        """Leave out what the caller cannot read now; denials and absences are routine."""
+        routine = (isinstance(error, (PermissionError, LookupError, FileNotFoundError))
+                   or getattr(error, "code", "") in _ROUTINE_CODES)
+        _LOG.log(logging.DEBUG if routine else logging.WARNING,
+                 "Home report left out %s (%s).", what, type(error).__name__)
+        self.warnings.append(warning)
+
     def task(self, identifier):
         resident, message = identifier.split("/")
         args = {"resident_id": resident, "message_id": message}
@@ -113,8 +129,8 @@ class ReportReader:
                 refs.append(self.source("GetMessage", reply_args, "原始回复 " + reply_id, reply))
                 replies.append({"message_id": reply_id, "text": "\n".join(
                     p.get("text", "") for p in reply.get("content_parts", []) if p.get("type") == "text")})
-            except Exception:
-                self.warnings.append("有回复当前不可读；仅保留可核对的请求与处理状态。")
+            except UNREADABLE as error:
+                self.unreadable("有回复当前不可读；仅保留可核对的请求与处理状态。", error, "a task reply")
         row = {"id": identifier, "title": "任务请求", "body": text(body), "group": "任务",
                "request_text": body, "replies": replies,
                "status": STATE_LABELS.get(state.get("state"), "待核实"),
@@ -138,8 +154,8 @@ class ReportReader:
         args = {"lineage_id": identifier, "key": FRONTIER_KEY}
         try:
             doc = self.read("GetSharedState", args).get("value")
-        except Exception:
-            self.warnings.append("部分工作线当前无法读取，未计入报告。")
+        except UNREADABLE as error:
+            self.unreadable("部分工作线当前无法读取，未计入报告。", error, "the exploration frontier")
             return []
         if doc is None:
             return []
@@ -159,8 +175,8 @@ class ReportReader:
                 continue
             try:
                 sources = [self.resolve(address) for address in refs]
-            except Exception:
-                self.warnings.append("部分工作线的来源不可读，相关内容已撤去。")
+            except UNREADABLE as error:
+                self.unreadable("部分工作线的来源不可读，相关内容已撤去。", error, "a workline source")
                 continue
             state = None
             dispatch = item.get("dispatch")
@@ -169,8 +185,8 @@ class ReportReader:
                     args = {"resident_id": dispatch["owner"], "message_id": dispatch["message_id"]}
                     state = self.read("GetInputState", args)["input_state"]
                     sources.append(self.source("GetInputState", args, "工作线执行状态", state))
-                except Exception:
-                    self.warnings.append("部分执行状态未能核对，保留为待核实。")
+                except UNREADABLE as error:
+                    self.unreadable("部分执行状态未能核对，保留为待核实。", error, "a workline input state")
             status = ("已取消" if item["closed"] == "cancelled" else "已收束") if item.get("closed") else (
                 STATE_LABELS.get((state or {}).get("state"), "待核实") if dispatch else "尚未投递")
             rows.append({"id": f'{identifier}/{item.get("id", "")}', "title": text(item.get("title"), 200),
@@ -198,8 +214,8 @@ class ReportReader:
         source = self.source("GetProject", args, project.get("title") or identifier, basic)
         try:
             research = self.read("GetResearchMap", {"project_id": identifier, "include_outputs": True})
-        except Exception:
-            self.warnings.append("研究地图当前无法读取；仍可查看已读取的项目与团队工作线。")
+        except UNREADABLE as error:
+            self.unreadable("研究地图当前无法读取；仍可查看已读取的项目与团队工作线。", error, "the research map")
             research = {}
         map_source = self.source("GetResearchMap", {"project_id": identifier, "include_outputs": True},
                                  "研究地图", research, version=research.get("revision")) if research else None
@@ -214,8 +230,8 @@ class ReportReader:
             for output in research.get("outputs", {}).get(key, [])[:8]:
                 try:
                     ref = self.resolve(output["resource_id"])
-                except Exception:
-                    self.warnings.append("部分成果当前不可读，未计入报告。")
+                except UNREADABLE as error:
+                    self.unreadable("部分成果当前不可读，未计入报告。", error, "a research output")
                     continue
                 refs.append(ref)
                 artifacts.append(ref)
@@ -225,8 +241,8 @@ class ReportReader:
                                key=lambda n: n.get("noted_at", ""), reverse=True)[:3]:
                 try:
                     refs.extend(self.resolve(address) for address in note.get("refs", []))
-                except Exception:
-                    self.warnings.append("部分研究记录的来源当前不可读，相关记录未展示。")
+                except UNREADABLE as error:
+                    self.unreadable("部分研究记录的来源当前不可读，相关记录未展示。", error, "a research note source")
                     continue
                 notes.append(text(note.get("text"), 800))
             rows.append({"id": key, "title": text(direction.get("title"), 200), "group": "研究方向",

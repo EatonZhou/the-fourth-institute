@@ -234,6 +234,10 @@ def allows_calls(actor, instruction, arguments):
     """Evaluate each complete call with its actual argument-dependent permission targets."""
     if not arguments:
         return []
+    if instruction == "SetPermissionSystemEnabled":
+        return [administrators.is_administrator(actor)] * len(arguments)
+    if _open_for(actor):
+        return [True] * len(arguments)
     decisions = active().allows_calls(actor, instruction, arguments)
     if instruction in administrators.REQUIREMENTS:
         return [allowed or administrators.passes(actor, instruction, args)
@@ -243,7 +247,11 @@ def allows_calls(actor, instruction, arguments):
 
 def element_decisions(actor, pairs):
     """Independent registered element decisions in input order, from a single scheme snapshot."""
-    return active().element_decisions(actor, pairs) if pairs else []
+    if not pairs:
+        return []
+    if _open_for(actor):
+        return [True] * len(pairs)
+    return active().element_decisions(actor, pairs)
 
 
 def allows_each(actor: str, instructions: Iterable[str], arguments: Mapping[str, Any] | None = None) -> dict[str, bool]:
@@ -490,6 +498,9 @@ def manage(instruction: str, arguments: Mapping[str, Any], *, actor: str, collec
                            expected_version=expected_version, derive_arguments=derive_arguments)
 
 
+OFF_PROMPT_RULE = "权限系统当前关闭：调用不按权限方案检查；个人 AMA 归所有者等领域规则照常生效。"
+
+
 def prompt_rule() -> str:
     """One sentence telling a Resident how its calls are checked."""
-    return active().prompt_rule()
+    return active().prompt_rule() if enforcement_enabled() else OFF_PROMPT_RULE

@@ -75,18 +75,6 @@ def ensure_resident_credential(
     return token_path
 
 
-def revoke_resident_credential(resident_id: str) -> bool:
-    """Remove the database credential and issued token file."""
-    normalized = str(resident_id or "").strip().lower()
-    if not is_valid_id(normalized, "resident"):
-        return False
-    store = agent_token_auth.get_agent_token_store()
-    with store.transaction(normalized):
-        changed = store.remove(normalized)
-        credential_path(normalized).unlink(missing_ok=True)
-    return changed
-
-
 def cleanup_credential_files(objects, cause):
     """Remove local bearer files for the exact committed Resident deletion."""
     store = agent_token_auth.get_agent_token_store()

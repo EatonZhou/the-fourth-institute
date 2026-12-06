@@ -20,7 +20,6 @@ FLOWS = {
     "reverse": ("反投影 · 分析流程", "分析页面行为和现有 Lineage，提出最小可审核增量。复用现有成员、Event、Effect 和历史；纯 UI 不进入图。只分析，不执行修改。"),
 }
 ALLOWED = {"CreateResident", "ApplyLineageChanges"}
-LEGACY_CREATES = {"CreateComponent": "component", "CreateWire": "wire"}
 PLACEMENT_FIELDS = {"near_resident_id", "placement", "x", "y"}
 COMPONENT_FIELDS = {"kind", "title", "config", "client_key"}
 WIRE_FIELDS = {"kind", "source", "source_port", "target", "target_port", "config", "label", "client_key"}
@@ -58,7 +57,7 @@ def plan_hash(plan):
 
 
 def _creation_call(instruction, arguments):
-    """Translate saved creates without changing the reviewed plan or its hash.
+    """Check one reviewed create step against this domain's allowlist.
 
     The general graph API has many more capabilities than reverse projection.
     Keep this domain's allowlist at the operation AND value boundaries.
@@ -67,15 +66,7 @@ def _creation_call(instruction, arguments):
         raise ValueError("反投影步骤不得改写身份、团队或权限；请重新规划")
     if instruction == "CreateResident":
         return instruction, copy.deepcopy(arguments)
-    if instruction in LEGACY_CREATES:
-        kind = LEGACY_CREATES[instruction]
-        fields = COMPONENT_FIELDS | PLACEMENT_FIELDS if kind == "component" else WIRE_FIELDS
-        if set(arguments) - fields:
-            raise ValueError("旧创建步骤含无法等价转换的参数；请重新规划")
-        placement = {key: arguments[key] for key in PLACEMENT_FIELDS if key in arguments} if kind == "component" else {}
-        value = {key: val for key, val in arguments.items() if key not in placement}
-        arguments = {**placement, "operations": [{"op": "create", "kind": kind, "value": value}]}
-    elif instruction != "ApplyLineageChanges":
+    if instruction != "ApplyLineageChanges":
         raise ValueError("反投影只接受新增 Resident、手动入口、消息 Effect 和连接；请重新规划")
     if set(arguments) - {"operations", *PLACEMENT_FIELDS}:
         raise ValueError("反投影不接受职责、权限或任意图编辑参数；请重新规划")
@@ -130,7 +121,7 @@ def validate_plan(value):
                     if operation.get("ref"):
                         fields.add(f"refs.{operation['ref']}")
                     if field not in fields:
-                        raise ValueError("旧组件/连接详情引用不能等价转换，请重新规划为 ID 引用")
+                        raise ValueError("步骤引用只能取组件或连接的 ID 回执；请重新规划")
             else:
                 for child in value.values():
                     references(child)
@@ -144,7 +135,7 @@ def validate_plan(value):
         label = step["id"]
         if not isinstance(label, str) or not label.isidentifier() or label in seen:
             raise ValueError("步骤 ID 必须唯一且为标识符")
-        if step["instruction"] not in ALLOWED | LEGACY_CREATES.keys() or not isinstance(step["arguments"], dict):
+        if step["instruction"] not in ALLOWED or not isinstance(step["arguments"], dict):
             raise ValueError("此版本只接受添加 Resident、Event、Effect 和连接；不允许执行任务、授权、删除或替换现有对象")
         call = _creation_call(step["instruction"], step["arguments"])
         references(step["arguments"])
@@ -238,22 +229,6 @@ v2 页面同时读取 manifest、panels 及已登记的 application 工程；把
         return service.store.job(job_id, actor, job, active_only=True)
 
 
-def _legacy_pending_receipt(actor, job_id, step):
-    """Do not issue a renamed mutation while its old request may have committed."""
-    from management_portal.society_service.workflow.lineage_workflows import submission_execution, submission_was_rejected
-
-    record = submission_execution({"idempotency_key": f"reverse:{job_id}:{step['id']}"},
-                                  actor=actor, instruction=step["instruction"])
-    result = record.get("references") or {}
-    field = f"{LEGACY_CREATES[step['instruction']]}_id"
-    if record.get("status") == "committed" and not record.get("error") and isinstance(result.get(field), str) and result[field]:
-        return copy.deepcopy(result)
-    if record and submission_was_rejected(record):
-        return None  # A confirmed non-commit can safely use the new API.
-    raise ProjectionError("projection.reverse_recovery_required",
-                          "旧步骤执行尚未确认，不能改名后重复创建。请先核对原指令回执，再恢复或重新规划。", 409)
-
-
 def _creation_receipt(arguments, result):
     operation = arguments["operations"][0]
     ids = result.get("created_ids")
@@ -305,18 +280,9 @@ def apply_reverse(service, payload, actor):
                     raise ValueError("未完成步骤与计划不一致")
                 if pending.get("actor", job.get("created_by", actor)) != actor:
                     raise ProjectionError("projection.pending_actor", "原操作主体的指令回执尚未确认；不能替换身份重放，请先由原主体恢复该步骤。", 409)
-                legacy_pending = not pending.get("instruction") and step["instruction"] in LEGACY_CREATES
-                if pending["arguments"] != (resolved if legacy_pending else arguments):
+                if pending["arguments"] != arguments:
                     raise ValueError("未完成步骤参数与已确认计划不一致，请重新规划")
-                if legacy_pending:
-                    result = _legacy_pending_receipt(actor, job_id, step)
-                    if result is not None:
-                        receipts[step["id"]] = result
-                        job.pop("pending_apply")
-                        service.store.job(job_id, actor, job)
-                        continue
-                    pending = None
-                elif pending.get("instruction", step["instruction"]) != instruction:
+                if pending["instruction"] != instruction:
                     raise ValueError("未完成步骤指令与已确认计划不一致")
             current = lineage_graph(actor, job["target_lineage_id"])
             if instruction == "ApplyLineageChanges" and arguments["operations"][0]["kind"] == "wire":

@@ -2505,7 +2505,6 @@ modules:
   - management_portal/society_service/templates/__init__.py
   - management_portal/society_service/templates/builtins.py
   - management_portal/society_service/templates/duty_capture.py
-  - scripts/migrate_template_catalogue.py
   - management_portal/society_service/templates/familize.py
   - management_portal/society_service/templates/family_duty_sources.py
   - management_portal/society_service/templates/family_graph.py
@@ -3182,7 +3181,6 @@ modules:
   - management_portal/resources/mailbox_todos.py
   - management_portal/resources/project_registry.py
   - management_portal/resources/project_rename.py
-  - management_portal/resources/project_seeds.py
   - management_portal/resources/providers/knowledge_tags.py
   - management_portal/static/project.css
   - management_portal/static/project_common.js
@@ -4925,6 +4923,7 @@ modules:
   - tests/core/javascript/chat_user_message_navigation.browser.cjs
   - tests/core/javascript/chat_workspace_drafts.cjs
   - tests/core/javascript/chat_workspace_modules.cjs
+  - tests/core/javascript/chat_workspace_bundle.cjs
   - tests/core/javascript/chatroom_attachment_quotes.browser.cjs
   - tests/core/javascript/chatroom_message_navigation.browser.cjs
   - tests/core/javascript/claude_setup_catalog.cjs
@@ -5328,7 +5327,6 @@ modules:
   - tests/core/management_common/test_directory_move_participants.py
   - tests/core/management_common/test_directory_move_review.py
   - tests/core/management_common/test_directory_move_safety.py
-  - tests/core/management_common/test_directory_move_workspace_readers.py
   - tests/core/management_common/test_directory_move_writer_ownership.py
   - tests/core/management_common/test_directory_paths_native_case.py
   - tests/core/management_common/test_directory_retention_read_budget.py
@@ -5461,7 +5459,6 @@ modules:
   - tests/core/management_common/test_workspace_directory_creation.py
   - tests/core/management_common/test_workspace_fence_partial_storage.py
   - tests/core/management_common/test_workspace_move_binding_barrier.py
-  - tests/core/management_common/test_workspace_move_overlaps.py
   - tests/core/management_common/test_workspace_store.py
   - tests/core/management_common/test_workspace_venv_relocation.py
   - tests/core/notifications/test_notifications.py
@@ -5669,7 +5666,6 @@ modules:
   - tests/core/resources/test_workspace_fact_independence.py
   - tests/core/resources/test_workspace_id_for_shared_path.py
   - tests/core/resources/test_workspace_link_native_io.py
-  - tests/core/resources/test_workspace_move_target.py
   - tests/core/resources/test_workspace_redirected_retirement.py
   - tests/core/resources/test_workspace_resource_content.py
   - tests/core/resources/test_workspace_retirement_dependencies.py
@@ -6909,7 +6905,6 @@ modules:
   - tests/support/directory_fixture_support.py
   - tests/support/directory_move_safety_test_support.py
   - tests/support/directory_move_users_test_support.py
-  - tests/support/directory_move_workspace_readers_test_support.py
   - tests/support/distribution_application_flows_test_support.py
   - tests/support/distribution_lineage_options_test_support.py
   - tests/support/distribution_resource_dependencies_test_support.py
@@ -7626,6 +7621,7 @@ protocols:
   - decision_f560803947c6
   - decision_18abbdef3da3
   - decision_481dc4e6292c
+  - decision_8fe87d812a4c
   description: 浏览器通过统一用户入口访问 Web；认证后的读取与指令请求返回结构化结果，SSE/WebSocket 提供持续流。
   example: 浏览器打开工作台 → 用户路由选择 Release → Web 校验会话并返回页面；后续资源调用沿相同入口到达 Web。
 - id: hatg-isa
@@ -7670,6 +7666,7 @@ protocols:
   - decision_f2a6a5dd4646
   - decision_956154cd02f6
   - decision_692a484e9bea
+  - decision_15f7df737ed5
   description: 指令目录声明参数、保护策略与唯一 owner；入口验证调用身份后将指令送往 owner，权限按当前主体核验。
   example: 浏览器调用 GetResident：Web 入口读取指令 schema 和 owner=lineage → SocietyService 查询
     Resident → 将结果沿请求链返回。
@@ -8491,7 +8488,7 @@ protocols:
   - decision_15f7df737ed5
   description: 主体 kind/id 区分用户与 Resident Mailbox；消息及输入状态由 Lineage 提供，用户待办、pin/read
     等观看者数据由 Web 按用户持久化。ISA 列表与浏览器操作共同采用稳定 item/todo ID，变更后重读对应主体视图。
-  example: portal_mailbox_todos.js 用 SearchResources/RegisterResource/UpdateResource/UnregisterResource
+  example: portal_mailbox_todos.mjs 用 SearchResources/RegisterResource/UpdateResource/UnregisterResource
     操作 mailbox_todo 资源 → ResourceService 的资源类型 owner 派发 → mailbox_todos.owner(caller)
     的数据库事务 → 返回条目；消息来源通过 principal.mailbox_origin 规范化。
 - id: business-resident-invocation

@@ -71,11 +71,6 @@ def _read_index() -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def _read_publications() -> dict:
-    with pulse_publication_store.database().read() as connection:
-        return {"items": pulse_publication_store.items(connection)}
-
-
 def _publication_id(owner: str, period: str, key: str, item_id: str) -> str:
     raw = f"{owner}:{period}:{key}:{item_id}"
     return "pub_" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
@@ -212,7 +207,7 @@ def get_home_payload(actor: str) -> dict:
     actor_id = str(actor or "").strip()
     if not actor_id:
         return {
-            "schema": "tfi.portal_pulse.home.v1",
+            "schema": "tfi.portal_pulse.home",
             "actor": actor_id,
             "enabled": False,
             "generated_at": utc_now_iso(),
@@ -242,7 +237,7 @@ def get_home_payload(actor: str) -> dict:
         "updated_at": str(index.get("updated_at") or ""),
     }
     return {
-        "schema": "tfi.portal_pulse.home.v1",
+        "schema": "tfi.portal_pulse.home",
         "actor": actor_id,
         "enabled": True,
         "generated_at": utc_now_iso(),

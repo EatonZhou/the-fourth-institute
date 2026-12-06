@@ -11,7 +11,7 @@ function map() {
   ],protocols:[{id:'shared',modules:['a','b'],designs:[],related_designs:['decision_111111111111'],description:'participation',example:'conditional'}] };
 }
 async function fixture({ denied = [], race = false, evolution } = {}) {
-  const m = map(), evo = {module_map:{ref:MAP_REF,model_version:1},schema:'tfi.portal-evolution.v1', ...(evolution || {plans:[{id:'plan_111111111111',title:'Frozen title',modules:['b']}]})};
+  const m = map(), evo = {module_map:{ref:MAP_REF,model_version:1},schema:'tfi.portal-evolution', ...(evolution || {plans:[{id:'plan_111111111111',title:'Frozen title',modules:['b']}]})};
   const mapText = 'schema: tfi.portal-architecture\nmodules:\n  - id: root\n  - id: a\n  - id: b\nprotocols:\n  - id: shared\n';
   const evoText = 'schema: ' + evo.schema + '\n' + ['directions', 'plans'].map(section => section + ':\n' + (evo[section] || []).map(item =>
     '  - id: ' + item.id + '\n' + Object.entries(item).filter(([k]) => k !== 'id').map(([k,v]) => '    ' + k + ': ' + JSON.stringify(v) + '\n').join('')).join('')).join('');

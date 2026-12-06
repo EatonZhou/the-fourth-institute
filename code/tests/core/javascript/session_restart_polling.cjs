@@ -1,8 +1,8 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const accepted = {restart: {restart_id: 'op1', request_id: 'key1', status: 'accepted'}};
 function fixture() {
@@ -32,7 +32,7 @@ function fixture() {
     removeEventListener(name, fn) {events.get(name)?.delete(fn);},
   };
   context.window = context;
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_resident_service.js'), 'utf8'), context);
+  vm.runInNewContext(nativeScript(staticPath('portal_resident_service.mjs')), context);
   f.service = context.PortalResidentService;
   f.timers = timers;
   f.tick = async () => {const due = [...timers.values()]; timers.clear(); for (const fn of due) fn(); await flush();};

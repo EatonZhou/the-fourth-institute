@@ -307,8 +307,10 @@ class LoginManager:
                             logging.getLogger(__name__).warning("Account login hook deferred for %s (%s)",
                                                                 session["account_id"], type(exc).__name__)
                     return
-        except Exception:
+        except Exception as exc:
             # Neither command output nor exception strings cross the login boundary.
+            logging.getLogger(__name__).warning("Account login process failed for %s (%s)",
+                                                session["account_id"], type(exc).__name__)
             self.store.transition(session, "failed", error="登录进程无法完成，请检查 Provider 安装和出口配置后重试")
         finally:
             output_done.set()

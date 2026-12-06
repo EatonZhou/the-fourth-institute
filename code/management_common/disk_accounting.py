@@ -180,9 +180,3 @@ def shared_usage(roots):
         device['directories'] = [{'path': path, 'bytes': size} for path, size in
                                  sorted(distribution[ident].items(), key=lambda item: (-item[1], item[0]))[:20]]
     return {'status': 'unavailable' if errors else 'ok', 'devices': list(devices.values()), 'errors': errors}
-
-
-def instance_shared_usage():
-    from management_common.instance.manifest import load, AREAS
-    instance = load()
-    return shared_usage([instance.area(area) for area in AREAS])

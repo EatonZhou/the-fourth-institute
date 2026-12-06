@@ -48,6 +48,10 @@ from tests.support.resident_execution_test_support import _resident_test_codex_r
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
+def _registered(registry, resident_id):
+    return next((item for item in registry["residents"] if item["resident_id"] == resident_id), None)
+
+
 def _add_created_resident_to_lineage(
     record: dict[str, object],
     created_resident_id: str,
@@ -293,7 +297,7 @@ def test_fork_operation_commits_created_resident_before_publishing_work(
         root = resident_record_domain.find_resident(root_id)
         assert root is not None
         family = resident_lineage.snapshot(root)
-        assert resident_lineage.find_in_snapshot(family, target_id) is not None
+        assert _registered(family, target_id) is not None
         job = resident_execution_work.read(catalog_record)
         assert "status" not in job
         assert "queue_reason" not in job
@@ -779,7 +783,7 @@ def test_fork_intake_state_uses_protocol_state_and_holds_promoted_queue_item(
     )
 
     updated_registry = resident_lineage.snapshot(resident_record)
-    derived_resident = resident_lineage.find_in_snapshot(updated_registry, created_resident_id)
+    derived_resident = _registered(updated_registry, created_resident_id)
     assert response["intake_state"] == "closed"
     assert derived_resident is not None
     assert "intake_state" not in derived_resident

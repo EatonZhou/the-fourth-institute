@@ -102,7 +102,7 @@ def work_queries():
                                 WHERE step.value->>'status' IN ('pending','running','waiting'))))""",
         "society.unreviewed_wire_deliveries": f"""
             SELECT count(*) FROM {society}.instruction_executions
-            WHERE instruction='DeliverMessage' AND request_key LIKE 'lineage-delivery:%'
+            WHERE instruction='DeliverMessage' AND starts_with(request_key, 'lineage-delivery:')
               AND status='failed' AND error_json->>'commit_state'='unknown'
               AND coalesce(error_json#>>'{{details,requires_resolution}}','false')<>'true'""",
         "society.active_paths_without_open_steps": f"""

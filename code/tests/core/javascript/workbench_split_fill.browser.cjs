@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const engines = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { portalWorkbenchScripts, STATIC } = require('./portal_workbench_scripts.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 
 (async () => {
@@ -22,7 +23,7 @@ const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
       }
       for (const file of ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_ui.js', 'portal_ui_primitives.js', 'portal_editor_open_service.js',
         'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts()]) {
-        await page.addScriptTag({ path: path.join(STATIC, file) });
+        await page.addScriptTag({ content: nativeScript(path.join(STATIC, file)) });
       }
       await page.evaluate(() => {
         PortalWorkbench.registerPanelPackage({ type: 'fill-fixture', version: 1,

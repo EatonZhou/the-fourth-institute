@@ -5,7 +5,7 @@ from uuid import uuid4
 from management_common.instance.locations import located_path
 from management_common.state import deletions
 
-from management_common.resource.lifecycle import LifecycleStore, current_lifecycle
+from management_common.resource.lifecycle import LifecycleStore, current_lifecycle, record_allocation
 from . import store
 
 
@@ -22,13 +22,9 @@ def enlist(connection, key, parent):
     from management_portal.resources import project_registry
     if any(row['id'] == key for row in project_registry.projects_readonly()):
         raise ValueError('WALL fixture ID collides with a registered Portal Project')
+    # Reuse leaves either no allocation or this open scope's, unreleased.
     lifecycle.prepare_name_reuse(key, connection=connection)
-    allocation = connection.execute(
-        f'INSERT INTO "{lifecycle.db.schema}".allocations AS a(resource_id,scope_id) VALUES (%s,%s) '
-        'ON CONFLICT(resource_id) DO UPDATE SET released=FALSE WHERE a.scope_id=excluded.scope_id '
-        'RETURNING scope_id', (key, scope)).fetchone()
-    if allocation is None:
-        raise ValueError('WALL fixture allocation belongs to another scope')
+    record_allocation(key, scope_id=scope, connection=connection, require_owner=True)
 
 
 def record_removal(connection, key, parent, actor, authority):

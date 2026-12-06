@@ -92,7 +92,7 @@ def test_writer_content_snapshot_keeps_historical_bytes_and_hash():
     assert fresh['schema'] == 'tfi.resource-content-change'
     assert fresh['before']['sha256'] == hashlib.sha256(b'before').hexdigest()
     assert fresh['after']['sha256'] == hashlib.sha256(b'after').hexdigest()
-    assert store.for_changes(['historical'])[0]['change'] == old
+    assert store.for_execution('isolated','actor')[0] == old
     assert snapshot() == original and capture['errors'] == 0
 
 
@@ -181,7 +181,9 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
     registry = get_registry_store()
     for kind,record in [('repo',repo),('article',article)]:
         assert registry.get(kind,record['id'])['schema'] == f'tfi.{kind}.v1'
-    auto.suppress_paths('repo',repo['id'],[checkout])
+    from management_portal.resources.directory.registrations import suppress_removed
+    with registry.writer(auto.IGNORE_COLLECTION) as writer:
+        suppress_removed(writer,'repo',repo['id'],[{'path':str(checkout)}])
     ignore_id = auto._ignore_id('repo',str(checkout))
     assert registry.get(auto.IGNORE_COLLECTION,ignore_id)['schema'] == 'tfi.resource-auto-ignores'
     assert device_store.get(device['id'])['schema'] == 'tfi.device'

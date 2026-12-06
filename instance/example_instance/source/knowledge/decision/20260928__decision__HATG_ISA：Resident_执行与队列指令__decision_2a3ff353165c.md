@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:53Z"
+  updated_at: "2026-12-06T05:39:37Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -23,7 +23,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
   related:
-  - decision_4dea0db1f45a
+  - docs/accounts/execution-accounts.md
   - decision_898b8911a2ff
   - decision_c524c775e0be
   - decision_c54e68a82d7a
@@ -102,7 +102,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 ## 接单开关
 
-`SetIntakeOpen` 通过 `resident_ids` 指定一个或多个 Resident。只改一名时传单元素列表。批量执行时逐个处理每个 Resident，每个 Resident 按权限方案对它的 `resident_id` 单独判定，某个 Resident 失败不影响其他 Resident；结果分别列出发生变化、未变化（本来就处于目标状态）和失败的 Resident。Home 账号面板一次开关一个账号上的 Resident 时，从账号详情取 `open_resident_ids` 或 `closed_resident_ids` 作为 `resident_ids`（decision_4dea0db1f45a）。
+`SetIntakeOpen` 通过 `resident_ids` 指定一个或多个 Resident。只改一名时传单元素列表。批量执行时逐个处理每个 Resident，每个 Resident 按权限方案对它的 `resident_id` 单独判定，某个 Resident 失败不影响其他 Resident；结果分别列出发生变化、未变化（本来就处于目标状态）和失败的 Resident。Home 账号面板一次开关一个账号上的 Resident 时，从账号详情取 `open_resident_ids` 或 `closed_resident_ids` 作为 `resident_ids`（`docs/accounts/execution-accounts.md`）。
 
 ### `SetIntakeOpen`
 
@@ -130,7 +130,7 @@ CancelInput 在默认方案中要求对目标 Resident 有 contributor（decisio
 - 参数：`resident_id`、`message_id`。
 - 结果必含 `resident_id`、`message_id` 和 `input_state`；`cursor`、对象形式的 Resident `state` 与 `controls` 为可选快照，停止受理不等待完整对话或状态投影。
 - 停止入口只读取 Lineage 的访问属性和有效成员 ID 来校验归属与权限，不加载组件正文、连线和运行工作状态；Lineage 正在删除或目标已离开有效节点集合时拒绝请求。执行层仍按指定消息及其 Execution 精确取消。普通活动输入的停止意图和可恢复状态发布意图在同一短事务中提交，不等待 Workspace、Conversation 或执行服务读取；恢复发布只处理这次控制，不重投业务。
-- **目标是 Family 门面的消息时**（decision_44cf587c1721，ET 10-06），作用于 Router 转交给成员的那条消息：嵌套 Family 沿转交链找到实际干活的成员，ISA 入口按请求的目标 Resident 检查权限，转交后成员按消息与转交记录执行。回执的 `resident_id`、`message_id` 和 `input_state` 指向成员上的那条消息，完整状态、队列和游标属于该成员，另带 `member_resident_id`、`member_message_id` 和门面原请求 `facade_message_id`。门面保存的原请求和转交身份保持不变，显示按 Family 对话投影处理：成员尚未收到即撤回时，门面只显示“用户已撤回一条信息”，隐藏正文、引用和附件，不补写取消回复；成员已经收到并开始执行后停止时，保留原请求正文及既有输出。投影用成员持久轨迹区分撤回和停止，清空当前 Chat 不改变判断。Router 还没转交的门面消息从门面自己撤回，也只保留撤回提示；普通 Resident 的排队撤回不会因此新增对话消息。
+- **目标是 Family 门面的消息时**（decision_44cf587c1721），作用于 Router 转交给成员的那条消息：嵌套 Family 沿转交链找到实际干活的成员，ISA 入口按请求的目标 Resident 检查权限，转交后成员按消息与转交记录执行。回执的 `resident_id`、`message_id` 和 `input_state` 指向成员上的那条消息，完整状态、队列和游标属于该成员，另带 `member_resident_id`、`member_message_id` 和门面原请求 `facade_message_id`。门面保存的原请求和转交身份保持不变，显示按 Family 对话投影处理：成员尚未收到即撤回时，门面只显示“用户已撤回一条信息”，隐藏正文、引用和附件，不补写取消回复；成员已经收到并开始执行后停止时，保留原请求正文及既有输出。投影用成员持久轨迹区分撤回和停止，清空当前 Chat 不改变判断。Router 还没转交的门面消息从门面自己撤回，也只保留撤回提示；普通 Resident 的排队撤回不会因此新增对话消息。
 
 ### `CancelSubagent`
 

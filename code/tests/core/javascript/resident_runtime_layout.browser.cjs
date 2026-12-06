@@ -1,5 +1,7 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
+const NATIVE = {portal_detail_surface: 'PortalDetailSurface', chat_workspace_runtime_settings: 'PortalChatWorkspaceRuntimeSettings'};
 
 // Production runtime panel, overlay owner and CSS; provider mutations stay in this fixture.
 // The panel shows the account and the parameters on one page, in a dialog and
@@ -24,7 +26,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     });
     await page.goto('http://runtime.fixture.invalid');
     for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'lineage_workbench', 'portal_design_system', 'portal_themes', 'portal_resident_menu']) await page.addStyleTag({url: '/static/' + name + '.css'});
-    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) await page.addScriptTag({url: '/static/' + name + '.js'});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) {
+      await page.addScriptTag(NATIVE[name] ? {content: nativeScript(fixtureStaticPath(name + '.mjs'), NATIVE[name])} : {url: '/static/' + name + '.js'});
+    }
     await page.evaluate(() => {
       window.requests = []; window.saves = []; window.backgroundClicks = 0; window.hostSubmits = 0;
       document.getElementById('background').onclick = () => backgroundClicks++;

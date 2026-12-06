@@ -2,8 +2,6 @@
 
 :module: platform.core
 """
-import pytest
-
 from management_common.operation.identity import operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity, message_origin
 from management_portal.society_service.family import owners as family_owners; from management_portal.society_service.resident import execution_work as resident_execution_work
@@ -49,15 +47,8 @@ def test_resident_familizer_gets_no_inferred_human_contact(lineage, charters):
     member = resident(lineage, 'Member')
     family = ok('Familize', {'lineage_id': lineage, 'resident_ids': [member]}, actor=member)
     facade_id = family['facade_resident_id']
-    with operation_identity_scope(OperationIdentity.for_actor(member, initiated_by=ACTOR)):
-        family_owners.register_familizer(facade_id, member)
     assert _find_resident(facade_id)['family']['human_familizer_id'] == ''
     assert family_owners.recipients(_find_resident(family['steward_resident_id']), message={}) == []
-    family_owners.register_familizer(facade_id, ACTOR)
-    family_owners.register_familizer(facade_id, ACTOR)
-    with pytest.raises(ValueError, match='different human familizer'):
-        family_owners.register_familizer(facade_id, 'another-user')
-    assert _find_resident(facade_id)['family']['human_familizer_id'] == ACTOR
 
 
 def test_role_outage_reaches_actual_creator_through_facade_once(lineage, charters):

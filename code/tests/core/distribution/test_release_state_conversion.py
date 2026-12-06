@@ -121,13 +121,24 @@ def test_receipt_and_permissions_keep_their_issued_fingerprints(distribution_tar
         prior = {'documents': {'default': doc}, 'decisions': {}}
         c.execute('INSERT INTO permission.published_builtins VALUES(true,%s,%s,%s)',
                   (Jsonb(prior['documents']), Jsonb({}), canonical_json_digest(prior)))
+        assert migration.migrate_preservation(c, apply=False) == 1
         assert migration.migrate_preservation(c) == migration.migrate_published_permissions(c) == 1
         assert migration.migrate_preservation(c) == migration.migrate_published_permissions(c) == 0
         row = c.execute('SELECT content,metadata FROM agent.agent_artifacts').fetchone()
         current = row['content']['prepared']
         assert current['schema'] == 'tfi.context-preservation'
         assert current['seed'] == {**old['seed'], 'schema': 'tfi.provider-context-seed'}
-        assert _digest(current) == row['metadata']['prepared_sha256'] == canonical_json_digest(old, allow_nan=False)
+        assert _digest(current) == row['metadata']['prepared_sha256'] == canonical_json_digest(current, allow_nan=False)
+        assert _digest(current) != _digest(old)
+        # A partially converted database may already have canonical labels and the old hash.
+        c.execute("UPDATE agent.agent_artifacts SET metadata=jsonb_set(metadata,'{prepared_sha256}',%s)",
+                  (Jsonb(_digest(old)),))
+        assert migration.migrate_preservation(c) == 1
+        assert migration.migrate_preservation(c) == 0
+        c.execute("UPDATE agent.agent_artifacts SET metadata=jsonb_set(metadata,'{prepared_sha256}',%s)",
+                  (Jsonb('unrelated'),))
+        with pytest.raises(ValueError, match='digest'):
+            migration.migrate_preservation(c)
         updated = c.execute('SELECT * FROM permission.published_builtins').fetchone()
         assert updated['documents']['default'] == {**doc, 'schema': 'tfi.permission-scheme'}
         assert source_digest(updated['documents']['default']) == source_digest(doc)
@@ -206,3 +217,39 @@ def test_view_conversion_keeps_public_and_column_privileges(distribution_target_
         assert migration.migrate_snapshot_views(c) == 0
         assert privileges(c) == grants
         assert c.execute("SELECT has_table_privilege('society_releasing.families','SELECT') AS ok").fetchone()['ok']
+
+
+def test_step_six_preflight_refuses_private_retries_and_unresolved_authors(tmp_path):
+    import json
+    from scripts.maintenance.context_receipt_cutover import verify_reviews
+
+    review = tmp_path / 'original.json'
+    review.write_text(json.dumps({'status': 'submission_failed'}))
+    with pytest.raises(ValueError, match='private review'):
+        verify_reviews(tmp_path)
+    review.write_text(json.dumps({'status': 'blocked'}))
+    assert verify_reviews(tmp_path)['private_terminal'] == 1
+    bindings = tmp_path / 'package-bindings'
+    bindings.mkdir()
+    (bindings / 'package.json').write_text('{"ambiguous":true}')
+    with pytest.raises(ValueError, match='binding'):
+        verify_reviews(tmp_path)
+
+
+def test_step_six_preflight_checks_reservations_and_inflight_tasks(distribution_target_dsn, monkeypatch):
+    from scripts.maintenance import context_receipt_cutover as cutover
+
+    monkeypatch.setattr(cutover, '_database_schema', str)
+    with psycopg.connect(distribution_target_dsn, row_factory=dict_row) as c:
+        c.execute('CREATE SCHEMA service_invocations')
+        c.execute('CREATE TABLE service_invocations.service_invocations(actor text)')
+        c.execute('CREATE SCHEMA business_tasks')
+        c.execute('CREATE TABLE business_tasks.tasks(kind text, ended_at timestamptz)')
+        c.execute("INSERT INTO business_tasks.tasks VALUES('society.service_invocation', NULL)")
+        with pytest.raises(ValueError, match='in progress'):
+            cutover.verify_reservations(c)
+        c.execute('UPDATE business_tasks.tasks SET ended_at=now()')
+        cutover.verify_reservations(c)
+        c.execute("INSERT INTO service_invocations.service_invocations VALUES('alice')")
+        with pytest.raises(ValueError, match='Frozen plan'):
+            cutover.verify_reservations(c)

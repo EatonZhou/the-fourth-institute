@@ -26,5 +26,6 @@ def test_concurrent_component_runtime_updates_do_not_lose_checkpoints(lineage_id
 def test_deleting_component_state_does_not_create_operator_compatibility_state(lineage_id):
     with program_runtime.component_state_transaction(lineage_id, COMPONENT) as state:
         state["cursor"] = "event_1"
-    program_runtime.delete_component_state(lineage_id, COMPONENT)
+    with program_runtime.component_state_transaction(lineage_id, COMPONENT) as state:
+        state.clear()
     assert program_runtime.read_component_state(lineage_id, COMPONENT) == {}

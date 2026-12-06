@@ -46,7 +46,6 @@ _RESOURCE_CLIENT_METHODS = {
     name: getattr(resource_client, name)
     for name in (
         "sync_lineage",
-        "sync_resident",
         "sync_resident_resource_bundles",
         "workspace_id_for_path",
         "project_ids_for_path",
@@ -169,7 +168,7 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     monkeypatch.setattr(knowledge_details, "get_resource_service", lambda: resource)
     monkeypatch.setattr(resource_index_backend, "get_service", lambda: index)
     for method_name in (
-        "sync_lineage", "sync_resident",
+        "sync_lineage",
         "sync_resident_resource_bundles",
     ):
         monkeypatch.delitem(

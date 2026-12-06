@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:37Z"
+  updated_at: "2026-12-06T05:39:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -31,7 +31,6 @@ links:
   - docs/accounts/execution-accounts.md
   - decision_6ad0384e020d
   - decision_850e6248d680
-  - decision_4dea0db1f45a
   - decision_075f66430606
   supersedes: []
   derived_from: []

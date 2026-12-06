@@ -11,8 +11,7 @@ from management_portal.resources.server import ResourceServiceServer
 from management_portal.resources.service import ResourceService
 from management_portal.resources.transport import ResourceServiceClient
 from management_portal.resources.workspace.store import get_workspace_store
-from management_portal.society_service import resource_client
-from management_portal.society_service.resident.workspace_registration import ensure_workspaces
+from management_portal.society_service.resident.workspace_registration import ensure_workspaces, registered_paths
 from tests.support.runtime_configuration_support import configure_runtime
 
 
@@ -22,7 +21,7 @@ OWNER = "resident_bbbb00000001"
 WHEN = "2026-03-04T12:00:00Z"
 
 
-def test_society_workspace_paths_across_retirement_commit(tmp_path, monkeypatch):
+def test_society_workspace_paths_across_retirement_commit(tmp_path):
     configure_runtime(signing_key_path=tmp_path / "signing.key", component="resource")
     path = str(tmp_path / "files")
     store = get_workspace_store()
@@ -33,7 +32,6 @@ def test_society_workspace_paths_across_retirement_commit(tmp_path, monkeypatch)
     thread.start()
     try:
         client = ResourceServiceClient(server.socket_path)
-        monkeypatch.setattr(resource_client, "get_resource_service", lambda: client)
         live = client.workspace_rows([WID, WID, UNKNOWN], include_deleted=True)
         assert live == service.workspace_rows([WID])
         assert set(live) == {WID}
@@ -45,8 +43,8 @@ def test_society_workspace_paths_across_retirement_commit(tmp_path, monkeypatch)
                                      (WID,)).fetchone()
             deletions.record(connection, "workspace", WID, cause="test-workspace-retirement",
                              title=old["title"], owner_id=old["owner_id"], deleted_at=WHEN, deleted_by="actor")
-            assert resource_client.workspace_paths_many([WID], include_deleted=True, connection=connection) == {WID: ""}
-            assert resource_client.workspace_paths_many([WID]) == {WID: path}
+            assert registered_paths([WID], include_deleted=True, connection=connection) == {WID: ""}
+            assert client.workspace_rows([WID])[WID]["path"] == path
             assert WID not in store.descriptors([WID], connection=connection)
             record = {"resident_id": OWNER, "owned_workspace_id": WID, "owned_workspace":
                       {"workspace_id": WID, "path": ""}, "workspace_bindings": []}
@@ -69,11 +67,12 @@ def test_society_workspace_paths_across_retirement_commit(tmp_path, monkeypatch)
         assert client.workspace_ancestors(path) == []
         with pytest.raises(KeyError):
             CollaborationDescriptorStore().get(WID)
-        with pytest.raises(KeyError, match="Missing or deleted Workspace"):
-            resource_client.workspace_paths_many([WID])
-        with pytest.raises(KeyError, match="registration does not exist"):
-            resource_client.workspace_paths_many([WID, UNKNOWN], include_deleted=True)
-        assert resource_client.workspace_paths_many([WID], include_deleted=True) == {WID: ""}
+        with store.database.read() as connection:
+            with pytest.raises(KeyError, match="Missing or deleted Workspace"):
+                registered_paths([WID], connection=connection)
+            with pytest.raises(KeyError, match="registration does not exist"):
+                registered_paths([WID, UNKNOWN], include_deleted=True, connection=connection)
+            assert registered_paths([WID], include_deleted=True, connection=connection) == {WID: ""}
         with pytest.raises(PermissionError):
             server.authenticate("resource.society.workspace_rows", {"actor": "society-service"}, None)
     finally:
@@ -91,6 +90,6 @@ def test_undated_marker_is_a_deletion_and_rollback_leaves_registration_unknown()
             row = store.rows([WID], include_deleted=True, connection=connection)[WID]
             assert row["deleted_at"] is None and row["kind"] == "workspace" and "path" not in row
             assert WID not in store.descriptors([WID], connection=connection)
-            assert resource_client.workspace_paths_many([WID], connection=connection, include_deleted=True) == {WID: ""}
+            assert registered_paths([WID], connection=connection, include_deleted=True) == {WID: ""}
             raise RuntimeError("rollback")
     assert store.rows([WID], include_deleted=True) == {}

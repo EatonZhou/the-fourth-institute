@@ -18,6 +18,12 @@ from tests.support.resident_delivery_test_support import delivery_resident  # no
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401
 
 
+def _publications():
+    """Every stored Pulse publication, read through the store's latest-first query."""
+    with portal_pulse_backend.pulse_publication_store.database().read() as connection:
+        return portal_pulse_backend.pulse_publication_store.latest_items(connection)
+
+
 def call(arguments, caller="bob"):
     return SimpleNamespace(caller=caller, argument=arguments.get, expected_version_for=lambda _object_id: None)
 
@@ -193,7 +199,7 @@ def test_publishing_a_pulse_item_returns_a_stable_publication(monkeypatch):
     assert result["publication"]["publication_id"].startswith("pub_")
     assert result["publication"]["owner"] == "bob"
     assert pulse_tools.publish_pulse_item(call(arguments))["publication"] == result["publication"]
-    assert len(pulse._read_publications()["items"]) == 1
+    assert len(_publications()) == 1
 
 
 def test_unpublish_pulse_item_retracts_by_item(monkeypatch):
@@ -205,7 +211,7 @@ def test_unpublish_pulse_item_retracts_by_item(monkeypatch):
     pulse_tools.publish_pulse_item(call(item))
     with pytest.raises(PermissionError):
         pulse_tools.unpublish_pulse_item(call(item, caller="alice"))
-    assert len(pulse._read_publications()["items"]) == 1
+    assert len(_publications()) == 1
     retracted = pulse_tools.unpublish_pulse_item(call(item))
     assert retracted == {"pulse": {"publications": []}}
-    assert pulse._read_publications()["items"] == []
+    assert _publications() == []

@@ -4,7 +4,7 @@ from __future__ import annotations
 from management_portal.society_service.resident import catalog as resident_catalog
 import copy
 from management_portal.society_service.lineage import lifecycle as lineage_lifecycle, reads as lineage_reads, resident_nodes as lineage_resident_nodes, state as lineage_state
-from management_portal.society_service import principal_hierarchy as hierarchy
+from management_portal.society_service import invariant_locks, principal_hierarchy as hierarchy
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.resident_creation_test_support import _new_session_payload
 
@@ -26,7 +26,7 @@ def make_project_graph(lineage_id, project_id="project_test"):
     through the Lineage state transaction, where the store keeps one principal
     graph per Project.
     """
-    with lineage_state.catalog_mutation_lock("principal-hierarchy", operation="test"), lineage_aggregate.lineage_scope(lineage_id):
+    with invariant_locks.catalog_lock("principal-hierarchy", operation="test"), lineage_aggregate.lineage_scope(lineage_id):
         current = lineage_aggregate.read_lineage(lineage_id, actor="sample_admin")
         candidate = copy.deepcopy(current)
         candidate[hierarchy.FIELD] = hierarchy.lineage_scope(

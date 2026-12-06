@@ -2,11 +2,10 @@
 
 A personal AMA — its Lineage, its Residents and Families, the Workspaces in
 its folder — reaches its owner User, that User's AMA Residents and the
-Portal itself. With the permission system on, its owner may also lend a
-specific action on a specific resource with a temporary credential; the
-scheme checks the live credential and also judges what the rule lets
-through. With it off, only the owner boundary applies and no permission
-engine or credentials are loaded. Everyone else sees it as not found.
+Portal itself. Its owner may also lend a specific action on a specific
+resource with a temporary credential; the live credential is honoured with
+the permission system on or off. With it on, the scheme also judges what
+the rule lets through. Everyone else sees it as not found.
 
 Everyone may deliver a message to an AMA's Resident (DeliverMessage); the
 sender gets the receipt of its own message and nothing of the Conversation.

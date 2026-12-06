@@ -18,7 +18,6 @@ REAL_RUN = resident_handoff.run_shared_search_turn
 REAL_PREPARE = shared_search_invocation.prepare_shared_search_batches
 REAL_BATCH = shared_search_invocation.run_shared_search_batch
 REAL_GET = shared_search_invocation.get_shared_search_invocation
-REAL_READ = shared_search_invocation.read_shared_search_plan
 REAL_CANCEL = shared_search_invocation.cancel_shared_search_invocation
 REAL_FAIL = shared_search_invocation.fail_shared_search_invocation
 
@@ -29,7 +28,6 @@ def connect(runtime, jobs, monkeypatch):
     monkeypatch.setattr(shared_search_invocation, 'prepare_shared_search_batches', REAL_PREPARE)
     monkeypatch.setattr(shared_search_invocation, 'run_shared_search_batch', REAL_BATCH)
     monkeypatch.setattr(shared_search_invocation, 'get_shared_search_invocation', REAL_GET)
-    monkeypatch.setattr(shared_search_invocation, 'read_shared_search_plan', REAL_READ)
     monkeypatch.setattr(shared_search_invocation, 'cancel_shared_search_invocation', REAL_CANCEL)
     monkeypatch.setattr(shared_search_invocation, 'fail_shared_search_invocation', REAL_FAIL)
     original_status = runtime.executions.status
@@ -53,8 +51,8 @@ def test_page_to_formal_owner_keeps_actor_execution_and_agent_data_isolated(runt
     first = jobs.getter(alice['search_id'])
     second = jobs.getter(bob['search_id'])
     assert first['status'] == second['status'] == 'done'
-    first_plan = REAL_READ(job=first, surface=jobs.surface)
-    second_plan = REAL_READ(job=second, surface=jobs.surface)
+    first_plan = runtime.owner.read_plan(job=first, surface=jobs.surface)
+    second_plan = runtime.owner.read_plan(job=second, surface=jobs.surface)
     assert 'service_invocation' not in first and 'service_invocation' not in second
     assert first_plan['resident_id'] == second_plan['resident_id']
     assert first_plan['message_id'] != second_plan['message_id']
@@ -87,12 +85,12 @@ def test_recovery_after_binding_withdrawal_observes_original_receipt_without_dis
         boundary.setattr(shared_search_adapter.semantic_search_jobs, "set_search", interrupt_before_done)
         with pytest.raises(InterruptedPublication):
             shared_search_adapter.run_search_job(job['search_id'], jobs.surface, 1)
-    first = REAL_READ(job=jobs.getter(job['search_id']), surface=jobs.surface)
+    first = runtime.owner.read_plan(job=jobs.getter(job['search_id']), surface=jobs.surface)
     runtime.registry.resolve.side_effect = PermissionError('new invocation grant withdrawn')
     shared_search_adapter.run_search_job(job['search_id'], jobs.surface, 1)
     current = jobs.getter(job['search_id'])
     assert current['status'] == 'done'
-    current_plan = REAL_READ(job=current, surface=jobs.surface)
+    current_plan = runtime.owner.read_plan(job=current, surface=jobs.surface)
     assert current_plan['message_id'] == first['message_id']
     assert current_plan['binding'] == first['binding']
     assert len(runtime.executions.submitted) == 1
@@ -141,7 +139,7 @@ def test_complete_paper_catalog_reaches_formal_owner_and_replays_without_redispa
     current = jobs.getter(job['search_id'])
     assert current['status'] == 'done'
     assert [row['paper_id'] for row in current['results']] == [last_id]
-    receipt = REAL_READ(job=current, surface=jobs.surface)
+    receipt = runtime.owner.read_plan(job=current, surface=jobs.surface)
     requests = list(runtime.executions.submitted)
     assert len(requests) == len(receipt['batches']) == 1
     assert len({request.execution_id for request in requests}) == len(requests)
@@ -155,4 +153,4 @@ def test_complete_paper_catalog_reaches_formal_owner_and_replays_without_redispa
     from management_portal.society_service.runtime.context_task_handlers import run_search
     run_search(job['search_id'], {'search_id': job['search_id'], 'surface': 'paper', 'run_generation': 1})
     assert len(runtime.executions.submitted) == len(requests)
-    assert REAL_READ(job=jobs.getter(job['search_id']), surface=jobs.surface)['plan_fingerprint'] == receipt['plan_fingerprint']
+    assert runtime.owner.read_plan(job=jobs.getter(job['search_id']), surface=jobs.surface)['plan_fingerprint'] == receipt['plan_fingerprint']

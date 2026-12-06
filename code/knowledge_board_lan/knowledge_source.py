@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. Changes to projected fields must update ProjectKnowledgeAdapter.projection_version.\n\nDependencies:\n  - management_portal.resources.project_registry — Projects and the knowledge tag vocabulary\n  - management_common.site.registry — for project-path rewriting\n"
+"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. Changes to projected fields must update ProjectKnowledgeAdapter.projection_version.\n\nDependencies:\n  - management_portal.resources.project_registry — Projects and the knowledge tag vocabulary\n"
 from __future__ import annotations
 
 import hashlib

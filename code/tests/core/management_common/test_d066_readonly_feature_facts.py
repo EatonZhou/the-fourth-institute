@@ -12,6 +12,7 @@ from management_common.postgres.database import PostgresDatabase
 from management_portal.features.chatroom import backend as chatroom_backend, store as chatroom_store; from management_portal.features.home_report import store as home_report_store
 from management_portal.features.notice_board import backend as notice_board_backend, store as notice_store; from management_portal.features.projects import map_store as research_map_store
 from management_portal.resources import registry_store
+from tests.support.runtime_owner_support import reset_registry_store
 
 
 READERS = {
@@ -25,7 +26,7 @@ READERS = {
 @pytest.fixture
 def installed_facts():
     with research_map_store.database().transaction() as c:
-        c.execute("INSERT INTO directions VALUES (%s,%s,%s,false)",
+        c.execute("INSERT INTO directions(direction_id,project_id,created_by) VALUES (%s,%s,%s)",
                   ("direction_0123456789ab", "Alpha", "alice"))
     with notice_store.database().transaction() as c:
         c.execute("INSERT INTO posts(post_id,author,content) VALUES (%s,%s,%s)",
@@ -64,7 +65,7 @@ def test_feature_facts_cold_read_has_no_bootstrap(kind, installed_facts, monkeyp
     research_map_store._database.cache_clear()
     notice_store._database.cache_clear()
     chatroom_store._database.cache_clear()
-    registry_store.reset_registry_store_for_tests()
+    reset_registry_store()
     forbid_bootstrap(monkeypatch)
     assert reader(read_only=True) == expected
 

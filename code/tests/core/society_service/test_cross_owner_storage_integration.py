@@ -19,6 +19,7 @@ from management_portal.workbench.integration import resource_index_backend
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.society_service import domain_ports, resource_client, state_store; from management_portal.society_service.lineage import state as lineage_state; from management_portal.society_service.resident import catalog as resident_catalog, domain_common as resident_domain_common, record_domain as resident_record_domain
+from tests.support.runtime_owner_support import reset_lineage_data_store
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from management_portal.permission_system.access.portal_access_control import PortalAccessStore
 from management_portal.resources import ResourceService
@@ -99,7 +100,7 @@ def test_project_binding_resource_and_execution_follow_real_domain_ports(owners,
     binding, body, request, receipt = attach_and_submit(owners)
     aggregate = assert_separate_owners(owners, binding, body, request)
     assert receipt["execution_id"] == request.execution_id
-    state_store.reset_lineage_data_store_for_tests()
+    reset_lineage_data_store()
     assert lineage_aggregate.read_lineage_state(owners.lineage_id) == aggregate
     reopened_catalog = reopen_resident_catalog(owners)
     assert binding in reopened_catalog.get(owners.resident_id)["workspace_bindings"]
@@ -149,7 +150,7 @@ def test_another_reader_uses_the_same_committed_storage_path(owners, record_prop
         owners, binding, resource_actor=scoped_actor
     )
     assert execution_count(owners) == 1
-    state_store.reset_lineage_data_store_for_tests()
+    reset_lineage_data_store()
     assert resident_record_domain.find_resident(owners.resident_id)["workspace_bindings"] == before_resident["workspace_bindings"]
     reopened_catalog = reopen_resident_catalog(owners)
     assert reopened_catalog.get(owners.resident_id)["workspace_bindings"] == before_resident["workspace_bindings"]

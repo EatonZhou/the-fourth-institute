@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:30Z"
+  updated_at: "2026-12-06T05:39:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -42,7 +42,6 @@ links:
   - decision_850e6248d680
   - docs/routing/session-account-switch.md
   - decision_e30897dd3dc3
-  - decision_4dea0db1f45a
   - docs/usage/usage-attribution.md
   - decision_075f66430606
   - decision_8ac0b5a6c0e5

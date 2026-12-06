@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:41Z"
+  updated_at: "2026-12-06T05:39:37Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -68,9 +68,13 @@ Portal Management 是 Portal 的管理页面，从页面右上角的账号菜单
 | 用户 | 用户名册、资料编辑、新建用户、邀请、登录恢复、删除、最近 50 条审计 | 本文 |
 | 权限表项 | User 与 Resident 名册，选中主体名下的表项和临时凭证（GetEffectivePermissions）；用户分栏的“查看权限表项”按钮打开这里 | decision_5bc3fdfc7eec |
 | 权限方案 | 内置与自定义权限方案的列表，以及规则的可视化编辑、保存与启用 | decision_ea13b85216d0 |
-| 执行设置 | 选择权限方案、设置模型请求计时和未被引用的 Harness 工具产物保留天数（21–365，默认 30） | decision_25eb93d803a4、decision_b820faf42218 |
+| 执行设置 | “权限”组是“权限系统”开关（只向 Portal 管理员显示）和权限方案的选择；另外设置模型请求计时和未被引用的 Harness 工具产物保留天数（21–365，默认 30） | decision_25eb93d803a4、decision_b820faf42218 |
 
 全系统设置只放在管理页面；账号菜单（Menu）只放个人设置。
+
+“权限”组的“权限系统”开关只在调用者是 Portal 管理员（`/api/me` 的 `access.user_category` 为 `portal_admin`）时显示，开关状态取 `/api/me` 的 `access.permission_system_enabled`，勾选表示开启。关闭前弹出确认，说明关闭后所有已登录用户和 Resident 均可访问方案保护的资源；开启时直接切换。切换调用 SetPermissionSystemEnabled（decision_22227d0ad075），失败时在执行设置的状态栏显示服务端错误，开关回到已保存的值。
+
+权限系统关闭时（decision_b820faf42218 §3.1），`/api/me` 的 `access.allows` 对已登录主体都为真，任何已登录 User 都可以打开管理页面，由 `access.allows` 决定的分栏都会显示；按 User 分类显示的部分（数据目录、网络设置和 Portal 实例分栏，以及“权限系统”开关）仍只对 Portal 管理员显示。权限表项和权限方案分栏照常显示，方案和表项照常可以查看和编辑，只是暂不参与判定。
 
 
 执行设置分栏第一次打开时用 GetExecutionSettings 读取全部设置，之后每个控件单独保存：开关切换后立即调用 UpdateExecutionSettings；天数输入在回车或失去焦点时检查，不是范围内整数时恢复已保存的值并提示允许范围，不发送请求，合法且有变化时才保存。保存失败时只恢复这一个控件，并显示服务端错误；保存成功只重画这一个控件，其他输入框里尚未提交的内容保留。
@@ -147,7 +151,7 @@ Portal Management 是 Portal 的管理页面，从页面右上角的账号菜单
 
 ## 管理页分栏
 
-页面按管理对象提供用户、权限表项、权限方案、资源类型、AI 后端、执行设置、数据目录、网络设置和 Portal 实例分栏。管理页面入口与指令授权都由当前模板按指令判定。
+页面按管理对象提供用户、权限表项、权限方案、资源类型、AI 后端、执行设置、数据目录、网络设置和 Portal 实例分栏。权限系统开启时，管理页面入口与指令授权都由当前模板按指令判定；关闭时对已登录主体放行，管理员名单仍只由 Portal 管理员修改。
 
 
 ## 网络设置

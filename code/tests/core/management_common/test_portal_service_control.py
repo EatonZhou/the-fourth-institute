@@ -213,29 +213,6 @@ def test_persisting_enabled_policy_does_not_start_unselected_services(platform):
     assert '--now' not in commands[0]
 
 
-@pytest.mark.parametrize('platform', ['macos', 'windows'])
-def test_unavailable_tree_proof_refuses_before_any_service_operation(platform):
-    commands = []
-    control = ServiceControl(platform=platform, runner=lambda *args, **kw: commands.append(args))
-    with pytest.raises(RuntimeError, match='process-tree proof is unavailable'):
-        control.require_stop_barrier('worker.service')
-    assert commands == []
-
-
-def test_shutdown_proof_checks_all_writer_processes():
-    safe = 'ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup='
-    response = safe
-    def run(*args, **kw):
-        return subprocess.CompletedProcess(args, 0, response, '')
-    control = ServiceControl(platform='linux', runner=run)
-    control.require_stopped('worker.service')
-    for response in ('', safe.replace('MainPID=0', 'MainPID=42'),
-                     safe.replace('ControlPID=0', 'ControlPID=43'),
-                     safe.replace('inactive', 'deactivating'), safe + '/old-tree'):
-        with pytest.raises(RuntimeError, match='has not fully exited'):
-            control.require_stopped('worker.service')
-
-
 def test_paired_requests_use_existing_native_control_job_adapter(tmp_path, monkeypatch):
     from scripts import tfi_development_runtime as paired
     from tests.support.development_runtime_test_support import write_pair

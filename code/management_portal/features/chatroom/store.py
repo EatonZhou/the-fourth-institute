@@ -122,17 +122,6 @@ def enqueue_delivery(connection, chatroom_id, delivery_id, created_at, *, actor=
                            deadline_at=datetime.fromisoformat(created_at) + timedelta(days=7))
 
 
-def migrate_open_deliveries(connection):
-    """Run in the chatroom owner's transaction during the cutover."""
-    rows = connection.execute(
-        "SELECT chatroom_id,id,delivery_json->>'created_at' AS created_at,delivery_json->>'delivered_by' AS actor FROM deliveries "
-        "WHERE delivery_json->>'status' IN ('queued','delivered')"
-    ).fetchall()
-    for row in rows:
-        enqueue_delivery(connection, row['chatroom_id'], row['id'], row['created_at'], actor=row['actor'] or '')
-    return len(rows)
-
-
 def _viewer_states(room):
     """Each member's (read position, muted, unread mentions) as the room holds them."""
     reads, muted, mentions = (room.get(k, {}) for k in ('read_through', 'muted_by', 'user_mentions'))

@@ -7,8 +7,8 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 const {babelParse, traverse} = require('./babel_parse.cjs');
 const parts = {};
-for (const file of ['portal_resident_service', 'lineage_workbench', 'lineage_workbench_chat_detail']) {
-  const source = fs.readFileSync(fixtureStaticPath(file + '.js'), 'utf8');
+for (const file of ['portal_resident_service.mjs', 'lineage_workbench.mjs', 'lineage_workbench_chat_detail.mjs']) {
+  const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
   traverse(babelParse(source), {
     ObjectMethod(p) { if (p.node.key?.name === 'updateWatchboard') parts.service = source.slice(p.node.start, p.node.end); },
     FunctionDeclaration(p) { if (p.node.id?.name === 'updateCurrentResidentWatchboard') parts.ui = source.slice(p.node.start, p.node.end); },

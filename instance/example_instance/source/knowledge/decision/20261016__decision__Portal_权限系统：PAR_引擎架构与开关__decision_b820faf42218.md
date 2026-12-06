@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 113
+  number: 114
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-12-05T19:21:58Z"
+  updated_at: "2026-12-06T05:39:49Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -40,7 +40,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/system_workflows.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/personal_ama.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_engine.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_policy.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_system_switch.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_permission_schemes.py
   related:
   - thinking_3cbdd375ebf8
@@ -56,9 +56,9 @@ links:
   derived_from:
   - thinking_3cbdd375ebf8
 ---
-# Portal 权限系统：PAR 引擎与领域边界
+# Portal 权限系统：PAR 引擎架构与开关
 
-Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行动作 a。它由一个与 Portal 业务无关的通用 PAR 引擎、把 Portal 对象翻译成 PAR 元素的适配层，以及可替换的权限方案组成，全部收在一个权限端口后面。形式模型见 thinking_3cbdd375ebf8；Portal 的默认方案见 decision_600ae27b0538；权限指令见 decision_22227d0ad075。
+Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行动作 a。它由一个与 Portal 业务无关的通用 PAR 引擎、把 Portal 对象翻译成 PAR 元素的适配层，以及可替换的权限方案组成，全部收在一个权限端口后面。Portal 管理员可以用开关关闭整个权限系统，关闭后端口对已登录主体直接放行（第 3.1 节）。形式模型见 thinking_3cbdd375ebf8；Portal 的默认方案见 decision_600ae27b0538；权限指令见 decision_22227d0ad075。
 
 ## 1. 形式基础
 
@@ -82,9 +82,10 @@ Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行�
 Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
   │ 判定请求：执行者、指令、参数           │ 对象变化：创建、移动、删除
   ▼                                        ▼
-权限端口 permission_system（统一判定入口）
-  ├─ administrators.py：Portal 管理员保底，在方案之前判定；categories.py：User 分类（Portal 管理员、一般用户、实习用户）；inline.py：随任务凭证的结束与 Project 改名改写树路径（只写 SQL，不加载引擎）
-  └─ par.py：PAR 引擎读取启用方案的实例
+权限端口 permission_system（统一判定入口；开关决定是否判定）
+  ├─ 关闭：端口对已登录主体直接放行，不问引擎；SetPermissionSystemEnabled 仍只给 Portal 管理员；权限指令照常可用，方案与实例照常维护
+  ├─ 两种状态共用 administrators.py：Portal 管理员保底，在方案之前判定；categories.py：User 分类（Portal 管理员、一般用户、实习用户）；inline.py：随任务凭证的结束与 Project 改名改写树路径（只写 SQL，不加载引擎）
+  └─ 开启 → par.py：PAR 引擎读取启用方案的实例
         ① 请求适配层 requests.py      指令 → 一组 (p, a, r)
         ② 事实适配层 facts.py         Portal 对象 → 实例中的位置与表项
         ③ 通用 PAR 引擎 engine/       实例存储、单次判定、反向查询、拒绝原因
@@ -92,38 +93,44 @@ Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
         ⑤ 方案仓库 scheme/repository.py    内置方案、自定义方案、启用的方案
         ⑥ 临时凭证 temporary.py       签发、撤销、过期
         ⑦ 管理与分析 management.py    有效权限、试判定、临时凭证；解释与可达性审计只留接口
-        ⑧ 方案与表项指令 schemes.py   方案的读取、创建、修改、删除与启用，实例节点与表项的读写；按方案判定
+        ⑧ 方案与表项指令 schemes.py   方案的读取、创建、修改、删除与启用，实例节点与表项的读写；开关开或关都可用
 ```
 
 依赖只朝下：业务层只调用端口；只有 ① 和 ② 了解 Portal 的对象和指令；③ 只认识 PAR 的树、表和元素 ID，可以单独测试；④ ⑤ 只处理方案规则；⑧ 读写方案和实例，经 ② 生成或补齐实例。
 
-### 3.1 权限端口、管理员保底与个人 AMA
+### 3.1 权限端口与开关、管理员保底与个人 AMA
 
 方案授权的业务调用只问指令，不另问抽象等级。viewer、contributor、admin 是默认方案 A 树上的普通节点；本节明定的 Portal 管理员保底和第 4 节的固定领域角色另按各自边界检查。业务代码要知道的每件事，都改写成“它保护的那条指令在这里能不能通过”：
 
 - 一次调用能否执行：`authorize_instruction`、`authorize_reads`、`readable_ids`。
 - `permitted(actor, 指令, 参数, 资源列表)`：只判定该指令声明在这个参数上的判定槽，逐个资源给出能否通过；`permitted_ids` 返回能通过的资源集合。例如列表中每个 Lineage 的按钮问 UpdateLineage、DeleteLineage 等指令的 `lineage_id`；Workspace 文件按它所属的 Workspace 判定，读问 ReadResource、写问 UpdateWorkspaceFile 的 `address`（第 5.5 节）；Workbench 目录按 GetProject 过滤可读 Project。指令的固定槽（例如对“Portal 运维”的 `@admin`）先判定，不通过时所有资源都不通过；没有判定槽在这个参数上时按固定槽的结果给出。
-- `allows(actor, 指令, 参数)`：按完整调用判定，供页面开关和设置项使用；`allows_each` 对同一组参数一次给出多条指令的结果。**页面上的一个按钮只问它自己那条指令**：对象的列表或详情结果带 `allows: {指令名: bool}`，按钮按点击时实际调用的指令显示或停用，不用一个 `can_manage` 代表多个按钮，也不借用另一条指令的结果。当前带 `allows` 的结果：GetPermissionSystem（方案的四条写指令按启用方案判定；表项的三条写指令按每行的 r 判定，这里恒为 true，按钮看 ListPermissionEntries 的 `allows`）、Lineage 列表（UpdateLineage、DeleteLineage、CreateResident、UpdateResident、CreateWorkspaceHandoff）、Resident 会话投影（DeliverMessage、UpdateResidentSettings、SetIntakeOpen（打开与关闭接单共用）、RestartSession、CancelInput、UpdateResident、ApplyLineageChanges（删除 Resident），以及在本 Lineage 中分支的 ForkResident；输入框能否发送也取 DeliverMessage）、定时与自动触发监控的每一行（ApplyLineageChanges、SetComponentPaused（暂停与恢复共用）、TriggerEvent、CancelScriptRun、UpdateResidentSettings、CancelInput）、Workbench（UpdateResource）、给出 `r` 的 ListPermissionEntries（在这个 r 上的 CreatePermissionEntry、DeletePermissionEntry，供项目与 Lineage 菜单的授予和删除按钮）、Workspace 文件预览（保存按钮的 UpdateWorkspaceFile）。页面已改读 `allows`，`can_manage` 已从全部结果中删除；会话投影、Resident 文件夹和 Workspace 文件预览中的 `permissions`（`can_edit_resident_file`、`can_create_fork`、`can_edit_task_folder`）也已删除：预览保存只看 `allows.UpdateWorkspaceFile`，且文件必须有 Workspace 地址；消息菜单的分支入口要求后端支持分支（`backend_capabilities.portal_fork`）且 `allows.ForkResident` 为 true。`/api/me` 的 `access.allows` 报告 CreateUser、GetExecutionSettings、UpdateExecutionSettings、ActivatePermissionScheme、UpdateProviderAccount、CreateTerminal、ListResourceTypes、SetResourceTypeEnabled、ListProviders、ListProviderAccounts、RegisterProviderAccount、DeleteProviderAccount、DeleteModelApi、GetProviderAccountConfiguration、UpdateProviderAccountConfiguration（另有调用者自己的 `user_category`），管理页入口、执行设置、账号调度表单和 Society 页面的终端组件据此显示；对 Portal 管理员，ActivatePermissionScheme 两项永远为 true（Portal 管理员保底）；管理页用户表单（包括 User 分类）按该行的 `allows.UpdateUser` 判断，为 false 时只读，管理员名单相关字段仍须结合 `user_category` 限制，见本节保底规则；执行设置在服务端同样按 Get/UpdateExecutionSettings 判定；修改账号状态问 DeleteUser；把运行身份设为其他 User 问对该 User 的 UpdateUser；每个打开 Terminal 的入口问 CreateTerminal。
-- `users_permitted(指令, 参数, 资源)`：启用方案实例中让这条指令在该资源上通过的、未停用且不过期的表项所点名的活跃 User，Lineage 自动失败通知按 UpdateLineage 取收件人；表项写在 User 分类节点上时，该分类的每个 User 都算在内，写在更上层节点（全部 User、全部主体）上的不点名任何人。
-- `user_categories()`、`user_category(用户名)`、`set_user_category(...)`：User 分类这项事实，保存在账号记录的 `category` 字段，由账号领域维护（UpdateUser 的 `changes.category`，第 3.3 节）。设为或取消 Portal 管理员只有 Portal 管理员能做（下文“Portal 管理员保底”）；一般用户与实习用户之间的调整按方案判定。用户列表和 `/api/me` 读取它。
+- `allows(actor, 指令, 参数)`：按完整调用判定，供页面开关和设置项使用；`allows_each` 对同一组参数一次给出多条指令的结果。**页面上的一个按钮只问它自己那条指令**：对象的列表或详情结果带 `allows: {指令名: bool}`，按钮按点击时实际调用的指令显示或停用，不用一个 `can_manage` 代表多个按钮，也不借用另一条指令的结果。当前带 `allows` 的结果：GetPermissionSystem（方案的四条写指令按启用方案判定；表项的三条写指令按每行的 r 判定，这里恒为 true，按钮看 ListPermissionEntries 的 `allows`）、Lineage 列表（UpdateLineage、DeleteLineage、CreateResident、UpdateResident、CreateWorkspaceHandoff）、Resident 会话投影（DeliverMessage、UpdateResidentSettings、SetIntakeOpen（打开与关闭接单共用）、RestartSession、CancelInput、UpdateResident、ApplyLineageChanges（删除 Resident），以及在本 Lineage 中分支的 ForkResident；输入框能否发送也取 DeliverMessage）、定时与自动触发监控的每一行（ApplyLineageChanges、SetComponentPaused（暂停与恢复共用）、TriggerEvent、CancelScriptRun、UpdateResidentSettings、CancelInput）、Workbench（UpdateResource）、给出 `r` 的 ListPermissionEntries（在这个 r 上的 CreatePermissionEntry、DeletePermissionEntry，供项目与 Lineage 菜单的授予和删除按钮）、Workspace 文件预览（保存按钮的 UpdateWorkspaceFile）。页面已改读 `allows`，`can_manage` 已从全部结果中删除；会话投影、Resident 文件夹和 Workspace 文件预览中的 `permissions`（`can_edit_resident_file`、`can_create_fork`、`can_edit_task_folder`）也已删除：预览保存只看 `allows.UpdateWorkspaceFile`，且文件必须有 Workspace 地址；消息菜单的分支入口要求后端支持分支（`backend_capabilities.portal_fork`）且 `allows.ForkResident` 为 true。`/api/me` 的 `access.allows` 报告 CreateUser、GetExecutionSettings、UpdateExecutionSettings、ActivatePermissionScheme、UpdateProviderAccount、CreateTerminal、ListResourceTypes、SetResourceTypeEnabled、ListProviders、ListProviderAccounts、RegisterProviderAccount、DeleteProviderAccount、DeleteModelApi、GetProviderAccountConfiguration、UpdateProviderAccountConfiguration（另有调用者自己的 `user_category` 和权限系统开关状态 `permission_system_enabled`），管理页入口、执行设置、账号调度表单和 Society 页面的终端组件据此显示；对 Portal 管理员，ActivatePermissionScheme 永远为 true（Portal 管理员保底）；执行设置中的权限系统开关只对 `user_category` 为 Portal 管理员的 User 显示；管理页用户表单（包括 User 分类）按该行的 `allows.UpdateUser` 判断，为 false 时只读，管理员名单相关字段仍须结合 `user_category` 限制，见本节保底规则；执行设置在服务端同样按 Get/UpdateExecutionSettings 判定；修改账号状态问 DeleteUser；把运行身份设为其他 User 问对该 User 的 UpdateUser；每个打开 Terminal 的入口问 CreateTerminal。
+- `users_permitted(指令, 参数, 资源)`：启用方案实例中让这条指令在该资源上通过的、未停用且不过期的表项所点名的活跃 User，Lineage 自动失败通知按 UpdateLineage 取收件人；表项写在 User 分类节点上时，该分类的每个 User 都算在内，写在更上层节点（全部 User、全部主体）上的不点名任何人。开关关闭时同样按启用方案的实例作答。
+- `user_categories()`、`user_category(用户名)`、`set_user_category(...)`：User 分类这项事实，保存在账号记录的 `category` 字段，由账号领域维护，开关开或关都可读写（UpdateUser 的 `changes.category`，第 3.3 节）。设为或取消 Portal 管理员只有 Portal 管理员能做（下文“Portal 管理员保底”）；一般用户与实习用户之间的调整在开关开启时按方案判定，关闭时已登录主体都能做。用户列表和 `/api/me` 读取它。
 
 对象变化时也只通知端口：`sync_resource`（创建或修改，携带记录；删除记录也走这里）、`unregister_resources`、`sync_user`、`rename_element`（Project 改名时改写全部方案实例中的树路径）。权限指令通过 `manage` 进入。
 
+**权限系统开关。** Portal 管理员用 `SetPermissionSystemEnabled`（`enabled`）开启或关闭权限系统，页面上是 Portal 管理“执行设置”中“权限”组的“权限系统”开关，关闭前要求确认。开关保存在权限 schema 状态行的 `enforcement_enabled` 列，默认开启，没有这一行或这一值时按开启处理。切换在一个事务中写入新值；值确有变化时，同一事务把权限实例的版本加一，各进程的判定缓存随之失效。每次判定都读取保存的值，所以新值从下一次判定起在所有进程生效。开关状态由 GetPermissionSystem 的 `enabled` 和 `/api/me` 的 `access.permission_system_enabled` 报告。
 
-**管理员保底。** 启用方案可以限制一般管理权限。端口按管理员身份单独核验以下操作，保证可以恢复到可用的方案。
+**关闭就是没有权限系统。** 开关关闭时，端口不问引擎，只检查调用者已登录（有效的 User、Resident 或 Portal 自身）：`authorize_instruction`、`authorize_reads`、`readable_ids`、`allows`、`allows_calls`、`allows_roles`、`allows_elements`、`element_decisions` 和 `permitted` 对已登录主体一律放行，包括 CreateTerminal；GetPermissionSystem 与 ListPermissionEntries 返回的编辑器和表项按钮 `allows` 全部为 true；论文目录的权限增量读取也不再按方案筛选；每轮注入 Resident 的权限说明改为说明权限系统已关闭、调用不按方案检查。唯一的例外是 `SetPermissionSystemEnabled` 本身：开关开或关时都只有 Portal 管理员能调用，这项检查在任何方案判定之前。一般用户与实习用户之间的分类调整同样放行，开启时由方案对 UpdateUser 的要求判定。管理员名单的变更规则在账号事务中执行，开关关闭时同样生效（见下文“管理员保底”）。权限系统之外的领域规则不受开关影响，包括个人 AMA 的私有性、Family 角色和第 4 节列出的其他固定规则。
 
-- Portal 管理员始终可以列出及启用方案。指令判定、allows、编辑器和试判定遵循同一规则。
-- 管理员名单只有 Portal 管理员能改：把其他 User 设为或取消 Portal 管理员，停用、启用或删除管理员账号（删除或停用管理员等同于取消其管理员身份）；不能对自己做。管理员做这类只改名单的调用（UpdateUser 的 `changes` 只含 `category`、`status`，或删除管理员）时也不问方案；非管理员一律以 `instruction.forbidden` 拒绝。一般用户与实习用户之间的调整不在名单之内，按方案判定。管理员不能取消自己，但两位管理员可能同时互相停用；所以名单变更的检查和写入在同一个账号事务里进行，持有 identity 锁（`administrators.list_change`），并发的变更依次判定，后一个看到前一个的写入。取消管理员的写入完成后，如果已经没有启用中的 Portal 管理员，整次回滚。删除管理员时先在这个事务里停用账号，其余删除步骤（包括调用 SocietyService）在事务之后进行。管理员只能是 User，Resident 没有分类，永远不在名单上。
-- 管理员的个人 AMA Resident 按主人判定，可以列出、启用方案及维护管理员名单，不能取消、停用或删除自己的主人。名单只包含 User。
+关闭期间方案、实例、表项和临时凭证照常可以查看和编辑，也照常维护，只是不参与判定。全部权限指令（第 3.7 节）在两种状态下由同一份代码处理，区别只在入口的调用者校验：开启时按指令的判定槽与启用方案的分类判定，关闭时任何已登录主体都可以调用。对象变化照常写入启用方案的实例，定时补齐照常运行；ActivatePermissionScheme 照常补齐目标方案的实例并切换；临时凭证照常签发、续期和撤销；有效权限、试判定和临时凭证列表按启用方案的实例作答。再次开启时不需要补齐或重新生成，从下一次判定起按启用方案当时的实例判定。
+
+**管理员保底。** 启用方案可以限制一般管理权限，包括写方案的人自己。端口按管理员身份单独核验以下操作，在方案之前判定，开关开或关、启用哪套方案时都一样，方案无法收回，保证管理员可以恢复到可用的方案。需要所有人都不受方案约束时，管理员关闭开关。
+
+- Portal 管理员始终可以开关权限系统（`SetPermissionSystemEnabled`），也始终可以列出及启用方案。指令判定、allows、编辑器和试判定遵循同一规则。
+- 管理员名单只有 Portal 管理员能改：把其他 User 设为或取消 Portal 管理员，停用、启用或删除管理员账号（删除或停用管理员等同于取消其管理员身份）；不能对自己做。开关关闭时同样只有管理员能改。管理员做这类只改名单的调用（UpdateUser 的 `changes` 只含 `category`、`status`，或删除管理员）时也不问方案；非管理员一律以 `instruction.forbidden` 拒绝。一般用户与实习用户之间的调整不在名单之内，开关开启时按方案判定，关闭时放行。管理员不能取消自己，但两位管理员可能同时互相停用；所以名单变更的检查和写入在同一个账号事务里进行，持有 identity 锁（`administrators.list_change`），并发的变更依次判定，后一个看到前一个的写入。取消管理员的写入完成后，如果已经没有启用中的 Portal 管理员，整次回滚。删除管理员时先在这个事务里停用账号，其余删除步骤（包括调用 SocietyService）在事务之后进行。管理员只能是 User，Resident 没有分类，永远不在名单上。
+- 管理员的个人 AMA Resident 按主人判定，可以开关权限系统、列出和启用方案及维护管理员名单，不能取消、停用或删除自己的主人。名单只包含 User。
 - 新部署时第一个创建的账号在同一事务中成为 Portal 管理员，不论它来自设置链接、普通邀请还是 CreateUser；已删除账号留下的记录也算账号。首个管理员设置链接只在 Portal 还没有任何账号时可用，自己不授予任何东西，管理员身份来自这条规则。
 - 名单仍保存在账号记录的 `category = portal_admin`，方案的 `@portal_admins` 节点照旧从它收人；保底只决定谁能设、清 `portal_admin`，以及上面两条无条件放行。
+- 保底只管开关、管理员名单和启用方案。开关关闭时，管理员账号的密码、访问令牌、找回邮箱和登录会话与其他账号一样，任何已登录的 User 都能修改（ResetUserPassword、CreateUserAccessToken、UpdateUser 改 `recovery_email`、RevokeUserSessions）。
 
-规则由 permission_system/administrators.py 提供。指令 schema 对列出和启用方案、管理员分类、状态和删除操作声明管理员边界。
+规则由 permission_system/administrators.py 提供，不加载引擎。GetInstructionSchema 的 `permission.portal_admin` 对 SetPermissionSystemEnabled、ListPermissionSchemes、ActivatePermissionScheme、GetPermissionSchemeActivationPreview、UpdateUserCategory、UpdateUserStatus、DeleteUser 写出这条保底，开关关闭时也写。
 
 
-“个人 AMA 归所有者”不是权限规则，端口中没有它。它是 Society 对个人 AMA 的规定。共用的登记所有者查询和私有性判定函数位于 `permission_system/personal_ama.py`：Society 在进入权限端口前执行私有性判定，权限实现复用登记所有者查询来判定主体代表关系。私有性判定独立生效；所有者本人或其既有 AMA 签发的精确资源/动作临时委托由私有边界核对活跃临时行，其余主体仍隔离；别人的 AMA 对其余主体不存在，拒绝报告为 not found，不说成权限问题。规定放过的对象再按方案判定（Lineage 问 GetLineage，Resident 问 GetResident），列表、目录和监控按同一读判定隐去调用者读不到的对象；这类过滤调用 `readable_ids`，被过滤掉的对象不写“permission refused”日志。规定的内容与投递例外见第 5.5 节和 decision_bd5217d08c09。
+“个人 AMA 归所有者”不是权限规则，端口中没有它。它是 Society 对个人 AMA 的规定。共用的登记所有者查询和私有性判定函数位于 `permission_system/personal_ama.py`：Society 在进入权限端口前执行私有性判定，权限实现复用登记所有者查询来判定主体代表关系。私有性判定在开关开或关时都生效；所有者本人或其既有 AMA 签发的精确资源/动作临时委托由私有边界核对活跃临时行，其余主体仍隔离；别人的 AMA 对其余主体不存在，拒绝报告为 not found，不说成权限问题。开关开启时，规定放过的对象再按方案判定（Lineage 问 GetLineage，Resident 问 GetResident），列表、目录和监控按同一读判定隐去调用者读不到的对象；这类过滤调用 `readable_ids`，被过滤掉的对象不写“permission refused”日志。规定的内容与投递例外见第 5.5 节和 decision_bd5217d08c09。
 
-私人 AMA 的所有者隔离由 Society 执行。仅所有者、代表所有者的 AMA 与 Portal 自身可读取私域；消息投递和显式授权的例外见后文。
+私人 AMA 的所有者隔离由 Society 执行，开关关闭时同样生效。仅所有者、代表所有者的 AMA 与 Portal 自身可读取私域；消息投递和显式授权的例外见后文。
 
 
 
@@ -147,8 +154,8 @@ Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
 个人 AMA 的 Lineage 按方案规则放置，事实层没有特殊处理：个人 Lineage 的事实以所有者的个人空间和所有者 User 为关系对象（不属于任何 Project），方案的规则节点用 `under` 指定按哪种关系放置（第 5.9 节）。一类对象在一棵树中可以有多个规则节点，每个节点按一种关系放置，事实按自己有的关系选用第一个匹配的节点。默认方案在 R 树“个人空间”下放“个人 AMA”（`under: personal_space`）；P 树中个人 Lineage 没有 Project，按“每个 Lineage”的“没有关系时”放在“Resident”下；其中的 Resident 随 Lineage 放置（decision_600ae27b0538 §2、§3）。AMA Resident 与主人权限相同不依赖放置，由引擎保证（第 5.5 节）。事实仍带所有者 User 这层关系，方案可以用 `under: user` 把个人 Lineage 放在所有者名下。关系对象尚未放上树时，对象按规则节点“没有关系时”的去处放置，不为关系对象预留位置。没有放进 P 树的主体落在 P 树默认节点下，默认方案为不带分类的“User”节点。
 
 - 写入时机（第 5.7 节）：Lineage、Resident、Family 的描述投影在 ResourceService 保存描述的同一数据库事务中更新实例；Project 在登记记录的事务中（`project_registry.mutate` 的 `before_commit`）、聊天室在房间记录的事务中、帖子在帖子记录的事务中更新。知识条目、论文、skill、repo、article、experiment、Workbench、device 等经 ResourceService 登记的资源由文件或各自的存储写入，没有可共享的数据库事务，仍在提交后紧接着更新；User 在创建或删除账号时更新。
-- 事实从对象记录读取：创建者是记录的 `created_by`（帖子是作者），Resident 处理某位 User 的输入时创建的对象另有 `created_for`，两者都是创建者。权限端口的 `creation_fields` 给创建对象的存储计算这两项：`on_behalf_of` 从调用上下文的执行 ID 找到这一轮（必须是该 Resident 正在运行的执行），取其输入消息经认证的发起 User（decision_600ae27b0538 §4）。只有现存的 User 或 Resident 作为创建者得到表项，导入脚本这类创建者不得到。Family 的 steward 和聊天室成员同样每次从对象记录读取。User 分类保存在账号记录的 `category` 字段；方案中声明了 `user_category` 的分类节点收下该分类的 User，改分类就是在 P 树中移动；没有记录的 User 是一般用户。
-- **生成实例**（`generate`）：ResourceService 读取全部现有对象——账号、Project 登记、协作描述、不在资源索引中的功能对象（聊天室、帖子，由各功能经功能登记的 `permission.records` 接入点提供，decision_15aab18c0ab3）和资源索引中的全部记录——在一个事务内写出两棵树和规则给出的全部表项，记录实例由哪版规则生成（`rules_digest`，规则中树和表项的摘要，不含标题）以及这版规则的全文（`rules`）。实例中的编辑不保留，临时凭证保留。创建方案（不复制时）、修改方案规则时生成；ResourceService 启动并完成索引预热后，只让发布改变了规则的内置方案自己的实例跟随新规则（实例的 `rules_digest` 与当前内置规则不同），按新规则重新生成并写回实例中的编辑（第 5.11 节）；从未生成过实例的内置方案只在它正被启用时生成。随后对来源内置规则已变化的复制品做三方合并，只有树或表规则变化时才重新生成复制品的实例，同样写回实例中的编辑；其他自定义方案的实例在启动时不动。对象增量同步读取当前启用方案。
+- 事实从对象记录读取：创建者是记录的 `created_by`（帖子是作者），Resident 处理某位 User 的输入时创建的对象另有 `created_for`，两者都是创建者。权限端口的 `creation_fields` 给创建对象的存储计算这两项：`on_behalf_of` 从调用上下文的执行 ID 找到这一轮（必须是该 Resident 正在运行的执行），取其输入消息经认证的发起 User（decision_600ae27b0538 §4）。只有现存的 User 或 Resident 作为创建者得到表项，导入脚本这类创建者不得到。Family 的 steward 和聊天室成员同样每次从对象记录读取。User 分类保存在账号记录的 `category` 字段，开关关闭时也读写这里；方案中声明了 `user_category` 的分类节点收下该分类的 User，改分类就是在 P 树中移动；没有记录的 User 是一般用户。
+- **生成实例**（`generate`）：ResourceService 读取全部现有对象——账号、Project 登记、协作描述、不在资源索引中的功能对象（聊天室、帖子，由各功能经功能登记的 `permission.records` 接入点提供，decision_15aab18c0ab3）和资源索引中的全部记录——在一个事务内写出两棵树和规则给出的全部表项，记录实例由哪版规则生成（`rules_digest`，规则中树和表项的摘要，不含标题）以及这版规则的全文（`rules`）。实例中的编辑不保留，临时凭证保留。创建方案（不复制时）、修改方案规则时生成；ResourceService 启动并完成索引预热后，只让发布改变了规则的内置方案自己的实例跟随新规则（实例的 `rules_digest` 与当前内置规则不同），按新规则重新生成并写回实例中的编辑（第 5.11 节）；从未生成过实例的内置方案只在它正被启用时生成，开关开或关都一样。随后对来源内置规则已变化的复制品做三方合并，只有树或表规则变化时才重新生成复制品的实例，同样写回实例中的编辑；其他自定义方案的实例在启动时不动。对象增量同步读取当前启用方案，开关开或关都写入它的实例。
 - **补齐**（`complete`）：把已保存的实例带到现有对象的状态，保留实例中已有的每一行：新对象按规则加入，移动的对象改位置，删除的对象连同指名它的表项离开，关系变化换掉关系表项。启用方案时补齐；ResourceService 完成索引预热后对启用方案补齐一次，之后每小时一次，修复提交后同步遗漏的资源（第 5.7 节）。启动和定时补齐无人值守，将移出的对象超过 100 个时整次不写入并记日志，因为这多半是事实读少了；补齐只在启用方案已有实例时运行，从不重新生成。`dry_run` 只报告数量。生成和补齐都在开始时锁住实例表，增量变化等它们提交后再写。
 
 ### 3.4 通用 PAR 引擎
@@ -165,7 +172,7 @@ Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
 
 编译器检查结构：三棵树各有一个根、父节点都已声明、没有环；分类节点不挂在规则节点下；`user_category` 只写在 P 树分类节点上，取值有效且不重复；每类对象在一棵树里按同一关系只有一个规则节点，并且确实有它声明的放置关系；`otherwise` 是本树分类节点；节点规则只引用分类节点，关系规则的关系取自固定种类并只用于它适用的对象（“所属”还要求方案在 P 树放置这类对象）；一条表项不能同时有 `p` 和 `relation`；`instructions` 中的每个 A 元素都由某条指令声明，`a` 是 A 树分类节点，`r` 只写在固定槽上且是 R 树分类节点。判定槽本身的结构（参数已声明、via 与类型互斥、place 的参数路径已声明）在指令声明构造时检查，登记情况由声明规则测试核对。错误逐条返回，每条带规则中的 JSON 路径。这项检查只针对新建和修改的规则：读取已有方案（内置或已保存）时，分类中本 Portal 没有声明的 A 元素被跳过并在日志中告警一次，规则对其余元素照常生效，读出的规则也不含这些元素，所以复制或修改后保存时它们随之去掉。打包时摘掉一个功能，它的指令随之消失，方案不因此无法编译（decision_15aab18c0ab3）。编译器不检查表规则之间的含义，例如 deny 覆盖范围内的 permit 照常编译。
 
-方案仓库：内置方案的规则以文件随代码发布，由发布或安装器在已验证源码快照内显式安装方案原文及同源判定槽；普通读取、构造和启动只使用已安装快照，不从工作树同步声明，内置原文永不原地修改；自定义方案的规则保存在 `permission.schemes`，带版本号，修改按版本比较后写入。启用的方案记录在 `permission.state`；启用的方案不能删除，删除自定义方案时连同它的实例一起删除。内置方案的规则只读，方案本身可以直接使用：可以启用，它的实例照常增删表项、停用行、签发临时凭证；要改规则，先用 CreatePermissionScheme 复制（连同实例）为自定义方案（第 5.11 节）。线上启用的是默认方案。内置方案只有**默认方案**：Portal 的分级权限规则，见 decision_600ae27b0538。
+方案仓库：内置方案的规则以文件随代码发布，由发布或安装器在已验证源码快照内显式安装方案原文及同源判定槽；普通读取、构造和启动只使用已安装快照，不从工作树同步声明，内置原文永不原地修改；自定义方案的规则保存在 `permission.schemes`，带版本号，修改按版本比较后写入。启用的方案记录在 `permission.state`，开关开或关含义相同；启用的方案不能删除，删除自定义方案时连同它的实例一起删除。内置方案的规则只读，方案本身可以直接使用：可以启用，它的实例照常增删表项、停用行、签发临时凭证；要改规则，先用 CreatePermissionScheme 复制（连同实例）为自定义方案（第 5.11 节）。线上启用的是默认方案。内置方案只有**默认方案**：Portal 的分级权限规则，见 decision_600ae27b0538。需要所有人都能做所有事时，由管理员关闭开关，不另设全开方案。
 
 发布快照保存在权限属主的 published_builtins 表，结构由显式 Store.install 安装，内容由 install_published_builtins 安装。缺失时明确失败，不退回工作树、不放宽授权。安装不重建现有实例、不改用户编辑、来源基准、临时凭证或审计；相同内容重试不改版本。实例生成、已保存分类过滤、来源跟随和三路合并使用这份发布判定槽；运行时槽结构未发布或不一致时不能按旧结构获得授权。进程在安装完成后加载固定快照，只有权限 builtin JSON 发生变化时也须沿实际加载方案仓库的消费者正常激活。原有启动来源跟随、三路合并、用户删除/编辑恢复与授权差合同继续适用。
 
@@ -173,11 +180,11 @@ Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
 
 ### 3.6 临时凭证
 
-临时凭证把签发者此刻持有的权限交给接收者，保存在方案实例的 permit 行中。签发、随任务结束、按时长到期、续期、撤销以及重新生成时的处理统一见第 5.6 节；正式指令参数与返回见 decision_22227d0ad075。
+临时凭证把签发者此刻持有的权限交给接收者，保存在方案实例的 permit 行中。签发、随任务结束、按时长到期、续期、撤销以及重新生成时的处理统一见第 5.6 节；正式指令参数与返回见 decision_22227d0ad075。开关关闭时凭证照常签发、续期和撤销，只是不参与判定（第 3.1 节）。
 
 ### 3.7 管理与分析
 
-权限指令的作用和参数见 decision_22227d0ad075：读取启用方案、方案的增删改与启用、读取和搜索树上的节点、按三棵树的节点和范围列出表项、增改删实例表项、查看主体的有效权限、试判定、临时凭证；User 分类由用户指令 UpdateUser 的 `changes.category` 修改（decision_6eac174d85bf）。方案与表项指令在 `schemes.py` 中；写表项只按指令的判定槽与方案的分类判定：启用方案实例中的一行，调用者要能在这行的 r 上通过 CreatePermissionEntry；其他方案实例中的行，调用者要能通过 UpdatePermissionScheme。写入只检查 p、a、r 是方案树上的节点或有效主体，不检查表项之间的含义。查看主体的有效权限、试判定和临时凭证列表，由指令对 `principal_id` 声明要求，把这个 User 或 Resident 当作 R 树上的资源判定；ListPermissionEntries 的 `p` 与 `r` 至少给一个，各按自己的声明要求判定，不再有“省略即列出自己”。GetEffectivePermissions 按 A 树每个分类节点给出覆盖范围（`coverage`），User 另报 `user_category`，CheckPermission 用 `a` 与 `resource_id` 试判定一个节点。拒绝解释的展示和可达性审计（Reach）只在管理模块中保留接口，暂不实现。
+权限指令的作用和参数见 decision_22227d0ad075：开关权限系统、读取启用方案、方案的增删改与启用、读取和搜索树上的节点、按三棵树的节点和范围列出表项、增改删实例表项、查看主体的有效权限、试判定、临时凭证；User 分类由用户指令 UpdateUser 的 `changes.category` 修改（decision_6eac174d85bf）。方案与表项指令在 `schemes.py` 中，两种状态共用；写表项只按指令的判定槽与方案的分类判定：启用方案实例中的一行，调用者要能在这行的 r 上通过 CreatePermissionEntry；其他方案实例中的行，调用者要能通过 UpdatePermissionScheme。写入只检查 p、a、r 是方案树上的节点或有效主体，不检查表项之间的含义。查看主体的有效权限、试判定和临时凭证列表，由指令对 `principal_id` 声明要求，把这个 User 或 Resident 当作 R 树上的资源判定；ListPermissionEntries 的 `p` 与 `r` 至少给一个，各按自己的声明要求判定，不再有“省略即列出自己”。GetEffectivePermissions 按 A 树每个分类节点给出覆盖范围（`coverage`），User 另报 `user_category`，CheckPermission 用 `a` 与 `resource_id` 试判定一个节点。拒绝解释的展示和可达性审计（Reach）只在管理模块中保留接口，暂不实现。
 
 User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章形式展示主体的表项（Portal 管理员分类节点上的表项显示为一枚独立的奖章），奖章标出表项的 A 节点，颜色区分 permit 与 deny。Project 与 Lineage Menu 的 Package 写入表项时，A 节点从启用方案的 A 树读取。
 
@@ -192,7 +199,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 - 规则只关心**调用者在这个对象上是不是那个固定角色**（作者、领取人、自己的信箱、门面、steward），属于 Portal 的领域功能，写在领域代码中，不经过权限系统。就像聊天软件里只能撤回自己的消息。
 - 规则在回答**谁可以操作别人的对象**，就是权限，必须由方案的树和表表达，经引擎判定。
 
-按这个标准，以下属于领域功能：
+按这个标准，以下属于领域功能，开关关闭时依然生效：
 
 - 身份认证与防冒充：登录、Session、令牌、两步验证与 Passkey 照常检查；执行者由会话或令牌确定，不能自报（decision_3fe3cca8fd95）。
 - 只属于本人的数据：个人秘密（Git 凭据、个人访问令牌）、Mailbox、个人待办、导航、上传；编辑或撤回自己的消息，删除自己的回复，退出聊天室。
@@ -211,7 +218,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 
 消息中的资源引用不做权限检查：发送方可以引用任何地址，收件方读取时按自己的权限判定。
 
-领域代码的 `can_manage_resident`、`actor_can_manage_lineage`、`changeable_ids`、`hidden_private_ids` 等先问 Society 的个人 AMA 规定（`personal_ama.reaches`、`personal_ama.hidden`），再按需要问权限端口的读指令（GetLineage、GetResident）。
+领域代码的 `can_manage_resident`、`actor_can_manage_lineage`、`changeable_ids`、`hidden_private_ids` 等先问 Society 的个人 AMA 规定（`personal_ama.reaches`、`personal_ama.hidden`），再按需要问权限端口的读指令（GetLineage、GetResident）；开关关闭时后者对已登录主体都通过。
 
 **代码中保留的检查**：
 
@@ -247,7 +254,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 - 实例相对规则生成结果增加、删除和停用的行，统称**实例中的编辑**。表里不标记它们；只有拿实例和规则对现有对象生成的结果比较，才知道哪些行是编辑。规则变化后的写回（第 5.11 节）就是这样找出编辑的。
 - 关系规则（创建者、steward 等）对每个对象写一行，不判断它是否已被其他表项覆盖。代码中没有“哪条表项被哪条更一般的表项覆盖”的记录。
 - 写入表项时不做语义检查。permit 落在 deny 之内时，按 deny 优先照常判定，这条 permit 不起作用；编辑器可以给出不阻止保存的提示。
-- 修改规则按版本提交，管理员可选择其他可用方案恢复管理权限。
+- 不做防锁死检查。修改规则按版本提交；方案把人挡在外面时，Portal 管理员可以启用其他可用方案，也可以在执行设置中关闭权限系统，修复方案后再开启（第 3.1 节）。
 - 谁能编辑一套方案的规则和实例，仍由方案的指令分类判定。
 
 ### 5.3 生命周期
@@ -261,9 +268,11 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 | 修改方案规则 | 编译规则，按全部现有对象重新生成这套方案的实例；此前对实例的编辑不保留。保存前的 dry_run 报告新旧实例的差异：增删的表项和将丢失的编辑 |
 | 发布改变内置方案的规则 | 内置方案的实例按新规则重新生成，并写回实例中的编辑（第 5.11 节）；从它复制出的方案按来源合并 |
 | 启用另一套方案 | 加载它保存的实例并补齐：停用期间新增的对象按规则加入，停用期间删除的对象及引用它们的表项删除；人编辑过的部分保持原样 |
+| 关闭权限系统开关 | 实例不变，照常随对象变化维护，只是不参与判定 |
+| 打开权限系统开关 | 不另做补齐：启用方案的实例在关闭期间一直维护，从下一次判定起按它判定 |
 
 - 停用的方案不随对象变化维护，启用时补齐。
-- 创建者、steward、User 分类是跨方案的事实（第 3.3 节），规则作用到新对象时读取。
+- 创建者、steward、User 分类是跨方案的事实（第 3.3 节），规则作用到新对象时读取；开关关闭时照常记录。
 - 判定缓存：实例的表每改一次，版本号加一。各进程发现版本变化后，让缓存失效，下次查询时重算。版本号只是“表改过几次”的计数，不记录任何表项内容。
 
 ### 5.4 编辑界面
@@ -275,8 +284,8 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 - **权限指令**：写表项、编辑方案只按指令的判定槽与方案的分类判定。表项指令（CreatePermissionEntry、UpdatePermissionEntry、DeletePermissionEntry）的处理代码只核对 p、a、r 是方案树上的节点，不检查“permit 不超过授予者自己的权限”“permit 不落在 deny 之内”，删除表项时不另做判定，也不做防锁死检查；临时凭证由 RevokeTemporaryCredential 撤销（第 5.6 节）。
 - **个人 AMA**。分四件事：
   - *AMA 等同于主人。* 个人 AMA 中登记了 `personal_owner_id` 的 Resident（包括多层分支）在一切权限判定中与主人 User 相同。引擎判定这样的 Resident 时，在它自己的 P 路径之外加上主人的 P 路径（`Engine.represents`，`par.represents` 读 `personal_ama.owner_of`），主人的全部表项、分类节点上的表项和收到的临时凭证都对它生效；它自己位置上的表项照常生效，只增不减。这不依赖方案怎样放置 AMA，换任何方案都成立。GetEffectivePermissions 对它报告 `represents` 并在 `path` 中列出两条路径。Portal 管理员保底同样按主人判定（第 3.1 节）。
-  - *“个人 AMA 归所有者”是 Society 的规定，不是权限。* 规定写在 `permission_system/personal_ama.py`：个人 AMA 的 Lineage、Resident、Family 和其文件夹中的 Workspace 只对所有者、所有者的 AMA Resident 和 Portal 自身存在，其余主体读、改、搜索、列出时得到 not found（`personal_ama.NotFound`，是 `KeyError`），不出现“无权”“需要 @xxx”之类的权限说法。私域规则独立生效；登记所有者及其 AMA 的原规则不读方案，额外临时委托按精确资源和动作核验活跃临时行与 deny；规定放过的再按方案判定。权限端口中原来的 `acts_for`、`private_reaches`、`hidden_private` 和 `permitted` 的 `owners` 参数已删除。
-  - *投递对所有人开放。* 任何已登录的 User 和 Resident 都可以 DeliverMessage（以及 ForwardMessagesToResident）到任何人的个人 AMA，这是规定唯一的例外；读对话、搜索、查看状态、管理一律不开放。不能读该 AMA 的发送方只得到自己那条消息的回执（`resident_id`、`message_id`、`message`、`input_state`、是否接收、注入与排期情况），不带 AMA 的状态、队列、游标或对话控制，也不回显主人的消息；引用回复仍要求能读被引用的对话。DeliverMessage 还要过方案：默认方案“全员可给 Resident 发消息”的 r 从“共享”改为 Portal 根，覆盖个人空间中的 AMA（decision_600ae27b0538）。
+  - *“个人 AMA 归所有者”是 Society 的规定，不是权限。* 规定写在 `permission_system/personal_ama.py`：个人 AMA 的 Lineage、Resident、Family 和其文件夹中的 Workspace 只对所有者、所有者的 AMA Resident 和 Portal 自身存在，其余主体读、改、搜索、列出时得到 not found（`personal_ama.NotFound`，是 `KeyError`），不出现“无权”“需要 @xxx”之类的权限说法。开关开或关它都独立生效；登记所有者及其 AMA 的原规则不读方案，额外临时委托按精确资源和动作核验活跃临时行与 deny；开关开启时，规定放过的再按方案判定。权限端口中原来的 `acts_for`、`private_reaches`、`hidden_private` 和 `permitted` 的 `owners` 参数已删除。
+  - *投递对所有人开放。* 任何已登录的 User 和 Resident 都可以 DeliverMessage（以及 ForwardMessagesToResident）到任何人的个人 AMA，这是规定唯一的例外；读对话、搜索、查看状态、管理一律不开放。不能读该 AMA 的发送方只得到自己那条消息的回执（`resident_id`、`message_id`、`message`、`input_state`、是否接收、注入与排期情况），不带 AMA 的状态、队列、游标或对话控制，也不回显主人的消息；引用回复仍要求能读被引用的对话。开关开启时 DeliverMessage 还要过方案：默认方案“全员可给 Resident 发消息”的 r 从“共享”改为 Portal 根，覆盖个人空间中的 AMA（decision_600ae27b0538）。
   - *方案中 AMA 的放置。* R 树“个人空间 → 个人 AMA”仍有用：所有者在个人空间上的 admin 表项让主人能管理自己的 AMA，管理员表项写在“共享”上覆盖不到这里，方案读判定也随之私有。它不再承担私有规定。P 树把个人 Lineage 放在“Resident”下，授权差按主人计算（第 5.12 节）。
 - **Workspace**：按绝对路径访问时，先按已登记 Workspace 的路径做最长前缀匹配，得到所属的 Workspace 资源 ID，再由引擎按这个 Workspace 判定；不属于任何已登记 Workspace 的路径按 R 树默认节点判定。删除独立的路径授权。按绝对路径只做读取（链接文件预览）；写入只有 UpdateWorkspaceFile 一条路，它只接受 `<workspace_id>/file/<相对路径>`，预览结果里的 `file_address` 给出这个地址。
 - **免检指令**：处理器中凡属“操作别人的对象”的检查改为指令声明的要求（第 4 节列出的几类）；属于领域角色的检查保留在领域代码中。
@@ -285,7 +294,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 
 **判定缓存只用一个版本号。**
 
-- 实例只有一个版本号，保存在 `permission.state`。表项增删改、停用启用、临时凭证签发或撤销、P 树中主体的位置变化、启用另一套方案，都在同一事务里让它加一。R 树的变化（新资源、资源移动）不加版本号，因为资源路径不进缓存，每次判定时现读。
+- 实例只有一个版本号，保存在 `permission.state`。表项增删改、停用启用、临时凭证签发或撤销、P 树中主体的位置变化、启用另一套方案、切换权限系统开关，都在同一事务里让它加一。R 树的变化（新资源、资源移动）不加版本号，因为资源路径不进缓存，每次判定时现读。
 - 每个进程按主体缓存“适用于这个主体的表项”，以及每个 permit 的洞，并记下缓存建立时的版本号。判定用一条 SQL 同时读当前版本号和所问资源的路径。版本号不同，就清空本进程的全部缓存再重算。
 - 删除按 P 节点计数的 `revisions`、实例的模板标记，以及换模板时抛出的 `InstanceChanged` 重试机制。
 
@@ -316,7 +325,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 
 **事实属于对象自己，权限系统只读。**
 
-- 创建者写在对象自己的记录里。Project 的登记记录增加创建者。
+- 创建者写在对象自己的记录里。Project 的登记记录增加创建者。开关关闭时创建的对象因此同样记有创建者。
 - User 分类是账号的属性，和用户名、状态保存在账号记录中。UpdateUser 的 `changes.category` 改写账号记录。
 - steward、聊天室成员等关系同样从对象记录读取。权限系统中只保留方案、实例（树和表），以及补齐所需的对象快照（`scheme_objects`）。
 
@@ -361,7 +370,7 @@ Project 的创建者及所有人随登记记录保存。Project、聊天室和�
 
 ### 对话中的临时授权与个人 AMA 委托
 
-Resident 的设置菜单（权限分栏）提供「自动申请发送方权限」开关（`allow_request_permission`，默认开启）。该 Resident 在处理消息触发的工作期间可直接调用 `RequestPermission` 申请当前输入直接认证发送方（User 或 Resident）此刻持有的权限，无需用户先写授权口令或点问答卡片；用户用自然语言明确授权或指定有效期时同样调用 `RequestPermission`。开关关闭或发送方不持有对应权限时，改用带精确 `credentials` 的 `portal-question` 卡片请持有者确认。
+Resident 的设置菜单（权限分栏）提供「自动申请发送方权限」开关（`allow_request_permission`，默认开启）。这个开关开启时，该 Resident 在处理消息触发的工作期间可直接调用 `RequestPermission` 申请当前输入直接认证发送方（User 或 Resident）此刻持有的权限，无需用户先写授权口令或点问答卡片；用户用自然语言明确授权或指定有效期时同样调用 `RequestPermission`。开关关闭或发送方不持有对应权限时，改用带精确 `credentials` 的 `portal-question` 卡片请持有者确认。
 
 公开参数为准确的 `credentials[{a,resource_id}]`、可选的 `expires_in_seconds`（明确时长为六十秒至七天，省略时随当前任务结束，两种均不超过七天）以及可选的来源消息 `message_id`（省略时默认当前执行的主输入）。不再需要 `evidence` 原文参数。调用者始终是实际 Resident；接收者固定为它，签发方（User 或 Resident）、当前执行和绑定任务由服务器查证，不允许模型自报或借用他人身份。每批至多二十项权限。
 
@@ -373,4 +382,4 @@ Society 核验调用 Resident 已开启 `allow_request_permission` 开关，并�
 
 个人 AMA 的所有者可据此向其他主体临时委托精确资源与动作。私有边界只接受登记所有者或其既有 AMA 实际签发给当前主体（或其原有代表的 User）、仍活跃且未停用的临时 permit；永久 grant、管理员身份、其他签发者、group、父资源继承和再次转借均不能打开 AMA。父子在同批检查中也逐个核对精确 `r`。登记所有者、其 AMA 与 Portal 原有路径不变。
 
-`personal_ama.reaches(actor, owner, resource_id='', *, action='ReadResource')` 和 `hidden(actor, owners, *, action='ReadResource')` 只回答私有边界是否可达。省略资源 ID 保持原所有者规则。Society 对受委托对象传精确资源及本次实际 A 元素，多槽指令传该资源的 `slot.element`；调用上下文结束立即复位，模糊的 manage 默认不能推定具体操作。Resource 列表使用读动作；查看一个精确 Resident 不因此打开它的父 Lineage、兄弟、Workspace 或文件。私有边界核对当前临时凭证的精确资源、动作范围及 deny，随后继续正常动作授权；不能把 viewer 扩成管理权限。到期逐次看时钟，撤销和停用随实例版本立即失效。
+`personal_ama.reaches(actor, owner, resource_id='', *, action='ReadResource')` 和 `hidden(actor, owners, *, action='ReadResource')` 只回答私有边界是否可达。省略资源 ID 保持原所有者规则。Society 对受委托对象传精确资源及本次实际 A 元素，多槽指令传该资源的 `slot.element`；调用上下文结束立即复位，模糊的 manage 默认不能推定具体操作。Resource 列表使用读动作；查看一个精确 Resident 不因此打开它的父 Lineage、兄弟、Workspace 或文件。私有边界在开关开或关时都核对当前临时凭证的精确资源、动作范围及 deny，随后继续正常动作授权（开关关闭时这一步对已登录主体都通过）；不能把 viewer 扩成管理权限。到期逐次看时钟，撤销和停用随实例版本立即失效。

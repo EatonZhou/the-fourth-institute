@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {startWorkbenchPage}=require('./lineage_workbench_modules.cjs');
 
 test('navigation search exposes its cause, clears safely and stays local to the visit',async t=>{
-  const page=startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ready:true,residents:[],lineages:[],principal_hierarchy:{user_residents:[],projects:[
+  const page=await startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ready:true,residents:[],lineages:[],principal_hierarchy:{user_residents:[],projects:[
       {project_id:'alpha',title:'Alpha',lineage_id:'lineage_aaaaaaaaaaaa',lineages:[]},
       {project_id:'beta',title:'Beta',lineage_id:'lineage_bbbbbbbbbbbb',lineages:[]},
     ]}})}, answers:{

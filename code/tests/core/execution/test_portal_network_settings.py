@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from management_common.instance.manifest import load
+
 
 @pytest.fixture
 def network(tmp_path, monkeypatch):
@@ -45,11 +47,19 @@ def configure_proxy(network, *, http="", https="", all="", no_proxy=""):
 
 
 def configure_listener(network, *, bind='127.0.0.1', port=18084):
-    path = network.load().root / 'instance.json'
+    path = load().root / 'instance.json'
     document = json.loads(path.read_text())
     document['network'].update(bind=bind, entry_port=port)
     document['deployments']['release']['web_port'] = port
     path.write_text(json.dumps(document))
+
+
+def configure_allowed_networks(network, networks):
+    """Write the router's allowed networks into the instance's site settings."""
+    path = load().root / 'site.json'
+    site = json.loads(path.read_text())
+    site.setdefault('deployment', {}).setdefault('router', {})['allowed_networks'] = networks
+    path.write_text(json.dumps(site))
 
 
 def test_selected_instance_is_local_and_host_egress_is_used(network):
@@ -84,17 +94,17 @@ def test_saved_proxy_is_read_back_with_its_source(network):
 def test_router_applies_manifest_policy_and_invalid_policy_fails_closed(network):
     from management_portal.runtime.portal_deployment_router import PortalRouterServer
     configure_listener(network, bind='0.0.0.0')
-    network.initialize_allowed_networks(['10.0.0.0/8'])
-    server = PortalRouterServer(('127.0.0.1', 0), None, {}, [], 1, instance_root=network.load().root)
+    configure_allowed_networks(network, ['10.0.0.0/8'])
+    server = PortalRouterServer(('127.0.0.1', 0), None, {}, [], 1, instance_root=load().root)
     try:
         assert server.verify_request(None, ('10.1.2.3', 123))
         assert not server.verify_request(None, ('192.168.1.1', 123))
-        network.initialize_allowed_networks(['0.0.0.0/0'])
+        configure_allowed_networks(network, ['0.0.0.0/0'])
         assert server.verify_request(None, ('192.168.1.1', 123))
         configure_listener(network, bind='127.0.0.1')
         assert not server.verify_request(None, ('192.168.1.1', 123))
         assert server.verify_request(None, ('127.0.0.1', 123))
-        (network.load().root / 'instance.json').write_text('{')
+        (load().root / 'instance.json').write_text('{')
         assert not server.verify_request(None, ('192.168.1.1', 123))
         assert server.verify_request(None, ('127.0.0.1', 123))
     finally:
@@ -125,7 +135,7 @@ def test_proxy_save_direct_and_restore_preserve_listener_and_other_settings(netw
     path = network.config_path()
     path.write_text('# existing configuration\nUNRELATED="keep"\n')
     access = network.read_settings()['access']
-    original_manifest = (network.load().root / 'instance.json').read_bytes()
+    original_manifest = (load().root / 'instance.json').read_bytes()
     proxy = dict(http='http://user:p%24ss@proxy.invalid:8080', https='', all='socks5h://[::1]:1080', no_proxy='localhost,10.0.0.0/8')
     saved = network.update_proxy(proxy, expected_revision=network.read_settings()['revision'])
     assert saved['proxy'] == proxy and saved['proxy_source'] == 'saved'
@@ -140,7 +150,7 @@ def test_proxy_save_direct_and_restore_preserve_listener_and_other_settings(netw
     assert inherited['proxy_source'] == 'environment'
     assert inherited['proxy']['https'] == 'http://host-egress.invalid:3128'
     assert network.saved_proxy_environment() is None
-    assert (network.load().root / 'instance.json').read_bytes() == original_manifest
+    assert (load().root / 'instance.json').read_bytes() == original_manifest
 
 
 @pytest.mark.parametrize('bad', ['file:///etc/passwd', 'http://', 'http://proxy:99999', 'http://proxy:0',

@@ -160,11 +160,6 @@ class OwnerBinding:
 
     verify_owner_result: dict[str, Callable[[Mapping[str, Any]], bool]] = field(default_factory=dict)
 
-    @property
-    def reconcilable_instructions(self) -> frozenset[str]:
-        """Owner registrations exposed to receipt audits after cold startup."""
-        return frozenset(self.handlers)
-
     def handler(self, name: str) -> Handler:
         return self.handlers[name]
 
@@ -804,11 +799,6 @@ def register_kernel(kernel: InstructionKernel) -> None:
 def local_kernel(owner: str) -> InstructionKernel | None:
     with _KERNELS_LOCK:
         return _KERNELS.get(owner)
-
-
-def reset_kernels_for_tests() -> None:
-    with _KERNELS_LOCK:
-        _KERNELS.clear()
 
 
 # The receipt GetInstructionExecution has already read, while the scheme judges it.

@@ -477,12 +477,6 @@ def component_state_transaction(
             runtime["component_states"].pop(clean_id, None)
 
 
-def delete_component_state(lineage_id: str, component_id: str) -> None:
-    clean_id = _item_id(component_id, field="Program component id")
-    with _runtime_transaction(lineage_id) as runtime:
-        runtime["component_states"].pop(clean_id, None)
-
-
 def migrate_objects(source_id: str, target_id: str, object_ids: set[str], *, dropped_wire_ids: set[str]) -> None:
     """Move cursors, budgets, latest results and queued work with moved objects.
 

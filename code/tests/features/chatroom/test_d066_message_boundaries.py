@@ -111,16 +111,6 @@ def test_user_delivery_keeps_message_identity_and_source(monkeypatch):
         outward_messages.deliver_user_message(RESIDENT, "alice", {**message, "quote": {"message_id": MESSAGE}})
 
 
-def test_public_delivery_policy_rejects_raw_active_turn_injection():
-    from management_portal.society_service.resident import message_contract as resident_message_contract
-
-    assert resident_message_contract.delivery_activation_policy() == "enqueue_and_trigger"
-    assert resident_message_contract.delivery_activation_policy("attach_to_next") == "attach_to_next"
-    with pytest.raises(ValueError, match="InjectMailboxItem"):
-        resident_message_contract.delivery_activation_policy("inject_active_turn")
-    assert resident_message_contract.activation_policy("inject_active_turn") == "inject_active_turn"
-
-
 def test_public_message_contracts_have_one_target_or_request_kind():
     from management_portal.hatg.catalog import instruction_catalog
 

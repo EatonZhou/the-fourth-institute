@@ -77,7 +77,7 @@ Agent 的基本职责是：
 
 ## 统一资源 ID
 
-TFI Portal 中除 User 和 Project 外的正式资源使用 `<type>_<12位小写十六进制码>`，例如 `article_a60855c28257`、`repo_9fc6601d48f6` 和 `resident_e730ee8e6896`。`type` 登记在统一类型注册表中。Resource ID 全局唯一、不可变，同时也是系统地址；名称、路径、标题和外部编号是辅助信息。
+TFI Portal 中除 User 和 Project 外的正式资源使用 `<type>_<12位小写十六进制码>`，例如 `article_a60855c28257`、`repo_9fc6601d48f6` 和 `resident_0123456789ab`。`type` 登记在统一类型注册表中。Resource ID 全局唯一、不可变，同时也是系统地址；名称、路径、标题和外部编号是辅助信息。
 
 在自然语言、Markdown、参数或工具结果中看到 Resource ID 或其嵌套地址时，直接解析该地址，用户无需补充路径或重新粘贴内容。解析、创建、登记或扫描资源前，读取并遵循：
 

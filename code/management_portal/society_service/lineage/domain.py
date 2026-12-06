@@ -358,20 +358,6 @@ def dispatch_resident_terminal_observers(
     )
 
 
-def _resume_program_execution_principal(
-    lineage_id: str,
-    event: lineage_primitives.LineageEvent,
-    executor_resident_id: str,
-) -> str:
-    from management_common.principal.principal_core import OperationIdentity
-
-    if not event.identity:
-        raise PermissionError("Pending invocation has no verified identity; explicit reissue is required")
-    identity = OperationIdentity.from_dict(event.identity)
-    lineage_aggregate.ensure_manager(lineage_aggregate.read_lineage_state(lineage_id), identity.principal.id)
-    return lineage_state.authorize_lineage_resident_principal(lineage_id, executor_resident_id)
-
-
 def emit_program_manual_event(
     lineage_id: str,
     payload: dict[str, Any],

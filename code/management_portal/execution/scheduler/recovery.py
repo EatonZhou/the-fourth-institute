@@ -114,8 +114,6 @@ class LeaseRecovery:
     def cancel_unclaimed_account_checks(self, account_id: str, *, actor: str) -> None:
         """Withdraw probes selected by the authorized account deletion."""
         with self.changes.connect() as connection:
-            if connection.execute("SELECT to_regclass('executions')").fetchone()[0] is None:
-                return
             # The same row lock arbitrates against Worker claims. A skipped row
             # still counts as busy in the deletion handler, as does requeued work.
             rows = connection.execute(

@@ -38,13 +38,16 @@ def test_familize_existing_members_replaces_parent_roster_atomically(lineage, ch
     parent = ok("Familize", {"lineage_id": lineage, **({"scope": "lineage"} if via_template else
                  {"resident_ids": [first, second, sibling]})})
     selected = [first, second][:count]
-    if via_template:
-        template = next(t for t in ok("ListTemplates", {})["templates"] if t.get("builtin_key") == "family")
-        child = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": template["template_id"],
-                                     "target": {"kind": "resident" if count == 1 else "selection",
-                                                "resident_ids": selected}})
-    else:
-        child = ok("Familize", {"lineage_id": lineage, "resident_ids": selected})
+    # Keep display reads pinned while nested registration commits its own acknowledgements.
+    from management_portal.society_service.read_snapshot import read_snapshot_scope
+    with read_snapshot_scope():
+        if via_template:
+            template = next(t for t in ok("ListTemplates", {})["templates"] if t.get("builtin_key") == "family")
+            child = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": template["template_id"],
+                                         "target": {"kind": "resident" if count == 1 else "selection",
+                                                    "resident_ids": selected}})
+        else:
+            child = ok("Familize", {"lineage_id": lineage, "resident_ids": selected})
     view = graph(lineage)
     blocks = {b["id"]: b for b in view["function_blocks"]}
     outer, inner = blocks[parent["function_block_id"]], blocks[child["function_block_id"]]

@@ -1,7 +1,8 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
-// The real workbench directory (portal_workbench_catalog.js) in Chromium: heading figures,
+// The real workbench directory (portal_workbench_catalog.mjs) in Chromium: heading figures,
 // groups, cards for managers and readers, teams arriving later, filters, stars and English.
 const path = require('node:path'), assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../../../management_portal');
@@ -51,7 +52,7 @@ const TEAMS = {
       window.PortalPageState = { create: () => ({ read: () => ({}), write: patch => f.writes.push(patch), destroy() {} }) };
       window.PortalIdentity = { username: () => 'fixture' };
     });
-    await page.addScriptTag({ path: path.join(root, 'static', 'portal_workbench_catalog.mjs') });
+    await page.addScriptTag({ content: nativeScript(path.join(root, 'static', 'portal_workbench_catalog.mjs'), 'PortalWorkbenchCatalog') });
     await page.addStyleTag({ path: path.join(root, 'static', 'portal_workbench_catalog.css') });
     const mount = (workbenches, extra = {}) => page.evaluate(({ workbenches, extra }) => {
       window.directory?.destroy();
@@ -176,7 +177,7 @@ const TEAMS = {
         return new Promise((resolve, reject) => pendingLists.push({ resolve, reject }));
       } };
     });
-    await page.addScriptTag({ path: path.join(root, 'static', 'workbench_studio.mjs') });
+    await page.addScriptTag({ content: nativeScript(path.join(root, 'static', 'workbench_studio.mjs')) });
     const catalog = page.locator('#projectionContent');
     const finish = (index, rows) => page.evaluate(([i, workbenches]) =>
       pendingLists[i].resolve({ workbenches, favorites: [] }), [index, rows]);
@@ -224,7 +225,7 @@ const TEAMS = {
       window.PortalUI = { toast() {}, formatDateTime: value => new Date(value).toISOString().slice(0, 10) };
       window.PortalPageState = { create: () => ({ read: () => ({}), write() {}, destroy() {} }) };
     });
-    await english.addScriptTag({ path: path.join(root, 'static', 'portal_workbench_catalog.mjs') });
+    await english.addScriptTag({ content: nativeScript(path.join(root, 'static', 'portal_workbench_catalog.mjs'), 'PortalWorkbenchCatalog') });
     const chinese = () => english.evaluate(() => {
       const found = [];
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

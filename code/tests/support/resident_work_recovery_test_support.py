@@ -22,6 +22,15 @@ def _failed(team, monkeypatch, error="connection error"):
     return resident_id, message_id
 
 
+def run_input_recovery(resident_id, message_id):
+    """Run one input's recovery task as the background task runner does; 1 when it put the failed input back."""
+    from management_portal.society_service.resident import recovery_tasks
+    repository = resident_conversation_stream.get_repository()
+    before = repository.input_state(resident_id, message_id).get("state")
+    recovery_tasks.run("", {"key": [resident_id, message_id]})
+    return int(before == "failed" and repository.input_state(resident_id, message_id).get("state") != "failed")
+
+
 def _account(provider, route, remaining, **quota):
     return {"account_id": provider + "_" + route, "provider": provider, "backend_route_id": route, "kind": "subscription_login", "login_state": "logged_in",
             "selection_catalog": {"fresh": True, "default_model": "default", "models": ["default"]},

@@ -3,6 +3,15 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
+
+// Native modules run as one classic bundle each, bound to the window name the case reads.
+const NATIVE = {
+  portal_document_statistics: '', portal_code_editor: '',
+  portal_workspace_surface_panel_document: 'PortalWorkspaceSurfacePanelDocument',
+  lineage_workbench_preview_rendering: 'PortalLineageWorkbenchPreviewRendering',
+  lineage_workbench_preview_editing: 'PortalLineageWorkbenchPreviewEditing',
+};
 
 (async () => {
   const browser = await chromium.launch();
@@ -23,7 +32,8 @@ const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
       'portal_pdf_preview', 'portal_preview_renderers', 'portal_document_statistics', 'portal_code_editor',
       'portal_workspace_surface_panel_document', 'lineage_workbench_preview_rendering', 'lineage_workbench_preview_editing',
       'vendor/monaco/vs/loader']) {
-      await page.addScriptTag({url: origin + '/static/' + file + '.js'});
+      await page.addScriptTag(file in NATIVE ? {content: nativeScript(staticPath(file + '.mjs'), NATIVE[file])}
+        : {url: origin + '/static/' + file + '.js'});
     }
     await page.evaluate(() => {
       const noop = () => {};

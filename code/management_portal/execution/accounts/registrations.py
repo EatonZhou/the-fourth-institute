@@ -21,7 +21,7 @@ from management_portal.hatg.contracts import InstructionError, invalid, not_foun
 IDENTIFIER = re.compile(r"^[a-z][a-z0-9_-]{0,127}$")
 from .registration_store import (
     DDL as DDL, _database as _database, _decode, database, disabled_account_ids as disabled_account_ids,
-    registration, registrations as registrations,
+    registration, registration_write, registrations as registrations,
 )
 
 
@@ -114,7 +114,7 @@ def create_registration(data, actor, *, require_existing=False):
         raise invalid(definition.subscription_platform_error)
     created = None
     try:
-        with database().transaction("registrations") as c:
+        with registration_write() as c:
             if c.execute("SELECT 1 FROM registrations WHERE account_id=%s", (data["account_id"],)).fetchone():
                 return None
             _check_relationships(c, data)
@@ -144,7 +144,7 @@ def create_registration(data, actor, *, require_existing=False):
 def update_registration(account_id, changes, expected_version, actor):
     if set(changes) - {"config", "route_id", "enabled", "max_concurrency"}:
         raise invalid("账号身份与 Provider 不能修改")
-    with database().transaction("registrations") as c:
+    with registration_write() as c:
         row = _decode(c.execute("SELECT * FROM registrations WHERE account_id=%s FOR UPDATE", (account_id,)).fetchone())
         if row is None:
             raise not_found("执行账号不存在")
@@ -181,7 +181,7 @@ def _check_relationships(c, row):
 
 def delete_registration(account_id):
     """Remove the execution identity; account directories belong to the host."""
-    with database().transaction("registrations") as c:
+    with registration_write() as c:
         return bool(c.execute("DELETE FROM registrations WHERE account_id=%s", (account_id,)).rowcount)
 
 

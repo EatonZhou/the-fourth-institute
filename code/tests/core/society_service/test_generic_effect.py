@@ -184,11 +184,9 @@ def test_an_effect_reading_a_payload_field_its_event_never_carries_is_warned():
 
 
 def test_a_new_effect_from_the_primitive_card_has_the_config_create_component_accepts():
-    """原语卡创建的新 Effect 配置与 CreateComponent 缺省一致
+    """原语卡创建的新 Effect 配置可通过服务端校验
 
-    服务端默认 Effect 配置可通过 normalize_effect_config。
+    lineage_program.mjs 的原语卡把输入投递给 target 端点连接的 Resident，这份配置可通过 normalize_effect_config。
     """
-    from management_portal.society_service.lineage import program_authoring as lineage_program_authoring
-
-    default = lineage_program_authoring.DEFAULT_EFFECT_CONFIG
+    default = {"script": 'DeliverMessage resident_id="${endpoint.target}"', "endpoints": ["target"]}
     assert lineage_program_components.normalize_effect_config(default) == default

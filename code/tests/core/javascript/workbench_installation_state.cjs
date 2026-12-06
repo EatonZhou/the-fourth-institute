@@ -10,13 +10,11 @@ const {babelParse} = require('./babel_parse.cjs');
 const traverse = require('@babel/traverse').default;
 const {createHarness: harness, plain} = require('./workbench_visibility_state.cjs');
 const {chatWorkspaceSources, findChatWorkspaceNode} = require('./chat_workspace_modules.cjs');
-const {portalWorkbenchScripts} = require('./portal_workbench_scripts.cjs');
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
 const sourceRoot = process.env.PORTAL_STATE_TEST_SOURCE || staticRoot;
 const source = name => fs.readFileSync(fixtureStaticPath(name), 'utf8');
-const workbenchScripts = new Set(portalWorkbenchScripts(staticRoot));
-const createHarness = () => harness({sourceTransform: (name, text) =>
-  workbenchScripts.has(name) ? source(name) : text});
+// The harness evaluates the workbench's native modules as the page loads them.
+const createHarness = () => harness();
 const stateSource = source('portal_state.js');
 const lineageSource = source('lineage_workbench.mjs');
 const chatTargetsSource = source('lineage_workbench_chat_targets.mjs');

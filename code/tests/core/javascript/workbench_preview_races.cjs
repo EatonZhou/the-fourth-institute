@@ -6,6 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '../../../management_portal/static');
+// The studio's own code with each import bound to the window global the case
+// supplies; the case stubs its collaborators instead of loading their modules.
+const studioSource = '(() => {\n' + fs.readFileSync(path.join(root, 'workbench_studio.mjs'), 'utf8')
+  .replace(/^import "[^"]+";\n/gm, '')
+  .replace(/^import ([A-Za-z_$][\w$]*) from "[^"]+";$/gm, 'const $1 = window.$1;')
+  .replace(/^export default /m, '') + '})();\n';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const tag = (parts, ...values) => parts.reduce((text, part, i) => text + part + (values[i] ?? ''), '');
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
@@ -37,7 +43,7 @@ async function studioFixture(empty = false) {
     PortalUIPrimitives: { escapeHtml: String, randomUUID: () => w.crypto.randomUUID() },
     PortalI18n: { markup: String, t: String, text: tag, html: tag }, PortalSite: { setTitle() {} },
   });
-  w.eval(fixtureScript(path.join(root, 'workbench_studio.mjs')));
+  w.eval(studioSource);
   await tick();
   const get = id => w.document.getElementById(id);
   assert.equal(mounts.length, 1);

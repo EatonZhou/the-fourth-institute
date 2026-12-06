@@ -85,7 +85,7 @@ try{
  await page.evaluate(async()=>{delete dependencyResponse.schema;dependencySnapshot.lineages=[{id:'lineage_fixture',history:true,workspace:{own_outputs:true,extra_bindings:'partial',extra_scope:'选定报告'}}];await dependencyEditor.refresh();});
  assert.equal(await deps.evaluate(el=>el.open),true);
  assert.match(await deps.innerText(),/显式选择.*经历：带出.*自有成果：带出.*部分.*选定报告/s);
- await page.evaluate(async()=>{dependencySnapshot={resource_types:[],lineages:[]};dependencyResponse={schema:'tfi.release-resource-dependencies.v1',types:[],pages:[],projections:[],lineages:[],projects:[],gaps:[],valid:true};await dependencyEditor.refresh();});
+ await page.evaluate(async()=>{dependencySnapshot={resource_types:[],lineages:[]};dependencyResponse={schema:'tfi.release-resource-dependencies',types:[],pages:[],projections:[],lineages:[],projects:[],gaps:[],valid:true};await dependencyEditor.refresh();});
  assert.doesNotMatch(await deps.innerText(),/lineage_fixture|project_fixture/);
  await page.evaluate(async()=>{dependencySnapshot.resource_types=[{type:'missing'}];dependencyResponse.gaps=[{id:'missing',reason:'No published binding'}];dependencyResponse.valid=false;await dependencyEditor.refresh();});
  assert.match(await deps.innerText(),/No published binding/);

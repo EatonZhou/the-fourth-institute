@@ -78,9 +78,15 @@ def members(tmp_path, monkeypatch):
     return state
 
 
+def delete_members(lineage):
+    """Prepare and commit the member deletion the way DeleteLineage does."""
+    with host.ResidentDomainHost.prepare_registered_lineage_deletion(lineage, '', 'sample_admin') as commit:
+        return commit()
+
+
 def test_leaderless_lineage_delete_includes_all_members_and_durable_effects(members):
     """无 Leader 团队整组删除及持久清理"""
-    result = host.ResidentDomainHost.delete_registered_lineage(members.lineage, '', 'sample_admin')
+    result = delete_members(members.lineage)
     ids = [row['resident_id'] for row in members.rows]
     assert result['deleted_resident_ids'] == ids
     assert ids in members.locks
@@ -101,6 +107,6 @@ def test_leaderless_delete_checks_whole_aggregate_before_commit(members, blocker
     elif blocker == 'folder':
         members.rows[-1]['mismatched_folder'] = members.folder / 'wrong'
     with pytest.raises((ValueError, PermissionError)):
-        host.ResidentDomainHost.delete_registered_lineage(members.lineage, '', 'sample_admin')
+        delete_members(members.lineage)
     assert members.plans == []
     assert not members.terminated

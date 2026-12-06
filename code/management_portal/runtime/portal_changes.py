@@ -250,7 +250,7 @@ class PortalChanges:
         if len(parts) >= 5 and parts[3] in {"resident", "lineage"}:
             self.candidates[parts[3]].add(parts[4])
 
-    def authorize(self, visible_task_changes: Callable, *, browser_session: bool = False) -> None:
+    def authorize(self, visible_task_changes: Callable, *, can_read_watchboard: Callable, browser_session: bool = False) -> None:
         """Keep the Residents, Lineages, conversations and resources the subscriber may read.
 
         A failed permission lookup discloses nothing and asks for a snapshot.
@@ -263,12 +263,12 @@ class PortalChanges:
                 self.snapshot_required = True
             if self.visible_tasks:
                 self.changed_domains.add("task")
-        self._authorize_ui_invalidations(browser_session)
+        self._authorize_ui_invalidations(browser_session, can_read_watchboard)
         self._authorize_collaboration()
         self._authorize_resident_events()
         self._authorize_resource_projections()
 
-    def _authorize_ui_invalidations(self, browser_session: bool) -> None:
+    def _authorize_ui_invalidations(self, browser_session: bool, can_read_watchboard: Callable) -> None:
         if not self.ui_invalidations and not self.scheduled_sources:
             return
         from management_portal import permission_system
@@ -300,9 +300,8 @@ class PortalChanges:
                     if instruction and allowed:
                         allowed &= permission_system.readable_ids(instruction, "article_id", allowed, actor=self.actor)
                 elif topic == "watchboard":
-                    from management_portal.society_service.resident.watchboard_domain import can_read_status
                     readable = permission_system.readable_ids(_RESIDENT_READS[topic], "resident_id", targets, actor=self.actor)
-                    allowed = {target for target in readable if can_read_status(target, self.actor)}
+                    allowed = {target for target in readable if can_read_watchboard(target, self.actor)}
                 elif topic in _RESIDENT_READS:
                     allowed = permission_system.readable_ids(_RESIDENT_READS[topic], "resident_id", targets, actor=self.actor)
                 elif topic == "user_todos":

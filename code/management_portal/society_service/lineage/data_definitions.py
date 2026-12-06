@@ -3,7 +3,9 @@ from __future__ import annotations
 from copy import deepcopy
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, MutableMapping
+from collections.abc import Iterable, Iterator, Mapping, MutableMapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from management_common.database.time import iso_time
@@ -89,6 +91,19 @@ def definition_from_connection(connection: Any, lineage_id: str) -> dict[str, An
     return lineage_state_domains.definition_projection(_read_definition(connection, lineage_id))
 
 
+_writer: ContextVar[str] = ContextVar("lineage_definition_writer", default="")
+
+
+@contextmanager
+def written_by(actor: str) -> Iterator[None]:
+    """Attribute the objects a definition write removes to the actor committing it."""
+    token = _writer.set(actor)
+    try:
+        yield
+    finally:
+        _writer.reset(token)
+
+
 def write_definition(
     connection: Any,
     lineage_id: str,
@@ -96,6 +111,7 @@ def write_definition(
 ) -> set[str]:
     """Write one Lineage definition; return the Projects whose graph it may change."""
     now = str(value.get("updated_at") or now_iso_millis())
+    actor = _writer.get()
     lineage_data_runtime.lock_live_lineage(connection, lineage_id)
     _appoint_missing_leader(connection, value)
     desired = _graph_objects(value)
@@ -105,10 +121,10 @@ def write_definition(
     previous_rows = lineage_metadata_storage.read_many(connection, [lineage_id], include_deleted=True)
     previous_row = previous_rows[0] if previous_rows else None
     lineage_metadata_storage.put(connection, lineage_id, dict(value))
-    family_storage.store_program(connection, lineage_id, value, now)
+    family_storage.store_program(connection, lineage_id, value, now, actor=actor)
     graph_storage.put(connection, lineage_id, value)
     duty_storage.store_program(connection, lineage_id, value)
-    graph_storage.delete_missing(connection, lineage_id, set(current), set(desired), now, actor=value.get("updated_by") or "")
+    graph_storage.delete_missing(connection, lineage_id, set(current), set(desired), now, actor=actor)
     connection.execute('DELETE FROM lineage_layout_positions WHERE lineage_id=%s AND NOT (object_id=ANY(%s))', (lineage_id,list(desired)))
     connection.execute("DELETE FROM workspace_handoff_work WHERE kind='handoff' AND lineage_id=%s AND NOT (edge_id=ANY(%s))", (lineage_id,list(desired)))
     initialize_layout_positions(connection, lineage_id, value)

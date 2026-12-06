@@ -187,10 +187,11 @@ def test_domain_projection_error_preserves_commit_facts_through_rpc(projection_f
 
     monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", unavailable)
     with pytest.raises(CommittedProjectionError) as domain_failure:
-        lineage_graph_edits.apply_lineage_graph_patch(
+        lineage_graph_edits._apply_lineage_graph_patch(
             before["lineage_id"],
             {"patch": {"description": "committed domain RPC"}},
             "sample_admin",
+            synchronize_external_projections=True,
         )
     committed = lineage_aggregate.read_lineage_state(before["lineage_id"])
     assert committed["revision"] == before["revision"] + 1

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 116
+  number: 117
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:28Z"
+  updated_at: "2026-12-06T05:39:49Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -258,7 +258,7 @@ Segment 的时间字段为 `started_at`、`finished_at`，不再保存独立的 
 
 计时是可选的本地观察，遵循 decision_25eb93d803a4 的“模型请求时间观察”和 docs/providers/adapter-contract.md。Portal 自有 API 传输可复制实际请求边界，DSH 可由其既有 fetch 通路复制；Codex、Claude、Kimi 与 OpenCode 只有在既有原生事件给出可靠请求边界时才记录，当前缺少可靠 dispatch 事件的路径将 `started_at` 保持 NULL。已观察到的 Segment 完成时间不能与未知请求开始时间拼成请求耗时，Execution 总跨度、首 token、turn/step 开始也不能替代它。
 
-新 Execution 不为计时启动代理，不改变模型 base URL、认证、代理环境、TLS、压缩、重试或 HTTP/WebSocket 路由，也不解析模型正文补取关联 ID。旧绑定会话所需的代理兼容代码不证明新请求启用了计时。全局开关只控制可选时间副本的持久化；关闭、读取设置失败或缺少关联都不改变业务执行，不丢弃输出或重跑请求。历史缺失值继续为空。
+新 Execution 不为计时启动代理，不改变模型 base URL、认证、代理环境、TLS、压缩、重试或 HTTP/WebSocket 路由，也不解析模型正文补取关联 ID。全局开关只控制可选时间副本的持久化；关闭、读取设置失败或缺少关联都不改变业务执行，不丢弃输出或重跑请求。历史缺失值继续为空。
 
 格式标签的读取按实际兼容性处理，规则见 decision_86aed2f0e8c7。描述性标签不作为服务启动条件；确实承担身份、协议类型、内容摘要或并发控制的字段继续由对应 owner 核验。
 

@@ -235,24 +235,36 @@ def migrate_published_permissions(c, schema=str):
     return changed
 
 
-def migrate_preservation(c, schema=str):
+def migrate_preservation(c, schema=str, *, apply=True):
     if not select_table(c, schema('agent'), 'agent_artifacts'):
         return 0
     from management_portal.execution.context.preservation import _digest
     rows = c.execute("""SELECT operation_id,content,metadata FROM agent_artifacts
-        WHERE kind='artifact' AND metadata->>'kind'='session_preservation'
-          AND (content#>>'{prepared,schema}'='tfi.context-preservation.v1'
-               OR content#>>'{prepared,seed,schema}'='tfi.provider-context-seed.v1') FOR UPDATE""")
+        WHERE kind='artifact' AND metadata->>'kind'='session_preservation'"""
+                     + (' FOR UPDATE' if apply else ''))
     changed = 0
     for row in rows.fetchall():
         before = row['content']['prepared']
         after = deepcopy(before)
         preservation_fields(after)
-        if (before.get('receipt_id') != row['operation_id'] or
-                _digest(before) != row['metadata'].get('prepared_sha256') or _digest(after) != _digest(before)):
-            raise ValueError('Context receipt identity or content digest differs')
-        changed += c.execute("UPDATE agent_artifacts SET content=jsonb_set(content,'{prepared}',%s) "
-                             "WHERE operation_id=%s", (Jsonb(after), row['operation_id'])).rowcount
+        if (before.get('receipt_id') != row['operation_id'] or after.get('schema') != 'tfi.context-preservation'
+                or after['seed'].get('schema') != 'tfi.provider-context-seed'):
+            raise ValueError('Unknown context receipt identity or schema')
+        digest = _digest(after)
+        stored = row['metadata'].get('prepared_sha256')
+        if before == after and digest == stored:
+            continue
+        # Earlier conversions changed the labels but retained the original hash preimage.
+        original = {**after, 'schema': 'tfi.context-preservation.v1',
+                    'seed': {**after['seed'], 'schema': 'tfi.provider-context-seed.v1'}}
+        if stored not in {_digest(original), _digest(before)}:
+            raise ValueError('Context receipt content differs from its issued digest')
+        if not apply:
+            changed += 1
+            continue
+        changed += c.execute("UPDATE agent_artifacts SET content=jsonb_set(content,'{prepared}',%s), "
+                             "metadata=jsonb_set(metadata,'{prepared_sha256}',%s) WHERE operation_id=%s",
+                             (Jsonb(after), Jsonb(digest), row['operation_id'])).rowcount
     return changed
 
 

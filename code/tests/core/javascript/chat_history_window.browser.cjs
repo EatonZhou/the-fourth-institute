@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // PORTAL_TEST_BROWSER=chromium|firefox|webkit; run engines sequentially on shared hosts.
 const assert = require('node:assert/strict');
@@ -28,7 +29,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
       + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else { res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
       if (name === 'routes.js') body = routeScript;
-      else if (modules.includes(name) || styles.includes(name)) body = fs.readFileSync(fixtureStaticPath(name)); }
+      else if (modules.includes(name) || styles.includes(name)) body = nativeScript(fixtureStaticPath(name)); }
     res.statusCode = body === undefined ? 404 : 200; res.end(body ?? 'not found');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

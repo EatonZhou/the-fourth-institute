@@ -86,16 +86,6 @@ def select_slot(*, actor, slot_id):
     return value
 
 
-def selected_slot(*, actor):
-    _actor(actor)
-    with presentation_store.database().read() as connection:
-        try:
-            value = _get(connection, actor, SELECTION, 'active')
-        except KeyError:
-            return None
-    return get_slot(actor=actor, slot_id=value['slot_id']) if value.get('slot_id') else None
-
-
 def _document(actor, document):
     from .reader_service import production_service
     if (not isinstance(document, dict) or set(document) != {'paper_id', 'attachment_id', 'attachment_version'}
@@ -127,12 +117,6 @@ def material_index(*, actor, slot_id):
         except (PermissionError, KeyError):
             warnings.append({'paper_id': document['paper_id'], 'code': 'material_unavailable'})
     return {'documents': documents, 'warnings': warnings}
-
-
-def remove_document(*, actor, slot_id, paper_id):
-    get_slot(actor=actor, slot_id=slot_id)
-    with presentation_store.database().transaction('paper-research:' + actor) as connection:
-        presentation_store.remove_association(connection, actor, MATERIALS, slot_id + ':' + paper_id)
     # Deliberately no Resident lifecycle, history, attachment or filesystem call.
 
 

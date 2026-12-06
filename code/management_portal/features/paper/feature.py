@@ -20,6 +20,7 @@ FEATURE = {
         'workbench.builtin': 'management_portal.features.paper.roles:BUILTIN',
         'workbench.workflows.paper': 'management_portal.features.paper.roles:definitions',
         'resident.input_variants': 'management_portal.features.paper.agent_materials:resident_input_variants',
+        'workflow.paper_summary_state': 'management_portal.features.paper.summary_input:summary_state',
         'workflow.targets': 'management_portal.features.paper.projection:workflow_targets',
         'upload.purposes': 'management_portal.features.paper.upload_purposes:PURPOSES',
         'business_tasks.handlers.Web': 'management_portal.features.paper.task_queue:register_handlers',

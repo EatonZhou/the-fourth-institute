@@ -71,11 +71,6 @@ def test_terminal_source_never_direct_delivers(monkeypatch, state):
     assert family_direct_delivery.deliver({'resident_id': 'resident_a'}, 'msg_a', ACTOR) is None
 
 
-def test_failed_direct_attempt_does_not_reject_committed_send(monkeypatch):
-    monkeypatch.setattr(family_direct_delivery, 'deliver', Mock(side_effect=PermissionError('revoked')))
-    assert family_direct_delivery.resume({'resident_id': 'resident_a'}, 'msg_a', ACTOR) is None
-
-
 @pytest.mark.parametrize("known_rollback", [False, True])
 def test_restart_uses_original_facade_delivery_evidence(family_chat, monkeypatch, known_rollback):
     from management_portal.society_service import followup_tasks, outward_messages

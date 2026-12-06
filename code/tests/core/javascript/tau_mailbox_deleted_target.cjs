@@ -1,4 +1,5 @@
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 const assert=require('node:assert/strict'),path=require('node:path');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..');
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -25,8 +26,8 @@ async function nativeStoreSampling(browser){
    window.PortalCompatibility={identifier:x=>'fixture:'+x};
    window.PortalEvents={isConnected:()=>true,connect(){},watchResident:()=>()=>{}};
   });
-  for(const name of ['portal_state','portal_text','portal_ui_primitives','portal_api','portal_instruction_client','portal_resident_service','resident_protocol','portal_refresh_coordinator','portal_conversation_store'])
-   await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  for(const name of ['portal_state.js','portal_text.js','portal_ui_primitives.js','portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_protocol.js','portal_refresh_coordinator.js','portal_conversation_store.js'])
+   await p.addScriptTag(name.endsWith('.mjs')?{content:nativeScript(fixtureStaticPath(name))}:{path:fixtureStaticPath(name)});
   await p.evaluate(()=>PortalConversationStore.refresh());
   await p.waitForFunction(()=>{const s=PortalConversationStore.snapshot();return s.ready&&!s.loading&&!s.refreshing&&!s.syncing;});
   const ready=await read(p,target);assert.equal(ready.ready,true,JSON.stringify(ready));

@@ -583,11 +583,12 @@ def test_core_module_importing_a_feature_at_the_top_level_is_a_finding(tmp_path)
     (package / 'sub' / 'view.py').write_text('class View:\n    from ..paper_backend import Store\n')
     subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
     subprocess.run(['git', '-C', str(tmp_path), 'add', '.'], check=True)
-    assert check.feature_imports(repo) == [
+    report = check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])
+    assert sorted((item['subject'], item['line'], item['feature'], item['module']) for item in report['findings']
+                  if item['code'] == 'feature.core_import') == [
         ('management_portal/shell.py', 1, 'paper', 'management_portal.paper_backend'),
         ('management_portal/sub/view.py', 2, 'paper', 'management_portal.paper_backend'),
     ]
-    report = check.audit(repo, mapping, [D], [], {'plans': []}, docs, [{'owner': 'lineage'}])
     assert report['by_code']['feature.core_import'] == 2
 
 
@@ -681,9 +682,6 @@ def test_default_audit_checks_directory_layers_in_top_level_and_deferred_imports
         {'code': 'import.upward', 'subject': source, 'line': line, 'target': target,
          'source_layer': 'resources', 'target_layer': 'web'}
         for line, target in sorted(sites)
-    ]
-    assert check.layering_report(check.Repository(tmp_path), mapping)['upward'] == [
-        {'source': source, 'line': line, 'target': target} for line, target in sorted(sites)
     ]
 
 
@@ -1030,3 +1028,18 @@ def test_wire_delivery_audit_requires_missing_main_row_and_overdue_work(monkeypa
                        ('live', interval '5 days'),('removed',interval '1 hour'),
                        ('old-gap',interval '3 days'),('new-gap',interval '1 hour')) AS v(id,age)""")
         assert db.execute(audit.work_queries()['society.deliveries_on_deleted_wires']).fetchone()[0] == 2
+
+
+def test_wire_delivery_unknown_outcomes_require_review(monkeypatch):
+    from management_common.portal.database import portal_database
+    from scripts import portal_architecture_database as audit
+
+    monkeypatch.setattr(audit, '_database_schema', lambda schema: 'pg_temp')
+    with portal_database(schema='society').transaction() as db:
+        db.execute('CREATE TEMP TABLE instruction_executions(instruction text, request_key text, status text, error_json jsonb)')
+        db.execute("""INSERT INTO instruction_executions VALUES
+            ('DeliverMessage','lineage-delivery:a','failed','{"commit_state":"unknown"}'),
+            ('DeliverMessage','lineage-delivery:b','failed','{"commit_state":"unknown","details":{"requires_resolution":true}}'),
+            ('DeliverMessage','other','failed','{"commit_state":"unknown"}'),
+            ('DeliverMessage','lineage-delivery:c','failed','{"commit_state":"not_committed"}')""")
+        assert db.execute(audit.work_queries()['society.unreviewed_wire_deliveries']).fetchone()[0] == 1

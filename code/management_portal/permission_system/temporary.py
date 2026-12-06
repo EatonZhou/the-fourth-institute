@@ -288,21 +288,6 @@ def activate_approved(connection, *, issuer: str, resident_id: str, message_id: 
     return outcome["activated_count"]
 
 
-def message_credentials(engine: Engine, *, issuer: str, recipient: str, message_id: str,
-                        requests: list[dict[str, str]], input_open, connection) -> list[dict[str, Any]]:
-    """Replay an accepted delivery without reissuing revoked/expired permissions."""
-    inline.lock(connection, message_id)
-    if not input_open(recipient, message_id):
-        raise LoanRefused("原回答输入已结束，请重新请求权限")
-    loans = engine.store.entries(connection, where=(
-        "p_node=%s AND issued_by=%s AND message_id=%s AND expires_at>now() AND NOT disabled"),
-        parameters=(recipient, issuer, message_id))
-    by_permission = {(loan.a, loan.r): loan for loan in loans}
-    if set(by_permission) != {(item['a'], item['resource_id']) for item in requests}:
-        raise LoanRefused("原回答的凭证已失效或与本次请求不符，请重新请求权限")
-    return [credential(by_permission[item['a'], item['resource_id']]) for item in requests]
-
-
 def credential(loan: Entry) -> dict[str, Any]:
     """Describe a live grant without mistaking its storage deadline for task completion.
 

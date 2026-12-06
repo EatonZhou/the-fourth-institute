@@ -12,7 +12,7 @@ import pytest
 
 from management_portal.execution import event_projection as execution_events
 from management_portal.society_service import invariant_locks; from management_portal.society_service.resident import catalog as resident_catalog, execution_domain as resident_execution_domain, execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain
-from tests.support.resident_execution_test_support import resident_record  # noqa: F401
+from tests.support.resident_execution_test_support import resident_record, track_current_thread  # noqa: F401
 
 EXECUTION_ID = "execution-" + "d" * 24
 
@@ -102,7 +102,7 @@ def test_resume_with_an_attached_waiter_takes_no_resident_state_scope(bound_job,
 
     :design-point:
     """
-    resident_execution_work.track_current_thread(bound_job)
+    track_current_thread(bound_job)
     try:
         @contextmanager
         def forbidden(*_args, **_kwargs):

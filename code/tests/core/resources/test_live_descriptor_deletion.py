@@ -26,7 +26,7 @@ def test_committed_deletion_hides_descriptors_before_async_cleanup():
     with store._registry.database.transaction() as conn:
         deletions.record(conn, "resident", RID, cause="retire", deleted_by="test")
     assert store._registry.get("resident", RID)  # Async cleanup is deliberately pending.
-    assert store.list("resident") == store.readonly_list("resident") == []
+    assert store.list("resident") == store.readonly_lists("resident")["resident"] == []
     assert store.resident_descriptors([RID]) == {}
     assert service._collaboration_descriptors([record]) == []
     with pytest.raises(KeyError):

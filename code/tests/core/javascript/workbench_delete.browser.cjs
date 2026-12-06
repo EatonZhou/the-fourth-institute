@@ -1,9 +1,16 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
+// The studio's own code with each import bound to the window global the case
+// supplies, as the case stubs its collaborators instead of loading their modules.
+const studioSource = '(() => {\n' + fs.readFileSync(path.join(staticRoot, 'workbench_studio.mjs'), 'utf8')
+  .replace(/^import "[^"]+";\n/gm, '')
+  .replace(/^import ([A-Za-z_$][\w$]*) from "[^"]+";$/gm, 'const $1 = window.$1;')
+  .replace(/^export default /m, '') + '})();\n';
 const id = 'workbench_0123456789ab';
 const settings = 'http://studio.test/workbenches?panel=settings&id=' + id;
 const catalog = 'http://studio.test/workbenches';
@@ -72,9 +79,10 @@ async function scenario(browser, {write = unavailable, checks = [], cancel = fal
           ? Promise.reject(new DOMException('Request timed out','TimeoutError')) : fetch(url, options);
       }
     }, {cancel, simulatePending:write?.code === 'instruction.projection_pending', timeout:write === 'timeout'});
-    for (const script of ['portal_api.js','portal_instruction_client.js','workbench_studio.mjs']) {
+    for (const script of ['portal_api.js','portal_instruction_client.js']) {
       await page.addScriptTag({path:path.join(staticRoot,script)});
     }
+    await page.addScriptTag({content:studioSource});
     await page.locator('details').filter({has:page.locator('#delete')}).locator('summary').click();
     await page.locator('#delete').click();
     if (race) {

@@ -47,7 +47,7 @@ async function run({route: extraRoute, beforeReady, afterReady} = {}) {
     await page.addScriptTag({content: fs.readFileSync(path.join(portal, 'static/portal_site.js'), 'utf8')
       + '({site_name:"HATG test",storage_namespace:"hatg-test",paths:{}});'});
     for (const name of ['portal_signed_in_shell.mjs', 'portal_page_state.js', 'portal_society_service.js',
-      'portal_resident_discovery_service.mjs', 'portal_workbench_context.js', 'portal_workbench.mjs',
+      'portal_resident_discovery_service.mjs', 'portal_lineage_catalogs.js', 'portal_workbench_context.js', 'portal_workbench.mjs',
       'lineage_workbench_controller.mjs', 'portal_resource_header.js', 'portal_hatg_loader.mjs']) {
       await page.addScriptTag({url: '/static/' + name, type: name.endsWith('.mjs') ? 'module' : 'text/javascript'});
     }

@@ -189,10 +189,6 @@ class CodexLoadedThreads:
         with self._state_lock:
             return len(self._activity), len(self._busy)
 
-    def is_loaded(self, thread_id: str) -> bool:
-        with self._state_lock:
-            return thread_id in self._activity
-
     def mark_loaded(self, thread_id: str, *, config: str | None = None) -> None:
         with self._state_lock:
             self._activity[thread_id] = time.monotonic()

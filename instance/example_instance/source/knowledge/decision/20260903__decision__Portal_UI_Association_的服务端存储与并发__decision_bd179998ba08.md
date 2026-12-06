@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 19
+  number: 20
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:43Z"
+  updated_at: "2026-12-06T05:39:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -20,7 +20,7 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/presentation_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_ui_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/presentation_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_ui_state.py
@@ -28,7 +28,6 @@ links:
   - decision_a6bebf4ac283
   - decision_6eac174d85bf
   - decision_725dedbe89b2
-  - decision_152d5c046a23
   - decision_9f6135cbbb22
   supersedes: []
   derived_from: []
@@ -55,7 +54,7 @@ UI Association（界面关联）是 Portal 为每位登录用户在服务端保�
 
 | 命名空间 | 键 | 值记录什么 | 使用者 |
 | --- | --- | --- | --- |
-| `lineage-workbench.personal-ama` | `primary` | 用户的个人问答 Resident | Society Workbench 侧栏、Home 的 Agent Access（decision_152d5c046a23） |
+| `lineage-workbench.personal-ama` | `primary` | 用户的个人问答 Resident | Society Workbench 侧栏、Home 的 Agent Access |
 | `lineage-workbench.chatrooms` | Chatroom ID | 用户置顶的聊天室与置顶时间（decision_a6bebf4ac283） | Society Workbench 的 Chatroom 面板 |
 | `lineage-workbench.workspaces` | 个人工作区分组键 | 分组名称 `name` 和文件夹绝对路径列表 `folders`；删除关联不删除磁盘文件 | Society Workbench 的 Workspace 导航（decision_769a35d6b5c7） |
 | `lineage.hatg-view` | Lineage ID | 用户在该 Lineage 画布上的个人视图设置 | HATG 画布 |
@@ -113,4 +112,4 @@ UI Association（界面关联）是 Portal 为每位登录用户在服务端保�
 
 读取请求使用 `cache: "no-store"`，浏览器每次都向服务端读取最新内容。输入不合法或超过限制时返回 400；存储不可用时返回 500。
 
-后端代码通过 `PortalUIStateStore`（`portal_ui_state.py`）直接读写，提供 `list`、`get`、`put`、`remove`、`association_lock`，以及跨用户读取整个命名空间的 `list_namespace`。`list_namespace` 只供内部诊断使用，例如 Lineage 管理者查看哪些业务绑定指向本 Lineage 的 Resident；调用方先完成管理权限检查。
+后端代码通过 `PortalUIStateStore`（`identity/presentation_store.py`）直接读写，提供 `list`、`get`、`put`、`remove`、`association_lock`，以及跨用户读取整个命名空间的 `list_namespace`。`list_namespace` 只供内部诊断使用，例如 Lineage 管理者查看哪些业务绑定指向本 Lineage 的 Resident；调用方先完成管理权限检查。

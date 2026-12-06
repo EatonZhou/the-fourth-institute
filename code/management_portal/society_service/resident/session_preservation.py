@@ -34,23 +34,6 @@ def preservation_capabilities():
     return execution_port.context_preservation_capabilities()
 
 
-def preserve_route_error(source, target_provider, target_route, *, has_context):
-    """The same context-preservation admission rule used by the form and submit."""
-    if not has_context:
-        return ""
-    if source["provider"] != target_provider:
-        return "这两个 Provider 之间无法完整保留上下文；原会话已保留。请选择明确的交接方式或取消切换。"
-    capability = preservation_capabilities().get(target_provider, {})
-    same_route = source["account_id"] == target_route
-    if (same_route and source["has_session"] and capability.get("same_account_native_fork")) or capability.get("canonical_import"):
-        return ""
-    if capability.get("context_owner") == "portal":
-        # A stateless API account never owns the transcript. Changing its API
-        # route leaves the same Resident's canonical history in Portal.
-        return ""
-    return "目标账号不支持完整上下文导入；原会话已保留。请选择明确的交接方式或取消切换。"
-
-
 def context_options(source, target_provider, target_route, *, has_context):
     return [{"id": "preserve", "label": "完整上下文", "enabled": True,
              "description": "继承当前有效上下文，保留对话和工具过程。"}]

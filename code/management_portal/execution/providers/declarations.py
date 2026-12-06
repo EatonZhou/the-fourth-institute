@@ -128,8 +128,6 @@ class ProviderDeclaration:
     platform_hook: str = ""
     subscription_platform_error: str = ""
     shared_service_hook: str = ""
-    # ``(account, accounts) -> dict``: reads the account's subscription tier; none means it reports none.
-    subscription_profile_hook: str = ""
     # The request metadata key that carries a replacement of the bound session
     # (``{"session_id", "route"}``): the next turn starts on a fresh session
     # and the binding is replaced when it succeeds.
@@ -255,14 +253,10 @@ DEFAULT_DECLARATIONS = {
                       )},
                       login=LoginProfile(
                           home_env="GEMINI_HOME", hosts=("accounts.google.com",),
-                          command_hook='management_portal.execution.providers.antigravity_accounts.login_command',
                           environment_hook='management_portal.execution.providers.antigravity_runtime.credential_environment',
-                          logged_in_hook='management_portal.execution.providers.antigravity_accounts.logged_in',
-                          error_hook='management_portal.execution.providers.antigravity_accounts.login_error',
                       ),
                       platform_hook="management_common.antigravity_platform.supports_account_isolation",
                       subscription_platform_error="当前平台暂不支持 Antigravity 订阅账号，未创建账号登记",
-                      subscription_profile_hook='management_portal.execution.providers.antigravity_accounts.read_subscription_profile',
                       session_reset_key="antigravity_session_reset", compact_requires_session=True,
                       resident_tool_instructions=(
                           "以当前 Resident 身份操作 Portal 时使用本轮 hatg_instruction；"
@@ -295,7 +289,6 @@ DEFAULT_DECLARATIONS = {
                           runtime_binary_hook='management_portal.execution.accounts.login.codex_runtime_binary',
                           after_login_hook='management_portal.execution.accounts.login.reload_codex_after_login',
                       ),
-                      subscription_profile_hook="management_portal.execution.subscription_profile.read_codex_profile",
                       account_operations={
                           "login": AccountOperation(NATIVE_LOGIN),
                           "configuration": AccountOperation(
@@ -333,7 +326,6 @@ DEFAULT_DECLARATIONS = {
                           status_json=True, path_lookup=True,
                           runtime_binary_hook='management_portal.execution.accounts.login.claude_runtime_binary',
                       ),
-                      subscription_profile_hook="management_portal.execution.subscription_profile.read_claude_profile",
                       account_operations={"login": AccountOperation(NATIVE_LOGIN, authorization_kind="authorization_code")},
                       # Claude Code starts turns by itself (task notifications, messages).
                       self_started_usage="management_portal.execution.unattributed_usage.record_self_started_claude_usage"),
@@ -355,8 +347,7 @@ DEFAULT_DECLARATIONS = {
                           schema=KIMI_LOGIN_SCHEMA,
                       )},
                       system_instructions_place="新 session 的系统提示；之后到期时附在本轮消息前",
-                      login=LoginProfile(logged_in_hook='management_portal.execution.providers.kimi.account_login.logged_in'),
-                      subscription_profile_hook="management_portal.execution.subscription_profile.read_kimi_profile",
+                      login=LoginProfile(),
                       credential_globs=(".kimi*",),
                       credential_paths_provider='management_portal.execution.providers.kimi_code_client.credential_paths',
                       session_environment_via_tool=True,

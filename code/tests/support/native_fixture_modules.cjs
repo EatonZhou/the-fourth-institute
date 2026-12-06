@@ -33,8 +33,18 @@ function fixtureScript(file) {
     external: ['/static/*'], globalName: 'fixtureModule'}).outputFiles[0].text;
 }
 
+// A classic script for a case that evaluates a native module in a JSDOM window
+// or a test page. With `name`, the module's default export is also bound to
+// that window property for classic page scripts and the case, unless the
+// module (or the case, with a stub) already set it.
+function nativeScript(file, name = '') {
+  const source = fixtureScript(file);
+  if (!name) return source;
+  return `${source}\nwindow[${JSON.stringify(name)}] ??= fixtureModule.default;\n`;
+}
+
 function scriptTag(name) {
   return `<script ${name.endsWith('.mjs') ? 'type="module"' : 'defer'} src="/static/${name}"></script>`;
 }
 
-module.exports = {moduleFiles, fixtureScript, scriptTag};
+module.exports = {moduleFiles, fixtureScript, nativeScript, scriptTag};

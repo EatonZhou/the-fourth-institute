@@ -20,7 +20,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { chatWorkspaceScript, staticImports } = require('./chat_workspace_bundle.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const dom = new JSDOM('<main id="fixtures"></main>', {
@@ -39,9 +39,11 @@ w.PortalIdentity = { username: () => 'viewer' };
 w.eval(input.routeScript);
 for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_preview_contract.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
-  'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
+  'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js']) {
   w.eval(fixtureScript(fixtureStaticPath(name)));
 }
+w.eval(chatWorkspaceScript());
+staticImports(w);
 const settle = async () => { for (let turn = 0; turn < 6; turn += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
 const errors = [];
 w.PortalUI.toast = (message, tone) => errors.push(`toast:${tone}:${message}`);

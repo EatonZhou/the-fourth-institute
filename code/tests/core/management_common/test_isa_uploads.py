@@ -279,19 +279,6 @@ def test_named_upload_never_follows_payload_symlinks(target, permissions, tmp_pa
         upload_files.read_content({'upload_id': identifier}, actor='alice')
 
 
-def test_generated_meta_json_is_readable_and_repeated_publication_is_stable(permissions):
-    from management_portal.resources import upload_files
-    permissions.users('alice')
-    args = dict(owner_id='generated-fixture', actor='alice', file_name='meta.json',
-                media_type='application/json', data=b'{"payload": true}')
-    first = resource_isa.publish_generated_file(**args)
-    assert resource_isa.publish_generated_file(**args) == first
-    body, _, meta = upload_files.read_content(first['file_reference'], actor='alice')
-    assert body == args['data'] and meta['filename'] == 'meta.json'
-    path = Path(resource_isa.read_upload(first['file_reference']['upload_id'])['path'])
-    assert path.name == 'meta.json' and path.parent.name == 'files'
-
-
 def test_completed_bytes_can_be_recovered_after_metadata_write_interruption(monkeypatch):
     identifier = create('conversation_attachment', b'data', media_type='text/plain')
     original = resource_isa._write_meta

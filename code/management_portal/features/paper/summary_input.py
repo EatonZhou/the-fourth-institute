@@ -50,6 +50,16 @@ def require_paper_read(paper_id, actor):
     get_resource_service().get(paper_id, actor=actor)
 
 
+def summary_state(paper_id, job_id, actor):
+    from management_common.principal.principal_core import is_user_or_resident
+
+    job = store._paper_run_record_by_job_id(paper_id, job_id)
+    if (not is_user_or_resident(actor) or job.get("job_id") != job_id
+            or job.get("paper_id") != paper_id):
+        raise PermissionError("Paper summary task does not match the request")
+    return validate_job(job, actor)
+
+
 def validate_job(job: dict, actor: str) -> dict:
     if not actor or job.get("actor") != actor:
         raise PermissionError("Summary recovery requires the original current caller")

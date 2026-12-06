@@ -288,11 +288,6 @@ def feature_asset_collisions(files, features):
     return findings
 
 
-def feature_modules(repo):
-    mapping = yaml.safe_load(repo.read('architecture/modules.yaml')) if repo.exists('architecture/modules.yaml') else {}
-    return feature_inventory(repo, mapping or {}, repo.product_files())[0]
-
-
 def module_name(path):
     return path.removesuffix('.py').replace('/', '.').removesuffix('.__init__')
 
@@ -394,56 +389,6 @@ def import_cycles(graph):
     return sorted(cycles)
 
 
-def layering_report(repo, mapping):
-    """Report import edges, cycles and the scanned source inventory."""
-    features, declared_requires, _ = feature_inventory(repo, mapping, repo.product_files())
-    requires = declared_requires if declared_requires is not None else {
-        item["id"]: set(item.get("requires", ())) for item in mapping.get("features", ())
-    }
-    directory_layers = (mapping.get('reorganization') or {}).get('layers', ())
-    ranks = {name: index for index, name in enumerate(directory_layers)}
-    layers = {name: index for index, name in enumerate(mapping.get("view", {}).get("layers", ()))}
-    owners = [(pattern, layers[item["layer"]]) for item in mapping.get("modules", ())
-              if item.get("layer") in layers for pattern in item.get("code_paths", ())]
-    source_mode, paths = repo.layering_sources()
-    sources = {module_name(path): path for path in paths}
-    directory_owners = directory_import_layers(paths, ranks)
-    scanned = []
-    feature_by_module = {module: next((key for key, patterns in features.items()
-                                       if any(fnmatchcase(module, pattern) for pattern in patterns)), None)
-                         for module in sources}
-    layer_by_module = {module: min((rank for pattern, rank in owners if repo.matches(path, pattern)), default=None)
-                       for module, path in sources.items()}
-    graph = {module: set() for module in sources}
-    report = {"upward": [], "core_to_feature": [], "undeclared_feature_dependency": []}
-    for module, path in sources.items():
-        data = repo.read_source_bytes(path)
-        scanned.append({"path": path, "sha256": hashlib.sha256(data).hexdigest()})
-        sites = top_level_imports(data, path, include_deferred=True)
-        if directory_layers:
-            report["upward"].extend(
-                {"source": path, "line": line, "target": target}
-                for line, target in upward_imports(module, sites, directory_owners, ranks)
-            )
-        for line, target in sorted(set(sites)):
-            if target not in sources or target == module:
-                continue
-            graph[module].add(target)
-            edge = {"source": path, "line": line, "target": target}
-            origin, destination = layer_by_module[module], layer_by_module[target]
-            if not directory_layers and origin is not None and destination is not None and origin > destination:
-                report["upward"].append(edge)
-            origin_feature, target_feature = feature_by_module[module], feature_by_module[target]
-            if not origin_feature and target_feature:
-                report["core_to_feature"].append(edge)
-            elif target_feature and origin_feature != target_feature and target_feature not in requires.get(origin_feature, ()):
-                report["undeclared_feature_dependency"].append(edge)
-    report["cycles"] = import_cycles(graph)
-    report["counts"] = {key: len(value) for key, value in report.items()}
-    report["source_inventory"] = {"mode": source_mode, "files": scanned}
-    return report
-
-
 def product_import_findings(repo, features, requires, files, *, directory_layers=()):
     """Check directory layer order and optional feature dependency contracts."""
     known_modules = {module_name(path) for path in files if path.endswith('.py')}
@@ -487,16 +432,6 @@ def product_import_findings(repo, features, requires, files, *, directory_layers
                     }
                 else:
                     yield 'feature.core_import', path, {'line': line, 'feature': target, 'module': name}
-
-
-def feature_imports(repo):
-    """Core imports of optional features, as (path, line, feature, module)."""
-    mapping = yaml.safe_load(repo.read('architecture/modules.yaml')) if repo.exists('architecture/modules.yaml') else {}
-    files = repo.product_files()
-    features, requires, _ = feature_inventory(repo, mapping or {}, files)
-    return [(path, item['line'], item['feature'], item['module'])
-            for code, path, item in product_import_findings(repo, features, requires, files)
-            if code == 'feature.core_import']
 
 
 def feature_mapping(repo, mapping, by_id, *, inventory=None, files=None, core_areas=None):
@@ -1149,7 +1084,7 @@ def run(repo, call):
         report['by_code']['input.missing'] = 1
     if not repo.commit:
         report['segment_ownership'] = observe_segment_ownership()
-    from scripts.portal_architecture_content import inspect_sources
+    from scripts.portal_architecture_content import crowded_inotify_processes, inspect_sources
     report['content_observations'] = inspect_sources(repo,
         (docs[key]['audit_body'] for key in spec if key in docs),
         {i.get('instruction') or i.get('name') for i in instructions})
@@ -1159,6 +1094,9 @@ def run(repo, call):
         for rule, count in counts.items():
             if count:
                 report['findings'].append({'code':'prose.'+rule, 'subject':group, 'count':count})
+    crowded = crowded_inotify_processes(observations.get('inotify', {}))
+    if crowded:
+        report['findings'].append({'code':'runtime.inotify_crowded_processes', 'subject':'host', 'count':crowded})
     for rule, count in {**observations['source_counts'],
                         'new_versioned_types':len(observations['added_versioned_types'])}.items():
         if count:

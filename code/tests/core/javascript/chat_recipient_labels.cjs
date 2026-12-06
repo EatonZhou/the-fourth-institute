@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const { STATIC, chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { STATIC, chatWorkspaceScript } = require('./chat_workspace_bundle.cjs');
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const dom = new JSDOM('<section id="fixture"></section>', {
@@ -22,9 +23,10 @@ w.PortalIdentity = { username: () => 'viewer' };
 w.eval(input.routeScript);
 for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_preview_contract.js', 'portal_file_links.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
-  'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(input.staticRoot || STATIC), 'resident_protocol.js', ...chatWorkspaceScripts(input.staticRoot || STATIC)]) {
-  w.eval(fs.readFileSync(path.resolve(input.staticRoot || STATIC, name), 'utf8'));
+  'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(input.staticRoot || STATIC), 'resident_protocol.js']) {
+  w.eval(fixtureScript(path.resolve(input.staticRoot || STATIC, name)));
 }
+w.eval(chatWorkspaceScript(input.staticRoot || STATIC));
 const workspace = w.PortalChatWorkspace.createWorkspace({ root: w.document.getElementById('fixture'), id: 'chat',
   historyScope: () => 'recipient-labels', refs: false, can_attach: false,
   renderMessageFooter: w.PortalChatWorkspace.residentMessageFooter });

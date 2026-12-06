@@ -1,10 +1,12 @@
-// Derive the isolated classic fixture from the management module's imports.
-const fs = require('node:fs');
-const path = require('node:path');
-const root = path.resolve(__dirname, '../../../management_portal/static');
-const entry = fs.readFileSync(path.join(root, 'portal_management.mjs'), 'utf8');
-const parts = [...entry.matchAll(/^import [A-Za-z_$][\w$]* from "\.\/(portal_management_[a-z_]+)\.mjs";$/gm)]
-  .map(match => match[1] + '.js');
+// The management panel's native entry imports its part modules. Cases run it
+// as one classic bundle that exposes window.PortalManagementPanel.
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 
-const PORTAL_MANAGEMENT_SCRIPTS = Object.freeze(['portal_detail_surface.mjs', ...parts, 'portal_management.mjs']);
-module.exports = { PORTAL_MANAGEMENT_SCRIPTS };
+const PORTAL_MANAGEMENT_ENTRY = 'portal_management.mjs';
+
+function portalManagementScript() {
+  return nativeScript(staticPath(PORTAL_MANAGEMENT_ENTRY), 'PortalManagementPanel');
+}
+
+module.exports = { PORTAL_MANAGEMENT_ENTRY, portalManagementScript };

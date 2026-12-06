@@ -178,6 +178,8 @@ def test_progress_and_unfinished_tools_are_not_fabricated_at_turn_end():
 def test_child_events_share_writer_but_never_enter_parent_context(provider):
     """运行期间单入口采集与子轨迹隔离"""
     store, projector, request, session_ref = _turn(provider)
+    # The root's spawning call proves the parent of both child traces.
+    _emit(projector, request, {"id": "spawn", "type": "toolCall", "name": "Agent", "input": {}}, method="item/started")
     for child in ("spawn/a", "spawn/b"):
         _emit(projector, request, {"id": "input", "type": "userMessage", "text": "inspect"}, child=child)
         _emit(projector, request, {"id": "text", "type": "agentMessage", "text": "child output"}, child=child)
@@ -204,6 +206,10 @@ def test_sdk_child_messages_are_routed_live_without_file_reads():
     _subagent_events = daemon._subagent_events
 
     store, projector, request, _ = _turn("claude")
+    # The root's Agent call proves the parent of the child trace.
+    projector.observe(provider="claude", backend_route_id="one", backend_session_id="thread-native",
+                      execution_id=request.execution_id,
+                      event=daemon._tool_call_event(ToolUseBlock(id="spawn", name="Agent", input={})))
     messages = [
         AssistantMessage(model="test", content=[TextBlock(text="child"), ThinkingBlock(thinking="thinking", signature="sig"),
                                                 ToolUseBlock(id="call", name="Read", input={"path": "a"})], parent_tool_use_id="spawn"),

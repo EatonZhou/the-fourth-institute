@@ -2,12 +2,11 @@
 // Global attempt-history controls were retired in f84aa87a; the authorized
 // ListMessageAttempts transport remains available to domain consumers.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const context = vm.createContext({window:new EventTarget(), URLSearchParams});
-vm.runInContext(fs.readFileSync(path.resolve(__dirname,
-  '../../../management_portal/static/portal_resident_service.js'), 'utf8'), context);
+vm.runInContext(nativeScript(staticPath('portal_resident_service.mjs')), context);
 async function main() {
   const calls = [];
   let result = {attempts:[{input_message_id:'input_one'}], next_cursor:'older'};

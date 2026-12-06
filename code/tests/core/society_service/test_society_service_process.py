@@ -187,6 +187,10 @@ class _LineageDomain:
         return {}
 
     @staticmethod
+    def recover_pending_program_work_as_service():
+        return {}
+
+    @staticmethod
     @contextmanager
     def lineage_state_scope(lineage_id: str, operation: str = ""):
         _LineageDomain.scopes.append((lineage_id, operation))

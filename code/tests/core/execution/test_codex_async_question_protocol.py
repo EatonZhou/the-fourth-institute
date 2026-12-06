@@ -20,7 +20,7 @@ from management_portal.execution.providers.codex_app_server_protocol import Turn
 from management_portal.execution.providers.codex.backend import CodexBackend
 from management_portal.execution.providers.codex.rollout_history import read_codex_turn_async_message_calls
 from management_portal.execution.contracts import ExecutionRecoveryDeferred
-from management_portal.execution.event_projection import execution_outputs_from_events
+from tests.support.execution_test_support import execution_outputs_from_events
 
 
 QUESTIONS = [{"title": "选择检查范围？", "options": ["定向", "全部"]}]

@@ -326,10 +326,6 @@ def _read_mapping(path: Path, field: str) -> dict[str, Any]:
     return raw[field]
 
 
-def explicit_cases(root: Path) -> list[dict[str, Any]]:
-    return _explicit_cases(explicit_paths(root))
-
-
 def _explicit_cases(paths: list[Path]) -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     for path in paths:

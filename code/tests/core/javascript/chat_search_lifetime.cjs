@@ -1,5 +1,5 @@
 'use strict';
-const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const {test} = require('node:test');
@@ -20,7 +20,8 @@ function fixture(t) {
   w.PortalCompatibility={identifier:key=>'fixture_'+key};
   const tag=(parts,...values)=>parts.reduce((out,part,index)=>out+part+(values[index]??''),'');
   w.PortalI18n={t:value=>value,html:tag,text:tag};
-  for(const file of ['portal_ui_primitives.js','portal_overlay.js','chat_workspace_messages.mjs','chat_workspace_search.mjs']) w.eval(fixtureScript(fixtureStaticPath(file)));
+  for(const file of ['portal_ui_primitives.js','portal_overlay.js']) w.eval(fs.readFileSync(fixtureStaticPath(file),'utf8'));
+  w.eval(nativeScript(fixtureStaticPath('chat_workspace_search.mjs'),'PortalChatWorkspaceSearch'));
   const owner=w.PortalChatWorkspaceSearch;
   const handles=[], deliveries=[];
   function create(search) {

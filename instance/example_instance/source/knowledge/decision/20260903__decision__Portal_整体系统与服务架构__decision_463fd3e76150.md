@@ -66,12 +66,12 @@ links:
   - thinking_ca8f397a47de
   - thinking_ab37a18be710
 version:
-  number: 48
+  number: 49
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:46Z"
+  updated_at: "2026-12-06T05:39:41Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -184,7 +184,7 @@ ResourceService 在监听前安装其运行所需的存储。组合层注入 Soc
 
 产品模块依赖实际职责所属的公共运行库，不导入 `scripts`。脚本只处理命令行参数与进程入口，再调用同一 owner；服务控制、实例控制作业和 Provider 更新作业也遵守此边界。macOS 与 Windows 打包共用源文件、种子和依赖载荷的组装与验证逻辑，各平台入口只处理其原生安装格式、签名及平台验收。
 
-`tests/core/test_architecture_layering.py` 守护这条规则：模块顶部和函数内的 import、`importlib.import_module`、代码解析的模块路径（Provider 适配器、Society RPC Operation 的实现、路由器的内核构造）都计入。仍然向上的导入逐条登记在它的 `ALLOWED` 中并写明原因，修掉后一起删除；除此之外，核心各层之间没有跨两个包的导入环。SocietyService 内部模块的先后由 `test_society_service_layers.py` 规定。
+架构审计脚本 `scripts/check_portal_architecture.py` 检查这条规则：它按 `architecture/modules.yaml` 中 `reorganization.layers` 的顺序给核心目录分层，模块顶部和函数内的 `import` 都计入；从较低层导入较高层的位置报告为 `import.upward`，写明所在行和两端所属的层，Feature 之间的依赖环报告为 `feature.dependency_cycle`。审计只出报告，报告中的向上导入由负责相应模块的任务修正。
 
 ## 协议没有版本，旧数据直接改写
 

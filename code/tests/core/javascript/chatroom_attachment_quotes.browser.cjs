@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -33,7 +34,7 @@ const server = http.createServer((req, res) => {
   }
   else if (name === 'portal_chatroom_view.js') body = fs.readFileSync(path.join(repo, 'management_portal/features/chatroom/static',name));
   else if (modules.includes(name) || styles.includes(name)) {
-    body = fs.readFileSync(fixtureStaticPath(name));
+    body = nativeScript(fixtureStaticPath(name));
     if (styles.includes(name)) type = 'text/css';
   }
   res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'not found');

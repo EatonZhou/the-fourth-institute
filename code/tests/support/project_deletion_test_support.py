@@ -5,7 +5,6 @@ from pathlib import Path
 from contextlib import contextmanager
 import pytest
 from management_portal.society_service import project_domain
-from management_portal.resources.project_seeds import project_seed_documents
 from tests.support.registry_support import ProjectRegistryYaml, write_projects
 
 
@@ -14,7 +13,9 @@ def _configure_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *,
     projects_root = tmp_path / "Projects"
     project_root = projects_root / "Example"
     project_root.mkdir(parents=True)
-    for relative, content in project_seed_documents("Example", "test project").items():
+    seeds = {"agent_port/boot.md": "# Example project guide\n", "agent_port/index.md": "# agent_port index\n",
+             "summary.md": "# Example\n\n## 1. Project goals\ntest project\n"}
+    for relative, content in seeds.items():
         target = project_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")

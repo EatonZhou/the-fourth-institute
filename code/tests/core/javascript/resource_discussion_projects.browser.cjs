@@ -8,6 +8,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
 const {portalWorkbenchScripts} = require('./portal_workbench_scripts.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const root = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
@@ -29,7 +30,9 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
       '<!doctype html><span id="portalUsername">alice</span><main id="articleChatWorkspace"></main><main id="project"></main>'}));
     await page.goto('http://discussion.fixture.invalid');
     await page.addScriptTag({content: routeScript});
-    for (const name of modules) await page.addScriptTag({path: fixtureStaticPath(name)});
+    // Native entries (workbench, Resident service, chat workspace) run as one bundled script each, in page order.
+    for (const name of modules) await page.addScriptTag(name.endsWith('.mjs')
+      ? {content: nativeScript(fixtureStaticPath(name))} : {path: fixtureStaticPath(name)});
     await page.evaluate(async () => {
       window.PortalIdentity = {username: () => 'alice'};
       window.calls = []; window.sent = []; window.bindings = {}; window.revision = 1;

@@ -54,25 +54,27 @@ def test_grandchild_registered_before_parent_content_and_replay_keeps_identity()
     assert store.agent('fork')['parent_agent_id'] is None
 
 
-def test_unknown_parent_can_be_proven_once_without_cycles():
-    """父级未知的子 agent 可补记一次父级，成环或改为其他父级被拒绝
+def test_subagent_trace_needs_its_parent_and_keeps_its_edge():
+    """子 agent trace 只能在已有的父级下建立，父边建立后不能改为其他父级或置空
 
     :design-point:"""
     store = AgentDataStore()
     store.ensure_agent('root')
-    store.ensure_agent('B', sequence_kind='subagent_trace')
+    with pytest.raises(ValueError, match='requires its parent'):
+        store.ensure_agent('B', sequence_kind='subagent_trace')
+    b = store.ensure_agent('B', sequence_kind='subagent_trace', parent_agent_id='root')
     c = store.ensure_agent('C', sequence_kind='subagent_trace', parent_agent_id='B')
-    with pytest.raises(ValueError, match='cycle'):
-        store.ensure_agent('B', sequence_kind='subagent_trace', parent_agent_id='C')
-    assert store.ensure_agent('B', sequence_kind='subagent_trace', parent_agent_id='root')['parent_agent_id']=='root'
-    with pytest.raises(ValueError, match='different'):
-        store.ensure_agent('C', sequence_kind='subagent_trace', parent_agent_id='root')
-    assert store.agent('C')['trace_sequence_id']==c['trace_sequence_id']
+    assert store.ensure_agent('C', sequence_kind='subagent_trace', parent_agent_id='B') == c
+    for parent in ('root', None):
+        with pytest.raises(ValueError, match='different'):
+            store.ensure_agent('C', sequence_kind='subagent_trace', parent_agent_id=parent)
+    assert store.agent('B')['parent_agent_id'] == 'root' and b['trace_sequence_id'] == store.agent('B')['trace_sequence_id']
+    assert store.agent('C')['trace_sequence_id'] == c['trace_sequence_id']
 
 
 
 def test_parent_edges_reject_self_reference_and_cycle():
-    """子 agent 父级关系拒绝自引用和成环，Resident 自身的 Agent 不能有父级
+    """子 agent 父级关系拒绝自引用；父边不可更改，因而不会成环；Resident 自身的 Agent 不能有父级
 
     :module: execution.persistence
     :design-point:
@@ -81,9 +83,9 @@ def test_parent_edges_reject_self_reference_and_cycle():
     with pytest.raises(ValueError):
         store.ensure_agent('child', sequence_kind='subagent_trace', parent_agent_id='child')
     store.ensure_agent('resident_111111111111')
-    store.ensure_agent('child-a', sequence_kind='subagent_trace')
+    store.ensure_agent('child-a', sequence_kind='subagent_trace', parent_agent_id='resident_111111111111')
     store.ensure_agent('child-b', sequence_kind='subagent_trace', parent_agent_id='child-a')
-    with pytest.raises(ValueError, match='cycle'):
+    with pytest.raises(ValueError, match='different'):
         store.ensure_agent('child-a', sequence_kind='subagent_trace', parent_agent_id='child-b')
     # Only a subagent trace has a parent; a Resident's own Agent does not.
     with pytest.raises(ValueError):
@@ -106,7 +108,9 @@ def test_kimi_reports_direct_parent_for_nested_child():
 
 @pytest.mark.parametrize('provider', ['claude', 'kimi'])
 def test_missing_parent_evidence_then_nested_edge_and_reconnect(provider):
-    """缺少父级证据的子 agent 先独立记录，之后补上父级与祖先链，重连后仍写入同一 trace
+    """缺少父级证据的子 agent 事件先等待，证实祖先链后按原顺序写入，重连后仍写入同一 trace
+
+    只知直接父级而父级尚无 trace 时继续等待；完整祖先链到达后父级和子级一起登记。
 
     :design-point:"""
     store, projector, request, _session = _turn()
@@ -119,17 +123,18 @@ def test_missing_parent_evidence_then_nested_edge_and_reconnect(provider):
     child_id = store.subagent_id(request.agent_id, 'C')
     parent_id = store.subagent_id(request.agent_id, 'B')
     observe('before-spawn')
-    assert store.agent(child_id)['parent_agent_id'] is None
-    sequence = store.agent(child_id)['trace_sequence_id']
+    assert not store.agent(child_id)
     observe('direct-parent-known', parentTraceKey='B')
-    assert store.agent(child_id)['parent_agent_id'] == parent_id
-    assert store.agent(parent_id)['parent_agent_id'] is None
+    assert not store.agent(child_id) and not store.agent(parent_id)
     observe('full-chain-known', ancestorTraceKeys=['B'])
     assert store.agent(parent_id)['parent_agent_id'] == request.agent_id
+    assert store.agent(child_id)['parent_agent_id'] == parent_id
+    sequence = store.agent(child_id)['trace_sequence_id']
     observe('reconnect')
     assert store.agent(child_id)['parent_agent_id'] == parent_id
     assert store.agent(child_id)['trace_sequence_id'] == sequence
-    assert len(store.sequence_segment_ids(sequence)) == 4
+    assert [store.segment(segment_id)['content'] for segment_id in store.sequence_segment_ids(sequence)] == [
+        'before-spawn', 'direct-parent-known', 'full-chain-known', 'reconnect']
 
 
 def test_kimi_does_not_invent_ancestry_when_spawn_was_not_observed():
@@ -151,28 +156,3 @@ def test_kimi_does_not_invent_ancestry_when_spawn_was_not_observed():
     live.observe(frame('subagent.spawned',subagentId='B',parentToolCallId='spawn-B'))
     live.observe(frame('turn.started',agent='C',prompt='input'))
     assert events[-1]['params']['ancestorTraceKeys'] == ['s:B']
-
-
-def test_concurrent_parent_assignments_cannot_close_a_cycle():
-    """并发补全两个父节点时，最多一个方向可以提交。"""
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
-
-    store = AgentDataStore()
-    a, b = "first_unparented", "second_unparented"
-    for agent in (a, b):
-        store.ensure_agent(agent, sequence_kind="subagent_trace")
-    waiting = Barrier(2)
-
-    def attach(child, parent):
-        waiting.wait(timeout=5)
-        try:
-            store.ensure_agent(child, sequence_kind="subagent_trace", parent_agent_id=parent)
-        except ValueError as exc:
-            assert "cycle" in str(exc)
-            return False
-        return True
-
-    with ThreadPoolExecutor(2) as pool:
-        first, second = pool.submit(attach, a, b), pool.submit(attach, b, a)
-        assert sorted([first.result(timeout=10), second.result(timeout=10)]) == [False, True]

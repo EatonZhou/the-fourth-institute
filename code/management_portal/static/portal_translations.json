@@ -5119,10 +5119,6 @@
     "en": "CreateReply",
     "zh-CN": "CreateReply"
   },
-  "ApplyLineageChanges 创建连线不能覆盖已有连线": {
-    "en": "ApplyLineageChanges cannot overwrite an existing wire when creating a wire",
-    "zh-CN": "ApplyLineageChanges 创建连线不能覆盖已有连线"
-  },
   "Creating an embedded Model API Resident needs provider_id and model": {
     "en": "Creating an embedded Model API Resident needs provider_id and model",
     "zh-CN": "创建嵌入式 Model API Resident 需要 provider_id 和 model"
@@ -8395,10 +8391,6 @@
     "en": "Lineage program component address has an invalid id",
     "zh-CN": "Lineage 程序组件地址包含无效 id"
   },
-  "Lineage program resource requires a canonical lineage_* id": {
-    "en": "Lineage program resource requires a canonical lineage_* id",
-    "zh-CN": "Lineage 程序资源需要规范的 lineage_* id"
-  },
   "Lineage program wire address has an invalid id": {
     "en": "Lineage program wire address has an invalid id",
     "zh-CN": "Lineage 程序 wire 地址包含无效 id"
@@ -9567,10 +9559,6 @@
     "en": "Pending Event has no verified identity; explicit reissue is required",
     "zh-CN": "待处理 Event 没有已验证的身份；需要显式重新签发"
   },
-  "Pending invocation has no verified identity; explicit reissue is required": {
-    "en": "Pending invocation has no verified identity; explicit reissue is required",
-    "zh-CN": "待处理调用没有已验证的身份；需要显式重新签发"
-  },
   "Permanently remove the account's credentials, Portal preferences, favorites, and username-scoped uploads. To stop sign-in for a while instead, set its status to Disabled.": {
     "en": "Permanently remove the account's credentials, Portal preferences, favorites, and username-scoped uploads. To stop sign-in for a while instead, set its status to Disabled.",
     "zh-CN": "永久移除该账户的凭据、Portal 偏好设置、收藏和用户名范围内的上传内容。若只想暂时停止登录，请将其状态设为 Disabled。"
@@ -10070,10 +10058,6 @@
   "Program component（尚非 Resident）": {
     "en": "Program component (not yet Resident)",
     "zh-CN": "Program component（尚非 Resident）"
-  },
-  "Program wire client_key 一旦设置便不能修改": {
-    "en": "Program wire client_key cannot be modified once set",
-    "zh-CN": "Program wire client_key 一旦设置便不能修改"
   },
   "Project": {
     "en": "Project",
@@ -12139,22 +12123,6 @@
     "en": "Selected Claude route does not support images",
     "zh-CN": "所选 Claude 路由不支持图片"
   },
-  "Selector branch id 不能重复": {
-    "en": "Selector branch id cannot be duplicated",
-    "zh-CN": "Selector branch id 不能重复"
-  },
-  "Selector branch id 无效": {
-    "en": "Selector branch id is invalid",
-    "zh-CN": "Selector branch id 无效"
-  },
-  "Selector branch 必须是 JSON object": {
-    "en": "Selector branch must be a JSON object",
-    "zh-CN": "Selector branch 必须是 JSON object"
-  },
-  "Selector branches 必须是数组": {
-    "en": "Selector branches must be an array",
-    "zh-CN": "Selector branches 必须是数组"
-  },
   "Semantic": {
     "en": "Semantic",
     "zh-CN": "Semantic"
@@ -13131,10 +13099,6 @@
     "en": "UpdateProject",
     "zh-CN": "UpdateProject"
   },
-  "ApplyLineageChanges 更新连线需要连线 ID": {
-    "en": "ApplyLineageChanges needs the wire ID to update a wire",
-    "zh-CN": "ApplyLineageChanges 更新连线需要连线 ID"
-  },
   "Updated {p20}": {
     "en": "Updated {p20}",
     "zh-CN": "已更新 {p20}"
@@ -13706,14 +13670,6 @@
   "active provider turn changed": {
     "en": "active provider turn changed",
     "zh-CN": "活动提供方回合已更改"
-  },
-  "active turn control_key required": {
-    "en": "active turn control_key required",
-    "zh-CN": "需要活动回合 control_key"
-  },
-  "active turn input required": {
-    "en": "active turn input required",
-    "zh-CN": "需要活动回合输入"
   },
   "active turn settings control_key required": {
     "en": "active turn settings control_key required",
@@ -17506,10 +17462,6 @@
   "program component not found": {
     "en": "program component not found",
     "zh-CN": "未找到 program 组件"
-  },
-  "program wire not found": {
-    "en": "program wire not found",
-    "zh-CN": "未找到 program wire"
   },
   "programWireHint": {
     "en": "programWireHint",
@@ -31231,10 +31183,6 @@
     "en": "Unknown Event Source type: {p0}",
     "zh-CN": "未知的 Event Source 类型：{p0}"
   },
-  "未知的 HATG 程序组件类型": {
-    "en": "Unknown HATG program component type",
-    "zh-CN": "未知的 HATG 程序组件类型"
-  },
   "未知的 Lineage Event：{p0}": {
     "en": "Unknown Lineage Event: {p0}",
     "zh-CN": "未知的 Lineage Event：{p0}"
@@ -31242,10 +31190,6 @@
   "未知的 Observation Source：{p0}": {
     "en": "Unknown Observation Source: {p0}",
     "zh-CN": "未知的 Observation Source：{p0}"
-  },
-  "未知的 Program wire 保存操作": {
-    "en": "Unknown Program wire save operation",
-    "zh-CN": "未知的 Program wire 保存操作"
   },
   "未知的 Resident 状态域": {
     "en": "Unknown Resident state domain",
@@ -44430,5 +44374,21 @@
   "输入或附上归档材料，说明目标项目和归档要求": {
     "en": "Enter or attach the material and describe the target project and archiving instructions.",
     "zh-CN": "输入或附上归档材料，说明目标项目和归档要求"
+  },
+  "开启后按当前权限方案检查访问。关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。": {
+    "en": "When on, access is checked against the active permission scheme. When off, every signed-in user and Resident can access resources the scheme protects.",
+    "zh-CN": "开启后按当前权限方案检查访问。关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。"
+  },
+  "关闭权限系统？": {
+    "en": "Turn off the permission system?",
+    "zh-CN": "关闭权限系统？"
+  },
+  "关闭权限系统": {
+    "en": "Turn off",
+    "zh-CN": "关闭权限系统"
+  },
+  "关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。": {
+    "en": "When it is off, every signed-in user and Resident can access resources the scheme protects.",
+    "zh-CN": "关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。"
   }
 }

@@ -15,7 +15,8 @@ const report={scope:'Native graph, program ports and CSS; graph data, header and
     page.on('pageerror',e=>errors.push(e.message));
     await openNativeModulePage(page,`<!doctype html><html data-portal-theme="auto"><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div class="hatgPane"><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1050px;height:700px"><div id="world" class="hatgWorld"><svg class="hatgEdges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g id="edges"></g><g id="effects"></g></svg><div id="labels" class="hatgEdgeLabels"></div><div id="nodes" class="hatgNodes"></div></div></div></div></section>`);
     for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES])await page.addStyleTag({content:fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
-    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_json','lineage_program'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    await page.evaluate(async()=>{window.PortalJSON??=(await import('/static/portal_json.mjs')).default;window.PortalLineageProgram??=(await import('/static/lineage_program.mjs')).default;});
     await loadNativeGraph(page);
     page.on('request',r=>requests.push(r.url()));
     await page.evaluate(({E,T,W})=>{

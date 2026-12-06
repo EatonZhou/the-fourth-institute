@@ -31,9 +31,6 @@ MAX_PACKETS = 24
 MAX_PACKET_KEY_CHARS = 64
 MAX_PACKET_PRIORITY = 100
 MAX_PACKET_FILTER_CONDITIONS = 16
-MAX_SELECTOR_BRANCHES = 12
-MAX_SELECTOR_BRANCH_LABEL_CHARS = 80
-MAX_SELECTOR_BRANCH_DESCRIPTION_CHARS = 1000
 PACKET_FILTER_OPERATORS = {
     "exists",
     "missing",
@@ -50,10 +47,6 @@ PACKET_FILTER_MODES = {"all", "any"}
 PACKET_FILTER_ORDERINGS = {"input", "priority_desc"}
 
 _PACKET_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
-_SELECTOR_BRANCH_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
-_SELECTOR_BRANCH_PORT_RE = re.compile(
-    r"^branch:([a-z][a-z0-9_-]{0,31})$"
-)
 _PACKET_FILTER_PATH_RE = re.compile(
     r"^packet\.(?:id|key|priority|from_node_id|from_resident_id|source_wire_id|event_id|message|events|parent_packet_ids)"
     r"(?:\.(?:[a-z][a-z0-9_]{0,79}|[0-9]+))*$"
@@ -886,89 +879,6 @@ def normalize_packet_filter(raw: object) -> dict[str, Any]:
         "conditions": conditions,
         "order_by": order_by,
         "limit": limit,
-    }
-
-
-def selector_branch_port(branch_id: object) -> str:
-    """Return the canonical typed output port for one Selector branch."""
-
-    clean_id = _text(branch_id, 32).lower()
-    if not _SELECTOR_BRANCH_ID_RE.fullmatch(clean_id):
-        raise ValueError("Selector branch id 无效")
-    return f"branch:{clean_id}"
-
-
-def selector_branch_id_from_port(port_id: object) -> str:
-    """Resolve a canonical Selector branch port without guessing aliases."""
-
-    match = _SELECTOR_BRANCH_PORT_RE.fullmatch(_text(port_id, 80).lower())
-    return match.group(1) if match else ""
-
-
-def normalize_selector_branches(raw: object) -> list[dict[str, Any]]:
-    """Normalize the authoritative single-input, multi-output contract.
-
-    Each branch owns its matching rule.  Packet wires only transport the
-    branch result and never carry selection behavior themselves.
-    """
-
-    if not isinstance(raw, list):
-        raise ValueError("Selector branches 必须是数组")
-    if not 2 <= len(raw) <= MAX_SELECTOR_BRANCHES:
-        raise ValueError(
-            "Selector 必须包含 2 到 "
-            f"{MAX_SELECTOR_BRANCHES} 个输出分支"
-        )
-    normalized: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    for raw_branch in raw:
-        if not isinstance(raw_branch, dict):
-            raise ValueError("Selector branch 必须是 JSON object")
-        unknown = sorted(
-            set(raw_branch) - {"id", "label", "description", "match"}
-        )
-        if unknown:
-            raise ValueError(
-                "Selector branch 不接受字段：" + "、".join(unknown)
-            )
-        branch_id = _text(raw_branch.get("id"), 32).lower()
-        if not _SELECTOR_BRANCH_ID_RE.fullmatch(branch_id):
-            raise ValueError("Selector branch id 无效")
-        if branch_id in seen_ids:
-            raise ValueError("Selector branch id 不能重复")
-        seen_ids.add(branch_id)
-        label = _text(
-            raw_branch.get("label"),
-            MAX_SELECTOR_BRANCH_LABEL_CHARS,
-        ) or branch_id
-        normalized.append(
-            {
-                "id": branch_id,
-                "label": label,
-                "description": _text(
-                    raw_branch.get("description"),
-                    MAX_SELECTOR_BRANCH_DESCRIPTION_CHARS,
-                ),
-                "match": normalize_packet_filter(
-                    raw_branch.get("match")
-                ),
-            }
-        )
-    return normalized
-
-
-def route_packets_to_selector_branches(
-    packets: list[dict[str, Any]] | tuple[dict[str, Any], ...],
-    branches: object,
-) -> dict[str, list[dict[str, Any]]]:
-    """Apply every branch rule and preserve Packet content and identity."""
-
-    return {
-        selector_branch_port(branch["id"]): select_packets(
-            packets,
-            branch["match"],
-        )
-        for branch in normalize_selector_branches(branches)
     }
 
 

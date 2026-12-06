@@ -82,50 +82,19 @@ def _validated_agent_id(agent_id: str, sequence_kind: str, parent_agent_id: str 
     return agent_id
 
 
-def _needs_agent_parent_update(row: Any, sequence_kind: str, parent_agent_id: str | None) -> bool:
-    if row["sequence_kind"] != sequence_kind:
-        raise ValueError("Agent identity refers to different trace purpose or parent")
-    if row["parent_agent_id"] == parent_agent_id:
-        return False
-    # Child traces may lack evidence of their direct parent. Only fill an
-    # unknown edge; never replace a known one.
-    if row["parent_agent_id"] is not None or parent_agent_id is None:
-        raise ValueError("Agent identity refers to different trace purpose or parent")
-    return True
-
-
 def ensure_agent_row(connection: Any, agent_id: str, *, actor_ref: str,
                      sequence_kind: str = "agent_trace", parent_agent_id: str | None = None) -> Any:
+    """The Agent's row, created on first use. A subagent trace is created under
+    its existing parent; an edge never changes, so parent edges form no cycle."""
     agent_id = _validated_agent_id(agent_id, sequence_kind, parent_agent_id)
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent:' || %s, 0))", (agent_id,))
     row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
     if row is not None:
-        if _needs_agent_parent_update(row, sequence_kind, parent_agent_id):
-            # A parent path can only grow at its unparented root. Lock the two
-            # roots in stable order, then re-read under READ COMMITTED if a
-            # concurrent merge advanced the path before we obtained the locks.
-            root_query = """
-                WITH RECURSIVE path AS (
-                    SELECT agent_id,parent_agent_id FROM agents WHERE agent_id=%s
-                    UNION SELECT a.agent_id,a.parent_agent_id FROM agents a
-                    JOIN path p ON a.agent_id=p.parent_agent_id
-                ) SELECT agent_id FROM path WHERE parent_agent_id IS NULL
-            """
-            root = connection.execute(root_query, (parent_agent_id,)).fetchone()
-            if not root:
-                raise ValueError("Agent parent has no registered root")
-            connection.execute("SELECT agent_id FROM agents WHERE agent_id=ANY(%s) "
-                               "ORDER BY agent_id FOR NO KEY UPDATE", ([root["agent_id"], agent_id],)).fetchall()
-            current = connection.execute(root_query, (parent_agent_id,)).fetchone()
-            if not current or current["agent_id"] != root["agent_id"]:
-                from psycopg.errors import SerializationFailure
-                raise SerializationFailure("Agent parent changed during attachment")
-            if root["agent_id"] == agent_id:
-                raise ValueError("Agent parent would form a cycle")
-            connection.execute('UPDATE agents SET parent_agent_id=%s, updated_at=%s WHERE agent_id=%s',
-                               (parent_agent_id, utc_now(), agent_id))
-            row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id=%s', (agent_id,)).fetchone()
+        if row["sequence_kind"] != sequence_kind or row["parent_agent_id"] != parent_agent_id:
+            raise ValueError("Agent identity refers to different trace purpose or parent")
         return row
+    if sequence_kind == SUBAGENT_TRACE_KIND and not parent_agent_id:
+        raise ValueError("A subagent trace requires its parent Agent")
     trace = _create_sequence(connection, actor_ref)
     connection.execute(
         'INSERT INTO agents(agent_id, trace_sequence_key, updated_at, sequence_kind, parent_agent_id) '
@@ -345,9 +314,9 @@ class AgentTraces:
         with self.database.read() as connection:
             row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
         if row is not None:
-            if not _needs_agent_parent_update(row, sequence_kind, parent_agent_id):
-                return decode_times(row, ("created_at", "updated_at"))
-            # A newly learned parent edge must be checked and stored atomically.
+            if row["sequence_kind"] != sequence_kind or row["parent_agent_id"] != parent_agent_id:
+                raise ValueError("Agent identity refers to different trace purpose or parent")
+            return decode_times(row, ("created_at", "updated_at"))
         return decode_times(self.database.write(lambda c: ensure_agent_row(
             c, agent_id, actor_ref=actor_ref, sequence_kind=sequence_kind, parent_agent_id=parent_agent_id,
         )), ("updated_at",))

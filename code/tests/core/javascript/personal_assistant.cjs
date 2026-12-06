@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { STATIC, chatWorkspaceScripts } = require("./chat_workspace_modules.cjs");
+const { fixtureScript } = require("../../support/native_fixture_modules.cjs");
 
 const window = Object.assign(new EventTarget(), {
   PortalResourceChips: {}, PortalImageEditor: { open() {} },
@@ -13,7 +14,7 @@ const window = Object.assign(new EventTarget(), {
 const context = vm.createContext({ window, document: { readyState: "loading", addEventListener() {} } });
 const primitives = "portal_ui_primitives.js";
 vm.runInContext(fs.readFileSync(path.join(STATIC, primitives), "utf8"), context, { filename: primitives });
-for (const file of chatWorkspaceScripts()) vm.runInContext(fs.readFileSync(path.join(STATIC, file), "utf8"), context, { filename: file });
+for (const file of chatWorkspaceScripts()) vm.runInContext(fixtureScript(path.join(STATIC, file)), context, { filename: file });
 const parse = text => JSON.parse(JSON.stringify(window.PortalChatWorkspace.residentHandoffParts(text)));
 const card = { resident_id: "resident_123456789abc", title: "阅读", ask_message: "请解释" };
 const fence = value => "```portal-resident-handoff\n" + JSON.stringify(value) + "\n```";

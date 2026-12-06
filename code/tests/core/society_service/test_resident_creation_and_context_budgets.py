@@ -13,7 +13,7 @@ from management_common import skill_paths
 from management_portal.society_service.shared import agent_context_selection
 from management_portal.resources.resource_refs import resolve_resource_references
 from tests.support.resource_refs_test_support import _FakeResourceService
-from management_portal.society_service.lineage import handoffs as lineage_handoffs, resident_workspaces as lineage_resident_workspaces; from management_portal.society_service.resident import conversation_projection_domain as resident_conversation_projection_domain, domain as resident_domain, execution_work as resident_execution_work
+from management_portal.society_service.lineage import handoffs as lineage_handoffs, resident_workspaces as lineage_resident_workspaces; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, domain as resident_domain, execution_work as resident_execution_work
 from management_portal.society_service.resident import intake_domain as resident_intake_domain
 from management_portal.society_service.resident import record_domain as resident_record_domain
 from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
@@ -51,7 +51,7 @@ def test_distinct_fork_ids_and_plain_new_resident(future_creation_store):
         assert record["resident_id"].startswith("resident_")
         assert record["default_cwd"] != source["default_cwd"]
     assert not blank.get("source_resident_id") and not blank.get("fork_context")
-    assert resident_conversation_projection_domain.resident_conversation_messages(blank, limit=10) == []
+    assert resident_conversation_stream.get_repository().read_messages(blank["resident_id"], limit=10) == []
     assert resident_execution_work.read(blank) == {}
 
 

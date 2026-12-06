@@ -49,20 +49,3 @@ def recovery_recipients(record, message):
     users = accounts().snapshot(read_only=True)["users"]
     return sorted(name for name, user in users.items()
                   if user.get("category") == "portal_admin" and user.get("status") == "active")
-
-
-def register_familizer(facade_id: str, actor: str) -> None:
-    """Save the actual human Familize caller as the Family's contact."""
-    if actor_principal(actor).kind != "user":
-        return
-    from ..state_store import get_lineage_data_store
-    def save(connection):
-        row = connection.execute("""SELECT f.family_id,f.human_familizer_id FROM families f
-            JOIN family_residents fr USING(family_id) WHERE fr.resident_id=%s AND fr.role='facade'
- FOR UPDATE OF f""", (facade_id,)).fetchone()
-        if not row:
-            raise ValueError('Familize contact requires a live Family facade')
-        if row['human_familizer_id'] and row['human_familizer_id'] != actor:
-            raise ValueError('Family already has a different human familizer')
-        connection.execute('UPDATE families SET human_familizer_id=%s WHERE family_id=%s', (actor, row['family_id']))
-    get_lineage_data_store().database.write(save)

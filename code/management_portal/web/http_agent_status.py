@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_responses, web_clients, web_read_caches
+from management_portal.web.http_errors import failure_frames
 from management_portal.web.views import agent_status_backend
 from management_portal.web.http_routes import RouteDefinition
 
@@ -20,7 +22,9 @@ def account_residents(request, parsed, actor):
         return http_responses._serve_json(request, 403, {"error": str(exc)})
     except (KeyError, ValueError) as exc:
         return http_responses._serve_json(request, 400, {"error": str(exc)})
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Account Resident summary of %r unavailable: %s; frames=%s",
+                                            account_id, type(exc).__name__, failure_frames(exc))
         return http_responses._serve_unavailable_json(request)
     return http_responses._serve_json(request, 200, result)
 

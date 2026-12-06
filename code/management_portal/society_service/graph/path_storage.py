@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import contextmanager
-from contextvars import ContextVar
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
@@ -18,19 +16,6 @@ from management_common.clock import utc_now_iso_millis
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from management_common.database.time import instant, decode_times, iso_time
-
-
-_offline_finished_items = ContextVar("path_offline_finished_items", default=None)
-
-
-@contextmanager
-def persist_notifications_only(finished_items_in):
-    """Use the local notification contract and leave dispatch to a running coordinator."""
-    token = _offline_finished_items.set(finished_items_in)
-    try:
-        yield
-    finally:
-        _offline_finished_items.reset(token)
 
 
 STEP_TERMINAL = TERMINAL | {"skipped"}
@@ -140,7 +125,7 @@ def save_work_in(connection, identity, checkpoint):
             return status
     saved = connection.execute("UPDATE trigger_path_work SET checkpoint_json=%s WHERE trigger_path_id=%s "
                                "RETURNING lineage_id", (encode(checkpoint), identity)).fetchone()
-    if checkpoint["outbox"] and _offline_finished_items.get() is None:
+    if checkpoint["outbox"]:
         from ..state_store import get_lineage_data_store
         lineage_id = saved["lineage_id"]
         get_lineage_data_store().database.after_commit(
@@ -261,8 +246,7 @@ def transition_step(connection, identity, *, status, at, checkpoint=None, result
             lineage = connection.execute("SELECT lineage_id FROM trigger_path_work WHERE trigger_path_id=%s",
                                          (path_id,)).fetchone()
             residents = (s for s in work["steps"].values() if s["kind"] == "resident")
-            finished_items_in = _offline_finished_items.get() or failure_notification_port.finished_items_in
-            items = finished_items_in(connection, lineage["lineage_id"], path_id, residents, at)
+            items = failure_notification_port.finished_items_in(connection, lineage["lineage_id"], path_id, residents, at)
             recorded = work["recorded_notifications"]
             for key, item in items.items():
                 if key not in recorded:

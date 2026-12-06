@@ -36,7 +36,9 @@ assert.equal(Object.keys(parts).length, 4);
     });
     await page.goto('http://watchboard-install.fixture.invalid');
     for (const n of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES, 'lineage_function_blocks']) await page.addStyleTag({url: '/static/' + n + '.css'});
-    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_hatg_loader',]) await page.addScriptTag({url: '/static/' + n + '.js'});
+    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives']) await page.addScriptTag({url: '/static/' + n + '.js'});
+    // The loader is a native module; its imports resolve through the same /static/ route.
+    await page.evaluate(async () => { window.PortalHatgLoader ??= (await import('/static/portal_hatg_loader.mjs')).default; });
     await loadHatgModules(page, ['lineage_graph','hatg_layout']);
     await page.route('**/static/placement-panel.js', route => route.fulfill({
       contentType: 'text/javascript', body: 'export const PortalHatgPanel = window.placementPanel;',

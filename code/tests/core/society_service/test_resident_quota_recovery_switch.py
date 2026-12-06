@@ -1,145 +1,178 @@
-"""The explicit quota policy also governs bounded failed-input recovery.
+"""A usage rejection keeps the input queued; its task switches accounts or reports a blocked steward.
 
 :module: resident.session
 :importance: P1
 :aspects: functional, behavior
 """
 
-from tests.support.cross_owner_storage_test_support import owners  # noqa: F401 - fixture dependencies
-from tests.support.team_workflow_test_support import team  # noqa: F401 - fixture dependencies
-from tests.support.resident_quota_recovery_switch_test_support import exhausted
-from types import SimpleNamespace
+import pytest
+
+from management_portal.society_service.family import role_intake as family_quota
+from management_portal.society_service.resident import (account_policy, input_queue_domain, quota_rejection,
+                                                        record_domain as records, restart_domain as restart,
+                                                        work_recovery as recovery)
+from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.support.family_test_support import set_role
+from tests.support.resident_quota_recovery_switch_test_support import _record, recover, rejected  # noqa: F401
+from tests.support.resident_work_recovery_test_support import _account, _failed, run_input_recovery
+from tests.support.team_workflow_test_support import team  # noqa: F401
 
 
-from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import record_domain as records, restart_domain as restart, work_recovery as recovery
-from management_portal.society_service.domain_ports import execution_port
-from tests.support.cross_owner_storage_test_support import ACTOR
-from tests.support.resident_mailbox_requeue_test_support import _record
-from tests.support.resident_work_recovery_test_support import _account
+def _steward(team, rid):
+    set_role(team.source["resident_id"], family_id="fbi_quota", actor=ACTOR)
+    set_role(rid, family_id="fbi_quota", role="steward", actor=ACTOR)
+    input_queue_domain.commit_resident_intake_state(_record(team.source["resident_id"]), "open")
 
 
-
-
-def test_explicit_disabled_never_migrates_even_when_legacy_selection_is_auto(exhausted):
-    f = exhausted
+def test_rejected_input_stays_queued_and_switches_on_its_closed_intake(rejected):
+    f = rejected
     record = _record(f.rid)
-    record["execution_settings"].update(account_selection="auto", auto_switch_on_quota=False)
-    records.save_resident_record(record, commit_configuration=True)
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    assert f.calls == []
-
-
-def test_failed_work_with_no_match_or_fallback_projects_manual(exhausted):
-    f = exhausted
-    f.order.clear()
-    f.accounts[1]["enabled"] = False
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    projected = family_quota.quota_switch_state(_record(f.rid), execution_gate={"state": "closed", "reason": "quota_used_up"})
-    assert projected["reason"] == "default_backends_unavailable"
-    assert projected["message"] == family_quota.NO_DEFAULT_BACKEND
-    assert f.calls == []
-
-
-def test_failed_work_keeps_model_before_configured_backend(exhausted):
-    f = exhausted
-    f.order[:] = ["claude:subscription_login"]
-    f.accounts.append(_account("claude", "other", 95))
-    f.accounts[1]["selection_catalog"].update(default_model="other", models=["other", "default"])
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    payload, = f.calls
-    assert (payload["target_account"], payload["model"]) == ("two", "default")
-
-
-def test_failed_work_does_not_skip_later_default_candidates_after_two_switches(exhausted):
-    f = exhausted
-    f.accounts.extend([_account("codex", "three", 90), _account("codex", "four", 60)])
-    record = _record(f.rid)
-    recovery.set_recovery_entry(record, f.mid, switch_attempts=2, tried_accounts=["codex_two", "codex_three"])
-    records.save_resident_record(record)
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    payload, = f.calls
-    assert payload["target_account"] == "four"
+    transition = record["intake_transition_id"]
+    assert transition.startswith("quota:rejected:") and record["intake_open"] is False
+    assert recover(f) == 5
+    (target, actor, payload), kwargs = f.calls[0]
+    assert target == actor == f.rid
+    assert (payload["target_provider"], payload["target_account"]) == ("codex", "two")
     assert restart._requested_restart(payload) == ("switch_account", "preserve")
-    assert recovery.recovery_entry(_record(f.rid), f.mid)["pending_restart"] == payload
-    assert payload["idempotency_key"] == f"work-recovery:{f.mid}:3"
-    assert recovery.recovery_entry(_record(f.rid), f.mid).get("attempts", 0) == 0  # no business replay here
+    assert payload["idempotency_key"] == "switch:" + transition
+    assert kwargs == {"portal_reason": "quota_switch", "intake_transition_id": transition}
+    assert recovery.latest_failed_input(_record(f.rid)) == {}
 
 
-def test_context_rejection_stops_retry_and_exposes_manual_reason(exhausted, monkeypatch):
-    f = exhausted
-    def reject(*args, **kwargs):
-        f.calls.append(args[2])
-        raise ValueError("context preservation unavailable")
-    monkeypatch.setattr(restart, "restart_resident_session", reject)
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
+def test_disabled_switch_waits_for_quota_without_migrating(rejected):
+    f = rejected
     record = _record(f.rid)
-    assert recovery.recovery_entry(record, f.mid)["switch_reason"] == "migration_failed"
-    projected = family_quota.quota_switch_state(record, execution_gate={"state": "closed", "reason": "quota_used_up"})
-    assert projected["state"] == "manual_required" and projected["reason"] == "migration_failed"
-    recovery.set_recovery_entry(record, f.mid, checked_at=0)
-    records.save_resident_record(record)
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    assert len(f.calls) == 1
+    record["execution_settings"]["auto_switch_on_quota"] = False
+    records.save_resident_record(record, commit_configuration=True)
+    assert recover(f) == 60
+    assert f.calls == []
+    assert _record(f.rid)["intake_open"] is False
+
+
+def test_no_candidate_keeps_the_binding(rejected):
+    f = rejected
+    f.accounts[1]["enabled"] = False
+    f.accounts[1]["quota_reserve"].update(remaining=5, windows=[{"window": "seven_day", "remaining_percent": 5}])
+    assert recover(f) == 60
+    assert f.calls == []
     assert _record(f.rid)["backend_route_id"] == "one"
 
 
-def test_switch_off_during_selection_prevents_migration(exhausted, monkeypatch):
-    f = exhausted
-    def accounts():
+def test_switch_follows_the_configured_account_order(rejected):
+    f = rejected
+    f.accounts.extend([_account("codex", "three", 90), _account("codex", "four", 60)])
+    record = _record(f.rid)
+    record["execution_settings"]["quota_account_order"] = ["codex_four", "codex_three"]
+    records.save_resident_record(record, commit_configuration=True)
+    assert recover(f) == 5
+    (_, _, payload), _ = f.calls[0]
+    assert payload["target_account"] == "four"
+
+
+def test_settings_changed_during_selection_prevent_the_switch(rejected, monkeypatch):
+    f = rejected
+    choose = account_policy.migration_target_options
+
+    def concurrent_update(*args, **kwargs):
+        options = choose(*args, **kwargs)
         record = _record(f.rid)
         record["execution_settings"]["auto_switch_on_quota"] = False
         records.save_resident_record(record, commit_configuration=True)
-        return {"accounts": f.accounts}
-    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=accounts))
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
+        return options
+
+    monkeypatch.setattr(account_policy, "migration_target_options", concurrent_update)
+    assert recover(f) == 60
     assert f.calls == []
 
 
-def test_previous_failed_input_does_not_override_new_message_switch_state(exhausted, monkeypatch):
-    f = exhausted
-    record = _record(f.rid)
-    recovery.set_recovery_entry(record, f.mid, switch_reason="migration_failed")
-    records.save_resident_record(record)
-    from management_portal.society_service.resident import execution_work as resident_execution_work
-    monkeypatch.setattr(resident_execution_work, "read", lambda _: {"user_message_id": "msg_new_input"})
-    monkeypatch.setattr(resident_execution_work, "is_active", lambda _: True)
-    projection = family_quota.quota_switch_state(record, execution_gate={"state": "closed", "reason": "quota_used_up"})
-    assert projection["state"] == "ready" and projection["reason"] == ""
+def test_interrupted_switch_retries_with_the_same_request(rejected, monkeypatch):
+    f = rejected
+    payloads = []
+
+    def interrupted(*args, **kwargs):
+        payloads.append(dict(args[2]))
+        if len(payloads) == 1:
+            raise RuntimeError("simulated service interruption")
+        return {"status": "accepted"}
+
+    monkeypatch.setattr(restart, "restart_resident_session", interrupted)
+    with pytest.raises(RuntimeError):
+        recover(f)
+    assert recover(f) == 5
+    assert payloads[0] == payloads[1]
 
 
-def test_bounded_recovery_exhaustion_is_manual_not_an_infinite_retry(exhausted):
-    f = exhausted
+def test_steward_switches_without_its_model_or_a_close_switch(team, rejected):
+    f = rejected
+    _steward(team, f.rid)
     record = _record(f.rid)
-    recovery.set_recovery_entry(record, f.mid, attempts=2)
-    records.save_resident_record(record)
-    projection = family_quota.quota_switch_state(record, execution_gate={"state": "closed", "reason": "quota_used_up"})
-    assert projection["state"] == "manual_required" and projection["reason"] == "migration_failed"
-    assert recovery.reconcile_failed_work([record]) == 0
-    assert not f.calls
+    assert not record["execution_settings"].get("switch_on_quota_close")
+    assert recover(f) == 5
+    (target, _, payload), kwargs = f.calls[0]
+    assert target == f.rid and payload["target_account"] == "two"
+    assert kwargs["portal_reason"] == "quota_switch"
 
-def test_unadmitted_legacy_failure_retries_only_after_confirmation(exhausted):
-    f = exhausted
+
+def test_steward_without_switch_reports_the_blocked_input(team, rejected, monkeypatch):
+    f = rejected
+    _steward(team, f.rid)
     record = _record(f.rid)
-    recovery.set_recovery_entry(record, f.mid, switch_reason="migration_failed",
-                                switch_attempts=1, tried_accounts=["codex_two"])
-    records.save_resident_record(record)
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    payload, = f.calls
-    assert restart._requested_restart(payload) == ("switch_account", "preserve")
-    gate = {"state": "open"}
-    assert family_quota.quota_switch_state(_record(f.rid), execution_gate=gate)["state"] == "switching"
-    assert payload["target_account"] == "two"
-    record = _record(f.rid)
-    assert recovery.latest_failed_input(record)["message_id"] == f.mid
-    record["session_restart"] = {"request_id": payload["idempotency_key"], "status": "completed"}
-    record["backend_route_id"] = "two"
-    recovery.set_recovery_entry(record, f.mid, checked_at=0)
+    record["execution_settings"]["auto_switch_on_quota"] = False
     records.save_resident_record(record, commit_configuration=True)
+    notices = []
+    monkeypatch.setattr(recovery, "_notify_steward_blocked",
+                        lambda record, message_id, reason: notices.append((record["resident_id"], message_id, reason)))
+    assert recover(f) == 60
+    assert f.calls == [] and notices == [(f.rid, f.mid, "执行账号额度已用尽")]
 
-    assert family_quota.quota_switch_state(_record(f.rid), execution_gate=gate)["state"] == "retry_pending"
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 1
-    assert family_quota.quota_switch_state(_record(f.rid), execution_gate=gate)["state"] == "ready"
-    entry = recovery.recovery_entry(_record(f.rid), f.mid)
-    assert entry["attempts"] == 1 and entry["pending_restart"] is None
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
-    assert f.calls == [payload]
+
+def test_observed_quota_after_the_rejection_reopens_intake(rejected):
+    f = rejected
+    import time
+    f.accounts[0]["quota_reserve"].update(used_up=False, remaining=50, observed_at=time.time(), fresh=True,
+                                          windows=[{"window": "seven_day", "remaining_percent": 50}])
+    assert recover(f) is None
+    assert f.calls == []
+    assert _record(f.rid)["intake_open"] is True
+
+
+def test_bounded_recovery_exhaustion_is_manual_not_an_infinite_retry(team, monkeypatch):
+    rid, mid = _failed(team, monkeypatch, "You've hit your weekly limit")
+    recovery.set_recovery_entry(_record(rid), mid, attempts=2)
+    calls = []
+    monkeypatch.setattr(restart, "restart_resident_session", lambda *a, **k: calls.append(a))
+    assert run_input_recovery(rid, mid) == 0
+    assert calls == []
+
+
+@pytest.mark.parametrize(("status", "state", "reason"), [
+    ("accepted", "switching", "quota_switch_in_progress"),
+    ("completed", "retry_pending", "quota_switch_completed"),
+    ("failed", "manual_required", "migration_failed"),
+    ("cancelled", "manual_required", "migration_failed"),
+])
+def test_switch_state_follows_the_restart_keyed_by_the_quota_close(monkeypatch, status, state, reason):
+    """额度关闭接单后，换号状态按以这次关闭为键的会话重启回执投影
+
+    进行中显示正在切换，完成后等待排队消息执行，失败或取消要求手动选择；别的重启、手动关闭、关闭自动换号都不显示换号状态。
+    """
+    monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda record: True)
+    gate = {"state": "closed", "reason": "quota_threshold"}
+    record = {"resident_id": "resident_aaaaaaaaaaaa", "intake_transition_id": "quota:rejected:abc",
+              "session_restart": {"request_id": "switch:quota:rejected:abc", "status": status}}
+    projected = family_quota.quota_switch_state(record, execution_gate=gate)
+    assert (projected["state"], projected["reason"]) == (state, reason)
+    other = {**record, "session_restart": {"request_id": "switch:quota:older", "status": status}}
+    assert family_quota.quota_switch_state(other, execution_gate=gate)["state"] == "ready"
+    manual = family_quota.quota_switch_state(record, execution_gate={"state": "closed", "reason": "manual"})
+    assert (manual["state"], manual["reason"]) == ("unavailable", "manual")
+    monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda record: False)
+    assert family_quota.quota_switch_state(record, execution_gate=gate)["reason"] == "auto_switch_disabled"
+
+
+def test_unrelated_transition_is_left_alone(rejected):
+    f = rejected
+    record = _record(f.rid)
+    input_queue_domain.commit_resident_intake_state(record, "closed")
+    assert quota_rejection.recover(f.task["task_id"], f.task["payload"]) is None
+    assert f.calls == []

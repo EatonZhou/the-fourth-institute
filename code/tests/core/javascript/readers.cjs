@@ -1,4 +1,4 @@
-const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
+const {fixtureScript, nativeScript} = require('../../support/native_fixture_modules.cjs');
 // Execute complete production readers in isolated VM globals. No browser,
 // server mutation, real navigation, or live-tour action execution.
 const assert = require('node:assert/strict');
@@ -11,6 +11,8 @@ const STATIC = path.resolve(__dirname, '../../../management_portal/static');
 const clone = value => JSON.parse(JSON.stringify(value));
 const template = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
 const i18n = { t: value => value, definition: value => value, html: template, text: template };
+// The window name a page script reads each native module's default export by.
+const NATIVE_GLOBALS = { 'lineage_program.mjs': 'PortalLineageProgram' };
 function load(file, globals) {
   const context = vm.createContext({ URL, console, ...globals });
   context.window = context;
@@ -21,7 +23,7 @@ function load(file, globals) {
   vm.runInContext(fixtureScript(path.join(STATIC, 'portal_json.mjs')), context, {filename: 'portal_json.mjs'});
   vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8'), context,
     { filename: 'portal_state.js' });
-  vm.runInContext(fs.readFileSync(path.join(STATIC, file), 'utf8'), context, { filename: file });
+  vm.runInContext(nativeScript(path.join(STATIC, file), NATIVE_GLOBALS[file]), context, { filename: file });
   return context;
 }
 function invalidTags(name) {

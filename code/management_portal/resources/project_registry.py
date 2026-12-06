@@ -332,9 +332,10 @@ def replace(payload: dict[str, Any]) -> None:
         # Normal Project edits cannot mutate the configuration projection.
         writer.put(COLLECTION, DOCUMENT_ID, clean)
         writer.put(COLLECTION, KNOWLEDGE_TAGS_ID, configuration)
-    reset_cache_for_tests()
+    clear_cache()
     announce_registry_changes(COLLECTION, {DOCUMENT_ID: "updated"})
 
 
-def reset_cache_for_tests() -> None:
+def clear_cache() -> None:
+    """Drop cached registry reads after a write that bypassed ``update`` (import, Project rename)."""
     _project_cache.clear()

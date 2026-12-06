@@ -99,24 +99,6 @@ def test_portal_does_not_rotate_a_manually_managed_agent_token(
     assert agent_token_auth.verify_token_hash(stored[RESIDENT_ID]["token_hash"], manual_token)
 
 
-def test_deleted_resident_bearer_stops_authenticating(
-    credential_store: Path,
-) -> None:
-    """撤销后 Resident 的 bearer 不再通过认证、token 文件被删除，重复撤销无变化"""
-    path = resident_hatg_credentials.ensure_resident_credential(RESIDENT_ID, LINEAGE_ID)
-    token = path.read_text(encoding="utf-8").strip()
-    assert agent_token_auth.authenticate_bearer_token(token) is not None
-
-    assert resident_hatg_credentials.revoke_resident_credential(RESIDENT_ID) is True
-    assert agent_token_auth.authenticate_bearer_token(token) is None
-    assert not path.exists()
-    record = agent_token_auth.get_agent_token_store().get(RESIDENT_ID)
-    assert record is None
-    # Revoking again changes nothing; malformed IDs are ignored.
-    assert resident_hatg_credentials.revoke_resident_credential(RESIDENT_ID) is False
-    assert resident_hatg_credentials.revoke_resident_credential("not-a-resident") is False
-
-
 @pytest.mark.parametrize("rollback", [False, True])
 def test_deletion_owns_credential_cleanup(credential_store, monkeypatch, rollback):
     from management_common.state import deletions

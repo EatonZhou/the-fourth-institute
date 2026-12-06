@@ -8,7 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from .program_vocabulary import _COMPONENT_ID_RE, _FUNCTION_BLOCK_ID_RE, _LINEAGE_ID_RE, _WIRE_ID_RE
+from .program_vocabulary import _COMPONENT_ID_RE, _FUNCTION_BLOCK_ID_RE, _WIRE_ID_RE
 
 
 def parse_program_resource_suffix(suffix: object) -> tuple[str, str]:
@@ -44,24 +44,6 @@ def parse_program_resource_suffix(suffix: object) -> tuple[str, str]:
             )
         return namespace, item_id
     raise ValueError(f"unsupported Lineage program address namespace: {namespace}")
-
-
-def _program_resource_address(
-    lineage_id: object,
-    namespace: str,
-    item_id: object,
-) -> str:
-    root_id = str(lineage_id or "").strip().lower()
-    if not _LINEAGE_ID_RE.fullmatch(root_id):
-        raise ValueError("Lineage program resource requires a canonical lineage_* id")
-    parsed_namespace, parsed_item_id = parse_program_resource_suffix(
-        f"program/{namespace}/{str(item_id or '').strip().lower()}"
-    )
-    return f"{root_id}/program/{parsed_namespace}/{parsed_item_id}"
-
-
-def program_component_address(lineage_id: object, component_id: object) -> str:
-    return _program_resource_address(lineage_id, "component", component_id)
 
 
 def find_program_resource(

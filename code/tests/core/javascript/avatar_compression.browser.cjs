@@ -41,7 +41,17 @@ const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buf
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
       const errors = []; page.on('pageerror', error => errors.push(error.message));
-      await page.setContent('<main id="portrait"></main><section id="editor"></section>');
+      // The editor imports the avatar module from /static; the case keeps its
+      // stub of PortalResidentAvatar, so that module only hands the stub back.
+      await page.route('http://avatar.fixture.invalid/**', route => {
+        const {pathname} = new URL(route.request().url());
+        if (pathname === '/static/portal_resident_avatar.mjs') {
+          return route.fulfill({contentType: 'text/javascript', body: 'export default window.PortalResidentAvatar;'});
+        }
+        return pathname === '/' ? route.fulfill({contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><meta charset="utf-8"><main id="portrait"></main><section id="editor"></section>'}) : route.abort();
+      });
+      await page.goto('http://avatar.fixture.invalid/');
       await page.evaluate(() => {
         window.uploads = []; window.saved = []; window.failSave = false;
         const tag = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');

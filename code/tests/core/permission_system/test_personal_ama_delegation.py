@@ -90,10 +90,6 @@ def test_input_end_revokes_message_loan_in_the_same_transaction(world):
     with engine.store.transaction() as connection:
         permission_system.end_task_credentials(connection, CALLER, "msg_delegation")
     assert not personal_ama.reaches(CALLER, "owner", AMA)
-    with engine.store.transaction() as connection, pytest.raises(temporary.LoanRefused):
-        temporary.message_credentials(engine, issuer="owner", recipient=CALLER, message_id="msg_delegation",
-                                      requests=[{"a": "@viewer", "resource_id": AMA}],
-                                      input_open=lambda recipient, message: True, connection=connection)
 
 
 def test_recipient_denies_still_apply_and_only_requested_action_is_lent(world):

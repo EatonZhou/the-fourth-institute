@@ -12,8 +12,8 @@ w.PortalIdentity = {listUIAssociations:async()=>({items:[]})};
 w.PortalFileTree = {preserveViewport:(_root,render)=>render(),dispose(){},bindRows(){},rowHtml:()=>''};
 const reads=[];
 w.PortalFileLinks = {load:async target => { reads.push(target); return {kind:'directory',path:target,children:[]}; }};
-for (const name of ['portal_resident_service','portal_personal_workspaces','hatg_workspace_projection']) {
- w.eval(vmScript(name+'.js'));
+for (const name of ['portal_resident_service.mjs','portal_personal_workspaces.js','hatg_workspace_projection.js']) {
+ w.eval(vmScript(name));
 }
 w.PortalResidentService = {...w.PortalResidentService, listDirectory:async()=>({entries:[]})};
 (async()=>{

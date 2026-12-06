@@ -127,7 +127,7 @@ Once saved:
 - **Registering backends via an agent**: instead of clicking through the UI, a local agent can configure everything through HATG ISA instructions:
   - `ListProviders` (`include_runtime=false` for fast catalog reads; `refresh=true` to check available versions)
   - `RegisterProviderAccount`, `UpdateProviderAccountRegistration`, `DeleteProviderAccount`
-  - `OpenProviderAccountLogin`, `GetProviderAccountLogin`, `UpdateProviderAccountLogin`, `CancelProviderAccountLogin`
+  - `CreateProviderAccountLogin`, `GetProviderAccountLogin`, `UpdateProviderAccountLogin`, `CancelProviderAccountLogin`
   - `CreateModelApi`, `UpdateModelApi`, `ListModelApis`, `CheckModelApi`
   - `SetBackendUseScope` to adjust who can use an account or model API.
 - **Directory & secret boundaries**:

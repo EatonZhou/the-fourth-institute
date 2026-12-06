@@ -48,11 +48,6 @@ def install():
     database().install()
 
 
-def items(connection) -> list[dict]:
-    rows = connection.execute(f'SELECT {",".join(FIELDS)} FROM publications ORDER BY published_at, publication_id')
-    return [decode_times(row, ('published_at',)) for row in rows]
-
-
 def latest_items(connection, limit: int = 30) -> list[dict]:
     rows = connection.execute(
         f'SELECT {",".join(FIELDS)} FROM publications ORDER BY published_at DESC, publication_id LIMIT %s',

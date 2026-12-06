@@ -98,8 +98,9 @@ def test_repo_recovery_conflicts_leave_all_records_intact(tmp_path, monkeypatch,
         with store.writer("repo") as writer:
             writer.connection.execute(f'INSERT INTO "{store.database.schema}".deleted_identities(resource_id) VALUES (%s)', (old["id"],))
     elif failure == "suppressed":
-        from management_portal.resources.resource_auto_registration import suppress_paths
-        suppress_paths("repo", old["id"], [old["canonical_checkout"]])
+        from management_portal.resources.directory.registrations import IGNORE_COLLECTION, suppress_removed
+        with get_registry_store().writer(IGNORE_COLLECTION) as writer:
+            suppress_removed(writer, "repo", old["id"], [{"path": old["canonical_checkout"]}])
     elif failure == "extra_checkout":
         extra = tmp_path / "unrelated"
         subprocess.run(["git", "init", "-q", str(extra)], check=True)

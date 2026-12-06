@@ -146,20 +146,12 @@ def test_peer_resident_rejects_conflicting_session_identity_before_write_contrac
             assert credential_calls == []
 
 
-def test_save_and_sync_resident_identity_updates_both_stores_contracts(monkeypatch, subtests, isolated_portal_case):
-    """保存 Resident 时先同步资源身份再写注册表，同一请求内查找不重复读取访问元数据
+def test_find_resident_reuses_lineage_access_within_one_request_contracts(monkeypatch, subtests, isolated_portal_case):
+    """同一请求内查找 Resident 不重复读取访问元数据
 
     :design: decision_0f57656a2acd
     :design-point:
     """
-    with subtests.test(contract='test_save_and_sync_resident_identity_updates_both_stores'), isolated_portal_case() as case_path:
-        with monkeypatch.context() as monkeypatch:
-            calls: list[tuple[str, str]] = []
-            record = {'resident_id': 'resident_111111111111'}
-            monkeypatch.setattr(resident_record_domain, 'apply_resident_resource_identity', lambda value: calls.append(('identity', value['resident_id'])))
-            monkeypatch.setattr(resident_record_domain, 'save_resident_record', lambda value: calls.append(('registry', value['resident_id'])))
-            resident_record_domain._save_resident_record_with_resource_identity(record)
-            assert calls == [('identity', 'resident_111111111111'), ('registry', 'resident_111111111111')]
     with subtests.test(contract='test_find_resident_reuses_lineage_access_within_one_request'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             resident_id = 'resident_111111111111'

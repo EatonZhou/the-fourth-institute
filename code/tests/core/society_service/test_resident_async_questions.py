@@ -13,6 +13,7 @@ import pytest
 
 from management_common.async_questions import decode_question_content, normalize_async_questions, question_answer_id
 from management_portal.execution import event_projection
+from tests.support.execution_test_support import execution_outputs_from_events
 from management_portal.society_service.resident import intake_domain as resident_intake_domain
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain
@@ -38,7 +39,7 @@ def persist_question(record):
          "execution_id": "execution-question",
         "status": "running", "actor": "CASE-A", "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"})
-    outputs = event_projection.execution_outputs_from_events([question_event()])
+    outputs = execution_outputs_from_events([question_event()])
     return resident_execution_engine_domain.persist_execution_display_messages(
         resident_id,  "execution-question", outputs,
     )[0]
@@ -67,7 +68,7 @@ def test_normal_provider_output_is_stored_as_typed_message(resident_record, phas
     item = event["details"]["params"]["item"]
     item.update(id="ordinary-question-output", phase=phase)
     item.pop("questions")
-    outputs = event_projection.execution_outputs_from_events([event])
+    outputs = execution_outputs_from_events([event])
     source, = resident_execution_engine_domain.persist_execution_display_messages(resident_id, "execution-question", outputs)
     replay, = resident_execution_engine_domain.persist_execution_display_messages(resident_id, "execution-question", outputs)
     assert replay == source
@@ -152,7 +153,7 @@ def test_unanswered_card_preserves_runtime_and_does_not_block_final_output(resid
         "queued_count": 0, "intake_state": "open",
     })
     before = repository.snapshot(resident_id)
-    outputs = event_projection.execution_outputs_from_events([question_event()])
+    outputs = execution_outputs_from_events([question_event()])
     source = resident_execution_engine_domain.persist_execution_display_messages(
         resident_id,  "execution-question", outputs,
     )[0]
@@ -309,11 +310,11 @@ def test_completed_async_questions_survive_provider_and_activity_replay(subtests
     for text in ["", "我继续检查代码，请你选择范围。"]:
         with subtests.test(text=text), isolated_portal_case() as case_path:
             event = question_event(text)
-            outputs = event_projection.execution_outputs_from_events([event])
+            outputs = execution_outputs_from_events([event])
             assert outputs[0]["questions"][0]["title"] == "选择测试范围？"
             details = event_projection.runtime_details_from_objects([(1, event)], include_updates=True)
             replay = {"sequence": 1, "type": "runtime_activity", "activity": details[0]}
-            recovered = event_projection.execution_outputs_from_events([replay])
+            recovered = execution_outputs_from_events([replay])
             assert recovered[0]["questions"] == outputs[0]["questions"]
             assert recovered[0]["output_id"] == outputs[0]["output_id"]
 
@@ -325,7 +326,7 @@ def test_incomplete_question_does_not_publish_a_card_contracts(subtests, isolate
     :importance: P1
     """
     with subtests.test(contract='test_incomplete_question_does_not_publish_a_card'), isolated_portal_case() as case_path:
-        assert event_projection.execution_outputs_from_events([question_event(method='item/started')]) == []
+        assert execution_outputs_from_events([question_event(method='item/started')]) == []
     with subtests.test(contract='test_normalization_preserves_original_question_indices'), isolated_portal_case() as case_path:
         questions = normalize_async_questions([{}, {'title': 'Question', 'options': [None, 'Yes']}])
         assert questions == [{'question_index': 1, 'title': 'Question', 'options': ['Yes']}]
@@ -335,7 +336,7 @@ def test_questions_survive_durable_execution_activity(tmp_path):
     """问题卡片从持久化的执行活动文件中恢复"""
     path = tmp_path / "activity.jsonl"
     event_projection.append_execution_activity(path, [question_event()])
-    recovered = event_projection.execution_outputs_from_events([
+    recovered = execution_outputs_from_events([
         json.loads(line) for line in path.read_text().splitlines()
     ])
     assert recovered[0]["questions"][0]["title"] == "选择测试范围？"
@@ -346,7 +347,7 @@ def test_native_question_with_final_wire_phase_is_an_independent_message(residen
     persist_question(resident_record)
     event = question_event("最终内容由原有结果链路保存")
     event["details"]["params"]["item"].update(id="item-final-question", phase="final_answer")
-    outputs = event_projection.execution_outputs_from_events([event])
+    outputs = execution_outputs_from_events([event])
     messages = resident_execution_engine_domain.persist_execution_display_messages(
         resident_record["resident_id"],  "execution-question", outputs,
     )
@@ -358,7 +359,7 @@ def test_native_question_with_final_wire_phase_is_an_independent_message(residen
     answer_item.update(id="item-final-answer", phase="final_answer")
     del answer_item["questions"]
     final, = resident_execution_engine_domain.persist_execution_display_messages(
-        resident_record["resident_id"], "execution-question", event_projection.execution_outputs_from_events([answer]),
+        resident_record["resident_id"], "execution-question", execution_outputs_from_events([answer]),
     )
     assert final["message_id"] != messages[0]["message_id"]
     assert final["content_parts"] == [{"type": "text", "text": "本轮的最终回复"}]

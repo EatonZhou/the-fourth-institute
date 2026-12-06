@@ -15,12 +15,12 @@ def enqueue_generation(connection, job_id, created_at, subject, actor):
 
 
 def run_generation(task_id, payload):
-    from management_common.tasks.store import read_task
+    from management_common.tasks.store import OPEN_STATES, read_task
     from .service import get_service
     service = get_service()
     with service.store.database.read() as connection:
         row = read_task(connection, GENERATION, task_id)
-    if row and row["state"] in ("queued", "running"):
+    if row and row["state"] in OPEN_STATES:
         result = service.advance_generation(task_id, row["actor"])
         if result["status"] in ACTIVE:
             return 10

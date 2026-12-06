@@ -7,7 +7,7 @@ built by this module in batch reads.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 from management_common.database.time import decode_times
 from management_common.json_columns import json_text
@@ -350,6 +350,33 @@ def assert_writable_ids(connection: Any, value: Mapping[str, Any]) -> None:
             reject_deleted(connection,schema,sorted(ids),kind=kind)
     except PermissionError as exc:
         raise ValueError("Cannot reuse a deleted graph identity") from exc
+
+
+def reattach_retained_edges(connection: Any, lineage_id: str, value: Mapping[str, Any], removed_nodes: Iterable[str]) -> None:
+    """Move edges that ``value`` keeps off nodes this same write removes.
+
+    Removing a node retires every edge still attached to it. An edge the new
+    definition redirects (a facade's entry wire moved to a member) keeps its
+    identity and attached state, so it leaves the node before the removal.
+    """
+    removed = sorted(set(removed_nodes))
+    program = value.get("program") or {}
+    edges = {e["id"]: e for e in [*(value.get("edges") or []), *(program.get("wires") or [])]}
+    if not removed or not edges:
+        return
+    rows = connection.execute(
+        "SELECT edge_id FROM lineage_edges WHERE lineage_id=%s AND edge_id=ANY(%s) "
+        "AND (source_node_id=ANY(%s) OR target_node_id=ANY(%s)) ORDER BY edge_id FOR UPDATE",
+        (lineage_id, list(edges), removed, removed)).fetchall()
+    for row in rows:
+        item = edges[row["edge_id"]]
+        if item["source"] in removed or item["target"] in removed:
+            continue
+        observed_edge = (item.get("kind") or item.get("type")) == "watch" and item["target"] in edges
+        connection.execute(
+            "UPDATE lineage_edges SET source_node_id=%s, target_node_id=%s, target_edge_id=%s WHERE edge_id=%s",
+            (item["source"], None if observed_edge else item["target"],
+             item["target"] if observed_edge else None, row["edge_id"]))
 
 
 def delete_missing(connection: Any, lineage_id: str, current: set[str], desired: set[str], now: str, *, actor: str) -> None:

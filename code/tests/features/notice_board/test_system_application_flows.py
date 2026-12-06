@@ -11,6 +11,7 @@ from management_portal.hatg import isa_client; from management_portal.society_se
 from management_portal.web.views import resident_recommendation_backend as recommendation
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service.isa import build_kernel
+from management_portal.society_service.lineage.effect_script import deliver_message_script
 from management_portal.society_service.workflow.lineage_workflows import WorkflowBindings, WorkflowPending, WorkflowFailed
 from tests.support import society_service_test_support as support
 from tests.support.isa_audit_g4_test_support import make_lineage, registered_members
@@ -24,13 +25,41 @@ def call(actor, instruction, arguments=None, **options):
     }), InstructionContext(caller=actor, entry=options.get("entry", "web"))).raise_for_error()
 
 
+def flow_operations(application, resident_id):
+    """The explicit graph edit that installs an application's Event → Effect → target Resident flow."""
+    title = flows.APPLICATIONS[application]
+    event_ref, effect_ref = application + "_event", application + "_effect"
+    return [
+        {"op": "create", "kind": "component", "ref": event_ref, "value": {
+            "kind": "event_source", "title": title + " · 请求入口",
+            "client_key": flows.component_key(application, "event"),
+            "config": {"event_type": "manual.triggered"},
+        }},
+        {"op": "create", "kind": "component", "ref": effect_ref, "value": {
+            "kind": "effect", "title": title + " · 派发",
+            "client_key": flows.component_key(application, "effect"),
+            "config": {"script": deliver_message_script(""), "endpoints": ["target"]},
+        }},
+        {"op": "create", "kind": "wire", "value": {
+            "kind": "route", "client_key": flows.component_key(application, "invoke"),
+            "source": "$ref:" + event_ref, "source_port": "output",
+            "target": "$ref:" + effect_ref, "target_port": "invoke",
+            "config": {"include_envelope": False, "unavailable_policy": "queue", "queue_limit": 100},
+        }},
+        {"op": "create", "kind": "wire", "value": {
+            "kind": "target", "client_key": flows.component_key(application, "target"),
+            "source": "$ref:" + effect_ref, "source_port": "target", "target": resident_id,
+        }},
+    ]
+
+
 @pytest.fixture
 def application_graph(primitive_store, monkeypatch):
     lineage_id = make_lineage()["lineage_id"]
     target = {"lineage_id": lineage_id, "resident_id": WORK_A}
     for application in flows.APPLICATIONS:
         call(ACTOR, "ApplyLineageChanges", {"lineage_id": lineage_id,
-            "operations": flows.migration_operations(application, WORK_A)})
+            "operations": flow_operations(application, WORK_A)})
     monkeypatch.setattr(isa_client, "call", call)
     monkeypatch.setattr(flows.application_targets, "resident", lambda _: target)
     sent = []

@@ -33,7 +33,7 @@ class ClaudeCodeTurnResult:
 
 from management_portal.execution.native.transport import NativeAgentClient
 from .claude.permissions import DEFAULT_PRESET, MODES
-from management_portal.execution.resident.shell_environment import LEGACY_WORKSPACE_FIELD, RESIDENT_IDENTITY_FIELDS, resident_session_environment
+from management_portal.execution.resident.shell_environment import RESIDENT_IDENTITY_FIELDS, resident_session_environment
 
 
 class ClaudeCodeClient(NativeAgentClient):
@@ -58,11 +58,6 @@ class ClaudeCodeClient(NativeAgentClient):
         health = self.health()
         if (health.get("capabilities") or {}).get("resident_session_environment"):
             return environment
-        # Older account sockets predate capability negotiation. Revision 3
-        # understands just the original workspace fields alongside the IDs.
-        components = health.get("component_versions") or {}
-        if int(components.get("revision") or 0) >= 3:
-            identity.update((k, v) for k, v in environment.items() if LEGACY_WORKSPACE_FIELD.fullmatch(k))
         return identity
 
     def _native_mcp(self, projection, observe):

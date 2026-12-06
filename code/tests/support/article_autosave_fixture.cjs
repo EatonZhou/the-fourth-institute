@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { STATIC, portalWorkspaceSurfaceScripts } = require("../core/javascript/portal_workspace_surface_scripts.cjs");
+const { nativeScript } = require('./native_fixture_modules.cjs');
 
 function articleAutosaveFixture() {
   const comparisons = []; let approve = true;
@@ -17,7 +18,9 @@ function articleAutosaveFixture() {
   };
   const context = vm.createContext({ window, console });
   const run = (name, root = STATIC) => vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), context);
-  portalWorkspaceSurfaceScripts().forEach(name => run(name));
+  // The surface is a native module: run it as one bundle bound to its window name.
+  portalWorkspaceSurfaceScripts().forEach(name =>
+    vm.runInContext(nativeScript(path.join(STATIC, name), 'PortalWorkspaceSurface'), context));
   window.PortalWorkspaceSurface = { ...window.PortalWorkspaceSurface, renderDocumentTabs() {} };
   const articleAssets = path.resolve(STATIC, '../features/article/static');
   run('article_workspace_documents.js', articleAssets);

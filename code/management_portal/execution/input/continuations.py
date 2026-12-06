@@ -56,29 +56,6 @@ def _validate_successor(connection: Any, source: Mapping[str, Any], successor: M
         raise ValueError("Input continuation must retain its Resident, actor and admitted inputs")
 
 
-def provider_chain(connection, execution_id, *, resident_id, message_id):
-    """Return the linked turns of this attempt in delivery order."""
-    chain = [execution_id]
-    while True:
-        row = connection.execute(
-            f"SELECT execution_continuation->'data' AS data_json FROM {_prefix()}executions "
-            "WHERE execution_id=%s AND execution_continuation IS NOT NULL AND agent_id=%s",
-            (chain[-1], resident_id),
-        ).fetchone()
-        if row is None:
-            return list(reversed(chain))
-        data = located_record(row["data_json"])
-        predecessor = data["predecessor_execution_id"]
-        if predecessor in chain or data["execution_id"] != chain[-1]:
-            raise ValueError("Invalid provider continuation ancestry")
-        source, current = _execution(connection, predecessor), _execution(connection, chain[-1])
-        if (not source or not current or source["agent_id"] != resident_id or source["status"] != "failed"
-                or message_id not in _inputs(connection, predecessor)):
-            raise ValueError("Provider continuation requires the same admitted input")
-        _validate_successor(connection, source, current)
-        chain.append(predecessor)
-
-
 def _continued_turn(connection, source):
     """Find the designated successor among executions admitted to this input."""
     prefix = _prefix()
@@ -91,28 +68,6 @@ def _continued_turn(connection, source):
         (source["execution_id"], source["agent_id"]),
     ).fetchone()
     return located_record(row["data_json"]) if row else {}
-
-
-def permits_link(connection: Any, *, predecessors: Iterable[str], execution_id: str,
-                 resident_id: str, message_id: str) -> bool:
-    """Validate a specific new link, not a permission to reopen terminal work."""
-    successor = _execution(connection, execution_id)
-    chain = provider_chain(connection, execution_id, resident_id=resident_id, message_id=message_id)
-    if len(chain) > 1 and chain[-2] in predecessors:
-        return True
-    if (successor is None or successor["agent_id"] != resident_id
-            or successor["started_at"] is not None or successor["status"] not in {"preparing", "queued"}
-            or message_id not in _inputs(connection, execution_id)):
-        return False
-    for identity in predecessors:
-        source = _execution(connection, identity)
-        if source is None or source["agent_id"] != resident_id or message_id not in _inputs(connection, identity):
-            continue
-        receipt = _receipt(connection, source)
-        if receipt.get("replacement_execution_id") == execution_id:
-            _validate_successor(connection, source, successor)
-            return True
-    return False
 
 
 def outcomes(connection: Any, executions: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:

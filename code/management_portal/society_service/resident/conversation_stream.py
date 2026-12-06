@@ -450,8 +450,3 @@ def get_repository() -> ResidentConversationRepository:
             repository = ResidentConversationRepository(state_store, execution_port.agent_data)
             _REPOSITORIES[key] = repository
         return repository
-
-
-def reset_repositories_for_tests() -> None:
-    with _REPOSITORIES_LOCK:
-        _REPOSITORIES.clear()

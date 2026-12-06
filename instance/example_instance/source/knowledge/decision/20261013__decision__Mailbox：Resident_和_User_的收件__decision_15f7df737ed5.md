@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 87
+  number: 88
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-12-05T19:21:57Z"
+  updated_at: "2026-12-06T05:39:36Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -453,7 +453,7 @@ Portal 的变化通知中，`resident_events` 列出发生变化的 Resident，�
 
 Portal Web 按用户和查询把读取结果缓存 2 秒，并合并同时到达的读取。事件校准遇到过期或作废缓存时等待新结果，不把旧列表当作校准成功；定向 Resident 查询直接读取当前投影，不等待缓存过期；当前用户标记已读、未读（包括打开 Chat 时的标记）或清除后，服务立即丢弃这位用户的缓存副本和正在进行的重建，这样浏览器紧接着的重读一定包含这次修改，不会让未读标记回弹。其他用户的缓存不受影响。
 
-结果的格式为 `tfi.portal.agent-conversation-index.v1`，首批响应同时包含 `mailbox_summary`，其轻量未读成员覆盖全部页；Resident 未读成员从当前用户保存的布尔记录中选择，并过滤已删除或无权访问的对象，不读取历史分页或完成摘要。列表、viewer_state 与摘要读取同一份未读记录。响应包含 `entries`、`unread_count`、按条目类型给出的 `sections`（条目数与未读数）和 `content_signature`（整个列表内容的摘要，Resident 接单状态变化也会改变它，浏览器据此判断是否需要重绘）。Agent 使用 HATG ISA 指令 `GetMailbox`（传 `user_id`）读取同一份 Mailbox，结果包含全部页的条目和未读数。第一页带上全部通知、公告板 @ 和 Chatroom，其中较早的条目可能比第二页的 Resident 更旧，所以 `GetMailbox` 把各页合成一个列表重新排序：置顶在前，其余按最近活动从新到旧，同一时间按 key 升序。这样结果不随页大小变化。
+结果的格式为 `tfi.portal.agent-conversation-index`，首批响应同时包含 `mailbox_summary`，其轻量未读成员覆盖全部页；Resident 未读成员从当前用户保存的布尔记录中选择，并过滤已删除或无权访问的对象，不读取历史分页或完成摘要。列表、viewer_state 与摘要读取同一份未读记录。响应包含 `entries`、`unread_count`、按条目类型给出的 `sections`（条目数与未读数）和 `content_signature`（整个列表内容的摘要，Resident 接单状态变化也会改变它，浏览器据此判断是否需要重绘）。Agent 使用 HATG ISA 指令 `GetMailbox`（传 `user_id`）读取同一份 Mailbox，结果包含全部页的条目和未读数。第一页带上全部通知、公告板 @ 和 Chatroom，其中较早的条目可能比第二页的 Resident 更旧，所以 `GetMailbox` 把各页合成一个列表重新排序：置顶在前，其余按最近活动从新到旧，同一时间按 key 升序。这样结果不随页大小变化。
 
 | 字段 | 含义 |
 | --- | --- |

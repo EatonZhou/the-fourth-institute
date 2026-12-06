@@ -758,8 +758,6 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
     table = f'"{db.schema}".resource_creations'
     queue = get_directory_cleanup_store()
     with db.read() as conn:
-        if conn.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
-            return []
         filters, values = ['NOT cleanup_complete'], []
         if scope_id is not None:
             filters.append('scope_id=%s')
@@ -912,8 +910,6 @@ def get_resource_creation(resource_id):
     """Read the journal by allocated identity, without reconstructing its caller."""
     db = portal_database(schema='directory_lifecycle')
     with db.read() as conn:
-        if conn.execute("SELECT to_regclass('resource_creations')").fetchone()[0] is None:
-            raise KeyError(resource_id)
         row = conn.execute('SELECT * FROM resource_creations WHERE resource_id=%s',
                            (resource_id,)).fetchone()
     if row is None:

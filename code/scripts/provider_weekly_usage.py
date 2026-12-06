@@ -606,7 +606,8 @@ def collect_portal(call, since, until, max_pages, timezone_name='Asia/Hong_Kong'
                     item = build_report({'accounts': [entry]}, since, until, timezone_name)['accounts'][0]
                     if not complete:
                         item['gaps'].append('history_pagination_truncated')
-                except Exception:
+                except Exception as error:
+                    print(f"Native history of {account['account_id']} unreadable: {type(error).__name__}", file=sys.stderr)
                     item = build_report({'accounts': [entry]}, since, until, timezone_name)['accounts'][0]
                     item['gaps'].append('native_history_read_failed')
             else:

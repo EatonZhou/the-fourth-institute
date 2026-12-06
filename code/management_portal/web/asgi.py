@@ -35,6 +35,13 @@ from ..notifications import AsyncNotificationFanout, RealtimeConnectionLifecycle
 
 LOGGER = logging.getLogger(__name__)
 
+def renew_open_repos(actor, repo_ids):
+    from .. import permission_system
+    from ..notifications.content_files import publish_open_repos
+
+    publish_open_repos(permission_system.permitted_ids(actor, "ResolveResource", "address", repo_ids))
+
+
 MAX_REQUEST_BODY_BYTES = 520 * 1024 * 1024
 SPOOL_MEMORY_BYTES = 2 * 1024 * 1024
 SSE_HEARTBEAT_SECONDS = 10.0
@@ -314,7 +321,6 @@ async def portal_events(request: Request):
             renew_after = 0.0
             while True:
                 if repo_ids and time.monotonic() >= renew_after:
-                    from ..notifications.content_files import renew_open_repos
                     try:
                         await asyncio.to_thread(renew_open_repos, actor, repo_ids)
                     except Exception:

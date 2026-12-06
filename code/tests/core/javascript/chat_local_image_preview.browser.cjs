@@ -10,6 +10,7 @@ const http = require('node:http');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const file = fixturePath('projects/示例/residents/resident_0123456789ab/workspace/图片/首页 对比 & 建议.jpg');
@@ -42,7 +43,7 @@ const server = http.createServer((request, response) => {
       const name = url.pathname.slice('/static/'.length);
       assert.ok(!name.includes('..'));
       response.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
-      return response.end(fs.readFileSync(fixtureStaticPath(name)));
+      return response.end(scripts.includes(name) ? pageScript(name) : fs.readFileSync(fixtureStaticPath(name)));
     }
     response.setHeader('Content-Type', 'text/html');
     response.end(html);

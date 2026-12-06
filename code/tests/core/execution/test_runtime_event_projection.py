@@ -11,6 +11,7 @@ from unittest import mock
 
 from management_portal.web.views import resident_workspace_adapter as portal_chat_workspace_backend
 from management_portal.execution import event_projection
+from tests.support.execution_test_support import execution_outputs_from_events
 from management_portal.execution.backend_contracts import BackendContext
 
 
@@ -607,7 +608,7 @@ def test_execution_events_produce_completed_agent_outputs_contracts(subtests, is
     """完成的 agent 消息事件生成输出，不同执行中同 ID 的消息不合并"""
     with subtests.test(contract='test_execution_events_produce_completed_agent_outputs'), isolated_portal_case() as case_path:
         execution_id = 'execution-' + '2' * 24
-        outputs = event_projection.execution_outputs_from_events([{'sequence': 7, 'execution_id': execution_id, 'type': 'provider_event', 'details': {'method': 'item/completed', 'params': {'turnId': 'turn_1', 'item': {'id': 'msg_complete', 'type': 'agentMessage', 'phase': 'final_answer', 'text': '后端生成的完整展示消息'}}}}])
+        outputs = execution_outputs_from_events([{'sequence': 7, 'execution_id': execution_id, 'type': 'provider_event', 'details': {'method': 'item/completed', 'params': {'turnId': 'turn_1', 'item': {'id': 'msg_complete', 'type': 'agentMessage', 'phase': 'final_answer', 'text': '后端生成的完整展示消息'}}}}])
         assert outputs == [{'output_id': outputs[0]['output_id'], 'created_at': outputs[0]['created_at'], 'phase': 'final_answer', 'text': '后端生成的完整展示消息', 'execution_id': execution_id}]
         assert outputs[0]['output_id'].startswith('msg_')
     with subtests.test(contract='test_same_item_id_from_different_executions_does_not_collapse'), isolated_portal_case() as case_path:

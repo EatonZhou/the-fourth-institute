@@ -5,9 +5,8 @@ that delivered an earlier Execution, unlike an unstarted internal handoff.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Any
 
-from management_common.location_records import located_record
 from management_common.portal.database import _database_schema
 
 
@@ -110,67 +109,3 @@ def record_member(connection: Any, *, predecessor: str, execution_id: str,
                           data={"predecessor_execution_id":predecessor, "execution_id":execution_id,
                                 "source_message_id":source_message_id, "group_message_id":group_message_id,
                                 "source_actor":source_actor, "input_message_id":message})
-
-
-def independent_of(connection: Any, *, predecessors: Iterable[str], execution_id: str,
-                   resident_id: str, message_id: str) -> bool:
-    """Recognize exact retry ancestry without authorizing a new graph link."""
-    ancestors = set(predecessors)
-    if execution_id in ancestors:
-        return False  # This Execution is already part of this path.
-    return any(predecessor in ancestors for predecessor in _ancestors(
-        connection, execution_id=execution_id, resident_id=resident_id, message_id=message_id))
-
-
-def original_execution(connection: Any, *, execution_id: str, resident_id: str, message_id: str) -> str:
-    """Resolve a late source step to its original delivery, never a new retry."""
-    original = execution_id
-    for predecessor in _ancestors(connection, execution_id=execution_id,
-                                  resident_id=resident_id, message_id=message_id):
-        original = predecessor
-    return original
-
-
-def _ancestors(connection: Any, *, execution_id: str, resident_id: str, message_id: str):
-    seen: set[str] = set()
-    current = execution_id
-    while current:
-        if current in seen:
-            raise ValueError("Cyclic input retry provenance")
-        seen.add(current)
-        member = connection.execute(
-            f"SELECT e.agent_id,i.input_retry_member->'data' AS data_json FROM {_prefix()}execution_inputs i "
-            f"JOIN {_prefix()}executions e USING(execution_id) WHERE i.execution_id=%s AND message_id=%s AND input_retry_member IS NOT NULL",
-            (current,message_id),
-        ).fetchone()
-        if member is not None:
-            data = located_record(member["data_json"])
-            predecessor = str(data.get("predecessor_execution_id") or "")
-            if (member["agent_id"] != resident_id
-                    or data.get("execution_id") != current or data.get("input_message_id") != message_id):
-                raise ValueError("Invalid durable grouped retry provenance")
-            _, original = _validate_member(connection, predecessor, current, resident_id,
-                                           str(data.get("source_message_id") or ""),
-                                           str(data.get("group_message_id") or ""),
-                                           str(data.get("source_actor") or ""))
-            if message_id not in original:
-                raise ValueError("Grouped retry does not contain the graph input")
-            yield predecessor
-            current = predecessor
-            continue
-        row = connection.execute(
-            f"SELECT agent_id,input_retry->'data' AS data_json FROM {_prefix()}executions WHERE execution_id=%s AND input_retry IS NOT NULL",
-            (current,),
-        ).fetchone()
-        if row is None:
-            return
-        data = located_record(row["data_json"])
-        predecessor = str(data.get("predecessor_execution_id") or "")
-        if (row["agent_id"] != resident_id
-                or data.get("execution_id") != current):
-            raise ValueError("Invalid durable input retry provenance")
-        _validate(connection, predecessor, current, resident_id, str(data.get("input_message_id") or ""))
-        if message_id not in _inputs(connection, current):
-            raise ValueError("Input retry does not contain the graph input")
-        yield predecessor
-        current = predecessor

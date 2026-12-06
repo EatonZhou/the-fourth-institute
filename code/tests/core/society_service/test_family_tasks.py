@@ -134,8 +134,7 @@ def test_resumed_facade_event_delivers_fresh_request_to_real_router(configured_f
 
 
 @pytest.mark.parametrize("initial", ["queued", "cancelled"])
-@pytest.mark.parametrize("delivery", ["restart", "terminal"])
-def test_router_failure_closes_original_without_trigger_path(configured_family, monkeypatch, initial, delivery):
+def test_router_failure_without_trigger_path_leaves_original_open(configured_family, monkeypatch, initial):
     from management_portal.society_service.family import recovery as family_recovery
     from management_portal.society_service.resident import protocol as resident_protocol
     monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
@@ -171,27 +170,13 @@ def test_router_failure_closes_original_without_trigger_path(configured_family, 
     # With no Trigger Path, the reference alone is not proof of ownership.
     family_recovery.route_task_failed(router, mid)
     assert repository.input_state(family['facade'], root)['state'] == initial
-    # A surviving pre-cutover accepted receipt is the alternative authority.
-    ok('UpdateSharedState', {'lineage_id': _find_resident(router)['lineage_id'],
-        'key': f"family.{block['id']}.dispatch_receipts", 'value': {mid: {
-            'message_id': mid, 'target_id': router, 'facade_id': family['facade'],
-            'source_message_id': root, 'trigger': 'route', 'state': 'accepted'}}})
-    from management_portal.society_service.family import task_receipts as family_task_receipts
-    assert family_task_receipts.route_source(_find_resident(router)['lineage_id'], router, mid) == (family['facade'], root)
     assert repository.message_business_ref(router, mid) == f"family-route/{family['facade']}/message/{root}"
-    if delivery == "restart":
-        family_recovery.reconcile_failed_route_tasks()
-    else:
-        from management_portal.society_service import terminal_outbox
-        terminal_outbox._deliver({"observer": "family_failure", "fact": {
-            "resident_id": router, "message_id": mid, "terminal_status": "failed"}})
-    expected = "failed" if initial == "queued" else "cancelled"
-    assert repository.input_state(family["facade"], root)["state"] == expected
-    if expected == "failed":
-        assert repository.input_state(family["facade"], root)["error"]["message"] == "Directory reserved"
-    # Repeated consumption is harmless and cannot reopen a cancelled request.
+    from management_portal.society_service import terminal_outbox
+    terminal_outbox._deliver({"observer": "family_failure", "fact": {
+        "resident_id": router, "message_id": mid, "terminal_status": "failed"}})
+    assert repository.input_state(family["facade"], root)["state"] == initial
     family_recovery.route_task_failed(router, mid)
-    assert repository.input_state(family["facade"], root)["state"] == expected
+    assert repository.input_state(family["facade"], root)["state"] == initial
 
 
 def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configured_family, monkeypatch):

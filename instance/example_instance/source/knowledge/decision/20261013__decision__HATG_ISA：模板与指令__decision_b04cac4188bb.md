@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 83
+  number: 84
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-12-05T19:21:57Z"
+  updated_at: "2026-12-06T05:39:48Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -514,7 +514,7 @@ Router／Steward 接口保持原协议：target 仅本层直属成员或本 Fami
 
 外部虚线圈仅投影模板完整组件／职责实际监听、作用或执行配置显式引用的接口，穿透收起职责和组合；每个可见接口保留使用组件与路径依据，不以 bindings 配置项存在或提示词中提及为依据。未使用安装上下文保留配置但不补节点／假连线，Router 未消费的 member_done 不显示，Steward 的共享事件消费仍保留。真实使用而尚未绑定的端口仍显示，集合保持单个集合端点。目标、成员集合、peer、所属 Family 与共享对象保留稳定 key、类型、方向、单/多和必需性；纯执行参数引用明确标为 reference，不伪称监听输入；不伪装为自有 Resident 或 Lineage Leader。外部占位打开绑定信息；只有实际拥有的 Resident 打开模板 Menu。预览、局部图及拖放共用投影/布局，职责拖出保留原语，角色/组织默认收起。可见目标锚点经同一相机吸附已有 Resident；集合映射真实选择，不创建伪成员；取消无副作用。Family 正式落地位置从同一角色组合投影推导。
 
-按 ET 开发阶段原位更新原则，当前唯一正式 Family 沿用 builtin_key=family 资源身份，直接更新为 Router/Steward 同源组合。删除本轮 family_roles 后备正文与默认选择/兼容入口；ListTemplates 不隐藏第二份，数据库实际只保留现行内置定义。仅针对该后备来源声明一次身份归一，已有工坊旧定位读取现行 ID 后写回组件资源；模板正文中的精确旧引用同步为现行 ID。不保留旧正文、旧配方或平行实现。明确另存与不同用途模板仍独立，不按名字合并。
+当前唯一正式 Family 沿用 builtin_key=family 资源身份，直接更新为 Router/Steward 同源组合。删除本轮 family_roles 后备正文与默认选择/兼容入口；ListTemplates 不隐藏第二份，数据库实际只保留现行内置定义。仅针对该后备来源声明一次身份归一，已有工坊旧定位读取现行 ID 后写回组件资源；模板正文中的精确旧引用同步为现行 ID。不保留旧正文、旧配方或平行实现。明确另存与不同用途模板仍独立，不按名字合并。
 
 运行中的 Family、Resident、职责、请求与版本冻结不迁移、不删除重建；个人助手会话域、Effect 确认、权限及原请求/取消/续谈/恢复幂等协议保持现行契约。商店快照不变，不代用户上架业务内容。
 

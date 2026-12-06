@@ -332,9 +332,9 @@ export default (() => {
   /** Private full-featured surface assembled only by mountWorkbenchPreviewPanel. */
   // mountPreviewWorkspaceSurface builds the workspace browser of a Preview
   // panel. Its parts live in module scripts that load before it runs:
-  //   portal_workspace_surface_browser_markup.js  the browser's ids, markup
+  //   portal_workspace_surface_browser_markup.mjs  the browser's ids, markup
   //     and document surface
-  //   portal_workspace_surface_browser_explorer.js  the file tree section:
+  //   portal_workspace_surface_browser_explorer.mjs  the file tree section:
   //     folding, height, splitter and resizes
   // A browser without a file tree returns before the second part is created.
   function mountPreviewWorkspaceSurface(options = {}) {
@@ -428,15 +428,15 @@ export default (() => {
   /** Preview panel runtime. Terminal is an independent editor instance. */
   // mountWorkbenchPreviewPanel builds a Preview panel. Its parts live in module
   // scripts that load before it runs:
-  //   portal_workspace_surface_panel_chrome.js  the panel's ids, markup and
+  //   portal_workspace_surface_panel_chrome.mjs  the panel's ids, markup and
   //     workspace browser
-  //   portal_workspace_surface_panel_ownership.js  the sessions, tab sets,
+  //   portal_workspace_surface_panel_ownership.mjs  the sessions, tab sets,
   //     selections and Preview hosts the panel owns, and persistence changes
-  //   portal_workspace_surface_panel_navigation.js  persisted locators, the
+  //   portal_workspace_surface_panel_navigation.mjs  persisted locators, the
   //     history of shown resources and the back button
-  //   portal_workspace_surface_panel_document.js  rendering, opening, clearing
+  //   portal_workspace_surface_panel_document.mjs  rendering, opening, clearing
   //     and going back
-  //   portal_workspace_surface_panel_controller.js  the panel's controller and
+  //   portal_workspace_surface_panel_controller.mjs  the panel's controller and
   //     its toolbar buttons
   // It holds the state the parts share and creates the parts in that order; a
   // part that calls a function of a part created after it gets an arrow
@@ -659,11 +659,11 @@ export default (() => {
 
   // createDocumentSession creates a document session. Its parts live in module
   // scripts that load before it runs:
-  //   portal_workspace_surface_session_transitions.js  snapshots, transitions,
+  //   portal_workspace_surface_session_transitions.mjs  snapshots, transitions,
   //     the discard guard, invalidation, listeners and destroying
-  //   portal_workspace_surface_session_loading.js  presenting, showing and
+  //   portal_workspace_surface_session_loading.mjs  presenting, showing and
   //     opening documents
-  //   portal_workspace_surface_session_editing.js  editing, saving and the
+  //   portal_workspace_surface_session_editing.mjs  editing, saving and the
   //     allowed actions
   function createDocumentSession(options = {}) {
     // The state the parts share: the request, save and open counters, whether
@@ -708,13 +708,13 @@ export default (() => {
 
   // createDocumentTabsController creates a set of document tabs. Its parts live
   // in module scripts that load before it runs:
-  //   portal_workspace_surface_tabs_documents.js  the documents, the active
+  //   portal_workspace_surface_tabs_documents.mjs  the documents, the active
   //     one, snapshots, change notices and errors
-  //   portal_workspace_surface_tabs_view.js  drawing the tabs and the pin
+  //   portal_workspace_surface_tabs_view.mjs  drawing the tabs and the pin
   //     button
-  //   portal_workspace_surface_tabs_opening.js  activating, opening, closing
+  //   portal_workspace_surface_tabs_opening.mjs  activating, opening, closing
   //     and pinning
-  //   portal_workspace_surface_tabs_restore.js  restoring persisted tabs and
+  //   portal_workspace_surface_tabs_restore.mjs  restoring persisted tabs and
   //     destroying the set
   // A part that calls a function of a part created after it gets an arrow
   // forwarding the call.
@@ -897,12 +897,12 @@ export default (() => {
   // createPreviewSelectionController follows selections in a Preview and offers
   // to send them to a conversation. Its parts live in module scripts that load
   // before it runs:
-  //   portal_workspace_surface_selection_info.js  what is selected, and where
-  //   portal_workspace_surface_selection_toolbar.js  the toolbar and showing
+  //   portal_workspace_surface_selection_info.mjs  what is selected, and where
+  //   portal_workspace_surface_selection_toolbar.mjs  the toolbar and showing
   //     it at the selection
-  //   portal_workspace_surface_selection_chat.js  sending the selection to a
+  //   portal_workspace_surface_selection_chat.mjs  sending the selection to a
   //     conversation
-  //   portal_workspace_surface_selection_events.js  the events it follows
+  //   portal_workspace_surface_selection_events.mjs  the events it follows
   function createPreviewSelectionController(options = {}) {
     const configuredRoots = Array.isArray(options.roots) ? options.roots : [options.root];
     const roots = configuredRoots.map(resolveRoot).filter(Boolean);

@@ -114,9 +114,9 @@ def test_registered_members_preserve_canonical_times_across_clock_ticks(
         assert {field: committed[field] for field in timestamps} == timestamps
     else:
         assert committed["created_at"] == committed["updated_at"]
-    resource_client.sync_resident(committed, updated_by="sample_admin")
+    resource_client.sync_resident_resource_bundles([committed], updated_by="sample_admin")
     with pytest.raises(ValueError, match="Stale canonical domain projection"):
-        resource_client.sync_resident({**committed, "title": "Stale title"}, updated_by="sample_admin")
+        resource_client.sync_resident_resource_bundles([{**committed, "title": "Stale title"}], updated_by="sample_admin")
 
 
 @pytest.mark.parametrize("locked_table", ["conversation_states", "residents"])
@@ -136,7 +136,7 @@ def test_resource_publication_locks_identity_but_not_runtime(locked_table):
     canonical_projection(IDLE)
     store = get_lineage_data_store()
     committed = store.resident_record(IDLE)
-    resource_client.sync_resident(committed, updated_by="sample_admin")
+    resource_client.sync_resident_resource_bundles([committed], updated_by="sample_admin")
     with ThreadPoolExecutor(max_workers=1) as pool:
         with store.database.transaction() as connection:
             if locked_table == "conversation_states":
@@ -146,7 +146,7 @@ def test_resource_publication_locks_identity_but_not_runtime(locked_table):
                 )
             else:
                 connection.execute("UPDATE residents SET title=title WHERE resident_id=%s", (IDLE,))
-            future = pool.submit(resource_client.sync_resident, committed, updated_by="sample_admin")
+            future = pool.submit(resource_client.sync_resident_resource_bundles, [committed], updated_by="sample_admin")
             if locked_table == "conversation_states":
                 future.result(timeout=5)
             else:
@@ -172,14 +172,14 @@ def test_publication_rederives_hierarchy_level_but_rejects_stale_authored_scope(
     })
     record = get_lineage_data_store().resident_record(IDLE)
     queued = {**record, 'principal_hierarchy': {**record['principal_hierarchy'], 'level': 'lineage'}}
-    resource_client.sync_resident(queued, updated_by='sample_admin')
+    resource_client.sync_resident_resource_bundles([queued], updated_by='sample_admin')
     descriptor = CollaborationDescriptorStore().get(IDLE)
     assert descriptor['attributes']['principal_hierarchy'] == record['principal_hierarchy']
     for changed in ({'scope_ids': ['another-project']}, {'category': 'personal_ama'}):
         with pytest.raises(ValueError, match='Stale canonical domain projection'):
-            resource_client.sync_resident({**queued, 'principal_hierarchy': {
+            resource_client.sync_resident_resource_bundles([{**queued, 'principal_hierarchy': {
                 **queued['principal_hierarchy'], **changed,
-            }}, updated_by='sample_admin')
+            }}], updated_by='sample_admin')
 
 
 def test_selected_activity_uses_bounded_canonical_reads(tmp_path, monkeypatch) -> None:

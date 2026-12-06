@@ -9,6 +9,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const playwright = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const browserName = process.env.PORTAL_TEST_BROWSER || 'chromium';
@@ -31,7 +32,8 @@ if (output) fs.mkdirSync(output, { recursive: true });
       + '<style>html,body{height:100%;margin:0;background:var(--panel);color:var(--text)}#chat{height:100%;min-height:0}</style><main id="chat"></main>'
       + '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     else if (name === 'routes.js') body = routeScript;
-    else if (modules.includes(name) || styles.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
+    else if (modules.includes(name)) body = pageScript(name);
+    else if (styles.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': !name ? 'text/html' : name.endsWith('.css') ? 'text/css' : 'text/javascript' }); res.end(body ?? 'unexpected');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

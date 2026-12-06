@@ -45,4 +45,4 @@ def test_invalid_source_leaves_no_head(tmp_path):
     reader = ReaderService(locate=lambda _: (tmp_path,pdf), authorize=lambda *_:None, deleted=lambda _:False)
     with pytest.raises(ValueError, match="PDF signature"):
         reader.open("a","paper_fixture")
-    assert not reader.has_data("paper_fixture")
+    assert not reader._head("paper_fixture")

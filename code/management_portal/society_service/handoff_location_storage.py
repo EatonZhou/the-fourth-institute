@@ -3,12 +3,11 @@
 Workspace IDs resolve current paths; attempts and other historical facts remain
 unchanged. This storage owner has no execution, authorization or move policy.
 """
-from pathlib import Path
 from copy import deepcopy
 import json
 
 from management_common.portal.database import _database_schema
-from management_common.instance.locations import located_path, stored_location
+from management_common.instance.locations import stored_location
 from management_common.location_records import transform
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
@@ -34,11 +33,9 @@ def _current_path(workspace_id, fallback, rows):
     return fallback
 
 
-def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=False):
+def synchronize(connection, *, handoff_id=None, relocate=None):
     """Enlist current references in an owner transaction; retain attempt snapshots."""
     items, work, edges = _tables()
-    if connection.execute('SELECT to_regclass(%s)', (items,)).fetchone()[0] is None:
-        return []
     lineages = f'"{_database_schema("society")}".lineages'
     # Match the graph/runtime owners' row lock before changing their state.
     connection.execute(f'SELECT l.lineage_id FROM {lineages} l WHERE TRUE '
@@ -78,12 +75,6 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         target_id = next(iter(target_ids), '')
         source_path = _current_path(row['source_workspace_id'], mapped(row['source_path']), rows)
         target_path = _current_path(target_id, mapped(row['target_path']), rows)
-        if clear_missing and not target_id:
-            candidates = [row['target_path'], ((entry or {}).get('target') or {}).get('path'),
-                          ((entry or {}).get('result') or {}).get('target_path')]
-            if any(v and (Path(located_path(v)).exists() or Path(located_path(v)).is_symlink()) for v in candidates):
-                raise ValueError('Unregistered existing target requires its directory owner')
-            target_path = ''
         if (source_path, target_path, target_id or row['target_workspace_id']) != (
                 row['source_path'], row['target_path'], row['target_workspace_id']):
             changed_lineages.add(row['lineage_id'])
@@ -159,8 +150,6 @@ def relocate_references(connection, source, target, *, workspace_ids=()):
         return relocated(value, source, target)
 
     items, work, edges = _tables()
-    if connection.execute('SELECT to_regclass(%s)', (items,)).fetchone()[0] is None:
-        return []
     ids = set(workspace_ids)
     affected = set()
     for row in connection.execute(

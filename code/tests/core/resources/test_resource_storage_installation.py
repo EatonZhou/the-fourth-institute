@@ -67,7 +67,6 @@ def test_explicit_install_is_idempotent_and_registry_rollback_keeps_content(data
     changes.append('execution', 'alice', change)
     assert changes.for_execution('execution', 'alice') == [change]
     assert changes.for_execution('execution', 'bob') == []
-    assert changes.for_changes(['change_1'])[0]['change'] == change
     with registry.database.read() as connection:
         assert connection.execute(
             "SELECT pg_typeof(document_json)::text FROM aibackend_records WHERE document_id=%s", (BACKEND_ID,)

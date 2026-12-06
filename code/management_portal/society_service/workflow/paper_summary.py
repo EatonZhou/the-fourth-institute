@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from management_common.principal.principal_core import is_user_or_resident
+from management_common.feature_contributions import contributions
 
 ROLE = "paper:summary"
 _current = ContextVar("paper_summary", default=None)
@@ -16,13 +16,10 @@ class Summary:
     actor: str
 
     def state(self):
-        from ...features.paper import store, summary_input
-
-        job = store._paper_run_record_by_job_id(self.paper_id, self.job_id)
-        if (not is_user_or_resident(self.actor) or job.get("job_id") != self.job_id
-                or job.get("paper_id") != self.paper_id):
-            raise PermissionError("Paper summary task does not match the request")
-        return summary_input.validate_job(job, self.actor)
+        validate = dict(contributions("workflow.paper_summary_state")).get("paper")
+        if validate is None:
+            raise PermissionError("Paper summary support is unavailable")
+        return validate(self.paper_id, self.job_id, self.actor)
 
     def target(self):
         from .workflow_bindings_store import get_workflow_binding_store
@@ -40,7 +37,6 @@ class Summary:
         return dict(rows[0])
 
     def workflow(self, graph=None):
-        from ...features.paper.roles import _workflow
         from ..lineage import aggregate
         from ..lineage.automation_identity import runtime_actor
         from .lineage_workflows import WorkflowBindings, _deliver_effect_config
@@ -64,7 +60,11 @@ class Summary:
         target_wire = next(w for w in wires if w["id"] == stored["steps"]["target"])
         components = {c["id"]: c for c in program["components"]}
         component = components[effect]
-        desired = _deliver_effect_config(_workflow(ROLE)["prompt"])
+        definitions = dict(contributions("workbench.workflows.paper")).get("paper")
+        roles = definitions(ROLE) if definitions else []
+        if len(roles) != 1 or roles[0]["name"] != ROLE:
+            raise PermissionError("Paper summary role is unavailable")
+        desired = _deliver_effect_config(roles[0]["prompt"])
         if (components[event].get("config", {}).get("event_type") != "manual.triggered"
                 or target_wire.get("source_port") != "target"
                 or component.get("kind") != "effect"

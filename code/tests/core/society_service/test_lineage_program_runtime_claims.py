@@ -45,11 +45,11 @@ def test_runtime_transaction_notifies_only_after_a_committed_change(
         pass
     assert notifications == []
 
-    assert lineage_program_occurrences.claim_event(
+    assert lineage_program_occurrences.claim_event_occurrence(
         lineage_id,
         "event_source_notification",
         "cursor_notification",
-    )
+    )["status"] == "fired"
     assert notifications == [(lineage_id, True)]
 
 

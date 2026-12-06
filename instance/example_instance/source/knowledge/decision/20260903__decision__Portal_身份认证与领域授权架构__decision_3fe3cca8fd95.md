@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:47Z"
+  updated_at: "2026-12-06T05:39:40Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -70,7 +70,7 @@ Portal 的每个请求都要回答两个问题：发出请求的是谁，以及�
 
 **身份凭据**是证明“我是谁”的材料，例如密码、Passkey、登录会话和令牌。它们只用于认证。本 Design 中的“凭据”都指身份凭据；权限系统中的“临时凭证”是一个主体借给另一个主体的权限，是另一回事，见 decision_b820faf42218。
 
-**权限系统**回答“这个主体能否对这个资源执行这个动作”。它把主体、动作、资源分别放进 P、A、R 三棵树，用权限表中的 permit/deny 表项判定，架构与权限判定见 decision_b820faf42218，默认模板见 decision_600ae27b0538。
+**权限系统**回答“这个主体能否对这个资源执行这个动作”。它把主体、动作、资源分别放进 P、A、R 三棵树，用权限表中的 permit/deny 表项判定，架构与开关见 decision_b820faf42218，默认模板见 decision_600ae27b0538。
 
 **ISA 指令**是人和 Agent 操作 Portal 对象所用的具名操作，例如 `GetUser`、`ForkResident`，统一提交到 `/api/instructions/execute` 或由执行层直接执行，见 decision_898b8911a2ff。Resident 工作时，执行层把这些指令作为 **Harness 工具**（执行层提供给模型、可在一轮工作中调用的工具）交给模型。
 
@@ -127,7 +127,7 @@ Lineage 运行中的 Effect ───────────┘   （使用这�
 
 未知指令名由目录拒绝。指令声明给出判定槽及其参数对象，权限方案把这些 A 元素归入树中的节点；未分类元素仍落在默认位置参与判定，不能因没有映射而放行。声明、方案与引擎的分工以 decision_b820faf42218 §3.1–3.5 为准。判定只看执行者自身权限，不继承消息发起者的权限；额外授权使用临时凭证。身份、对象状态、版本和数据完整性检查仍然保留。
 
-账号写操作统一经过 ISA，各指令的判定对象和默认分类见 decision_6eac174d85bf，默认方案见 decision_600ae27b0538。管理员名单、首个账号与启用方案的保底规则集中在 decision_b820faf42218 §3.1；普通分类、资料和账号状态操作不能一概视为管理员专属。本人修改密码仍须验证当前凭据。Portal 管理页面按调用者的 `access.allows` 和管理员身份呈现入口，具体按钮按所调用指令授权，页面不代替服务端检查（decision_30528aff7035）。
+账号写操作统一经过 ISA，各指令的判定对象和默认分类见 decision_6eac174d85bf，默认方案见 decision_600ae27b0538。管理员名单、首个账号、权限系统开关与启用方案的保底规则集中在 decision_b820faf42218 §3.1；普通分类、资料和账号状态操作不能一概视为管理员专属。本人修改密码仍须验证当前凭据。Portal 管理页面按调用者的 `access.allows` 和管理员身份呈现入口，具体按钮按所调用指令授权，页面不代替服务端检查（decision_30528aff7035）。
 
 ### 业务事实与授权事实
 
@@ -147,7 +147,7 @@ Lineage、Resident、Workspace、Family steward 与聊天室成员等事实由�
 2. 页面和领域入口检查身份、对象状态与业务数据；账号写入统一调用 ISA。领域内部检查具体操作时（例如 Workspace 文件读写），同样通过权限端口询问对应指令及参数，不另问抽象等级。
 3. 资源列表与搜索隐藏个人 AMA 的私有记录；Mailbox、收藏、活跃 Resident 等聚合视图按调用者能读的条目过滤；读取单个资源正文时按模板要求的 viewer 判定。附件路径等数据完整性约束保留。
 
-以上三处通过 management_portal/permission_system 核验当前权限。身份认证、防冒充、个人秘密和个人 AMA 归属由相应领域核验，见 decision_b820faf42218。
+以上三处都只通过权限端口 `management_portal/permission_system` 提问。Portal 管理员在执行设置中关闭权限系统后，端口对任何已登录主体直接放行，不再按方案判定；身份认证、防冒充、个人秘密和个人 AMA 的归属由相应领域照常核验，见 decision_b820faf42218。
 
 ## 组件与状态
 

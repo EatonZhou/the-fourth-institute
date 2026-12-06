@@ -6,8 +6,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
+// The native module's own body, without its page dependency imports: each case
+// supplies the window and fetch it reads.
 const source = fs.readFileSync(path.resolve(__dirname,
-  '../../../management_portal/static/portal_projections.mjs'), 'utf8');
+  '../../../management_portal/static/portal_projections.mjs'), 'utf8')
+  .replace(/^import "[^"]+";\n/gm, '').replace(/^export default /m, '');
 
 function host(reply) {
   const calls = [];

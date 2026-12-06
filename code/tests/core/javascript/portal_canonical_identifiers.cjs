@@ -40,7 +40,7 @@ test('configured aliases never redirect native storage or migrate old content', 
   assert.equal(w.PortalTheme.mode(),'auto');
   assert.equal(w.PortalLiveTourSessionStore.readRaw(),'');
   assert.equal(w.PortalCompatibility.identifier('language'),'tfi.portal.language');
-  assert.equal(w.PortalCompatibility.identifier('demo_frame_scope'),'tfi.portal-demo-frame.v1');
+  assert.equal(w.PortalCompatibility.identifier('demo_frame_scope'),'tfi.portal-demo-frame');
   assert.equal(reads.some(key=>key.startsWith('archive.')),false);
   for(const [key,value] of Object.entries(old)) assert.equal(get.call(w.localStorage,key),value);
   assert.equal(get.call(w.sessionStorage,aliases.live_tour_session),'OLD SESSION BODY');

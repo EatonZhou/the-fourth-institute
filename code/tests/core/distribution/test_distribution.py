@@ -536,7 +536,6 @@ def test_public_archive_restores_empty_receipts_without_legacy_guards():
 @pytest.mark.parametrize("legacy", [False, True], ids=["current", "legacy"])
 def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store, tmp_path, monkeypatch, legacy):
     """Restore the default archive into a separate empty target, then run the offline guard installer."""
-    import os
     from uuid import uuid4
 
     import psycopg
@@ -605,11 +604,11 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
     name = 'archive_restore_' + uuid4().hex
     endpoint = conninfo_to_dict(source_dsn)
     target_dsn = make_conninfo(source_dsn, dbname=name)
-    postgres_bin = Path(os.environ['PORTAL_TEST_POSTGRES_BIN'])
+    from tests.core.management_common.postgres_test_database import _binary, _postgres_environment
     monkeypatch.setattr(installer, 'DATABASE_NAME', name)
-    monkeypatch.setattr(installer, 'postgres_environment', lambda _: dict(os.environ))
+    monkeypatch.setattr(installer, 'postgres_environment', lambda _: _postgres_environment())
     monkeypatch.setattr(installer, 'database_command', lambda _, tool, *args: [
-        str(postgres_bin / installer.native_tool(tool)), '-h', endpoint['host'], '-p', endpoint['port'],
+        str(_binary(installer.native_tool(tool))), '-h', endpoint['host'], '-p', endpoint['port'],
         '-U', endpoint['user'], *args,
     ])
     instance = SimpleNamespace(directory=lambda _: tmp_path)

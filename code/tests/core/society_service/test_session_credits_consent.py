@@ -13,7 +13,7 @@ from tests.support.resident_quota_policy import put_quota_policy
 from management_portal.execution.accounts import monitor as account_monitor
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.accounts.monitor import AccountMonitor
-from management_portal.execution.accounts.session_credits import admit_session
+from management_portal.execution.accounts.quota import credits_available
 from management_portal.society_service.resident import backend as resident_backend, domain as resident_domain, restart_domain as resident_restart_domain
 from management_portal.society_service.resident import session_credits as resident_session_credits
 from management_portal.society_service.domain_ports import execution_port
@@ -27,14 +27,18 @@ from tests.support.codex_quota_reserve_test_support import scheduler, submit, cl
     {"has_credits": False}, {"authenticated": False}, {"stale": True},
     {"observed_at": 1}, {"observed_at": time.time() + 1000}])
 def test_credit_consent_cannot_replace_real_usable_account_reading(changes):
-    with pytest.raises(ValueError, match="可用 credits"):
-        admit_session({"enabled": True}, paid_quota(**changes))
+    assert credits_available(paid_quota())
+    assert not credits_available(paid_quota(**changes))
 
 
-def test_credit_consent_neither_enables_account_nor_changes_default_policy():
+def test_credit_consent_neither_enables_account_nor_changes_default_policy(monkeypatch):
+    monkeypatch.setattr(resident_session_credits, "human_actor", lambda _: True)
+    consent = {"account_id": "one", "confirmed": True}
+    account = {"account_id": "one", "quota_protection_enabled": True}
     with pytest.raises(ValueError, match="停用"):
-        admit_session({"enabled": False}, paid_quota())
-    assert admit_session({"enabled": True}, paid_quota())["used_up"]
+        resident_session_credits.validate_target_consent(consent, "alice", {**account, "enabled": False}, "codex", "operation")
+    assert resident_session_credits.validate_target_consent(consent, "alice", account, "codex", "operation") is True
+    assert account == {"account_id": "one", "quota_protection_enabled": True}
 
 
 @pytest.mark.parametrize("actor", ["resident_dbcd3920b7cc", "service-user"])
@@ -50,15 +54,11 @@ def test_nonhuman_cannot_grant_or_replay_human_consent(monkeypatch, actor):
     {"account_id": "one", "confirmed": "true"}, {"account_id": "one", "confirmed": True, "always": True}])
 def test_confirmation_requires_explicit_matching_scope(monkeypatch, bad):
     monkeypatch.setattr(resident_session_credits, "human_actor", lambda _: True)
-    target = SimpleNamespace(provider="codex", account={"account_id": "one", "quota_protection_enabled": True})
-    body = {"target_account": "one", "idempotency_key": "operation", "credits_consent": bad}
-    if bad is None:
-        assert resident_session_credits.validate_consent(body, "alice", target) is False
-    else:
-        with pytest.raises(ValueError): resident_session_credits.validate_consent(body, "alice", target)
-    body["credits_consent"] = {"account_id": "one", "confirmed": True}
-    body.pop("idempotency_key")
-    with pytest.raises(ValueError): resident_session_credits.validate_consent(body, "alice", target)
+    account = {"account_id": "one", "quota_protection_enabled": True}
+    with pytest.raises(ValueError):
+        resident_session_credits.validate_target_consent(bad, "alice", account, "codex", "operation")
+    with pytest.raises(ValueError):
+        resident_session_credits.validate_target_consent({"account_id": "one", "confirmed": True}, "alice", account, "codex", "")
 
 
 @pytest.mark.parametrize("strategy", ["preserve", "fresh"])
@@ -160,7 +160,7 @@ def test_monitor_publishes_authenticated_credit_readings_and_revokes_on_failure(
     monitor.refresh_account(account)
     quota = scheduler.health()["capacity_partitions"][account.capacity_key]["quota_reserve"]
     assert quota["credits"]["authenticated"] is True
-    assert admit_session({"enabled": True}, quota)
+    assert credits_available(quota)
     read.side_effect = TimeoutError()
     monitor.refresh_account(account)
     assert read.call_count == 1
@@ -168,8 +168,7 @@ def test_monitor_publishes_authenticated_credit_readings_and_revokes_on_failure(
     monitor.refresh_account(account)
     quota = scheduler.health()["capacity_partitions"][account.capacity_key]["quota_reserve"]
     assert read.call_count == 2 and quota["credits"] == {}
-    with pytest.raises(ValueError, match="可用 credits"):
-        admit_session({"enabled": True}, quota)
+    assert not credits_available(quota)
 
 
 def test_family_cannot_copy_session_consent_and_supervision_uses_scheduler(monkeypatch):

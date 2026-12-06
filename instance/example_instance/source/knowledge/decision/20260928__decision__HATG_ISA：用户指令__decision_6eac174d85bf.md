@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T13:47:50Z"
+  updated_at: "2026-12-06T05:39:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -50,7 +50,7 @@ User 和 Resident 都是 AI 社会的参与者。User 是稳定协作账户，�
 - **用户**：用稳定用户名识别的参与者账户。用户资料包括显示名称、恢复邮箱和头像；显示名称为空时页面使用用户名。权限和历史记录始终通过用户名关联同一个参与者。见 decision_34158fdd4078。
 - **账号状态**：`active` 表示可以登录；`disabled` 表示暂时停用，数据全部保留，可以恢复；`deleted` 表示身份已永久删除，用户名留下不可复用的标记。账号名称不构成停用或删除的例外，权限由权限系统按当前模板判定（decision_b820faf42218）。管理员的操作界面见 decision_30528aff7035。
 
-- **User 分类**：每个 User 属于 Portal 管理员（`portal_admin`）、一般用户（`member`）或实习用户（`intern`）之一，没有记录时是一般用户。分类由账号保存；权限模板按分类把 User 放在 P 树对应节点下（decision_600ae27b0538）。
+- **User 分类**：每个 User 属于 Portal 管理员（`portal_admin`）、一般用户（`member`）或实习用户（`intern`）之一，没有记录时是一般用户。分类由账号保存，权限系统开启或关闭都保留；权限模板按分类把 User 放在 P 树对应节点下（decision_600ae27b0538）。
 
 本文中“管理员”指 Portal 管理员：默认模板中只有他们对“共享”节点有 admin。下文写“要求管理员”的指令，在默认模板的指令映射中都要求对“共享”有 admin。
 - **个人导航**：用户在 Portal 导航中固定显示的 Resident、Lineage 和资源列表。它只影响该用户自己的导航，不改变任何访问权限。
@@ -154,7 +154,7 @@ Portal 管理员用 `user_id`、`status`（`active` 或 `disabled`）启用或�
 
 Portal 管理员用 `user_id`、`category`（`portal_admin`、`member` 或 `intern`）设置账号类别。返回用户资料及 `category_changed`。类别保存到账号记录，并同步到权限 P 树；实际变更写入 `user_category_updated` 审计。
 
-管理员名单的变更在同一账号事务内校验。调用者不能通过类别或停用操作移除自己的管理员资格，系统必须保留一位启用中的 Portal 管理员。个人 AMA 主体与权限判定规则见 decision_b820faf42218。页面分别读取 `allows.UpdateUser`、`allows.UpdateUserStatus` 和 `allows.UpdateUserCategory`。
+管理员名单的变更在同一账号事务内校验。调用者不能通过类别或停用操作移除自己的管理员资格，系统必须保留一位启用中的 Portal 管理员。这些名单规则在权限系统开关关闭时同样生效；关闭时其余账号指令的入口检查对已登录主体放行，本人修改密码等领域核验照常进行。个人 AMA 主体、权限判定与权限系统开关的规则见 decision_b820faf42218。页面分别读取 `allows.UpdateUser`、`allows.UpdateUserStatus` 和 `allows.UpdateUserCategory`。
 
 新部署时第一个创建的账号在同一事务中成为 Portal 管理员。初始化链接只在 Portal 尚无账号时可用（decision_3286d4167180）。
 

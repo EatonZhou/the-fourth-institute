@@ -7,6 +7,7 @@ const path = require('node:path');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { routeScript, projectedMessages = [] } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const root = path.resolve(__dirname, '../../../management_portal/static');
 (async () => {
@@ -30,7 +31,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       'portal_ui_primitives.js', 'portal_ui.js', 'markdown.js', 'portal_overlay.js', 'portal_preview_contract.js',
       'portal_file_links.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
       'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-      await page.addScriptTag({ path: fixtureStaticPath(name) });
+      await page.addScriptTag({ content: pageScript(name) });
     }
     for (const name of ['portal_design_system', 'portal_components', 'portal_components_markdown',
       'portal_components_chat_frame', 'portal_components_messages', 'portal_components_composer']) {

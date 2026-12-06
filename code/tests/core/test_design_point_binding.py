@@ -14,7 +14,7 @@ import management_portal.features.test_framework
 from management_portal.features.wall import backend as wall
 from management_portal.features.wall.documents import Source, parse_points
 from management_portal.features.test_framework.catalog import CatalogRepository
-from management_portal.features.test_framework.catalog_source import derived_case_id, explicit_cases
+from management_portal.features.test_framework.catalog_source import derived_case_id
 from management_portal.features.test_framework.models import CatalogError, TestCase as Case
 
 
@@ -130,7 +130,7 @@ def test_explicit_live_sources_require_point_binding_and_playable_definition(tmp
         with subtests.test(change=change), isolated_portal_case() as case_path:
             write_design_live(case_path, [{**case_record(1, POINTS[0]["id"]), "live": direct_live(), **change}])
             with pytest.raises(CatalogError, match="精确点绑定和可播放"):
-                explicit_cases(case_path)
+                CatalogRepository(root=case_path).all()
 
 
 def test_design_live_directory_build_claims_implementations_without_duplicate_autocases_contracts(monkeypatch, tmp_path, subtests, isolated_portal_case):

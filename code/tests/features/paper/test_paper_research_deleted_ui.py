@@ -69,10 +69,12 @@ def test_deleted_current_http_ui_and_late_catalog(owners,monkeypatch,tmp_path,la
             def mount():
                 page.evaluate('actor=>{window.PortalIdentity={username:()=>actor};window.PortalEvents={isConnected:()=>false,connect(){}};window.PortalI18n={message:s=>s,t:s=>s,requestLanguage:()=>"zh-CN"};}',ACTOR)
                 script_list=subprocess.check_output(['node','-e',"const a=require('./tests/core/javascript/chat_workspace_modules.cjs');const b=require('./tests/core/javascript/portal_workbench_scripts.cjs');console.log(JSON.stringify([...b.portalWorkbenchScripts(),...a.chatWorkspaceScripts()]));"],cwd=repo,text=True)
-                names=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',*json.loads(script_list)]
+                names=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',*json.loads(script_list)]
                 from management_portal.resources.portal import portal_route_script
                 page.add_script_tag(content=portal_route_script().decode())
-                for name in dict.fromkeys(names):page.add_script_tag(content=(repo/'management_portal/static'/name).read_text())
+                # Native modules run as classic bundles that register their window bindings.
+                files=[str(repo/'management_portal/static'/name) for name in dict.fromkeys(names)]
+                for source in json.loads(subprocess.check_output(['node','-e',"const {nativeScript}=require('./tests/support/native_fixture_modules.cjs');console.log(JSON.stringify(process.argv.slice(1).map(file=>nativeScript(file))))",*files],cwd=repo,text=True)):page.add_script_tag(content=source)
                 page.add_script_tag(content=(repo/'management_portal/features/paper/static/paper_research_controls.js').read_text())
                 page.add_script_tag(content=_CHAT_SOURCE or (repo/'management_portal/features/paper/static/paper_chat.js').read_text())
                 page.evaluate('''actor=>{

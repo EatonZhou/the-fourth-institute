@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -32,7 +33,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
         + '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routeScript;
     else if (modules.includes(name) || styles.includes(name)) {
-      body = fs.readFileSync(fixtureStaticPath(name));
+      body = name.endsWith('.css') ? fs.readFileSync(fixtureStaticPath(name)) : pageScript(name);
       if (name.endsWith('.css')) type = 'text/css';
     }
     response.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type });

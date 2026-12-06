@@ -11,7 +11,7 @@ from management_portal.web.views.conversation_completion import marker_order
 from management_portal.web.http_timing import timed_call
 
 
-SCHEMA = "tfi.portal.agent-conversation-index.v1"
+SCHEMA = "tfi.portal.agent-conversation-index"
 
 
 def section_of(entry: dict[str, Any], *, conversation_prefixes: tuple[str, ...] | None = None) -> str:

@@ -53,14 +53,8 @@ class LoginProfile:
     npm_package: str = ""
     # ``() -> Path | None``: the program in the Provider's managed runtime.
     runtime_binary_hook: str = ""
-    # ``(status: bool) -> argv`` for a Provider that logs in through its own wrapper.
-    command_hook: str = ""
     # ``() -> dict``: environment added for the login process.
     environment_hook: str = ""
-    # ``(account_id) -> bool`` replacing the program's status query.
-    logged_in_hook: str = ""
-    # ``(line) -> str | None``: the error a login output line reports, ``None`` when it reports none.
-    error_hook: str = ""
     # ``(account_id, store) -> None``: runs after a login succeeded for an enabled account.
     after_login_hook: str = ""
 

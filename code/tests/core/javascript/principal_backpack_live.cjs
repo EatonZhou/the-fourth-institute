@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 
 (async () => {
@@ -29,8 +30,7 @@ const { chromium } = require("../../../management_portal/features/test_framework
         return { principal: { id: principal, title: principal, kind: 'resident', level: 'resident' }, possessions: structuredClone(holdings) };
       } };
     });
-    await page.addScriptTag({ path: path.resolve(__dirname, '../../../management_portal/static/portal_detail_surface.js') });
-    await page.addScriptTag({ path: path.resolve(__dirname, '../../../management_portal/static/principal_backpack.js') });
+    await page.addScriptTag({ content: nativeScript(path.resolve(__dirname, '../../../management_portal/static/principal_backpack.mjs'), 'PortalPrincipalBackpack') });
     await page.evaluate(() => {
       window.backpack = PortalPrincipalBackpack.mount({ container: document.getElementById('package'), principalId: 'resident_aaaaaaaaaaaa' });
     });

@@ -16,7 +16,6 @@ from management_portal.hatg.contracts import InstructionContext, InstructionErro
 from management_portal.society_service.lineage import domain as lineage_domain, primitives as lineage_primitives; from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain
-from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 from tests.support.isa_test_support import isolated_instruction_store, ok, publish_test_members, run  # noqa: F401 - fixture
 from tests.support.model_api_test_support import DEEPSEEK_PRIMARY, register_apis
@@ -84,20 +83,12 @@ def test_instruction_cannot_split_author_and_authenticated_principal_contracts(s
 
 
 def test_disabled_user_loses_lineage_authority_contracts(monkeypatch, subtests, isolated_portal_case):
-    """停用用户失去 Lineage 权限且旧投递需重新授权"""
+    """停用用户失去 Lineage 权限"""
     with subtests.test(contract='test_disabled_user_loses_lineage_authority'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             from types import SimpleNamespace
             monkeypatch.setattr('management_portal.permission_system.access.portal_access_control.get_portal_access_store', lambda: SimpleNamespace(is_active=lambda _actor: False))
             assert not lineage_domain._actor_can_manage_lineage({'lineage_id': 'lineage_aaaaaaaaaaaa'}, 'alice')
-    with subtests.test(contract='test_legacy_pending_delivery_is_not_consumed_before_identity_validation'), isolated_portal_case() as case_path:
-        with monkeypatch.context() as monkeypatch:
-            event = lineage_primitives.make_event('manual.triggered')
-            owner_checks = []
-            monkeypatch.setattr(lineage_aggregate, 'ensure_manager', lambda *args: owner_checks.append(args))
-            with pytest.raises(PermissionError, match='explicit reissue'):
-                lineage_domain._resume_program_execution_principal('lineage_aaaaaaaaaaaa', event, SENDER)
-            assert owner_checks == []
 
 
 def test_execution_control_preserves_request_scope_and_actual_performer(tmp_path):

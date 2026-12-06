@@ -571,12 +571,6 @@ def get_registry_store() -> RegistryStore:
         return _STORE
 
 
-def reset_registry_store_for_tests() -> None:
-    global _STORE
-    with _STORE_LOCK:
-        _STORE = None
-
-
 REGISTRY_CHANGE_PREFIX = "registry:"
 
 

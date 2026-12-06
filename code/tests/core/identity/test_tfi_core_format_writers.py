@@ -55,8 +55,8 @@ def test_new_envelopes_keep_actor_and_idempotency_fields():
 def test_empty_identity_store_uses_new_tag_and_existing_store_retains_bytes(cls, tag, field):
     store = object.__new__(cls)
     store.state = SimpleNamespace(read=lambda default: default)
-    assert store._load() == {'schema': f'tfi.{tag}.v1', field: {}}
-    record = {'schema': f'tfi.{tag}.v1', field: {'existing': {'opaque': 'retain'}}}
+    assert store._load() == {'schema': f'tfi.{tag}', field: {}}
+    record = {'schema': f'tfi.{tag}', field: {'existing': {'opaque': 'retain'}}}
     before = json.dumps(record, sort_keys=True)
     store.state = SimpleNamespace(read=lambda default: record)
     assert store._load() == record
@@ -85,11 +85,8 @@ def test_default_plan_digest_uses_new_tag_and_accepts_frozen_old_preimage():
                                                  wire('archive.service-invocation-plan.v1'))
 
 
-def test_replayed_origin_matches_converted_record_and_preserves_other_input_tags():
-    for current, old in ((principal.message_origin("alice", channel="weixin"), "tfi.message-origin.v1"),
-                         (principal.mailbox_origin("alice"), "tfi.message-origin.v2")):
-        supplied = {**current, "schema": old}
-        assert principal.message_attribution({"origin": supplied})["origin"] == current
-        assert supplied["schema"] == old
+def test_attribution_keeps_the_supplied_origin_tag():
+    for current in (principal.message_origin("alice", channel="weixin"), principal.mailbox_origin("alice")):
+        assert principal.message_attribution({"origin": current})["origin"] == current
         unrelated = {**current, "schema": "caller.tag"}
         assert principal.message_attribution({"origin": unrelated})["origin"] == unrelated

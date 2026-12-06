@@ -1,6 +1,9 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),{JSDOM}=require('jsdom');
+const {JSDOM}=require('jsdom');
+const {staticPath}=require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript}=require('../../support/native_fixture_modules.cjs');
+const runtimeScript=()=>nativeScript(staticPath('portal_resident_menu_runtime.mjs'),'PortalResidentMenuRuntime');
 const tick=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));};
 function fixture(family=false,canEdit=true){
  const dom=new JSDOM('<div id="nodeMenuReporting"></div><div id="nodeMenuRuntime"></div>',{runScripts:'outside-only'}),w=dom.window;
@@ -17,7 +20,7 @@ function fixture(family=false,canEdit=true){
   updateReporting:async(id,reportingDraft,key,expected)=>{calls.push({id,changes:{reporting:reportingDraft},key,expected});if(writeError)throw writeError;
    assert.equal(expected,revision);reporting={...reportingDraft};revision++;return {reporting_revision:revision};},
  };
- w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_runtime.js'),'utf8'));
+ w.eval(runtimeScript());
  const runtime=w.PortalResidentMenuRuntime.createRuntime({changed: async () => {},$id:id=>w.document.getElementById(id),esc:String,menuState:state,nodeMenuNotice(){},renderFamilySettings(){calls.push({family:true});}});
  return {w,dom,calls,state,runtime,setServer:(value,version)=>{reporting=value;revision=version;},setWriteError:e=>{writeError=e;},setReadError:v=>{readError=v;},get reporting(){return reporting;},async load(){await runtime.loadNodeMenuReporting(state.nodeMenuContext);await tick();},get form(){return w.document.querySelector('form');},async save(){this.form.querySelector('input[name=quality]:checked').dispatchEvent(new w.Event('change',{bubbles:true}));await tick();},async select(name,value){this.form.elements[name].value=value;this.form.querySelector(`input[name=${name}]:checked`).dispatchEvent(new w.Event('change',{bubbles:true}));await tick();},async retry(){this.form.querySelector('[data-reporting-retry]').click();await tick();}};
 }
@@ -62,7 +65,7 @@ test('committed write with failed read retries only the read',async()=>{
 test('resident service forwards reporting through the existing ISA revision contract',async()=>{
  const {window:w}=new JSDOM('',{runScripts:'outside-only'}),calls=[];
  w.PortalAPI={get:async()=>({}),post:async()=>({})};w.PortalUIPrimitives={randomUUID:()=> 'key'};
- w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_service.js'),'utf8'));
+ w.eval(nativeScript(staticPath('portal_resident_service.mjs')));
  const client=w.PortalResidentService.createClient({execute:async(name,args,controls)=>{calls.push({name,args,controls});return {};}});
  await client.runtimeSettings('facade');
  await client.updateRuntimeSettings('facade',{reporting:{initiative:'off',quality:'high'}},'report-key','sha256:old');
@@ -125,7 +128,7 @@ test('permission request switch defaults on, toggles via UpdateResidentSettings,
    return {runtime_settings_access:'available',runtime_settings_resident_id:args.resident_id,runtime_settings_revision:rev,settings:{allow_request_permission:allow}};
   },
  };
- w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_runtime.js'),'utf8'));
+ w.eval(runtimeScript());
  const state={nodeMenuContext:{residentId:'resident_111111111111',lineageId:'lineage_111111111111',node:{},family:null}};
  const runtime=w.PortalResidentMenuRuntime.createRuntime({changed:async detail=>{changedEvents.push(detail);},$id:id=>w.document.getElementById(id),esc:String,menuState:state,nodeMenuNotice(){}});
  const host=w.document.getElementById('permHost');

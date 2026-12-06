@@ -29,8 +29,9 @@ def test_recovery_migration_preserves_entire_entry_and_replays(catalog):
         migration.schema(c, True, again)
         assert again["recovery_entries"] == 0
         assert tasks.current(c, tasks.RECOVERY, [rid, "original"])["task_id"] == original_task
-        for phase in (migration.preparations, migration.originals, migration.recover, migration.legacy_quota, migration.pending_work):
+        for phase in (migration.preparations, migration.recover, migration.legacy_quota, migration.pending_work):
             phase(c, True, Counter())
+        migration.originals(c, True, Counter(), [rid])
 
 
 def test_original_repair_preserves_envelope_and_replays(team, monkeypatch):
@@ -41,13 +42,12 @@ def test_original_repair_preserves_envelope_and_replays(team, monkeypatch):
     db = get_lineage_data_store().database
     record = record_domain.find_resident(rid)
     expected = execution_work.read(record)["queue"]
-    monkeypatch.setattr(migration, "INCIDENT_RESIDENTS", [rid])
     with db.transaction() as c:
         c.execute("UPDATE resident_mailbox SET place='pending' WHERE resident_id=%s AND message_id=%s", (rid, tail))
         c.execute("UPDATE conversation_input_states SET updated_at='2026-12-01' WHERE resident_id=%s AND message_id=%s", (rid, tail))
         for apply, count in ((False, 1), (True, 1), (True, 0)):
             report = Counter()
-            migration.originals(c, apply, report)
+            migration.originals(c, apply, report, [rid])
             assert report["orphan_inputs"] == count
         work = execution_work.read(record)
         assert work["user_message_id"] == head and work["queue"] == expected

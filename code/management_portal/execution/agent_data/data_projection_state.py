@@ -46,3 +46,6 @@ class ExecutionProjection:
     trace_key: str = ""
     subagent: dict[str, str] = field(default_factory=dict)
     children: dict[str, ExecutionProjection] = field(default_factory=dict)
+    # Subagent events whose ancestry is not proven yet, by trace key, in arrival
+    # order: {"events": [...], "parent_key": <direct parent trace key or "">}.
+    held_subagents: dict[str, dict[str, Any]] = field(default_factory=dict)

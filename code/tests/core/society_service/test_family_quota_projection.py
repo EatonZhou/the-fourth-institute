@@ -4,7 +4,6 @@
 :design: decision_44cf587c1721, decision_ccbb1cac24aa
 """
 from types import SimpleNamespace
-import json
 import pytest
 
 from management_portal.society_service import facade_members
@@ -62,7 +61,7 @@ def view(monkeypatch):
     monkeypatch.setattr(projection.role_intake, 'auto_migration_enabled', lambda record: False)
     def project(snapshots, *, resident_records):
         queried.append(set(snapshots))
-        return {rid: {'state': {'execution_gate': gates.get(rid, {'state': 'closed', 'reason': 'quota_used_up'})}}
+        return {rid: {'state': {'execution_gate': gates.get(rid, {'state': 'closed', 'reason': 'quota_threshold'})}}
                 for rid in snapshots}
     monkeypatch.setattr(projection.resident_execution_gate, 'project_states', project)
     def link(source, mid, target, dest, state='queued'):
@@ -205,21 +204,3 @@ def test_protocol_exposes_facade_targets_and_suppresses_closed_or_forbidden(view
     assert read({}, True)['targets'][0]['target_resident_id'] == 'worker'
     assert read({'intake_state': 'closed'}, True) == {'targets': []}
     assert read({}, False) == {'targets': []}
-
-
-def test_task_owner_query_is_scoped_to_facade_and_original(input_delivery):
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from management_portal.society_service.resident import record_domain as resident_record_domain
-    record = resident_record_domain.find_resident(input_delivery['resident_id'])
-    store = get_lineage_data_store()
-    fid = record['resident_id']
-    receipts = {}
-    for i, (facade, original) in enumerate([(fid, 'a'), (fid, 'b'), ('elsewhere', 'a')]):
-        mid = f'test-task-{i}'
-        receipts[mid] = dict(message_id=mid, facade_id=facade, source_message_id=original, target_id='router')
-    with store.database.transaction() as connection:
-        connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
-                           (record['lineage_id'], json.dumps({'cells': {'family.test.dispatch_receipts': receipts}})))
-    rows = projection.family_task_receipts.task_targets(record['lineage_id'], fid, ['a'])
-    assert [row['message_id'] for row in rows] == ['test-task-0']
-    assert projection.family_task_receipts.task_targets(record['lineage_id'], fid, []) == []

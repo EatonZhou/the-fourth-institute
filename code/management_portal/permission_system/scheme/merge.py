@@ -6,7 +6,7 @@ three sides: a unit the copy left as it was (``own`` equals ``was``) takes the
 source's new version, including units the source added or deleted; a unit the
 copy changed too, differently, keeps the copy's version and is a conflict.
 
-The units are those the editor compares (``portal_permission_schemes.js``,
+The units are those the editor compares (``portal_permission_schemes.mjs``,
 ``mergeUnits``): each tree's settings (root, default_parent and the rest), each
 tree node, each entry rule, each A element's classification
 (``instruction|<element>``) and every other top-level

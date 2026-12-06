@@ -400,7 +400,7 @@ class ReaderTranslationService:
         value = self.cache.get(context, task)
         if value['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task)
         with self.database.transaction() as db:
-            task_store.record(db, "paper-translation", task, match=task_store.Match(states=("queued", "running")), cancelled_at=task_store.NOW, touch=False)
+            task_store.record(db, "paper-translation", task, match=task_store.Match(states=task_store.OPEN_STATES), cancelled_at=task_store.NOW, touch=False)
         return self._drive(context, task)
 
 

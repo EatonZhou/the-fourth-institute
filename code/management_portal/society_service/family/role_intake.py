@@ -8,14 +8,13 @@ from typing import Any, Mapping
 
 
 from .availability import role_availability as role_availability
-from . import roster, storage as family_storage; from ..resident import execution_work as resident_execution_work
+from . import roster, storage as family_storage
 from ..resident.session_credits import override_enabled
 from ..domain_ports import execution_port
 from ..resident.account_policy import resident_account, reserve_remaining
 from ..state_store import get_lineage_data_store
 
-NO_DEFAULT_BACKEND = "暂无符合此 Resident 换号条件的账号，等待可用账号或手动选择。"
-QUOTA_REASONS = frozenset({"quota_used_up", "quota_reserved"})
+QUOTA_REASONS = frozenset({"quota_threshold"})
 
 
 def admission_diagnostics(record: dict[str, Any]) -> dict[str, Any]:
@@ -144,68 +143,39 @@ def reserve_candidate(record: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Read policy/receipts only. This projection never probes or starts Execution."""
+    """Read policy and the switch receipt only. This projection never probes or starts Execution.
+
+    A quota close keeps the waiting messages queued; the automatic switch is the
+    session restart keyed ``switch:<intake transition>`` (resident_quota_intake).
+    """
     enabled = auto_migration_enabled(record)
     gate = execution_gate or {}
     result = {"state": "ready" if enabled else "disabled", "reason": "", "message": "",
               "auto_switch_on_quota": enabled}
     if not gate:
         return result
-    quota_closed = gate.get("state") == "closed" and gate.get("reason") in QUOTA_REASONS
-    if not quota_closed:
+    if gate.get("state") != "closed" or gate.get("reason") not in QUOTA_REASONS:
         if gate.get("state") != "open":
             result.update(state="unavailable", reason=gate.get("reason") or "quota_unknown")
-        # A provider rejection after dispatch can start recovery with an open gate.
-        # Only a persisted failure or switch can supply a status in that case.
-        from ..resident.recovery_tasks import entries
-        pending = any(entry.get("pending_restart") for entry in entries(record).values()) if enabled else False
-        if not enabled or not (record.get("last_error") or pending):
-            return result
+        return result
     if not enabled:
         return {**result, "state": "disabled", "reason": "auto_switch_disabled",
                 "message": "当前帐号额度不可用，请手动选择 AI 后端"}
     restart = record.get("session_restart") or {}
-    from ..resident.work_recovery import latest_failed_input, recovery_entry
-    from management_portal.execution.providers.failures import is_usage_limit_failure
-    failed = latest_failed_input(record)
-    job = resident_execution_work.read_control(record["resident_id"])["state"]
-    if (resident_execution_work.is_active(job) and job.get("user_message_id")
-            and job["user_message_id"] != failed.get("message_id")):
-        failed = {}  # A previous failed round does not govern a newly accepted message.
-    recovery = recovery_entry(record, failed.get("message_id", "")) if failed else {}
-    if failed and not recovery.get("disabled") and is_usage_limit_failure((failed.get("input_state") or {}).get("error") or {}):
-        request_id = f"work-recovery:{failed['message_id']}:{recovery.get('switch_attempts', 0)}"
-        recovering = request_id == restart.get("request_id")
-        reason = recovery.get("switch_reason") or (
-            "migration_failed" if ((recovering and restart.get("status") in {"failed", "cancelled"})
-                                   or recovery.get("attempts", 0) >= 2) else "")
-        if reason:
-            return {**result, "state": "manual_required", "reason": reason,
-                    "message": NO_DEFAULT_BACKEND if reason == "default_backends_unavailable" else
-                               "后端切换未完成，原消息和会话已保留，请手动选择"}
-        if recovery.get("pending_restart") and recovering and restart.get("status") == "completed":
-            return {**result, "state": "retry_pending", "reason": "quota_switch_completed",
-                    "message": "已切换账号，等待重试原消息"}
-        if recovery.get("pending_restart") or (recovering and restart.get("status") == "accepted"):
-            return {**result, "state": "switching", "reason": "quota_switch_in_progress",
-                    "message": "正在切换 AI 后端"}
+    transition = str(record.get("intake_transition_id") or "")
+    if not transition or restart.get("request_id") != "switch:" + transition:
+        return result
+    status = restart.get("status")
+    if status in {"failed", "cancelled"}:
+        return {**result, "state": "manual_required", "reason": "migration_failed",
+                "message": "后端切换未完成，排队的消息仍保留，请手动选择"}
+    if status == "completed":
+        return {**result, "state": "retry_pending", "reason": "quota_switch_completed",
+                "message": "已切换账号，排队的消息等待接单开启后执行"}
+    if status == "accepted":
+        return {**result, "state": "switching", "reason": "quota_switch_in_progress",
+                "message": "正在切换 AI 后端"}
     return result
-
-
-def _publish_quota_switch(record: dict[str, Any], gate: Mapping[str, Any], previous: Mapping[str, Any]) -> dict[str, Any]:
-    from ..resident.conversation_stream import get_repository
-    from ..resident.conversation_records import STATE_CHANGED
-    current = quota_switch_state(record, execution_gate=gate)
-    if current == previous:
-        return current
-    repository = get_repository()
-    rid = record["resident_id"]
-    # Controls are hydrated on read. Notify a change without inventing a work
-    # phase, modifying the input, or storing a duplicate controls projection.
-    state = repository.published_state(rid)
-    get_lineage_data_store().database.write(lambda connection: repository.events.record_event(
-        connection, rid, STATE_CHANGED, {"state": state}))
-    return current
 
 
 def definitive_migration_failure(error: Exception) -> bool:

@@ -49,12 +49,6 @@ def _source_directory(config: dict, relative: str) -> str:
     return 'code/' + relative
 
 
-def portal_source(relative: str) -> tuple[str, str]:
-    """The registered Portal repository and the in-repository path of a code-relative path."""
-    config = _configuration(example=True)
-    return config["repo_id"], _source_directory(config, relative)
-
-
 def application_definition(commit: str, *, example: bool = False):
     """Prepare a source reference; saving through HATG builds this exact commit."""
     from .page import validate_application

@@ -64,7 +64,8 @@ class ResidentResourcePublisher:
         rid = resident_id
         if invariant_locks.lock_held():
             raise RuntimeError("Resident Resource confirmation cannot hold state locks")
-        self.store.resident_record(rid)
+        with self.store.database.snapshot():
+            self.store.resident_record(rid)
         deadline = time.monotonic() + timeout_seconds
         # A synchronous confirmation competes with the owner's background scanner
         # for the same attempt. Only the holder may call the Resource owner.
@@ -80,7 +81,10 @@ class ResidentResourcePublisher:
                 raise TimeoutError("Resident Resource confirmation is pending")
             if not tasks.run_inline(tasks.PROJECTION, row["task_id"], self.publish):
                 time.sleep(min(0.02, max(0, deadline - time.monotonic())))
-        record = self.store.resident_record(rid)
+        # The surrounding RPC may have read this identity while it was still
+        # pending. Confirm against the owner after the publication committed.
+        with self.store.database.snapshot():
+            record = self.store.resident_record(rid)
         if record.get("registration_state") == "resource_pending":
             raise RuntimeError("Resident registration has no publication acknowledgement")
         return record

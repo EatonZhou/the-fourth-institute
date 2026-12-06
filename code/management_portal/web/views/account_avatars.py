@@ -1,8 +1,11 @@
 """Avatar settings and public read projections for signed-in Portal principals."""
 
+import logging
+
 from management_common.principal.principal_core import actor_principal
 from management_portal.identity import avatar_store, user_avatar
 from management_portal.society_service.resident import avatar as resident_avatar
+from management_portal.web.http_errors import failure_frames
 from management_portal.web.personal_ama import public_entry_title, public_entry_titles
 
 
@@ -61,8 +64,10 @@ def principals(ids):
                 for raw, target in padded_residents.items():
                     if target in items:
                         results[raw] = {**items[target], "avatar": None}
-        except Exception:
+        except Exception as exc:
             # A failed store cannot suppress results from the other subject kind.
+            logging.getLogger(__name__).warning("%s avatars unreadable for %d targets: %s; frames=%s", kind,
+                                                len(targets), type(exc).__name__, failure_frames(exc))
             continue
     return [results.get(item) if isinstance(item, str) else None for item in ids]
 

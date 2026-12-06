@@ -116,30 +116,6 @@ def _lineage_scopes(
 
 
 @contextmanager
-def _catalog_mutation_lock(
-    catalog_name: str,
-    *,
-    operation: str = "",
-) -> Iterator[None]:
-    """Protect one global catalog's read-modify-write invariant."""
-
-    with invariant_locks.catalog_lock(catalog_name, operation=operation):
-        yield
-
-
-@contextmanager
-def catalog_mutation_lock(
-    catalog_name: str,
-    *,
-    operation: str = "",
-) -> Iterator[None]:
-    """Expose one named catalog mutation invariant to sibling domains."""
-
-    with _catalog_mutation_lock(catalog_name, operation=operation):
-        yield
-
-
-@contextmanager
 def _program_contract_authority(
     lineage_id: str,
     impact: Mapping[str, Iterable[str]],

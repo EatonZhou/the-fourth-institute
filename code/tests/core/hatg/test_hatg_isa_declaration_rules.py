@@ -338,10 +338,15 @@ def test_changes_to_an_existing_object_declare_it_as_target():
     catalog = instruction_catalog()
     batch = catalog["DeletePermissionEntry"]
     assert batch.parameter_map["entry_ids"].required and batch.parameter_map["entry_ids"].type == "array"
+    # This delete is a transaction over multiple entries, while the switch
+    # updates the single installation setting. Neither has a scalar object CAS.
+    switch = catalog["SetPermissionSystemEnabled"]
+    assert switch.parameter_map["enabled"].required and switch.parameter_map["enabled"].type == "boolean"
+    assert set(switch.parameter_map) == {"enabled"}
     missing = {name for name, declaration in catalog.items()
                if declaration.mutates and not declaration.target and not declaration.one_of
                and not name.startswith(("Create", "Register"))}
-    assert missing == WITHOUT_TARGET | {batch.name}
+    assert missing == WITHOUT_TARGET | {batch.name, switch.name}
 
 
 def test_watch_instructions_resume_after_the_returned_cursor():

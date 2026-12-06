@@ -193,36 +193,6 @@ def _apply_resident_session_target(
     stage_runtime_settings(record, settings)
 
 
-def _session_restart_runtime_options(
-    record: dict[str, Any],
-    provider: str,
-    actor: str,
-    *,
-    runtime_settings: Mapping[str, Any] | None = None,
-    target_route: str = "",
-) -> dict[str, Any]:
-    settings = copy.deepcopy(dict(runtime_settings if runtime_settings is not None
-                                  else resident_runtime_domain.read_resident_runtime_settings(record)))
-    return {
-        "runtime_settings": settings,
-        "resident_assembly": {"settings_revision": resident_runtime_domain.resident_settings_revision(
-            {**record, "backend": provider, "backend_route_id": target_route}, settings,
-        )},
-        "provider_profile": target_route,
-        # The new session is created where the Resident's turns look for it.
-        # Without this a Provider that keeps sessions in a per-binding
-        # directory (Claude Code on an API route) writes it under the
-        # restart's temporary binding, and the next turn cannot resume it.
-        "runtime_root": str(resident_record_domain.sessions_path(record) / "backend"),
-        "title": str(record.get("title") or "Portal Resident"),
-        "is_owner": True,
-        "resident_environment": resident_runtime_domain.resident_cli_environment(record) if record.get("lineage_id") else {},
-        "ephemeral": False,
-        "exclude_turns": True,
-        "thread_source": "user",
-    }
-
-
 def get_resident_runtime_route(resident_id: str, actor: str = "") -> dict[str, Any]:
 
     target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)

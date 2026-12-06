@@ -281,6 +281,6 @@ def test_async_notification_fanout_uses_snapshot_on_ingress_overflow_contracts(s
 
             assert batch is not None
             assert batch.closed is True
-            assert fanout.subscriber_count == 0
+            assert fanout.memory_diagnostics()['subscribers'] == 0
 
         asyncio.run(exercise())

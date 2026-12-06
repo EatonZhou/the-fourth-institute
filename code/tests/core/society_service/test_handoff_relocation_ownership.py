@@ -38,7 +38,7 @@ def prepared(lineage_store, tmp_path, *, method='filesystem_copy', moved=True, l
         row = store.rows([wid])[wid]
     if legacy:
         with store.database.transaction() as connection:
-            store.restore_self_owner(wid, expected_version=row['updated_at'],
+            store.restore_owner(wid, owner_id=wid, expected_version=row['updated_at'],
                 expected_owner=row['owner_id'], expected_path=row['path'], connection=connection)
         row = store.rows([wid])[wid]
     snapshot = dict(workspace_id=wid, expected_version=row['updated_at'],

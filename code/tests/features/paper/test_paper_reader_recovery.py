@@ -50,7 +50,7 @@ def test_inflight_annotation_and_unregister_share_paper_lock(tmp_path, monkeypat
     route.handler(objects, cause)
     with pytest.raises(KeyError):
         reader.commit('user_fixture', {**batch(), **doc})
-    assert not reader.has_data(paper)
+    assert not reader._head(paper)
 
 
 def test_production_lookup_is_registered_only(tmp_path, monkeypatch):

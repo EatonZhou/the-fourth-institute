@@ -11,7 +11,7 @@ try{
   const result=resolveFeatureFixture(snapshot);result.features.find(v=>v.id==='test_view').projection_builtin='test';
   const s=result.resolution.states.test_view;s.code_required_by=[];const manual=snapshot.projections?.some(p=>p.id===id);if(manual||snapshot.externalRequired)s.included=true;
   if(s.included){s.code_required_by.push('explicit_resolution','projections.'+id);result.resolution.states.test_framework.included=true;}
-  result.resolution.resource_dependencies={schema:'tfi.release-resource-dependencies.v2',projections:s.included?[{id,builtin:'test',selection_feature:'test_view',required_by:[...(snapshot.externalRequired?['resource:test']:[]),...(manual?['manual.projections']:[]),...(s.requested_included?['feature_states.test_view']:[])],bindings:[{alias:'main',lineage_id:lineage}],revision:7}]:[],lineages:[],projects:[],types:[],gaps:[],valid:true};return result;
+  result.resolution.resource_dependencies={schema:'tfi.release-resource-dependencies',projections:s.included?[{id,builtin:'test',selection_feature:'test_view',required_by:[...(snapshot.externalRequired?['resource:test']:[]),...(manual?['manual.projections']:[]),...(s.requested_included?['feature_states.test_view']:[])],bindings:[{alias:'main',lineage_id:lineage}],revision:7}]:[],lineages:[],projects:[],types:[],gaps:[],valid:true};return result;
  });await page.setContent('<section id="features"></section><main></main>');await page.addScriptTag({content:code.outputFiles[0].text});
  await page.evaluate(async({id,lineage})=>{
   window.value={test_view:true,selection_version:3,manual_projects:[],manual_lineages:[],projections:[]};window.id=id;window.lineage=lineage;

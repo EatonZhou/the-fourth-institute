@@ -6,6 +6,7 @@ assets with its own permissions and returns evidence through its normal channel.
 from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -18,6 +19,13 @@ from management_common.file.lock import lock_stream
 from management_common.portal.paths import path as portal_path
 from management_portal.features.home_report.home_explanation_quality import policy
 from management_portal.web.views.quality_review_transfer import TransferStore, selection
+
+_LOG = logging.getLogger(__name__)
+# Failures a delivery records as a retryable status: refusals and invalid
+# requests (instruction errors are ValueErrors), missing resources, and
+# unavailable services or files. Other errors are code faults and propagate.
+DELIVERY_FAILURES = (PermissionError, ValueError, LookupError, OSError, RuntimeError)
+
 
 def invoke(actor, instruction, arguments, key=''):
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
@@ -215,8 +223,6 @@ class ReviewService:
         self._verify({'address': address, 'sha256': version}, actor)
         binding = self._package_store()._load(self._package_key(address, version))
         if binding:
-            if binding.get('ambiguous'):
-                raise ValueError('历史固定包存在不同作者提交，需明确核对来源')
             record = self._load(binding['review_id'])
             subject = (record or {}).get('subject', {})
             if (subject.get('ref') != address or subject.get('version') != version
@@ -224,26 +230,6 @@ class ReviewService:
                     or record.get('requested_by') != binding['author']):
                 raise ValueError('固定解释包作者关联与正式提交不一致')
         return binding
-
-    def index_existing_packages(self):
-        """Explicit maintenance of review metadata only; never read private sources."""
-        result = {'indexed': 0, 'conflicts': []}
-        for path in sorted(self.root.glob('*.json')):
-            if not re.fullmatch('[0-9a-f]{64}', path.stem):
-                continue
-            record = self._load(path.stem)
-            try:
-                result['indexed'] += int(self.bind_package(record))
-            except ValueError:
-                result['conflicts'].append(path.stem)
-                subject = record['subject']
-                store = self._package_store()
-                key = self._package_key(subject['ref'], subject['version'])
-                with store._lock(key):
-                    binding = store._load(key)
-                    if binding:
-                        store._save({**binding, 'ambiguous': True})
-        return result
 
     def package_projection(self, address, version, actor):
         binding = self.package_binding(address, version, actor)
@@ -369,7 +355,6 @@ class ReviewService:
             if previous and (previous['subject']['author'] != subject['author'] or previous['subject']['kind'] != subject['kind'] or previous['status'] != 'changes_requested' or previous['subject']['digest'] == subject['digest']):
                 raise ValueError('复审须绑定同一作者的否决记录和已修改的固定内容')
             record = record or {'id': identifier, 'subject': subject, 'requested_by': actor, 'attempts': 0,
-                                'feedback_contract': 'artifact-readers-v1',
                                 'task_context': self._task_context(subject, previous),
                                 'round': previous.get('round', 1)+1 if previous else 1}
             if not subject['responsible_resident_id']:
@@ -415,22 +400,18 @@ class ReviewService:
                        'verdict字段review_id/digest/status(passed|changes_requested|blocked)/evidence([{address,sha256}])/feedback。'
                        'passed必须有实际证据。作者不能自审。缺权限或不能实际检查请blocked。'
                        'changes_requested须给可操作修改意见；作者修改为新固定版后另行送审，不循环自动重试。'}
-            public_feedback = record.get('feedback_contract') == 'artifact-readers-v1'
-            if public_feedback:
-                payload['requirements'] += ('质量状态及feedback会向该固定成果的合法读者展示；feedback只写完成理解任务所需的具体结论和修改要求，'
-                                            '私有检查证据放evidence，不在feedback展开私有资料或证据路径。')
-            else:
-                payload['requirements'] += '本轮沿用原私有反馈受众，完整反馈仅交原请求者。'
+            payload['requirements'] += ('质量状态及feedback会向该固定成果的合法读者展示；feedback只写完成理解任务所需的具体结论和修改要求，'
+                                        '私有检查证据放evidence，不在feedback展开私有资料或证据路径。')
             receipt = self.call(actor, 'DeliverMessage', {'resident_id': chosen, 'business_ref': subject['ref'],
                 'message': {'content_parts': [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False)}]}},
-                'quality-review:' + identifier + (':artifact-readers-v1' if public_feedback else ''))
+                'quality-review:' + identifier + ':artifact-readers-v1')
             if not receipt.get('message_id'):
                 raise ValueError('缺少送检回执')
             record.update(status='submitted', message_id=receipt['message_id'])
-            if public_feedback:
-                record['feedback_audience'] = 'artifact_readers'
+            record['feedback_audience'] = 'artifact_readers'
             record.pop('error', None)
-        except Exception:
+        except DELIVERY_FAILURES as error:
+            _LOG.warning('Quality review %s was not submitted (%s).', identifier, type(error).__name__)
             record.update(status='submission_failed', error='独立审核未提交；请检查审核员与权限。')
         result = self._save(record)
         self.bind_package(result)
@@ -462,7 +443,6 @@ class ReviewService:
             with self._lock(identifier):
                 record = self._load(identifier) or {'id': identifier, 'subject': previous['subject'],
                     'requested_by': actor, 'attempts': 0, 'round': previous.get('round', 1) + 1,
-                    'feedback_contract': 'artifact-readers-v1',
                     'task_context': self._task_context(previous['subject'], previous),
                     'resumes_review_id': review_id}
                 if record.get('status') != 'submitted':
@@ -515,9 +495,11 @@ class ReviewService:
                             '请由原请求者明确转交所需意见后再继续；本通知不授予审查副本或源资源权限。'}]}},
                         'quality-review-author-notice:' + record['id'])
                     record['author_notice'] = {'status': 'delivered', 'message_id': minimal.get('message_id', '')}
-                except Exception:
+                except DELIVERY_FAILURES as error:
+                    _LOG.warning('Quality review %s author notice failed (%s).', record['id'], type(error).__name__)
                     record['author_notice'] = {'status': 'failed'}
-        except Exception:
+        except DELIVERY_FAILURES as error:
+            _LOG.warning('Quality review %s feedback delivery failed (%s).', record['id'], type(error).__name__)
             notice.update(status='failed', error='审核结果已保存，作者通知失败；审核者可重试相同结论发送。')
         return self._save(record)
 
@@ -672,7 +654,8 @@ class AuthoringService(ReviewService):
                     raise ValueError('缺少作者任务回执')
                 record.update(status='submitted', message_id=receipt['message_id'])
                 record.pop('error', None)
-            except Exception:
+            except DELIVERY_FAILURES as error:
+                _LOG.warning('Quality authoring %s was not delivered (%s).', identifier, type(error).__name__)
                 record.update(status='submission_failed', error='分镜创作未投递，请检查负责Resident与权限。')
             return self._save(record)
 

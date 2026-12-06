@@ -138,24 +138,6 @@ def test_cancelled_does_not_release_binding_scope(moving):
         bind()
 
 
-def test_external_move_enlists_same_scope(moving):
-    source, target, database, bind, update = moving
-    source.rename(target)
-    def guarded(c, old, new):
-        # Use the same TX savepoint: the SQL trigger rejects even the owner.
-        with pytest.raises(psycopg.errors.CheckViolation):
-            with c.raw.transaction():
-                prepare_write(c)
-                c.execute('DELETE FROM residents WHERE owned_workspace_id=%s', (WID,))
-                c.execute('UPDATE residents SET owned_workspace_id=%s', (WID,))
-        return update(c, old, new)
-    mover = DirectoryMoveStore()
-    op, _ = mover.register_external_move(source, target, owner_id=WID, actor='test',
-        database=database, update=guarded, dependencies=lambda *_: None)
-    assert mover.get(op)['phase'] == 'completed'
-    bind()
-
-
 def test_only_owner_transaction_can_enlist_identity_in_prepared_move(moving):
     from management_common.directory.move_store import MoveWriterUnavailable
     from management_common.postgres.database import PostgresConnection, _portal_row_factory

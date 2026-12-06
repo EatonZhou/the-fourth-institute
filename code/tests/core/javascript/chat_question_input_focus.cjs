@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // One Chromium, the production Resident panel/renderer/cards, local snapshots.
 // No live conversation, business send, or provider request is made.
@@ -36,7 +37,7 @@ function check(name, actual, expected) {
       body = '<!doctype html><meta charset="utf-8"><main id="chat"></main><input id="outside">' +
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routes;
-    else if (modules.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
+    else if (modules.includes(name)) body = nativeScript(fixtureStaticPath(name));
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'unexpected request');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

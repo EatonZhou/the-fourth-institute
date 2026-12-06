@@ -31,7 +31,7 @@ async function exerciseDeviceCatalog(context, origin, getJson, username) {
   const name = `TAU device ${titleFragment}`;
   async function call(instruction, args) {
     const response = await context.request.post(origin + '/api/instructions/execute', {data: {
-      schema: 'tfi.hatg-instruction.v2', instruction, arguments: args,
+      schema: 'tfi.hatg-instruction', instruction, arguments: args,
       idempotency_key: crypto.createHash("sha256").update(JSON.stringify([name, instruction, args])).digest("hex"),
     }});
     return response.json();

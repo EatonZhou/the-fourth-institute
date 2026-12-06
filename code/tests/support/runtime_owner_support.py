@@ -3,14 +3,39 @@
 import time
 
 from management_common.postgres.database import close_all_database_pools
-from management_portal.execution.agent_data.data_store import reset_agent_data_store_for_tests
+from management_portal.execution.accounts import accounts, registration_store
+from management_portal.execution.agent_data import data_store as agent_data_store
 from management_portal.identity import agent_token_auth
 from management_portal.notifications import close_notifications
 from management_portal.permission_system import forget_implementation
 from management_portal.workbench.integration import resource_index_backend
-from management_portal.resources.registry_store import reset_registry_store_for_tests
-from management_portal.society_service.resident.conversation_stream import reset_repositories_for_tests
-from management_portal.society_service.state_store import reset_lineage_data_store_for_tests
+from management_portal.resources import registry_store
+from management_portal.society_service import state_store as lineage_data_store
+from management_portal.society_service.resident import conversation_stream
+
+
+def reset_agent_data_store() -> None:
+    """Forget the process AgentData store; the next read builds one for the current database."""
+    with agent_data_store._STORE_LOCK:
+        agent_data_store._STORE = None
+
+
+def reset_registry_store() -> None:
+    """Forget the process registry store; the next read builds and installs a fresh one."""
+    with registry_store._STORE_LOCK:
+        registry_store._STORE = None
+
+
+def reset_lineage_data_store() -> None:
+    """Forget the process Lineage data store."""
+    with lineage_data_store._STORE_LOCK:
+        lineage_data_store._STORE = None
+
+
+def reset_conversation_repositories() -> None:
+    """Forget the per-database Resident conversation repositories."""
+    with conversation_stream._REPOSITORIES_LOCK:
+        conversation_stream._REPOSITORIES.clear()
 
 
 def reset_process_owners() -> None:
@@ -24,10 +49,13 @@ def reset_process_owners() -> None:
         index_service.adapter_layer.stop()
     with agent_token_auth._STORES_LOCK:
         agent_token_auth._STORE = None
-    reset_agent_data_store_for_tests()
-    reset_lineage_data_store_for_tests()
-    reset_registry_store_for_tests()
-    reset_repositories_for_tests()
+    # Fixture TRUNCATE skips the row notifications used by catalog readers.
+    registration_store._registrations_cache.clear()
+    accounts._DEFAULT_CATALOGS.clear()
+    reset_agent_data_store()
+    reset_lineage_data_store()
+    reset_registry_store()
+    reset_conversation_repositories()
     forget_implementation()
     close_all_database_pools()
 

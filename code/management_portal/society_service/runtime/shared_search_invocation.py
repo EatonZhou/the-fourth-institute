@@ -16,10 +16,6 @@ def get_shared_search_invocation(*, job: Mapping[str, Any], surface: str) -> dic
     return get_society_service().service_invocation.get_invocation(job=dict(job), surface=surface)
 
 
-def read_shared_search_plan(*, job: Mapping[str, Any], surface: str) -> dict[str, Any] | None:
-    return get_society_service().service_invocation.read_plan(job=dict(job), surface=surface)
-
-
 def cancel_shared_search_invocation(*, job: Mapping[str, Any], surface: str, deleted: bool = False) -> dict[str, Any]:
     return get_society_service().service_invocation.cancel_invocation(job=dict(job), surface=surface, deleted=deleted)
 

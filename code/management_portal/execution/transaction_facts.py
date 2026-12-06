@@ -48,26 +48,6 @@ def input_facts():
     return f'(SELECT execution_id, message_id, role FROM "{schema}".execution_inputs)'
 
 
-def continuable_turns():
-    schema = _database_schema("agent")
-    return f"""(SELECT execution_id, agent_id FROM "{schema}".executions
-                WHERE provider_turn_ended->'data'->'can_continue'='true'::jsonb)"""
-
-
-def retry_facts():
-    schema = _database_schema("agent")
-    return f"""(SELECT execution_id,NULL::text AS message_id,input_retry->'data'->>'predecessor_execution_id' AS predecessor
-                FROM "{schema}".executions WHERE input_retry IS NOT NULL UNION ALL
-                SELECT execution_id,message_id,input_retry_member->'data'->>'predecessor_execution_id'
-                FROM "{schema}".execution_inputs WHERE input_retry_member IS NOT NULL)"""
-
-
-def continuation_facts():
-    schema = _database_schema("agent")
-    return f"""(SELECT execution_id,execution_continuation->'data'->>'predecessor_execution_id' AS predecessor_execution_id
-                FROM "{schema}".executions WHERE execution_continuation IS NOT NULL)"""
-
-
 def handoff_facts():
     schema = _database_schema("agent")
     return f'(SELECT execution_id FROM "{schema}".executions WHERE execution_handoff IS NOT NULL)'

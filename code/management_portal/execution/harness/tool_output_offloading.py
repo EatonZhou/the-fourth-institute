@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .tool_semantics import inline_media_bytes
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from .history import bounded_int, clean_tool_names
 from .tool_batches import numeric_delta, replace_tool_result_text, tool_result_text, utf8_bytes
 
 
+LOGGER = logging.getLogger(__name__)
 TOOL_OUTPUT_OFFLOADING_FEATURE_ID = "tool_output_offloading"
 DEFAULT_TOOL_OUTPUT_OFFLOAD_TRIGGER_BYTES = 64 * 1024
 MIN_TOOL_OUTPUT_OFFLOAD_TRIGGER_BYTES = 4 * 1024
@@ -176,6 +178,7 @@ class ToolOutputOffloadingFeature:
                     value=content,
                 )
             except Exception:
+                LOGGER.warning("Tool output %s stays inline: the artifact store failed", item.call_id, exc_info=True)
                 failure_count += 1
                 continue
             placeholder = _offload_text_placeholder(

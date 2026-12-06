@@ -11,7 +11,6 @@ import re
 from typing import Any
 
 from ...resources.mutation import mutation_payload
-from ...resources.registration import ResourceRegistrationStore
 
 
 class ToolEvidenceUnavailable(RuntimeError):
@@ -113,13 +112,3 @@ def read_tool_registration(*, article_id: str, actor: str, resident_id: str,
             'evidence': {'resident_id': resident_id, 'ordinal': ordinal, 'tool_index': tool_index,
                          'tool_item_id': tool_item_id, 'expected_hash': expected_hash},
             'missing': [name for name in ('created_by', 'acl') if name not in record]}
-
-
-def read_registration_preimage(*, article_id: str, actor: str, connection=None, **selector) -> dict:
-    """Strict evidence consumer; preview keeps the two proofs separate instead."""
-    result = read_tool_registration(article_id=article_id, actor=actor, **selector)
-    fields = result.pop('fields')
-    result['ledger'] = ResourceRegistrationStore().verify_deleted(
-        'article', fields, actor=result['registration_actor'], operation_id=result['operation_id'],
-        resource_id=article_id, connection=connection)
-    return result

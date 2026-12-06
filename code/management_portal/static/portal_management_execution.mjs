@@ -88,7 +88,7 @@ export default (function () {
             if (!enabled && !await window.PortalUI.confirm({
               title: window.PortalI18n.t("关闭权限系统？"),
               message: window.PortalI18n.t("关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。"),
-              confirmLabel: window.PortalI18n.t("关闭"), tone: "danger",
+              confirmLabel: window.PortalI18n.t("关闭权限系统"), tone: "danger",
             })) return;
             if (panelState.destroyed) return;
             const result = await window.PortalInstructionClient.execute("SetPermissionSystemEnabled", {enabled},

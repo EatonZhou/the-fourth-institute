@@ -360,12 +360,6 @@ class NoticeBoardBackend:
             ),
         }
 
-    def set_pinned(self, actor: str, post_id: str, pinned: bool) -> dict[str, Any]:
-        return self.update_marks(actor, post_id, pinned=pinned)
-
-    def set_featured(self, actor: str, post_id: str, featured: bool) -> dict[str, Any]:
-        return self.update_marks(actor, post_id, featured=featured)
-
     def delete_post(self, actor: str, post_id: str, *, expected_revision: object | None = None) -> dict[str, Any]:
         self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)

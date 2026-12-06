@@ -9,6 +9,7 @@ from management_portal.society_service.resident.domain_common import LINEAGE_FOL
 from management_portal.execution import slash_commands
 
 import base64
+import threading
 from pathlib import Path
 from unittest import mock
 
@@ -29,6 +30,14 @@ from tests.support.instance_test_support import lineage_folders
 VALID_PNG_BYTES = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+def track_current_thread(record) -> None:
+    """Register the calling thread as the Resident's continuation, as a started continuation does."""
+    from management_portal.society_service.resident import execution_work
+
+    with execution_work._THREADS_LOCK:
+        execution_work._THREADS[execution_work.key(record)] = threading.current_thread()
 
 
 def _message_text(message: dict[str, object]) -> str:

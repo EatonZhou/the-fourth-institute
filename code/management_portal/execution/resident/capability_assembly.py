@@ -17,6 +17,8 @@ from management_portal.resources import tool_store
 
 from ..harness.core import capabilities_of
 
+LOGGER = logging.getLogger(__name__)
+
 
 def digest(value: Any) -> str:
     return canonical_json_digest(value, allow_nan=False)
@@ -91,6 +93,8 @@ def prepare(invocation: Any, context: Any) -> Any:
         except InterruptedError:
             raise
         except Exception:
+            LOGGER.warning("Current tool selections of %s unreadable; MCP tools marked unavailable", resident_id,
+                           exc_info=True)
             current_selections = []
             selection_unavailable = True
         refs_to_read.update(item["ref"] for item in current_selections if item.get("enabled", True))
@@ -104,6 +108,7 @@ def prepare(invocation: Any, context: Any) -> Any:
         except InterruptedError:
             raise
         except Exception:
+            LOGGER.warning("Tool records for %s unreadable; selected tools marked unavailable", resident_id, exc_info=True)
             batch_unavailable = True
     def is_mcp(ref):
         return ((records.get(ref) or {}).get("mount") or {}).get("type") == "mcp"
@@ -139,6 +144,7 @@ def prepare(invocation: Any, context: Any) -> Any:
                 observations.append({"ref": ref, "observation": "missing", "reason": "tool_missing"})
                 continue
             except Exception:
+                LOGGER.warning("Tool %s of %s could not be mounted", ref, resident_id, exc_info=True)
                 observations.append({"ref": ref, "observation": "unknown", "reason": "tool_unavailable"})
                 continue
             definitions.extend(mounted.definitions)

@@ -395,6 +395,9 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
     reads.database().install()
     avatar_database.install()
     presentation_store.install()
+    from management_portal.workbench.store import Store as WorkbenchStore
+
+    WorkbenchStore().install()
     if telepus_installed:
         from management_portal.features.telepus import postgres as telepus_postgres
 
@@ -479,10 +482,12 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
             job = claim("Web")
             steps = [
                 "SocietyService:user",
+                "presentation:*",
                 "reading:user",
                 "resource:*",
                 *(["telepus:user"] if telepus_installed else []),
                 "web:user",
+                "workbench:user",
             ]
             assert job["payload"]["steps"] == steps and users.is_deleted(user)
             writable = [
@@ -490,6 +495,7 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
                 "business_tasks",
                 "portal_ui",
                 "portal_avatars",
+                "workbenches",
             ]
             if telepus_installed:
                 writable.append("telepus")
@@ -526,7 +532,7 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
                             store.read_task(c, job["kind"], job["task_id"])["progress"][
                                 "completed"
                             ]
-                            == steps[:-1]
+                            == steps[:1]
                         )
                     admin.execute(
                         sql.SQL("GRANT DELETE ON {} TO {}").format(

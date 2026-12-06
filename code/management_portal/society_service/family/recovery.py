@@ -272,28 +272,9 @@ def relay_completed(facade, request_id):
             repository.set_input_state(*key, "completed")
 
 
-def reconcile_failed_route_tasks() -> None:
-    """Repair lost failure notifications from durable task and input receipts."""
-    from .task_receipts import queued_receipts_sql
-
-    with get_lineage_data_store().database.read() as connection:
-        rows = connection.execute(f"""SELECT DISTINCT child.resident_id, child.message_id
-            FROM ({queued_receipts_sql()}) task
-            JOIN conversation_input_states child
-              ON child.resident_id=task.target_id
-             AND child.message_id=task.message_id AND child.state='failed'
-            JOIN conversation_input_states parent
-              ON parent.resident_id=task.facade_id
-             AND parent.message_id=task.source_message_id
-             AND parent.state='queued'
-            WHERE task.trigger='route'""").fetchall()
-    for row in rows:
-        route_task_failed(row["resident_id"], row["message_id"])
-
-
 def route_task_failed(resident_id: str, message_id: str) -> None:
     """Project an admitted Router input's failure without requiring a Trigger Path."""
-    from . import task_receipts as family_task_receipts; from ..resident import record_domain as resident_record_domain; from ..graph import paths as trigger_paths
+    from ..resident import record_domain as resident_record_domain; from ..graph import paths as trigger_paths
 
     router = resident_record_domain.find_resident(resident_id)
     if not router:
@@ -317,7 +298,7 @@ def route_task_failed(resident_id: str, message_id: str) -> None:
     payload = event.get("payload") or {}
     witnessed = (event.get("type") == "resident.message_received"
                  and (payload.get("resident_id"), payload.get("message_id")) == source)
-    if not witnessed and family_task_receipts.route_source(lineage_id, resident_id, message_id) != source:
+    if not witnessed:
         return
     routing_failed({"occurred_at": original.get("created_at"), "payload": {
         "resident_id": source[0], "message_id": source[1],

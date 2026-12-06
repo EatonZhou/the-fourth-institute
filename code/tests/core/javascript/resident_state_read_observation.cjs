@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const root = process.env.SOURCE_ROOT || path.resolve(__dirname, '../../..');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -32,8 +33,8 @@ function fixture(t) {
     return respond(call);
   }};
   w.addEventListener('portal:state-read', event => receipts.push(plain(event.detail)));
-  for (const name of ['portal_instruction_client', 'portal_resident_service', 'resident_protocol']) {
-    w.eval(fs.readFileSync(path.join(root, `management_portal/static/${name}.js`), 'utf8'));
+  for (const name of ['portal_instruction_client.js', 'portal_resident_service.mjs', 'resident_protocol.js']) {
+    w.eval(nativeScript(path.join(root, 'management_portal/static', name)));
   }
   t.after(() => { subs.forEach(sub => sub.destroy()); dom.window.close(); });
   return {w, calls, receipts, intervals, timers, result,
@@ -62,7 +63,7 @@ test('only the dispatching reader emits provenance; joining and cached reads add
   assert.equal(receipt.reader_id, 'state-1');
   assert.deepEqual(receipt.reasons, ['explicit_read']);
   assert.equal(receipt.transport_id, f.calls[0].headers['X-Portal-Request-ID']);
-  assert.deepEqual(f.calls[0].body, {schema: 'tfi.hatg-instruction.v2', instruction: 'ListResidentStates',
+  assert.deepEqual(f.calls[0].body, {schema: 'tfi.hatg-instruction', instruction: 'ListResidentStates',
     arguments: {resident_ids: ['private-resident']}});
   assert.ok(!JSON.stringify(f.receipts).includes('private-resident'));
 });
@@ -75,7 +76,7 @@ test('Mailbox Todo provenance records its own visible/projection reads without e
   w.EventSource = class {};
   w.PortalEvents.isConnected = () => true;
   w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_refresh_coordinator.js'), 'utf8'));
-  w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_mailbox_todos.js'), 'utf8'));
+  w.eval(nativeScript(path.join(root, 'management_portal/static/portal_mailbox_todos.mjs'), 'PortalMailboxTodos'));
   const container = w.document.createElement('section');
   w.document.body.append(container);
   const todos = w.PortalMailboxTodos.create(container);

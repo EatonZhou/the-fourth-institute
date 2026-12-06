@@ -1,4 +1,4 @@
-"""D066 reverse-plan caller migration; isolated Store and controlled ISA boundary.
+"""Reverse-plan apply through ApplyLineageChanges; isolated Store and controlled ISA boundary.
 
 :design: plan_d0669e2e82de, decision_f67ae5e70793
 :module: workflow.studio
@@ -24,28 +24,27 @@ LINEAGE = "lineage_111111111111"
 RESIDENT = "resident_111111111111"
 
 
-def legacy_plan():
+def create(step_id, kind, value):
+    return {"id": step_id, "instruction": "ApplyLineageChanges", "arguments": {"operations": [
+        {"op": "create", "kind": kind, "value": value, "ref": step_id}]}}
+
+
+def reverse_plan():
     return {"summary": "新增手动入口，保存草稿", "steps": [
-        {"id": "event", "instruction": "CreateComponent", "arguments": {
-            "kind": "event_source", "title": "请求", "config": {"event_type": "manual.triggered"}}},
-        {"id": "effect", "instruction": "CreateComponent", "arguments": {
+        create("event", "component", {
+            "kind": "event_source", "title": "请求", "config": {"event_type": "manual.triggered"}}),
+        create("effect", "component", {
             "kind": "effect", "title": "处理", "config": {
-                "script": 'DeliverMessage resident_id="${endpoint.target}" message="分析输入"', "endpoints": ["target"]}}},
-        {"id": "target", "instruction": "CreateWire", "arguments": {
-            "kind": "target", "source": {"$ref": "effect.component_id"}, "source_port": "target", "target": RESIDENT}},
-        {"id": "route", "instruction": "CreateWire", "arguments": {
-            "kind": "route", "source": {"$ref": "event.component.id"}, "target": {"$ref": "effect.component_id"}}},
+                "script": 'DeliverMessage resident_id="${endpoint.target}" message="分析输入"', "endpoints": ["target"]}}),
+        create("target", "wire", {
+            "kind": "target", "source": {"$ref": "effect.component_id"}, "source_port": "target", "target": RESIDENT}),
+        create("route", "wire", {
+            "kind": "route", "source": {"$ref": "event.refs.event"}, "target": {"$ref": "effect.component_id"}}),
     ], "page_update": {"html": "<section>新草稿</section>", "events": {"request": {"$ref": "event.component_id"}}}}
 
 
-def modern_plan():
-    plan = legacy_plan()
-    for step in plan["steps"]:
-        kind = "component" if step["instruction"] == "CreateComponent" else "wire"
-        step.update(instruction="ApplyLineageChanges", arguments={"operations": [
-            {"op": "create", "kind": kind, "value": step["arguments"], "ref": step["id"]}]})
-    plan["steps"][-1]["arguments"]["operations"][0]["value"]["source"] = {"$ref": "event.refs.event"}
-    return plan
+def value_of(step):
+    return step["arguments"]["operations"][0]["value"]
 
 
 @pytest.fixture
@@ -111,7 +110,7 @@ def runtime(monkeypatch):
     monkeypatch.setattr(isa_client, "call", execute)
     state.service = SimpleNamespace(store=store, lock=lambda _: nullcontext(), update=update)
     state.job = {"id": "reverse_d066", "kind": "reverse", "workbench_id": app["workbench_id"], "base_revision": app["revision"],
-                 "target_lineage_id": LINEAGE, "target_revision": 1, "plan": legacy_plan(), "status": "completed", "created_by": "owner"}
+                 "target_lineage_id": LINEAGE, "target_revision": 1, "plan": reverse_plan(), "status": "completed", "created_by": "owner"}
 
     def save():
         state.job["plan_hash"] = studio.plan_hash(state.job["plan"])
@@ -124,10 +123,7 @@ def runtime(monkeypatch):
 
 
 @pytest.mark.parametrize("actor", ["owner", "test-actor"])
-@pytest.mark.parametrize("modern", [False, True])
-def test_old_and_new_plans_use_create_only_apply_with_same_caller_and_draft(runtime, actor, modern):
-    runtime.job["plan"] = modern_plan() if modern else legacy_plan()
-    runtime.save()
+def test_plan_uses_create_only_apply_with_same_caller_and_draft(runtime, actor):
     original = copy.deepcopy(runtime.job["plan"])
     assert studio.validate_plan(original) == original
     result = studio.apply_reverse(runtime.service, runtime.payload, actor)
@@ -148,7 +144,7 @@ def test_old_and_new_plans_use_create_only_apply_with_same_caller_and_draft(runt
 def test_create_resident_keeps_original_call_and_reference(runtime):
     resident = {"id": "person", "instruction": "CreateResident", "arguments": {"name": "分析员", "instructions": "解释输入"}}
     runtime.job["plan"]["steps"].insert(0, resident)
-    runtime.job["plan"]["steps"][3]["arguments"]["target"] = {"$ref": "person.resident_id"}
+    value_of(runtime.job["plan"]["steps"][3])["target"] = {"$ref": "person.resident_id"}
     runtime.save()
     studio.apply_reverse(runtime.service, runtime.payload, "test-actor")
     assert runtime.calls[0] == {"actor": "test-actor", "name": "CreateResident",
@@ -185,7 +181,7 @@ def test_baseline_job_binding_and_authority_checks(runtime, change):
     {"id": "effect_existing"}, {"changes": {"title": "changed"}},
 ])
 def test_apply_rejects_general_graph_operations(extra):
-    plan = modern_plan()
+    plan = reverse_plan()
     plan["steps"][0]["arguments"]["operations"][0].update(extra)
     with pytest.raises(ValueError, match="重新规划"):
         studio.validate_plan(plan)
@@ -193,15 +189,15 @@ def test_apply_rejects_general_graph_operations(extra):
 
 @pytest.mark.parametrize("field", ["actor", "lineage_id", "function_block_id", "duty_changes", "dry_run", "expected_version"])
 def test_apply_rejects_scope_and_other_controls(field):
-    plan = modern_plan()
+    plan = reverse_plan()
     plan["steps"][0]["arguments"][field] = "injected"
     with pytest.raises(ValueError, match="重新规划"):
         studio.validate_plan(plan)
 
 
-@pytest.mark.parametrize("case", ["batch", "id", "creator", "automatic", "privileged_effect", "unknown_legacy", "object_reference"])
+@pytest.mark.parametrize("case", ["batch", "id", "creator", "automatic", "privileged_effect", "retired_instruction", "object_reference"])
 def test_unsupported_conversions_require_replanning(case):
-    plan = modern_plan()
+    plan = reverse_plan()
     args = plan["steps"][0]["arguments"]
     value = args["operations"][0]["value"]
     if case == "batch":
@@ -212,12 +208,10 @@ def test_unsupported_conversions_require_replanning(case):
         value["config"]["event_type"] = "resident.succeeded"
     elif case == "privileged_effect":
         value.update(kind="effect", config={"script": 'CreateTemporaryCredential grantee_resident_id="resident_111111111111"'})
-    elif case == "unknown_legacy":
-        plan = legacy_plan()
-        plan["steps"][0]["arguments"]["replace"] = True
+    elif case == "retired_instruction":
+        plan["steps"][0] = {"id": "event", "instruction": "CreateComponent", "arguments": value}
     else:
-        plan = legacy_plan()
-        plan["steps"][1]["arguments"]["title"] = {"$ref": "event.component.title"}
+        value_of(plan["steps"][1])["title"] = {"$ref": "event.component.title"}
     with pytest.raises(ValueError):
         studio.validate_plan(plan)
 
@@ -225,8 +219,8 @@ def test_unsupported_conversions_require_replanning(case):
 @pytest.mark.parametrize("kind", ["route", "target", "watch"])
 def test_existing_automatic_source_or_effect_target_is_not_rewired(runtime, kind):
     runtime.graph["program"]["components"] = [{"id": "effect_existing", "kind": "effect", "config": {"event_type": "resident.succeeded"}}]
-    runtime.job["plan"] = {"summary": "unsafe", "steps": [{"id": "wire", "instruction": "CreateWire", "arguments": {
-        "kind": kind, "source": "effect_existing", "target": RESIDENT}}]}
+    runtime.job["plan"] = {"summary": "unsafe", "steps": [create("wire", "wire", {
+        "kind": kind, "source": "effect_existing", "target": RESIDENT})]}
     runtime.save()
     with pytest.raises(ValueError):
         studio.apply_reverse(runtime.service, runtime.payload, "owner")
@@ -265,41 +259,13 @@ def test_draft_commit_reply_loss_is_recovered_without_duplicate_apply(runtime):
     assert runtime.store.get(runtime.app["workbench_id"], "owner")["revision"] == 2
 
 
-@pytest.mark.parametrize("status", ["committed", "rejected", "missing", "executing", "interrupted", "projection_pending"])
-def test_legacy_pending_uses_original_execution_receipt_before_conversion(runtime, status):
+def test_completed_receipts_are_retained_while_remaining_steps_run(runtime):
     first = runtime.job["plan"]["steps"][0]
-    runtime.job["pending_apply"] = {"id": first["id"], "actor": "owner", "arguments": copy.deepcopy(first["arguments"])}
-    record = {"instruction_id": "instruction_existing", "instruction": "CreateComponent", "status": status, "references": {}, "error": None}
-    if status == "committed":
-        record["references"] = {"component_id": "event_source_abcdefabcdef"}
-        runtime.graph["program"]["components"].append({"id": record["references"]["component_id"], **first["arguments"]})
-        runtime.graph["revision"] += 1
-    elif status in {"rejected", "interrupted", "projection_pending"}:
-        record.update(status="failed", error={"code": "instruction.denied" if status == "rejected" else f"instruction.{status}",
-            "commit_state": "committed" if status == "projection_pending" else "not_committed"})
-    if status != "missing":
-        runtime.records[("owner", "CreateComponent", "reverse:reverse_d066:event")] = record
-    runtime.save()
-    if status in {"committed", "rejected"}:
-        result = studio.apply_reverse(runtime.service, runtime.payload, "owner")
-        assert result["applied"]
-        assert len(runtime.calls) == (3 if status == "committed" else 4)
-        assert len(runtime.graph["program"]["components"]) == 2
-        if status == "committed":
-            assert result["apply_receipts"]["event"] == record["references"]
-    else:
-        with pytest.raises(ProjectionError, match="旧步骤执行尚未确认"):
-            studio.apply_reverse(runtime.service, runtime.payload, "owner")
-        assert not runtime.calls
-        assert runtime.store.job(runtime.job["id"], "owner")["pending_apply"] == runtime.job["pending_apply"]
-    assert runtime.queries == [("owner", {"instruction": "CreateComponent", "idempotency_key": "reverse:reverse_d066:event"})]
-
-
-def test_completed_old_receipts_are_retained_while_remaining_steps_migrate(runtime):
-    first = runtime.job["plan"]["steps"][0]
-    receipt = {"component_id": "event_source_abcdefabcdef", "component": {"id": "event_source_abcdefabcdef", **first["arguments"]}}
+    receipt = {"component_id": "event_source_abcdefabcdef", "created_ids": ["event_source_abcdefabcdef"],
+               "updated_ids": [], "deleted_ids": [], "refs": {"event": "event_source_abcdefabcdef"}}
+    component = {"id": "event_source_abcdefabcdef", **value_of(first)}
     runtime.job["apply_receipts"] = {"event": receipt}
-    runtime.graph["program"]["components"].append(receipt["component"])
+    runtime.graph["program"]["components"].append(component)
     runtime.graph["revision"] += 1
     runtime.save()
     result = studio.apply_reverse(runtime.service, runtime.payload, "owner")
@@ -307,31 +273,11 @@ def test_completed_old_receipts_are_retained_while_remaining_steps_migrate(runti
     assert len(runtime.calls) == 3
 
 
-def test_legacy_wire_pending_recovers_original_typed_receipt(runtime):
-    receipts = {}
-    for step in runtime.job["plan"]["steps"][:2]:
-        component = {"id": f"{step['arguments']['kind']}_abcdefabcdef", **step["arguments"]}
-        receipts[step["id"]] = {"component_id": component["id"], "component": component}
-        runtime.graph["program"]["components"].append(component)
-    step = runtime.job["plan"]["steps"][2]
-    arguments = studio.resolve_references(step["arguments"], receipts)
-    wire = {"id": "wire_abcdefabcdef", **arguments}
-    runtime.graph["program"]["wires"].append(wire)
-    runtime.graph["revision"] = 4
-    runtime.job.update(apply_receipts=receipts, pending_apply={"id": "target", "actor": "owner", "arguments": arguments})
-    record = {"instruction_id": "instruction_old_wire", "instruction": "CreateWire", "status": "committed",
-              "references": {"wire_id": wire["id"], "wire": wire}, "error": None}
-    runtime.records[("owner", "CreateWire", "reverse:reverse_d066:target")] = record
-    runtime.save()
-    result = studio.apply_reverse(runtime.service, runtime.payload, "owner")
-    assert result["apply_receipts"]["target"] == record["references"]
-    assert len(runtime.calls) == 1 and len(runtime.graph["program"]["wires"]) == 2
-
-
-def test_legacy_resident_pending_reuses_original_instruction_and_key(runtime):
+def test_resident_pending_reuses_original_instruction_and_key(runtime):
     step = {"id": "person", "instruction": "CreateResident", "arguments": {"name": "分析员"}}
     runtime.job["plan"]["steps"].insert(0, step)
-    runtime.job["pending_apply"] = {"id": "person", "actor": "owner", "arguments": copy.deepcopy(step["arguments"])}
+    runtime.job["pending_apply"] = {"id": "person", "actor": "owner", "instruction": "CreateResident",
+                                    "arguments": copy.deepcopy(step["arguments"])}
     runtime.committed[("owner", "CreateResident", "reverse:reverse_d066:person")] = {"resident_id": RESIDENT}
     runtime.save()
     result = studio.apply_reverse(runtime.service, runtime.payload, "owner")
@@ -345,25 +291,25 @@ def test_legacy_resident_pending_reuses_original_instruction_and_key(runtime):
     {"created_ids": ["a"], "updated_ids": ["existing"]}, {"created_ids": ["a"], "deleted_ids": ["existing"]},
 ])
 def test_unconfirmed_apply_result_is_not_promoted_to_creation_receipt(result):
-    arguments = modern_plan()["steps"][0]["arguments"]
+    arguments = reverse_plan()["steps"][0]["arguments"]
     with pytest.raises(ProjectionError, match="回执未能确认"):
         studio._creation_receipt(arguments, result)
 
 
 def test_resolved_reference_cannot_inject_a_different_operation(runtime):
     # A receipt ID is data; it cannot replace a whole create operation.
-    plan = modern_plan()
+    plan = reverse_plan()
     plan["steps"][1]["arguments"]["operations"] = [{"$ref": "event.component_id"}]
     with pytest.raises(ValueError):
         studio.validate_plan(plan)
 
 
-def test_legacy_placement_is_carried_to_apply_without_changing_reviewed_plan():
-    plan = legacy_plan()
+def test_placement_is_carried_to_apply_without_changing_reviewed_plan():
+    plan = reverse_plan()
     args = plan["steps"][0]["arguments"]
     args.update(x=12, y=30, near_resident_id=RESIDENT, placement={"child_size": {"width": 100, "height": 80}})
     assert studio.validate_plan(plan) == plan
-    name, converted = studio._creation_call("CreateComponent", args)
+    name, converted = studio._creation_call("ApplyLineageChanges", args)
     assert name == "ApplyLineageChanges"
     assert {key: converted[key] for key in studio.PLACEMENT_FIELDS} == {key: args[key] for key in studio.PLACEMENT_FIELDS}
     assert not studio.PLACEMENT_FIELDS.intersection(converted["operations"][0]["value"])
@@ -380,7 +326,7 @@ def test_candidate_schema_handler_and_graph_mutator_keep_caller_cas_and_authoriz
     from management_portal.society_service.lineage import graph_edits as lineage_graph_edits
     from management_portal.society_service.isa import definition
 
-    name, converted = studio._creation_call("CreateComponent", legacy_plan()["steps"][0]["arguments"])
+    name, converted = studio._creation_call("ApplyLineageChanges", reverse_plan()["steps"][0]["arguments"])
     converted["near_resident_id"] = RESIDENT  # Explicit placement avoids any membership lookup.
     arguments = {"lineage_id": LINEAGE, **converted}
     declaration = instruction_catalog()[name]

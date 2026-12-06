@@ -81,15 +81,15 @@ def legacy_wires(c):
     return count
 
 
-def terminal_tasks(c, tasks):
+def terminal_tasks(c, tasks, resident_id, lineage_id):
     relation = sql.Identifier(tasks, "tasks")
     rows = c.execute(
         sql.SQL("""SELECT t.task_id FROM {} t WHERE t.kind='society.resident_terminal'
         AND t.state IN ('queued','running','expiring') AND t.payload->>'observer'='event'
-        AND t.subject='resident_37d8f0fde312' AND t.payload->>'lineage_id'='lineage_7983b047d221'
+        AND t.subject=%s AND t.payload->>'lineage_id'=%s
         AND EXISTS (SELECT FROM lineage_program_work w WHERE w.lineage_id=t.payload->>'lineage_id'
             AND w.collection='event_sources' AND w.key=t.payload->>'source' AND w.payload->>'paused'='true')
-        FOR UPDATE""").format(relation)
+        FOR UPDATE""").format(relation), (resident_id, lineage_id)
     ).fetchall()
     ids = [row["task_id"] for row in rows]
     if ids:
@@ -364,11 +364,11 @@ def resolve_import(c, agent, identity, expected, digest, outcome, evidence):
     return {"intent_id": identity, "outcome": outcome, "evidence_record": target}
 
 
-def migrate(c, receipts, tasks):
+def migrate(c, receipts, tasks, resident_id, lineage_id):
     old = c.execute("SELECT to_regclass('wire_delivery_receipts') AS name").fetchone()[
         "name"
     ]
-    summary = {"imported_or_matched": legacy_wires(c), **terminal_tasks(c, tasks)}
+    summary = {"imported_or_matched": legacy_wires(c), **terminal_tasks(c, tasks, resident_id, lineage_id)}
     # Each pending event occupies its own row. Offer pre-upgrade holds once
     # to their two registered recovery handlers. Already reviewed holds stay held.
     summary["reopened"] = c.execute(
@@ -414,7 +414,9 @@ def main():
     parser.add_argument("--agent", default="agent")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inspect")
-    commands.add_parser("migrate")
+    migration = commands.add_parser("migrate")
+    migration.add_argument("--resident", required=True, help="Reviewed terminal observer Resident ID")
+    migration.add_argument("--lineage", required=True, help="Lineage of that observer")
     manual = commands.add_parser("resolve")
     manual.add_argument("instruction_id")
     manual.add_argument("--observed-at", required=True)
@@ -451,7 +453,7 @@ def main():
         if args.command == "inspect":
             result = {"wire": inventory(c), **review(c, args.receipts, args.agent)}
         elif args.command == "migrate":
-            result = migrate(c, args.receipts, args.tasks)
+            result = migrate(c, args.receipts, args.tasks, args.resident, args.lineage)
         elif args.command == "resolve-import":
             require(args.evidence.strip(), "Provide provider evidence")
             result = resolve_import(

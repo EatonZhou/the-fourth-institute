@@ -480,10 +480,12 @@ class ConversationInputs:
 
     def input_state(self, resident_id: object, message_id: object) -> dict[str, Any]:
         key = (required_resident_id(resident_id), str(message_id or "").strip())
-        found = self.input_states_by_id([key])
+        # An individual receipt is also read immediately after a relay or
+        # cancellation. A queued notification can still describe the prior state.
+        found = self._input_statuses([key])
         if key not in found:
             raise KeyError(key[1])
-        return found[key]
+        return self._with_replies(key[0], [found[key]])[0]
 
     def routing_retry_at(self, resident_id: str, message_id: str) -> str:
         """Use the reopened input receipt clock shared by retry arrivals."""

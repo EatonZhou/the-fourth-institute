@@ -22,12 +22,17 @@ from tests.support.agent_data_test_support import patch_store_clock
 
 
 def test_ensure_agent_reads_existing_identity_before_opening_write_transaction(monkeypatch):
-    """ensure_agent 对已存在的 Agent 只读不开写事务，缺失 Agent 或新增父链接时才写入"""
+    """ensure_agent 对已存在的 Agent 只读不开写事务，缺失 Agent 才写入；子轨迹创建时必须带父 Agent，父链接之后不变"""
     store = AgentDataStore()
     parent_id = "resident_7a90d9ab21f1"
     child_id = "resident_7a90d9ab21f2"
+    other_parent_id = "resident_7a90d9ab21f4"
     parent = store.ensure_agent(parent_id)
-    child = store.ensure_agent(child_id, sequence_kind="subagent_trace")
+    store.ensure_agent(other_parent_id)
+    with pytest.raises(ValueError, match="requires its parent"):
+        store.ensure_agent(child_id, sequence_kind="subagent_trace")
+    child = store.ensure_agent(child_id, sequence_kind="subagent_trace", parent_agent_id=parent_id)
+    assert child["parent_agent_id"] == parent_id
     original_write = store.database.write
     writes = []
 
@@ -37,20 +42,20 @@ def test_ensure_agent_reads_existing_identity_before_opening_write_transaction(m
 
     monkeypatch.setattr(store.database, "write", counted_write)
     assert store.ensure_agent(parent_id) == parent
-    assert store.ensure_agent(child_id, sequence_kind="subagent_trace") == child
-    with pytest.raises(ValueError, match="trace purpose or parent"):
-        store.ensure_agent(child_id)
+    assert store.ensure_agent(child_id, sequence_kind="subagent_trace", parent_agent_id=parent_id) == child
+    # The trace purpose and the parent edge are part of the identity: a
+    # different purpose, a missing parent or another parent is refused.
+    for kwargs in ({}, {"sequence_kind": "subagent_trace"},
+                   {"sequence_kind": "subagent_trace", "parent_agent_id": other_parent_id}):
+        with pytest.raises(ValueError, match="trace purpose or parent"):
+            store.ensure_agent(child_id, **kwargs)
     assert writes == []
 
-    # A missing Agent and a newly discovered parent edge still use the
-    # transaction's advisory lock and the existing atomic creation/update path.
+    # Only a missing Agent opens the write transaction with its advisory lock.
     missing_id = "resident_7a90d9ab21f3"
     assert store.ensure_agent(missing_id)["agent_id"] == missing_id
-    linked = store.ensure_agent(child_id, sequence_kind="subagent_trace", parent_agent_id=parent_id)
-    assert linked["parent_agent_id"] == parent_id
-    assert len(writes) == 2
-    assert store.ensure_agent(child_id, sequence_kind="subagent_trace", parent_agent_id=parent_id) == linked
-    assert len(writes) == 2
+    assert len(writes) == 1
+    assert store.agent(child_id)["parent_agent_id"] == parent_id
 
 
 def test_final_reply_follows_continuation_and_preserves_terminal_notices():

@@ -3,6 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+// A native module's own code with each import bound to the window global the
+// case supplies, so the case's stubs stand in for its page dependencies.
+const moduleBody = (name, edit = text => text) => '(() => {\n' + edit(fs.readFileSync(
+  path.resolve(__dirname, '../../management_portal/static', name), 'utf8'))
+  .replace(/^import "[^"]+";\n/gm, '')
+  .replace(/^import ([A-Za-z_$][\w$]*) from "[^"]+";$/gm, 'const $1 = window.$1;')
+  .replace(/^export default /m, '') + '})();\n';
 
 test('projection context forwards live read-only theme candidates without changing appearance',async()=>{
  const dom=new JSDOM('',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window,replies=[];
@@ -12,8 +19,7 @@ test('projection context forwards live read-only theme candidates without changi
  w.PortalTheme={options:()=>options.map(v=>({...v})),setMode:()=>changes++};
  const child={postMessage:reply=>replies.push(reply)};
  w.testActive=new Map([['channel',{app:{workbench_id:'workbench_test'},frame:{contentWindow:child},panelId:'packaging'}]]);
- const source=fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8');
- w.eval(source.replace('const active = new Map();','const active = window.testActive;'));
+ w.eval(moduleBody('projection_host.mjs',source=>source.replace('const active = new Map();','const active = window.testActive;')));
  const read=async()=>{w.dispatchEvent(new w.MessageEvent('message',{source:child,data:{type:'portal-projection-request',channel:'channel',requestId:'theme-test',method:'context'}}));await new Promise(resolve=>setImmediate(resolve));return replies.at(-1).result;};
  try{
    assert.deepEqual(JSON.parse(JSON.stringify((await read()).themes)),options);
@@ -42,8 +48,8 @@ test('region native chat resolves its own facade and sends saved region context'
       getLayout:()=>({type:'split',children:[{id:'content',type:'stack',children:[{panelId:'packaging'},{panelId:'chat-packaging'}]},{id:'conversation',type:'stack',children:[{panelId:'facade'}]}]}),
       focusPanel:()=>true,showPanel:(id,placement)=>{shown.push({id,placement});return true;},setVisible:value=>visibility.push(value),destroy(){},contextStore:{get:()=>null,revision:0}};},
     createActivityRail:()=>({setItems(){},setActiveView(){},destroy(){}})};
-  w.eval(fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8'));
-  const app={workbench_id:'workbench_111111111111',title:'开发',builtin:'development',url:'/development',bindings:{main:{...main,residents:{facade:main.resident_id}},packaging:{...packaging,residents:{facade:packaging.resident_id}}},manifest:{schema:'tfi.projection.v2',chat:{binding:'main',role:'facade'},sidebar:[{id:'architecture',title:'架构',source:'a.html'},{id:'packaging',title:'打包发布',source:'b.html',chat:{binding:'packaging',role:'facade'}}],context:[]}};
+  w.eval(moduleBody('projection_host.mjs'));
+  const app={workbench_id:'workbench_111111111111',title:'开发',builtin:'development',url:'/development',bindings:{main:{...main,residents:{facade:main.resident_id}},packaging:{...packaging,residents:{facade:packaging.resident_id}}},manifest:{schema:'tfi.projection',chat:{binding:'main',role:'facade'},sidebar:[{id:'architecture',title:'架构',source:'a.html'},{id:'packaging',title:'打包发布',source:'b.html',chat:{binding:'packaging',role:'facade'}}],context:[]}};
   try {
     const mounted=await w.PortalProjectionHost.mount(w.document.getElementById('root'),app);
     assert.equal(definitions.initialEditors.find(x=>x.id==='facade').options.target.resident_id,main.resident_id);

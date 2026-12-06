@@ -1,11 +1,13 @@
 """Test Lab catalog, source, demo, and execution HTTP routes."""
 
+import logging
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_common.distribution.features import included
 from management_common.operation.errors import OperationError
 from management_portal.web import http_documents, http_request_body, http_responses, http_static_files
+from management_portal.web.http_errors import failure_frames
 from management_portal.web.http_routes import RouteDefinition
 from management_portal.features.test_framework import api as test_framework_api
 from management_portal.features.test_framework import live_adapter as test_live_adapter
@@ -135,7 +137,9 @@ class TestLabHttp:
             return self.respond(request, 200, test_framework_api.tau_resident_status(parse_qs(parsed.query).get('module') or []))
         except ValueError as exc:
             return self.respond(request, 400, {'error': str(exc)})
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).warning('TAU Resident status unavailable: %s; frames=%s',
+                                                type(exc).__name__, failure_frames(exc))
             return self.unavailable_response(request)
 
     def tau_admission(self, request, parsed, route_actor):

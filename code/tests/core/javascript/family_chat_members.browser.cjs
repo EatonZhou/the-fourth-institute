@@ -8,6 +8,7 @@ const path = require('node:path');
 const playwrightPath = path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const browsers = require(fs.existsSync(playwrightPath) ? playwrightPath : 'playwright');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -33,10 +34,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       await page.addStyleTag({url: `/static/${name}.css`});
     }
     await page.addScriptTag({content: input.routeScript});
-    for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js', 'portal_button_tooltips.js',
+    for (const name of ['portal_refresh_coordinator.js', 'portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js', 'portal_button_tooltips.js',
       'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
       'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-      await page.addScriptTag({url: `/static/${name}`});
+      await page.addScriptTag(name.endsWith('.mjs') ? {content: pageScript(name)} : {url: `/static/${name}`});
     }
     await page.evaluate(() => {
       window.PortalIdentity = {username: () => 'viewer'};

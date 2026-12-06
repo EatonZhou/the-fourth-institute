@@ -1148,7 +1148,7 @@ def test_reconciliation_records_one_failure_notice(lineage, monkeypatch, code):
     assert stored["status"] == "failed"
     assert sum("无法核对投递" in text for _, _, text in _texts(room)) == 1
 
-def test_delivery_worker_registration_and_legacy_migration(lineage):
+def test_delivery_worker_registration_and_task_payload(lineage):
     from management_portal.features.chatroom import store
     from management_portal.features.registry import contributions
     from management_common.tasks import store as tasks
@@ -1156,17 +1156,10 @@ def test_delivery_worker_registration_and_legacy_migration(lineage):
     posted = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 恢复"))
     delivery, = posted["deliveries"]
     dict(contributions("business_tasks.handlers.Web"))["chatroom"]()
-    with tasks.database().transaction() as conn:
-        row = conn.execute("DELETE FROM tasks WHERE kind=%s AND task_id=%s RETURNING payload, deadline_at",
-                           (store.DELIVERY_TASK, delivery["id"])).fetchone()
-        assert row["payload"] == {"chatroom_id": room}
-    with store.database().transaction() as conn:
-        store.migrate_open_deliveries(conn)
-        store.migrate_open_deliveries(conn)
     with tasks.database().read_current() as conn:
-        restored, = conn.execute("SELECT payload, deadline_at FROM tasks WHERE kind=%s AND task_id=%s",
-                                 (store.DELIVERY_TASK, delivery["id"])).fetchall()
-        assert restored == row
+        row = conn.execute("SELECT payload FROM tasks WHERE kind=%s AND task_id=%s",
+                           (store.DELIVERY_TASK, delivery["id"])).fetchone()
+    assert row["payload"] == {"chatroom_id": room}
 
 
 def test_transient_observation_waits_and_expiration_notifies_once(lineage, monkeypatch):

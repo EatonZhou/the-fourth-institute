@@ -72,17 +72,6 @@ def test_changed_owner_rejected(lineage_store, tmp_path, method):
     assert Path(args['expected_path']).exists()
 
 
-def test_missing_target_preserves_relationship_and_attempts(lineage_store, tmp_path):
-    lid, h, resident, source = draft(lineage_store, tmp_path)
-    item = h['items'][0]
-    owner.reconcile_locations(lid, h['id'], 'sample_admin')
-    current = lineage_handoffs.get_handoff(lid, h['id'], 'sample_admin')['handoff']
-    assert current['id'] == h['id'] and current['status'] == h['status']
-    assert current['items'][0]['target'].get('path', '') == ''
-    assert current['items'][0]['source']['path'] == source['path']
-    assert not current['items'][0].get('attempts')
-
-
 @pytest.mark.parametrize('recovery', ['finish', 'maintenance'])
 def test_move_dependency_failure_recovers_same_journal(lineage_store, tmp_path, monkeypatch, recovery):
     lid, h, item, resident, source, args = existing(lineage_store, tmp_path, 'filesystem_copy')
@@ -152,30 +141,6 @@ def test_registration_failure_restores_files_owner_and_references(lineage_store,
     assert current['target']['path'] == current['result']['target_path'] == row['path']
 
 
-def test_legacy_missing_runtime_target_does_not_acquire_readiness(lineage_store, tmp_path):
-    from management_portal.society_service import relation_work_storage
-    from management_common.json_columns import json_value
-    from management_common.instance.locations import located_path
-    lid, h, resident, source = draft(lineage_store, tmp_path)
-    item = h['items'][0]
-    db = get_lineage_data_store().database
-    def historical(c):
-        c.execute('UPDATE lineage_handoff_items SET source_path=%s,target_path=%s WHERE edge_id=%s',
-                  ('/data/old-source', '/data/old-target', h['id']))
-        relation_work_storage.put(c, lid, {}, {h['id']: {'handoff': {'items': [
-            {'item_id': item['item_id'], 'target': {'path': '/data/older-target'}}]}}})
-    db.write(historical)
-    receipt = owner.reconcile_locations(lid, h['id'], 'sample_admin')
-    assert receipt[0]['previous_target_path'] == '/data/old-target'
-    with db.read() as c:
-        stored = c.execute('SELECT * FROM lineage_handoff_items WHERE edge_id=%s', (h['id'],)).fetchone()
-        progress = json_value(c.execute('SELECT progress_json FROM workspace_handoff_work WHERE edge_id=%s', (h['id'],)).fetchone()[0])
-    assert located_path(stored['source_path']) == source['path']
-    assert stored['target_path'] == '' and not stored['target_workspace_id']
-    assert 'status' not in progress and 'attempts' not in progress['items'][0]
-    assert progress['items'][0]['target']['path'] == ''
-
-
 def test_git_unproven_admin_and_symlink_are_rejected(tmp_path):
     new = tmp_path / 'new'; new.mkdir()
     admin = tmp_path / 'unrelated'; admin.mkdir()
@@ -216,7 +181,7 @@ def test_project_move_enlists_handoff_storage_atomically(lineage_store, tmp_path
     new = old.parent / 'New'
     write_projects({'projects': [{'id': 'Old', 'path': str(old),
         'directory': {'owner_id': 'Old'}}]})
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     monkeypatch.setattr(project_rename, 'PROJECTS_ROOT', old.parent)
     monkeypatch.setattr(project_rename, 'external_blockers', lambda *_: [])
     monkeypatch.setattr(project_rename, 'external_references', lambda *_: [])

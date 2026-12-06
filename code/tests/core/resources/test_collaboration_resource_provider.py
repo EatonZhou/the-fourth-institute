@@ -117,7 +117,7 @@ def test_deleted_collaboration_reference_uses_current_lifecycle_before_index_ref
 
 
 @pytest.mark.parametrize("resource_type", ["resident", "lineage", "workspace"])
-def test_registered_collaboration_reference_does_not_wait_for_discovery_index(tmp_path, resource_type):
+def test_registered_collaboration_reference_does_not_wait_for_discovery_index(tmp_path, resource_type, monkeypatch):
     """已登记协作资源引用无需等待发现索引"""
     resource_id = f"{resource_type}_0123456789ab"
     descriptors = CollaborationDescriptorStore()
@@ -127,6 +127,12 @@ def test_registered_collaboration_reference_does_not_wait_for_discovery_index(tm
         "project_ids": ["AI员工"],
     }
     if resource_type == "workspace":
+        # Hold the listener at its pre-delete generation while the owner commits.
+        from management_common.state import notifications
+
+        clock = notifications.GenerationClock()
+        clock._healthy()
+        monkeypatch.setattr(notifications, "generations", lambda *args: clock)
         _register_workspace(resource_id, tmp_path / "workspace", title="New branch")
     else:
         descriptors.put(descriptor)

@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 
 // Real graph, host, SDK and Workbench in one Chromium. The adjacent composer
 // is a plain textarea; all HTTP stays in this local fixture (no business APIs).
@@ -41,7 +42,7 @@ function check(name, actual, expected) {
     'graph.js': bundle.outputFiles.find(f => f.path.endsWith('.js')).text,
     'graph.css': bundle.outputFiles.find(f => f.path.endsWith('.css')).text };
   const app = { workbench_id: 'workbench_111111111111', revision: 1, published_revision: 1, title: 'Graph focus', bindings: {},
-    manifest: { schema: 'tfi.projection.v2', sidebar: [{ id: 'architecture', title: 'Architecture', source: 'package:architecture' }], context: [] },
+    manifest: { schema: 'tfi.projection', sidebar: [{ id: 'architecture', title: 'Architecture', source: 'package:architecture' }], context: [] },
     application_build: { status: 'ready', artifact_hash: hash(JSON.stringify(files)), entries: { architecture: 'architecture.html' },
       files: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, { sha256: hash(bytes), size: Buffer.byteLength(bytes) }])) } };
   evidence.graphSha256 = hash(fs.readFileSync(path.resolve(__dirname, "../../../management_portal/workbench/development_app/src/architecture/exploration-graph.js")));
@@ -53,7 +54,9 @@ function check(name, actual, expected) {
     } else if (url.pathname.startsWith('/static/')) {
       const name = url.pathname.slice(8);
       if ([...modules, 'projection_sdk.js', ...PORTAL_COMPONENTS_STYLES.map(name => `${name}.css`), 'portal_design_system.css', 'portal_workbench.css'].includes(name)) {
-        bytes = fs.readFileSync(fixtureStaticPath(name)); if (name.endsWith('.css')) type = 'text/css';
+        // A native module is served as one classic bundle in the page's script order.
+        bytes = name.endsWith('.mjs') ? fixtureScript(fixtureStaticPath(name)) : fs.readFileSync(fixtureStaticPath(name));
+        if (name.endsWith('.css')) type = 'text/css';
       }
     } else {
       const prefix = `/api/workbenches/assets/${app.workbench_id}/1/${app.application_build.artifact_hash}/`;

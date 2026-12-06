@@ -66,11 +66,7 @@ def ignored(root):
     )
 
 
-def renew_open_repos(actor, repo_ids):
-    """Only an authorized viewer can request recursive observation of a registered repo."""
-    from management_portal import permission_system
-
-    visible = permission_system.permitted_ids(actor, "ResolveResource", "address", repo_ids)
+def publish_open_repos(visible):
     if visible:
         get_notification_publisher().publish(INTEREST_SUBJECT, {"repos": sorted(visible)})
 

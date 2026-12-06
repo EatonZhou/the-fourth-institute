@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
+const { buildSync } = require('esbuild');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 
@@ -14,6 +15,15 @@ const staticRoot = path.join(repository, 'management_portal/static');
 const plain = value => JSON.parse(JSON.stringify(value));
 const largeRefs = Array.from({ length: 584 }, (_, index) => `workspace_${index.toString(16).padStart(12, '0')}/file/source.json#L1`);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// The in-memory evaluation copy of one page script. A native module is
+// bundled after the transform, so fault probes edit the module's own text.
+function evaluationSource(name, sourceTransform) {
+  const file = fixtureStaticPath(name);
+  const source = sourceTransform(name, fs.readFileSync(file, 'utf8'));
+  if (!name.endsWith('.mjs')) return source;
+  return buildSync({ stdin: { contents: source, resolveDir: path.dirname(file), sourcefile: file },
+    bundle: true, format: 'iife', write: false, external: ['/static/*'], globalName: 'fixtureModule' }).outputFiles[0].text;
+}
 async function until(predicate, label) {
   const deadline = Date.now() + 3000;
   while (!predicate()) {
@@ -132,7 +142,7 @@ async function createHarness({ sourceTransform = (_name, source) => source, cont
     for (const name of ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui.js', 'portal_ui_primitives.js',
       'portal_command_registry.js', 'portal_editor_open_service.js', 'portal_workbench_context.js',
       ...portalWorkbenchScripts(staticRoot), 'portal_projections.mjs', 'projection_host.mjs']) {
-      window.eval(sourceTransform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
+      window.eval(evaluationSource(name, sourceTransform) + `\n//# sourceURL=${name}`);
     }
     host = await window.PortalProjectionHost.mount(window.document.getElementById('projection'), {
       workbench_id: 'workbench_111111111111', title: '投影订阅契约', bindings: {},

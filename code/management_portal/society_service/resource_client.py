@@ -8,7 +8,7 @@ from management_portal.resources import get_resource_service
 from management_common.instance.locations import current_instance
 from management_common.text_values import stripped_text, unique_texts
 
-from .resident.workspace_registration import ensure_workspaces, paths_from_rows, registered_paths
+from .resident.workspace_registration import ensure_workspaces
 from ..identity import resource_ids as identity_contract
 
 
@@ -215,17 +215,6 @@ def workspace_id_for_path(path: str | Path, *, preferred_id: str = "", registran
     return service.workspace_id_for_path(path, preferred_id=preferred)
 
 
-def workspace_paths_many(workspace_ids: Iterable[object], *, connection: Any = None,
-                         include_deleted: bool = False) -> dict[str, str]:
-    if connection is not None:
-        return registered_paths(workspace_ids, connection=connection, include_deleted=include_deleted)
-    ids = unique_texts(workspace_ids)
-    if not ids:
-        return {}
-    rows = get_resource_service().workspace_rows(ids, include_deleted=include_deleted)
-    return paths_from_rows(ids, rows, include_deleted=include_deleted)
-
-
 def _sync_many(
     projections: Iterable[Mapping[str, Mapping[str, Any]]],
 ) -> list[dict[str, Any]]:
@@ -243,20 +232,6 @@ def _sync_many(
         for item in result.get("resources") or []
         if isinstance(item, Mapping)
     ]
-
-
-def sync_resident(
-    record: Mapping[str, Any],
-    *,
-    updated_by: object = "",
-) -> dict[str, Any]:
-    projection = _resident_resource_projection(
-        record,
-        updated_by=updated_by,
-    )
-    return get_resource_service().sync_collaboration_resource(
-        projection["descriptor"],
-    )
 
 
 def _resident_resource_projection(

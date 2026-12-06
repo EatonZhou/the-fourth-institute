@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { portalWorkbenchScripts, STATIC } = require('./portal_workbench_scripts.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const { babelParse } = require('./babel_parse.cjs');
 
 (async () => {
@@ -24,7 +25,7 @@ const { babelParse } = require('./babel_parse.cjs');
     await page.addScriptTag({ content: state.slice(mod.start, mod.end) });
     for (const file of ['portal_text.js', 'portal_ui.js', 'portal_ui_primitives.js', 'portal_editor_open_service.js',
       'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts()]) {
-      await page.addScriptTag({ path: path.join(STATIC, file) });
+      await page.addScriptTag({ content: nativeScript(path.join(STATIC, file)) });
     }
     await page.evaluate(() => {
       PortalWorkbench.registerPanelPackage({ type: 'fixture-drag', version: 1,

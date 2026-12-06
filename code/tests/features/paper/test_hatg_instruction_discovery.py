@@ -21,7 +21,7 @@ D066_NEW_INSTRUCTIONS = {
     "CheckDeviceSsh", "RunDeviceCommand", "UpdateWorkbenchPage", "UpdateWorkbenchReversePlan",
     "UpdateInstalledTemplate", "InstallStoreTemplateAsNew", "ForwardMessagesToResident",
     "ForwardMessagesToChatroom", "UpdateResidentSummaryConsolidation", "UpdateFacadeSummary",
-    "UpdateUserStatus", "UpdateUserCategory", "SetChatroomMuted",
+    "UpdateUserStatus", "UpdateUserCategory", "SetChatroomMuted", "SetPermissionSystemEnabled",
     "CancelResidentRequest", "ListMessageAttempts", "ConfirmComponentScript",
     "CancelComponentScriptDraft", "ConfirmTemplateScript", "CancelTemplateScriptDraft",
     "CheckInstructionPermission", "CreateUploadFromFile", "ReadScriptRunArtifact",

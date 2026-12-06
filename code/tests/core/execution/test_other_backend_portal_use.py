@@ -255,27 +255,3 @@ def test_a_kimi_turn_aborted_by_a_service_restart_is_continued_not_asked_again(c
             assert request["turn_id"] == "prompt-7"
             assert request["prompt"] == invocation.user_prompt
             assert request["reattach_turn"] is True
-
-
-def test_restarted_session_is_created_where_the_residents_turns_look_for_it(monkeypatch, tmp_path) -> None:
-    """API 路由上的 claude 重启会话时，新会话建在 Resident 后续轮次读取的运行目录中
-
-    Claude Code on an API route keeps sessions in a per-Resident directory.
-
-    A session restart prepares the new session under a temporary binding; it
-    must use the Resident's runtime root, or the next turn cannot resume it.
-    """
-    from pathlib import Path
-
-    from management_portal.society_service.resident import restart_domain as resident_restart_domain
-
-    record = {"resident_id": "resident_0123456789ab", "title": "Probe", "lineage_id": ""}
-    resident_root = tmp_path / "residents" / record["resident_id"]
-    monkeypatch.setattr(
-        'management_portal.society_service.resident.record_domain.resident_folder_path',
-        lambda _record: resident_root,
-    )
-    restart = resident_restart_domain._session_restart_runtime_options(
-        record, "claude", "sample_admin", runtime_settings={"model": "x"}, target_route="deepseek_primary",
-    )
-    assert restart["runtime_root"] == str(resident_root / "runtime/backend")

@@ -161,7 +161,7 @@ function serverFixture(kind) {
   return {
     lineage_id: 'lineage_123456789abc', title: 'runtime fixture', revision: 17,
     layout_revision: 2, runtime_revision: 3, nodes: [], edges: [], seeds: [], function_blocks: [],
-    program: { schema: 'tfi.hatg-program.v2', components: [{ id, kind, title: '已保存的名称', config: kind === 'event_source'
+    program: { schema: 'tfi.hatg-program', components: [{ id, kind, title: '已保存的名称', config: kind === 'event_source'
       ? { event_type: 'manual.triggered' } : { script: 'GetLineage' } }], wires: [] },
     program_event_source_runtime: kind === 'event_source' ? { [id]: { paused: false, occurrence_count: 0 } } : {},
     program_effect_runtime: kind === 'effect' ? { [id]: { paused: false, state: 'active' } } : {},

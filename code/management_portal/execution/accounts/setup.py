@@ -69,7 +69,10 @@ def get_setup(inv):
     try:
         info = catalog(row)
         result.update(models=info.get("models", []), default_model=info.get("default_model", ""))
-    except Exception:
+    except Exception as exc:
+        # Expected before the runtime is prepared; afterwards it needs a look.
+        logger.log(logging.WARNING if runtime_ready else logging.DEBUG, "Model catalog of account %s unavailable (%s)",
+                   row["account_id"], type(exc).__name__)
         result["catalog_error"] = "模型列表尚未加载；完成授权后，点击“测试并完成”启动后台并验证连接。"
     return {"setup": result}
 
@@ -389,12 +392,6 @@ def _check_result(account_id, execution_id, actor):
     if not passed and status in TERMINAL_STATUSES:
         response["log"] = _check_log(snapshot, row, response)
     return response
-
-
-def require_verified(inv):
-    result = _check_result(inv.argument("account_id"), inv.argument("verification_execution_id"), inv.caller)
-    if not result["passed"] or result["model"] != inv.argument("model"):
-        raise invalid("请先使用当前账号和模型完成执行测试")
 
 
 HANDLERS = {"GetProviderAccountSetup": get_setup,

@@ -34,15 +34,6 @@ def control_fixture(*, active='active', enabled=True, stop_effect=None):
         yield control
 
 
-@contextmanager
-def linux_control(handler):
-    from management_common.portal_service_control import ServiceControl
-    def run(*args, check=True):
-        return subprocess.CompletedProcess(args, 0, handler(*args[2:]), '')
-    with patch.object(paired, 'control', return_value=ServiceControl(platform='linux', runner=run)):
-        yield
-
-
 class PairedRuntimeTest(unittest.TestCase):
 
     def test_health_waits_for_owners_even_when_web_is_ready(self):
@@ -392,15 +383,6 @@ class ServiceActivationTest(unittest.TestCase):
             self.assertEqual(result['quiesced'], [])
             self.assertIn(unittest.mock.call.signal('tfi-fixture-worker.service', 'HUP'), control.mock_calls)
             self.assertFalse(any(c[0]=='stop' for c in control.mock_calls))
-
-    def test_stop_proof_requires_complete_empty_process_tree(self):
-        safe = 'ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup='
-        for state in ('', safe.replace('MainPID=0','MainPID=23'),
-                      safe.replace('ControlPID=0','ControlPID=24'),
-                      safe+'old-scope', safe.replace('inactive','deactivating')):
-            with self.subTest(state=state), linux_control(lambda *args: state):
-                with self.assertRaisesRegex(RuntimeError, 'not fully exited'):
-                    paired.control(None).require_stopped('fixture.service')
 
     def test_initial_activation_starts_all_installed_owners_without_migration(self):
         with tempfile.TemporaryDirectory() as directory:

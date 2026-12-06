@@ -399,17 +399,17 @@ def run(task_id, payload):
     from management_common.operation.errors import OperationError
     try:
         result = process(database, item)
-    except Exception as exc:
+    except OperationError as exc:
+        # Only a domain failure ends the duty and tells its owner. A code error
+        # (ValueError, AttributeError, ...) propagates: the task scanner logs it
+        # and retries with backoff, and the deadline's expiry releases the slot.
         from management_common.tasks.attempts import TaskFailure, TaskRetry
         from .owners import recovery_contact
 
-        if isinstance(exc, OperationError):
-            reason = f"{exc.code}: {exc}"
-            if exc.failure_payload()["retryable"]:
-                return TaskRetry(min(300, 2 ** min(job["attempts"], 9)), reason)
-        else:
-            reason = f"{type(exc).__name__}: {exc}"
-        logging.getLogger(__name__).exception("Family duty %s failed", task_id)
+        reason = f"{exc.code}: {exc}"
+        if exc.failure_payload()["retryable"]:
+            return TaskRetry(min(300, 2 ** min(job["attempts"], 9)), reason)
+        logging.getLogger(__name__).warning("Family duty %s failed: %s", task_id, reason)
 
         def report_failure(c):
             if not owns(c, item):

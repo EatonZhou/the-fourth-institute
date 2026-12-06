@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {readHatgModule, createHatgModule} = require('./hatg_modules.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
-const source = fs.readFileSync(path.join(staticRoot, 'lineage_element_fields.mjs'), 'utf8');
+const source = nativeScript(path.join(staticRoot, 'lineage_element_fields.mjs'), 'PortalLineageElementFields');
 const tag = (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',

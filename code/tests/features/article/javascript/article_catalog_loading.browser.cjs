@@ -36,14 +36,14 @@ const resolvedArticle = {
       if (url.pathname === '/api/instructions/execute') {
         const call=route.request().postDataJSON();calls.push(call);
         if (call.instruction === 'ListArticles') {
-          assert.deepEqual(call, {schema: 'tfi.hatg-instruction.v2', instruction: 'ListArticles', arguments: {}});
+          assert.deepEqual(call, {schema: 'tfi.hatg-instruction', instruction: 'ListArticles', arguments: {}});
           if (pendingList) await pendingList;
           return route.fulfill(failList
             ? {status: 503, json: {status: 'failed', error: {message: '暂时无法读取列表'}}}
             : {json: {status: 'committed', result: {articles: list}}});
         }
         if (call.instruction === 'SearchArticleFiles') {
-          assert.deepEqual(call, {schema: 'tfi.hatg-instruction.v2', instruction: 'SearchArticleFiles', arguments: {article_id: article.id, query: 'Needle'}});
+          assert.deepEqual(call, {schema: 'tfi.hatg-instruction', instruction: 'SearchArticleFiles', arguments: {article_id: article.id, query: 'Needle'}});
           return route.fulfill({json: {status: 'committed', result: {id: article.id, query: 'Needle', truncated: false,
             results: [{path: 'main.tex', line: 3, column: 2, preview: ' Needle here'}]}}});
         }

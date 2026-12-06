@@ -97,16 +97,19 @@ def test_unrelated_resident_save_and_scoped_owned_reference_changes(setup):
     db, _ = setup
     rid = 'resident_112233445566'
     with db.transaction() as conn:
+        get_directory_cleanup_store().lock(conn)
         prepare_write(conn)
         conn.execute('INSERT INTO residents(resident_id,owned_workspace_id) VALUES (%s,%s)', (rid, MOVING))
     prepare(db)
     with db.transaction() as conn:
+        get_directory_cleanup_store().lock(conn)
         prepare_write(conn)
         conn.execute('UPDATE residents SET title=title WHERE resident_id=%s', (rid,))
     for query in (f"UPDATE residents SET owned_workspace_id='{OTHER}' WHERE resident_id=%s",
                   "DELETE FROM residents WHERE resident_id=%s"):
         with pytest.raises(psycopg.errors.CheckViolation, match='reserved'):
             with db.transaction() as conn:
+                get_directory_cleanup_store().lock(conn)
                 prepare_write(conn)
                 conn.execute(query, (rid,))
 

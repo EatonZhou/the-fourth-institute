@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../../support/native_fixture_modules.cjs");
 
 // Actual Article event wiring and selection readers, including Monaco.
 const assert = require('node:assert/strict');
@@ -25,7 +26,7 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
     }
     try {
       res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript');
-      res.end(fs.readFileSync(fixtureStaticPath(rel)));
+      res.end(rel.endsWith('.mjs') ? nativeScript(fixtureStaticPath(rel)) : fs.readFileSync(fixtureStaticPath(rel)));
     } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

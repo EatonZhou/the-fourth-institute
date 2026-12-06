@@ -25,7 +25,7 @@ try {
    let data;
    if(ref.includes('architecture-evidence/manifest.json'))data={schema:'tfi.portal-architecture-evidence.v1',snapshots:[{commit:'obsolete',files:{'architecture/modules.yaml':{address:'archive:must-not-read'}}}],audits:[],scenario_catalog:[]};
    else if(ref===mapRef)data={model_version:91,modules:[{id:'root',title:window.title,responsibility:'当前职责',designs:[],code_paths:[],instruction_owners:[]}],protocols:[{id:'p',title:'当前协议',description:'当前协议说明',modules:['root'],designs:[]}]};
-   else if(ref===evolution)data={schema:'tfi.portal-evolution.v1',plans:[],directions:[]};
+   else if(ref===evolution)data={schema:'tfi.portal-evolution',plans:[],directions:[]};
    else throw Error('Unexpected source: '+ref);
    return {readable:true,data:format==='yaml'?data:JSON.stringify(data),metadata:{}};
   }};

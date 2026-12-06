@@ -276,13 +276,6 @@ class WorkspaceStore:
                 expected_version=expected_version, current_version=row['updated_at'])
         return row
 
-    def restore_self_owner(self, workspace_id, *, expected_version, expected_owner,
-                           expected_path, connection):
-        """Retain the explicit standalone-Workspace ownership operation."""
-        self.restore_owner(workspace_id, owner_id=workspace_id,
-            expected_version=expected_version, expected_owner=expected_owner,
-            expected_path=expected_path, connection=connection)
-
     def restore_owner(self, workspace_id, *, owner_id, expected_version, expected_owner,
                       expected_path, connection):
         """Apply the lifecycle owner's declaration against a locked snapshot."""
@@ -422,9 +415,11 @@ class WorkspaceStore:
         from management_common.state.notifications import generations
 
         ids = None if ids is None else tuple(dict.fromkeys(ids))
-        if connection is not None or self.database._current_connection() is not None:
+        # A direct or batched identity lookup must observe a committed retirement
+        # even before this process receives the Workspace change notification.
+        if ids is not None or connection is not None or self.database._current_connection() is not None:
             return self._read_descriptors(ids, connection)
-        keys = (f"{self.database.schema}:workspace:{wid}" for wid in (("*",) if ids is None else ids))
+        keys = (f"{self.database.schema}:workspace:*",)
         return deepcopy(self._descriptors.read(ids, keys, lambda: self._read_descriptors(ids, None),
                                                clock=generations(self.database.dsn)))
 

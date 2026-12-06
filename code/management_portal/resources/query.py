@@ -16,15 +16,6 @@ def _copy(value: object) -> Any:
     return json.loads(json.dumps(value, ensure_ascii=False))
 
 
-def resource_is_readable(
-    record: Mapping[str, Any],
-    actor: str,
-    *,
-    access_policy: ResourceAccessPolicy | None = None,
-) -> bool:
-    return readable_flags([record], actor, access_policy=access_policy)[0]
-
-
 def readable_flags(
     records: Sequence[Mapping[str, Any]],
     actor: str,

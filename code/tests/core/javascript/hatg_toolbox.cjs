@@ -5,7 +5,8 @@
   const parser=require('@babel/parser'),traverse=require('@babel/traverse').default;
   const root=path.resolve(__dirname,'../../..');
   const {vmScript} = require('./hatg_module_vm.cjs');
-  const source = name => vmScript(name + '.js');
+  const native = new Set(['portal_json', 'lineage_program']);
+  const source = name => vmScript(name + (native.has(name) ? '.mjs' : '.js'));
   const tick=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
   const pause=()=>new Promise(resolve=>setTimeout(resolve,280));
   const plain=value=>JSON.parse(JSON.stringify(value));

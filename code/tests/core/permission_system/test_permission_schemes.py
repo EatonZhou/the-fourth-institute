@@ -85,7 +85,7 @@ def test_authorized_scheme_edit_and_version_conflict(off):
     """已授权的调用者可以复制、修改方案，过期版本产生冲突。"""
     system = call("GetPermissionSystem")
     assert system["needs_regenerate"] is True
-    assert {"mode", "enabled"}.isdisjoint(system)
+    assert system["enabled"] is True and "mode" not in system
     assert all(system["allows"].values())
     assert {key: system["scheme"][key] for key in ("scheme_id", "version", "builtin")} == {
         "scheme_id": "default", "version": 0, "builtin": True}

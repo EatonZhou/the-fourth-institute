@@ -930,8 +930,8 @@ def test_derived_resident_execution_provisions_its_own_hatg_credential(
         "default_cwd": resident_record["default_cwd"],
         "workspace_bindings": resident_record["workspace_bindings"],
     }
-    resource_client.sync_resident(
-        derived_resident,
+    resource_client.sync_resident_resource_bundles(
+        [derived_resident],
         updated_by="sample_reader",
     )
     # Credential provisioning runs only after the Fork has its own session.

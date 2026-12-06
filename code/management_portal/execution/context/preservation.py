@@ -25,14 +25,7 @@ def _identity(binding):
 
 
 def _digest(prepared):
-    # Preserve the preimage used by previously issued receipts and copies held by callers.
-    fields = dict(prepared)
-    if fields.get("schema") == "tfi.context-preservation":
-        fields["schema"] = "tfi.context-preservation.v1"
-    seed = fields.get("seed")
-    if isinstance(seed, dict) and seed.get("schema") == "tfi.provider-context-seed":
-        fields["seed"] = {**seed, "schema": "tfi.provider-context-seed.v1"}
-    return canonical_json_digest(fields, allow_nan=False)
+    return canonical_json_digest(prepared, allow_nan=False)
 
 
 def context_preservation_capabilities():

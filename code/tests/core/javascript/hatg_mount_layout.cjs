@@ -57,8 +57,7 @@ async function mountPanel() {
   };
   const sources = hatgSources();
   const parts = moduleClosure('/static/hatg_panel.js').slice(0, -1).map(url => url.slice(8))
-    .filter(file => !Object.hasOwn(sources, file) && file !== 'portal_graph_vendor.mjs')
-    .map(file => file.replace(/\.mjs$/, '.js'));
+    .filter(file => !Object.hasOwn(sources, file) && file !== 'portal_graph_vendor.mjs');
   const vendors = ['projection_libraries/portal-graph/1.0.0/geometry.js','vendor/d3/d3.v7.9.0.min.js'];
   for (const file of vendors) window.eval(fs.readFileSync(path.join(STATIC, file), 'utf8'));
   for (const file of new Set(['portal_json.mjs', ...PAGE_SCRIPTS, ...parts])) {

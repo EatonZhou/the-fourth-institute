@@ -37,7 +37,7 @@ Quick answers to the 8 most common issues new teams run into during setup and da
 This is an essential safety boundary, protected by three layers:
 1. **OS-level isolation**: always run Portal under a **dedicated regular non-root Linux user** that only has access to Portal's own data directories and intended collaboration folders—host admin files and unrelated data remain unreachable.
 2. **Per-Resident permission presets**: for read-only research Residents that don't need to edit files, tighten **Permissions** in their chat settings to a restricted/read-only preset.
-3. **PAR permissions & temporary credentials**: with the permission system enabled, Residents inside Portal can only touch resources explicitly granted to them and never silently inherit the asking user's admin rights; extra permissions require an explicit approval card and expire when the task finishes.
+3. **PAR permissions & temporary credentials**: with the permission system enabled, Residents inside Portal can only touch resources explicitly granted to them and never silently inherit the asking user's admin rights; when a Resident needs more, it asks the direct sender of its current input through RequestPermission. If that cannot be granted automatically, a holder of the permission approves it through a question card.
 
 ## Q5: If I switch a busy Resident to a stronger model or another account mid-conversation, will it lose memory?
 

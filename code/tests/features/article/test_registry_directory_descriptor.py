@@ -94,36 +94,3 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
     assert not (root/'article').exists()
     for collection in COLLECTIONS[1:]:
         assert (root/collection/'keep').read_text()==collection
-
-
-
-
-def test_moved_article_replaces_old_registration_and_dependency_as_one_change():
-    from management_common.instance.manifest import current_instance
-    from management_portal.features.article.discovery import inspect_article_root
-    from management_portal.features.article.registry import reconcile_moved_article_root
-
-    project = current_instance().area('projects') / 'article-move-fixture'
-    source, target = project / 'old-paper', project / 'workspace' / 'paper'
-    target.mkdir(parents=True)
-    manuscript = target / 'main.tex'
-    manuscript.write_text(r'\documentclass{article}\title{Recorded identity}\begin{document}Test\end{document}')
-    article_id = 'article_111111111111'
-    item = inspect_article_root(target, primary_file='main.tex')
-    registry = get_registry_store()
-    with registry.writer('article') as writer:
-        writer.put('article', article_id, {'id': article_id, 'canonical_root': str(source),
-                   'roots': [{'path': str(source), 'primary_file': 'main.tex',
-                              'role': 'canonical', 'title_fingerprint': item['title_fingerprint']}]})
-    manuscript.write_text(r'\documentclass{article}\title{Different identity}\begin{document}Test\end{document}')
-    with pytest.raises(ValueError, match='title must match'):
-        reconcile_moved_article_root(article_id, source, target, apply=True)
-    assert registry.get('article', article_id)['canonical_root'] == str(source)
-    manuscript.write_text(r'\documentclass{article}\title{Recorded identity}\begin{document}Test\end{document}')
-    assert reconcile_moved_article_root(article_id, source, target, apply=True)['changed']
-    assert registry.get('article', article_id)['canonical_root'] == str(target)
-    with registry.database.read() as connection:
-        rows = connection.execute(f'SELECT location FROM {deps.schema()}.directory_dependencies WHERE owner_id=%s',
-                                  (article_id,)).fetchall()
-    assert [row['location'] for row in rows] == ['projects:article-move-fixture/workspace/paper']
-    assert not reconcile_moved_article_root(article_id, source, target, apply=True)['changed']

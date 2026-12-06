@@ -63,7 +63,8 @@ def task_write_lines(source, *, python):
             task_relation = bool(_TASK.search(target))
             if dynamic.startswith("{") and dynamic.endswith("}"):
                 expression = dynamic[1:-1]
-                fields = sql[match.end():].split(";", 1)[0]
+                # SQL string literals such as 'in progress' are values, not task columns.
+                fields = re.sub(r"'(?:[^']|'')*'", "''", sql[match.end():].split(";", 1)[0])
                 task_relation = (expression in aliases or re.search(r'\b(?:task_table|tasks)\(\)$', expression)
                                  or _IDENTITY.search(fields) and re.search(r'\bkind\b', fields, re.I))
             if task_relation:

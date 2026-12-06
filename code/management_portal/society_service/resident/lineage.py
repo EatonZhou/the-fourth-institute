@@ -74,12 +74,6 @@ def for_lineage(target_lineage_id: str) -> list[dict[str, Any]]:
     return resident_catalog.get_catalog().for_lineage(target_lineage_id)
 
 
-def canonical_for_lineage(target_lineage_id: str) -> list[dict[str, Any]]:
-    """Read Lineage-owned Resident records without ResourceService hydration."""
-
-    return resident_catalog.get_catalog().for_lineage(target_lineage_id)
-
-
 def find(target_resident_id: str) -> dict[str, Any] | None:
     target = str(target_resident_id or "").strip()
     if not target:
@@ -114,20 +108,6 @@ def snapshot(record: Mapping[str, object]) -> dict[str, Any]:
     return payload
 
 
-def canonical_snapshot(record: Mapping[str, object]) -> dict[str, Any]:
-    """Build a lock-safe family snapshot containing only canonical state."""
-
-    anchor_id = resident_id(record)
-    payload = new_snapshot(record)
-    payload["residents"] = [
-        item
-        for item in canonical_for_lineage(lineage_id(record))
-        if resident_id(item) != anchor_id
-    ]
-    validate_snapshot(record, payload)
-    return payload
-
-
 def validate_snapshot(
     record: Mapping[str, object],
     payload: Mapping[str, object],
@@ -139,21 +119,6 @@ def validate_snapshot(
         identity_contract.validate_id(resident_id(item), "resident")
         if lineage_id(item) != expected_lineage_id:
             raise ValueError("Resident must belong to the same Lineage")
-
-
-def find_in_snapshot(
-    payload: Mapping[str, object],
-    target_resident_id: str,
-) -> dict[str, Any] | None:
-    target = str(target_resident_id or "").strip()
-    return next(
-        (
-            item
-            for item in payload.get("residents") or []
-            if isinstance(item, dict) and resident_id(item) == target
-        ),
-        None,
-    )
 
 
 def leader_id(record: Mapping[str, object]) -> str:

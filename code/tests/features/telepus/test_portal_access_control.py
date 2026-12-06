@@ -64,11 +64,11 @@ def test_open_mode_collaboration_and_resource_read_access_agree(
     assert resident_access.resident_visible_to_actor(resident, actor) is collaboration_allowed
     assert resident_access.has_resident_workspace_authority(resident, actor) is collaboration_allowed
     assert identity_reads == []
-    assert resource_query.resource_is_readable({
+    assert resource_query.readable_flags([{
         "resource_id": resident["resident_id"],
         "resource_type": "resident",
         "attributes": {},
-    }, actor) is resource_allowed
+    }], actor)[0] is resource_allowed
     if collaboration_allowed:
         lineage_state._ensure_visible(lineage, actor)
         lineage_aggregate.ensure_manager(lineage, actor)
@@ -95,7 +95,7 @@ def test_project_catalog_names_each_project_only_by_its_id_contracts(tmp_path, s
         assert user['status'] == 'active'
         assert 'memberships' not in user and 'system_capabilities' not in user
         assert store.is_active('existing-user')
-        assert resource_query.resource_is_readable({'resource_id': 'repo_0123456789ab', 'attributes': {'project_ids': ['private-project']}}, 'existing-user')
+        assert resource_query.readable_flags([{'resource_id': 'repo_0123456789ab', 'attributes': {'project_ids': ['private-project']}}], 'existing-user')[0]
     with subtests.test(contract='test_user_updates_revoke_only_that_users_sessions_and_write_audit'), isolated_portal_case() as case_path:
         tmp_path = case_path
         _projects()
@@ -238,7 +238,7 @@ def test_user_disable_and_deletion_are_distinct_lifecycle_states_contracts(tmp_p
         store = PortalAccessStore()
         store.upsert_user('reader', actor='CASE-A')
         record = {'resource_id': 'skill_0123456789ab', 'resource_type': 'skill', 'attributes': {'project_ids': ['Shared Skills'], 'read_scope': 'global'}}
-        assert resource_query.resource_is_readable(record, 'reader')
+        assert resource_query.readable_flags([record], 'reader')[0]
         resource_access.ResourceAccessPolicy().authorize_read(record, actor='reader')
 
 
@@ -497,7 +497,7 @@ def test_open_mode_lets_any_user_view_and_manage_lineages_and_residents(
         "project_id": "RobotWorker",
         "lineage_membership": "formal",
     }
-    resource_client.sync_resident(resident)
+    resource_client.sync_resident_resource_bundles([resident])
     monkeypatch.setattr(
         lineage_state,
         "lineage_access_projection",

@@ -616,7 +616,6 @@ def test_removed_delivery_modes_are_rejected_without_persistence(input_delivery,
 def test_delivery_instructions_share_the_two_activation_modes():
     """投递与转发指令共用两种激活模式"""
     from management_portal.hatg.catalog import instruction_catalog
-    from management_portal.society_service.resident import message_contract as resident_message_contract
 
     declared = {
         name: tuple(parameter.enum)
@@ -630,7 +629,6 @@ def test_delivery_instructions_share_the_two_activation_modes():
         "ForwardMessagesToResident": modes,
         "PrepareResidentInput": ("enqueue_and_trigger",),
     }
-    assert all(resident_message_contract.delivery_activation_policy(mode) == mode for mode in modes)
 
 
 def test_normal_delivery_starts_idle_and_advances_busy_queue(input_delivery, monkeypatch):

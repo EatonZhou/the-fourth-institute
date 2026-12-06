@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // Real shared cards and send protocol, isolated browser and captured transport.
 const assert = require('node:assert/strict');
@@ -30,7 +31,7 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
       body = '<!doctype html><meta charset="utf-8"><title>Which Resident · 提问状态验证</title><main id="chat"></main>' +
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routes;
-    else if (modules.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
+    else if (modules.includes(name)) body = nativeScript(fixtureStaticPath(name));
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'unexpected request');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

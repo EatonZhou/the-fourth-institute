@@ -75,7 +75,15 @@ w.PortalInstructionClient = { execute: async (name, args, controls) => {
   }
   throw new Error(`Unexpected ISA ${name}`);
 } };
-for (const name of ['portal_json.mjs', 'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_society_service.js', 'lineage_program.mjs', 'lineage_element_fields.mjs', 'lineage_primitive_inspector.mjs']) vm.runInContext(vmScript(name), context, { filename: name });
+// Native inspector modules the runtime reads through these window names.
+const NATIVE_BINDINGS = {
+  'lineage_element_fields.mjs': 'PortalLineageElementFields',
+  'lineage_primitive_inspector.mjs': 'PortalLineagePrimitiveInspector',
+};
+for (const name of ['portal_json.mjs', 'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_society_service.js', 'lineage_program.mjs', 'lineage_element_fields.mjs', 'lineage_primitive_inspector.mjs']) {
+  vm.runInContext(vmScript(name), context, { filename: name });
+  if (NATIVE_BINDINGS[name]) context[NATIVE_BINDINGS[name]] ??= context.fixtureModule.default;
+}
 const sources = overrideHatgFunctions(hatgSources(), {
   renderLineageSurface: '() => { if (state.selectedProgramObjectId) renderProgramInspector(); }',
   renderNodeProviderFields: '() => {}',

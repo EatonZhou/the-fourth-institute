@@ -132,11 +132,13 @@ class GenerationCache:
             raise ValueError("A cache needs at least one entry")
         self._limit = max_entries
         self._entries = OrderedDict()
+        self._revision = 0
         self._lock = threading.Lock()
 
     def clear(self):
         with self._lock:
             self._entries.clear()
+            self._revision += 1
 
     def read(self, key, dependencies, load, *, clock=None, in_transaction=False):
         dependencies = tuple(dependencies)
@@ -153,6 +155,7 @@ class GenerationCache:
             return load()
         clock = clock or generations()
         with self._lock:
+            revision = self._revision
             saved = self._entries.get(key)
             if saved is not None and clock.current(saved[0]):
                 self._entries.move_to_end(key)
@@ -163,7 +166,7 @@ class GenerationCache:
             return value
         token = clock.snapshot(*dependencies_of(value))
         with self._lock:
-            if token is not None and clock.current(before):
+            if revision == self._revision and token is not None and clock.current(before):
                 self._entries[key] = token, value
                 self._entries.move_to_end(key)
                 if len(self._entries) > self._limit:

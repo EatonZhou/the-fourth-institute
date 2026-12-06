@@ -149,14 +149,14 @@ def test_a_saved_record_projects_like_its_canonical_read(tmp_path):
     assert relations(saved)==relations(read)
 
 
-def test_batch_paths_read_once_without_resource_facade(relation_database,tmp_path,monkeypatch):
+def test_batch_paths_read_once_without_resource_facade(relation_database,tmp_path):
     """批量读取 Workspace 路径只查询一次数据库并去重，不经资源服务"""
+    from management_portal.society_service.resident.workspace_registration import registered_paths
     store=get_workspace_store()
     store.ensure(OWNED,str(tmp_path/'own'));store.ensure(EXTRA,str(tmp_path/'code'))
-    monkeypatch.setattr(resource_client,'get_resource_service',lambda:pytest.fail('recursive resource lookup'))
     with relation_database.read() as c:
         statements=[]
-        paths=resource_client.workspace_paths_many([OWNED,EXTRA,OWNED],connection=QueryGuard(c,statements=statements))
+        paths=registered_paths([OWNED,EXTRA,OWNED],connection=QueryGuard(c,statements=statements))
     assert paths=={OWNED:str(tmp_path/'own'),EXTRA:str(tmp_path/'code')}
     assert len(statements)==1
 

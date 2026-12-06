@@ -102,7 +102,8 @@ Portal 装在服务器上之后，同事们的电脑和手机怎么打开它？�
 
 ### 2. 权限系统（PAR）设置
 - **按方案分配权限**：权限系统默认启用；在 **Portal 管理 → 权限表项** 中，按“谁 + 做什么 + 哪个项目/资源”逐条授权，也可按团队需要切换或调整权限方案。
-- **个人助手绝对私有**：每个人的个人助手 `Ask Me Anything` 仅对本人可见，其他用户与管理员都无法查看（但不保证有魔丸从命令行拆数据库）。
+- **权限系统可以“先松后紧”**：开关在 **Portal 管理 → 执行设置 → 权限系统**，只有 Portal 管理员能切换。刚起步、彼此信任的熟人小团队可以先关闭权限系统，减少早期配置；关闭后，所有已登录的用户和 Resident 都能访问方案保护的资源。人多起来或有实习生加入时再打开，Portal 立即按当前启用的方案判定；关闭期间写好的表项和方案修改在打开后直接生效。
+- **个人助手绝对私有**：每个人的个人助手 `Ask Me Anything` 仅对本人可见，其他用户与管理员都无法查看，权限系统关闭时也一样（但不保证有魔丸从命令行拆数据库）。
 - **当前安全机制**：Resident 替你干活时，**永远只看它自己的权限，不会偷偷借走你的管理员权限去越权**。如果它执行任务时确实需要你手里的某项权限，它会弹出**权限审批卡片**（或由开启了自动申请开关的 Resident 向直接发送方请求临时凭证），凭证只在本次任务期间有效，做完即失效。
 
 ---
@@ -133,8 +134,9 @@ TFI Portal 为团队内置了一整套“多账号池与防断档”机制，可
 
 - **权限方案（PAR 引擎）**：
   - 由主体树（P）、动作树（A：`@viewer < @contributor < @admin`）和资源树（R）组成；
-  - 常用指令：`GetPermissionSystem`、`ListPermissionSchemes`、`CreatePermissionEntry`、`UpdatePermissionEntry`、`DeletePermissionEntry`、`GetEffectivePermissions`。
-  - 管理员保底规则：无论启用哪套方案，Portal 管理员始终拥有列出方案和切换回可用方案的保底权限，避免误配锁死。
+  - 常用指令：`GetPermissionSystem`、`SetPermissionSystemEnabled`、`ListPermissionSchemes`、`CreatePermissionEntry`、`UpdatePermissionEntry`、`DeletePermissionEntry`、`GetEffectivePermissions`。
+  - 权限系统开关：`SetPermissionSystemEnabled` 只接受 Portal 管理员调用；关闭时已登录主体都通过权限判定，方案、表项和临时凭证照常可读可改，打开后按启用方案当前的实例判定。
+  - 管理员保底规则：无论启用哪套方案，Portal 管理员始终拥有开关权限系统、列出方案和切换回可用方案的保底权限，避免误配锁死。
 - **账号池与调度控制**：
   - `ListProviderAccounts` / `UpdateProviderAccount` 读取并调整实时并发上限、派发间隔、Close 阈值和是否允许使用附加付费 credits；
   - 创建 Resident 时选择它可使用的执行账号；账号或模型 API 的登记人通过 `SetBackendUseScope` 管理该接入的使用范围；

@@ -64,15 +64,14 @@ def test_control_does_not_follow_a_replaced_turn(resident_record, monkeypatch):
     """轮次被替换后控制输入不发送到新执行"""
     resident_execution_work.write(resident_record, {
          'execution_id': 'execution-new', 'actor': 'CASE-A',
-     "submitted_at": "2026-10-14T00:00:00Z"})
+     "submitted_at": "2026-10-14T00:00:00Z",
+        'send_now_inputs': [{'message_id': 'msg_control', 'actor': 'CASE-A',
+                             'active_turn_input': {'control_id': 'control_old', 'actor': 'CASE-A'}}]})
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(
         append_input=lambda *a, **kw: pytest.fail('sent the old control to a new turn'),
     ))
-    result = resident_input_queue_domain._submit_active_turn_input(
-        resident_record, 'CASE-A', control_key='msg_control', turn_input=[{'type': 'text', 'text': 'hello'}],
-        source='queued_message', expected_execution_id='execution-old',
-    )
-    assert result['status'] == 'inactive'
+    assert resident_input_queue_domain.reconcile_queued_turn_inputs(
+        resident_record['resident_id'], 'execution-old') is False
 
 
 def test_image_cleanup_preserves_active_unknown_and_recent_rounds(tmp_path, monkeypatch):

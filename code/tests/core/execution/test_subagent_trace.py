@@ -112,7 +112,7 @@ def test_the_card_is_an_artifact_of_the_trace_shown_in_the_chat(tmp_path: Path, 
     :design: decision_b1ab45c4b3ec
     """
     from management_common.provider.subagent_runs import run_item
-    from management_portal.execution import event_projection
+    from tests.support.execution_test_support import execution_outputs_from_events
     from management_portal.society_service.resident import execution_work as resident_execution_work
 
     from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
@@ -136,7 +136,7 @@ def test_the_card_is_an_artifact_of_the_trace_shown_in_the_chat(tmp_path: Path, 
     resident_execution_work.write(resident_record, {
          "execution_id": request.execution_id, "status": "running", "actor": request.actor, "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"})
-    outputs = event_projection.execution_outputs_from_events([{
+    outputs = execution_outputs_from_events([{
         "type": "provider_event", "execution_id": request.execution_id, "sequence": 1, "details": event,
     }])
     message, = resident_execution_engine_domain.persist_execution_display_messages(

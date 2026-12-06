@@ -18,7 +18,7 @@ from tests.support.shared_search_invocation_test_support import job, runtime
 
 
 OLD = "archive.service-invocation-plan.v1"
-NEW = "tfi.service-invocation-plan.v1"
+RETIRED = "tfi.service-invocation-plan.v1"
 
 
 def wire_digest(identity, manifest, schema):
@@ -37,6 +37,7 @@ def test_canonical_reprepare_keeps_digest_and_message_identity(runtime):
     identity = job()
     manifest = contract.batch_manifest(identity, ["one", "two"])
     original = runtime.owner.prepare_batches(job=identity, surface="knowledge", batches=manifest)
+    assert original["plan_fingerprint"] == wire_digest(identity, manifest, "tfi.service-invocation-plan")
     before = saved_rows()
     assert runtime.owner.prepare_batches(job=identity, surface="knowledge", batches=manifest) == original
     assert saved_rows() == before
@@ -45,10 +46,11 @@ def test_canonical_reprepare_keeps_digest_and_message_identity(runtime):
                                       batches=contract.batch_manifest(identity, ["changed", "two"]))
 
 
-def test_deleted_plan_digest_is_rejected(runtime, monkeypatch):
+@pytest.mark.parametrize("retired", [OLD, RETIRED])
+def test_deleted_plan_digest_is_rejected(runtime, monkeypatch, retired):
     identity = job()
     manifest = contract.batch_manifest(identity, ["one", "two"])
-    monkeypatch.setattr(domain, "plan_fingerprint", lambda job, batches: wire_digest(job, batches, OLD))
+    monkeypatch.setattr(domain, "plan_fingerprint", lambda job, batches: wire_digest(job, batches, retired))
     original = runtime.owner.prepare_batches(job=identity, surface="knowledge", batches=manifest)
     before = saved_rows()
     monkeypatch.setattr(domain, "plan_fingerprint", contract.plan_fingerprint)
@@ -59,9 +61,8 @@ def test_deleted_plan_digest_is_rejected(runtime, monkeypatch):
     assert saved_rows() == before
 
 
-def test_diagnostics_rejects_changed_identity_manifest_or_digest(runtime, monkeypatch):
+def test_diagnostics_rejects_changed_identity_manifest_or_digest(runtime):
     """检索计划诊断只认原任务身份、批次清单与规范摘要，任何一项被改动都拒绝且不写库"""
-    monkeypatch.setattr(contract, "PLAN_SCHEMA", NEW)
     identity = job()
     manifest = contract.batch_manifest(identity, ["one", "two"])
     plan = runtime.owner.prepare_batches(job=identity, surface="knowledge", batches=manifest)

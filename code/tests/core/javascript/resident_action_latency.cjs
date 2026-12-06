@@ -1,5 +1,7 @@
 'use strict';
 const { vmScript } = require('./hatg_module_vm.cjs');
+const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const {babelParse, traverse} = require('./babel_parse.cjs');
@@ -9,7 +11,8 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a,b) 
 const traces = [];
 function moduleOwner(file, name, values, globals = {}) {
   const w = {PortalI18n: {t: String, text: (parts,...args) => parts.reduce((s,p,i)=>s+p+(args[i]??''),'')}, ...globals}; w.window=w;
-  vm.runInNewContext(vmScript(file),w);
+  // A native module is bound under the window name its page consumers read.
+  vm.runInNewContext(file.endsWith('.mjs') ? nativeScript(staticPath(file), name) : vmScript(file),w);
   const owner=w[name];return owner[Object.keys(owner).find(k=>k.startsWith('create'))](Object.fromEntries(owner.dependencies.map(k=>[k, k in values?values[k]:(()=>{throw Error('unexpected port '+k);})])));
 }
 function service(execute) {

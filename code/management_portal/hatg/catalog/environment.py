@@ -65,7 +65,7 @@ DECLARATIONS = (
         P("refresh", "boolean", "跳过缓存重新采集"),
     ), (R("devices", "array", "GPU：全部服务器，或指定的一台，未知 ID 时为空；磁盘：全部磁盘，或指定的一块"),), target="device_id"),
     _d("CreateTerminal", FIXED, "为调用者 User 打开一个 Portal 主机 shell，或经 SSH 连到一台 Device 的终端；会话之后由 Portal 页面读写。"
-       "按启用方案判定，默认方案只给 Portal 管理员。", (
+       "权限系统开启时按启用方案判定，默认方案只给 Portal 管理员；关闭时任何已登录的 User 都可以打开。", (
         P("device_id", description="Device 的统一 ID；省略时打开 Portal 主机 shell"),
         P("cwd", description="主机 shell 的起始目录"),
         P("cols", "integer", "终端列数，默认 100；超过 240 按 240", minimum=20, maximum=500),

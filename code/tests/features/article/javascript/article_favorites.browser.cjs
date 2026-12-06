@@ -33,7 +33,7 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
       if (url.pathname === '/resource/article') return route.fulfill({contentType: 'text/html', body: html});
       if (url.pathname === '/api/instructions/execute') {
         const call = route.request().postDataJSON();
-        assert.equal(call.schema, 'tfi.hatg-instruction.v2');
+        assert.equal(call.schema, 'tfi.hatg-instruction');
         const commit = result => route.fulfill({json: {status: 'committed', result}});
         if (call.instruction === 'ListArticles') {
           assert.deepEqual(call.arguments, {});
@@ -189,7 +189,10 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
     await page.waitForFunction(() => document.querySelector('#articleCurrentFavorite button').getAttribute('aria-pressed') === 'true');
     // Identity changes discard an older account's in-flight list response.
     releaseRead = true;
-    await page.evaluate(() => { void PortalResourceFavorites.refresh(); });
+    await page.evaluate(async () => {
+      const {default: favorites} = await import('/static/portal_resource_favorites.mjs');
+      void favorites.refresh();
+    });
     while (typeof releaseRead !== 'function') await new Promise(r => setTimeout(r, 10));
     const finishOldRead = releaseRead; releaseRead = null; actor = 'bob';
     await page.evaluate(() => dispatchEvent(new Event('portal:identity-changed')));

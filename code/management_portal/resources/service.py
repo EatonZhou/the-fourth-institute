@@ -286,21 +286,6 @@ class ResourceService(SocietyFacts):
             wait_for_index=wait_for_index, index_timeout=index_timeout, change_recording=change_recording,
         )
 
-    def _notify_mutation(
-        self,
-        *,
-        path: str = "",
-        resource_id: str,
-        resource_type: str,
-        kind: str,
-        wait_for_index: bool = False,
-        index_timeout: float = 45.0,
-    ) -> dict[str, Any]:
-        return service_mutations.notify_mutation(
-            self, path=path, resource_id=resource_id, resource_type=resource_type, kind=kind,
-            wait_for_index=wait_for_index, index_timeout=index_timeout,
-        )
-
     def register(
         self,
         resource_type: str,

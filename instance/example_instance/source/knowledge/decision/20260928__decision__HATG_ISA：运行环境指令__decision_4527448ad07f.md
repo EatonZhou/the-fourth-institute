@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 84
+  number: 85
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:55Z"
+  updated_at: "2026-12-06T05:39:40Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -31,7 +31,7 @@ links:
   related:
   - decision_8ac0b5a6c0e5
   - docs/usage/usage-attribution.md
-  - decision_4dea0db1f45a
+  - docs/accounts/execution-accounts.md
   - decision_898b8911a2ff
   - decision_08bb2d9141f9
   - decision_ab9880dc4c9d
@@ -54,7 +54,7 @@ links:
 - **Portal 服务**：Portal 的 Dev 与 Release 两个部署，以及每个实例中的组件：Web、ResourceService、ExecutionService、ExecutionWorker 与 SocietyService。发布与激活见 decision_08bb2d9141f9 与 decision_ab9880dc4c9d，重启与恢复编排见 decision_37f98f8fcb4b，运行状态与服务健康见 decision_99bb5dc0f96b。
 - **设备**：Portal 监控的 GPU 与磁盘。设备本身是登记资源，登记和修改使用资源指令（decision_ad3e21094f14）；本类读取设备的运行状态，并为 Portal 管理员打开 Portal 主机或 Device 的 Terminal。状态的采集与展示见 decision_ed57c4ad1001。
 - **执行设置**：由 ExecutionService 保存的全系统设置，包括模型请求计时开关；仅管理员可读取或修改。
-- **执行账号**：Resident 调用模型时使用的 Provider 账号，例如各个 Codex 账号。每个账号有额度窗口、余额或可用性、调度设置（最大并发、两次派发之间的随机间隔、关闭接单的额度阈值）以及绑定在它上面的 Resident。额度与调度见 decision_4dea0db1f45a 和 decision_8ac0b5a6c0e5。
+- **执行账号**：Resident 调用模型时使用的 Provider 账号，例如各个 Codex 账号。每个账号有额度窗口、余额或可用性、调度设置（最大并发、两次派发之间的随机间隔、关闭接单的额度阈值）以及绑定在它上面的 Resident。额度与调度见 `docs/accounts/execution-accounts.md` 和 decision_8ac0b5a6c0e5。
 - **用量**：执行过程中记录的 token 用量，按 Resident、Lineage、账号和时间归因。统计口径见 docs/usage/usage-attribution.md。
 - **模型接口**：LLM API Registry 中登记的普通模型 HTTP 接口，包括地址、默认模型、超时、密钥文件引用，以及它为 Agent Harness 提供的协议。一次调用以消息列表为输入、以完整回答为输出，不建立会话。见 docs/accounts/model-api-registry.md。
 
@@ -118,6 +118,8 @@ links:
 ## 全系统执行设置
 
 执行设置由 ExecutionService 保存本地投影并执行。`GetExecutionSettings` 属于 execution owner，`UpdateExecutionSettings` 属于 lineage owner，将修改路由到已安装的 Event 开关。两条指令按启用权限方案判定，默认方案要求“共享”上的 `@admin`。
+
+权限系统开关不是执行设置的一项。它由权限指令 `SetPermissionSystemEnabled` 切换（decision_22227d0ad075），保存在权限系统自己的状态中，只有 Portal 管理员能调用；Portal 管理页“执行设置”的“权限”分组为 Portal 管理员显示这个开关。开关开或关时谁能做什么见 decision_b820faf42218 §3.1。
 
 ### `GetExecutionSettings`
 
@@ -198,7 +200,7 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 
 - 参数：`device_id`（可选；省略时打开 Portal 主机 shell）、`cwd`（主机 shell 的起始目录）、`cols`、`rows`（终端尺寸）。
 - 结果：`session_id`、`alive` 与 `cwd`。会话之后由 Portal 页面通过 Terminal 的读写路由使用，会话只属于打开它的 User；Resident 不能打开 Terminal。
-- Terminal 提供主机 shell。默认方案要求对共享有 @admin；领域继续核验 User 会话归属并拒绝 Resident 打开终端。
+- Terminal 提供主机 shell。权限系统开启时按启用方案判定，默认方案要求对“共享”有 @admin；权限系统关闭时任何已登录的 User 都可以打开。领域继续核验 User 会话归属并拒绝 Resident 打开终端，开关开或关都一样。
 - 页面上的所有启动方式都是这条指令：Society 工作台的终端面板（`/api/agent-workbench/local-terminal/start`）、新建 shell（`control` 的 `restart`）和 Device 详情页的“打开 Terminal”（`/api/terminal/start`）都先判定 CreateTerminal，没有权限时返回 403。`/api/me` 的 `access.allows.CreateTerminal` 为假时，Society 页面不提供终端组件，Device 页面不显示打开按钮。
 
 ## 执行账号与用量
@@ -210,7 +212,7 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 **读取执行账号的额度窗口、余额或可用性与调度设置。**
 
 - 参数：`account_id`（可选，只读取一个账号）、`refresh`（可选，是否重新采集外部额度；受刷新节流限制）。
-- 结果：每个账号的额度窗口（剩余比例、重置时间、采样时间）、余额或可用性、调度设置，以及 `capabilities`（该账号支持的操作，例如能否修改调度设置、能否读取 Resident 接单明细；页面据此显示可用的操作）。每项数据带有新鲜度与采集错误；某个来源采集失败不影响其他来源。Resident 的接单统计由 SocietyService 维护，Home 的账号详情按调用者可读范围单独查询，见 decision_4dea0db1f45a。
+- 结果：每个账号的额度窗口（剩余比例、重置时间、采样时间）、余额或可用性、调度设置，以及 `capabilities`（该账号支持的操作，例如能否修改调度设置、能否读取 Resident 接单明细；页面据此显示可用的操作）。每项数据带有新鲜度与采集错误；某个来源采集失败不影响其他来源。Resident 的接单统计由 SocietyService 维护，Home 的账号详情按调用者可读范围单独查询，见 `docs/accounts/execution-accounts.md`。
 
 - 结果另含 `default_codex_account_id`，表示全局默认 Codex route，供每日额度快照保持账号归属。
 

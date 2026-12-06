@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 86
+  number: 87
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:28Z"
+  updated_at: "2026-12-06T05:39:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -177,7 +177,7 @@ Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 
 | --- | --- |
 | conversation_states | 已发布的界面游标、状态及当前活动。运行配置和排队输入分别按身份配置和 Mailbox 读取。 |
 | `conversation_input_states` | 每条输入的状态（`queued`、`running`、`completed`、`failed`、`cancelled`）、错误和更新时间；`conversation_input_states_state_idx` 按状态读取。回复不在这里保存：读取时从 trace 的消息投影推出最终回复（AgentData `chat_message_positions` 按 `reply_to` 查找，decision_b1ab45c4b3ec、decision_c524c775e0be） |
-| `conversation_events` | 以“Resident + 游标”唯一的对话事件：事件类型、所指对象 ID、发生时间和内容；`conversation_events_type_idx` 按 Resident、类型、对象和游标查询。消息事件只保存消息头（ID、`role`、`reply_to_message_id`），正文在读取时由聊天服务从当前 trace 或运行通知填入（ET 10-07；10-07 一次性去掉了旧事件中的正文） |
+| `conversation_events` | 以“Resident + 游标”唯一的对话事件：事件类型、所指对象 ID、发生时间和内容；`conversation_events_type_idx` 按 Resident、类型、对象和游标查询。消息事件只保存消息头（ID、`role`、`reply_to_message_id`），正文在读取时由聊天服务从当前 trace 或运行通知填入 |
 
 ### 指令记录
 

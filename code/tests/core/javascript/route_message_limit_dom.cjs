@@ -1,5 +1,11 @@
 'use strict';
 const { vmScript } = require("./hatg_module_vm.cjs");
+// Native inspector modules the runtime reads through these window names.
+const NATIVE_BINDINGS = {
+  'lineage_element_fields.mjs': 'PortalLineageElementFields',
+  'lineage_primitive_inspector.mjs': 'PortalLineagePrimitiveInspector',
+  'lineage_invocation_inspector.mjs': 'PortalLineageInvocationInspector',
+};
 
 
 // test_c42f3a67d908: actual production inspector, form bindings, instruction
@@ -123,6 +129,7 @@ async function documentFixture(boundary, transform = (_name, source) => source) 
       'lineage_program.mjs', 'lineage_element_fields.mjs', 'lineage_primitive_inspector.mjs',
       'lineage_invocation_inspector.mjs']) {
       window.eval(transform(name, vmScript(name)) + `\n//# sourceURL=${name}`);
+      if (NATIVE_BINDINGS[name]) window[NATIVE_BINDINGS[name]] ??= window.fixtureModule.default;
     }
     // The real runtime and its parts; the broad page redraw calls only the real
     // inspector. All save/reset/merge/normalization code is intact.

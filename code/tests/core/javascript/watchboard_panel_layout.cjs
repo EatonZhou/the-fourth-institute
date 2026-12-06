@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -20,7 +21,7 @@ const restoreSource = findChatWorkspaceFunction('applyLineageUiState', {
     async function loadFixture() {
     await page.goto('http://watchboard.fixture.invalid');
     for (const file of [...PORTAL_COMPONENTS_STYLES.map(name => `${name}.css`), 'lineage_workbench.css', 'portal_design_system.css', 'portal_themes.css', 'watchboard_applications/wireguard.css']) await page.addStyleTag({content: fs.readFileSync(fixtureStaticPath(file), 'utf8')});
-    for (const file of ['portal_text.js', 'portal_state.js', 'portal_translations.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_refresh_coordinator.js', 'watchboard_applications/registry.js', 'watchboard_applications/wireguard.js', 'watchboard_applications/telepus.js', 'lineage_workbench_state.mjs', 'lineage_workbench_watchboard.js']) await page.addScriptTag({content: fs.readFileSync(fixtureStaticPath(file), 'utf8')});
+    for (const file of ['portal_text.js', 'portal_state.js', 'portal_translations.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_refresh_coordinator.js', 'watchboard_applications/registry.js', 'watchboard_applications/wireguard.js', 'watchboard_applications/telepus.js', 'lineage_workbench_state.mjs', 'lineage_workbench_watchboard.js']) await page.addScriptTag({content: file.endsWith('.mjs') ? nativeScript(fixtureStaticPath(file), 'PortalLineageWorkbenchState') : fs.readFileSync(fixtureStaticPath(file), 'utf8')});
     await page.evaluate(({shell, titleSource, restoreSource}) => {
       const escapeHtml = PortalUIPrimitives.escapeHtml, iconSvg = PortalUIPrimitives.iconHtml;
       const workspaceTitleText = eval('(' + titleSource + ')');

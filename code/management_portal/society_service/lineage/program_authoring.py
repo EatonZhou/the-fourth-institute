@@ -5,69 +5,10 @@ revision checks, persistence and the post-commit runtime cleanup.
 """
 from __future__ import annotations
 
-import secrets
 from typing import Any, Iterable
 
-from . import program as lineage_program, program_bindings as lineage_program_bindings, program_event_scope as lineage_program_event_scope, program_vocabulary as lineage_program_vocabulary
-from .values import _clone_json, _text
-
-# A new Effect delivers its input to the Resident wired to "target"; the
-# Portal primitive card creates the same config (lineage_program.js).
-DEFAULT_EFFECT_CONFIG = {"script": 'DeliverMessage resident_id="${endpoint.target}"', "endpoints": ["target"]}
-
-
-def new_component_details(payload: dict[str, Any]) -> tuple[str, str, str, dict[str, Any]]:
-    kind = _text(payload.get("kind"), 32).lower()
-    if kind not in lineage_program_vocabulary.PROGRAM_COMPONENT_KINDS:
-        raise ValueError("未知的 HATG 程序组件类型")
-    component_id = f"{kind}_{secrets.token_hex(6)}"
-    title = _text(payload.get("title"), 120) or {
-        "event_source": "新 Event", "effect": "新 Effect", "seed": "新 Seed", "blackboard": "新黑板",
-    }[kind]
-    defaults = {
-        "event_source": {"event_type": lineage_program_vocabulary.DEFAULT_EVENT_SOURCE_TYPE},
-        "effect": DEFAULT_EFFECT_CONFIG,
-        "seed": {},
-        "blackboard": {},
-    }
-    config = (
-        _clone_json(payload.get("config"))
-        if isinstance(payload.get("config"), dict)
-        else _clone_json(defaults[kind])
-    )
-    return kind, component_id, title, config
-
-
-def component_patch(payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    component_id = _text(payload.get("component_id"), 110).lower()
-    requested = _clone_json(
-        payload.get("component") if isinstance(payload.get("component"), dict) else {}
-    )
-    unknown = sorted(set(requested) - {"title", "client_key", "x", "y", "config"})
-    if unknown:
-        raise ValueError("Program component patch 不接受字段：" + "、".join(unknown))
-    return component_id, requested
-
-
-
-
-
-
-
-def wire_request(
-    payload: dict[str, Any], operation: str
-) -> tuple[dict[str, Any], str, str]:
-    requested = payload.get("wire") if isinstance(payload.get("wire"), dict) else payload
-    requested_id = _text(payload.get("wire_id") or requested.get("id"), 110).lower()
-    normalized_operation = _text(operation, 16).lower() or "upsert"
-    if normalized_operation not in {"create", "update", "upsert"}:
-        raise ValueError("未知的 Program wire 保存操作")
-    if normalized_operation == "update" and not requested_id:
-        raise ValueError("ApplyLineageChanges 更新连线需要连线 ID")
-    return requested, requested_id, normalized_operation
-
-
-
+from . import program as lineage_program, program_bindings as lineage_program_bindings, program_event_scope as lineage_program_event_scope
+from .values import _clone_json
 
 
 def delete_program_objects_with_observer_dependents(
@@ -274,62 +215,6 @@ def update_component(
             )
         ),
     }
-
-
-def save_wire(
-    body: dict[str, Any],
-    program: dict[str, Any],
-    *,
-    requested: dict[str, Any], requested_id: str, normalized_operation: str,
-) -> dict[str, Any]:
-    wires = program.setdefault("wires", [])
-    existing = next(
-        (
-            wire
-            for wire in wires
-            if isinstance(wire, dict)
-            and str(wire.get("id") or "") == requested_id
-        ),
-        None,
-    )
-    if normalized_operation == "create" and existing:
-        raise ValueError("ApplyLineageChanges 创建连线不能覆盖已有连线")
-    if normalized_operation == "update" and not existing:
-        raise KeyError("program wire not found")
-    existing_client_key = str(
-        (existing or {}).get("client_key") or ""
-    )
-    requested_client_key = str(
-        requested.get("client_key") or ""
-    )
-    if (
-        existing_client_key
-        and requested_client_key
-        and requested_client_key != existing_client_key
-    ):
-        raise ValueError("Program wire client_key 一旦设置便不能修改")
-    wire_id = (
-        requested_id
-        or _text(requested.get("id"), 110).lower()
-        or f"wire_{secrets.token_hex(6)}"
-    )
-    wire = {
-        **(existing if isinstance(existing, dict) else {}),
-        **requested,
-        "id": wire_id,
-        "client_key": requested_client_key or existing_client_key,
-        "kind": _text(
-            requested.get("kind")
-            or (existing or {}).get("kind"),
-            32,
-        ).lower(),
-    }
-    if existing:
-        existing.clear()
-        existing.update(wire)
-    else:
-        wires.append(wire)
-    return {"wire_id": wire_id}
 
 
 

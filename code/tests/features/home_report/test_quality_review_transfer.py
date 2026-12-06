@@ -194,17 +194,11 @@ def test_user_reads_authors_fixed_quality_and_video_task_returns_to_author(excha
     assert denied.value.code == 403  # No cached read grant from the index.
 
 
-def test_package_index_backfills_only_server_records_and_follows_resume(exchange, monkeypatch):
+def test_package_projection_follows_resume(exchange):
     owner, resources, subject, roots, put, request, calls = exchange
     first = owner.submit(subject, AUTHOR)
     owner.verdict(first['id'], CHECKER, digest=subject['digest'], status='blocked', evidence=[], feedback='Pending inspection')
-    binding = owner.package_binding(subject['ref'], subject['version'], AUTHOR)
-    store = owner._package_store()
-    (store.root / (binding['id'] + '.json')).unlink()
-    with monkeypatch.context() as scoped:
-        scoped.setattr(resources, 'read_content', lambda *a, **kw: pytest.fail('index must not read private source'))
-        assert owner.index_existing_packages() == {'indexed': 1, 'conflicts': []}
-        assert owner.index_existing_packages() == {'indexed': 0, 'conflicts': []}
+    assert owner.package_binding(subject['ref'], subject['version'], AUTHOR)['review_id'] == first['id']
     resumed = owner.resume(first['id'], AUTHOR)
     projected = owner.package_projection(subject['ref'], subject['version'], AUTHOR)
     assert projected['id'] == resumed['id'] and projected['status'] == 'submitted'
@@ -215,7 +209,7 @@ def test_package_index_backfills_only_server_records_and_follows_resume(exchange
     assert not projected['capabilities']['can_resume']
 
 
-def test_historical_feedback_stays_private_after_indexing(exchange, permissions):
+def test_historical_feedback_stays_private(exchange, permissions):
     owner, resources, subject, roots, put, request, calls = exchange
     user = 'historical-reader'
     permissions.grant(user, SOURCE)
@@ -224,12 +218,8 @@ def test_historical_feedback_stays_private_after_indexing(exchange, permissions)
                   status='changes_requested', evidence=[], feedback='private proof path: /private/checker.md')
     legacy = owner._load(record['id'])
     legacy.pop('feedback_audience')
-    legacy.pop('feedback_contract')
     legacy['error'] = 'private legacy diagnostic'
     owner._save(legacy)
-    binding = owner.package_binding(subject['ref'], subject['version'], AUTHOR)
-    (owner._package_store().root / (binding['id'] + '.json')).unlink()
-    assert owner.index_existing_packages() == {'indexed': 1, 'conflicts': []}
     projected = owner.package_projection(subject['ref'], subject['version'], user)
     assert projected['status'] == 'changes_requested'
     assert not {'feedback', 'error', 'evidence', 'handoff'} & projected.keys()
@@ -237,29 +227,16 @@ def test_historical_feedback_stays_private_after_indexing(exchange, permissions)
     assert 'feedback_audience' not in owner._load(record['id'])
 
 
-def test_legacy_delivery_retry_cannot_upgrade_feedback_audience(exchange):
+def test_private_blocked_review_resumes_with_a_new_public_round(exchange):
     owner, resources, subject, roots, put, request, calls = exchange
     record = owner.submit(subject, AUTHOR)
-    legacy = owner._load(record['id'])
-    legacy.pop('feedback_audience')
-    legacy.pop('feedback_contract')
-    legacy['status'] = 'submission_failed'
-    owner._save(legacy)
-    original_call = owner.call
-    def replay(actor, instruction, args, key=''):
-        if instruction == 'DeliverMessage':
-            assert key == 'quality-review:' + record['id']
-            return {'message_id': 'msg_original_private_delivery'}
-        return original_call(actor, instruction, args, key)
-    owner.call = replay
-    retried = owner.submit(subject, AUTHOR)
-    assert retried['status'] == 'submitted'
-    assert 'feedback_audience' not in retried and 'feedback_contract' not in retried
-    owner.call = original_call
     owner.verdict(record['id'], CHECKER, digest=subject['digest'], status='blocked', evidence=[], feedback='Old private feedback')
+    historical = owner._load(record['id'])
+    historical.pop('feedback_audience')
+    owner._save(historical)
     resumed = owner.resume(record['id'], AUTHOR)
     assert resumed['feedback_audience'] == 'artifact_readers'
-    assert calls[-1][3].endswith(':artifact-readers-v1')
+    assert calls[-1][3] == 'quality-review:' + resumed['id'] + ':artifact-readers-v1'
     assert 'feedback_audience' not in owner._load(record['id'])
 
 

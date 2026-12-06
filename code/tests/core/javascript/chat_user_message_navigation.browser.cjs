@@ -9,6 +9,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { routeScript } = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -29,7 +30,8 @@ const styles = ['portal_design_system.css', 'lineage_workbench.css', 'portal_com
         '<style>html,body{height:100%;margin:0}#chat{height:100%;min-height:0}</style><main id="chat"></main>' +
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routeScript;
-    else if (modules.includes(name) || (/^[\w-]+\.css$/.test(name))) {
+    else if (modules.includes(name)) body = pageScript(name);
+    else if (/^[\w-]+\.css$/.test(name)) {
       const file = fixtureStaticPath(name);
       if (fs.existsSync(file)) body = fs.readFileSync(file);
       if (name.endsWith('.css')) type = 'text/css';

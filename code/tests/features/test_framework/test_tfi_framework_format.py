@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from management_portal.features.test_framework.catalog import source_digests, planned_source_changed
-from management_portal.features.test_framework.catalog_source import explicit_cases, read_case_ids
+from management_portal.features.test_framework.catalog_source import _explicit_cases, explicit_paths, read_case_ids
 from management_portal.features.test_framework.models import CatalogError, Implementation
 from management_portal.features.test_framework.records import RunRecords
 from tests.support.instance_test_support import select_instance
@@ -66,13 +66,13 @@ def reader(request, tmp_path):
         case = declaration(source)
         document = {"cases": [case]}
         if tag == "portal-design-live-cases":
-            read = lambda: explicit_cases(tmp_path)
+            read = lambda: _explicit_cases(explicit_paths(tmp_path))
             expected = [case]
         else:
             implementation = Implementation.parse(case["implementations"][0], CASE_ID).public()
             def read():
                 # Catalog loading and source fingerprinting share the source classification.
-                explicit_cases(tmp_path)
+                _explicit_cases(explicit_paths(tmp_path))
                 return source_digests(CASE_ID, implementation, tmp_path)
             expected = implementation
     path.parent.mkdir(parents=True, exist_ok=True)

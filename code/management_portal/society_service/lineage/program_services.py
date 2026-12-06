@@ -30,7 +30,6 @@ class ProgramServiceHost(Protocol):
     get_lineage: Callable[..., Any]
     _persist_lineage_runtime_state: Callable[..., Any]
     _now_iso: Callable[..., Any]
-    _resume_program_execution_principal: Callable[..., Any]
     _send_node_message: Callable[..., Any]
     _node_has_active_execution: Callable[..., Any]
     _register_program_agent_invocation: Callable[..., Any]
@@ -145,9 +144,6 @@ class _LineageStateGateway(_BoundHost):
 
     def now_iso(self) -> str:
         return self._host._now_iso()
-
-    def resume_program_execution_principal(self, lineage_id: str, event: lineage_primitives.LineageEvent, resident_id: str) -> str:
-        return self._host._resume_program_execution_principal(lineage_id, event, resident_id)
 
 
 class _ResidentDeliveryGateway(_BoundHost):

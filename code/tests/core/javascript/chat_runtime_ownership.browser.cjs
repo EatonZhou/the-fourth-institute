@@ -25,7 +25,9 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     });
     await page.goto('http://ownership.fixture.invalid');
     for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'portal_design_system', 'portal_themes', 'portal_resident_menu']) await page.addStyleTag({url: `/static/${name}.css`});
-    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_model_api_settings']) await page.addScriptTag({url: `/static/${name}.js`});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_overlay', 'portal_ui', 'portal_detail_surface.mjs', 'portal_model_api_settings']) {
+      await page.addScriptTag(name.endsWith('.mjs') ? {url: `/static/${name}`, type: 'module'} : {url: `/static/${name}.js`});
+    }
     await page.evaluate(async () => {
       window.runtime = (await import('/static/chat_workspace_runtime_settings.mjs')).default;
       window.harness = (await import('/static/chat_workspace_harness_panel.mjs')).default;

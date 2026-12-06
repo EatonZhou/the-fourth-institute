@@ -346,6 +346,7 @@ def _portal_change_payload(
     browser_session: bool = False,
 ) -> dict:
     from management_portal.resources.task_reads import visible_changes
+    from management_portal.society_service.resident.watchboard_domain import can_read_status
     from management_portal.runtime.portal_changes import PortalChanges, notification_target
 
     changes = PortalChanges(
@@ -353,7 +354,7 @@ def _portal_change_payload(
     )
     for notification in notifications:
         changes.add(notification, *notification_target(str(notification.subject or "")))
-    changes.authorize(visible_changes, browser_session=browser_session)
+    changes.authorize(visible_changes, can_read_watchboard=can_read_status, browser_session=browser_session)
     if changes.inbox_changed:
         _forget_cached_inbox(actor)
     return changes.payload()

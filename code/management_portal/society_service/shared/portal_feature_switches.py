@@ -1,6 +1,8 @@
 """Portal 管理中的 Lineage 功能开关，直接映射到组件运行状态。"""
 from __future__ import annotations
 
+import logging
+
 from management_common.site.config import read_site_config
 from management_portal.society_service.graph import runtime as component_runtime
 
@@ -157,6 +159,8 @@ def set_enabled(name: str, enabled: bool, actor: str) -> dict:
             try:
                 component_runtime.set_paused(lineage_id, component_id, was_paused, actor)
             except Exception:
+                logging.getLogger(__name__).warning("Feature switch %s rollback of component %s failed", name,
+                                                    component_id, exc_info=True)
                 failed.append(component_id)
         if failed:
             raise RuntimeError("开关写入失败且部分恢复未确认，请重读组件状态：" + ", ".join(failed))

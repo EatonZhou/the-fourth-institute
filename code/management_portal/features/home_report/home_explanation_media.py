@@ -697,7 +697,9 @@ class Media:
                     'digest': digest, 'quality': 'high', 'author': state['generation_actor'],
                     'responsible_resident_id': responsible, 'assets': assets,
                     'task': ctx['plan']['title'], 'previous_review_id': state.get('previous_review_id')}, actor)
-        except Exception:
+        except review.DELIVERY_FAILURES as error:
+            _LOG.warning('Explanation video review was not submitted for job %s (%s).',
+                         state.get('job_id', ''), type(error).__name__)
             pending.update(status='submission_failed', error='独立视频检查未提交，请核对检查员、固定依赖清单、摘要与当前权限；补充或修改依赖须提交新固定包，恢复旧审查不会补入新文件。')
         updated = {**state, 'review': pending}
         try:

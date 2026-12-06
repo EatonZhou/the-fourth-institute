@@ -6,11 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const {staticPath} = require('../../../support/frontend_fixture_paths.cjs');
+const {moduleFiles} = require('../../../support/native_fixture_modules.cjs');
 const { STATIC, portalWorkspaceSurfaceScripts } = require("../../../core/javascript/portal_workspace_surface_scripts.cjs");
 const { chromium } = require(path.join(STATIC, '../features/test_framework/tau_runtime/node_modules/playwright'));
 const modules = ['portal_code_editor.mjs', 'portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_command_registry.js', ...portalWorkspaceSurfaceScripts(), 'article_workspace_documents.js',
   'article_workspace_syntax.js', 'article_workspace_monaco.js', 'article_workspace_events.js'];
+// Native entries import their parts by URL; serve each entry's whole module graph.
+const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFiles(STATIC, name) : [name]));
 const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
   .replace('</body>', () => articleFixtureScripts(modules) + '</body>');
@@ -31,7 +34,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     }
     if (url.pathname === '/api/articles/A/compile') { builds++; return res.end('{}'); }
     const rel = url.pathname.slice('/static/'.length);
-    if (!url.pathname.startsWith('/static/') || rel.includes('..') || (!modules.includes(rel) && !rel.startsWith('vendor/monaco/'))) {
+    if (!url.pathname.startsWith('/static/') || rel.includes('..') || (!served.has(rel) && !rel.startsWith('vendor/monaco/'))) {
       res.writeHead(404); return res.end();
     }
     res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript');

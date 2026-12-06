@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {nativeScript}=require('../../support/native_fixture_modules.cjs');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..');
 const draft=process.env.TAU_REMOTE_DELETE_DRAFT_ROOT||code;
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -35,7 +36,8 @@ async function run(browser,patched){
    window.PortalEvents={watchResident:()=>()=>{}};window.updates=[];
   });
   for(const file of ['portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js','portal_resident_runtime_controller.js']){
-   await p.addScriptTag({path:path.join(patched&&file==='portal_resident_service.mjs'?draft:code,'management_portal/static',file)});
+   const source=path.join(patched&&file==='portal_resident_service.mjs'?draft:code,'management_portal/static',file);
+   await p.addScriptTag(file.endsWith('.mjs')?{content:nativeScript(source)}:{path:source});
   }
  }
  try{

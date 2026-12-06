@@ -6,6 +6,7 @@ Only explicit login clients may let the native runtime start interactive OAuth.
 from __future__ import annotations
 
 import json
+import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import queue
 import re
@@ -17,6 +18,8 @@ from urllib.parse import urlsplit
 
 from management_common.portal.network import host_routed_environment
 from management_common.process.runtime import spawn_process, terminate_process_tree
+
+LOGGER = logging.getLogger(__name__)
 
 
 class AcpError(RuntimeError):
@@ -289,6 +292,7 @@ class ToolServer:
                         raise ValueError("Unsupported MCP method")
                     body = {"jsonrpc": "2.0", "id": request["id"], "result": result}
                 except Exception:
+                    LOGGER.warning("Antigravity MCP tool request failed", exc_info=True)
                     body = {"jsonrpc": "2.0", "id": locals().get("request", {}).get("id"),
                             "error": {"code": -32603, "message": "Portal tool request failed"}}
                 encoded = json.dumps(body).encode()

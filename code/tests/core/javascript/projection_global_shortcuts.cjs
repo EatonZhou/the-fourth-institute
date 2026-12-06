@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 
 // Exercise the production registry/host/SDK across opaque iframe boundaries.
 const assert = require('node:assert/strict');
@@ -20,7 +21,7 @@ const app = () => ({ workbench_id: 'workbench_111111111111', revision: 1, publis
   title: 'Shortcut fixture', bindings: {}, ...(packaged ? {
     application_build: { status: 'ready', artifact_hash: 'a'.repeat(64), entries: { main: 'main.html' },
       files: { 'main.html': { content_type: 'text/html' } } },
-    manifest: { schema: 'tfi.projection.v2', sidebar: [{ id: 'main', title: 'Main', source: 'package:main' }], context: [] },
+    manifest: { schema: 'tfi.projection', sidebar: [{ id: 'main', title: 'Main', source: 'package:main' }], context: [] },
   } : { html }) });
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://fixture');
@@ -31,7 +32,8 @@ const server = http.createServer(async (req, res) => {
   } else if (url.pathname.startsWith('/static/')) {
     const name = path.basename(url.pathname);
     res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
-    res.end(fs.readFileSync(fixtureStaticPath(name)));
+    // A native module is served as one classic bundle in the page's script order.
+    res.end(name.endsWith('.mjs') ? fixtureScript(fixtureStaticPath(name)) : fs.readFileSync(fixtureStaticPath(name)));
   } else if (url.pathname === '/api/instructions/execute') {
     res.setHeader('Content-Type', 'application/json'); let input = ''; for await (const chunk of req) input += chunk;
     const call = JSON.parse(input);

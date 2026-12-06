@@ -23,7 +23,7 @@ from management_portal.society_service.resident import finalization_retry
 from management_portal.society_service import lifecycle
 from management_portal.society_service.resident import domain as backend
 from management_portal.society_service.resident.execution_work import bind_execution
-from tests.support.resident_execution_test_support import _message_text, _deliver_session
+from tests.support.resident_execution_test_support import _message_text, _deliver_session, track_current_thread
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
@@ -45,8 +45,9 @@ def test_running_job_projection_does_not_run_recovery(
         "_prepare_resident_continuation",
         side_effect=AssertionError("read projection invoked recovery"),
     ):
-        projected = resident_input_queue_domain.active_resident_execution(resident_record)
+        projected = resident_execution_work.read(resident_record)
 
+    assert resident_execution_work.is_active(projected)
     assert projected['execution_id'] == 'execution-projection-read'
 
 
@@ -370,7 +371,7 @@ def test_exiting_continuation_rewakes_job_persisted_during_shutdown(
     """续接退出时重新唤醒关闭期间持久化的任务"""
     resident_id = str(resident_record["resident_id"])
     notifications: list[str] = []
-    resident_execution_work.track_current_thread(resident_record)
+    track_current_thread(resident_record)
     resident_execution_work.write(
         resident_record,
         {
@@ -400,7 +401,7 @@ def test_exiting_continuation_wakes_the_next_job(
     """续接退出清除线程并唤醒下一任务"""
     resident_id = str(resident_record["resident_id"])
     notifications: list[str] = []
-    resident_execution_work.track_current_thread(resident_record)
+    track_current_thread(resident_record)
     resident_execution_work.write(
         resident_record,
         {

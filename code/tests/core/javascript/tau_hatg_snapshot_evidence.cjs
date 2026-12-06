@@ -23,8 +23,12 @@ const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
   return route.fulfill({contentType:'application/json',body:'{}'});
  });
  await p.goto('http://tau-fixture.local/fixture');
- const names=['portal_state','portal_text','portal_translations','portal_i18n','portal_page_state','portal_api','portal_instruction_client','portal_identity','portal_society_service','portal_resident_discovery_service','portal_overlay','portal_ui_primitives','portal_ui','portal_workbench_context',...portalWorkbenchScripts(path.join(portal,'static')).map(file=>file.replace(/\.js$/,'')),'lineage_workbench_controller','portal_resource_header'];
- for(const n of names)await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+ // Native modules load from /static/ in page order; a [file, name] pair also binds the module's default export as window[name].
+ const names=['portal_state','portal_text','portal_translations','portal_i18n','portal_page_state','portal_api','portal_instruction_client','portal_identity','portal_society_service',['portal_resident_discovery_service.mjs',''],'portal_overlay','portal_ui_primitives','portal_ui','portal_workbench_context',...portalWorkbenchScripts(path.join(portal,'static')).map(file=>[file,'']),['lineage_workbench_controller.mjs','PortalLineageWorkbenchController'],'portal_resource_header'];
+ for(const n of names){
+  if(typeof n==='string')await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  else await p.evaluate(async([file,name])=>{const module=await import('/static/'+file);if(name)window[name]??=module.default;},n);
+ }
  await p.evaluate(async()=>{
   const {loadGraphVendor} = await import('/static/portal_graph_vendor.mjs');
   await loadGraphVendor(path => path);

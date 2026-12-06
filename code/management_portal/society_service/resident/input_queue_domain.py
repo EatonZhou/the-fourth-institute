@@ -55,11 +55,6 @@ def acknowledge_execution(job: dict[str, Any]) -> bool:
     return False
 
 
-def active_resident_execution(record: dict) -> dict[str, Any]:
-    job = resident_execution_work.read(record)
-    return job if resident_execution_work.is_active(job) else {}
-
-
 def queue_item_matches(item: dict[str, Any], queue_item_id: str) -> bool:
     target = str(queue_item_id or "").strip()
     if not target:
@@ -301,100 +296,6 @@ def resident_operation_result(
 def resident_input_control_id(resident_id: object, message_id: object) -> str:
     identity = f"{str(resident_id or '').strip()}:{str(message_id or '').strip()}"
     return f"control-{hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]}"
-
-
-def _submit_active_turn_input(
-    record: dict[str, Any],
-    actor_id: str,
-    *,
-    control_key: str,
-    turn_input: list[dict[str, Any]],
-    source: str,
-    expected_execution_id: str,
-) -> dict[str, Any]:
-    """Submit one idempotent control to the Resident's exact active execution."""
-
-    resident_id = resident_domain_common.record_resident_id(record)
-    with resident_record_domain.state_lock(resident_id):
-        record = resident_record_domain.find_resident(resident_id) or record
-        job = resident_execution_work.read(record)
-        if (
-            resident_execution_work.submitted_execution_id(job) != expected_execution_id
-            or not resident_execution_work.is_active(job)
-            or str(job.get("stop_requested_at") or "").strip()
-            or str(job.get("execution_terminal_status") or "").strip()
-            in TERMINAL_STATUSES
-        ):
-            return {
-                "requested": False,
-                "status": "inactive",
-                "resident_id": resident_id,
-            }
-        normalized_input = [
-            dict(part)
-            for part in turn_input
-            if isinstance(part, dict)
-        ]
-        if not normalized_input:
-            raise ValueError("active turn input required")
-        normalized_control_key = str(control_key or "").strip()
-        if not normalized_control_key:
-            raise ValueError("active turn control_key required")
-        control_id = resident_input_control_id(resident_id, normalized_control_key)
-        execution_id = resident_execution_work.submitted_execution_id(job)
-
-        if not execution_id:
-            now = resident_domain_common.now_iso()
-            pending_inputs = [
-                dict(item)
-                for item in job.get("pending_active_turn_inputs") or []
-                if isinstance(item, dict)
-                and str(item.get("control_id") or "").strip() != control_id
-            ]
-            pending_inputs.append({
-                "message_id": normalized_control_key,
-                "control_id": control_id,
-                "actor": actor_id,
-                "input": normalized_input,
-                "source": str(source or "").strip(),
-                "created_at": now,
-            })
-            job["pending_active_turn_inputs"] = pending_inputs
-            job["updated_at"] = now
-            resident_execution_work.write(record, job)
-            record["updated_at"] = now
-            resident_record_domain.save_resident_record(record)
-            return {
-                "requested": True,
-                "status": "pending",
-                "resident_id": resident_id,
-                "execution_id": "",
-                "control_id": control_id,
-                "source": str(source or "").strip(),
-                "pending_execution_binding": True,
-            }
-
-    if execution_id:
-        delivery = execution_port.service().append_input(
-            execution_id,
-            actor=actor_id,
-            input=normalized_input,
-            control_id=control_id,
-            source_segment_id=execution_port.input_source_segment_id(resident_id, normalized_control_key),
-        )
-        status = str(delivery.get("status") or "").strip()
-        if status not in {"delivered", "pending"}:
-            raise RuntimeError(
-                str(delivery.get("error") or "无法把输入插入当前 Codex turn")
-            )
-        return {
-            "requested": True,
-            "status": status,
-            "resident_id": resident_id,
-            "execution_id": execution_id,
-            "control_id": control_id,
-            "source": str(source or "").strip(),
-        }
 
 
 def submit_active_turn_settings(

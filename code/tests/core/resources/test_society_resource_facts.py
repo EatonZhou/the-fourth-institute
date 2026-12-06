@@ -12,7 +12,7 @@ from management_portal.resources.server import ResourceServiceServer
 from management_portal.resources.service import ResourceService
 from management_portal.resources.transport import ResourceServiceClient
 from management_portal.resources.workspace.store import get_workspace_store
-from management_portal.society_service import resource_client
+from management_portal.society_service.resident.workspace_registration import registered_paths
 from tests.support.registry_support import write_projects
 from tests.support.runtime_configuration_support import configure_runtime
 
@@ -42,7 +42,7 @@ def test_workspace_with_unknown_deletion_date_hides_retired_path(tmp_path, monke
         server.server_close()
 
 
-def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
+def test_society_reads_owner_over_signed_socket(tmp_path):
     configure_runtime(signing_key_path=tmp_path / 'signing.key', component='resource')
     wid = 'workspace_010203040506'
     lid = 'lineage_010203040506'
@@ -66,8 +66,7 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
     thread.start()
     try:
         client = ResourceServiceClient(server.socket_path)
-        monkeypatch.setattr(resource_client, 'get_resource_service', lambda: client)
-        assert resource_client.workspace_paths_many([wid]) == {wid: path}
+        assert client.workspace_rows([wid])[wid]['path'] == path
         assert client.workspace_ancestors(path + '/item') == [{'workspace_id': wid, 'path': path}]
         assert client.lineage_creator(lid) == 'alice'
         assert [r['id'] for r in client.registered_projects()] == ['Example']
@@ -84,15 +83,13 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
         assert client.active_workspace_dependencies([wid]) == [wid]
         with workspaces.database.transaction() as conn:
             workspaces.mark_deleted(wid, deleted_at='2026-01-01T00:00:00Z', deleted_by='alice', connection=conn)
-            assert resource_client.workspace_paths_many([wid], include_deleted=True, connection=conn) == {wid: ''}
-            assert resource_client.workspace_paths_many([wid]) == {wid: path}
-        assert resource_client.workspace_paths_many([wid], include_deleted=True) == {wid: ''}
+            assert registered_paths([wid], include_deleted=True, connection=conn) == {wid: ''}
+            assert client.workspace_rows([wid])[wid]['path'] == path
         assert client.workspace_rows([wid], include_deleted=True)[wid]['deleted_at'] == '2026-01-01T00:00:00Z'
         with pytest.raises(WorkspaceRetired) as retired:
             client.active_workspace_dependencies([wid])
         assert retired.value.details['action'] == 'reselect_workspace'
-        with pytest.raises(KeyError):
-            resource_client.workspace_paths_many([wid])
+        assert client.workspace_rows([wid]) == {}
 
         with pytest.raises(PermissionError):
             client._exchange('resource.society.workspace_rows', {'workspace_ids': [wid], 'actor': 'alice'})

@@ -93,7 +93,7 @@ def world(monkeypatch, tmp_path, permissions):
          "directory": {"owner_id": "Old"}},
         {"id": "Taken", "path": str(projects / "Taken"), "status": "active"},
     ]})
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
 
     # Records in a Portal schema of this test database, and a history table.
     probe = _database_schema("rename_probe")
@@ -127,4 +127,4 @@ def world(monkeypatch, tmp_path, permissions):
            "permissions": permissions}
     with database.transaction() as connection:
         connection.execute(f'DROP SCHEMA IF EXISTS "{probe}" CASCADE')
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()

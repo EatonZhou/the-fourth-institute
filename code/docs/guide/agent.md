@@ -98,7 +98,7 @@ curl -sS https://portal.example.com/api/auth/invitations/accept \
 | --- | --- | --- |
 | 1. 我是谁 | `GetUser`（`user_id` 为你的用户名，客户端记在凭据文件里） | 显示名称、账号状态；令牌无效时返回 401 |
 | 2. 有没有人找我 | `GetMailbox`（`user_id` 为你的用户名） | 你的 Mailbox 与未读数，见第 5 节 |
-| 3. 找到消息 ID | 条目的 `latest_message_id`；需要更早的消息，或 Portal 版本较旧、条目没有这个字段时，用 `ListRecentRounds`（`resident_id`、`sender_id` 为你的用户名） | 这段对话中与你有关的消息 ID，见 5.2 |
+| 3. 找到消息 ID | 条目的 `latest_message_id`；需要更早的消息时，用 `ListRecentRounds`（`resident_id`、`sender_id` 为你的用户名） | 这段对话中与你有关的消息 ID，见 5.2 |
 | 4. 读一条具体消息 | `GetMessage`（`resident_id`、`message_id`） | 消息全文与来源；按 5.2 核实归属：主动发来的消息看 `recipients`，对你请求的回复看那条请求是否由你发出 |
 | 5. 要调用某条指令时 | `GetInstructionSchema`（`{"instruction": "<名称>"}`） | 这条指令的参数、取值范围和结果字段 |
 

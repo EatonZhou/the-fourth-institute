@@ -1,5 +1,6 @@
 """Reference FX for account visual comparison; never changes native balances."""
 from __future__ import annotations
+import logging
 import math
 import time
 import urllib.request
@@ -40,7 +41,8 @@ def collect(currencies, previous=None, *, now=None):
         rates = {currency: eur['CNY'] / rate for currency, rate in eur.items()}
         return {'base_currency': 'CNY', 'rates': rates, 'date': date, 'source': SOURCE,
                 'fetched_at': now, 'status': 'ok'}
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).warning('Reference FX refresh failed; retrying in 300 s (%s: %s)', type(exc).__name__, exc)
         # Preserve the original sample time; expired quotes never enable coins.
         return {**previous, 'status': 'cached' if previous.get('rates') else 'unavailable', 'retry_after': now + 300}
 

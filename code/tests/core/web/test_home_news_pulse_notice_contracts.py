@@ -13,6 +13,12 @@ from management_portal.web import serve_management_portal as portal
 from management_portal.web import http_overview
 
 
+def _publications():
+    """Every stored Pulse publication, read through the store's latest-first query."""
+    with portal_pulse_backend.pulse_publication_store.database().read() as connection:
+        return portal_pulse_backend.pulse_publication_store.latest_items(connection)
+
+
 @pytest.fixture(autouse=True)
 def daily_news_editions(monkeypatch):
     monkeypatch.setattr(http_overview, "daily_news_editions",
@@ -53,7 +59,7 @@ def test_pulse_publication_owner_identity_and_idempotency(tmp_path, monkeypatch)
         }},
     }))
     monkeypatch.setattr(pulse, "_summary_path", lambda period, key: summary if key == "fixture" else tmp_path / "missing.json")
-    monkeypatch.setattr(pulse, "get_home_payload", lambda actor: pulse._read_publications())
+    monkeypatch.setattr(pulse, "get_home_payload", lambda actor: {"items": _publications()})
     payload = {"source_period": "daily", "source_key": "fixture", "item_id": "one", "owner": "bob"}
     first = pulse.update_publication("alice", payload)
     second = pulse.update_publication("alice", payload)
@@ -67,7 +73,7 @@ def test_pulse_publication_owner_identity_and_idempotency(tmp_path, monkeypatch)
     item = {"action": "unpublish", "source_period": "daily", "source_key": "fixture", "item_id": "one"}
     with pytest.raises(PermissionError):
         pulse.update_publication("bob", item)
-    assert len(pulse._read_publications()["items"]) == 1
+    assert len(_publications()) == 1
     assert pulse.update_publication("alice", item)["items"] == []
 
 

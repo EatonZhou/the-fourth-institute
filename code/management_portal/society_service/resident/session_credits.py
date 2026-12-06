@@ -10,14 +10,6 @@ def human_actor(actor):
                 and not get_portal_access_store().is_service_actor(actor))
 
 
-def validate_consent(body, actor, target):
-    consent = body.get("credits_consent")
-    if consent is None:
-        return False
-    return validate_target_consent(consent, actor, target.account, target.provider,
-                                   body.get("idempotency_key") if body.get("target_account") else "")
-
-
 def validate_target_consent(consent, actor, account, provider, request_id):
     if not human_actor(actor):
         raise PermissionError("只有已登录的人类可以确认本次 Session 使用 credits")

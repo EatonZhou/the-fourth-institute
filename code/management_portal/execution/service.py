@@ -307,8 +307,9 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                     self._referenced_artifacts.clear()
                     self._recheck_artifact_references_at = time.monotonic() + 24 * 3600
                 cleanup = maintain(self.agent_data, self._referenced_artifacts)
-                if cleanup.candidates or cleanup.stopped != "complete":
-                    LOGGER.info("Harness artifact retention %s", cleanup)
+                # One count line per pass, also when nothing expired or every
+                # expired file is still referenced.
+                LOGGER.info("Harness artifact retention %s", cleanup)
                 result["harness_artifacts_removed"] = cleanup.removed
                 result["harness_artifact_bytes_removed"] = cleanup.removed_bytes
                 self._next_artifact_cleanup = time.monotonic() + (3600 if cleanup.stopped == "complete" else 60)

@@ -246,18 +246,18 @@ export default (() => {
   // createPreview builds the Preview panel. Its parts live in module scripts
   // that load before this one; previewPart(name) returns what a script
   // registers:
-  //   lineage_workbench_preview_documents.js  the document sessions and tabs,
+  //   lineage_workbench_preview_documents.mjs  the document sessions and tabs,
   //     restoring a saved document and opening one
-  //   lineage_workbench_preview_refresh.js  refreshing the open document when
+  //   lineage_workbench_preview_refresh.mjs  refreshing the open document when
   //     its file changes
-  //   lineage_workbench_preview_rendering.js  painting a document and the
+  //   lineage_workbench_preview_rendering.mjs  painting a document and the
   //     panel's title, path and actions
-  //   lineage_workbench_preview_editing.js  the code editor and saving
-  //   lineage_workbench_preview_files.js  the selected Resident's folder and
+  //   lineage_workbench_preview_editing.mjs  the code editor and saving
+  //   lineage_workbench_preview_files.mjs  the selected Resident's folder and
   //     files
-  //   lineage_workbench_preview_links.js  where a link points; opening local
+  //   lineage_workbench_preview_links.mjs  where a link points; opening local
   //     files, Workspaces and resources
-  //   lineage_workbench_preview_chat_links.js  links in Chat messages, the
+  //   lineage_workbench_preview_chat_links.mjs  links in Chat messages, the
   //     Preview host and the Chat view's workspace messages
   // createPreview holds the state the parts share, creates the parts in that
   // order and returns the panel's functions; a part that calls a function of a

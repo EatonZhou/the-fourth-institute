@@ -29,7 +29,7 @@ names.forEach(name=>assert.ok(parts[name],name));
     });
     await page.goto('http://watchboard-output.fixture.invalid');
     for(const name of ['portal_design_system','portal_themes','lineage_workbench']) await page.addStyleTag({url:'/static/'+name+'.css'});
-    for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface']) await page.addScriptTag({url:'/static/'+name+'.js'});
+    for(const name of ['portal_text.js','portal_state.js','portal_translations.js','portal_i18n.js','portal_ui_primitives.js','portal_overlay.js','portal_ui.js','portal_detail_surface.mjs']) await page.addScriptTag({url:'/static/'+name,...(name.endsWith('.mjs')?{type:'module'}:{})});
     await page.evaluate(parts=>{
       const $id=id=>document.getElementById(id),esc=PortalUIPrimitives.escapeHtml,portalUi=PortalUI;
       let watchboardModalDialog=null;

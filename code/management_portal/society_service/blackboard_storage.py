@@ -17,7 +17,6 @@ from management_common.location_records import located_record
 BOARD_KIND = "blackboard"
 ATTACH_KIND = "attach"
 ATTACH_ACCESS = ("read", "write", "read_write")
-BOARD_ID_PREFIX = "blackboard_"
 
 DEFAULT_MAX_ENTRIES = 200
 MAX_ENTRIES_LIMIT = 1000
@@ -80,24 +79,6 @@ def board_ids(value: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(str(item["id"]) for item in program.get("components") or [] if is_board(item))
 
 
-def is_binding(item: Mapping[str, Any], boards: frozenset[str]) -> bool:
-    """A wire that ends at a blackboard: an ``attach`` from a Resident, or a ``watch`` of an Event Source.
-
-    Board bindings use the normal graph edge identity and endpoints.
-    """
-
-    kind = str(item.get("kind") or item.get("type") or "")
-    return kind == ATTACH_KIND or (kind == "watch" and str(item.get("target") or "") in boards)
-
-
-def definition_objects(value: Mapping[str, Any]) -> tuple[list[dict], list[dict]]:
-    program = value.get("program") or {}
-    boards = [item for item in program.get("components") or [] if is_board(item)]
-    ids = board_ids(value)
-    bindings = [item for item in program.get("wires") or [] if is_binding(item, ids)]
-    return boards, bindings
-
-
 def clear_entries(connection, lineage_id, removed=None):
     query = "SELECT node_id FROM lineage_nodes WHERE lineage_id=%s AND node_type='blackboard'"
     args = [lineage_id]
@@ -154,10 +135,6 @@ def normalize_config(raw: object) -> dict[str, Any]:
     if description:
         result["description"] = description
     return result
-
-
-def new_board_id() -> str:
-    return BOARD_ID_PREFIX + secrets.token_hex(6)
 
 
 # --- Entries ------------------------------------------------------------------------------

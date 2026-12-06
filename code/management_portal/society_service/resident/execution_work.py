@@ -1354,13 +1354,6 @@ def thread(record: Mapping[str, object]) -> threading.Thread | None:
         return _THREADS.get(key(record))
 
 
-def track_current_thread(
-    record: Mapping[str, object],
-) -> None:
-    with _THREADS_LOCK:
-        _THREADS[key(record)] = threading.current_thread()
-
-
 def finish_current_thread(
     record: Mapping[str, object],
 ) -> bool:

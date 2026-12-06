@@ -29,7 +29,7 @@ from management_portal.society_service.resident import record_domain as resident
 from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
 
 
-from management_portal.society_service import project_domain; from management_portal.society_service.resident import access as resident_access, conversation_projection_domain as resident_conversation_projection_domain, domain_common as resident_domain_common, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, registration_domain as resident_registration_domain, session_backend_domain as resident_session_backend_domain, workspace_domain as resident_workspace_domain
+from management_portal.society_service import project_domain; from management_portal.society_service.resident import access as resident_access, domain_common as resident_domain_common, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, registration_domain as resident_registration_domain, session_backend_domain as resident_session_backend_domain, workspace_domain as resident_workspace_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from management_portal.society_service import project_folders
 
@@ -616,6 +616,7 @@ def test_lineage_project_move_reprojects_resident_and_workspace_resources(
     """Lineage 换 Project 后，Resident 与 Workspace 资源按新 Project 重新投影
 
     :design: decision_3e07c6d35cac"""
+    from management_portal.resources.workspace.store import get_workspace_store
     published = []
     sync_bundles = resource_client.sync_resident_resource_bundles
 
@@ -673,9 +674,8 @@ def test_lineage_project_move_reprojects_resident_and_workspace_resources(
     assert Path(projected["owned_workspace"]["path"]) == owned_workspace.resolve()
     assert projected["owned_workspace_id"] == stored["owned_workspace_id"]
     assert resident_catalog.default_cwd_path(projected)
-    assert resource_client.workspace_paths_many([projected["owned_workspace_id"]]) == {
-        projected["owned_workspace_id"]: str(owned_workspace.resolve()),
-    }
+    assert get_workspace_store().rows([projected["owned_workspace_id"]])[projected["owned_workspace_id"]]["path"] == str(
+        owned_workspace.resolve())
     assert store.resident_resource_projection_pending(resident_id)
     assert pub.publish_batch(worker) == 1
     queued = next(item for item in reversed(published) if item["resident_id"] == resident_id)
@@ -704,9 +704,8 @@ def test_lineage_project_move_reprojects_resident_and_workspace_resources(
     assert Path(remapped_record["default_cwd"]) == owned_workspace.resolve()
     assert Path(remapped_record["owned_workspace"]["path"]) == owned_workspace.resolve()
     assert remapped_record["owned_workspace_id"] == stored["owned_workspace_id"]
-    assert resource_client.workspace_paths_many([remapped_record["owned_workspace_id"]]) == {
-        remapped_record["owned_workspace_id"]: str(owned_workspace.resolve()),
-    }
+    assert get_workspace_store().rows([remapped_record["owned_workspace_id"]])[remapped_record["owned_workspace_id"]]["path"] == str(
+        owned_workspace.resolve())
     assert resident_catalog.default_cwd_path(remapped_record)
     assert remapped_record["owned_workspace_id"]
     assert store.resident_resource_projection_pending(resident_id)
@@ -773,6 +772,10 @@ def test_leader_resident_rename_preserves_lineage_identity_and_refreshes_hatg(
         if item["id"] == resident_id
     )
     assert persisted_resident_node["title"] == "After rename"
+
+
+def _registered(registry, resident_id):
+    return next((item for item in registry["residents"] if item["resident_id"] == resident_id), None)
 
 
 def _rename(name, record, title, *, key, version=None, caller="sample_admin", entry="web"):
@@ -1155,7 +1158,7 @@ def test_lineage_fork_creation_returns_lightweight_result_without_family_rewrite
     registry = resident_lineage.snapshot(
         resident_record_domain.find_resident(record["resident_id"])
     )
-    created = resident_lineage.find_in_snapshot(
+    created = _registered(
         registry,
         result["resident_id"],
     )
@@ -1312,8 +1315,8 @@ def test_cross_lineage_context_fork_keeps_external_source_as_provenance(
         })
     assert external_message_id not in {
         item["message_id"]
-        for item in resident_conversation_projection_domain.resident_conversation_messages(
-            source_resident_record,
+        for item in resident_conversation_stream.get_repository().read_messages(
+            source_resident_record["resident_id"],
             limit=MAX_TIMELINE_ITEMS,
         )
     }
@@ -1326,7 +1329,7 @@ def test_cross_lineage_context_fork_keeps_external_source_as_provenance(
 
     target_record = resident_record_domain.find_resident(target["resident_id"])
     registry = resident_lineage.snapshot(target_record)
-    created = resident_lineage.find_in_snapshot(
+    created = _registered(
         registry,
         result["resident_id"],
     )
@@ -1401,7 +1404,7 @@ def test_generated_fork_title_can_adopt_the_existing_lineage_name(
     initial_registry = resident_lineage.snapshot(
         resident_record_domain.find_resident(record["resident_id"])
     )
-    initial_resident = resident_lineage.find_in_snapshot(initial_registry, created_resident_id)
+    initial_resident = _registered(initial_registry, created_resident_id)
 
     before = resident_domain.resident_title_map(identities)
     adopted = resident_domain.adopt_generated_resident_title(
@@ -1418,7 +1421,7 @@ def test_generated_fork_title_can_adopt_the_existing_lineage_name(
     adopted_registry = resident_lineage.snapshot(
         resident_record_domain.find_resident(record["resident_id"])
     )
-    adopted_resident = resident_lineage.find_in_snapshot(adopted_registry, created_resident_id)
+    adopted_resident = _registered(adopted_registry, created_resident_id)
 
     assert before[(record["resident_id"], "")] == "方案主节点"
     assert initial_resident["title_origin"] == "generated"
@@ -2007,9 +2010,9 @@ def test_existing_resident_id_cannot_cross_lineage_boundaries(future_creation_st
     with pytest.raises(PermissionError, match="不属于目标 Lineage"):
         lineage_state.authorize_lineage_resident_principal(second["lineage_id"], resident_id)
     with pytest.raises(ValueError, match="不能独立增加或移除"):
-        lineage_graph_edits.apply_lineage_graph_patch(second["lineage_id"], {
+        lineage_graph_edits._apply_lineage_graph_patch(second["lineage_id"], {
             "patch": {"nodes": [existing["node"]]}, "expected_revision": second["revision"],
-        }, "sample_admin")
+        }, "sample_admin", synchronize_external_projections=True)
 
 
 def test_fork_appears_in_lineage_without_separate_graph_membership(future_creation_store: Path) -> None:
@@ -2047,7 +2050,8 @@ def test_fork_appears_in_lineage_without_separate_graph_membership(future_creati
     with pytest.raises(PermissionError, match="当前 Leader"):
         lineage_state.authorize_lineage_resident_principal(created["lineage_id"], generated_id, require_leader=True)
     with pytest.raises(ValueError, match="不能独立增加或移除"):
-        lineage_graph_edits.apply_lineage_graph_patch(created["lineage_id"], {"patch": {"nodes": [nodes[root["resident_id"]]]}}, "sample_admin")
+        lineage_graph_edits._apply_lineage_graph_patch(created["lineage_id"], {"patch": {"nodes": [nodes[root["resident_id"]]]}}, "sample_admin",
+                                                       synchronize_external_projections=True)
 
 
 def _trace_prompt(record, job):

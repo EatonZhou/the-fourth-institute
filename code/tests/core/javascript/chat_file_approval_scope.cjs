@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // Production panel, renderer and styles; isolated native snapshots, no live input.
 const assert = require('node:assert/strict');
@@ -31,7 +32,7 @@ const routes = execFileSync('python3', ['-c',
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routes;
     else if (modules.includes(name) || PORTAL_COMPONENTS_STYLES.some(style => name === `${style}.css`)) {
-      body = fs.readFileSync(fixtureStaticPath(name));
+      body = nativeScript(fixtureStaticPath(name));
       if (name.endsWith('.css')) type = 'text/css';
     }
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'unexpected request');

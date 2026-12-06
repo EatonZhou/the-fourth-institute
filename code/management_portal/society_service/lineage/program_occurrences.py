@@ -12,33 +12,7 @@ from management_common.limit_contract import (
     limit_reached, limit_remaining, normalize_optional_limit,
 )
 from . import program_runtime as lineage_program_runtime
-from .program_runtime import MAX_EVENT_CURSORS, MAX_EVENT_FIRE_CURSORS, _iso_now, _item_id
-
-
-def claim_event(
-    lineage_id: str,
-    event_source_id: str,
-    cursor: str,
-) -> bool:
-    """Atomically claim one source occurrence.
-
-    The cursor is only a bounded dedupe token. It contains no reply,
-    Workspace content, file body, Packet, or replayable snapshot.
-    """
-
-    source_id = _item_id(event_source_id, field="event_source_id")
-    clean_cursor = _item_id(cursor, field="event cursor")
-    with lineage_program_runtime._runtime_transaction(lineage_id) as runtime:
-        source = runtime["event_sources"].setdefault(
-            source_id,
-            {"consumed_cursors": []},
-        )
-        cursors = list(source.get("consumed_cursors") or [])
-        if clean_cursor in cursors:
-            return False
-        cursors.append(clean_cursor)
-        source["consumed_cursors"] = cursors[-MAX_EVENT_CURSORS:]
-    return True
+from .program_runtime import MAX_EVENT_FIRE_CURSORS, _iso_now, _item_id
 
 
 def claim_event_occurrence(

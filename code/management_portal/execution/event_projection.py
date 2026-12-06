@@ -337,18 +337,6 @@ def _messages_and_activity(
     return outputs, activity
 
 
-def execution_outputs_from_events(
-    events: Iterable[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Return completed agent text outputs carried by Execution events."""
-
-    objects = _sequenced(events)
-    if not objects:
-        return []
-    details = runtime_details_from_objects(objects, include_updates=True, limit=0)
-    return _messages_and_activity(details, "")[0]
-
-
 def execution_projection_from_path(
     path: Path,
     *,

@@ -80,19 +80,19 @@ export default (() => {
   // createMenu builds the Resident Menu's dialog. Its parts live in module
   // scripts that load before the Menu opens; menuPart(name) returns what a
   // script registers:
-  //   portal_resident_menu_tabs.js  the Settings, Harness, Package, Mailbox
+  //   portal_resident_menu_tabs.mjs  the Settings, Harness, Package, Mailbox
   //     and Work Journal tabs and switching between them
-  //   portal_resident_menu_resident.js  one Resident's Menu: opening, leaving
+  //   portal_resident_menu_resident.mjs  one Resident's Menu: opening, leaving
   //     and disposing it, the status line, rename, intake and removal
-  //   portal_resident_menu_transfer.js  moving the Resident to another Lineage
-  //   portal_resident_menu_family.js  a Family facade's settings and members
-  //   portal_resident_menu_group.js  a Function Block's Menu and its tabs
-  //   portal_resident_menu_identity.js  the pin and the avatar editor
-  //   portal_resident_menu_journal.js  the Work Journal tab
-  //   portal_resident_menu_duties.js  the Duties tab: the Resident's duties and system duties
-  //   portal_resident_menu_memory.js  the Memory tab: what enters its context, by memory level
-  //   portal_resident_menu_runtime.js  the Session ID and runtime settings
-  //   portal_resident_menu_events.js  the listeners of the dialog's controls
+  //   portal_resident_menu_transfer.mjs  moving the Resident to another Lineage
+  //   portal_resident_menu_family.mjs  a Family facade's settings and members
+  //   portal_resident_menu_group.mjs  a Function Block's Menu and its tabs
+  //   portal_resident_menu_identity.mjs  the pin and the avatar editor
+  //   portal_resident_menu_journal.mjs  the Work Journal tab
+  //   portal_resident_menu_duties.mjs  the Duties tab: the Resident's duties and system duties
+  //   portal_resident_menu_memory.mjs  the Memory tab: what enters its context, by memory level
+  //   portal_resident_menu_runtime.mjs  the Session ID and runtime settings
+  //   portal_resident_menu_events.mjs  the listeners of the dialog's controls
   // createMenu builds the dialog and its controller, holds the state the parts
   // share, creates the parts in that order and returns the Menu; a part that
   // calls a function of a part created after it gets an arrow forwarding the

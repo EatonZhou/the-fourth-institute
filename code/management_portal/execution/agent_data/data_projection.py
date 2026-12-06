@@ -1,6 +1,7 @@
 """The AgentData projection of running executions into canonical Segments."""
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import replace
 from typing import Any, Mapping
@@ -18,6 +19,8 @@ from ..contracts import ExecutionRequest
 from ..control_messages import HARNESS_CONTROL_EVENT
 from ..recovery_messages import RECOVERY_INPUT_EVENT, recovery_input_message
 from ..session.manager import RuntimeSession
+
+LOGGER = logging.getLogger(__name__)
 
 
 class AgentDataProjector:
@@ -351,6 +354,9 @@ class AgentDataProjector:
             return
 
         self.output.observe_output(projection, event, created_at, turn_id)
+        if projection.held_subagents:
+            # A root tool call can prove a held subagent's parent.
+            self._release_held_subagents(projection, provider=provider)
 
         if method == "thread/compacted" or event_type == "compacted":
             replacement = (
@@ -368,58 +374,136 @@ class AgentDataProjector:
     def _observe_subagent_event(
         self, projection: ExecutionProjection, *, provider: str, event: Mapping[str, Any],
     ) -> None:
-        """Record a subagent's event in its own trace, under the parent the event establishes."""
+        """Record a subagent's event in its own trace, under the parent its ancestry proves.
+
+        A subagent trace always has its parent. An event whose ancestry is not
+        proven yet is held, in order with its trace's later events, until an
+        event or a tool call of this stream proves it. When the stream ends,
+        the root takes the traces still held: it is the proven ancestor of
+        every trace in its stream.
+        """
         params = event.get("params") or {}
         key = str(params.get("traceKey") or params.get("parentToolUseId") or "")
-        child_event = params.get("event")
-        if not key or not isinstance(child_event, Mapping):
+        if not key or not isinstance(params.get("event"), Mapping):
             return
-        # Agent ownership is independent of sequence storage. Adapters that
-        # know a full ancestry supply it even if a parent has not emitted yet.
-        parent_id = None
+        ancestry = self._subagent_ancestry(projection, key, params)
+        held = projection.held_subagents.get(key)
+        if ancestry is None and held is None:
+            # Missing evidence on reconnect cannot erase an established edge.
+            existing = self.store.agent(self.store.subagent_id(projection.agent_id, key))
+            if existing:
+                ancestry = (existing["parent_agent_id"], [])
+        if ancestry is None:
+            self._hold_subagent_event(projection, key, params, event)
+            return
+        self._record_subagent_events(projection, key, ancestry, [*(held or {}).get("events", ()), event],
+                                     provider=provider)
+        self._release_held_subagents(projection, provider=provider)
+
+    def _subagent_ancestry(
+        self, projection: ExecutionProjection, key: str, params: Mapping[str, Any],
+    ) -> tuple[str, list[tuple[str, str]]] | None:
+        """The parent an event proves for its trace and the ancestors to register first; None if unproven."""
+        root = projection.agent_id
         ancestors = params.get("ancestorTraceKeys")
         if isinstance(ancestors, list):
-            # An explicit empty chain proves that the root is the parent.
-            parent_id = projection.agent_id
+            # A full chain proves every edge, even before a parent emits. An
+            # explicit empty chain proves that the root is the parent.
+            if key in [str(ancestor) for ancestor in ancestors]:
+                raise ValueError("Invalid Agent parent")
+            parent_id, registered = root, []
             for ancestor in ancestors:
-                ancestor_id = self.store.subagent_id(projection.agent_id, str(ancestor))
-                self.store.ensure_agent(ancestor_id, sequence_kind="subagent_trace",
-                                        parent_agent_id=parent_id, actor_ref=provider)
+                ancestor_id = self.store.subagent_id(root, str(ancestor))
+                registered.append((ancestor_id, parent_id))
                 parent_id = ancestor_id
-        elif params.get("parentTraceKey"):
-            # A direct edge does not establish the parent's own ancestry.
-            parent_id = self.store.subagent_id(projection.agent_id, str(params["parentTraceKey"]))
-            if not self.store.agent(parent_id):
-                self.store.ensure_agent(parent_id, sequence_kind="subagent_trace", actor_ref=provider)
-        else:
-            call = str(params.get("parentToolUseId") or "")
-            if call and call in projection.tools:
-                parent_id = projection.agent_id
-            else:
-                for candidate in projection.children.values():
-                    # A fork may echo its spawning call in its own trace.
-                    # That copy cannot prove self-parentage or override a
-                    # call observed in the root's own stream.
-                    if candidate.trace_key != key and call and call in candidate.tools:
-                        parent_id = self.store.subagent_id(projection.agent_id, candidate.trace_key)
-                        break
-        child_id = self.store.subagent_id(projection.agent_id, key)
-        # Missing evidence on reconnect cannot erase an established edge.
-        existing = self.store.agent(child_id)
-        if existing and parent_id is None:
-            parent_id = existing["parent_agent_id"]
-        self.store.ensure_agent(child_id, sequence_kind="subagent_trace",
+            return parent_id, registered
+        if params.get("parentTraceKey"):
+            # A direct edge proves the child's parent; the parent's own
+            # ancestry is proven once the parent trace is recorded.
+            if str(params["parentTraceKey"]) == key:
+                raise ValueError("Invalid Agent parent")
+            parent_id = self.store.subagent_id(root, str(params["parentTraceKey"]))
+            return (parent_id, []) if self.store.agent(parent_id) else None
+        call = str(params.get("parentToolUseId") or "")
+        if call and call in projection.tools:
+            return root, []
+        for candidate in projection.children.values():
+            # A fork may echo its spawning call in its own trace. That copy
+            # cannot prove self-parentage or override a call observed in the
+            # root's own stream.
+            if candidate.trace_key != key and call and call in candidate.tools:
+                return self.store.subagent_id(root, candidate.trace_key), []
+        return None
+
+    @staticmethod
+    def _hold_subagent_event(
+        projection: ExecutionProjection, key: str, params: Mapping[str, Any], event: Mapping[str, Any],
+    ) -> None:
+        parent_key = str(params.get("parentTraceKey") or "")
+        # Two traces waiting on each other would never be proven.
+        waiting = parent_key
+        while waiting:
+            if waiting == key:
+                raise ValueError("Agent parent would form a cycle")
+            waiting = (projection.held_subagents.get(waiting) or {}).get("parent_key", "")
+        entry = projection.held_subagents.setdefault(key, {"events": [], "parent_key": ""})
+        entry["events"].append(event)
+        if parent_key:
+            entry["parent_key"] = parent_key
+
+    def _record_subagent_events(
+        self, projection: ExecutionProjection, key: str, ancestry: tuple[str, list[tuple[str, str]]],
+        events: list[Mapping[str, Any]], *, provider: str,
+    ) -> None:
+        parent_id, registered = ancestry
+        for agent_id, agent_parent in registered:
+            self.store.ensure_agent(agent_id, sequence_kind="subagent_trace",
+                                    parent_agent_id=agent_parent, actor_ref=provider)
+        self.store.ensure_agent(self.store.subagent_id(projection.agent_id, key), sequence_kind="subagent_trace",
                                 parent_agent_id=parent_id, actor_ref=provider)
-        child = projection.children.get(key)
-        if child is None:
-            child = replace(
-                projection, trace_key=key,
-                subagent={"parent_tool_use_id": str(params.get("parentToolUseId") or key),
-                          "subagent_id": str(params.get("agentId") or "")},
-                children={}, tools={}, persisted_segments=set(),
-            )
-            projection.children[key] = child
-        self.output.observe_output(child, child_event, event_created_at(event), event_turn_id(child_event) or projection.turn_id)
+        projection.held_subagents.pop(key, None)
+        for event in events:
+            params = event.get("params") or {}
+            child_event = params["event"]
+            child = projection.children.get(key)
+            if child is None:
+                child = replace(
+                    projection, trace_key=key,
+                    subagent={"parent_tool_use_id": str(params.get("parentToolUseId") or key),
+                              "subagent_id": str(params.get("agentId") or "")},
+                    children={}, tools={}, persisted_segments=set(), held_subagents={},
+                )
+                projection.children[key] = child
+            self.output.observe_output(child, child_event, event_created_at(event),
+                                       event_turn_id(child_event) or projection.turn_id)
+
+    def _release_held_subagents(self, projection: ExecutionProjection, *, provider: str, final: bool = False) -> None:
+        """Record held traces whose ancestry this stream has proven since; at its end, under the root."""
+        progressed = True
+        while projection.held_subagents and progressed:
+            progressed = False
+            for key, entry in list(projection.held_subagents.items()):
+                ancestry = None
+                for event in entry["events"]:
+                    ancestry = self._subagent_ancestry(projection, key, event.get("params") or {})
+                    if ancestry is not None:
+                        break
+                if ancestry is None:
+                    existing = self.store.agent(self.store.subagent_id(projection.agent_id, key))
+                    if existing:
+                        ancestry = (existing["parent_agent_id"], [])
+                if ancestry is None and final:
+                    parent_key = entry["parent_key"]
+                    if parent_key in projection.held_subagents:
+                        continue  # Its parent is placed first.
+                    if parent_key:
+                        parent_id = self.store.subagent_id(projection.agent_id, parent_key)
+                        ancestry = (parent_id, [(parent_id, projection.agent_id)])
+                    else:
+                        ancestry = (projection.agent_id, [])
+                if ancestry is not None:
+                    self._record_subagent_events(projection, key, ancestry, entry["events"], provider=provider)
+                    progressed = True
 
     def complete(
         self,
@@ -483,6 +567,15 @@ class AgentDataProjector:
         return projection.compaction_segment_id if operation == "compact" else ""
 
     def discard(self, execution_id: str) -> None:
+        with self._lock:
+            projection = self._active.get(str(execution_id or ""))
+        if projection is not None and projection.held_subagents:
+            # The stream ended: the root is the proven ancestor of what it still holds.
+            try:
+                self._release_held_subagents(projection, provider=projection.provider or projection.request.provider,
+                                             final=True)
+            except Exception:
+                LOGGER.exception("Could not record held subagent events of %s", execution_id)
         with self._lock:
             projection = self._active.get(str(execution_id or ""))
             if projection is not None:

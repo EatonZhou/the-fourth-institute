@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
-from management_portal.society_service.graph import runtime as component_runtime, path_observation as trigger_path_observation, paths as trigger_paths; from management_portal.society_service.lineage import domain as lineage_domain, graph_edits as lineage_graph_edits, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_authoring as lineage_program_authoring, program_diagnostics as lineage_program_diagnostics, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue, reads as lineage_reads, resident_controls as lineage_resident_controls, state as lineage_state
+from management_portal.society_service.graph import runtime as component_runtime, path_observation as trigger_path_observation, paths as trigger_paths; from management_portal.society_service.lineage import domain as lineage_domain, graph_edits as lineage_graph_edits, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_diagnostics as lineage_program_diagnostics, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue, reads as lineage_reads, resident_controls as lineage_resident_controls, state as lineage_state
 from management_portal.society_service.isa import build_kernel, definition, runs
 from management_portal.society_service.lineage.program_packet_routing import input_prompt
 from tests.support.lineage_primitives_test_support import primitive_store, ACTOR, WORK_A
@@ -184,7 +184,8 @@ def test_queue_pressure_baselines_before_crossing(primitive_store):
 
 def test_default_event_source_uses_work_finished():
     """新建事件源默认监听 resident.work_finished"""
-    assert lineage_program_authoring.new_component_details({"kind": "event_source"})[3]["event_type"] == "resident.work_finished"
+    from management_portal.society_service.lineage import program_components as lineage_program_components
+    assert lineage_program_components._event_source_config({})["event_type"] == "resident.work_finished"
 
 
 @pytest.mark.parametrize("from_source", ["event.payload.prompt", "packet.message.text"])

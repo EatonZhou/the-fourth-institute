@@ -118,15 +118,6 @@ def turn_control_kind(payload: dict[str, Any]) -> str:
     raise ValueError("invalid turn control action or fields")
 
 
-def control_family(label: object) -> str:
-    """Extract the family of a versioned tag for typed experiment metadata."""
-    if isinstance(label, str):
-        family, separator, revision = label.rpartition(".v")
-        if separator and revision.isascii() and revision.isdecimal():
-            return family
-    return ""
-
-
 @dataclass(frozen=True)
 class InputMedia:
     """Provider-neutral media attached to one execution input."""

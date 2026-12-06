@@ -58,7 +58,8 @@ def cold_registry_with_directory_guards():
     """Retained guarded owner tables can precede registry startup/upgrade."""
     from tests.support.directory_fixture_support import install_directory_owners
     from management_common.directory import dependencies as directory_dependencies
-    from management_portal.resources.registry_store import get_registry_store, reset_registry_store_for_tests
+    from management_portal.resources.registry_store import get_registry_store
+    from tests.support.runtime_owner_support import reset_registry_store
 
     state = install_directory_owners()
     registry = get_registry_store()
@@ -69,5 +70,5 @@ def cold_registry_with_directory_guards():
     with registry.database.transaction() as connection:
         connection.execute("DELETE FROM registry_meta WHERE key=ANY(%s)",
                            (['directory_ownership_v1', 'directory_ownership_locations_v2'],))
-    reset_registry_store_for_tests()
+    reset_registry_store()
     assert not get_registry_store()._ready

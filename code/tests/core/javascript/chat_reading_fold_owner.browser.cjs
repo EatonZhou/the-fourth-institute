@@ -27,7 +27,7 @@ const styles = ['portal_themes.css', 'portal_design_system.css', 'portal_compone
         + styles.map(n => `<link rel="stylesheet" href="/${n}">`).join('')
         + '<style>body{display:flex;margin:0}section{height:650px;min-width:0}#first{width:65vw}#second{width:35vw}</style>'
         + '<section id="first"></section><section id="second"></section><script src="/routes.js"></script>'
-        + globals.map(n => `<script src="/${n}"></script>`).join('')
+        + globals.map(n => `<script${n.endsWith('.mjs') ? ' type="module"' : ''} src="/${n}"></script>`).join('')
         + '<script type="module">import Workspace from "/portal_chat_workspace.mjs"; window.Workspace = Workspace;</script>';
     } else if (name === 'routes.js') body = routeScript;
     else {

@@ -55,7 +55,7 @@ def run(task_id, payload):
         from management_portal.execution.providers.failures import failure_code, is_egress_block_failure, is_network_failure
         error = get_repository().input_state(rid, mid).get("error") or {}
         if (is_network_failure(error) or is_egress_block_failure(error) or failure_code(error) in {"network", "timeout"}
-                or entry.get("pending_restart") or entry.get("provider_update")):
+                or entry.get("provider_update")):
             if int(entry.get("attempts") or 0) < work_recovery.MAX_RECOVERY_ATTEMPTS or entry.get("provider_update"):
                 return work_recovery.RECHECK_SECONDS
     if entries(record, mid).get(mid, {}).get("provider_update"):

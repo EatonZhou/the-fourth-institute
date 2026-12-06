@@ -70,7 +70,7 @@ Hooks:
     view's ``styles``. The contribution's ``module`` exports
     ``mountNativeView(host)`` and returns the view controller. The page's activity
     rail lists the installed views (``http_portal_pages.py``,
-    ``static/development_workspace.js``).
+    ``static/development_workspace.mjs``).
 ``web.home_panel``
     The path of an HTML fragment with the feature's panel on Home: its
     markup, styles and script.  Home inserts the installed fragments before
@@ -84,7 +84,7 @@ Hooks:
 ``workbench.builtin``
     The built-in business workbench the feature provides: a dict with
     ``name``, ``title``, ``path`` and ``description``.  Opening ``path``
-    initializes its authoritative entry (``static/portal_projections.js``).
+    initializes its authoritative entry (``static/portal_projections.mjs``).
 
 ``project.relations`` ``(project_id, new_project_id="", *, write=True) -> list[str]``
     Re-point the feature's references to a Project at its new ID, or drop
@@ -212,6 +212,7 @@ CORE_AREAS = (
         title='Workbench',
         order=14,
         contributions={'state.declarations': 'management_portal.workbench.tables:STATE',
+                       'state.cleanup.Web.workbench:workbench': 'management_portal.workbench.derived_rows:cleanup_objects',
                        'state.cleanup.Web.workbench:user': 'management_portal.workbench.derived_rows:cleanup_objects',
                        'state.cleanup.Web.workbench:resident': 'management_portal.workbench.derived_rows:cleanup_objects',
                        'state.cleanup.Web.workbench:lineage': 'management_portal.workbench.derived_rows:cleanup_objects',

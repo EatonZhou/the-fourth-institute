@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-20'
 version:
-  number: 52
+  number: 53
   created_at: "2026-10-20"
   created_by:
     user: ""
     agent: "resident_977d1a613d44"
-  updated_at: "2026-12-05T19:22:02Z"
+  updated_at: "2026-12-06T05:39:53Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -359,7 +359,7 @@ Provider 安装器在本程序 `dependencies/providers` 直接创建的已知 `*
 
 Portal 管理在网络设置之后提供「Portal 实例」页面，用来查看本机的实例，并启动或关闭它们。
 
-- **权限**：只有当前站点的 Portal 管理员可以读取同一主机的实例列表，并提交启动、关闭请求。
+- **权限**：只有当前站点的 Portal 管理员可以读取同一主机的实例列表，并提交启动、关闭请求。这项检查按账号分类进行，权限系统关闭时同样只对 Portal 管理员开放。
 - **服务器接受的输入**：只有实例名称和 start/stop。不接受客户端指定的路径、命令，也不接受删除或安装操作。
 - **列出哪些实例**：只列出本机实例登记中、并且清单能正常读取的实例。
 

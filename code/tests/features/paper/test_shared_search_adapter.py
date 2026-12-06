@@ -40,7 +40,7 @@ def test_every_surface_uses_authoritative_actor_inline_candidates_and_receipt(su
     current = jobs.getter(first['search_id'])
     assert current['status'] == 'done'
     assert len(current['results']) == 1
-    receipt = shared_search_invocation.read_shared_search_plan(job=current, surface=jobs.surface)
+    receipt = jobs.plan(current)
     assert 'service_invocation' not in current
     assert receipt['created_by'] == 'alice'
     assert current['message_id'] == receipt['message_id']

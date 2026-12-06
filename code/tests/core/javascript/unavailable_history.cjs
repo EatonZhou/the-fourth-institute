@@ -1,5 +1,6 @@
 "use strict";
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -11,7 +12,7 @@ const { chatWorkspaceScripts } = require("./chat_workspace_modules.cjs");
 const { portalWorkbenchScripts } = require("./portal_workbench_scripts.cjs");
 
 const repo = process.env.TAU_CODE_ROOT || path.resolve(__dirname, "../../..");
-const source = name => fs.readFileSync(fixtureStaticPath(name), "utf8");
+const source = name => nativeScript(fixtureStaticPath(name));
 const routeScript = execFileSync("python3", ["-c", "from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())"], { cwd: repo, encoding: "utf8" });
 const AMA = "resident_111111111111", FACADE = "resident_222222222222", LINEAGE = "lineage_aaaaaaaaaaaa";
 const drain = () => new Promise(resolve => setImmediate(resolve));

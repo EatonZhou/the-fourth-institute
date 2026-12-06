@@ -20,7 +20,7 @@ from management_portal.society_service import lifecycle
 from management_portal.society_service.resident import domain as backend
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service import execution_client
-from tests.support.resident_execution_test_support import _message_text
+from tests.support.resident_execution_test_support import _message_text, track_current_thread
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
@@ -259,7 +259,7 @@ def test_lineage_projects_terminal_execution_without_harness_recovery(resident_r
     current_harness = resident_runtime_domain.read_resident_runtime_settings(resident_record)['agent_harness']
     assert current_harness['mode'] == mode
     assert current_harness['features']['provider_error_continue']['enabled'] is enabled
-    resident_execution_work.track_current_thread(resident_record)
+    track_current_thread(resident_record)
     resident_execution_domain.run_resident_execution(*prepared)
     assert len(requests) == 1
     assert repository.input_state(resident_id, message_id)['state'] == first_status
@@ -591,7 +591,8 @@ def test_live_waiter_is_not_reprojected_or_queried_by_recovery(
 
     monkeypatch.setattr(resident_execution_work, "publish_conversation_state", forbidden_work)
     monkeypatch.setattr(resident_execution_work, "execution_snapshot", forbidden_work)
-    assert resident_input_queue_domain.active_resident_execution(resident_record)['execution_id'] == job['execution_id']
+    projected = resident_execution_work.read(resident_record)
+    assert resident_execution_work.is_active(projected) and projected['execution_id'] == job['execution_id']
     assert backend.resume_resident_execution(resident_id)["residents"] == 0
 
 

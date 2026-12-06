@@ -315,7 +315,7 @@ GET /api/tool-settings 投影已安装应用目录；带 resident_id 时回读�
 
 内置工具引用选择现有 Harness 执行入口，不通过配置正文安装可执行代码。Skill 按 skills 区域与当前 Resident 资源权限解析，受既有 Prompt 注入时机控制；列表引用、正文发送、Provider 接受是不同观察。Markdown 可以说明与强调 `hatg_instruction` 的用法，实际参数和调用仍由正式 ISA 执行。
 
-MCP 连接是可授权读取的 JSON 资源，schema 为 `tfi.mcp-connection.v1`，字段为 `protocol_version`、可选 `timeout_seconds` 和 `transport`。当前协议版本支持 2025-06-18；stdio 用绝对 command、argv、显式 env_allowlist，env 值是凭据资源 `{ref}`；streamable_http 用 url 与 headers 的凭据资源 `{ref}`。配置不写凭据正文。HTTP 支持 POST 的 JSON/SSE 响应，远程 HTTPS、loopback HTTP；不支持旧 HTTP+SSE、OAuth 获取刷新、GET 长订阅、自动重连重放或远端 schema 引用。prompts/resources 不自动注入。
+MCP 连接是可授权读取的 JSON 资源，schema 为 `tfi.mcp-connection.v1`，字段为 `protocol_version`、可选 `timeout_seconds` 和 `transport`。支持的协议版本为 `2025-06-18`；stdio 用绝对 command、argv、显式 env_allowlist，env 值是凭据资源 `{ref}`；streamable_http 用 url 与 headers 的凭据资源 `{ref}`。配置不写凭据正文。HTTP 支持 POST 的 JSON/SSE 响应，远程 HTTPS、loopback HTTP；不支持旧 HTTP+SSE、OAuth 获取刷新、GET 长订阅、自动重连重放或远端 schema 引用。prompts/resources 不自动注入。
 
 每次执行把配置摘要、工具声明摘要、MCP 非秘密连接与完整工具定义摘要、别名和 Prompt 来源记录入现有 execution/checkpoint。恢复时，Resident 能力配置摘要或冻结的 MCP 连接与工具定义改变，拒绝沿原执行继续（`Resident capability configuration changed during execution recovery`）。Portal 内置工具的定义随代码发布改变时不拒绝：发布重启 Worker 时正在执行的轮次常会遇到这种情况，例如内置工具说明或参数随代码更新，声明摘要会相应变化。这时执行用新定义继续，checkpoint 保留原快照，并发出 `resident_capability_contract_changed` 事件，按别名列出新增、移除或改变的工具。凭据引用的权限与内容在调用时重新读取。已停用能力在实际 handler 入口拒绝；模型记住旧名称不构成授权。
 

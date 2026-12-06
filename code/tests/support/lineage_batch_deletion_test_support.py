@@ -16,7 +16,7 @@ def deletion_set(future_creation_store):
         lineage_id, _new_session_payload("Second member"), "sample_admin",
     )["resident"]["resident_id"]
     component = graph_changes.create_component(
-        lineage_id, {"kind": "event_source", "title": "Batch event"}, "sample_admin",
+        lineage_id, {"kind": "event_source", "title": "Batch event", "config": {}}, "sample_admin",
     )["component"]
     store = resident_catalog.get_catalog().state_store
     reset_kernels()

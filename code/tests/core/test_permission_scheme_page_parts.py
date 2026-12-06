@@ -13,24 +13,22 @@ STATIC = Path(__file__).resolve().parents[2] / "management_portal" / "static"
 
 def test_scheme_page_loads_without_a_system_change_callback():
     """读取与刷新均使用服务端返回的当前方案。"""
-    script = f"const PART = {json.dumps(str(STATIC / 'portal_permission_schemes_loading.js'))};" + r'''
+    script = f"const PART = {json.dumps(str(STATIC / 'portal_permission_schemes_loading.mjs'))};" + r'''
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const context = vm.createContext({clearTimeout});
-context.window = context;
-vm.runInContext(fs.readFileSync(PART, 'utf8'), context);
+const {pathToFileURL} = require('node:url');
+globalThis.window = globalThis;
 const calls = [];
 const state = {schemes: []};
 const answers = {GetPermissionSystem: {scheme: {scheme_id: 'first'}}, GetPermissionScheme: {scheme_id:'first', rules:{}}, ListPermissionSchemes: {schemes: []}};
-const loading = context.PortalPermissionSchemesLoading.createLoading({
+const creating = import(pathToFileURL(PART).href).then(({default: part}) => part.createLoading({
   clone: value => structuredClone(value), dirty: () => false, freshInstanceState: () => ({}),
   mountState: {compileSerial: 0}, nodeTitles: {},
   render: () => calls.push('render'), run: async name => { calls.push(name); return answers[name]; },
   scheduleCompile: () => {}, setNotice: (...args) => calls.push(['notice', ...args]), state, t: text => text,
   tx: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
-});
+}));
 (async () => {
+  const loading = await creating;
   await loading.load();
   answers.GetPermissionSystem = {scheme: {scheme_id: 'second'}};
   await loading.refreshSystem();

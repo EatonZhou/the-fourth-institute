@@ -22,19 +22,17 @@ def check_backend_round_trip(configured, source, record_property):
     from management_common.runtime_configuration import using_configuration
     from unittest.mock import patch
     from management_portal.resources import runtime as resource_runtime
-    from management_portal.resources.registry_store import (
-        reset_registry_store_for_tests,
-    )
+    from tests.support.runtime_owner_support import reset_registry_store
 
     with (
         using_configuration(replace(configured, component="resource")),
         patch.object(resource_runtime, "_SERVICE", None),
     ):
-        reset_registry_store_for_tests()
+        reset_registry_store()
         try:
             exercise_backend_store(configured, source, record_property)
         finally:
-            reset_registry_store_for_tests()
+            reset_registry_store()
 
 
 def exercise_backend_store(configured, source, record_property):

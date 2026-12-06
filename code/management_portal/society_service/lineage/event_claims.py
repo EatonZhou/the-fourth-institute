@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import event_delivery as lineage_event_delivery, primitives as lineage_primitives, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue
+from . import primitives as lineage_primitives, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue
 
 
 @dataclass(frozen=True)
@@ -109,27 +109,3 @@ def defer_program_event_route(
         "reason": reason,
         "event_id": event.id,
     }
-
-
-
-
-def release_barrier_failure_claims(
-    lineage_id: str,
-    generic_claims: GenericDeliveryClaims,
-    error: object,
-    *,
-    consumed: bool = False,
-) -> None:
-    """Settle staged deliveries when Operator barriers cannot be prepared.
-
-    An explicitly cancelled Operator Event consumes them; any other failure
-    releases them so the occurrence can retry.
-    """
-    diagnostic = str(error or "").strip()
-    for wire_id, dispatch_token in generic_claims.dispatch_tokens.items():
-        if dispatch_token:
-            lineage_event_delivery.settle_delivery(
-                lineage_id, wire_id, dispatch_token,
-                {"wire_id": wire_id, "status": "cancelled" if consumed else "failed",
-                 "error": diagnostic},
-            )

@@ -468,7 +468,7 @@ def _rename_lock() -> Iterator[None]:
 def _announce(changes: DatabaseChanges) -> None:
     from management_portal.resources.registry_store import announce_registry_changes
 
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     for collection, document_ids in sorted(changes.registry.items()):
         announce_registry_changes(collection, {document_id: "updated" for document_id in document_ids})
 

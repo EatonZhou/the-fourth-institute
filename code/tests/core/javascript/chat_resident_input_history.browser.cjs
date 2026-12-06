@@ -1,5 +1,4 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,6 +7,7 @@ const runtime = path.resolve(__dirname, "../../../management_portal/features/tes
 const browsers = require(fs.existsSync(runtime) ? runtime : 'playwright');
 const {chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
 const {portalWorkbenchScripts} = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const data = JSON.parse(fs.readFileSync(0, 'utf8'));
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
@@ -24,7 +24,7 @@ const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
       await page.goto('http://history.fixture.invalid/lineage');
       await page.evaluate(() => { window.PortalIdentity = {username: () => 'sample_admin'}; });
       await page.addScriptTag({content: data.routeScript});
-      for (const name of scripts) await page.addScriptTag({path: fixtureStaticPath(name)});
+      for (const name of scripts) await page.addScriptTag({content: pageScript(name)});
       await page.evaluate(async () => {
         window.historyCalls = [];
         window.PortalAPI = {get: async () => ({config: {}, restart: null})};

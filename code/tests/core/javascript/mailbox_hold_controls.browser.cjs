@@ -7,6 +7,19 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, '../../../management_portal/static');
+// A native module's source (working tree or baseline) as one classic script,
+// bound under the window name the classic Mailbox panel reads.
+const NATIVE_BINDINGS = {
+  'chat_workspace_message_content.mjs': 'PortalChatWorkspaceMessageContent',
+  'chat_workspace_inputs.mjs': 'PortalChatWorkspaceInputs',
+};
+function classicBundle(source, name) {
+  const {buildSync} = require('esbuild');
+  const text = buildSync({stdin: {contents: source, resolveDir: root, sourcefile: name, loader: 'js'},
+    bundle: true, format: 'iife', write: false, external: ['/static/*'], globalName: 'fixtureModule'}).outputFiles[0].text;
+  const binding = NATIVE_BINDINGS[name];
+  return binding ? `${text}\nwindow[${JSON.stringify(binding)}] ??= fixtureModule.default;\n` : text;
+}
 
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -55,7 +68,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const content = process.env.PORTAL_MAILBOX_UI_BASELINE === '1'
         ? execFileSync('git', ['show', `HEAD:code/management_portal/static/${name}`], {cwd: root, encoding: 'utf8'})
         : fs.readFileSync(fixtureStaticPath(name), 'utf8');
-      await page.addScriptTag({content});
+      await page.addScriptTag({content: name.endsWith('.mjs') ? classicBundle(content, name) : content});
     }
     await page.evaluate(() => {
       window.panel = PortalMailboxPanel.mount({container: document.querySelector('main'), residentId: 'resident_fixture',

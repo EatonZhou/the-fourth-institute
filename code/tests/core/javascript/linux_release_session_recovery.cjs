@@ -116,7 +116,7 @@ async function exercise(options) {
   async function isa(instruction, args, operation) {
     const key = operation ? digest(JSON.stringify([state.name, instruction, operation])) : undefined;
     const response = await context.request.post(origin + '/api/instructions/execute', {
-      data: {schema: 'tfi.hatg-instruction.v2', instruction, arguments: args, idempotency_key: key},
+      data: {schema: 'tfi.hatg-instruction', instruction, arguments: args, idempotency_key: key},
     });
     const receipt = await response.json();
     assert.ok(response.ok() && receipt.status === 'committed',

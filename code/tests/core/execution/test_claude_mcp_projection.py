@@ -187,3 +187,10 @@ def test_client_keeps_status_separate_from_native_turn_events(monkeypatch):
                     observe_mcp=observations.append, event_callback=events.append)
     assert observations == [observation]
     assert events == [native_event]
+
+
+def test_identity_only_session_does_not_require_capability_probe(monkeypatch):
+    client = ClaudeCodeClient()
+    identity = {'PORTAL_RESIDENT_ID': 'resident_0123456789ab', 'PORTAL_LINEAGE_ID': 'lineage_0123456789ab'}
+    monkeypatch.setattr(client, 'health', lambda: pytest.fail('identity-only session probed account health'))
+    assert client._resident_environment(identity) == identity

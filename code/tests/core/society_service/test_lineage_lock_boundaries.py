@@ -254,13 +254,13 @@ def test_resident_mutation_lock_does_not_hold_an_identity_snapshot_contracts(mon
             second_entered = threading.Event()
 
             def hold_function_blocks() -> None:
-                with lineage_state._catalog_mutation_lock("function-blocks"):
+                with invariant_locks.catalog_lock("function-blocks"):
                     first_entered.set()
                     release_first.wait(timeout=2)
 
             def enter_role_templates() -> None:
                 first_entered.wait(timeout=2)
-                with lineage_state._catalog_mutation_lock("role-templates"):
+                with invariant_locks.catalog_lock("role-templates"):
                     second_entered.set()
 
             first = threading.Thread(target=hold_function_blocks)

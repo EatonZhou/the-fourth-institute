@@ -1,6 +1,8 @@
 """Shared test fixtures for wall07 gap helper06."""
 
 from tests.support import lineage_graph_changes as graph_changes
+from management_portal.society_service.isa.definition import translate_changes
+from management_portal.society_service.lineage.graph_edits import apply_lineage_changes
 from pathlib import Path
 import json
 import threading
@@ -66,6 +68,18 @@ def isolated_owner(tmp_path, monkeypatch):
     return lineage_aggregate.read_lineage_state
 
 
+def create_dropped_component(request):
+    """Commit a dropped component as PortalSocietyService sends it with ApplyLineageChanges:
+    the component's own fields as the created value and the drop point and geometry as placement."""
+    value = {key: request[key] for key in ("kind", "title", "client_key", "config") if key in request}
+    placement = {key: request[key] for key in ("near_resident_id", "placement", "x", "y") if key in request}
+    program, residents, _ = translate_changes([{"op": "create", "kind": "component", "value": value, "ref": "new"}])
+    return apply_lineage_changes(LINEAGE, {
+        "program_operations": program, "resident_ids": residents,
+        "expected_revision": request.get("expected_revision"), **placement,
+    }, ACTOR)
+
+
 @pytest.fixture()
 def browser_owner_server(isolated_owner):
     graph_changes.create_component(LINEAGE, {**component("event_source"), "expected_revision": isolated_owner(LINEAGE)["revision"], "x": 30, "y": 40}, ACTOR)
@@ -115,7 +129,7 @@ def browser_owner_server(isolated_owner):
             try:
                 if self.path == "/lineage/api/program/components/create":
                     assert request["kind"] in ("event_source", "seed")
-                    response = graph_changes.create_component(LINEAGE, request, ACTOR)
+                    response = create_dropped_component(request)
                 elif self.path == "/lineage/api/layout/positions":
                     assert released.wait(20), "Fixture layout gate was not released"
                     response = lineage_lifecycle.update_lineage_layout(LINEAGE, request, ACTOR)

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 23
+  number: 24
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:38Z"
+  updated_at: "2026-12-06T05:39:33Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -39,11 +39,10 @@ links:
   - decision_481dc4e6292c
   - decision_ed57c4ad1001
   - decision_e30897dd3dc3
-  - decision_4dea0db1f45a
+  - docs/accounts/execution-accounts.md
   - decision_865ac8ebef25
   - decision_5d2bf4a72f09
   - decision_605810a1292b
-  - decision_152d5c046a23
   - decision_538e155e1102
   - decision_ef80c6d3b5ee
   - decision_6e230393221c
@@ -84,7 +83,7 @@ Home 内容区
 | Notice Board | decision_605810a1292b |
 | Daily News | decision_5d2bf4a72f09 |
 | Knowledge Pulse、Personal Pulse | decision_865ac8ebef25 |
-| AI Activity & Accounts | decision_4dea0db1f45a（执行账号）、decision_e30897dd3dc3（活动 Resident） |
+| AI Activity & Accounts | `docs/accounts/execution-accounts.md`（执行账号）、decision_e30897dd3dc3（活动 Resident） |
 | GPU / Disk Resources | decision_ed57c4ad1001 |
 | Scheduled & Triggered | decision_481dc4e6292c |
 | Usage Attribution | docs/usage/usage-attribution.md |
@@ -123,7 +122,7 @@ Home 的布局使用 Portal 共享的工作台组件 Workbench（decision_538e15
 - **每个区域独立显示加载中、空内容、成功和失败。** 一个区域读取失败，只在这个区域显示错误，其他区域照常阅读和操作。
 - **一个区域第一次显示时才开始读取数据。** 页面先读取当前用户；读取成功或失败之后，当前可见的子面板开始加载。被隐藏、被折叠、在未选中的标签页里，或所在一级区域被折叠的子面板暂不加载，等用户让它显示出来时再加载。
 - **加载过的区域保留组件和内容。** 之后折叠、隐藏再打开不重新初始化。运行器只管理首次连接与销毁；已连接面板是否暂停定时读取、恢复可见时是否重读，由该面板的刷新合同决定。例如 Scheduled & Triggered 隐藏时停止计时、重新可见时读取当前状态（decision_481dc4e6292c）。
-- **Home 没有统一的刷新周期。** 各面板的刷新时机、后台标签页行为和错误重试由对应 Design 唯一说明：Daily News（decision_5d2bf4a72f09）、Notice Board（decision_605810a1292b）、Pulse（decision_865ac8ebef25）、账号（decision_4dea0db1f45a）、活动 Resident（decision_e30897dd3dc3）、GPU / Disk（decision_ed57c4ad1001）、Scheduled & Triggered（decision_481dc4e6292c）和 Usage Attribution（docs/usage/usage-attribution.md）。Knowledge Pulse 与 Personal Pulse 共用一次读取，两个面板各自选择时间范围。
+- **Home 没有统一的刷新周期。** 各面板的刷新时机、后台标签页行为和错误重试由对应 Design 唯一说明：Daily News（decision_5d2bf4a72f09）、Notice Board（decision_605810a1292b）、Pulse（decision_865ac8ebef25）、账号（`docs/accounts/execution-accounts.md`）、活动 Resident（decision_e30897dd3dc3）、GPU / Disk（decision_ed57c4ad1001）、Scheduled & Triggered（decision_481dc4e6292c）和 Usage Attribution（docs/usage/usage-attribution.md）。Knowledge Pulse 与 Personal Pulse 共用一次读取，两个面板各自选择时间范围。
 
 - **Agent Status 的刷新按钮只刷新可见的区域。** 按钮位于 AI Activity & Accounts 中。点击后，AI Activity & Accounts 可见时要求服务端重新采集账号数据；GPU / Disk Resources 可见时要求重新采集 GPU 和磁盘；Scheduled & Triggered 可见时重新读取列表。Usage Attribution 使用自己的刷新按钮。各可见区域的独立读取在同次点击中并发发起，不等待账号读取完成后才启动资源或定时事项读取；一个区域的慢响应或失败不推迟其他区域。各区域仍由原 owner 处理忙碌状态、错误与陈旧响应，不增加隐藏区域读取。
 - **列表中的链接只负责跳转。** 点击 Resident、帖子或资源进入对应页面，由目标页面提供完整功能并检查权限。

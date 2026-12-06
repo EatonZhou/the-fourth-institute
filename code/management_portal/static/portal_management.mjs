@@ -346,21 +346,21 @@ export default (function () {
   // mount builds Portal Management in root. Its parts live in module scripts
   // that load before this one; managementPart(name) returns what a script
   // registers:
-  //   portal_management_layout.js  the tabs, the stage with one pane per
+  //   portal_management_layout.mjs  the tabs, the stage with one pane per
   //     view and the sections in the panes
-  //   portal_management_paths.js  the data directories: locations, sizes,
+  //   portal_management_paths.mjs  the data directories: locations, sizes,
   //     free space and moving an area
-  //   portal_management_execution.js  the execution settings: reading them
+  //   portal_management_execution.mjs  the execution settings: reading them
   //     when the tab opens and saving an input when it changes
-  //   portal_management_services.js  Telepus, WALL scheduling and the
+  //   portal_management_services.mjs  Telepus, WALL scheduling and the
   //     feature switches
-  //   portal_management_permission_system.js  the scheme in use and scheme activation
-  //   portal_management_guards.js  form baselines, the account dialogs, user
+  //   portal_management_permission_system.mjs  the scheme in use and scheme activation
+  //   portal_management_guards.mjs  form baselines, the account dialogs, user
   //     drafts, leaving unsaved changes and running account actions
-  //   portal_management_sections.js  mounting the views and opening a section
-  //   portal_management_users.js  the notice, the user list, the editor, the
+  //   portal_management_sections.mjs  mounting the views and opening a section
+  //   portal_management_users.mjs  the notice, the user list, the editor, the
   //     audit, reading the directory and saving a user's profile
-  //   portal_management_accounts.js  password resets, session revocation,
+  //   portal_management_accounts.mjs  password resets, session revocation,
   //     deleting and creating users
   // mount checks the caller's access, writes the panel's markup, mounts the
   // invitations, holds the state the parts share, creates the parts in that

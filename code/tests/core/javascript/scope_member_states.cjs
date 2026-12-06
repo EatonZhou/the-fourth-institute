@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 // Actual scope menu and Resident protocol in a browser; transport and ancillary
 // avatar/permission services are fixtures. No live instance mutations.
@@ -40,7 +41,12 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         resident_id: 'resident_child', cursor: ++f.cursor, event_type: 'resident.state.changed', payload: {state},
       }]}}));
     });
-    for (const name of ['resident_protocol', 'portal_detail_surface', 'portal_scope_menu']) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await page.addScriptTag({path: fixtureStaticPath('resident_protocol.js')});
+    // The menu imports the Resident service by URL; this blank page has the fixture service instead.
+    const menu = nativeScript(fixtureStaticPath('portal_scope_menu.mjs'), 'PortalScopeMenu');
+    const serviceImport = 'import("/static/portal_resident_service.mjs")';
+    assert(menu.includes(serviceImport), 'the scope menu loads the Resident service');
+    await page.addScriptTag({content: menu.replace(serviceImport, 'Promise.resolve(window.PortalResidentService)')});
     await page.evaluate(() => f.open('resident_child'));
     const state = page.locator('[data-member-state="resident_child"]');
     await page.waitForFunction(() => document.querySelector('[data-member-state]')?.textContent === 'idle');

@@ -59,7 +59,7 @@ def test_native_async_questions_survive_completion_and_reload(text, resident_rec
     segment_id = stable_segment_id('provider-model', request.execution_id,
                                   'call-native-card')
     segment = store.segment(segment_id)
-    from management_portal.execution.event_projection import execution_outputs_from_events
+    from tests.support.execution_test_support import execution_outputs_from_events
     from management_portal.society_service.resident import execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work
     resident_execution_work.write(resident_record, {
         'execution_id': request.execution_id, 'status': 'running', 'actor': request.actor, 'queue': [],

@@ -6,14 +6,12 @@
 """
 from __future__ import annotations
 
-from tests.support.resident_work_recovery_test_support import _account, _failed
-from types import SimpleNamespace
+from tests.support.resident_work_recovery_test_support import _account, _failed, run_input_recovery
 
 import pytest
 
 from management_portal.execution.providers import egress as provider_egress, failures as provider_failures
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import backend as resident_backend, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, input_recovery as resident_input_recovery, restart_domain as resident_restart_domain, work_recovery as recovery
-from management_portal.society_service.domain_ports import execution_port
 from management_portal.society_service.resident.mailbox import MailboxConflict
 from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
 from tests.support.team_workflow_test_support import instruction, team  # noqa: F401
@@ -31,11 +29,11 @@ def test_network_recovery_preserves_input_and_does_not_duplicate_it(team, monkey
     :design-point:
     """
     resident_id, message_id = _failed(team, monkeypatch)
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 1
+    assert run_input_recovery(resident_id, message_id) == 1
     job = resident_execution_work.read(_record(resident_id))
     assert job["user_message_id"] == message_id and job["actor"] == ACTOR
     assert job["message"] == "整理本周的测试报告"
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
+    assert run_input_recovery(resident_id, message_id) == 0
     assert recovery.recovery_entry(_record(resident_id), message_id)["attempts"] == 1
 
 
@@ -63,14 +61,14 @@ def test_provider_update_recovers_only_its_interrupted_input_once_without_outage
     if boundary == "closed":
         resident_input_queue_domain.commit_resident_intake_state(_record(resident_id), "closed")
     monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: pytest.fail("planned update does not probe egress"))
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == int(boundary == "interrupted")
+    assert run_input_recovery(resident_id, message_id) == int(boundary == "interrupted")
     if boundary == "interrupted":
         job = resident_execution_work.read(_record(resident_id))
         assert job["user_message_id"] == message_id and job["actor"] == ACTOR
         assert job["message"] == "整理本周的测试报告"
         assert recovery.recovery_entry(_record(resident_id), message_id)["attempts"] == 2
         assert "provider_update" not in recovery.recovery_entry(_record(resident_id), message_id)
-        assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
+        assert run_input_recovery(resident_id, message_id) == 0
 
 
 def test_provider_update_preparation_records_exact_active_execution_without_ending_it(team, monkeypatch):
@@ -105,9 +103,9 @@ def test_update_recovers_interrupted_input_even_after_a_successor_starts(team, m
     record = _record(resident_id)
     next_checkpoint = resident_input_checkpoints.checkpoints(record)[-1]
     resident_execution_work.write(record, {**next_checkpoint["item"], "execution_id": next_checkpoint["execution_id"]})
-    # The coordinator's normal scan finds maintenance work independently of
+    # The input's recovery task finds maintenance work independently of
     # the latest round's failure state or an unrelated running request.
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 1
+    assert run_input_recovery(resident_id, original) == 1
     job = resident_execution_work.read(_record(resident_id))
     assert job["user_message_id"] == successor
     assert [item["user_message_id"] for item in resident_execution_work.normalized_queue(job)] == [original]
@@ -121,11 +119,11 @@ def test_network_outage_waits_without_spending_recovery_attempts(team, monkeypat
     """
     resident_id, message_id = _failed(team, monkeypatch)
     monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: "unreachable")
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
+    assert run_input_recovery(resident_id, message_id) == 0
     entry = recovery.recovery_entry(_record(resident_id), message_id)
     assert entry.get("attempts", 0) == 0 and entry["checked_at"] > 0
     monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: pytest.fail("must wait ten minutes"))
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
+    assert run_input_recovery(resident_id, message_id) == 0
 
 
 @pytest.mark.parametrize("boundary", ["closed", "cancelled", "disabled", "active"])
@@ -148,7 +146,7 @@ def test_recovery_respects_user_and_execution_boundaries(team, monkeypatch, boun
     else:
         resident_input_recovery.requeue(resident_id, ACTOR, message_id)
     monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: pytest.fail("boundary must precede probe"))
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
+    assert run_input_recovery(resident_id, message_id) == 0
 
 
 @pytest.mark.parametrize("caller", ["user", "resident"])
@@ -195,45 +193,6 @@ def test_explicit_resident_requeue_does_not_spend_automatic_budget(team, monkeyp
 
 
 
-@pytest.mark.parametrize("role,enabled", [("steward", True), ("member", True), ("steward", False), ("member", False)])
-def test_steward_quota_failure_migrates_without_calling_its_model(team, monkeypatch, role, enabled):
-    """steward 额度耗尽时直接重启到有额度的账号并续跑失败输入，不调用其模型
-
-    :design: decision_44cf587c1721, decision_c47a13e8b962
-    :design-point:
-    """
-    resident_id, message_id = _failed(team, monkeypatch, "You've hit your weekly limit")
-    record = _record(resident_id)
-    record["backend_route_id"] = "one"
-    record["execution_settings"] = {**record.get("execution_settings", {})}
-    record["execution_settings"]["auto_switch_on_quota"] = enabled
-    resident_record_domain.save_resident_record(record, commit_configuration=True)
-    from tests.support.family_test_support import set_role
-    set_role(team.source["resident_id"], family_id="fbi_recovery", actor=ACTOR)
-    set_role(resident_id, family_id="fbi_recovery", role=role, actor=ACTOR)
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain
-    resident_input_queue_domain.commit_resident_intake_state(_record(team.source["resident_id"]), "open")
-    accounts = [_account("codex", "one", 0), _account("claude", "claude_one", 90), _account("codex", "two", 80)]
-    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
-    calls = []
-    def restart(target, actor, payload, **kwargs):
-        calls.append((target, actor, payload, kwargs))
-        return {"status": "accepted"}
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
-    if not enabled:
-        assert calls == []
-        assert recovery.latest_failed_input(_record(resident_id))["message_id"] == message_id
-        return
-    target, actor, payload, kwargs = calls[0]
-    assert target == actor == resident_id
-    assert payload["target_provider"] == "codex" and payload["target_account"] == "two"
-    assert resident_restart_domain._requested_restart(payload) == ("switch_account", "preserve")
-    assert kwargs["portal_reason"] == "steward_quota_recovery"
-    assert recovery.recovery_entry(_record(resident_id), message_id)["switch_attempts"] == 1
-
-
 def test_scheduler_quota_wait_is_not_recovered_as_a_failed_round(team, monkeypatch):
     """调度器因额度预留而排队等待的执行不当作失败轮次恢复
 
@@ -251,7 +210,7 @@ def test_scheduler_quota_wait_is_not_recovered_as_a_failed_round(team, monkeypat
     })
     monkeypatch.setattr(resident_restart_domain, "restart_resident_session",
                         lambda *a, **k: pytest.fail("Scheduler owns an admitted waiting execution"))
-    assert recovery.reconcile_failed_work([record]) == 0
+    assert run_input_recovery(resident_id, message_id) == 0
     assert resident_execution_work.read(record) == before
     assert record.get("intake_open") is not False
 
@@ -389,39 +348,3 @@ def test_failed_session_initialization_preserves_input_and_original_provider(mon
         })
     assert resident_backend.session_record(record)["provider_session_ref"] == before["provider_session_ref"]
     assert record["backend"] == "codex" and not operations and not _saved
-
-
-def test_steward_migration_intent_survives_interruption_without_new_request(team, monkeypatch):
-    """steward 迁移账号被中断后，下次按相同请求重试，切换次数只计一次
-
-    :design: decision_44cf587c1721, decision_c47a13e8b962
-    :design-point:
-    """
-    resident_id, message_id = _failed(team, monkeypatch, "You've hit your weekly limit")
-    from tests.support.family_test_support import set_role
-    set_role(team.source["resident_id"], family_id="fbi_recovery", actor=ACTOR)
-    set_role(resident_id, family_id="fbi_recovery", role="steward", actor=ACTOR)
-    record = _record(resident_id)
-    record["backend_route_id"] = "one"
-    record["execution_settings"]["auto_switch_on_quota"] = True
-    resident_record_domain.save_resident_record(record, commit_configuration=True)
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain
-    resident_input_queue_domain.commit_resident_intake_state(_record(team.source["resident_id"]), "open")
-    accounts = [_account("codex", "one", 0), _account("codex", "two", 80)]
-    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
-    calls = []
-    def restart(target, actor, payload, **kwargs):
-        calls.append(dict(payload))
-        if len(calls) == 1:
-            raise RuntimeError("simulated service interruption")
-        return {"status": "accepted"}
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
-    record = _record(resident_id)
-    assert recovery.recovery_entry(record, message_id)["pending_restart"]
-    recovery.set_recovery_entry(record, message_id, checked_at=0)
-    resident_record_domain.save_resident_record(record)
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
-    assert calls[0] == calls[1]
-    assert recovery.recovery_entry(_record(resident_id), message_id)["switch_attempts"] == 1

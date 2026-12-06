@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 24
+  number: 25
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:45Z"
+  updated_at: "2026-12-06T05:39:34Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -19,7 +19,7 @@ ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/shared_state.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/portal_ui_state.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/presentation_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/invariant_locks.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/definition_merge.py
@@ -66,7 +66,6 @@ Portal 的业务状态主要保存在 PostgreSQL 中（decision_86aed2f0e8c7）�
 | `exclusive_file_lock(path)`（`management_portal/runtime/shared_state.py`） | 对调用方给出的锁文件取得跨进程独占锁 | 不附带进程内锁，也不推断要保护哪个文件 |
 | `atomic_replace_text(path, content)` | 在目标目录写完整的 UTF-8 文本，flush 并 fsync 临时文件后原子替换 | 不取锁，不做业务校验，不 fsync 父目录；不提供跨写者 CAS |
 | `atomic_replace_json(path, payload)` | 统一序列化 JSON，写临时文件并 `fsync`，原子替换后再 `fsync` 所在目录 | 不取锁，不检测版本冲突 |
-| `atomic_create_json(path, payload)` | 以“目标已存在就失败”的方式创建只写一次的 JSON，写完后 `fsync` 文件和目录 | 只用于创建后不可覆盖的文件 |
 | 负责者自己的进程内锁 | 让同一进程中的线程依次执行 | 不能保护其他进程 |
 | SocietyService 的 `invariant_locks` | 按 Resident、Resident 对话或登记目录划分锁作用域，组合进程内锁与文件锁，并统计锁的等待与持有；为 Lineage 操作提供不取锁的延后回调作用域 | 不保护跨数据库或跨文件系统的原子性 |
 | 不加锁的读取者 | 直接读取完整的旧文件或新文件 | 可能读到旧内容；需要最新内容时按负责者的协议重试或查询 |
@@ -123,15 +122,13 @@ sequenceDiagram
 
 `exclusive_file_lock(path)` 创建锁文件的父目录，以追加方式打开锁文件，调用 `flock(LOCK_EX)` 等待独占锁，退出 `with` 块时解锁并关闭文件。它只约束同样使用 `flock` 的写者；绕过锁直接写目标的外部工具仍可能造成冲突，所以共享文件的约定必须把锁文件路径告诉所有写者，或让外部写入经过负责者的接口。它不内置进程内锁，需要线程级串行的负责者在外层持有自己的 `RLock`。
 
-`atomic_replace_text(path, content)` 通过 `tempfile.mkstemp` 在目标目录创建前缀为 `.<目标名>.`、后缀为 `.tmp` 的临时文件，写入完整 UTF-8 文本并 flush、fsync 该文件；目标已存在时沿用其权限，否则使用 `0664`，随后 `os.replace`。出错时尽量删除临时文件。它不 fsync 所在目录，因此文件内容同步与目录项持久性保证必须分开：替换前文件同步失败保留旧目标，成功 replace 后新打开目标的读取者看到完整新内容；不能据此保证断电后目录替换一定持久。需要同步目录项的 JSON 写入使用 `atomic_replace_json`。
+`atomic_replace_text(path, content)` 通过 `tempfile.mkstemp` 在目标目录创建前缀为 `.portal-state-` 的临时文件，写入完整 UTF-8 文本并 flush、fsync 该文件；目标已存在时沿用其权限，否则使用 `0664`，随后 `os.replace`。出错时尽量删除临时文件。它不 fsync 所在目录，因此文件内容同步与目录项持久性保证必须分开：替换前文件同步失败保留旧目标，成功 replace 后新打开目标的读取者看到完整新内容；不能据此保证断电后目录替换一定持久。需要同步目录项的 JSON 写入使用 `atomic_replace_json`。
 
 ### JSON 文件统一由 `shared_state` 写入
 
 可以覆盖的 JSON 文件调用 `atomic_replace_json`：它在目标目录创建临时文件，以 UTF-8 序列化并在末尾加换行，设置权限，写完后 `fsync` 文件，`os.replace` 之后再 `fsync` 所在目录。调用方只提供内容、是否排序和缩进；敏感文件显式传入权限，否则沿用目标原有权限，新文件使用 `0664`。
 
-创建后不允许覆盖的文件调用 `atomic_create_json`：它以 `O_CREAT | O_EXCL`（目标存在即失败）打开目标，写入并 `fsync` 完整的 JSON，再 `fsync` 所在目录；写入过程出错时删除这个未写完的文件。
-
-领域模块不自己组合“临时文件 + `json.dump` + `chmod` + `os.replace`”或“`O_EXCL` + `json.dump` + `fsync`”，也不用 `Path.write_text(json.dumps(...))` 覆盖持久文件。只在一次调用或临时目录中存在、随后就删除的进程临时 JSON（例如 Git 凭据、临时的 Provider 能力缓存）不在此列。Portal 自有的可变业务状态保存在领域数据库中，不借用这些文件工具另建一份权威数据。
+领域模块不自己组合“临时文件 + `json.dump` + `chmod` + `os.replace`”，也不用 `Path.write_text(json.dumps(...))` 覆盖持久文件。只在一次调用或临时目录中存在、随后就删除的进程临时 JSON（例如 Git 凭据、临时的 Provider 能力缓存）不在此列。Portal 自有的可变业务状态保存在领域数据库中，不借用这些文件工具另建一份权威数据。
 
 当前使用这些工具的包括 Paper、WALL 文档、界面状态中的密钥锁、Web 会话签名密钥、状态缓存、ExecutionWorker 与 Worker Manager 的健康文件、头像、测试框架记录和多个运维脚本。某些专用文件格式有自己的原子写入和回滚流程；判断一个具体文件是否安全，要看它的负责者的写入入口、锁和错误恢复。
 

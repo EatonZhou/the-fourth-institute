@@ -60,7 +60,7 @@ def test_retirement_rejects_changed_ownership_before_mutation(tmp_path, monkeypa
     def finish_handoff():
         with store.database.transaction() as connection:
             connection.execute("SET LOCAL lock_timeout = '100ms'")
-            store.restore_self_owner(identity, connection=connection,
+            store.restore_owner(identity, owner_id=identity, connection=connection,
                 expected_owner=owner, expected_path=before['path'],
                 expected_version=before['updated_at'])
 
@@ -74,7 +74,7 @@ def test_retirement_rejects_changed_ownership_before_mutation(tmp_path, monkeypa
             # Inject a stale observation inside this transaction to exercise
             # the defensive recheck, without expecting a valid writer to
             # bypass the queue. The outer failure must roll this change back.
-            store.restore_self_owner(identity, connection=writer.connection,
+            store.restore_owner(identity, owner_id=identity, connection=writer.connection,
                 expected_owner=owner, expected_path=before['path'],
                 expected_version=before['updated_at'])
             yield writer

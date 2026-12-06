@@ -3,7 +3,12 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const source = fs.readFileSync(path.join(__dirname, '../../../management_portal/static/workbench_studio.js'), 'utf8');
+// The studio's own code with each import bound to the window global the case
+// supplies; the case stubs its collaborators instead of loading their modules.
+const source = '(() => {\n' + fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/workbench_studio.mjs'), 'utf8')
+  .replace(/^import "[^"]+";\n/gm, '')
+  .replace(/^import ([A-Za-z_$][\w$]*) from "[^"]+";$/gm, 'const $1 = window.$1;')
+  .replace(/^export default /m, '') + '})();\n';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const tag = (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] ?? ''), '');
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
@@ -36,7 +41,7 @@ async function fixture({ saved = true, existing = true, request, mount } = {}) {
     leave() { w.dispatchEvent(new w.Event('pagehide')); },
     close() { w.close(); },
     async fire() { assert.equal(timers.size, 1); const [id, item] = timers.entries().next().value;
-      assert.equal(item.delay, 3000); timers.delete(id); await item.callback(); await tick(); },
+      assert.equal(item.delay, 120000); timers.delete(id); await item.callback(); await tick(); },
   };
 }
 

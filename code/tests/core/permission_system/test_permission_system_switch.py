@@ -57,6 +57,43 @@ def test_the_system_tells_which_editor_instructions_the_caller_passes(monkeypatc
         permission_system.forget_implementation()
 
 
+def test_switching_off_opens_every_decision_path_for_signed_in_callers(monkeypatch):
+    """关闭权限系统后，已登录主体在每条判定路径上都通过，按钮判定与之一致，开关只由 Portal 管理员切换
+
+    批量调用判定、A 元素判定、编辑器与表项按钮的 allows 都放行；GetPermissionSystem 报告开关状态；
+    每轮注入的权限说明随开关改变。重新开启后恢复按方案判定。
+    """
+    from tests.support.permission_test_support import Fact
+
+    permissions = enable(monkeypatch)
+    try:
+        permissions.users("alice", category="intern")
+        permissions.users("admin")
+        permissions.administrator("admin")
+        permissions.place(Fact("project", "Demo", creator="admin"))
+        on_rule = permission_system.prompt_rule()
+        system = lambda actor: permission_system.manage("GetPermissionSystem", {}, actor=actor)  # noqa: E731
+        entries = lambda: permission_system.manage("ListPermissionEntries", {"r": "Demo", "r_scope": "ancestors"}, actor="alice")  # noqa: E731
+        calls = lambda: permission_system.allows_calls("alice", "UpdateExecutionSettings", [{}, {}])  # noqa: E731
+        assert system("alice")["enabled"] is True and not system("alice")["allows"]["ActivatePermissionScheme"]
+        assert entries()["allows"] == {"CreatePermissionEntry": False, "DeletePermissionEntry": False}
+        assert calls() == [False, False]
+
+        assert permission_system.set_enforcement("admin", False) == {"enabled": False}
+        assert system("alice")["enabled"] is False and all(system("alice")["allows"].values())
+        assert entries()["allows"] == {"CreatePermissionEntry": True, "DeletePermissionEntry": True}
+        assert all(row["allows"]["DeletePermissionEntry"] for row in entries()["entries"])
+        assert calls() == [True, True]
+        assert permission_system.element_decisions("alice", [("UpdateExecutionSettings", "@portal")]) == [True]
+        assert permission_system.allows_calls("alice", "SetPermissionSystemEnabled", [{"enabled": True}]) == [False]
+        assert permission_system.prompt_rule() == permission_system.OFF_PROMPT_RULE != on_rule
+
+        assert permission_system.set_enforcement("admin", True) == {"enabled": True}
+        assert calls() == [False, False] and permission_system.prompt_rule() == on_rule
+    finally:
+        permission_system.forget_implementation()
+
+
 def test_listing_a_resources_entries_tells_its_grant_and_delete_buttons(monkeypatch):
     """列出某个资源的表项时，同时报告调用者能否在这个资源上写入、删除表项，以及能否修改、删除列出的每一条
 
@@ -108,20 +145,29 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
     from management_portal.society_service import state_store
     from management_portal.permission_system.facts import collect_portal_facts
     from management_portal.permission_system.par import PARPermissions
+    from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
+    from management_common.portal.database import portal_database
+    from management_common.state import deletions
 
     resident, workspace, family = "resident_111111111111", "workspace_111111111111", "family_111111111111"
-    records = {
-        "lineage": [{"resource_id": LINEAGE, "status": "active", "project_ids": ["AI员工"], "attributes": {"created_by": "alice"}},
-                    {"resource_id": "lineage_999999999999", "status": "deleted", "deleted_at": "2026-10-16T00:00:00Z"}],
-        "resident": [{"resource_id": resident, "status": "active", "relations": [{"kind": "lineage", "target_id": LINEAGE}],
-                      "attributes": {"created_by": "alice"}}],
-        "family": [{"resource_id": family, "status": "active",
-                    "attributes": {"lineage_id": LINEAGE, "steward_resident_id": resident}}],
-    }
+    deleted_lineage, deleted_decision = "lineage_999999999999", "decision_999999999999"
+    descriptors = CollaborationDescriptorStore()
+    descriptors.put({"resource_id": LINEAGE, "project_ids": ["AI员工"], "attributes": {"created_by": "alice"}})
+    descriptors.put({"resource_id": deleted_lineage, "project_ids": ["AI员工"], "attributes": {"created_by": "alice"}})
+    descriptors.put({"resource_id": resident, "relations": [{"kind": "lineage", "target_id": LINEAGE}],
+                     "attributes": {"created_by": "alice"}})
+    descriptors.put({"resource_id": family, "attributes": {"lineage_id": LINEAGE, "steward_resident_id": resident}})
+    # A deletion commits the object's deletion identity; owner cleanup of its
+    # descriptor and index record follows in later tasks. Until then both are
+    # still stored, and neither may place the deleted object.
+    portal_database(schema="resource_registry").write(lambda connection: [
+        deletions.record(connection, kind, resource_id, cause="delete:fixture", deleted_by="alice")
+        for kind, resource_id in (("lineage", deleted_lineage), ("decision", deleted_decision))])
     service = SimpleNamespace(
-        _collaboration=SimpleNamespace(list=lambda kind: records[kind]),
+        _collaboration=descriptors,
         _index=lambda: SimpleNamespace(authorization_snapshot=lambda: {"records": [
             {"resource_id": "decision_111111111111", "resource_type": "decision", "attributes": {"project_ids": ["AI员工"]}},
+            {"resource_id": deleted_decision, "resource_type": "decision", "attributes": {"project_ids": ["AI员工"]}},
             # The index also lists the Resident's own Workspace, without naming the Resident.
             {"resource_id": workspace, "resource_type": "workspace", "attributes": {"status": "active"}}]}),
     )

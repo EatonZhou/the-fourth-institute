@@ -31,3 +31,14 @@ def patch_scheduler_time(monkeypatch, time_module):
     for module in scheduler_modules():
         if hasattr(module, "time"):
             monkeypatch.setattr(module, "time", time_module)
+
+
+def execution_outputs_from_events(events):
+    """Completed agent text outputs that the transcript projection derives from Execution events."""
+    from management_portal.execution import event_projection
+
+    objects = event_projection._sequenced(events)
+    if not objects:
+        return []
+    details = event_projection.runtime_details_from_objects(objects, include_updates=True, limit=0)
+    return event_projection._messages_and_activity(details, "")[0]

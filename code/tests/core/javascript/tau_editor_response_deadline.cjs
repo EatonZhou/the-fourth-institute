@@ -3,7 +3,8 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const code = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { observeEditorResponses } = require(process.env.EDITOR_OBSERVER_SOURCE || path.join(code, 'management_portal/features/test_framework/tau_workbench_editor_evidence.js'));
-const native = fs.readFileSync(path.join(code, 'management_portal/static/portal_projections.mjs'), 'utf8');
+// The native client and the classic scripts it imports, as one page script.
+const native = require('../../support/native_fixture_modules.cjs').nativeScript(path.join(code, 'management_portal/static/portal_projections.mjs'));
 const workbenchId = 'workbench_111111111111';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reports = [], calls = [], held = [];

@@ -6,7 +6,7 @@
 import pytest
 from tests.support.directory_fixture_support import directory_owners, resident_identity_write  # noqa: F401
 from management_common.json_columns import json_value
-from management_portal.resources.workspace.store import get_workspace_store
+from management_common.state import deletions
 
 def _identity(rid, **fields):
     from tests.support.canonical_domain_fixture import canonical_projection
@@ -28,30 +28,27 @@ def test_schema_has_explicit_owners_and_no_document_catch_all():
         columns = {(row['table_name'], row['column_name']) for row in connection.execute(
             'SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=current_schema()'
         ).fetchall()}
-        projection_sources = {(r['table_name'], r['tgname']) for r in connection.execute("""
-            SELECT c.relname AS table_name, t.tgname FROM pg_trigger t
-            JOIN pg_class c ON c.oid = t.tgrelid
-            WHERE c.relnamespace = current_schema()::regnamespace
-              AND t.tgfoid = 'project_conversation_settings()'::regprocedure
-              AND t.tgenabled IN ('O', 'A')
-        """)}
+        projection_trigger = connection.execute(
+            "SELECT to_regprocedure('project_conversation_settings()')"
+        ).fetchone()[0]
+        marker_columns = {r['column_name'] for r in connection.execute(
+            "SELECT attname AS column_name FROM pg_attribute "
+            "WHERE attrelid=%s::regclass AND attnum>0 AND NOT attisdropped", (deletions.table(),)
+        )}
     assert ('residents', 'lineage_id') not in columns
     assert ('lineage_nodes', 'lineage_id') in columns
-    assert ('resident_execution_configuration', 'execution_settings_json') in columns
+    assert ('residents', 'execution_settings_json') in columns
     assert not any(table == 'resident_initializations' for table, _ in columns)
-    assert ('resident_derivations', 'fork_mode') in columns
-    assert ('residents', 'deleted_at') in columns
-    assert ('residents', 'deleted_by') in columns
+    assert ('residents', 'fork_mode') in columns
+    assert ('residents', 'deleted_at') not in columns
+    assert ('residents', 'deleted_by') not in columns
+    assert {'deleted_at', 'deleted_by', 'cause', 'resource_id'} <= marker_columns
     assert ('residents', 'visibility') not in columns
     assert not any(column in {'profile_json', 'present_fields_json', 'membership_json', 'derivation_json', 'runtime_json'}
                    or table == 'resident_memberships' for table, column in columns)
-    assert not any(table in {'resident_deletions', 'resident_watchboards'} for table, _ in columns)
-    assert ('conversation_states', 'runtime_settings_json') in columns
-    assert projection_sources == {
-        ('residents', 'conversation_settings_identity'),
-        ('resident_execution_configuration', 'conversation_settings_registration'),
-        ('resident_execution_configuration', 'conversation_settings_configuration'),
-    }
+    assert not any(table in {'resident_deletions', 'resident_watchboards', 'resident_derivations', 'resident_execution_configuration'} for table, _ in columns)
+    assert ('conversation_states', 'runtime_settings_json') not in columns
+    assert projection_trigger is None
 
 
 @pytest.mark.parametrize('field', ['watchboard', 'extensions', 'extra', 'metadata', 'profile_json', 'lineage_membership', 'native_codex_fork', 'runtime_settings', 'visibility', 'fork_context', 'fork_method', 'context_seed_applied_at'])
@@ -70,18 +67,15 @@ def test_configuration_backend_has_one_authority_and_closed_keys():
     :design-point:"""
     store = LineageDataStore()
     rid = 'resident_111111111111'
-    identity = _identity(rid, backend='codex')
-    with store.database.transaction() as connection, resident_identity_write(connection, rid):
-        contract.put_fields(connection, 'residents', contract.IDENTITY_FIELDS, rid, identity)
-        contract.put_fields(connection, 'resident_execution_configuration', contract.CONFIGURATION_FIELDS, rid,
-                            {'execution_settings': {'model': 'test-model'}, 'harness_config': {}})
+    _identity(rid, title='Settings authority', backend='codex')
+    store.write_resident_execution_settings(rid, {'model': 'test-model'})
     actual = store.read_resident_execution_settings(rid)
     assert 'backend' not in actual
     assert actual['model'] == 'test-model'
     actual['model'] = 'changed-model'
     store.write_resident_execution_settings(rid, actual)
     with store.database.read() as connection:
-        row = connection.execute('SELECT execution_settings_json FROM resident_execution_configuration WHERE resident_id=%s', (rid,)).fetchone()
+        row = connection.execute('SELECT execution_settings_json FROM residents WHERE resident_id=%s', (rid,)).fetchone()
     assert 'backend' not in json_value(row['execution_settings_json'])
     assert store.read_resident_execution_settings(rid)['model'] == 'changed-model'
     with pytest.raises(ValueError, match='Unsupported Resident execution settings'):
@@ -99,11 +93,10 @@ def test_deleted_sparse_identity_needs_no_current_lineage_or_workspace():
     :design-point:"""
     store = LineageDataStore()
     rid = 'resident_333333333333'
-    with store.database.transaction() as connection, resident_identity_write(connection, rid):
-        contract.put_fields(connection, 'residents', contract.IDENTITY_FIELDS, rid, {
-            'title': 'Historical identity', 'lineage_id': 'lineage_333333333333',
-            'deleted_at': '2026-10-08T10:00:00Z', 'historical_project_id': 'HistoricalProject',
-        })
+    with store.database.transaction() as connection:
+        deletions.record(connection, 'resident', rid, title='Historical identity',
+                         parent_id='lineage_333333333333', project_id='HistoricalProject',
+                         deleted_at='2026-10-08T10:00:00Z', deleted_by='test', cause='fixture-delete')
     with pytest.raises(KeyError):
         store.resident_record(rid)
     assert store.residents_by_id([rid]) == []
@@ -127,9 +120,7 @@ def test_deleted_identity_cannot_accept_work_after_a_stale_service_lookup(entry)
     :design-point:"""
     store = LineageDataStore()
     rid = 'resident_444444444444'
-    identity = _identity(rid)
-    with store.database.transaction() as connection, resident_identity_write(connection, rid):
-        contract.put_fields(connection, 'residents', contract.IDENTITY_FIELDS, rid, identity)
+    _identity(rid, title='Former resident')
     store.remove_residents([{'resident_id': rid, 'deleted_at': '2026-10-08T10:00:00Z', 'deleted_by': 'test'}])
     message = {'message_id': 'msg-test', 'content_parts': [{'type': 'text', 'text': 'late message'}]}
     with pytest.raises(KeyError):

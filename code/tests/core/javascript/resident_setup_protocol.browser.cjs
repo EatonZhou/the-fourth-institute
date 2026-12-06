@@ -4,6 +4,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
+const NATIVE_BINDINGS = {chat_workspace_runtime_settings: 'PortalChatWorkspaceRuntimeSettings'};
 const root = path.resolve(__dirname, '../../../management_portal/static');
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -19,7 +20,13 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     });
     await page.goto('http://resident.fixture.invalid');
     for (const file of [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes', 'portal_resident_menu']) await page.addStyleTag({url: '/static/' + file + '.css'});
-    for (const file of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) await page.addScriptTag({url: '/static/' + file + '.js'});
+    // Native modules load through the page's module loader (one instance per page)
+    // and keep the window names the cases and classic scripts use.
+    for (const file of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) {
+      const binding = NATIVE_BINDINGS[file];
+      if (!binding) await page.addScriptTag({url: '/static/' + file + '.js'});
+      else await page.evaluate(async ([url, name]) => { window[name] ??= (await import(url)).default; }, ['/static/' + file + '.mjs', binding]);
+    }
     await page.evaluate(() => {
       const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'permission_preset'], permission_presets: ['full-access']}};
       window.calls = []; window.saves = [];

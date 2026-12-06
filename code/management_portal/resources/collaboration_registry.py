@@ -392,9 +392,6 @@ class CollaborationDescriptorStore:
                        for identifier, document in snapshot[1].items()]
                 for kind, snapshot in snapshots.items()}
 
-    def readonly_list(self, resource_type: str) -> list[dict[str, Any]]:
-        return self.readonly_lists(resource_type)[resource_type]
-
     def list(self, resource_type: str) -> list[dict[str, Any]]:
         clean_type = stripped_text(resource_type)
         if clean_type not in RESOURCE_TYPES:

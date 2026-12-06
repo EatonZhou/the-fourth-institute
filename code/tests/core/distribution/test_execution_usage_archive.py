@@ -68,11 +68,11 @@ def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_pat
     endpoint = conninfo_to_dict(source_dsn)
     target_name = 'usage_restore_' + uuid4().hex
     target_dsn = make_conninfo(source_dsn, dbname=target_name)
-    postgres = Path(os.environ['PORTAL_TEST_POSTGRES_BIN'])
+    from tests.core.management_common.postgres_test_database import _binary, _postgres_environment
     monkeypatch.setattr(installer, 'DATABASE_NAME', target_name)
-    monkeypatch.setattr(installer, 'postgres_environment', lambda _: dict(os.environ))
+    monkeypatch.setattr(installer, 'postgres_environment', lambda _: _postgres_environment())
     monkeypatch.setattr(installer, 'database_command', lambda _, tool, *args: [
-        str(postgres / installer.native_tool(tool)), '-h', endpoint['host'], '-p', endpoint['port'],
+        str(_binary(installer.native_tool(tool))), '-h', endpoint['host'], '-p', endpoint['port'],
         '-U', endpoint['user'], *args,
     ])
     instance = SimpleNamespace(directory=lambda _: tmp_path)

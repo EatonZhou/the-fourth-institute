@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-09'
 version:
-  number: 31
+  number: 32
   created_at: "2026-11-09"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-12-05T19:22:04Z"
+  updated_at: "2026-12-06T05:39:54Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -91,7 +91,7 @@ Telepus 门面的微信区域向所有已登录查看者展示绑定列表，包
 
 页面显示当前登录用户，并逐行列出绑定用户名与状态。普通用户在其他人的行上仅能查看，本人和管理员在可操作的行上获得按钮：未绑定时提供“绑定微信”；绑定成功后显示“微信已绑定”，只保留“解除微信绑定”；绑定失效时显示“需要重新扫码”，提供“重新绑定微信”和解除绑定。每个用户的微信消息默认发往自己的 AMA，操作一个用户的绑定不会改变其他用户的绑定。
 
-绑定归属于操作中明确指定的 Portal 用户；省略目标时使用当前认证 User。每个 Portal 用户最多一个微信绑定，重新绑定替换该用户的旧记录，旧机器人先 `notifystop` 再删除。用户或管理员可以在同一位置解除绑定；Portal 删除用户时一并删除其微信绑定。扫码会话按目标用户隔离，开始、轮询、提交数字及解绑每次均重新校验本人或管理员规则；管理员身份被撤销后，后续操作立即拒绝。
+绑定归属于操作中明确指定的 Portal 用户；省略目标时使用当前认证 User。每个 Portal 用户最多一个微信绑定，重新绑定替换该用户的旧记录，旧机器人先 `notifystop` 再删除。用户或管理员可以在同一位置解除绑定；Portal 删除用户时一并删除其微信绑定。扫码会话按目标用户隔离，开始、轮询、提交数字及解绑每次均重新校验本人或管理员规则，权限系统关闭时也不绕过；管理员身份被撤销后，后续操作立即拒绝。
 
 绑定由 Telepus 四项工具承载（信封见 decision_68ec875f4384，引用见 decision_692a484e9bea），不登记 ISA，均接受可选 `user_id`，省略为本人，指定他人须为 Portal 管理员；与 Watchboard 共用目标用户校验：`StartTelepusWeixinBinding`（取码，返回二维码内容与绑定会话）、`GetTelepusWeixinBinding`（轮询状态或读取当前绑定）、`SubmitTelepusWeixinPin`（提交手机数字）、`UnbindTelepusWeixin`。工具结果不包含 `bot_token`、`context_token` 或二维码令牌；这些值只在桥接数据库中保存，日志与审计只记录脱敏诊断。
 

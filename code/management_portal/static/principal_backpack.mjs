@@ -6,7 +6,7 @@ export default (() => {
 
   let active = null;
   function create({ mode = "details", container = null, managementView = "entries" } = {}) {
-  // Permission schemes are their own page (portal_permission_schemes.js).
+  // Permission schemes are their own page (portal_permission_schemes.mjs).
   if (managementView !== "entries") throw new TypeError("Unknown permission management view");
   const lifetime = new AbortController();
   let titleController = new AbortController();

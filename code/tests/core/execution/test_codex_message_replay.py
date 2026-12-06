@@ -21,7 +21,7 @@ from management_portal.execution.backend_contracts import BackendContext, Backen
 from management_portal.execution.providers.codex.backend import CodexBackend
 from management_portal.execution.providers.codex.recovery import CodexRecoveryExhausted
 from management_portal.execution.contracts import ExecutionRecoveryDeferred
-from management_portal.execution.event_projection import execution_outputs_from_events
+from tests.support.execution_test_support import execution_outputs_from_events
 
 
 def _start(turn: str) -> dict:

@@ -1,8 +1,8 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
+const {staticPath}=require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript}=require('../../support/native_fixture_modules.cjs');
 const {JSDOM}=require('jsdom');
 const tick=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
 function fixture(t){
@@ -21,7 +21,7 @@ function fixture(t){
     assert.equal(kind, 'principal');
     return new Promise((resolve, reject) => reads.push({id, ids: ids && Array.from(ids), resolve, reject}));
   }};
-  w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_user_avatar.js'),'utf8'));
+  w.eval(nativeScript(staticPath('portal_user_avatar.mjs')));
   const add=(id="fixture")=>{const host=w.document.querySelector('main');host.insertAdjacentHTML('beforeend',w.PortalUserAvatar.messageAvatarHtml(id,'Fixture'));return host.lastElementChild;};
   const change=token=>w.dispatchEvent(new w.CustomEvent('portal:user-avatar-changed',{detail:{username:'fixture',avatar:{kind:'color',token}}}));
   return {w,reads,timers,add,change,bind:()=>w.PortalUserAvatar.bind(w.document)};

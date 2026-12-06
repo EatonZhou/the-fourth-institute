@@ -3,6 +3,13 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {JSDOM}=require('jsdom');
+// A native module's own code with each import bound to the window global the
+// case supplies, so the case's stubs stand in for its page dependencies.
+const moduleBody = (name, edit = text => text) => '(() => {\n' + edit(fs.readFileSync(
+  path.resolve(__dirname, '../../management_portal/static', name), 'utf8'))
+  .replace(/^import "[^"]+";\n/gm, '')
+  .replace(/^import ([A-Za-z_$][\w$]*) from "[^"]+";$/gm, 'const $1 = window.$1;')
+  .replace(/^export default /m, '') + '})();\n';
 
 test('release bridge limits operations and carries trusted panel identity',async()=>{
   const dom=new JSDOM('',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window;
@@ -13,7 +20,7 @@ test('release bridge limits operations and carries trusted panel identity',async
   w.testActive=new Map([['channel',record]]);
   w.PortalInstructionClient={execute:async(name,args,options)=>{instructions.push({name,args,options});return {run_id:'run_actual'};}};
   w.PortalProjections={request:async(name,payload)=>{calls.push({name,payload});return {run:{run_id:'run_actual',state:'queued'}};}};
-  w.eval(fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8').replace('const active = new Map();','const active = window.testActive;'));
+  w.eval(moduleBody('projection_host.mjs',source=>source.replace('const active = new Map();','const active = window.testActive;')));
   const send=async payload=>{w.dispatchEvent(new w.MessageEvent('message',{source:child,data:{type:'portal-projection-request',channel:'channel',requestId:'release',method:'release',payload}}));await new Promise(resolve=>setImmediate(resolve));return replies.at(-1);};
   try{
     const response=await send({operation:'runs.start',id:'forged',panel:'forged',arguments:{request_key:'start-once',mode:'publish'}});
@@ -37,8 +44,8 @@ test('release entry and assets stay scoped to the published packaging surface',a
   const requests=[],fetches=[];
   w.PortalInstructionClient={execute:async (name,args)=>{requests.push([name,args]);throw Error('stop before mount');}};
   w.fetch=async url=>{fetches.push(String(url));return {ok:true,text:async()=>'',json:async()=>({})};};
-  w.eval(fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8')
-    .replace('Object.freeze({ open, mount, createPanel: createContentPanel })','Object.freeze({ open, mount, createPanel: createContentPanel, applicationAssets })'));
+  w.eval(moduleBody('projection_host.mjs',source=>source
+    .replace('Object.freeze({ open, mount, createPanel: createContentPanel })','Object.freeze({ open, mount, createPanel: createContentPanel, applicationAssets })')));
   try{
     await assert.rejects(w.PortalProjectionHost.open(w.document.body,'workbench_actual',{region:'packaging'}),/stop before mount/);
     assert.deepEqual(JSON.parse(JSON.stringify(requests[0])),['GetWorkbenchDefinition',{workbench_id:'workbench_actual',published:true,panel:'packaging'}]);

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from management_portal.society_service.lineage import domain as lineage_domain, event_claims as lineage_event_claims, event_delivery as lineage_event_delivery, program_backlog as lineage_program_backlog, program_event_dispatch as lineage_program_event_dispatch, program_runtime as runtime, program_wire_queue as lineage_program_wire_queue
+from management_portal.society_service.lineage import domain as lineage_domain, event_delivery as lineage_event_delivery, program_backlog as lineage_program_backlog, program_event_dispatch as lineage_program_event_dispatch, program_runtime as runtime, program_wire_queue as lineage_program_wire_queue
 from tests.support import society_service_test_support as support
 from tests.support.lineage_program_runtime_integration_test_support import ACTOR, WORK_A, WORK_B, _component, _wire, _worker, runtime_store
 
@@ -120,17 +120,16 @@ def test_first_failure_waits_before_retry_without_blocking_another_wire(delivery
 
 
 @pytest.mark.parametrize("consumed", [False, True])
-def test_barrier_failure_releases_claim_with_retry_or_explicit_cancellation(delivery, consumed):
-    """准备屏障失败释放认领并等待；明确取消已消费则清掉原项。"""
+def test_failed_settlement_waits_for_retry_and_cancelled_settlement_consumes(delivery, consumed):
+    """失败结算释放认领并等待重试；取消结算视为已消费并清掉原项。"""
     lineage_id, busy, calls, clock = delivery
     busy["value"] = True
     _emit(lineage_id)
     claimed = lineage_program_wire_queue.claim_pending_event(lineage_id, WIRE_A)
     assert claimed
-    lineage_event_claims.release_barrier_failure_claims(
-        lineage_id,
-        lineage_event_claims.GenericDeliveryClaims([], {WIRE_A: claimed["dispatch_token"]}),
-        ERROR, consumed=consumed,
+    lineage_event_delivery.settle_delivery(
+        lineage_id, WIRE_A, claimed["dispatch_token"],
+        {"wire_id": WIRE_A, "status": "cancelled" if consumed else "failed", "error": ERROR},
     )
     assert calls == []
     if consumed:
@@ -166,8 +165,8 @@ def test_expired_claim_recovery_uses_same_failure_delay_and_retains_identity(del
     assert _drain(lineage_id)["attempted_count"] == 0
 
 
-def test_retry_into_an_operator_that_cancelled_its_barrier_consumes_the_event(delivery):
-    """到期重试已认领后取消其屏障，消费该投递且不再重试。"""
+def test_cancelled_settlement_of_a_due_retry_consumes_the_event(delivery):
+    """到期重试被认领后以取消结算，消费该投递且不再重试。"""
     lineage_id, _, calls, clock = delivery
     _emit(lineage_id)
     [failed] = _pending(lineage_id)
@@ -175,9 +174,8 @@ def test_retry_into_an_operator_that_cancelled_its_barrier_consumes_the_event(de
     clock.moment = _due(failed) + timedelta(seconds=1)
     claim = lineage_program_wire_queue.claim_pending_event(lineage_id, WIRE_A)
     assert claim
-    lineage_event_claims.release_barrier_failure_claims(
-        lineage_id, lineage_event_claims.GenericDeliveryClaims([], {WIRE_A: claim["dispatch_token"]}),
-        ERROR, consumed=True)
+    lineage_event_delivery.settle_delivery(
+        lineage_id, WIRE_A, claim["dispatch_token"], {"wire_id": WIRE_A, "status": "cancelled", "error": ERROR})
     assert _pending(lineage_id) == []
     assert _drain(lineage_id)["attempted_count"] == 0
     assert calls == [WORK_A, WORK_B]

@@ -19,12 +19,6 @@ from management_portal.society_service.lineage import snapshot_cache
 from management_portal.society_service.resident import execution_storage, execution_work, input_recovery, recovery_tasks
 from management_portal.society_service.state_store import get_lineage_data_store
 
-INCIDENT_RESIDENTS = [
-    "resident_abb9a21130c8", "resident_dfc7781a9baa",
-    "resident_32486612a3df", "resident_37d8f0fde312",
-]
-
-
 def require(condition, description):
     if not condition:
         raise ValueError(description)
@@ -133,7 +127,7 @@ def maintenance_repository():
     return ResidentConversationRepository(get_lineage_data_store(), get_agent_data_store())
 
 
-def originals(c, apply, report):
+def originals(c, apply, report, incident_residents):
     from management_portal.society_service.family import facade
     from management_portal.society_service.resident import record_domain, conversation_stream
     store = get_lineage_data_store()
@@ -146,7 +140,7 @@ def originals(c, apply, report):
                           WHERE i.message_id=s.message_id AND e.agent_id=s.resident_id)
           AND NOT EXISTS (SELECT FROM resident_execution_work w WHERE w.resident_id=s.resident_id
                           AND w.input_message_id=s.message_id)
-        ORDER BY s.updated_at,s.message_id""" + (' FOR UPDATE OF s' if apply else ""), (INCIDENT_RESIDENTS,)).fetchall()
+        ORDER BY s.updated_at,s.message_id""" + (' FOR UPDATE OF s' if apply else ""), (list(incident_residents),)).fetchall()
     for row in rows:
         rid, mid = row["resident_id"], row["message_id"]
         if not row["live"]:
@@ -363,10 +357,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=PHASES)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--resident", action="append", help="Resident ID from the reviewed incident inventory; repeat for each target")
     args = parser.parse_args()
+    if (args.phase == "originals") != bool(args.resident):
+        parser.error("--resident is required for originals and valid only in that phase")
     report = Counter()
     with get_lineage_data_store().database.transaction() as connection:
-        PHASES[args.phase](connection, args.apply, report)
+        if args.phase == "originals":
+            originals(connection, args.apply, report, args.resident)
+        else:
+            PHASES[args.phase](connection, args.apply, report)
     print(json.dumps({"phase": args.phase, "committed": args.apply, "counts": report}, sort_keys=True))
 
 

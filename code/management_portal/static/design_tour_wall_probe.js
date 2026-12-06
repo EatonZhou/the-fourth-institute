@@ -99,7 +99,7 @@
         return json({error: "隔离WALL禁止访问真实写入或外部网络"}, 403);
       }
       if (url.pathname === "/api/me") return json({ username: "wall-live-probe" });
-      if (url.pathname === "/api/agent-conversations") return json({ schema: "tfi.portal.agent-conversation-index.v1", entries: [], unread_count: 0, content_signature: "isolated-empty" });
+      if (url.pathname === "/api/agent-conversations") return json({ schema: "tfi.portal.agent-conversation-index", entries: [], unread_count: 0, content_signature: "isolated-empty" });
       if (url.pathname === "/api/users") return json([{ id: "wall-live-probe", name: translate("隔离验收"), type: "human" }]);
       if (url.pathname === "/__portal_router/preference") return json({ mode: "dev" });
       if (url.pathname === "/lineage/api/service-status") return json({ schema: "tfi.portal-component-status", component: "lineage", state: "ready", ready: true });

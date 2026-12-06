@@ -35,8 +35,13 @@ def evidence(monkeypatch):
 
 
 def read(evidence, **changes):
+    """Read the tool evidence, then check the ledger, as restore preview and commit do."""
     module, _, _ = evidence
-    return module.read_registration_preimage(article_id=ARTICLE, actor=ACTOR, **(SELECTOR | changes))
+    tool = module.read_tool_registration(article_id=ARTICLE, actor=ACTOR, **(SELECTOR | changes))
+    tool['ledger'] = ResourceRegistrationStore().verify_deleted(
+        'article', tool['fields'], actor=tool['registration_actor'], operation_id=tool['operation_id'],
+        resource_id=ARTICLE)
+    return tool
 
 
 def test_original_service_result_and_deleted_ledger_agree(evidence):

@@ -87,13 +87,6 @@ def update_marks(actor: str, key: str, *, muted=None, pinned=None, unread=None, 
         return state
 
 
-def retain_pins(actor: str, available_keys: set[str]) -> dict[str, Any]:
-    """Release pins only after every pinned target was checked for this viewer."""
-    with _transaction(actor) as connection:
-        store.release_pins(connection, actor, available_keys)
-    return load(actor)
-
-
 def read_through(actor: str, keys: Iterable[str]) -> dict[str, dict[str, Any]]:
     with _transaction(actor) as connection:
         return store.read_through(connection, actor, keys)

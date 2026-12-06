@@ -114,8 +114,8 @@ def test_native_graph_and_handoff_compare_against_encoded_writes(namespace):
             connection.execute("UPDATE lineage_edges SET config_json=%s", ('{invalid}',))
 
 
-def test_native_input_grant_and_nonempty_quota_override(namespace, tmp_path):
-    from management_portal.society_service.resident import input_scope as resident_input_scope, storage as resident_storage
+def test_native_input_grant_keeps_its_first_profile(namespace, tmp_path):
+    from management_portal.society_service.resident import input_scope as resident_input_scope
 
     get_workspace_store().install()
     state = LineageDataStore()
@@ -131,10 +131,6 @@ def test_native_input_grant_and_nonempty_quota_override(namespace, tmp_path):
     with state.database.transaction() as connection:
         connection.execute('INSERT INTO residents(resident_id,owned_workspace_id) VALUES (%s,%s)',
                            (rid, 'workspace_000000000001'))
-        for document, expected in [(None, []), (' { } ', []), ('{"reserve":5}', [rid])]:
-            connection.execute('UPDATE residents SET quota_reserve_override_json=%s WHERE resident_id=%s',
-                               (document, rid))
-            assert resident_storage.quota_override_resident_ids(connection) == expected
     grant = {'resident_id': rid, 'message_id': 'message_a', 'actor': 'user_a'}
     resident_input_scope.register(**grant, profile={'a': ['x\x00'], 'b': 2})
     resident_input_scope.register(**grant, profile={'b': 2, 'a': ['x�']})

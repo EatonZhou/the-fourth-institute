@@ -370,8 +370,8 @@ export default (function (global) {
 
   // createActivityRail builds a rail of views and recent items. Its parts
   // live in module scripts that load before it runs:
-  //   portal_workbench_activity_rail_items.js  the recent items
-  //   portal_workbench_activity_rail_views.js  the views, their order and
+  //   portal_workbench_activity_rail_items.mjs  the recent items
+  //   portal_workbench_activity_rail_views.mjs  the views, their order and
   //     drawing the rail
   function createActivityRail(options = {}) {
     const root = elementOf(options.root);
@@ -948,33 +948,33 @@ export default (function (global) {
 
   // create builds a workbench. Its parts live in module scripts that load
   // before create runs; workbenchPart(name) returns what a script registers:
-  //   portal_workbench_storage.js  the store of the signed-in user, the
+  //   portal_workbench_storage.mjs  the store of the signed-in user, the
   //     state read from it and the Panel states the page passes
-  //   portal_workbench_runtime_context.js  the context store, the command
+  //   portal_workbench_runtime_context.mjs  the context store, the command
   //     scope, the runtime context Panels get and calling a Panel runtime
-  //   portal_workbench_layout_model.js  Panel descriptors, presets, the layout
+  //   portal_workbench_layout_model.mjs  Panel descriptors, presets, the layout
   //     model with its hidden and collapsed Panels, focus and open targets,
   //     and switching to another user's stored layout
-  //   portal_workbench_viewport.js  fitting the workbench to the viewport
-  //   portal_workbench_chrome.js  the stage, toolbar, menu, canvas, mobile
+  //   portal_workbench_viewport.mjs  fitting the workbench to the viewport
+  //   portal_workbench_chrome.mjs  the stage, toolbar, menu, canvas, mobile
   //     switcher and parking elements
-  //   portal_workbench_layout_lock.js  the layout lock and the chrome that
+  //   portal_workbench_layout_lock.mjs  the layout lock and the chrome that
   //     follows it
-  //   portal_workbench_panel_runtimes.js  context changes, showing and hiding
+  //   portal_workbench_panel_runtimes.mjs  context changes, showing and hiding
   //     Panel runtimes, and each Panel's commands
-  //   portal_workbench_snapshot.js  the snapshot the store keeps and restoring
+  //   portal_workbench_snapshot.mjs  the snapshot the store keeps and restoring
   //     Panel states
-  //   portal_workbench_panel_mounts.js  moving Panel elements into their
+  //   portal_workbench_panel_mounts.mjs  moving Panel elements into their
   //     frames without losing live state
-  //   portal_workbench_tab_drag.js  dragging tabs and dropping Panels
-  //   portal_workbench_layout_view.js  drawing stacks, tabs and splits and
+  //   portal_workbench_tab_drag.mjs  dragging tabs and dropping Panels
+  //   portal_workbench_layout_view.mjs  drawing stacks, tabs and splits and
   //     refreshing them in place
-  //   portal_workbench_customizer.js  the layout menu and the hidden-Panel rail
-  //   portal_workbench_render.js  rendering a layout, rolling back one that
+  //   portal_workbench_customizer.mjs  the layout menu and the hidden-Panel rail
+  //   portal_workbench_render.mjs  rendering a layout, rolling back one that
   //     cannot be committed, and announcing changes
-  //   portal_workbench_panel_actions.js  focusing, collapsing, hiding,
+  //   portal_workbench_panel_actions.mjs  focusing, collapsing, hiding,
   //     closing, showing and adding Panels, and applying workspaces
-  //   portal_workbench_editor_opening.js  opening resources in editor Panels
+  //   portal_workbench_editor_opening.mjs  opening resources in editor Panels
   // create holds the state the parts share, creates the parts in that order,
   // builds the controller and owns teardown; a part that calls a function of a
   // part created after it gets an arrow forwarding the call.

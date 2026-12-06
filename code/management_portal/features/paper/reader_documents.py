@@ -131,9 +131,6 @@ class ReaderService:
                 stream.close()
                 raise
 
-    def has_data(self, paper):
-        return bool(self._head(paper))
-
 
 def reader_for_store(store):
     """Bind Reader operations to the same library that owns the Paper."""

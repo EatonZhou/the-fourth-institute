@@ -583,8 +583,6 @@ class HarnessAutoPolicyStateStore:
         self._writer_event = threading.Event()
         self._writer_thread: threading.Thread | None = None
         self._writing = False
-        self._write_failure_count = 0
-        self._failed_scopes: set[str] = set()
 
     def load(self, scope: str) -> dict[str, Any]:
         if not scope:
@@ -652,34 +650,6 @@ class HarnessAutoPolicyStateStore:
             time.sleep(0.005)
         return False
 
-    def flush_and_verify(self, scopes: Iterator[str] | list[str] | tuple[str, ...], timeout: float = 6.0) -> dict[str, object]:
-        """Drain queued cache snapshots, then compare them with committed rows."""
-        requested = tuple(dict.fromkeys(str(scope) for scope in scopes if str(scope)))
-        deadline = time.monotonic() + max(0.0, float(timeout))
-        drained = self.flush(timeout=max(0.0, deadline - time.monotonic()))
-        with self._lock:
-            expected = {scope: dict(self._cache.get(scope, {})) for scope in requested}
-            failed = sorted(self._failed_scopes.intersection(requested))
-            pending = sorted(set(requested).intersection(self._pending))
-        persisted: dict[str, dict[str, Any]] = {}
-        try:
-            with self._connect() as connection:
-                rows = connection.execute(
-                    "SELECT scope,state_json FROM harness_auto_policy_state WHERE scope = ANY(%s)",
-                    (list(requested),),
-                ).fetchall() if requested else []
-            persisted = {str(scope): located_record(value) for scope, value in rows}
-        except (OSError, DatabaseError):
-            pass
-        missing = sorted(scope for scope, value in expected.items() if persisted.get(scope) != value)
-        return {
-            "requested_scopes": list(requested), "verified_scopes": sorted(set(requested) - set(missing)),
-            "missing_or_mismatched_scopes": missing, "failed_scopes": failed,
-            "pending_scopes": pending, "writer_drained": drained,
-            "write_failure_count": self._write_failure_count,
-            "ok": drained and not missing and not failed and not pending,
-        }
-
     def _writer_loop(self) -> None:
         while True:
             if not self._writer_event.wait(timeout=30):
@@ -704,8 +674,6 @@ class HarnessAutoPolicyStateStore:
             with self._lock:
                 self._writing = False
                 if not succeeded:
-                    self._write_failure_count += 1
-                    self._failed_scopes.update(batch)
                     for scope, payload in batch.items():
                         self._pending.setdefault(scope, payload)
                 if self._pending:
@@ -735,8 +703,6 @@ class HarnessAutoPolicyStateStore:
                 connection.commit()
                 if cleanup:
                     self._last_cleanup_at = time.monotonic()
-                with self._lock:
-                    self._failed_scopes.difference_update(batch)
                 return True
         except (OSError, DatabaseError):
             return False

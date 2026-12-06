@@ -12,7 +12,7 @@ from management_portal.execution.agent_data.data_segments import SegmentIdentity
 from management_portal.execution.agent_data.data_store import stable_segment_id
 from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.chat.completion_service import ChatCompletionService
-from management_portal.execution.event_projection import execution_outputs_from_events
+from tests.support.execution_test_support import execution_outputs_from_events
 from management_portal.execution.message_projection import model_message_id
 from management_portal.execution.requests import build_chat_completion_request
 from management_portal.execution.runtime import ExecutionRuntime, RuntimeContext

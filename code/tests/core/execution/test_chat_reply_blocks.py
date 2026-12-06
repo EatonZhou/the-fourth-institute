@@ -4,7 +4,7 @@
 """
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.family import facade as family_facade
-from tests.support.conversation_input_work_test_support import delivered_work, team, owners  # noqa: F401
+from tests.support.conversation_input_work_test_support import delivered_work, relayed_work, team, owners  # noqa: F401
 
 
 def test_confirmed_injection_owns_following_output_across_reads(delivered_work):
@@ -57,31 +57,28 @@ def test_finished_subagent_card_stays_with_the_latest_delivered_input(delivered_
     assert event["payload"]["message"]["display_reply_to_message_id"] == appended
 
 
-def test_facade_injected_page_gets_its_reply_without_loading_original(team, delivered_work):
-    rid, repo, store, head, appended, execution, _ = delivered_work
+def test_facade_injected_page_gets_its_reply_without_loading_original(team, relayed_work):
+    rid, repo, store, head, appended, execution, _ = relayed_work({"head": "msg_00000000000000f1", "append": "msg_00000000000000f2"})
     facade = team.source
-    family_facade.record_relay_link(facade, "msg_facade_head", rid, head)
-    family_facade.record_relay_link(facade, "msg_facade_append", rid, appended)
     repo.append_message(rid, {"message_id": "msg_correction", "role": "agent", "author_id": rid,
         "reply_to_message_id": head, "execution_id": execution,
         "content_parts": [{"type": "text", "text": "correction result"}]})
     repo.set_input_state(rid, head, "completed")
-    request = {"message_id": "msg_facade_append", "role": "user", "author_id": "CASE-A"}
+    request = {"message_id": "msg_00000000000000f2", "role": "user", "author_id": "CASE-A"}
     page = family_facade.project_messages(facade, [request])
-    assert [item["message_id"] for item in page] == ["msg_facade_append", "msg_correction"]
-    assert page[1]["family_reply"]["request_message_id"] == "msg_facade_append"
-    assert page[1]["display_reply_to_message_id"] == "msg_facade_append"
+    assert [item["message_id"] for item in page] == ["msg_00000000000000f2", "msg_correction"]
+    assert page[1]["family_reply"]["request_message_id"] == "msg_00000000000000f2"
+    assert page[1]["display_reply_to_message_id"] == "msg_00000000000000f2"
     single = family_facade.projected_reply(facade, "msg_correction")
     assert single["family_reply"] == page[1]["family_reply"]
     assert single["display_reply_to_message_id"] == page[1]["display_reply_to_message_id"]
 
 
-def test_facade_terminal_round_with_member_only_steering(team, delivered_work):
+def test_facade_terminal_round_with_member_only_steering(team, relayed_work):
     """A member-only follow-up owns its answer even after the facade's work ends."""
-    rid, repo, _, head, appended, execution, _ = delivered_work
+    rid, repo, _, head, appended, execution, _ = relayed_work({"head": "msg_00000000000000f1"})
     facade = team.source
-    request = {"message_id": "msg_facade_head", "role": "user", "author_id": "CASE-A"}
-    family_facade.record_relay_link(facade, request["message_id"], rid, head)
+    request = {"message_id": "msg_00000000000000f1", "role": "user", "author_id": "CASE-A"}
     final_id = "msg_final_after_private_followup"
     repo.append_message(rid, {"message_id": final_id, "role": "agent", "author_id": rid,
         "reply_to_message_id": head, "execution_id": execution,
@@ -110,15 +107,14 @@ def test_request_blocks_browser():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_delivered_collaboration_keeps_user_reply_block(team, delivered_work):
+def test_delivered_collaboration_keeps_user_reply_block(team, relayed_work):
     """A live reply and later results stay under the user request after a colleague arrives."""
     from management_portal.execution.appended_input_projection import materialize_delivered_input
     from management_portal.execution.contracts import ExecutionInputControl
-    rid, repo, store, head, appended, execution, turn = delivered_work
+    rid, repo, store, head, appended, execution, turn = relayed_work({'append': 'msg_00000000000000f3'})
     colleague = 'resident_abcdefabcdef'
     facade = team.source
-    family_facade.record_relay_link(facade, 'msg_facade_user', rid, appended)
-    request = {'message_id': 'msg_facade_user', 'role': 'user', 'author_id': 'CASE-A'}
+    request = {'message_id': 'msg_00000000000000f3', 'role': 'user', 'author_id': 'CASE-A'}
 
     def output(identity):
         repo.append_message(rid, {'message_id': identity, 'role': 'agent', 'author_id': rid,
@@ -127,7 +123,7 @@ def test_delivered_collaboration_keeps_user_reply_block(team, delivered_work):
 
     def deliver(identity, sender):
         repo.append_message(rid, {'message_id': identity, 'role': 'user', 'author_id': sender['id'],
-            'origin': {'schema': 'tfi.message-origin.v1', 'sender': sender,
+            'origin': {'schema': 'tfi.message-origin', 'sender': sender,
                        'producer': {'kind': 'service', 'id': 'portal'}},
             'content_parts': [{'type': 'text', 'text': identity}]})
         control = ExecutionInputControl.new(execution_id=execution, actor=colleague,
@@ -145,15 +141,15 @@ def test_delivered_collaboration_keeps_user_reply_block(team, delivered_work):
     page = family_facade.project_messages(facade, [request, {
         'message_id': 'msg_facade_info', 'role': 'user', 'author_id': colleague, 'held_info': True,
     }])
-    assert [m['message_id'] for m in page] == ['msg_facade_user', *timeline, 'msg_facade_info']
+    assert [m['message_id'] for m in page] == ['msg_00000000000000f3', *timeline, 'msg_facade_info']
     context = page[2]
     assert context['origin']['sender']['id'] == colleague
-    assert context['conversation_context']['request_message_id'] == 'msg_facade_user'
+    assert context['conversation_context']['request_message_id'] == 'msg_00000000000000f3'
     assert 'family_reply' not in context
     assert family_facade.projected_reply(facade, 'msg_collaboration')['conversation_context'] == context['conversation_context']
     for identity in expected:
         assert repo.message(rid, identity)['display_reply_to_message_id'] == appended
-        assert family_facade.projected_reply(facade, identity)['family_reply']['request_message_id'] == 'msg_facade_user'
+        assert family_facade.projected_reply(facade, identity)['family_reply']['request_message_id'] == 'msg_00000000000000f3'
 
     # A genuine user correction delivered by a Resident still establishes a new block.
     deliver('msg_user_correction', {'kind': 'user', 'id': 'CASE-A'})
@@ -186,7 +182,7 @@ def test_runtime_exchange_keeps_trace_position_without_owning_work(delivered_wor
     from management_portal.execution import execution_inputs
     primary = 'resident_task'
     repo.append_message(rid, {'message_id': primary, 'role': 'user', 'author_id': rid,
-        'origin': {'schema': 'tfi.message-origin.v1', 'sender': {'kind': 'resident', 'id': rid},
+        'origin': {'schema': 'tfi.message-origin', 'sender': {'kind': 'resident', 'id': rid},
                    'producer': {'kind': 'service', 'id': 'portal'}},
         'content_parts': [{'type': 'text', 'text': 'task'}]})
     store = get_agent_data_store()
@@ -200,17 +196,16 @@ def test_runtime_exchange_keeps_trace_position_without_owning_work(delivered_wor
     assert repo.message(rid, 'fast2')['conversation_context'] == {'request_message_id': primary}
 
 
-def test_facade_direct_question_answer_injected_in_same_execution(team, delivered_work):
+def test_facade_direct_question_answer_injected_in_same_execution(team, relayed_work):
     from management_common.async_questions import question_message_parts
     from management_portal.execution.appended_input_projection import materialize_delivered_input
     from management_portal.execution.contracts import ExecutionInputControl
     from management_portal.society_service.resident.questions import prepare_question_answer
 
-    rid, repo, store, head, appended, execution, turn = delivered_work
+    rid, repo, store, head, appended, execution, turn = relayed_work({'append': 'msg_00000000000000f4'})
     facade = team.source
-    request = {'message_id': 'msg_external_request', 'role': 'user',
+    request = {'message_id': 'msg_00000000000000f4', 'role': 'user',
                'author_id': repo.message(rid, appended)['author_id']}
-    family_facade.record_relay_link(facade, request['message_id'], rid, appended)
     question_id = 'msg_direct_question'
     parts = question_message_parts('', [{'question_index': 0, 'title': 'Scope?', 'options': ['One']}],
                                    rid, question_id)

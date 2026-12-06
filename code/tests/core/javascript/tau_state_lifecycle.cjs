@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const {babelParse} = require('./babel_parse.cjs');
 const {workbenchModuleFiles} = require('./lineage_workbench_modules.cjs');
-const {chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
-const {STATIC: SURFACE_STATIC, portalWorkspaceSurfaceScripts} = require('./portal_workspace_surface_scripts.cjs');
+const {chatWorkspaceSources} = require('./chat_workspace_modules.cjs');
+const {STATIC: SURFACE_STATIC, ROOT_SCRIPT: SURFACE_ENTRY} = require('./portal_workspace_surface_scripts.cjs');
+const {moduleFiles, fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const noop = () => {};
 const i18n = {t: s => s, text: (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] ?? ''), '')};
 // The named declarations in one script, or in any of several scripts.
@@ -31,6 +32,19 @@ function declarations(files, names) {
   return names.map(name => found[name]).join('\n')
     + '\n' + names.map(name => `this.${name} = ${name};`).join('\n');
 }
+// A native entry's module files, its dependencies first and the entry last,
+// with the name each importer binds a module's default export to.
+function nativeModuleGraph(root, entry) {
+  const files = moduleFiles(root, entry), bindings = {};
+  for (const file of files) {
+    for (const node of babelParse(fs.readFileSync(path.join(root, file), 'utf8'), file).program.body) {
+      if (node.type !== 'ImportDeclaration' || !node.source.value.startsWith('./')) continue;
+      const local = node.specifiers.find(spec => spec.type === 'ImportDefaultSpecifier')?.local.name;
+      if (local) bindings[path.posix.join(path.posix.dirname(file), node.source.value)] = local;
+    }
+  }
+  return {files, bindings};
+}
 function deferred() {let resolve, reject; const promise = new Promise((a, b) => {resolve = a; reject = b;}); return {promise, resolve, reject};}
 
 function deletionFixture() {
@@ -42,7 +56,7 @@ function deletionFixture() {
     PortalResidentService: {inputHistory: id => {calls.push(['history', id]); return historyRead.promise;}}},
     residentProtocolMessageToWorkspace: message => message,
     RESIDENT_CHAT_WORKSPACE_SCHEMA: 'portal.chat_workspace.v3', newMessageIdentity: () => 'notice'});
-  vm.runInContext(declarations(chatWorkspaceScripts(),
+  vm.runInContext(declarations(Object.keys(chatWorkspaceSources()),
     ['normalizeResidentTarget', 'residentSessionScope', 'rejectUnavailableTarget', 'showError', 'loadInputHistory']), shared);
   const workspaceMethods = vm.runInNewContext(
     declarations('chat_workspace_resident_workspace.mjs', ['sessionScope', 'inputHistoryScope'])
@@ -261,8 +275,11 @@ function previewFixture({restoreDocument, onEmpty, onPending} = {}) {
   });
   // The part scripts register their factories on the fixture's window, and the
   // Preview panel's shared state is the context itself, so cases read it as globals.
-  const surfaceScripts = portalWorkspaceSurfaceScripts();
-  surfaceScripts.slice(0, -1).forEach(file => vm.runInContext(fs.readFileSync(path.join(SURFACE_STATIC, file), 'utf8'), ctx));
+  const surface = nativeModuleGraph(SURFACE_STATIC, SURFACE_ENTRY), surfaceScripts = surface.files;
+  for (const file of surfaceScripts.slice(0, -1)) {
+    vm.runInContext(fixtureScript(path.join(SURFACE_STATIC, file)), ctx);
+    if (surface.bindings[file]) ctx.window[surface.bindings[file]] ??= ctx.fixtureModule.default;
+  }
   Object.assign(ctx, ctx.window);
   ctx.previewPanelState = ctx;
   vm.runInContext(declarations(surfaceScripts, ['renderDocumentTabs', 'createDocumentSession', 'createDocumentTabsController', 'createOwnedTabsController', 'clearPreview', 'openResource', 'notifyPersistence']), ctx);

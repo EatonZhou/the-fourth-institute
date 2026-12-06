@@ -13,7 +13,6 @@ from management_portal.execution.providers.claude import backend as claude_backe
 from management_portal.execution.accounts.accounts import default_execution_accounts
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions, InputMedia
 from management_portal.society_service.resident import domain as resident_domain
-from management_portal.society_service.resident import restart_domain as resident_restart_domain
 from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain
 from tests.support.session_restart_test_support import _restart_domain
 from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
@@ -354,18 +353,12 @@ def test_cross_account_native_fork_is_refused(monkeypatch, native_routes):
     assert not operations
 
 
-def test_native_restart_options_do_not_borrow_source_credentials(native_routes, monkeypatch, tmp_path):
+def test_native_restart_options_do_not_borrow_source_credentials(native_routes, tmp_path):
     """原生重启选项不沿用源会话凭据，config_dir 由目标账户适配器填入"""
-    from management_portal.society_service.resident import record_domain as resident_record_domain
-
-    # The new session lives under the Resident's session directory; this test
-    # is about credentials, so a synthetic record gets a temporary directory.
-    monkeypatch.setattr(resident_record_domain, "sessions_path", lambda _record: tmp_path / "sessions")
-    options = resident_restart_domain._session_restart_runtime_options(
-        {"resident_id": "resident_test", "backend": "codex", "provider_profile": "unrelated"},
-        "claude", "alice", target_route="claude_one", runtime_settings={"model": "sonnet"},
-    )
-    assert "config_dir" not in options  # Account credentials are chosen by the adapter.
+    # Portal submits settings and the target route only; account credentials
+    # are chosen by the target account's adapter.
+    options = {"runtime_settings": {"model": "sonnet"}, "provider_profile": "claude_one",
+               "runtime_root": str(tmp_path / "sessions" / "backend")}
     from tests.support.dsh_backend_test_support import invocation
     from management_portal.execution.native.options import prepare_invocation
     translated = prepare_invocation(invocation("claude", options, "claude_one")).request.runtime_options

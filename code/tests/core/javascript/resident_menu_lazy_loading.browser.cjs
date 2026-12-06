@@ -32,7 +32,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'portal_design_system', 'portal_themes']) await page.addStyleTag({url: `/static/${name}.css`});
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n',
-      'portal_ui_primitives', 'resident_protocol', 'resident_projection', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips']) {
+      'portal_ui_primitives', 'resident_protocol', 'resident_projection', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips', 'portal_refresh_coordinator']) {
       await page.addScriptTag({url: `/static/${name}.js`});
     }
     // Lineage preloads Chat through this declared group. Resident Menu and all

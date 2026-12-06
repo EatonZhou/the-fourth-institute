@@ -112,7 +112,9 @@ def test_absorb_persists_reference_message_without_history_copy(team, monkeypatc
     key = "residual-absorb-canonical"
     result = instruction(team, "AbsorbContext", arguments, key=key)
     assert result.status == "committed", result.to_payload()
-    edge = next(edge for edge in lineage_aggregate.read_lineage(team.lineage_id, actor=ACTOR)["edges"] if edge["type"] == "absorption")
+    # An absorption edge is runtime state of the Lineage, not part of its definition.
+    edge = next(edge for edge in lineage_aggregate.read_lineage(team.lineage_id, actor=ACTOR, include_runtime=True)["edges"]
+                if edge["type"] == "absorption")
     assert edge["absorption"]["status"] == "queued", edge["absorption"]
     message_id = edge["absorption"]["target_message_id"]
     message = resident_protocol.get_resident_message(target_id, ACTOR, message_id)
@@ -121,7 +123,8 @@ def test_absorb_persists_reference_message_without_history_copy(team, monkeypatc
     assert "PRIVATE_HISTORY_MUST_NOT_BE_EMBEDDED" not in encoded
     repeated = instruction(team, "AbsorbContext", arguments, key=key)
     assert repeated.status == "committed"
-    absorption = next(edge for edge in lineage_aggregate.read_lineage(team.lineage_id, actor=ACTOR)["edges"] if edge["type"] == "absorption")["absorption"]
+    absorption = next(edge for edge in lineage_aggregate.read_lineage(team.lineage_id, actor=ACTOR, include_runtime=True)["edges"]
+                      if edge["type"] == "absorption")["absorption"]
     assert absorption["run_count"] == 1
     assert absorption["target_message_id"] == message_id
     assert instruction(
@@ -179,7 +182,8 @@ def test_queued_input_ack_requires_readable_immutable_message_and_state(input_te
         )
         record = resident_record_domain.find_resident(resident_id)
         job = resident_execution_work.read(record)
-        assert len(resident_execution_work.normalized_queue(job)) == index
+        # A closed intake keeps every accepted input waiting in the queue; an open one starts the first.
+        assert len(resident_execution_work.normalized_queue(job)) == (index + 1 if closed else index)
         events = repository.events_after(resident_id, 0)
         resident_protocol.deliver_resident_input(payload, ACTOR)
         assert resident_execution_work.read(record) == job
@@ -229,7 +233,8 @@ def test_queued_input_commit_failure_retries_durable_job_without_duplicate(input
     assert stored["content_parts"] == payload["message"]["content_parts"]
     assert resident_protocol.get_resident_input_state(resident_id, ACTOR, message_id)["state"] == "queued"
     job = resident_execution_work.read(record)
-    candidates = [job, *resident_execution_work.normalized_queue(job)]
+    # The fixture's intake is closed: accepted inputs wait in the queue and the Job carries none.
+    candidates = [item for item in (job, *resident_execution_work.normalized_queue(job)) if item.get("user_message_id")]
     assert len(candidates) == 1 + int(existing_queue)
     assert sum(item["user_message_id"] == message_id for item in candidates) == 1
     events = repository.events_after(resident_id, 0)
@@ -253,7 +258,9 @@ def test_oversized_history_accepts_input_for_worker_compaction(input_team, monke
                         lambda *_: ContextWindowObservation(100, "fixture"))
     resident_protocol.deliver_resident_input(payload, ACTOR)
     assert resident_conversation_stream.get_repository().message(resident_id, message_id)
-    assert resident_execution_work.read(input_team.target)["user_message_id"] == message_id
+    # The fixture's intake is closed, so the accepted input waits in the queue.
+    job = resident_execution_work.read(input_team.target)
+    assert [item["user_message_id"] for item in resident_execution_work.normalized_queue(job)] == [message_id]
 
 
 @pytest.mark.parametrize("closed", [True, False])
@@ -269,9 +276,11 @@ def test_bootstrap_admission_starts_unless_intake_is_closed(input_team, closed):
     payload = queued_input_payload(input_team)
     receipt = resident_protocol.deliver_resident_input(payload, ACTOR)
     job = resident_execution_work.read(record)
-    assert job["bootstrap_session"] is True
-    assert job["activation_policy"] == payload["activation_policy"]
-    assert resident_execution_work.is_execution_held(job) is closed
+    # A closed intake keeps the first input waiting in the queue, with no execution yet.
+    work = resident_execution_work.normalized_queue(job)[0] if closed else job
+    assert work["bootstrap_session"] is True
+    assert work["activation_policy"] == payload["activation_policy"]
+    assert bool(job.get("execution_id")) is not closed
     message_id = payload["message"]["message_id"]
     assert receipt["accepted"] and receipt["message_id"] == message_id
     assert resident_protocol.get_resident_message(resident_id, ACTOR, message_id)["content_parts"] == payload["message"]["content_parts"]

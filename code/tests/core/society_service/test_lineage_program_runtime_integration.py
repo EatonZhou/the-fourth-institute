@@ -23,6 +23,7 @@ from management_portal.society_service.resident import message_contract as resid
 from management_portal.society_service.lineage import program_occurrences as lineage_program_occurrences, program_resident_inputs as lineage_program_resident_inputs, program_runtime as lineage_program_runtime, program_schedules as lineage_program_schedules
 from management_portal.society_service.lineage import recurring_schedule as lineage_recurring_schedule
 from management_portal.society_service.lineage import program_compilation as lineage_program_compilation, program_contracts as lineage_program_contracts; from management_portal.society_service import state_store
+from tests.support.runtime_owner_support import reset_lineage_data_store
 from tests.support.isa_test_support import ok, reset_kernels
 from management_portal.society_service.lineage import program_execution as lineage_program_execution
 from tests.support.effect_script_support import effect_config
@@ -2638,7 +2639,7 @@ def test_created_recurring_jitter_survives_store_restart_and_revision_change(
     )
     assert initial["next_due_at"] == "2026-08-20T00:01:07Z"
     old_store = state_store.get_lineage_data_store()
-    state_store.reset_lineage_data_store_for_tests()
+    reset_lineage_data_store()
     assert state_store.get_lineage_data_store() is not old_store
     assert lineage_program_runtime.read_runtime(lineage_id)["event_sources"][source_id][
         "next_due_at"
@@ -2769,7 +2770,7 @@ def test_recurring_pause_preserves_due_cursor_and_resume_skips_the_paused_window
         lineage_id, {source_id: configured}
     )[source_id]["paused"] is True
 
-    state_store.reset_lineage_data_store_for_tests()
+    reset_lineage_data_store()
     Clock.current += timedelta(seconds=57)
     assert lineage_domain.reconcile_lineage_system_events(lineage_id, ACTOR)[
         "event_count"

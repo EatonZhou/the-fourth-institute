@@ -696,12 +696,6 @@ def save_resident_record(record: dict, *, commit_configuration: bool = False, co
             resident_changed(resident_id, scope="session_restart")
 
 
-def _save_resident_record_with_resource_identity(record: dict) -> None:
-    """Persist canonical Resident state and its durable projection request."""
-    apply_resident_resource_identity(record)
-    save_resident_record(record)
-
-
 def resident_workspace_path(record: dict) -> Path:
     raw = str(record.get("workspace_path") or "").strip()
     if not raw:

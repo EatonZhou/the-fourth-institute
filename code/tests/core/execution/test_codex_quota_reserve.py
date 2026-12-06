@@ -3,6 +3,7 @@
 :module: platform.core
 """
 from tests.support.codex_quota_reserve_test_support import claim, sample, scheduler, submit
+from tests.support.resident_quota_policy import put_quota_policy
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -12,7 +13,6 @@ import pytest
 from management_portal.execution.providers.codex.quota import quota_sample, quota_state
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.accounts.monitor import AccountMonitor
-from management_portal.execution.service import ExecutionService, ExecutionServiceServer
 
 
 
@@ -241,101 +241,89 @@ def test_health_exposes_scheduler_owned_quota_state(scheduler):
     assert state["remaining_percent"] == 2
 
 
-def quota_override(binding_id="resident:manual", *, revision=1, enabled=True):
+MANUAL = "resident:resident_00000000a001"
+
+
+def quota_override(binding_id=MANUAL, *, revision=1, enabled=True):
     return {"binding_id": binding_id, "revision": revision, "enabled": enabled}
 
 
-def test_quota_override_releases_existing_queue_without_granting_other_bindings(scheduler):
-    """四条任务均可派发，只有已授权绑定获得额度例外"""
+def test_quota_override_releases_existing_queue_without_granting_other_bindings(scheduler, put_quota_policy):
+    """四条任务均可派发，只有 Resident 自有策略授权的绑定获得额度例外"""
     scheduler.update_account_quota("one", sample(100))
-    request = submit(scheduler, binding_id="resident:manual")
-    other = submit(scheduler, binding_id="resident:other")
-    child = submit(scheduler, binding_id="resident:child", context_source_binding_id="resident:manual", operation="fork")
-    spoofed = submit(scheduler, binding_id="resident:spoofed", metadata={
-        "human_initiated": True, "quota_reserve_override": quota_override(),
+    request = submit(scheduler, binding_id=MANUAL)
+    other = submit(scheduler, binding_id="resident:resident_00000000a002")
+    child = submit(scheduler, binding_id="resident:resident_00000000a003", context_source_binding_id=MANUAL,
+                   operation="fork")
+    spoofed = submit(scheduler, binding_id="resident:resident_00000000a004", metadata={
+        "human_initiated": True, "quota_reserve_override": quota_override("resident:resident_00000000a004"),
     })
-    assert scheduler.configure_binding_quota_overrides([quota_override()]) == {"updated": 1}
+    put_quota_policy(quota_override())
     requests = (request, other, child, spoofed)
     permissions = scheduler.binding_quota_states({r.session.binding_id: "codex_one" for r in requests})
-    assert {key for key, state in permissions.items() if state["override_enabled"]} == {"resident:manual"}
+    assert {key for key, state in permissions.items() if state["override_enabled"]} == {MANUAL}
     assert {claim(scheduler)["execution"]["execution_id"] for _ in requests} == {r.execution_id for r in requests}
 
 
 
-def test_quota_override_persists_for_future_messages_and_service_restarts(scheduler):
+def test_quota_override_persists_for_future_messages_and_service_restarts(scheduler, put_quota_policy):
     """绑定的额度例外对后续消息和服务重启后的调度仍然有效"""
-    scheduler.configure_binding_quota_overrides([quota_override()])
+    put_quota_policy(quota_override())
     scheduler.update_account_quota("one", sample(50))
     scheduler.update_account_quota("one", sample(100))
     scheduler.update_account_quota("one", sample(None))
     restored = Scheduler(quota_reserve_enabled=True, dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
-    request = submit(restored, binding_id="resident:manual")
+    request = submit(restored, binding_id=MANUAL)
     assert claim(restored)["execution"]["execution_id"] == request.execution_id
     restored.update_account_quota("one", sample(100))
+    assert restored.binding_quota_states({MANUAL: "codex_one"})[MANUAL]["override_enabled"]
     assert not restored.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
 
 
-def test_quota_override_revocation_applies_to_next_claim(scheduler):
-    """撤销额度例外时保留进行中的执行，并拒绝旧版本设置"""
-    scheduler.configure_binding_quota_overrides([quota_override()])
+def test_quota_override_revocation_applies_to_next_claim(scheduler, put_quota_policy):
+    """撤销额度例外时保留进行中的执行，之后的额度判断不再给出例外"""
+    put_quota_policy(quota_override())
     scheduler.update_account_quota("one", sample(100))
-    request = submit(scheduler, binding_id="resident:manual")
+    request = submit(scheduler, binding_id=MANUAL)
     assert claim(scheduler)["claimed"]
-    revoked = quota_override(revision=2, enabled=False)
-    assert scheduler.configure_binding_quota_overrides([revoked]) == {"updated": 1}
-    assert scheduler.configure_binding_quota_overrides([revoked]) == {"updated": 0}
-    assert scheduler.configure_binding_quota_overrides([quota_override()]) == {"updated": 0}
-    scheduler.configure_binding_quota_overrides([quota_override(revision=3)])
+    put_quota_policy(quota_override(revision=2, enabled=False))
+    assert not scheduler.binding_quota_states({MANUAL: "codex_one"})[MANUAL]["override_enabled"]
     result = scheduler.snapshot(request.execution_id)
     assert not result["scheduler"]["cancel_requested"]
     assert not any(event["type"] == "cancellation_requested" for event in result["events"])
 
 
-def test_quota_override_revision_conflicts_are_atomic(scheduler):
-    """额度例外版本冲突时整批设置都不生效"""
-    scheduler.update_account_quota("one", sample(99))
-    scheduler.configure_binding_quota_overrides([quota_override(revision=2, enabled=False)])
-    with pytest.raises(ValueError, match="revision conflict"):
-        scheduler.configure_binding_quota_overrides([
-            quota_override("resident:other"), quota_override(revision=2),
-        ])
-    states = scheduler.binding_quota_states({"resident:other": "codex_one", "resident:manual": "codex_one"})
-    assert not any(state["override_enabled"] for state in states.values())
+@pytest.mark.parametrize("invalid", [None, {}, [quota_override()], quota_override(revision=True), quota_override(revision=0), quota_override(enabled="true"), quota_override("not a binding"), {**quota_override(), "updated_by": "alice"}])
+def test_quota_override_rejects_invalid_control_messages(invalid):
+    """格式错误或带伪造字段的 Resident 额度例外策略被拒绝"""
+    from management_portal.execution.accounts.quota import normalize_quota_override
 
-
-@pytest.mark.parametrize("invalid", [None, {}, [None], [quota_override(revision=True)], [quota_override(enabled="true")], [quota_override(), quota_override()], [{**quota_override(), "updated_by": "alice"}]])
-def test_quota_override_rejects_invalid_control_messages(scheduler, invalid):
-    """格式错误、重复或带伪造字段的额度例外设置被拒绝"""
     with pytest.raises(ValueError):
-        scheduler.configure_binding_quota_overrides(invalid)
+        normalize_quota_override(invalid)
 
 
-def test_quota_override_control_plane_dispatch_releases_queued_request(scheduler, tmp_path):
-    """经控制面设置额度例外后立即放行已排队的请求"""
-    request = submit(scheduler, binding_id="resident:manual")
-    with ExecutionServiceServer(tmp_path / "s", scheduler) as server:
-        transport = mock.Mock()
-        transport.request.side_effect = lambda method, params, **kwargs: server.dispatch(method, params)
-        service = ExecutionService(client=transport)
-        assert service.configure_binding_quota_overrides([quota_override()]) == {"updated": 1}
-        assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
-
-
-def test_deleted_bindings_quota_overrides_are_forgotten_through_the_control_plane(scheduler, tmp_path):
-    """删除绑定后经控制面清除其额度例外，后续请求仍可正常领取"""
+def test_quota_override_control_plane_dispatch_releases_queued_request(scheduler, put_quota_policy):
+    """Resident 自有策略提交后调度器直接读到额度例外，已排队的请求照常派发"""
     scheduler.update_account_quota("one", sample(100))
-    scheduler.configure_binding_quota_overrides([quota_override()])
-    with ExecutionServiceServer(tmp_path / "s", scheduler) as server:
-        transport = mock.Mock()
-        transport.request.side_effect = lambda method, params, **kwargs: server.dispatch(method, params)
-        service = ExecutionService(client=transport)
-        assert service.forget_binding_quota_overrides(["resident:manual"]) == {"removed": 1}
-        assert service.forget_binding_quota_overrides(["resident:manual"]) == {"removed": 0}
-        request = submit(scheduler, binding_id="resident:manual")
-        assert not scheduler.binding_quota_states({"resident:manual": "codex_one"})["resident:manual"]["override_enabled"]
-        assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
-    with pytest.raises(ValueError):
-        scheduler.forget_binding_quota_overrides(["not a binding"])
+    request = submit(scheduler, binding_id=MANUAL)
+    assert not scheduler.binding_quota_states({MANUAL: "codex_one"})[MANUAL]["override_enabled"]
+    put_quota_policy(quota_override())
+    assert scheduler.binding_quota_states({MANUAL: "codex_one"})[MANUAL]["override_enabled"]
+    assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
+
+
+def test_deleted_bindings_quota_overrides_are_forgotten_through_the_control_plane(scheduler, put_quota_policy):
+    """Resident 删除后其额度例外随记录消失，后续请求仍可正常领取"""
+    from management_common.portal.database import portal_database
+
+    scheduler.update_account_quota("one", sample(100))
+    put_quota_policy(quota_override())
+    assert scheduler.binding_quota_states({MANUAL: "codex_one"})[MANUAL]["override_enabled"]
+    with portal_database(schema="society").connect() as connection:
+        connection.execute("DELETE FROM residents WHERE resident_id=%s", (MANUAL.removeprefix("resident:"),))
+    request = submit(scheduler, binding_id=MANUAL)
+    assert not scheduler.binding_quota_states({MANUAL: "codex_one"})[MANUAL]["override_enabled"]
+    assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
 
 
 def test_batch_control_states_match_scheduler_reasons_without_body_or_actor_leak(scheduler):

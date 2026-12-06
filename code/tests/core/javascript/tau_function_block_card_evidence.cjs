@@ -15,7 +15,8 @@ const report={scope:'Native graph and HATG graphNodeContent with templates/i18n/
     page.on('pageerror',e=>errors.push(e.message));
     await openNativeModulePage(page,`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1000px;height:680px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></section>`);
     for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])await page.addStyleTag({url:'/static/'+n+'.css'});
-    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_json','lineage_program'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    await page.evaluate(async()=>{window.PortalJSON??=(await import('/static/portal_json.mjs')).default;window.PortalLineageProgram??=(await import('/static/lineage_program.mjs')).default;});
     await loadNativeGraph(page);
     await page.evaluate(async () => {
       window.PortalHatgGraphView = (await import('/static/hatg_graph_view.js')).PortalHatgGraphView;

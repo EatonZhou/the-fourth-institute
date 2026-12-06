@@ -4,6 +4,12 @@ from management_portal.features.pulse import portal_pulse_backend as pulse
 import json
 
 
+def _publications():
+    """Every stored Pulse publication, read through the store's latest-first query."""
+    with pulse.pulse_publication_store.database().read() as connection:
+        return pulse.pulse_publication_store.latest_items(connection)
+
+
 def test_publications_are_rows_of_the_pulse_publications_table(tmp_path, monkeypatch) -> None:
     """Pulse 发布记录是 portal_pulse.publications 表的行
 
@@ -28,7 +34,7 @@ def test_publications_are_rows_of_the_pulse_publications_table(tmp_path, monkeyp
          "source_item_id": "one", "text": "x", "project": "", "evidence_paths": [], "published_at": "2026-10-12T00:00:00Z"},
     ]}), encoding="utf-8")
     before = deleted.read_bytes()
-    assert pulse._read_publications() == {"items": []}
+    assert _publications() == []
 
     result = pulse.update_publication("alice", {"source_period": "daily", "source_key": "2026-10-12", "item_id": "one"})
     publication = result["publication"]
@@ -42,7 +48,7 @@ def test_publications_are_rows_of_the_pulse_publications_table(tmp_path, monkeyp
     assert result["periods"]["daily"]["mine"]["items"][0]["published"] is True
 
     pulse.update_publication("alice", {"action": "unpublish", "source_period": "daily", "source_key": "2026-10-12", "item_id": "one"})
-    assert pulse._read_publications() == {"items": []}
+    assert _publications() == []
     assert deleted.read_bytes() == before
 
 

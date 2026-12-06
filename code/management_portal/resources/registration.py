@@ -148,7 +148,7 @@ class ResourceRegistrationStore:
     def record_failure(self, resource_id, error):
         """Keep the reserved identity retryable until the owning deadline or cancellation."""
         with self._database.transaction() as conn:
-            task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=("queued", "running")),
+            task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=task_store.OPEN_STATES),
                               values={"last_error": error})
 
     def complete(self, resource_id, *, connection=None):
@@ -166,5 +166,5 @@ class ResourceRegistrationStore:
             if row['state'] in ('failed','cancelled','expiring'):
                 raise ValueError("Registration deadline or cancellation has ended this reservation")
             record_allocation(resource_id, scope_id=row['payload']['scope_id'], connection=conn, require_owner=True)
-            task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=("queued", "running")),
+            task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=task_store.OPEN_STATES),
                               terminal="succeeded", values={"last_error": ""})

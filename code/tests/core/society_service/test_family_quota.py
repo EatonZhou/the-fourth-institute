@@ -21,17 +21,6 @@ from tests.support.resident_mailbox_requeue_test_support import _record
 from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain
 
 
-@pytest.mark.parametrize("weekly,short,expected", [(9, 90, 9), (60, 1, 60), (10, 80, 10)])
-def test_weekly_headroom_uses_the_weekly_window_and_supports_codex_durations(weekly, short, expected):
-    """Family 周额度预防与监督
-
-    :design: decision_44cf587c1721
-    """
-    assert accounts_policy.weekly_remaining(_account("one", weekly, short=short)) == expected
-    assert accounts_policy.weekly_remaining(_account("one", weekly, short=short, duration=True)) == expected
-    assert accounts_policy.weekly_remaining(_account("one", weekly, fresh=False)) is None
-
-
 def test_family_switching_stays_among_subscriptions_unless_a_kind_is_allowed():
     """Family 自动切换只在订阅账号之间进行
 

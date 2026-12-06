@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const code = process.env.TAU_CODE_ROOT || path.resolve(__dirname, '../../..');
+const { nativeScript } = require(path.resolve(__dirname, '../../support/native_fixture_modules.cjs'));
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { observeBrowser } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_browser_observer"));
 const { matchesMailboxTextSubmission: matches } = require(process.env.TAU_MAILBOX_SEND_MODULE || path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_mailbox_send_contract"));
@@ -47,7 +48,7 @@ assert.throws(() => matches(args, { residentId: expected.residentId, text: '' })
     context = await browser.newContext(); primary = await observeBrowser(context, { evidenceDir: dir });
     const A = await context.newPage(), B = await context.newPage();
     await A.goto(origin); await B.goto(origin);
-    await B.addScriptTag({ path: path.join(code, 'management_portal/static/portal_resident_service.js') });
+    await B.addScriptTag({ content: nativeScript(path.join(code, 'management_portal/static/portal_resident_service.mjs')) });
     await B.evaluate(payload => {
       const service = window.PortalResidentService.createClient({ execute: (instruction, args, controls) =>
         fetch('/api/instructions/execute', { method: 'POST', headers: { 'Content-Type': 'application/json' },

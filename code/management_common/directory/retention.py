@@ -155,24 +155,6 @@ def _rebase_fixed_artifact(connection, table, old, target):
     refresh_artifact(connection, target)
 
 
-def migrate_fixed_artifacts(*, apply=False):
-    """Use the retention owner lock and preserve declarations and retention clocks."""
-    store = RetentionStore()
-    instance = current_instance()
-    roots = [instance.directory(scope).as_posix() for scope in FIXED_ARTIFACT_SCOPES]
-    prefixes = [root + '/' for root in roots]
-    with store.database.transaction() as connection:
-        store.queue.lock(connection)
-        rows = connection.execute(f'SELECT location FROM {store.table} WHERE location=ANY(%s::text[]) '
-                                  'OR EXISTS (SELECT 1 FROM unnest(%s::text[]) AS p(prefix) '
-                                  'WHERE starts_with(location,p.prefix)) ORDER BY location', (roots, prefixes)).fetchall()
-        if apply:
-            for row in rows:
-                old = row['location']
-                _rebase_fixed_artifact(connection, store.table, old, cleanup_location(old))
-    return len(rows)
-
-
 def initialize_retention_schema(connection, schema):
     """Install current artifact declarations and their owner write guard."""
     from .retention_layout import install_layout, physical_table

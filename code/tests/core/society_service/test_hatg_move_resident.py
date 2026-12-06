@@ -175,7 +175,7 @@ def test_move_reference_guard_does_not_prune_flows(teams, kind):
     objects = definition if kind == "function_blocks" else definition["program"]
     objects[kind] = [{"id": "existing-object", "config": {"members": [member["resident_id"]]}}]
     with pytest.raises(ValueError, match=f"{kind}/existing-object"):
-        lineage_moves._resident_move_patch(definition, member["resident_id"])
+        lineage_moves._resident_move_plan(definition, member["resident_id"])
     assert objects[kind][0]["id"] == "existing-object"
     assert graph(source) == before
 

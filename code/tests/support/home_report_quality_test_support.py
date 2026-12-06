@@ -55,6 +55,9 @@ def auditing(reports, tmp_path, monkeypatch):
         if instruction == 'DeliverMessage':
             if state.get('submit_failed'): raise PermissionError('not permitted')
             return {'message_id':'msg_review'}
+        if instruction == 'DeliverUserMessage':
+            # Review feedback to the requesting User.
+            return {'message_id':'msg_feedback'}
         raise AssertionError(instruction)
     def ensure(resident_id, actor, *, kind, reviewer_id=''):
         return {'family_id': 'fbi_111111111111', 'lineage_id': 'lineage_111111111111',

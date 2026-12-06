@@ -10,7 +10,7 @@ import pytest
 from management_common.portal.database import portal_database, _database_schema
 from management_common.state.notifications import generations
 from management_common.state.registry import StateDeclaration, install_notifications
-from management_portal.resources.state_declaration import REGISTRY_REVISION, WORKSPACE_HINT
+from management_portal.resources.state_declaration import REGISTRY_REVISION
 from management_portal.resources.registry_store import RegistryStore
 from management_portal.resources.workspace.store import get_workspace_store
 from management_portal.society_service.read_snapshot import read_snapshot_scope
@@ -19,7 +19,7 @@ from management_portal.society_service.graph import graph_storage, duty_storage
 from management_portal.society_service.lineage import data_definitions, metadata_storage, snapshot_cache
 from management_portal.society_service.lineage.data_residents import ResidentRecords
 from management_portal.society_service.resident import storage as resident_storage
-from management_portal.society_service import watch_state
+from management_portal.society_service import blackboard_storage, watch_state
 from management_portal.society_service.isa import definition, blackboard, runs
 from tests.support.feature_storage_installation_support import runtime, configured
 
@@ -49,15 +49,16 @@ def observed(clock, key):
 @pytest.fixture
 def domains(configured):
     db = portal_database(schema="society")
-    for schema in ("workspace", "resource_registry", "agent"):
+    space = get_workspace_store()
+    space.install()
+    with space.database.transaction() as c:
+        c.execute("INSERT INTO workspaces(workspace_id,path,title,owner_id,created_at,updated_at) "
+                  "VALUES (%s,%s,'Folder','user',now(),now())",
+                  (WID, str(configured.instance.root / "work")))
+    for schema in ("resource_registry", "agent"):
         owner = portal_database(schema=schema)
         with owner.install_schema() as c:
-            if schema == "workspace":
-                c.execute("CREATE TABLE workspaces (workspace_id text primary key, path text, title text, summary text, owner_id text, created_at timestamptz, updated_at timestamptz)")
-                c.execute("INSERT INTO workspaces VALUES (%s,%s,'Folder','','user',now(),now())",
-                          (WID, str(configured.instance.root / "work")))
-                install_notifications(c, (StateDeclaration("resource", notifications=(WORKSPACE_HINT,)),))
-            elif schema == "resource_registry":
+            if schema == "resource_registry":
                 c.execute("CREATE TABLE registry_collections(collection text primary key, revision bigint)")
                 c.execute("INSERT INTO registry_collections VALUES ('project_registry',1)")
                 install_notifications(c, (StateDeclaration("resource", notifications=(REGISTRY_REVISION,)),))
@@ -80,9 +81,10 @@ def domains(configured):
             "CREATE TABLE conversation_input_states(resident_id text,message_id text,state text,updated_at timestamptz,error_json jsonb)",
             "CREATE TABLE trigger_paths(trigger_path_id text,lineage_id text,revision bigint,status text)",
             "CREATE TABLE trigger_path_work(trigger_path_id text,lineage_id text,checkpoint_json jsonb)",
-            "CREATE TABLE blackboard_entries(board_id text,seq bigint)",
+
         ):
             c.execute(stmt)
+        blackboard_storage.ensure_schema(c)
         snapshot_cache.install(c, db.schema)
         install_notifications(c, (watch_state.SOCIETY_STATE,))
         c.execute("INSERT INTO lineages(lineage_id,title,revision) VALUES (%s,'Home',1)", (LID,))
@@ -221,7 +223,8 @@ def test_watch_waits_without_queries_and_resumes_held_cursor(domains, monkeypatc
         update = "UPDATE trigger_paths SET revision={}"
     else:
         with db.transaction() as c:
-            c.execute("INSERT INTO blackboard_entries VALUES (%s,1)", (bid,))
+            c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'blackboard')", (bid, LID))
+            c.execute("INSERT INTO blackboard_entries(board_id,seq,entry_id,author_id,created_at) VALUES (%s,1,'first',%s,now())", (bid, RID))
         monkeypatch.setattr(blackboard, "store", lambda: SimpleNamespace(database=db))
         monkeypatch.setattr(blackboard.blackboard_storage,"board_record", lambda *_: {})
         monkeypatch.setattr(blackboard,"_require_access", lambda *_: None)
@@ -234,7 +237,7 @@ def test_watch_waits_without_queries_and_resumes_held_cursor(domains, monkeypatc
                     "latest_seq":last,"earliest_seq":1,"next_cursor":""}
         monkeypatch.setattr(blackboard.blackboard_storage, "list_entries", page)
         stream = blackboard.watch_board(inv)
-        update = "INSERT INTO blackboard_entries VALUES ('board_test',{})"
+        update = "INSERT INTO blackboard_entries(board_id,seq,entry_id,author_id,created_at) VALUES ('board_test',{0},'entry-{0}','author',now())"
     with ThreadPoolExecutor(1) as pool:
         future = pool.submit(copy_context().run, next, stream)
         assert read.wait(3)
@@ -307,7 +310,7 @@ def test_permissions_identity_and_directory(domains):
             rule for rule in CATALOG_STATE.notifications if rule.table == "execution_accounts.registrations")),))
     registry = RegistryStore()
     with registry.database.transaction() as c:
-        lifecycle_record_store.initialize_collection(c, registry.database.schema, "project_registry")
+        lifecycle_record_store.initialize(c, registry.database.schema)
     directory = portal_database(schema="directory_lifecycle")
     with directory.install_schema() as c:
         dependencies.initialize(c)

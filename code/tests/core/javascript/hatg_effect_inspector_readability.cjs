@@ -1,5 +1,6 @@
 'use strict';
 const { loadHatgModules } = require('./hatg_browser_modules.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const portal = path.resolve(__dirname, '../../../management_portal');
@@ -23,7 +24,8 @@ const currentProgrammingInspectors=new Function('require','frameworkRoot',contro
     });
     await page.goto('http://effect-inspector.fixture.invalid');
     for (const name of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES]) await page.addStyleTag({url: '/static/' + name + '.css'});
-    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'lineage_element_fields']) await page.addScriptTag({url: '/static/' + name + '.js'});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives']) await page.addScriptTag({url: '/static/' + name + '.js'});
+    await page.addScriptTag({content: nativeScript(path.join(portal, 'static/lineage_element_fields.mjs'), 'PortalLineageElementFields')});
     await loadHatgModules(page, ['hatg_program_inspector', 'hatg_program_inspector_render', 'hatg_program_inspector_observation']);
     await page.addStyleTag({content: 'html,body{margin:0;height:100%}.portalHatgPanelComponent{height:100vh}#agentLineageShell{height:100%;display:block}#hatgPane{height:100%;display:flex;flex-direction:column}'});
     await page.evaluate(() => {

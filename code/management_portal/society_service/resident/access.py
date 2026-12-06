@@ -41,15 +41,6 @@ def personal_access_reaches(record, actor, operation):
     return personal_ama.reaches(actor, record.get("personal_owner_id"), resource_id, action=action)
 
 
-def may_change_resident(record: dict[str, Any], actor: str) -> bool:
-    """Whether pages should offer changes to the Resident: a valid identity UpdateResidentSettings would pass on it."""
-    from ..lineage.access_policy import changeable_ids
-
-    resident_id = str(record.get("resident_id") or "").strip()
-    return bool(resident_id) and can_manage_resident(record, actor, operation="UpdateResidentSettings") and resident_id in changeable_ids(
-        actor, {resident_id: record.get("personal_owner_id") or ""}, "UpdateResidentSettings", "resident_id")
-
-
 def resident_deliverable_to_actor(record: dict[str, Any], actor: str) -> bool:
     """Whether ``actor`` may deliver a message to the Resident: anyone may message a personal AMA, otherwise as reading.
 

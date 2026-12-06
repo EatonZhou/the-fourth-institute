@@ -629,7 +629,10 @@ def test_resident_pages_offer_changes_only_where_the_permission_system_allows(
     lineage_store: Path, permissions,
 ) -> None:
     """权限系统开启时，Resident 页面的修改入口只对能修改它的人开放，个人 AMA 只对本人开放"""
-    from management_portal.society_service.resident.access import may_change_resident
+    from management_portal.society_service.resident.access import resident_allows
+
+    def may_change_resident(record, actor):
+        return resident_allows(record, actor, actions=("UpdateResidentSettings",))["UpdateResidentSettings"]
 
     resident_id = "resident_123456789abc"
     permissions.users("sample_admin", "CASE-A", category="intern")
@@ -2265,73 +2268,6 @@ def test_human_notification_records_its_creator_and_owner_recipients(
     assert notification["created_by"] == "sample_admin"
     assert notification["recipients"] == ["sample_admin"]
     assert "request_actor" not in notification
-
-
-def test_failed_resident_message_references_are_actor_scoped_and_content_free(
-    lineage_store: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """失败消息引用只列请求者本人的消息，只给失败码，不含正文和错误详情"""
-    resident_id = "resident_0123456789ab"
-    items = [
-        {
-            "message_id": "message_failed",
-            "role": "user",
-            "author_id": "sample_admin",
-            "content_parts": [{"type": "text", "text": "private prompt"}],
-        },
-        {
-            "message_id": "message_other",
-            "role": "user",
-            "author_id": "another-user",
-            "content_parts": [{"type": "text", "text": "other prompt"}],
-        },
-    ]
-    repository = resident_conversation_stream.get_repository()
-    from tests.support.isa_test_support import publish_test_members
-
-    lineage = lineage_lifecycle.create_lineage({
-        "title": "Conversation facts",
-        "nodes": [{"id": resident_id, "title": "Worker"}],
-    }, "sample_admin")
-    publish_test_members(lineage)
-    for item in items:
-        repository.append_message(resident_id, item)
-    repository.set_input_state(
-        resident_id,
-        "message_failed",
-        "failed",
-        error={"code": "timeout", "message": "private failure details"},
-    )
-    repository.set_input_state(
-        resident_id,
-        "message_other",
-        "failed",
-        error={"code": "network", "message": "private failure details"},
-    )
-    monkeypatch.setattr(
-        resident_record_domain,
-        "find_resident",
-        lambda _resident_id: {"resident_id": resident_id, "registration_state": "ready"},
-    )
-    monkeypatch.setattr(
-        resident_record_domain,
-        "_resident_visible_to_actor",
-        lambda _record, _actor: True,
-    )
-    references = resident_protocol.list_failed_message_references(
-        resident_id,
-        "sample_admin",
-        limit=20,
-        requested_by="sample_admin",
-    )
-    assert len(references) == 1
-    assert references[0]["resident_id"] == resident_id
-    assert references[0]["message_id"] == "message_failed"
-    assert references[0]["request_actor"] == "sample_admin"
-    assert references[0]["failure_code"] == "timeout"
-    assert all("error" not in item and "content" not in item for item in references)
 
 
 def test_fork_resident_rejects_legacy_implicit_dispatch_parameters(monkeypatch, subtests, isolated_portal_case):

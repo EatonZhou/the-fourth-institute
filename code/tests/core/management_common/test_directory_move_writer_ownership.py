@@ -360,8 +360,7 @@ def test_changed_token_fences_effects_and_old_end_cannot_overwrite_receipt(works
     assert mover.get(operation)['phase'] == 'files_ready'
 
 
-@pytest.mark.parametrize('mode', ['rename', 'external'])
-def test_registration_callback_session_loss_rolls_back_and_never_finishes(workspace, mode):
+def test_registration_callback_session_loss_rolls_back_and_never_finishes(workspace):
     mover = DirectoryMoveStore()
     target = workspace.root.with_name('moved')
     operation_ids = []
@@ -375,11 +374,7 @@ def test_registration_callback_session_loss_rolls_back_and_never_finishes(worksp
     kwargs = dict(owner_id='owner', actor='actor', database=workspace.store.database,
                   update=update, dependencies=lambda *_: pytest.fail('lost writer dependencies'))
     with pytest.raises(MoveWriterUnavailable):
-        if mode == 'external':
-            workspace.root.rename(target)
-            mover.register_external_move(workspace.root, target, **kwargs)
-        else:
-            mover.move(workspace.root, target, terminate=lambda _: None, **kwargs)
+        mover.move(workspace.root, target, terminate=lambda _: None, **kwargs)
     operation, = operation_ids
     row = mover.get(operation)
     assert row['actor'] == 'actor' and row['phase'] == 'files_ready'
@@ -387,11 +382,10 @@ def test_registration_callback_session_loss_rolls_back_and_never_finishes(worksp
     assert target.is_dir()
     result, = mover.recover(dependencies=lambda *_: pytest.fail('uncommitted'))
     assert result['phase'] == 'aborted'
-    assert target.exists() == (mode == 'external')
+    assert not target.exists()
 
 
-@pytest.mark.parametrize('mode', ['rename', 'external'])
-def test_dependency_session_loss_keeps_receipt_until_callback_quiesces(workspace, mode):
+def test_dependency_session_loss_keeps_receipt_until_callback_quiesces(workspace):
     mover = DirectoryMoveStore()
     target = workspace.root.with_name('moved')
     operations = []
@@ -413,11 +407,7 @@ def test_dependency_session_loss_keeps_receipt_until_callback_quiesces(workspace
     kwargs = dict(owner_id='owner', actor='actor', database=workspace.store.database,
                   update=lambda *_: None, dependencies=dependencies)
     with pytest.raises(MoveWriterUnavailable):
-        if mode == 'external':
-            workspace.root.rename(target)
-            mover.register_external_move(workspace.root, target, **kwargs)
-        else:
-            mover.move(workspace.root, target, terminate=lambda _: None, **kwargs)
+        mover.move(workspace.root, target, terminate=lambda _: None, **kwargs)
     operation, = operations
     assert writer_receipt(mover, operation)['ended'] is True
     assert mover.get(operation)['phase'] == 'committed'

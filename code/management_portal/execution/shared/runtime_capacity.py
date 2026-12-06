@@ -10,6 +10,7 @@ from __future__ import annotations
 from management_common.clock import utc_now
 
 from contextlib import closing
+import logging
 from pathlib import Path
 import shutil
 from typing import Any
@@ -117,6 +118,7 @@ def runtime_capacity(*, include_disks: bool = True) -> dict[str, Any]:
             continue
         try:
             capacity[name] = read()
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Runtime capacity %s unavailable (%s: %s)", name, type(exc).__name__, exc)
             capacity[name] = {"status": "unavailable", "code": f"{name}_unavailable"}
     return capacity

@@ -266,12 +266,10 @@ def test_first_account_check_discovers_and_verifies_the_native_default(agent, mo
     execution_id = receipt["execution_id"]
     snapshot.update(execution_id=execution_id, status="completed", request=request.to_payload(),
                     result={"output": result.output})
-    assert setup._check_result(row["account_id"], execution_id, inv.caller)["model"] == "gemini-test"
-    arguments.update(verification_execution_id=execution_id, model="gemini-test")
-    setup.require_verified(inv)
+    checked = setup._check_result(row["account_id"], execution_id, inv.caller)
+    assert checked["passed"] and checked["model"] == "gemini-test"
     snapshot["result"]["output"] = {"message": result.output["message"]}
-    with pytest.raises(setup.InstructionError):
-        setup.require_verified(inv)
+    assert not setup._check_result(row["account_id"], execution_id, inv.caller)["passed"]
 
 
 def test_input_media_validation_never_silently_drops_images(agent, monkeypatch):

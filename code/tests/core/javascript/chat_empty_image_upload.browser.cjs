@@ -1,5 +1,4 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Real composer, instruction client, XHR and clipboard; isolated HTTP uploads.
 const assert = require('node:assert/strict');
@@ -7,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -58,7 +58,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (name === 'routes.js' || modules.includes(name)) {
       response.setHeader('Content-Type', 'text/javascript');
-      return response.end(name === 'routes.js' ? routeScript : fs.readFileSync(fixtureStaticPath(name)));
+      return response.end(name === 'routes.js' ? routeScript : pageScript(name));
     }
     response.writeHead(404); response.end();
   } catch (error) { errors.push(error.stack); response.writeHead(500); response.end(String(error)); }

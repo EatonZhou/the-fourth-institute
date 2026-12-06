@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../../support/native_fixture_modules.cjs");
 
 // Actual Article markup, event wiring, Git owner and credential dialog.
 const assert = require('node:assert/strict');
@@ -9,20 +10,21 @@ const http = require('node:http');
 const root = path.resolve(__dirname, "../../../..");
 const staticRoot = path.resolve(__dirname, "../../../../management_portal/static");
 const { chromium } = require(path.resolve(__dirname, "../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const modules = ['portal_code_editor', 'portal_state', 'portal_text', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui',
-  'portal_refresh_coordinator', 'portal_command_registry', 'article_workspace_git', 'article_workspace_events'];
+const modules = ['portal_code_editor.mjs', 'portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_overlay.js',
+  'portal_ui.js', 'portal_refresh_coordinator.js', 'portal_command_registry.js', 'article_workspace_git.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
   .replace(/<link\b[^>]*>/gi, '')
-  .replace('</body>', modules.map(name => `<script src="/static/${name}.js"></script>`).join('') + '</body>');
+  .replace('</body>', modules.map(name => `<script src="/static/${name}"></script>`).join('') + '</body>');
 
 (async () => {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://fixture');
     if (url.pathname === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(html); }
-    const name = path.basename(url.pathname, '.js');
+    const name = path.basename(url.pathname);
     if (!modules.includes(name)) { res.writeHead(404); return res.end(); }
-    res.setHeader('Content-Type', 'text/javascript'); res.end(fs.readFileSync(fixtureStaticPath(name + '.js')));
+    // A native entry runs as one classic bundle, keeping the page's script order.
+    res.setHeader('Content-Type', 'text/javascript'); res.end(nativeScript(fixtureStaticPath(name)));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;

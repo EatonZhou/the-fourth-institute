@@ -16,7 +16,6 @@ links:
     - decision_4a9ba5dfada6
     - docs/accounts/execution-accounts.md
     - docs/accounts/model-api-registry.md
-    - decision_4dea0db1f45a
     - decision_8b2fa224616b
     - decision_8273271b67b1
     - decision_f2a6a5dd4646
@@ -27,12 +26,12 @@ links:
   derived_from: []
 
 version:
-  number: 88
+  number: 89
   created_at: "2026-10-18T12:51:08Z"
   created_by:
     user: "ET"
     agent: "resident_667111522609"
-  updated_at: "2026-12-05T19:22:00Z"
+  updated_at: "2026-12-06T05:39:35Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"

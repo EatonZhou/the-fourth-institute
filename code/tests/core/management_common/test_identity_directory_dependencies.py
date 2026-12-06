@@ -110,7 +110,7 @@ def test_transfer_and_resource_registration_refresh_and_rollback(tmp_path):
     store.ensure(wid, str(root / 'own'), owner_id=rid)
     before = store.rows([wid])[wid]
     with store.database.transaction() as connection:
-        store.restore_self_owner(wid, connection=connection, expected_version=before['updated_at'],
+        store.restore_owner(wid, owner_id=wid, connection=connection, expected_version=before['updated_at'],
             expected_owner=rid, expected_path=before['path'])
     registry = get_registry_store()
     article = 'article_000000009001'

@@ -2,8 +2,10 @@
   "use strict";
 
   const adapterId = "design-lineage";
-  const primary = "resident_100000000001";
-  const derived = "resident_100000000002";
+  const demoBytes = global.crypto.getRandomValues(new Uint8Array(5));
+  const demoPrefix = Array.from(demoBytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  const primary = `resident_${demoPrefix}01`;
+  const derived = `resident_${demoPrefix}02`;
   const capabilities = Object.freeze([
     "lineage.intake-work", "lineage.derived-isolation", "lineage.queue-receipts",
     "lineage.cursor-recovery", "lineage.session-rebinding", "lineage.identity-race", "lineage.stop-receipt",

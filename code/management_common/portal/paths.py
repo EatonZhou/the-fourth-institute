@@ -30,7 +30,3 @@ def paths() -> dict[str, Path]:
     instance = configuration().manifest
     return {**{key: instance.area(key) for key in AREAS},
             **{key: instance.directory(key) for key in FIXED_DIRECTORIES}}
-
-
-def path_values() -> dict[str, str]:
-    return {key: str(value) for key, value in paths().items()}

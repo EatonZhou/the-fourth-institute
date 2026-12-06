@@ -66,7 +66,8 @@ DECLARATIONS = (
     ), (R("authorization_id", description="持久授权回执 ID"),
         R("credentials", "array", _CREDENTIAL), R("replayed", "boolean", "全部凭证均为此前签发时为 true")),
        mutates=True, owner="lineage"),
-    _d("GetPermissionSystem", FIXED, "读取启用中的权限方案、实例及调用者可执行的操作。", (), (
+    _d("GetPermissionSystem", FIXED, "读取权限系统开关、启用中的权限方案、实例及调用者可执行的操作。", (), (
+        R("enabled", "boolean", "权限系统开关：true 时按启用方案检查；false 时已登录主体的调用不做方案检查"),
         R("scheme", "object", "启用中的方案：scheme_id、title、description、version、builtin"),
         R("instance", "object", "实例由哪版规则（rules_digest）在何时（generated_at）生成；尚未生成时为空"),
         R("needs_regenerate", "boolean", "实例缺失或由其他规则生成；需要按当前规则补齐。发布改变内置规则后，启动时内置方案的实例"

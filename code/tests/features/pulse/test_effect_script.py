@@ -341,7 +341,7 @@ def test_a_reclaimed_activation_reuses_completed_calls_and_registers_each_delive
     assert len(executed) == 4
     key = execution.effect_idempotency_key(lineage["lineage_id"], "effect_aaaaaaaaaaaa", activation)
     finished = journal.trigger_paths.effect_finished(lineage["lineage_id"], key)
-    calls = journal.path_calls(lineage["lineage_id"], finished["trigger_path_id"])
+    calls = journal.call_summary(finished)
     assert [item["instruction"] for item in calls] == ["DeliverMessage", "Crash", "DeliverMessage"]
     # Read back from the finished record, each call keeps its outcome.
     assert [item["status"] for item in calls] == ["committed"] * 3

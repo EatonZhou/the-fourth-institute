@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: 2026-10-17
 version:
-  number: 23
+  number: 24
   created_at: "2026-10-16T16:30:21Z"
   created_by:
     user: "weihao"
     agent: "resident_81d042763436"
-  updated_at: "2026-12-05T19:21:59Z"
+  updated_at: "2026-12-06T05:39:55Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -39,6 +39,7 @@ links:
 
 - 编辑器位于 Portal 管理的“权限方案”分栏，管理页整体职责见 decision_30528aff7035。资源的归属关系、指令判定槽（A 元素）的归类都写在方案规则里，因此都在“权限方案”分栏中查看和修改。
 - 每个按钮只问它实际调用的指令。GetPermissionSystem 的 `allows` 给出当前调用者能否调用编辑器用到的七条指令：编辑规则和“保存规则”看 UpdatePermissionScheme，“复制为新方案”看 CreatePermissionScheme，“启用”看 ActivatePermissionScheme，删除方案看 DeletePermissionScheme；实例表的添加行看 CreatePermissionEntry，停用和编辑看 UpdatePermissionEntry，勾选、删除和批量删除看 DeletePermissionEntry。某条指令不允许时只禁用对应按钮；四条方案写入指令都不允许时标出“你只能查看方案”。
+- 权限系统开关不在编辑器中，在“执行设置”的“权限”分组（decision_30528aff7035）。开关关闭时编辑器与开启时相同：方案照常可以查看、复制、编辑、保存和删除，启用照常补齐实例并切换方案，试判定照常按启用方案的实例作答，只是方案暂不参与判定；再次开启后，按启用方案当前的实例判定（decision_b820faf42218 §3.1）。
 
 ## 方案列表
 

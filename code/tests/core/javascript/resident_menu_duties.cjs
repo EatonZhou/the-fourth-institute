@@ -1,7 +1,8 @@
-const { fixturePath } = require('../../support/frontend_fixture_paths.cjs');
+const { fixturePath, staticPath } = require('../../support/frontend_fixture_paths.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),{JSDOM}=require('jsdom');
+const {JSDOM}=require('jsdom');
 const tick=async()=>{for(let i=0;i<8;i++)await new Promise(r=>setImmediate(r));};
 
 function duty(id,position,description,elements=[]){
@@ -34,7 +35,7 @@ function fixture(){
    {id:'duty_memory_turn',label:'职责约束（每轮）',timing:'every_turn',content:'职责约束：\n- x'}]};
   throw Error(name);
  }};
- w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_duties.js'),'utf8'));
+ w.eval(nativeScript(staticPath('portal_resident_menu_duties.mjs'),'PortalResidentMenuDuties'));
  const state={lineage:{lineage_id:'lineage_1'},nodeMenuContext:{residentId:'resident_a'}};
  const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  const part=w.PortalResidentMenuDuties.createDuties({$id:id=>w.document.getElementById(id),esc,menuState:state,
@@ -111,7 +112,7 @@ test('open details uses the HATG transition with the exact lineage, block and ob
 test('the Memory tab lists what enters the context by level and opens duties',async()=>{
  const f=fixture();
  f.dom.window.document.body.insertAdjacentHTML('beforeend','<div id="nodeMemoryRows"></div>');
- f.w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_memory.js'),'utf8'));
+ f.w.eval(nativeScript(staticPath('portal_resident_menu_memory.mjs'),'PortalResidentMenuMemory'));
  f.w.__PORTAL_SITE__={paths:{skills:fixturePath('skills')}};
  f.w.PortalResidentService={file:async args=>({source:'resident',resident_id:args.residentId,directory_id:args.directoryId,
   rel_path:args.path,path:`${args.directoryId}/${args.path}`,address:`${args.directoryId}/file/${args.path}`,kind:'markdown',

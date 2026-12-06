@@ -1,5 +1,6 @@
 "use strict";
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 // Isolated multi-user index/ISA inputs; production Store, launcher and alert surface.
 const assert = require("node:assert/strict");
@@ -8,11 +9,15 @@ const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const code = path.resolve(__dirname, "../../..");
-const scripts = ["portal_state", "portal_text", "portal_translations", "portal_i18n", "portal_ui_primitives", "portal_ui", "portal_refresh_coordinator",
-  "resident_protocol", "portal_conversation_store", "portal_mailbox_todos", "portal_agent_inbox", "portal_mailbox_alerts"];
+// The Mailbox modules run as one classic bundle each, in page order; the inbox
+// bundle carries its to-do module, so the page keeps one instance of it.
+const NATIVE = {"portal_agent_inbox.mjs": "PortalAgentInbox", "portal_mailbox_alerts.mjs": "PortalMailboxAlerts"};
+const scripts = ["portal_state.js", "portal_text.js", "portal_translations.js", "portal_i18n.js", "portal_ui_primitives.js", "portal_ui.js",
+  "portal_refresh_coordinator.js", "resident_protocol.js", "portal_conversation_store.js", "portal_agent_inbox.mjs", "portal_mailbox_alerts.mjs"];
 const styles = ["portal_components", "portal_components_agent_inbox", "portal_design_system"];
-const sources = new Map([...scripts.map(n => n + ".js"), ...styles.map(n => n + ".css")]
-  .map(name => ["/static/" + name, fs.readFileSync(fixtureStaticPath(name))]));
+const sources = new Map([
+  ...scripts.map(name => ["/static/" + name, nativeScript(fixtureStaticPath(name), NATIVE[name] || "")]),
+  ...styles.map(n => n + ".css").map(name => ["/static/" + name, fs.readFileSync(fixtureStaticPath(name))])]);
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${styles.map(n => `<link rel="stylesheet" href="/static/${n}.css">`).join("")}
 <style>:root{--text:#172030;--muted:#64748b;--panel:#fff;--border:#cbd5e1;--bg:#f5f7f9;--accent:#0b7972}*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px sans-serif}header{padding:22px;border-bottom:1px solid var(--border)}main{padding:36px}h1{font-size:24px}</style></head>
@@ -25,7 +30,7 @@ window.PortalNav={personalAssistantTarget:async()=>null};
 window.__PORTAL_LANGUAGE__='zh-CN';
 window.PortalInstructionClient={execute:async(name,args)=>{calls.push(name);if(name==='GetConversationIndexPage')return {entries:structuredClone(items),ready:true,content_signature:JSON.stringify(items),read_revision:Date.now()};if(name==='SearchResources')return {items:[]};if(name==='GetChatroom'){if(window.blockOpen)await new Promise(r=>window.releaseOpen=r);if(deny)throw Error('forbidden');const e=items.find(e=>e.chatroom_id===args.chatroom_id);return {chatroom:e&&{...e}};}throw Error('Unexpected write '+name);}};
 window.addEventListener('portal:agent-conversation-open',event=>{window.opened.push(event.detail.entry);event.detail.handled=true});
-</script>${scripts.map(n => `<script src="/static/${n}.js"></script>`).join("")}
+</script>${scripts.map(n => `<script src="/static/${n}"></script>`).join("")}
 <script>PortalAgentInbox.mount();PortalMailboxAlerts.mount();</script></body></html>`;
 const server = http.createServer((req, res) => {
   const source = sources.get(req.url);

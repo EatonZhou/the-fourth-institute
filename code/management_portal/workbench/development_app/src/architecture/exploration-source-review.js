@@ -1523,22 +1523,6 @@ export default {
       "status": "current",
       "address": "repo_2ef1aca76139/file/code/management_portal/static/portal_api.js"
     },
-    "web.e.chat-view": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_chat_workspace.js"
-    },
-    "projection.e.chat-preload": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_chat_workspace.js"
-    },
-    "projection.e.chat-subscription": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_chat_workspace.js"
-    },
-    "projection.e.chat-destroy": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_chat_workspace.js"
-    },
     "web.e.home-visible": {
       "status": "current",
       "address": "repo_2ef1aca76139/file/code/management_portal/static/portal_home_components.js"
@@ -1566,82 +1550,6 @@ export default {
     "web.e.refresh-hidden": {
       "status": "current",
       "address": "repo_2ef1aca76139/file/code/management_portal/static/portal_refresh_coordinator.js"
-    },
-    "web.e.panel-factory": {
-      "status": "current",
-      "address": "repo_2ef1aca76139/file/code/management_portal/static/portal_workbench.js"
-    },
-    "web.e.panel-visible": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_workbench.js"
-    },
-    "web.e.document-open": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_workspace_surface.js"
-    },
-    "web.e.document-owner": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_workspace_surface.js"
-    },
-    "web.e.document-session": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_workspace_surface.js"
-    },
-    "web.e.document-save": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/portal_workspace_surface.js"
-    },
-    "web.e.projection-chat": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "web.e.projection-frame": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "web.e.projection-focus": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "web.e.projection-bridge": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "web.e.projection-feedback": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.open": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.mount": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.frame": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.bridge": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.host-focus": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.feedback-guard": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.feedback": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
-    },
-    "projection.e.feedback-send": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/static/projection_host.js"
     },
     "web.e.projection-sdk": {
       "status": "historical_anchor_unverified",

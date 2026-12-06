@@ -157,7 +157,10 @@ def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[s
     # One answer per button: each asks the instruction it calls.
     allows = {name: context.may(actor, name, {"scheme_id": scheme_id}) for name in EDITOR_INSTRUCTIONS}
     allows.update(dict.fromkeys(ENTRY_INSTRUCTIONS, True))
-    return {"scheme": {**compiled.summary(), "version": found["version"], "builtin": found["builtin"]},
+    from . import enforcement_enabled
+
+    return {"enabled": enforcement_enabled(),
+            "scheme": {**compiled.summary(), "version": found["version"], "builtin": found["builtin"]},
             "instance": saved or {},
             "needs_regenerate": saved is None or saved["rules_digest"] != compiled.rules_digest,
             "allows": allows}

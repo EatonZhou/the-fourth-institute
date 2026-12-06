@@ -5,6 +5,9 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const code = process.env.TAU_CODE_ROOT || path.resolve(__dirname,'../../..');
 const draft = process.env.TAU_INDEX_DELETE_DRAFT || path.join(code,'management_portal/static');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
+// A native module runs as one bundled script, in the same order as the page's other scripts.
+const scriptTag = file => file.endsWith('.mjs') ? {content: nativeScript(file)} : {path: file};
 const rid = 'resident_111111111111', other = 'resident_222222222222';
 async function scenario(browser, patched) {
   let targetState = 'present', held = null, hold = false, eventCursor = 1;
@@ -52,7 +55,7 @@ async function scenario(browser, patched) {
     });
     for (const name of ['portal_state.js','portal_text.js','portal_ui_primitives.js','portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js','portal_refresh_coordinator.js','portal_conversation_store.js']) {
       const candidate = fixtureStaticPath(name);
-      await page.addScriptTag({path:patched && fs.existsSync(candidate) ? candidate : fixtureStaticPath(name)});
+      await page.addScriptTag(scriptTag(patched && fs.existsSync(candidate) ? candidate : fixtureStaticPath(name)));
     }
     await page.evaluate(async rid => {
       await PortalConversationStore.refresh();await PortalResidentProjection.load(rid);
@@ -134,7 +137,7 @@ async function deletedPin(browser, source) {
     for (const name of ['portal_state.js','portal_text.js','portal_ui_primitives.js','portal_api.js',
       'portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js',
       'portal_refresh_coordinator.js','portal_conversation_store.js']) {
-      await page.addScriptTag({path:fixtureStaticPath(name)});
+      await page.addScriptTag(scriptTag(fixtureStaticPath(name)));
     }
     await page.evaluate(()=>PortalConversationStore.refresh());
     assert.equal(await page.evaluate(rid=>!!PortalConversationStore.entry(`resident:${rid}`),rid),true);

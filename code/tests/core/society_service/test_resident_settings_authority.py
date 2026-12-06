@@ -1,19 +1,15 @@
 """:module: resident.session"""
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_portal.execution.agent_data.data_store import get_agent_data_store
-from management_common.runtime_configuration import configuration
 from pathlib import Path
 from copy import deepcopy
 from types import SimpleNamespace
-import secrets
 
 import pytest
 
 from management_portal.society_service.resident import fork_context as resident_fork_context, runtime_domain as resident_runtime_domain
 from management_portal.society_service.resident import access as resident_access, execution_domain as resident_execution_domain, execution_engine_domain as resident_execution_engine_domain, record_domain as resident_record_domain, restart_domain as resident_restart_domain, session_backend_domain as resident_session_backend_domain
 from management_portal.society_service.resident.settings_contract import runtime_settings_from_parts, split_runtime_settings, stage_runtime_settings
-from management_common.postgres.database import PostgresDatabase
-from management_portal.society_service.resident import storage as resident_storage
 from management_portal.society_service.resident import catalog as resident_catalog, workspace_domain as resident_workspace_domain
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - shared registered Resident fixture
 from management_portal.society_service.state_store import LineageDataStore
@@ -110,26 +106,11 @@ def test_restart_candidate_settings_do_not_change_the_active_provider(monkeypatc
 
 
 @pytest.fixture
-def configuration_store():
-    schema = f"{configuration().database_namespace}_settings_{secrets.token_hex(3)}"
-    database = PostgresDatabase(configuration().database_url, schema=schema)
-    from management_portal.resources.workspace.store import get_workspace_store
-    workspace = get_workspace_store().ensure("workspace_aaaaaaaaaaaa", "/tmp/settings-authority")
-    store = LineageDataStore(database)
-    store.install()
-    with database.connect() as connection:
-        connection.execute("INSERT INTO residents (resident_id,backend,owned_workspace_id) VALUES (%s,%s,%s)",
-                           ("resident_aaaaaaaaaaaa", "codex", workspace))
-        execution, harness = split_runtime_settings(settings("before"))
-        resident_storage.put_fields(connection, "resident_execution_configuration",
-                                   resident_storage.CONFIGURATION_FIELDS, "resident_aaaaaaaaaaaa",
-                                   {"execution_settings": execution, "harness_config": harness})
-    try:
-        yield store
-    finally:
-        with database.connect() as connection:
-            connection.execute(f'DROP SCHEMA "{schema}" CASCADE')
-        database.close()
+def configuration_store(resident_record):
+    store = resident_catalog.get_catalog().state_store
+    resident_id = resident_record["resident_id"]
+    store.write_resident_execution_settings(resident_id, settings("before"))
+    return store, resident_id
 
 
 def test_database_configuration_roundtrip_and_provider_transition_boundary(configuration_store):
@@ -138,8 +119,7 @@ def test_database_configuration_roundtrip_and_provider_transition_boundary(confi
     :design: decision_d918ebebc062
     :design-point:
     """
-    store = configuration_store
-    resident_id = "resident_aaaaaaaaaaaa"
+    store, resident_id = configuration_store
     assert store.read_resident_execution_settings(resident_id)["model"] == "before"
     target = settings("after")
     target["agent_harness"] = {"mode": "manual", "features": {"inline_media_history": {"enabled": True}}}
@@ -148,7 +128,7 @@ def test_database_configuration_roundtrip_and_provider_transition_boundary(confi
     assert saved["model"] == "after"
     assert saved["agent_harness"]["features"]["inline_media_history"]["enabled"]
     with store.database.read() as connection:
-        row = connection.execute("SELECT execution_settings_json,harness_config_json FROM resident_execution_configuration").fetchone()
+        row = connection.execute("SELECT execution_settings_json,harness_config_json FROM residents WHERE resident_id=%s", (resident_id,)).fetchone()
         from management_common.json_columns import json_value
         execution = json_value(row["execution_settings_json"])
         assert "backend" not in execution and "agent_harness" not in execution
@@ -504,14 +484,13 @@ def test_permission_preset_writer_roundtrip(configuration_store):
     from management_common.json_columns import json_value
     from management_portal.execution.providers.codex.runtime_settings import codex_cli_overrides
 
-    store = configuration_store
-    rid = "resident_aaaaaaaaaaaa"
+    store, rid = configuration_store
     derived = {"permissions", "sandbox", "sandbox_explicit", "profile", "approvals_reviewer", "approval_policy"}
 
     def raw():
         with store.database.read() as conn:
             return json_value(conn.execute(
-                "SELECT execution_settings_json FROM resident_execution_configuration WHERE resident_id=%s",
+                "SELECT execution_settings_json FROM residents WHERE resident_id=%s",
                 (rid,)).fetchone()["execution_settings_json"])
 
     current = store.read_resident_execution_settings(rid)

@@ -152,10 +152,10 @@ def recovery_evidence(tmp_path, tag, *, corrupt=False):
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
 def test_recovery_reads_evidence_without_changing_receipt_or_content(tmp_path, namespace):
     path, original, current, store, ids = recovery_evidence(tmp_path, f"{namespace}.resource-content-change.v1")
-    retained = store.for_changes(ids)
+    retained = store.for_execution("isolated", RESIDENT)
     stamp = path.stat().st_mtime_ns
     assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
-    assert store.for_changes(ids) == retained
+    assert store.for_execution("isolated", RESIDENT) == retained
     assert path.read_text() == current
     assert path.stat().st_mtime_ns == stamp
 
@@ -164,9 +164,9 @@ def test_recovery_reads_evidence_without_changing_receipt_or_content(tmp_path, n
                                  "tfi.unrelated.v1", None, {}, 7])
 def test_recovery_ignores_labels_without_changing_evidence(tmp_path, tag):
     path, original, current, store, ids = recovery_evidence(tmp_path, tag)
-    retained = store.for_changes(ids)
+    retained = store.for_execution("isolated", RESIDENT)
     assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
-    assert store.for_changes(ids) == retained
+    assert store.for_execution("isolated", RESIDENT) == retained
     assert path.read_text() == current
 
 
@@ -175,8 +175,8 @@ def test_recovery_ignores_labels_without_changing_evidence(tmp_path, tag):
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
 def test_recovery_alias_cannot_bypass_snapshot_hash(tmp_path, namespace):
     path, _, current, store, ids = recovery_evidence(tmp_path, f"{namespace}.resource-content-change.v1", corrupt=True)
-    retained = store.for_changes(ids)
+    retained = store.for_execution("isolated", RESIDENT)
     with pytest.raises(ValueError, match="snapshot hash is invalid"):
         knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids)
-    assert store.for_changes(ids) == retained
+    assert store.for_execution("isolated", RESIDENT) == retained
     assert path.read_text() == current

@@ -160,12 +160,21 @@ def test_shared_read_pool_preserves_transactions_and_schema_isolation(monkeypatc
             with b.read() as other:
                 assert other.execute("SELECT value FROM records").fetchone()[0] == b.schema
             assert c.execute("SELECT current_setting('transaction_read_only')").fetchone()[0] == "on"
-        with pytest.raises(RuntimeError):
+        effects = []
+        with pytest.raises(RuntimeError, match="atomic abort"):
             with atomic_transaction(a, b):
                 for db in (a, b):
                     with db.transaction() as c:
                         c.execute("DELETE FROM records")
+                        db.after_commit(lambda: effects.append("rolled back"), connection=c)
                 raise RuntimeError("atomic abort")
+        assert effects == []
+        with atomic_transaction(a, b):
+            for db in (a, b):
+                with db.transaction() as c:
+                    db.after_commit(lambda name=db.schema: effects.append(name), connection=c)
+            assert effects == []
+        assert effects == [a.schema, b.schema]
         a.close()
         with b.read() as c:
             assert c.execute("SELECT value FROM records").fetchone()[0] == b.schema

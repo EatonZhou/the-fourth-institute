@@ -10,7 +10,7 @@ import pytest
 
 from management_portal.features.paper import references as paper_references
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition, RouteDispatcher
-from management_portal.runtime.shared_state import atomic_create_json, atomic_replace_json
+from management_portal.runtime.shared_state import atomic_replace_json
 
 
 def test_atomic_replace_json_preserves_mode_and_writes_canonical_document(tmp_path: Path) -> None:
@@ -25,19 +25,6 @@ def test_atomic_replace_json_preserves_mode_and_writes_canonical_document(tmp_pa
     assert target.read_text(encoding="utf-8").endswith("\n")
     assert json.loads(target.read_text(encoding="utf-8")) == {"a": 1, "z": "中文"}
     assert not list(tmp_path.glob(".state.json.*"))
-
-
-def test_atomic_create_json_is_exclusive_and_canonical(tmp_path: Path) -> None:
-    """atomic_create_json 只在文件不存在时创建，按指定权限写出排序后的 JSON"""
-    target = tmp_path / "identity.json"
-    atomic_create_json(target, {"z": "中文", "a": 1}, mode=0o440)
-
-    assert target.stat().st_mode & 0o777 == 0o440
-    assert json.loads(target.read_text(encoding="utf-8")) == {"a": 1, "z": "中文"}
-    with pytest.raises(FileExistsError):
-        atomic_create_json(target, {"a": 2})
-
-
 
 
 def test_route_dispatcher_enforces_owner_and_phase() -> None:

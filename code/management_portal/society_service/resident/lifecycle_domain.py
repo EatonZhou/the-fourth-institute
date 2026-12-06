@@ -172,11 +172,6 @@ def resident_has_pending_work(resident_id: object) -> bool:
     }
 
 
-def resident_turn_running(resident_id: str) -> bool:
-    state = resident_conversation_stream.get_repository().current_state(resident_id)
-    return str(state.get("work_state") or "idle") in {"running", "stopping"}
-
-
 def ready_resident_lifecycle_operations() -> list[str]:
     return resident_record_domain.lifecycle_operations().ready()
 

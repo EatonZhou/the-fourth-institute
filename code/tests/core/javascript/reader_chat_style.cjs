@@ -1,5 +1,7 @@
 const path=require('node:path'),assert=require('node:assert/strict');
 const {installReaderChat}=require('./reader_shared_chat.cjs');
+const {staticPath:fixtureStaticPath}=require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript}=require('../../support/native_fixture_modules.cjs');
 const focusedStyle=e=>{const s=getComputedStyle(e);return {focused:e===document.activeElement,...Object.fromEntries(['outlineStyle','outlineWidth','outlineColor','boxShadow','borderColor'].map(k=>[k,s[k]]))};};
 (async()=>{const [url,name,cookie,token]=process.argv.slice(2),browser=await require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright")[name].launch({headless:true});try{
 const toggleOnly=process.env.READER_TOGGLE_ONLY==='1',timelineOnly=process.env.READER_TIMELINE_ONLY==='1',splitOnly=process.env.READER_SPLIT_ONLY==='1';
@@ -42,7 +44,9 @@ for(const phase of ['current']){
  }
  if(timelineOnly){
   // Synthetic measured message rows; buttons are created by the real shared
-  // RoundRail owner, never hand-built button HTML or model output.
+  // RoundRail owner, never hand-built button HTML or model output. The Chat entry keeps
+  // the owner private, so the probe binds the same module under its own name.
+  await page.addScriptTag({content:nativeScript(fixtureStaticPath('chat_workspace_round_rail.mjs'),'PortalChatWorkspaceRoundRail')});
   await page.evaluate(()=>{
    window.probeRails=[];
    for(const place of ['inside','outside']){

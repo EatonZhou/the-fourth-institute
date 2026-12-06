@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 
 const assert=require('node:assert/strict'),path=require('node:path');
 const {chromium}=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
@@ -12,8 +13,9 @@ const portal=path.resolve(__dirname,'../../../management_portal');
     for(const name of ['portal_design_system','portal_components_conversation'])
       await page.addStyleTag({path:fixtureStaticPath(name+'.css')});
     await page.addStyleTag({content:'main{display:flex;gap:24px;align-items:flex-start}.sample{flex:none}'});
-    for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','chat_workspace_messages'])
+    for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])
       await page.addScriptTag({path:fixtureStaticPath(name+'.js')});
+    await page.addScriptTag({content:nativeScript(fixtureStaticPath('chat_workspace_messages.mjs'),'PortalChatWorkspaceMessages')});
     for(const width of [220,320]) for(const residentLabel of [false,true]) {
       const name='[TAU:testrun_498d9f4c11bd2ec3:resident.identity] Family '+ 'ContinuousName'.repeat(8);
       await page.evaluate(({width,name,residentLabel})=>{

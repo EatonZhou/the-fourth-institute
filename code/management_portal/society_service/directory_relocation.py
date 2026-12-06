@@ -12,17 +12,6 @@ from .resident.lifecycle_domain import require_idle_directory
 from .state_store import get_lineage_data_store
 
 
-def require_workspace_move_dependencies(workspace_ids, *, connection):
-    """Caller holds the directory queue lock for the complete affected registration set."""
-    from .workspace_dependencies import pending_workspace_dependency
-    ids = sorted(set(workspace_ids))
-    if not ids or not connection.in_transaction:
-        raise ValueError('Workspace move requires registrations and their owner transaction')
-    for workspace_id in ids:
-        if pending_workspace_dependency(workspace_id, connection=connection) != 'independent':
-            raise ValueError('Pending Workspace use or incomplete dependency evidence prevents this move')
-
-
 def relocate_nested(connection, source, target, *, workspace_ids=()):
     """Enlist all current directory references in the caller's transaction."""
     directory_move_owner.relocate_nested(connection, source, target)

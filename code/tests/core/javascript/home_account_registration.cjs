@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const {JSDOM} = require('jsdom');
 const {homeStatements} = require('./home_modules.cjs');
-const {PORTAL_MANAGEMENT_SCRIPTS} = require('./portal_management_scripts.cjs');
+const {portalManagementScript} = require('./portal_management_scripts.cjs');
 const dom = new JSDOM('<section id="home"></section><main></main>', {url: 'http://portal.invalid/', runScripts: 'outside-only'});
 const w = dom.window, context = dom.getInternalVMContext();
 const source = name => fs.readFileSync(fixtureStaticPath(name), 'utf8');
@@ -59,7 +59,7 @@ const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => 
     this.setExport('mountEnrollment', () => ({isBusy: () => false, hasUnsavedChanges: () => false, destroy() {}}));
   }, {context});
   for (const mod of [backend, enrollment]) { await mod.link(() => { throw Error('Unexpected dependency'); }); await mod.evaluate(); }
-  for (const file of PORTAL_MANAGEMENT_SCRIPTS) new vm.Script(source(file), {importModuleDynamically: async specifier => {
+  new vm.Script(portalManagementScript(), {importModuleDynamically: async specifier => {
     if (specifier === '/static/portal_user_enrollment.js') return enrollment;
     assert.equal(specifier, '/static/portal_management_backend.js'); return backend;
   }}).runInContext(context);

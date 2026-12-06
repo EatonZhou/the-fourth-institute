@@ -148,9 +148,6 @@ class BackendContext:
         self._reassign_backend_route = reassign_backend_route
         self._update_context_usage = update_context_usage
         self._set_provider_recovery_state = set_provider_recovery_state
-        # What this attempt last checkpointed; the invocation holds the state
-        # the attempt started from.
-        self._provider_recovery_state: dict[str, Any] | None = None
         self._turn_control_provider = turn_control_provider
         self._turn_control_result_callback = turn_control_result_callback
         self._provider_event_observer = provider_event_observer
@@ -292,14 +289,8 @@ class BackendContext:
         self,
         state: Mapping[str, Any] | None,
     ) -> None:
-        self._provider_recovery_state = dict(state or {})
         if self._set_provider_recovery_state is not None:
             self._set_provider_recovery_state(dict(state or {}))
-
-    def current_provider_recovery_state(self) -> dict[str, Any] | None:
-        """The state this attempt last checkpointed; None before it set one."""
-
-        return None if self._provider_recovery_state is None else dict(self._provider_recovery_state)
 
     def record_input_variant(self, decision: dict[str, Any]) -> None:
         if self._input_variant is not None:

@@ -300,7 +300,7 @@ def test_a_project_id_that_is_also_a_status_cannot_be_renamed_by_id(world, dry_r
     """
     write_projects({"schema_version": 1, "status_vocab": status_vocab, "tag_vocab": tag_vocab, "projects": [
         {"id": "Old", "path": str(world["old_root"]), "directory": {"owner_id": "Old"}}]})
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     before = project_registry.load()
     with pytest.raises(RenameBlocked, match="同时是 Project 状态或知识标签"):
         project_rename.rename_project("Old", "New", "alice", dry_run=dry_run, execution_control=_Residents())

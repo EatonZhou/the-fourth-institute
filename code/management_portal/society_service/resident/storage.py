@@ -83,19 +83,6 @@ RECOVERY_INDEXES = {
 }
 
 
-def deferred_restart_resident_ids(connection):
-    return [row["resident_id"] for row in connection.execute(
-        "SELECT resident_id FROM resident_sessions WHERE session_restart_json ? 'deferred' ORDER BY resident_id"
-    ).fetchall()]
-
-
-def quota_override_resident_ids(connection):
-    return [row["resident_id"] for row in connection.execute(
-        "SELECT resident_id FROM residents "
-        "WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb ORDER BY resident_id"
-    ).fetchall()]
-
-
 PERSISTED_FIELDS = frozenset(field for fields in DOMAIN_TABLES.values() for field in fields) | {"workspace_bindings"}
 
 # Service projections accepted on a full-record update but never serialized.

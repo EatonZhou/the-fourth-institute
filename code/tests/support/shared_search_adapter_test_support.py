@@ -108,8 +108,6 @@ def make_surface_jobs(surface, tmp_path, monkeypatch):
     monkeypatch.setattr(resident_handoff, 'run_shared_search_turn', Mock(side_effect=AssertionError('adapter must prepare the complete plan')))
     monkeypatch.setattr(resident_handoff, 'run_resident_turn', Mock(side_effect=AssertionError('legacy invocation is forbidden')))
     monkeypatch.setattr(shared_search_invocation, 'get_shared_search_invocation', observe_mock)
-    monkeypatch.setattr(shared_search_invocation, 'read_shared_search_plan',
-                        lambda *, job, surface: copy.deepcopy(plans.get(identity(job))))
     def cancel_parent(*, job, surface, deleted=False):
         parent = plans.get(identity(job))
         if parent:
@@ -128,4 +126,5 @@ def make_surface_jobs(surface, tmp_path, monkeypatch):
     return SimpleNamespace(surface=surface, getter=getter, setter=setter, create=create,
                            invoke=invoke, completion=completion, cancel=cancel, fail=fail, reads=reads, candidates=candidates,
                            key=key, identifier=identifier, tmp=tmp_path, plans=plans, submitted=submitted,
+                           plan=lambda job: copy.deepcopy(plans.get(identity(job))),
                            prepare=prepare_mock, observe=observe_mock)

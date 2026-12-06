@@ -1,14 +1,13 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Chromium's native composition through CDP, not synthetic CompositionEvents.
 // Real workspace/upload lifecycle; only the upload transport is held locally.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -29,7 +28,7 @@ const routes = execFileSync('python3', ['-c',
       body = '<!doctype html><meta charset="utf-8"><main id="chat"></main>' +
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routes;
-    else if (modules.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
+    else if (modules.includes(name)) body = pageScript(name);
     response.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type });
     response.end(body ?? 'unexpected request');
   });

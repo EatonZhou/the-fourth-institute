@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {JSDOM} = require('jsdom');
-const {STATIC, chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
+const {STATIC, ENTRY, chatWorkspaceScript} = require('./chat_workspace_bundle.cjs');
 const catalog = JSON.parse(fs.readFileSync(0, 'utf8'));
 const dom = new JSDOM('<body></body>', {url: 'https://portal.fixture.invalid/lineage', runScripts: 'outside-only'}), {window} = dom, errors = [], saved = [];
 const template = (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
@@ -16,9 +16,10 @@ window.MutationObserver = class extends NativeMutationObserver {
 };
 const close = () => {for (const observer of observers) observer.disconnect(); dom.window.close();};
 // The real UI primitives, model API settings and chat workspace scripts, as a page loads them.
-for (const file of ['portal_ui_primitives.js', 'portal_model_api_settings.js', ...chatWorkspaceScripts()]) {
+for (const file of ['portal_ui_primitives.js', 'portal_model_api_settings.js']) {
   window.eval(fs.readFileSync(path.join(STATIC, file), 'utf8') + `\n//# sourceURL=${file}`);
 }
+window.eval(chatWorkspaceScript() + `\n//# sourceURL=${ENTRY}`);
 const flush = async () => {for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve));};
 (async () => {
   const dialog = window.PortalChatWorkspace.createRuntimeSettingsDialog();

@@ -1,4 +1,4 @@
-"""References to surviving historical Family inputs after the strategy cutover."""
+"""Router and Steward inputs that carry a facade request, found by their business reference."""
 from __future__ import annotations
 
 from management_common.location_records import located_record
@@ -7,20 +7,6 @@ from management_portal.execution.transaction_facts import message_business_refs
 
 from ..state_store import get_lineage_data_store
 
-
-# The old table froze rendered intent before admission. Only proven input
-# receipts cross the cutover; the source conversation still owns the body.
-LEGACY_RECEIPTS = """
-    SELECT scope.lineage_id, receipt.value->>'message_id' AS message_id,
-           receipt.value->>'target_id' AS target_id, receipt.value->>'facade_id' AS facade_id,
-           receipt.value->>'source_message_id' AS source_message_id, receipt.value->>'trigger' AS trigger
-      FROM lineage_shared_state scope
-      CROSS JOIN LATERAL jsonb_each(scope.cells_json->'cells') cell
-      CROSS JOIN LATERAL jsonb_each(CASE WHEN left(cell.key,7)='family.'
-                                          AND right(cell.key,18)='.dispatch_receipts'
-                                          AND jsonb_typeof(cell.value)='object'
-                                      THEN cell.value ELSE '{}'::jsonb END) receipt
-"""
 
 def _tasks_sql(requests: str) -> str:
     """Resolve exact references from named facade requests and the current Family roster."""
@@ -49,13 +35,6 @@ def _tasks_sql(requests: str) -> str:
 _NAMED = "SELECT %s::text AS facade_id, unnest(%s::text[]) AS source_message_id"
 
 
-def queued_receipts_sql() -> str:
-    queued = """SELECT parent.resident_id AS facade_id, parent.message_id AS source_message_id
-                  FROM conversation_input_states parent WHERE parent.state='queued'"""
-    return f"""SELECT lineage_id,message_id,target_id,facade_id,source_message_id,trigger
-                 FROM ({_tasks_sql(queued)}) found UNION {LEGACY_RECEIPTS}"""
-
-
 def route_progress(lineage_id, facade_id, message_ids, *, review=False):
     if not message_ids:
         return {}
@@ -76,25 +55,12 @@ def route_progress(lineage_id, facade_id, message_ids, *, review=False):
             for row in rows if row["state"] in states}
 
 
-def route_source(lineage_id: str, recipient: str, message_id: str) -> tuple[str, str] | None:
-    with get_lineage_data_store().database.read() as connection:
-        row = connection.execute(
-            f"""SELECT facade_id,source_message_id FROM ({LEGACY_RECEIPTS}) receipts
-                WHERE lineage_id=%s AND target_id=%s AND message_id=%s AND trigger='route'""",
-            (lineage_id, recipient, message_id),
-        ).fetchone()
-    return (row["facade_id"], row["source_message_id"]) if row else None
-
-
 def task_targets(lineage_id: str, facade_id: str, message_ids: list[str]) -> list[dict]:
     if not message_ids:
         return []
     with get_lineage_data_store().database.read() as connection:
         rows = connection.execute(
-            f"""SELECT DISTINCT message_id,target_id,source_message_id FROM (
-                SELECT lineage_id,message_id,target_id,facade_id,source_message_id FROM ({_tasks_sql(_NAMED)}) found
-                UNION ALL SELECT lineage_id,message_id,target_id,facade_id,source_message_id FROM ({LEGACY_RECEIPTS}) legacy
-                ) receipts
+            f"""SELECT DISTINCT message_id,target_id,source_message_id FROM ({_tasks_sql(_NAMED)}) receipts
                 WHERE lineage_id=%s AND facade_id=%s AND source_message_id=ANY(%s)""",
             (facade_id, message_ids, lineage_id, facade_id, message_ids),
         ).fetchall()

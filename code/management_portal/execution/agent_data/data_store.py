@@ -839,39 +839,6 @@ class AgentDataStore:
         return [{'output_id': row['output_id'], 'created_at': row['created_at'],
                  'text': bytes(row['body']).decode('utf-8')} for row in rows]
 
-    def harness_review_evidence(self, execution_id: str):
-        """Read messages, execution timestamps and the following input for one review."""
-        from .data_executions import final_reply_rows
-
-        with self.database.read() as connection:
-            inputs = connection.execute(
-                "SELECT p.body AS content FROM segments s JOIN payloads_read p ON p.payload_key=s.payload_key"
-                " WHERE s.execution_id=%s AND s.segment_type='input' ORDER BY s.finished_at NULLS LAST",
-                (execution_id,),
-            ).fetchall()
-            execution = connection.execute(
-                "SELECT agent_id, started_at, finished_at FROM executions WHERE execution_id=%s",
-                (execution_id,),
-            ).fetchone()
-            answer = None
-            replies = final_reply_rows(connection, [execution_id])
-            if replies and replies[0]["segment_id"]:
-                answer = connection.execute(
-                    "SELECT p.body AS content FROM segments s JOIN payloads_read p ON p.payload_key=s.payload_key"
-                    " WHERE s.segment_id=%s AND s.segment_type='model'",
-                    (replies[0]["segment_id"],),
-                ).fetchone()
-            following = None
-            if execution is not None and str(execution["finished_at"] or ""):
-                following = connection.execute(
-                    "SELECT e.execution_id, e.started_at, p.body AS content FROM executions e"
-                    " JOIN segments s ON s.execution_id = e.execution_id AND s.segment_type = 'input'"
-                    " JOIN payloads_read p ON p.payload_key=s.payload_key"
-                    " WHERE e.agent_id=%s AND e.started_at > %s ORDER BY e.started_at LIMIT 1",
-                    (str(execution["agent_id"]), str(execution["started_at"])),
-                ).fetchone()
-        return inputs, answer, execution, following
-
 
 _STORE: AgentDataStore | None = None
 _STORE_LOCK = threading.Lock()
@@ -884,9 +851,3 @@ def get_agent_data_store() -> AgentDataStore:
         if _STORE is None or _STORE.database_identity != identity:
             _STORE = AgentDataStore()
         return _STORE
-
-
-def reset_agent_data_store_for_tests() -> None:
-    global _STORE
-    with _STORE_LOCK:
-        _STORE = None

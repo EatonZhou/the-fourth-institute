@@ -10,7 +10,11 @@ const path = require("node:path");
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const code = path.resolve(__dirname, "../../..");
 const scripts = ["portal_state", "portal_text", "portal_translations", "portal_i18n", "portal_ui_primitives", "portal_refresh_coordinator",
-  "resident_protocol", "portal_conversation_store", "portal_mailbox_todos", "portal_agent_inbox"];
+  "resident_protocol", "portal_conversation_store"];
+// The launcher is a native module (with its Mailbox Todo and discovery imports),
+// mounted the way portal_nav.js imports it.
+const launcher = `<script type="module">import inbox from "/static/portal_agent_inbox.mjs";
+window.PortalAgentInbox = inbox; inbox.mount();</script>`;
 const styles = ["portal_components", "portal_components_agent_inbox", "wall"];
 if (["glass-hover", "drag-performance"].includes(process.env.DOCKING_CASE)) styles.push("portal_themes");
 const sources = new Map([...scripts.map(n => n + ".js"), ...styles.map(n => n + ".css")]
@@ -72,9 +76,10 @@ window.PortalInstructionClient={execute:async(name,args,options)=>{
   }
   throw Error('Unexpected ISA '+name);
 }};
-</script>${scripts.map(n => `<script src="/static/${n}.js"></script>`).join("")}<script>PortalAgentInbox.mount();</script></body></html>`;
+</script>${scripts.map(n => `<script src="/static/${n}.js"></script>`).join("")}${launcher}</body></html>`;
 const server = http.createServer((req, res) => {
-  const source = sources.get(req.url);
+  const source = sources.get(req.url)
+    ?? (/^\/static\/[\w-]+\.mjs$/.test(req.url) ? fs.readFileSync(fixtureStaticPath(req.url.slice(8))) : undefined);
   if (source) { res.writeHead(200, { "Content-Type": req.url.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8" }); res.end(source); }
   else { res.writeHead(200, { "Content-Type": "text/html" }); res.end(html); }
 });

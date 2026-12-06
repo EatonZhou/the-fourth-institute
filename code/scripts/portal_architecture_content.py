@@ -16,11 +16,17 @@ REMOVED_VERBS = {'Open','Prepare','Create','Update','Delete','Move','Set','Insta
 NON_TABLES = {
     'permission.records', 'paper.conversations', 'research_map.digest_until', 'templates.create_family',
     'telepus.service_unavailable', 'telepus.service_missing','telepus.service_control_failed',
-    'telepus.service_control_incomplete',
+    'telepus.service_control_incomplete', 'agent.steer', 'permission.portal_admin',
 }
 CODE = re.compile(r"`([a-zA-Z_][\w./-]+)`")
 PATH = re.compile(r"(?<![\w-])((?:tests|scripts|management_common|management_portal|core_skills|knowledge_board_lan|skill_board_lan)/[\w./-]+\.(?:py|js|md|mjs|sh))\b")
 DATE = re.compile(r"\b20\d\d[-年](?:0?[1-9]|1[0-2])[-月](?:0?[1-9]|[12]\d|3[01])(?:日|\b)")
+# A month and day without the year, as in "（10-06）" or "11月7日".
+SHORT_DATE = re.compile(r"(?<![\w./:+-])(?:1[0-2]|0[1-9])-(?:0[1-9]|[12]\d|3[01])(?![\w-])")
+MONTH_DAY = re.compile(r"(?<![\d年])(?:1[0-2]|[1-9])月(?:[12]\d|3[01]|[1-9])日")
+# Dates in links and code spans are identifiers, such as an MCP protocol version.
+URL = re.compile(r"https?://[^\s)>\]]+")
+INLINE_CODE = re.compile(r"`[^`\n]*`")
 RETIRED = set("""active_scheme scheme_merges automation run_inputs agent_store_meta installed_builtins
 service_run_fences workspace_registrants project_lineage_entries pending_event_deliveries
 resident_lifecycle_operations resident_delivery_work weixin_messages outbound_queue audit_events
@@ -28,9 +34,8 @@ event_source_progress component_work family_relays resident_execution_release_wo
 trigger_path_execution_links work_summary_layers resident_execution_configuration registry_documents review_jobs
 callback_tokens delivered_messages build_reports user_preferences registry_meta effect_recovery_cleanup
 lineage_observation_targets resident_derivations subscription_observations""".split()) - {"automation"}
-PRODUCTS = {"OpenAI", "OpenSSH", "OpenCode", "OpenAPI", "OpenID", "OpenSSL", "RuntimeError",
+PRODUCTS = {"OpenAI", "OpenSSH", "OpenCode", "OpenAPI", "OpenID", "OpenSSL", "OpenRouter", "OpenClaw", "ResetBell", "RuntimeError",
             "RunScript", "ReadOnly", "SQLite", "DeleteKey", "RuntimeWarning", "SyncTeX", "PreviewDocument", "KeepAlive", "PreviewRequest", "RestartSec", "OpenAlex", "OpenProcess", "RunAtLoad", "TriggerPath", "RunPlan"}
-SITE = re.compile(r"(?<![\w-])(?:weihao|lukai|dirtybase|dirty-base)(?![\w-])", re.I)
 WIKI = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/wiki(?:/[\w%./-]*)?")
 TAG = re.compile(r"\btfi\.[a-z][\w.-]*?\.v[1-9][0-9]*\b")
 
@@ -39,7 +44,7 @@ ABSOLUTE_CLIENT = re.compile(r"(?<![\w/}.])(/(?:[\w.-]+/)+(?:resident_)?hatg_ins
 DELETION_DATE = re.compile(r"已于\s*\d{1,2}月\d{1,2}日.{0,12}(?:删除|废弃|移除)")
 
 
-def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=None, task_kinds=()):
+def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=None, task_kinds=(), people=None):
     counts = Counter()
     if verbs is None:
         verbs = REMOVED_VERBS | {m[0] for name in names if (m := VERB.match(name))}
@@ -65,10 +70,36 @@ def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=No
         if path not in clients:
             counts['missing_client'] += 1
     if published:
-        counts['dated_prose'] += len(DELETION_DATE.findall(text))
-        counts['dated_prose'] += len(DATE.findall(text))
-        counts['site_or_person'] += len(SITE.findall(WIKI.sub('', text)))
+        dated = INLINE_CODE.sub(' ', URL.sub(' ', text))
+        counts['dated_prose'] += len(DELETION_DATE.findall(dated))
+        dated = DELETION_DATE.sub(' ', dated)
+        counts['dated_prose'] += sum(len(pattern.findall(dated)) for pattern in (DATE, SHORT_DATE, MONTH_DAY))
+        if people is not None:
+            counts['site_or_person'] += len(people.findall(WIKI.sub('', text)))
     return +counts
+
+
+def people_pattern(names):
+    """Match this site's account and host names as whole words, case-sensitively."""
+    names = sorted({name.strip() for name in names if name and len(name.strip()) >= 2}, key=len, reverse=True)
+    if not names:
+        return None
+    return re.compile(r"(?<![\w-])(?:" + "|".join(map(re.escape, names)) + r")(?![\w-])")
+
+
+def site_names(connection):
+    """User names of this Portal, the host account and its spelling without hyphens."""
+    import pwd
+
+    names = {row[0] for row in connection.execute(
+        f'SELECT username FROM "{_database_schema("portal_identity")}".user_accounts')}
+    account = pwd.getpwuid(os.getuid()).pw_name
+    return names | {account, account.replace('-', '')}
+
+
+def skill_paths(exists, skill_root):
+    """A Skill names its own files relative to its folder, e.g. scripts/tool.py."""
+    return lambda path: exists(path) or skill_root(path)
 
 
 def markdown_files(directory):
@@ -115,7 +146,20 @@ def inotify_watches(proc=Path('/proc')):
             inaccessible += 1
             continue
         watches[directory.name] = count
-    return {'by_pid': watches, 'inaccessible_processes': inaccessible}
+    result = {'by_pid': watches, 'inaccessible_processes': inaccessible}
+    try:
+        result['max_user_watches'] = int((proc/'sys/fs/inotify/max_user_watches').read_text())
+    except (OSError, ValueError):
+        pass
+    return result
+
+
+def crowded_inotify_processes(observation):
+    """Processes holding more than half of the per-user watches, which leaves others none to add."""
+    ceiling = observation.get('max_user_watches')
+    if not ceiling:
+        return 0
+    return sum(count * 2 > ceiling for count in observation.get('by_pid', {}).values())
 
 
 def inspect_sources(repo, designs, names):
@@ -170,10 +214,11 @@ def inspect_sources(repo, designs, names):
     clients = {str(root/'scripts/resident_hatg_instruction.py') for root in roots
                if (root/'scripts/resident_hatg_instruction.py').is_file()}
     exists = lru_cache(maxsize=8192)(repo.exists)
-    def inspect(text, group, published=False):
+    people = None
+    def inspect(text, group, published=False, paths=exists):
         counts = result['counts'].setdefault(group, Counter())
-        counts.update(inspect_text(text, names=names, tables=tables, exists=exists, published=published, clients=clients,
-                                   verbs=verbs, task_kinds=task_kinds))
+        counts.update(inspect_text(text, names=names, tables=tables, exists=paths, published=published, clients=clients,
+                                   verbs=verbs, task_kinds=task_kinds, people=people))
     tables = {}
     try:
         with portal_database(schema='society').readonly_snapshot() as c:
@@ -185,6 +230,11 @@ def inspect_sources(repo, designs, names):
                 schema, relation = row[0], row[1]
                 if not prefix or schema.startswith(prefix+'_'):
                     tables.setdefault(schema.removeprefix(prefix+'_'),set()).add(relation)
+            try:
+                with c.raw.transaction():
+                    people = people_pattern(site_names(c))
+            except Exception as exc:
+                result['unavailable']['people'] = type(exc).__name__
             society = '"' + _database_schema('society') + '"'
             for table, column in [('residents',"execution_settings_json->'prompt_context'->>'system_prompt'"),
                                   ('lineage_edges','config_json'), ('lineage_components','config_json'),
@@ -205,15 +255,21 @@ def inspect_sources(repo, designs, names):
             prompt = path/'resident.md'
             if kind=='resident' and not prompt.is_symlink() and prompt.is_file():
                 inspect(prompt.read_text(), 'resident.md')
-        for path in markdown_files(instance.area('skills')):
-            inspect(path.read_text(), 'shared_skill')
+        skills = instance.area('skills')
+        for path in markdown_files(skills):
+            folder = skills/path.relative_to(skills).parts[0]
+            inspect(path.read_text(), 'shared_skill',
+                    paths=skill_paths(exists, lambda relative, folder=folder: (folder/relative).is_file()))
     except Exception as exc:
         result['unavailable']['instance'] = type(exc).__name__
     for body in designs:
         inspect(body, 'design', True)
     for path in files:
         if path.startswith(('core_skills/', 'docs/')) and path.endswith('.md'):
-            inspect(repo.read(path), path.split('/')[0], True)
+            folder = '/'.join(path.split('/')[:2])
+            paths = (skill_paths(exists, lambda relative, folder=folder: exists(folder + '/' + relative))
+                     if path.startswith('core_skills/') else exists)
+            inspect(repo.read(path), path.split('/')[0], True, paths)
     if repo.commit:
         for path in repo.git('ls-tree','-r','--name-only','--full-tree',repo.commit,'--',':(top)docs-site').splitlines():
             if path.endswith('.md'):

@@ -225,7 +225,7 @@ def test_check_uses_normal_execution_owner(monkeypatch, tmp_path, provider):
         assert request.runtime_options["runtime_settings"]["permission_preset"] == "full-access"
 
 
-def test_default_requires_successful_current_account_check(monkeypatch):
+def test_account_check_passes_only_for_the_current_enabled_registration(monkeypatch):
     account = row()
     snapshot = {"execution_id": "execution_test", "status": "completed", "request": {"metadata": {
         "provider_account_check": {"account_id": "existing", "model": "model", "registration_version": 1}}},
@@ -233,17 +233,15 @@ def test_default_requires_successful_current_account_check(monkeypatch):
     monkeypatch.setattr(setup, "account", lambda _: account)
     monkeypatch.setattr(setup, "signature", lambda r: {"registration_version": r["version"]})
     monkeypatch.setattr(setup, "ExecutionClient", lambda: SimpleNamespace(status=lambda *a, **k: snapshot))
-    args = invoke(account_id="existing", model="model", verification_execution_id="execution_test")
-    setup.require_verified(args)
+    assert setup._check_result("existing", "execution_test", "alice")["passed"]
     account["version"] = 2
-    with pytest.raises(InstructionError):
-        setup.require_verified(args)
+    changed = setup._check_result("existing", "execution_test", "alice")
+    assert not changed["passed"] and not changed["configuration_current"]
     account["version"] = 1
     snapshot["result"]["output"]["message"] = "Unable to reply PORTAL_PROVIDER_OK"
-    setup.require_verified(args)
+    assert setup._check_result("existing", "execution_test", "alice")["passed"]
     account["enabled"] = False
-    with pytest.raises(InstructionError):
-        setup.require_verified(args)
+    assert not setup._check_result("existing", "execution_test", "alice")["passed"]
 
 
 @pytest.mark.parametrize("stage", ["start", "ready"])
@@ -340,16 +338,15 @@ def test_check_failure_explains_recorded_transport_without_exposing_secrets(chec
     ("failed", {}, "connection refused private endpoint", "network"),
     ("failed", {}, "private unknown failure", "unknown"),
 ])
-def test_check_failure_distinguishes_outcomes_and_keeps_default_guard(check_snapshot, status, output, error, reason):
+def test_check_failure_distinguishes_outcomes(check_snapshot, status, output, error, reason):
     snapshot, _ = check_snapshot
     snapshot.update(status=status, result={"output": output, "error": error,
                                          "error_code": "private-invalid-code" if error else ""})
     result = setup.check_result(invoke(account_id="existing", execution_id="execution_test"))["check"]
+    assert not result["passed"]
     assert result["diagnostic"]["reason"] == reason
     assert result["next_step"]
     assert "private" not in json.dumps(result)
-    with pytest.raises(InstructionError):
-        setup.require_verified(invoke(account_id="existing", model="model", verification_execution_id="execution_test"))
 
 
 @pytest.mark.parametrize("field", ["message", "text", "output_text"])
@@ -361,7 +358,6 @@ def test_connection_accepts_successful_text_without_exact_format(check_snapshot,
     result = setup._check_result("existing", "execution_test", "alice")
     assert result["passed"] and result["message"] == "测试通过"
     assert result["diagnostic"] is None
-    setup.require_verified(invoke(account_id="existing", model="model", verification_execution_id="execution_test"))
 
 
 @pytest.mark.parametrize("output", [{}, {"message": " \n"}, {"message": None}, {"message": 123},
@@ -382,23 +378,24 @@ def test_partial_reply_does_not_verify_unfinished_or_failed_execution(check_snap
 
 @pytest.mark.parametrize("failure", [{"error": "private provider error"}, {"error_code": "provider_error"},
                                      {"status": "failed"}, {"status": "cancelled"}])
-def test_execution_error_with_text_cannot_verify_default(check_snapshot, failure):
+def test_execution_error_with_text_does_not_pass_the_check(check_snapshot, failure):
     snapshot, _ = check_snapshot
     snapshot.update(status="completed", result={"output": {"message": "Hello!"}, **failure})
     result = setup._check_result("existing", "execution_test", "alice")
     assert not result["passed"] and "private" not in json.dumps(result)
     assert result["diagnostic"]["reason"] != "empty_reply"
-    with pytest.raises(InstructionError):
-        setup.require_verified(invoke(account_id="existing", model="model", verification_execution_id="execution_test"))
 
 
-@pytest.mark.parametrize("changed", [{"account_id": "another"}, {"model": "another"}, {"registration_version": 2}])
-def test_connection_proof_cannot_be_reused_for_other_configuration(check_snapshot, changed):
+def test_connection_proof_cannot_be_reused_for_other_configuration(check_snapshot):
     snapshot, _ = check_snapshot
     snapshot.update(status="completed", result={"output": {"message": "Hello!"}})
-    snapshot["request"]["metadata"]["provider_account_check"].update(changed)
+    checked = snapshot["request"]["metadata"]["provider_account_check"]
+    checked["registration_version"] = 2
+    result = setup._check_result("existing", "execution_test", "alice")
+    assert not result["passed"] and not result["configuration_current"]
+    checked["account_id"] = "another"
     with pytest.raises(InstructionError):
-        setup.require_verified(invoke(account_id="existing", model="model", verification_execution_id="execution_test"))
+        setup._check_result("existing", "execution_test", "alice")
 
 
 def test_failed_check_log_keeps_diagnostics_and_transport_but_excludes_credentials(check_snapshot):

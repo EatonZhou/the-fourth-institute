@@ -8,6 +8,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -51,6 +52,8 @@ const check = (actual, expected, message) => {
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routeScript;
     else if (name === 'home_report.js') body = fs.readFileSync(path.join(repo,'management_portal/features/home_report/static',name));
+    // Native entries run as one bundle each from this tree; a style baseline replaces only classic files.
+    else if (name.endsWith('.mjs') && modules.includes(name)) body = pageScript(name);
     else if (modules.includes(name) || styles.includes(name) || name === 'frontier.css') {
       body = read(name); if (name.endsWith('.css')) type = 'text/css';
     }

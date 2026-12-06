@@ -17,7 +17,7 @@
 
 ## 共用几何
 
-`portal-graph/1.0.0/geometry.js` 同时支持浏览器全局 `PortalGraphGeometry` 与 CommonJS 打包。Lineage 的 `portal_hatg_loader.js` 在图渲染器前加载它；投影宿主加载同一登记资产。模块不读取 DOM、网络、用户身份或业务数据。
+`portal-graph/1.0.0/geometry.js` 同时支持浏览器全局 `PortalGraphGeometry` 与 CommonJS 打包。Lineage 的 `portal_hatg_loader.mjs` 在图渲染器前加载它；投影宿主加载同一登记资产。模块不读取 DOM、网络、用户身份或业务数据。
 
 Lineage 宿主通过精确静态路径 `/static/projection_libraries/portal-graph/1.0.0/geometry.js` 读取该文件；路由登记与嵌套路径解析共用 `http_public_pages.PUBLIC_SHARED_STATIC_ASSETS` 映射。此宿主依赖没有第二份文件，也不开放登记库目录的通用静态前缀；应用包仍通过鉴权的库接口与 SDK 加载登记资产。
 

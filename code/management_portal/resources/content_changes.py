@@ -48,20 +48,6 @@ class ContentChangeStore:
             ).fetchall()
         return [row[0] for row in rows]
 
-    def for_changes(self, change_ids):
-        """Internal evidence lookup by immutable unique IDs; does not grant receipt access."""
-        with self.database.read() as db:
-            table = receipt_table()
-            rows = db.execute(
-                f'SELECT ordinal, change_id, execution_id, actor, payload FROM {table} '
-                'WHERE change_id = ANY(%s)', (change_ids,),
-            ).fetchall()
-        by_id = {row["change_id"]: {
-            **{key: row[key] for key in ("ordinal", "change_id", "execution_id", "actor")},
-            "change": row["payload"],
-        } for row in rows}
-        return [by_id[value] for value in change_ids if value in by_id]
-
 
 @contextmanager
 def capture_content_changes(*, actor, resource_id):

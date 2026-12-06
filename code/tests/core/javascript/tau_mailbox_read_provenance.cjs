@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..');
@@ -40,7 +41,7 @@ async function scenario(browser,patched){
   });
   for(const n of ['portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js']){
    const source=patched&&draft&&fs.existsSync(path.join(draft,n))?path.join(draft,n):fixtureStaticPath(n);
-   await p.addScriptTag({path:source});
+   await p.addScriptTag(source.endsWith('.mjs')?{content:nativeScript(source)}:{path:source});
   }
  }
  const ids=new WeakMap();let sequence=0;

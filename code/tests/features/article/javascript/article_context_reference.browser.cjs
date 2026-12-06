@@ -1,6 +1,7 @@
 'use strict';
 const { articleFixtureScripts } = require('../../../support/article_fixture_scripts.cjs');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
+const { moduleFiles } = require("../../../support/native_fixture_modules.cjs");
 
 // Use the real Article layout, event handler, Chat panel and composer.
 // Only transport is isolated; no real Resident or message is created.
@@ -24,6 +25,9 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
   .replace('</body>', () => '<script src="/routes.js"></script>' + articleFixtureScripts(modules) + '</body>');
+// Native entries import their parts by URL; serve each entry's whole module graph
+// and the native modules the Chat loads on demand.
+const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFiles(staticRoot, name) : [name]));
 
 (async () => {
   const server = http.createServer((req, res) => {
@@ -31,7 +35,7 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
     if (url.pathname === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(html); }
     if (url.pathname === '/routes.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(routes); }
     const rel = url.pathname.slice('/static/'.length);
-    if (!url.pathname.startsWith('/static/') || (!modules.includes(rel) && !rel.startsWith('vendor/monaco/') && !rel.endsWith('.css')) || rel.includes('..')) {
+    if (!url.pathname.startsWith('/static/') || (!served.has(rel) && !rel.endsWith('.mjs') && !rel.startsWith('vendor/monaco/') && !rel.endsWith('.css')) || rel.includes('..')) {
       res.writeHead(404); return res.end();
     }
     try {

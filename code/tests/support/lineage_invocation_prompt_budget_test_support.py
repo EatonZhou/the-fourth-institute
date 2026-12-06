@@ -16,7 +16,8 @@ def _create(title, program):
     created = ok("CreateLineage", {"title": title, "project_id": "project_test"}, key=f"create:{title}")
     lineage = lineage_reads.get_lineage(created["lineage_id"], ACTOR)
     publish_test_members({**lineage, "nodes": [{"id": WORK_A, "title": "Worker"}]})
-    lineage_graph_edits.apply_lineage_graph_patch(created["lineage_id"], {"patch": {"program": program}}, ACTOR)
+    lineage_graph_edits._apply_lineage_graph_patch(created["lineage_id"], {"patch": {"program": program}}, ACTOR,
+                                                   synchronize_external_projections=True)
     return created["lineage_id"]
 
 

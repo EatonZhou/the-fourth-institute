@@ -19,7 +19,7 @@ from management_portal.identity.portal_password_reset import PortalPasswordReset
 from management_portal.identity.portal_two_factor import PortalTwoFactorStore
 
 
-@pytest.mark.parametrize("tag", [None, "archive.message-origin.v9", "tfi.message-origin.v1", "tfi.message-origin.v2"])
+@pytest.mark.parametrize("tag", [None, "archive.message-origin.v9", "caller.tag"])
 def test_origin_and_operation_identity_validate_authority_independently_of_schema(tag):
     for origin in (principal.message_origin("alice", channel="weixin"), principal.mailbox_origin("alice")):
         origin.pop("schema")

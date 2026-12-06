@@ -171,10 +171,6 @@ def message_attribution(message: Mapping[str, object]) -> dict[str, object]:
         if author_id and author_id != sender_id:
             raise ValueError("message author disagrees with authenticated sender")
         author_id = sender_id
-        # Previously issued envelopes can be replayed after the stored copy
-        # has been converted. Keep unrelated caller tags and untagged inputs.
-        if origin.get("schema") in ("tfi.message-origin.v1", "tfi.message-origin.v2"):
-            origin["schema"] = MESSAGE_ORIGIN_SCHEMA
         result["origin"] = origin
     if author_id:
         result["author_id"] = author_id

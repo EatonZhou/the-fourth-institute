@@ -41,19 +41,6 @@ def suppressed_paths(resource_type: str) -> set[str]:
     }
 
 
-def suppress_paths(
-    resource_type: str,
-    resource_id: str,
-    paths: Iterable[str | Path],
-) -> None:
-    normalized = {_normalized_path(value) for value in paths if str(value).strip()}
-    if not normalized:
-        return
-    with get_registry_store().writer(IGNORE_COLLECTION) as writer:
-        from .directory.registrations import suppress_removed
-        suppress_removed(writer, resource_type, resource_id, [{'path': path} for path in sorted(normalized)])
-
-
 def clear_suppressed_path(resource_type: str, path: str | Path) -> None:
     with get_registry_store().writer(IGNORE_COLLECTION) as writer:
         writer.delete(IGNORE_COLLECTION, _ignore_id(resource_type, _normalized_path(path)))

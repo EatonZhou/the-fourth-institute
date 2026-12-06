@@ -659,7 +659,8 @@ def _deny_cold_initializers(patch):
     from management_portal.permission_system.access import portal_access_control; from management_portal.resources import project_registry
     from management_portal.permission_system import categories as category_owner
     from management_portal.society_service.shared.resource_index_store import IndexStore
-    from management_portal.resources.registry_store import RegistryStore, reset_registry_store_for_tests
+    from management_portal.resources.registry_store import RegistryStore
+    from tests.support.runtime_owner_support import reset_registry_store
     from management_portal.resources.service import ResourceService
     from management_portal.society_service.state_store import LineageDataStore
 
@@ -667,8 +668,8 @@ def _deny_cold_initializers(patch):
         raise AssertionError("cold preview attempted initialization, cache read, or migration")
 
     category_owner._ACCOUNTS = None
-    reset_registry_store_for_tests()
-    project_registry.reset_cache_for_tests()
+    reset_registry_store()
+    project_registry.clear_cache()
     for target, name in ((DomainDatabase, "install"),
                           (RegistryStore, "install"), (IndexStore, "__init__"),
                           (ResourceService, "__init__"), (LineageDataStore, "__init__"),

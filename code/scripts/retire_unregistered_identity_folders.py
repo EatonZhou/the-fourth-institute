@@ -17,7 +17,8 @@ from management_common.state import deletions
 from management_portal.society_service.lineage.storage import LINEAGE_ID_RE, PROJECT_LINEAGE_DIRECTORY
 
 
-RESIDENT = re.compile(r"resident_(?:[0-9a-f]{12}|agent_(?:03796a|42bf37|77cbac))")
+# Old-layout folders used resident_agent_<6 hex> before Resident IDs had 12 hex digits.
+RESIDENT = re.compile(r"resident_(?:[0-9a-f]{12}|agent_[0-9a-f]{6})")
 
 
 def folders():
@@ -62,9 +63,6 @@ def examine(conn, schema, kind, path, queue):
     location = cleanup_location(path)
     item = {"kind": kind, "id": rid, "location": location, "inode": [info.st_dev, info.st_ino],
             "cause": marker["cause"] if marker else None}
-    if rid.startswith("resident_agent_"):
-        item["defer"] = "Historical folder alias requires evidence of its canonical Resident identity"
-        return item
     if kind == "lineage" and (path / "residents").exists():
         residents = path / "residents"
         if residents.is_symlink() or any(residents.iterdir()):

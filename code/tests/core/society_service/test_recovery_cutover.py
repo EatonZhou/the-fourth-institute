@@ -51,21 +51,21 @@ def test_offline_conversion_and_manual_review():
                     VALUES ('uncertain','DeliverMessage','failed','lineage-delivery:msg_review','{"commit_state":"unknown","details":{}}','{}','');
                 INSERT INTO resident_mailbox VALUES ('recipient','msg_review','pending');
                 INSERT INTO lineage_program_work VALUES
-                    ('lineage_7983b047d221','event_sources','source','{"paused":true}'),
+                    ('lineage_bbbbbbbbbbbb','event_sources','source','{"paused":true}'),
                     ('lid','event_wires','w','{"recovery_blocked":{"instruction_id":"uncertain","requires_resolution":true,"instruction":"DeliverMessage"},"owner_recovery_checked":true}'),
                     ('lid','event_wires','old-hold','{"recovery_blocked":{"instruction":"RelayRequest","requires_resolution":true},"expires_at":""}');
                 INSERT INTO tasks(kind,task_id,state,payload,subject,deadline_at) VALUES ('society.resident_terminal','late','queued',
-                    '{"observer":"event","source":"source","lineage_id":"lineage_7983b047d221"}','resident_37d8f0fde312',now()-interval '1 day');
+                    '{"observer":"event","source":"source","lineage_id":"lineage_bbbbbbbbbbbb"}','resident_aaaaaaaaaaaa',now()-interval '1 day');
             """)
             assert inventory(c)["unconfirmed"] == 1
             with pytest.raises(RuntimeError, match="unconfirmed"), conn.transaction():
-                migrate(c, schema, schema)
+                migrate(c, schema, schema, "resident_aaaaaaaaaaaa", "lineage_bbbbbbbbbbbb")
             assert not c.execute(
                 "SELECT 1 FROM information_schema.columns WHERE table_schema=%s AND column_name='sent_count'",
                 (schema,),
             ).fetchone()
             c.execute("DELETE FROM wire_delivery_receipts WHERE status='reserved'")
-            first = migrate(c, schema, schema)
+            first = migrate(c, schema, schema, "resident_aaaaaaaaaaaa", "lineage_bbbbbbbbbbbb")
             assert first == {
                 "imported_or_matched": 2,
                 "closed_paused": ["late"],
@@ -86,7 +86,7 @@ def test_offline_conversion_and_manual_review():
                 ).fetchone()["n"]
                 == 2
             )
-            assert migrate(c, schema, schema) == {
+            assert migrate(c, schema, schema, "resident_aaaaaaaaaaaa", "lineage_bbbbbbbbbbbb") == {
                 "imported_or_matched": 0,
                 "closed_paused": [],
                 "deadlines": 0,
@@ -214,8 +214,12 @@ def test_family_replay_keeps_envelope_and_selects_durable_attempt(
     ]
 
 
-@pytest.mark.parametrize("error_kind", ["retryable", "invalid_code", "attribute"])
+@pytest.mark.parametrize("error_kind", ["retryable", "domain", "invalid_code", "attribute"])
 def test_family_task_outcome_is_acknowledged_by_scanner(monkeypatch, error_kind):
+    """值守任务可重试的失败返回延迟，领域失败结束任务并通知负责人
+
+    ValueError、AttributeError 这类代码错误不是领域失败：交给任务扫描器记录并退避重试，不结束任务，也不通知任何人。
+    """
     from types import SimpleNamespace
     from management_common.operation.errors import OperationError
     from management_common.tasks.attempts import TaskFailure, TaskRetry
@@ -250,11 +254,19 @@ def test_family_task_outcome_is_acknowledged_by_scanner(monkeypatch, error_kind)
             raise OperationError(
                 "owner unavailable", commit_state="not_committed", retryable=True
             )
+        if error_kind == "domain":
+            raise OperationError("target input is gone", code="operation.not_found",
+                                 commit_state="not_committed", retryable=False)
         if error_kind == "invalid_code":
             raise ValueError("bad duty code")
         raise AttributeError("missing duty method")
 
     monkeypatch.setattr(maintenance, "process", fail)
+    if error_kind in {"invalid_code", "attribute"}:
+        with pytest.raises((ValueError, AttributeError)):
+            maintenance.run("job", {"key": ["fid", "rid", "mid", "queue"]})
+        assert not notices
+        return
     outcome = maintenance.run("job", {"key": ["fid", "rid", "mid", "queue"]})
     if error_kind == "retryable":
         assert isinstance(outcome, TaskRetry) and outcome.delay == 8 and not notices

@@ -45,21 +45,3 @@ def _program_packet_wires(
     """Packet wires leaving one Resident or operator, instance ports resolved."""
 
     return _plan_packet_wires(_compiled_program(lineage), source_id)
-
-
-
-
-
-
-def _program_effect_resident_ids(effect: dict[str, Any]) -> list[str]:
-    """Residents an Effect's named endpoints point at, in endpoint order."""
-
-    endpoints = effect.get("endpoints") if isinstance(effect.get("endpoints"), dict) else {}
-    result: list[str] = []
-    for name in effect.get("endpoint_names") or list(endpoints):
-        resident_id = str(endpoints.get(name) or "")
-        if resident_id.startswith("resident_") and resident_id not in result:
-            result.append(resident_id)
-    return result
-
-

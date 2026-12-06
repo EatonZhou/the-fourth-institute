@@ -48,6 +48,10 @@ def owner(tmp_path):
         return {'family_id': family, 'lineage_id': 'lineage_111111111111',
                 'reviewer_id': reviewer_id or reviewers[kind], 'reviewers': reviewers}
     def call(actor, name, args, key=''):
+        if name == 'DeliverUserMessage':
+            # Review feedback to the requesting User.
+            events.append(('deliver_user', actor, args['user_id']))
+            return {'message_id': 'msg_' + hashlib.sha256(key.encode()).hexdigest()[:32]}
         assert name == 'DeliverMessage'
         events.append(('deliver', actor, args['resident_id']))
         return {'message_id': 'msg_' + hashlib.sha256(key.encode()).hexdigest()[:32]}

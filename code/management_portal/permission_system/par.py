@@ -431,7 +431,7 @@ class PARPermissions:
         from .schemes import Context
 
         return Context(self.schemes, collect_facts=collect_facts,
-                       may=self.passes,
+                       may=self._may,
                        changed=self.forget, expected_version=expected_version)
 
     def prepare_active(self, facts: Iterable[Fact]) -> dict[str, Any]:
@@ -582,6 +582,12 @@ class PARPermissions:
         from . import temporary
 
         temporary.expire(self.store)
+
+    def _may(self, actor: str, instruction: str, arguments: Mapping[str, Any] | None = None) -> bool:
+        """Editor and entry buttons: open to every signed-in caller while the switch is off."""
+        from . import _open_for
+
+        return _open_for(actor) or self.passes(actor, instruction, arguments)
 
     def passes(self, actor: str, instruction: str, arguments: Mapping[str, Any] | None = None) -> bool:
         """Whether ``actor`` passes ``instruction`` called with ``arguments`` under the active scheme."""

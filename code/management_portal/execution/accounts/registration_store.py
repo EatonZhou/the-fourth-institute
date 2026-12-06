@@ -1,4 +1,5 @@
 """Storage and read model for registered execution accounts."""
+from contextlib import contextmanager
 from copy import deepcopy
 from functools import lru_cache
 from management_common.state.notifications import GenerationCache, generations
@@ -78,6 +79,16 @@ def registrations(provider=None):
 
 
 _registrations_cache = GenerationCache()
+
+
+@contextmanager
+def registration_write():
+    owner = database()
+    with owner.transaction("registrations") as connection:
+        yield connection
+        # LISTEN delivers asynchronously. The writing process must see the
+        # committed account when it immediately resolves its route or home.
+        owner.database.after_commit(_registrations_cache.clear, connection=connection)
 
 
 def registration(account_id):

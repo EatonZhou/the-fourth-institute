@@ -97,10 +97,6 @@ class Catalog:
             raise ValueError(f"Duplicate template {name}: {found}")
         return found[0]
 
-    def translation_paths(self) -> tuple[Path, ...]:
-        return tuple(path for root in self.features.values()
-                     if (path := _existing(root, "translations.json")))
-
     def public_paths(self) -> tuple[str, ...]:
         return tuple("/static/" + name for part in self.installed.values() for name in part.public_static)
 

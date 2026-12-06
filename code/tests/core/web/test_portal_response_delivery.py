@@ -62,7 +62,7 @@ def test_public_login_language_assets_are_served_without_authentication(isolated
 def test_a_static_file_outside_the_public_list_is_revalidated_not_cached_by_heuristics(isolated_portal_case, monkeypatch):
     """公共列表外的静态脚本也要求每次重新验证，ETag 未变时返回 304
 
-    Pages load some scripts on demand (portal_user_avatar.js) from files not
+    Pages load some scripts on demand (portal_user_avatar.mjs) from files not
     on the public static list.  Served with Last-Modified alone, a browser kept
     an old copy for hours and new Chat code called functions it lacked."""
     with isolated_portal_case():
@@ -70,14 +70,14 @@ def test_a_static_file_outside_the_public_list_is_revalidated_not_cached_by_heur
         server = ThreadingHTTPServer(('127.0.0.1', 0), _QuietHandler)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        url = f'http://127.0.0.1:{server.server_address[1]}/static/portal_user_avatar.js'
+        url = f'http://127.0.0.1:{server.server_address[1]}/static/portal_user_avatar.mjs'
         try:
             with urllib.request.urlopen(url) as response:
                 body = response.read()
                 etag = response.headers['ETag']
                 assert response.headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
                 assert etag
-            expected = (http_static_files.ROOT / 'static' / 'portal_user_avatar.js').read_bytes()
+            expected = (http_static_files.ROOT / 'static' / 'portal_user_avatar.mjs').read_bytes()
             assert body == expected
             try:
                 urllib.request.urlopen(urllib.request.Request(url, headers={'If-None-Match': etag}))

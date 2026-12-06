@@ -17,9 +17,13 @@ test('the lineage page starts with every workbench module part', async t => {
       ready: true,
       residents: [{ resident_id: MEMBER, title: 'Fixture Member', lineage_id: LINEAGE, owner: 'fixture' }],
       lineages: [{ lineage_id: LINEAGE, title: 'Fixture Lineage', owner: 'fixture' }],
+      principal_hierarchy: { projects: [], user_residents: [] },
+    }),
+    // The personal shortcuts read carries the Which Resident recommender.
+    GetResidentShortcuts: () => ({
+      residents: [],
       recommendation_resident: { resident_id: RECOMMENDER, title: 'Recommender', lineage_id: 'lineage_dddddddddddd' },
       recommendation_status: 'available',
-      principal_hierarchy: { projects: [], user_residents: [] },
     }),
   } });
   t.after(page.close);

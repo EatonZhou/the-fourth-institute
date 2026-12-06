@@ -1,4 +1,4 @@
-"""State writes remain atomic and exclusive without POSIX directory fsync.
+"""State writes remain atomic without POSIX directory fsync.
 
 :module: platform.core
 """
@@ -37,11 +37,8 @@ def windows_io(monkeypatch):
     def prepare(temporary, target, mode):
         assert Path(temporary).read_bytes() == b""
         os.chmod(temporary, mode)
-    def created(path, mode):
-        assert Path(path).read_bytes() == b""
-        os.chmod(path, mode)
     monkeypatch.setitem(sys.modules, 'management_common.file.permissions', SimpleNamespace(
-        prepare_atomic_permissions=prepare, set_created_file_permissions=created))
+        prepare_atomic_permissions=prepare))
 
 
 def test_windows_atomic_json_commits_without_opening_directory(case_dir, windows_io):
@@ -49,15 +46,6 @@ def test_windows_atomic_json_commits_without_opening_directory(case_dir, windows
     shared_state.atomic_replace_json(target, {"text": "中文", "revision": 1})
     assert json.loads(target.read_text()) == {"text": "中文", "revision": 1}
     assert list(case_dir.iterdir()) == [target]
-
-
-def test_windows_create_stays_exclusive_without_fchmod(tmp_path, windows_io):
-    target = tmp_path / "identity.json"
-    shared_state.atomic_create_json(target, {"id": "fixed"})
-    before = target.read_bytes()
-    with pytest.raises(FileExistsError):
-        shared_state.atomic_create_json(target, {"id": "different"})
-    assert target.read_bytes() == before
 
 
 def test_replace_failure_keeps_original_and_cleans_temporary(case_dir, monkeypatch):

@@ -201,7 +201,7 @@ class WeixinStore:
                 # question card may itself satisfy the outstanding reminder).
                 # Retire the obsolete request and accept a new one after the reply.
                 reminders = c.execute(f"""SELECT task_id,state FROM {outbound.table()} WHERE kind=? AND order_key=?
-                        AND state IN ('queued','running') AND cancel_requested_at IS NULL
+                        AND state IN {ACTIVE} AND cancel_requested_at IS NULL
                         AND NOT jsonb_exists(progress,'sending_keys') AND jsonb_exists(payload->'item','notification_actor')
                         ORDER BY task_id FOR UPDATE""", (outbound.WEIXIN, chat)).fetchall()
                 superseded = bool(reminders)

@@ -231,10 +231,11 @@ def test_event_cursors_and_unsettled_fanout_move_with_their_sources(teams):
     ids = setup_flow(teams)
     source, target, member = teams
     event_id = ids[1]
-    assert lineage_program_occurrences.claim_event(source["lineage_id"], event_id, "already-consumed")
+    with lineage_program_runtime._runtime_transaction(source["lineage_id"]) as runtime:
+        runtime["event_sources"].setdefault(event_id, {"consumed_cursors": []})["consumed_cursors"].append("already-consumed")
     moved(teams, ids)
     assert event_id not in lineage_program_runtime.read_runtime(source["lineage_id"])["event_sources"]
-    assert not lineage_program_occurrences.claim_event(target["lineage_id"], event_id, "already-consumed")
+    assert "already-consumed" in lineage_program_runtime.read_runtime(target["lineage_id"])["event_sources"][event_id]["consumed_cursors"]
     lineage_program_occurrences.claim_event_occurrence(target["lineage_id"], event_id, "unsettled")
     pending = lineage_program_runtime.read_runtime(target["lineage_id"])["event_sources"][event_id]
     moved((target, source, member), [event_id], key="move-back")

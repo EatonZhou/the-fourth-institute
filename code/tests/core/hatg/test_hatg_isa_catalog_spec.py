@@ -179,14 +179,15 @@ def test_every_owner_kernel_builds_with_a_handler_for_each_of_its_instructions()
 
     A kernel refuses to start when an instruction it owns has no implementation."""
 
-    from management_portal.hatg import kernel as kernel_module, routing
+    from management_portal.hatg import routing
+    from tests.support.isa_test_support import reset_kernels
 
-    kernel_module.reset_kernels_for_tests()
+    reset_kernels()
     try:
         for owner in ("lineage", "web", "resource", "execution"):
             assert routing.kernel_for(owner, required=True).owner == owner
     finally:
-        kernel_module.reset_kernels_for_tests()
+        reset_kernels()
 
 
 def test_the_society_service_rpc_contract_matches_its_domain_modules():

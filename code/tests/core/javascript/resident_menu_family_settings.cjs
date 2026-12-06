@@ -1,8 +1,8 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 
 test('Family settings keep member management and delegate quota choices to individual Residents', () => {
   const dom = new JSDOM('<section id="nodeMenuFamilySettings"></section>', {runScripts:'outside-only'});
@@ -10,9 +10,8 @@ test('Family settings keep member management and delegate quota choices to indiv
   try {
     const root = w.document.querySelector('section');
     w.PortalI18n = {html:(parts, ...values) => String.raw({raw:parts}, ...values)};
-    for (const name of ['portal_resident_menu_frame','portal_resident_menu_family']) {
-      w.eval(fs.readFileSync(staticPath(name + '.js'), 'utf8'));
-    }
+    // The Family part imports the shared menu frame.
+    w.eval(nativeScript(staticPath('portal_resident_menu_family.mjs'), 'PortalResidentMenuFamily'));
     let mounts = 0, releases = 0;
     w.PortalChatWorkspace = {mountFamilyStatus(id, host) {
       assert.equal(id, 'resident_facade');

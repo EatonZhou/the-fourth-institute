@@ -1,4 +1,4 @@
-"""Long logical paths retain shared-state locking and creation semantics.
+"""Long logical paths retain shared-state locking and atomic replacement.
 
 :module: operations.deployment
 :design: decision_4aa13bc21e8e
@@ -19,21 +19,14 @@ def exercise_long_state(root: Path, module=shared_state):
     try:
         assert len(str(lock)) > 260
         with module.exclusive_file_lock(lock):
-            module.atomic_create_json(target, {'revision': 1})
-            before = filesystem_path(target).read_bytes()
-            try:
-                module.atomic_create_json(target, {'revision': 99})
-            except FileExistsError:
-                pass
-            else:
-                raise AssertionError('Exclusive creation overwrote existing state')
-            assert filesystem_path(target).read_bytes() == before
+            module.atomic_replace_json(target, {'revision': 1})
+            assert json.loads(filesystem_path(target).read_text(encoding='utf-8')) == {'revision': 1}
             module.atomic_replace_json(target, {'revision': 2, 'text': '中文'})
             module.atomic_replace_text(directory / 'text.txt', 'updated\n')
         with module.exclusive_file_lock(lock):
             assert json.loads(filesystem_path(target).read_text(encoding='utf-8')) == {'revision': 2, 'text': '中文'}
             assert filesystem_path(directory / 'text.txt').read_text() == 'updated\n'
-        return {'lock_path_length': len(str(lock)), 'lock_reacquired': True, 'exclusive_create': True, 'json_replace': True, 'text_replace': True}
+        return {'lock_path_length': len(str(lock)), 'lock_reacquired': True, 'json_replace': True, 'text_replace': True}
     finally:
         if filesystem_path(root).exists():
             shutil.rmtree(filesystem_path(root))

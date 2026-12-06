@@ -180,29 +180,6 @@ output original:=${original.value} current:=${current.value}"""
     assert Interpreter(script, variables, execute, max_calls=2).run().error.code == "effect.script_call_limit"
 
 
-def test_family_routing_recovers_legacy_receipt_after_dispatch_table_retirement(future_creation_store):
-    from management_common.json_columns import json_text
-    from management_portal.society_service.family import task_receipts as family_task_receipts
-    from management_portal.society_service.state_store import get_lineage_data_store
-    from management_portal.society_service.resident import domain as resident_domain
-    from tests.support.resident_creation_test_support import _new_session_payload
-
-    record = resident_domain.register_resident(_new_session_payload("Family receipts fixture"), "sample_admin")
-    lineage_id = record["lineage_id"]
-    cell = f"family.{FAMILY}.dispatch_receipts"
-    receipt = {"message_id": ROUTER_INPUT, "target_id": ROUTER, "facade_id": FACADE,
-               "source_message_id": REQUEST, "trigger": "route"}
-    with get_lineage_data_store().database.transaction() as connection:
-        connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
-                           (lineage_id, json_text({"cells": {cell: {ROUTER_INPUT: receipt}}})))
-        assert connection.execute("SELECT to_regclass('family_task_dispatches') AS table_name").fetchone()["table_name"] is None
-    assert family_task_receipts.route_source(lineage_id, ROUTER, ROUTER_INPUT) == (FACADE, REQUEST)
-    assert family_task_receipts.task_targets(lineage_id, FACADE, [REQUEST]) == [
-        {"message_id": ROUTER_INPUT, "target": ROUTER, "facts": {"message_id": REQUEST}},
-    ]
-    assert family_task_receipts.route_source(lineage_id, MEMBER, ROUTER_INPUT) is None
-
-
 def test_workflow_binding_installs_with_exact_graph_operations_and_reuses_ids(future_creation_store, monkeypatch):
     from management_portal.hatg import isa_client; from management_portal.society_service.workflow import lineage_workflows
     from management_portal.society_service.resident import domain as resident_domain

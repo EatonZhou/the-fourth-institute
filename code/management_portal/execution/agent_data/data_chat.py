@@ -344,18 +344,6 @@ class ChatReads:
         self._decoration_cache = OrderedDict()
         self._decoration_lock = Lock()
 
-    def message_agent_ids(self, message_id: str) -> list[str]:
-        """Candidate Chats for an exact identity, never proof of visibility.
-
-        Callers must read the message through the Chat owner afterwards:
-        resets, transformed inputs and stale projection marks still apply.
-        The identity index avoids walking the Chats or their message history.
-        """
-        clean = str(message_id or "").strip()
-        if not clean:
-            return []
-        return self.message_agent_ids_many([clean]).get(clean, [])
-
     def message_agent_ids_many(self, message_ids: Sequence[str]) -> dict[str, list[str]]:
         """Candidate owners of selected identities; each still needs visibility validation."""
         found = {}

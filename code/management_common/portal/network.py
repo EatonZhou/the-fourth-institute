@@ -17,7 +17,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from management_common.file.lock import lock_stream
-from management_common.instance.manifest import current_instance, load
+from management_common.instance.manifest import current_instance
 
 LOOPBACK_NETWORKS = ("127.0.0.0/8", "::1/128")
 DEFAULT_PORT = 18084
@@ -83,10 +83,6 @@ def router_access() -> dict:
     network = current_instance().document['network']
     mode = 'local' if ipaddress.ip_address(network['bind']).is_loopback else 'remote'
     return {'mode': mode, 'port': network['entry_port']}
-
-
-def router_port() -> int:
-    return router_access()["port"]
 
 
 def _access_urls(port: int, mode: str) -> list[str]:
@@ -251,14 +247,3 @@ def _lock(path: Path):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(str(path) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
     return os.fdopen(descriptor, "a+b")
-
-
-def initialize_allowed_networks(values: list[str]) -> None:
-    from management_common.configuration_files import atomic_json
-    networks = _networks(values)
-    instance = load()
-    path = instance.root / 'site.json'
-    with _lock(path) as stream, lock_stream(stream):
-        site = instance.site_settings()
-        site.setdefault('deployment', {}).setdefault('router', {})['allowed_networks'] = networks
-        atomic_json(path, site)

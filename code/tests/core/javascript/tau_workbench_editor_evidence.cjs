@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const codeRoot = process.env.TFI_TAU_CODE_ROOT || path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { readEditorEvidence, requirePublishedEditor, observeEditorResponses } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_workbench_editor_evidence"));
-const native = fs.readFileSync(path.join(codeRoot, 'management_portal/static/workbench_studio.js'), 'utf8');
+const native = fs.readFileSync(path.join(codeRoot, 'management_portal/static/workbench_studio.mjs'), 'utf8');
 const template = native.match(/element\("studioContent"\)\.innerHTML = window\.PortalI18n\.markup\(`([\s\S]*?)`\);/)[1];
 const expected = { workbenchId: 'workbench-owned', revision: 2, publishedRevision: 2 };
 

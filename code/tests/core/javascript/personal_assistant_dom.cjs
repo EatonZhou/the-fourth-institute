@@ -1,5 +1,6 @@
 "use strict";
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -11,7 +12,10 @@ const { chatWorkspaceScripts } = require("./chat_workspace_modules.cjs");
 const { portalWorkbenchScripts } = require("./portal_workbench_scripts.cjs");
 
 const repo = path.resolve(__dirname, "../../..");
-const source = name => fs.readFileSync(fixtureStaticPath(name), "utf8");
+// A native entry runs as one classic bundle; it binds its default export to the
+// name page scripts read unless the module registers itself.
+const NATIVE_NAMES = { "portal_agent_inbox.mjs": "PortalAgentInbox" };
+const source = name => nativeScript(fixtureStaticPath(name), NATIVE_NAMES[name]);
 const routeScript = execFileSync("python3", ["-c", "from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())"], { cwd: repo, encoding: "utf8" });
 const AMA = "resident_111111111111", FACADE = "resident_222222222222", LINEAGE = "lineage_aaaaaaaaaaaa";
 const drain = () => new Promise(resolve => setImmediate(resolve));
@@ -183,7 +187,7 @@ function inbox(t) {
     return { items: [], next_cursor: "" };
   } };
   for (const name of ["portal_state.js", "portal_text.js", "portal_ui_primitives.js", "portal_refresh_coordinator.js",
-    "resident_protocol.js", "portal_conversation_store.js", "portal_mailbox_todos.mjs", "portal_agent_inbox.mjs"]) {
+    "resident_protocol.js", "portal_conversation_store.js", "portal_agent_inbox.mjs"]) {
     w.eval(source(name) + `\n//# sourceURL=${name}`);
   }
   t.after(async () => {

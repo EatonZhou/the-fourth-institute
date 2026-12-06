@@ -30,7 +30,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     }
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
       'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_society_service', 'portal_resident_menu',
-      'resident_protocol', 'chat_workspace_family_status']) {
+      'resident_protocol', 'portal_refresh_coordinator', 'chat_workspace_family_status']) {
       await loadMenuScript(page, name);
     }
     await page.evaluate(async () => {

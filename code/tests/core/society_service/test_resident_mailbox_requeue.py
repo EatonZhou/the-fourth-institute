@@ -18,6 +18,28 @@ from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa
 from tests.support.resident_mailbox_test_support import _queue, _waiting
 from tests.support.team_workflow_test_support import instruction, team  # noqa: F401 - fixture
 
+
+def _retry_ancestors(connection, execution_id, message_id):
+    """Predecessors of one input, following the retry provenance the Agent owner recorded."""
+    from management_common.location_records import located_record
+    from management_common.portal.database import _database_schema
+
+    table = '"' + _database_schema("agent") + '".'
+    ancestors, current = [], execution_id
+    while current:
+        row = connection.execute(
+            f"SELECT input_retry_member->'data' AS data_json FROM {table}execution_inputs "
+            "WHERE execution_id=%s AND message_id=%s AND input_retry_member IS NOT NULL", (current, message_id),
+        ).fetchone() or connection.execute(
+            f"SELECT input_retry->'data' AS data_json FROM {table}executions e WHERE execution_id=%s "
+            f"AND input_retry IS NOT NULL AND EXISTS (SELECT 1 FROM {table}execution_inputs i "
+            "WHERE i.execution_id=e.execution_id AND i.message_id=%s)", (current, message_id),
+        ).fetchone()
+        current = str(located_record(row["data_json"]).get("predecessor_execution_id") or "") if row else ""
+        if current:
+            ancestors.append(current)
+    return ancestors
+
 STEWARD = "resident_5ee5ee5ee5ee"
 
 
@@ -192,12 +214,9 @@ def test_requeued_member_group_advances_completed_head_without_rewriting_old_pat
     observed = trigger_paths.get(lineage_id, path)
     for field in ("steps", "status", "finished_at", "revision"):
         assert observed[field] == original_path[field]
-    from management_portal.execution.agent_data import data_input_retries as agent_data_input_retries
     with get_lineage_data_store().database.read() as c:
-        assert agent_data_input_retries.independent_of(c, predecessors=[predecessor],
-            execution_id=current["execution_id"], resident_id=resident_id, message_id=failed)
-        assert not agent_data_input_retries.independent_of(c, predecessors=[predecessor],
-            execution_id=current["execution_id"], resident_id=resident_id, message_id=waiting)
+        assert predecessor in _retry_ancestors(c, current["execution_id"], failed)
+        assert predecessor not in _retry_ancestors(c, current["execution_id"], waiting)
     # Subsequent progress writes are idempotent and the remaining tail starts.
     resident_execution_work.write(_record(resident_id), current)
     store.finish_execution(current["execution_id"], status="completed")
@@ -242,7 +261,6 @@ def test_grouped_retry_provenance_rejects_unrelated_or_incomplete_source(team, d
 
 def test_grouped_then_exact_retry_preserves_ancestry_and_late_graph_source(team):
     from management_portal.society_service.graph import paths as trigger_paths; from management_portal.society_service.resident import execution_storage as resident_execution_storage
-    from management_portal.execution.agent_data import data_input_retries as retries
     resident_id, (_head, waiting) = _queue(team, 2)
     failed, _ = _round(resident_id, state="failed")
     store = get_agent_data_store()
@@ -260,10 +278,7 @@ def test_grouped_then_exact_retry_preserves_ancestry_and_late_graph_source(team)
     group.update(execution_id="execution-" + uuid.uuid4().hex[:24], retry_of_execution_id=previous_group)
     resident_execution_work.write(record, group)
     with get_lineage_data_store().database.read() as c:
-        assert retries.independent_of(c, predecessors=[predecessor], execution_id=group["execution_id"],
-                                      resident_id=resident_id, message_id=failed)
-        assert retries.original_execution(c, execution_id=group["execution_id"],
-            resident_id=resident_id, message_id=failed) == predecessor
+        assert _retry_ancestors(c, group["execution_id"], failed) == [previous_group, predecessor]
     event = {"id":"late-source-" + uuid.uuid4().hex, "type":"manual.triggered", "occurred_at":now, "payload":{}}
     source = "event_late_retry_source"
     receipt = resident_conversation_stream.get_repository().input_state(resident_id, failed)

@@ -27,7 +27,7 @@ Portal 创建的第一个账号自动成为 Portal 管理员，账号和管理�
 
 ### 2.1 确认管理员身份
 
-登录后打开右上角的账号菜单，进入“Portal 管理”。可见分栏随权限显示，包括用户、权限表项、权限方案、资源类型、AI Backend、执行设置和路径。在“用户”分栏中，你的账号标着“Portal 管理员”。默认方案只让 Portal 管理员在 Society 页面打开终端。
+登录后打开右上角的账号菜单，进入“Portal 管理”。可见分栏随权限显示，包括用户、权限表项、权限方案、资源类型、AI Backend、执行设置和路径。在“用户”分栏中，你的账号标着“Portal 管理员”。权限系统开启时，默认方案只让 Portal 管理员在 Society 页面打开终端。
 
 ### 2.2 保护管理员账号
 
@@ -88,7 +88,7 @@ Project 名称就是它的 ID，创建后会出现在顶栏“项目”的列表
 - **用户邀请**：填写用户名、显示名称和过期天数，选择“邀请对象”（人类或 Agent），点“创建邀请”。复制转交说明发给对方。转交说明中有一次性链接和对应的指引地址，人类对方按 [新用户指引](human.md) 加入，agent 按 [Agent 指引](agent.md) 领取凭据。
 - **新用户**：直接填写用户名和初始密码创建账号，再把密码告诉对方。
 
-在默认方案中，新账号能读取全部共享内容，修改公共内容和自己创建的 Project；要修改别人的 Project 或 Lineage，按第 4 节给它写入表项。邀请可以在同一处查看状态、撤销未领取的邀请（`ListUserInvitations`、`RevokeUserInvitation`）。
+权限系统开启并启用默认方案时，新账号能读取全部共享内容，修改公共内容和自己创建的 Project；要修改别人的 Project 或 Lineage，按第 4 节给它写入表项。邀请可以在同一处查看状态、撤销未领取的邀请（`ListUserInvitations`、`RevokeUserInvitation`）。
 
 ## 3. 个性化
 
@@ -128,13 +128,13 @@ PostgreSQL 程序的位置写在清单 `instance.json` 的 `dependencies.postgre
 
 ## 4. 权限
 
-### 权限判定
+### 权限判定与开关
 
-Portal 按启用方案及对应对象的表项判定请求。个人 Ask Me Anything 的对话只对本人可读。其他人可以向它发消息，管理员同样受这条隐私规则约束。
+权限系统开启时，Portal 按启用方案及对应对象的表项判定请求。“执行设置”分栏中的“权限系统”开关决定 Portal 是否做这项判定：关闭后，已登录的 User 和 Resident 可以查看、使用、修改和删除所有对象，User 也可以打开终端。个人 Ask Me Anything 的对话只对本人可读。其他人可以向它发消息，管理员同样受这条隐私规则约束；这是 Ask Me Anything 自己的规定，不属于权限系统，开关开或关都生效。
 
 ### 权限方案
 
-Portal 管理员可以在“Portal 管理 → 执行设置 → 权限系统”切换全站权限检查。默认开启。关闭后，已登录的用户和 Resident 可以访问受方案保护的资源。再次开启即按当前方案执行检查。
+Portal 管理员可以在“Portal 管理 → 执行设置 → 权限系统”切换全站权限检查。默认开启。关闭后，已登录的用户和 Resident 可以访问受方案保护的资源。再次开启即按当前方案执行检查。关闭期间仍可以查看和编辑方案，写入、修改和删除表项，签发临时凭证；实例也随对象变化照常维护，只是不参与判定。
 
 权限方案由规则和随方案保存的实例组成。规则把主体、动作和资源各组织成一棵树，并写明对每类对象生成哪些表项；实例是按规则为 Portal 现有对象生成的树和表项，判定只读实例。树的结构是：主体树中每个 User 按分类放在 Portal 管理员、一般用户或实习用户下；资源树中所有 Project 都在“全部 Project”节点下，Project 之下有它的知识条目和 Lineage，Lineage 之下有 Resident；不属于任何 Project 的知识条目、论文（在其中的“论文库”）和不属于 Lineage 的工作台放在“共享”下的“公共内容”；不属于 Project 的 Lineage 只有个人 AMA，放在“个人”下所有者的个人空间中。默认方案的动作树把指令分进三个嵌套的分类节点：查看（viewer）在协作（contributor）之下，协作在管理（admin）之下。持有上层节点的权限，就同时覆盖下面的节点。默认方案的规则是：
 
@@ -171,9 +171,9 @@ Portal 管理员可以在“Portal 管理 → 执行设置 → 权限系统”�
 
 ### User 分类与增加管理员
 
-每个 User 属于一个分类：Portal 管理员、一般用户或实习用户，新账号是一般用户。在“Portal 管理”→“用户”分栏选中用户，改“User 分类”后保存；对应指令为 `UpdateUserCategory`（`user_id`，`category` 取 `portal_admin`、`member` 或 `intern`）。管理员名单不论启用哪套方案，都只有 Portal 管理员能改：把其他 User 设为或取消 Portal 管理员，停用、启用或删除管理员账号；不能取消、停用自己。用户表单按这条规则停用控件：不是管理员时“Portal 管理员”选项不可选，管理员那一行的状态、分类不可改，也没有“Delete user”；管理员自己那一行同样如此。账号状态和 User 分类由 Portal 管理员通过 `UpdateUserStatus`、`UpdateUserCategory` 管理。资料字段使用 `UpdateUser`。对方下次打开账号菜单就会看到“Portal 管理”。分类只属于人类用户的账号，Resident 不能成为管理员；Resident 通过所在 Project 管理自己的工作范围，需要更多权限时由 Portal 管理员写表项或签发临时凭证。管理员不能取消自己，Portal 因此始终至少有一位启用中的 Portal 管理员，建议保留至少两位。
+每个 User 属于一个分类：Portal 管理员、一般用户或实习用户，新账号是一般用户。在“Portal 管理”→“用户”分栏选中用户，改“User 分类”后保存；对应指令为 `UpdateUserCategory`（`user_id`，`category` 取 `portal_admin`、`member` 或 `intern`）。管理员名单不论权限系统开关和启用哪套方案，都只有 Portal 管理员能改：把其他 User 设为或取消 Portal 管理员，停用、启用或删除管理员账号；不能取消、停用自己。用户表单按这条规则停用控件：不是管理员时“Portal 管理员”选项不可选，管理员那一行的状态、分类不可改，也没有“Delete user”；管理员自己那一行同样如此。账号状态和 User 分类由 Portal 管理员通过 `UpdateUserStatus`、`UpdateUserCategory` 管理。资料字段使用 `UpdateUser`。对方下次打开账号菜单就会看到“Portal 管理”。分类只属于人类用户的账号，Resident 不能成为管理员；Resident 通过所在 Project 管理自己的工作范围，需要更多权限时由 Portal 管理员写表项或签发临时凭证。管理员不能取消自己，Portal 因此始终至少有一位启用中的 Portal 管理员，建议保留至少两位。
 
-Portal 管理员始终可以用 ListPermissionSchemes 列出方案、用 ActivatePermissionScheme 启用可用方案。即使当前方案挡住了其他管理操作，管理员仍能通过方案选择恢复管理权限。
+Portal 管理员始终可以开关权限系统（“执行设置”中的权限系统开关，使用 `SetPermissionSystemEnabled`），也始终可以用 `ListPermissionSchemes` 列出方案、用 `ActivatePermissionScheme` 启用可用方案，不论启用中的方案怎样写；开关只有 Portal 管理员（以及按本人判定的管理员个人 AMA）能切换。即使当前方案挡住了其他管理操作，管理员也不用关闭权限系统，直接在“执行设置”的方案下拉框里选一套可用的方案启用即可；需要所有人都不受方案约束时，关闭权限系统。方案不让管理员读取执行设置时，“Portal 管理”仍为管理员显示“执行设置”分栏，权限系统开关和方案下拉框照常可用，其余设置停用。
 
 ## 5. 日常运维
 

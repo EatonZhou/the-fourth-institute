@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: 2026-10-16
 version:
-  number: 81
+  number: 82
   created_at: "2026-10-16T16:03:37Z"
   created_by:
     user: "weihao"
     agent: "resident_9c94c8b365fe"
-  updated_at: "2026-12-05T19:21:59Z"
+  updated_at: "2026-12-06T05:39:43Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -55,7 +55,7 @@ A 根：全部动作（@actions）
 - 节点按包含关系嵌套：“协作”包含挂在它下面的全部要求，所以对资源 r 持有 `@contributor` 的表项，同时能执行挂在 `@viewer` 下的动作。
 - 指令分类沿用 TFI Portal 分级规则（原“模板 B”），另加权限指令自身的要求，给声明中的每个 A 元素分类（测试逐条核对）。所有人都能调用的指令显式放在“免检”下：固定槽写成 `{"a": "@free", "r": "@portal"}`，参数槽写成 `{"a": "@free"}`，都由对 R 根放行的“免检放行”表项覆盖。默认方案不设“未归类”节点；所有已安装指令的每个判定槽必须显式归入免检、查看、协作、管理、消息或使用设备分类。A 树的结构默认节点为 `@admin`，但内置模板加载时必须核对正式 ISA 声明：缺少分类即报告模板错误及具体元素路径，不能以默认节点代替显式分类，也不能等到业务执行才报权限不足。新增指令或判定槽必须同时补齐模板并通过完整性检查。Project 内的主体继续通过 Project 的 `@admin` 表项覆盖同 Project 中的管理、协作、查看及消息动作；对其他 Project、共享运维或个人空间的访问仍按 R 树资源范围判定。自定义方案保留其自行指定的默认节点策略；GetPermissionScheme 和创建、修改、启用方案的 `dry_run` 仍用 `unmapped` 报告自定义方案遗漏的 A 元素，它不是默认模板的权限节点。GetProject 对 `project_id` 要求 `@viewer`（Workbench 目录按它过滤可读 Project）；ListPermissionEntries 对可选的 `r` 要求 `@viewer`，CreatePermissionEntry 对 `r` 要求 `@admin`，UpdatePermissionEntry 对表项已保存的 `r` 和可选的新 `r` 要求 `@admin`，DeletePermissionEntry 对每条表项已保存的 `r` 要求 `@admin`（`via` 槽位，见下表）。
 - “给 Resident 发消息”是“协作”下的分类节点。指令 `DeliverMessage`、`PrepareResidentInput` 和 `AnswerResidentRequest` 都对 `resident_id` 要求 `@message`。准备入口还校验正式投递权限及原领域限制。`DeliverUserMessage` 对 `user_id` 要求 `@message`，`ForwardMessagesToResident` 对 `target_resident_id` 要求 `@message`，`ForwardMessagesToChatroom` 对 `target_chatroom_id` 要求 `@contributor`（聊天室成员满足）。多判定槽的 A 元素按“指令:参数”命名。持有 `@contributor` 的主体照样能给 Resident 发消息；“全员可给 Resident 发消息”只打开这组指令，修改设置和队列仍按各自的权限要求。
-- 账号管理、Telepus 联系人绑定、权限方案的创建修改删除与启用、执行设置的读写（Get/UpdateExecutionSettings）等指令要求对“共享”节点通过 `@admin`；打开 Terminal（CreateTerminal）也是如此。修改 User 分类（UpdateUser 的 `changes.category`）在方案里没有单独的要求，和修改其他资料一样只要求对目标账号有 `@admin`；每个 User 对自己的账号持有 `@admin`，所以本人能在一般用户与实习用户之间改自己的分类。管理员名单不由方案决定（decision_b820faf42218 §3.1“Portal 管理员保底”）：设为或取消 Portal 管理员、停用或删除管理员账号只有 Portal 管理员能做，不能对自己做；Portal 管理员永远可以列出和启用权限方案，即使方案把管理员挡在外面。Portal 管理员节点上的规则覆盖“共享”上的全部动作，所以 Portal 管理员在默认方案中也能执行它们。
+- 账号管理、Telepus 联系人绑定、权限方案的创建修改删除与启用、执行设置的读写（Get/UpdateExecutionSettings）等指令要求对“共享”节点通过 `@admin`；打开 Terminal（CreateTerminal）也是如此。修改 User 分类（UpdateUser 的 `changes.category`）在方案里没有单独的要求，和修改其他资料一样只要求对目标账号有 `@admin`；每个 User 对自己的账号持有 `@admin`，所以本人能在一般用户与实习用户之间改自己的分类。管理员名单不由方案决定（decision_b820faf42218 §3.1“Portal 管理员保底”）：设为或取消 Portal 管理员、停用或删除管理员账号只有 Portal 管理员能做，不能对自己做；Portal 管理员永远可以开关权限系统（SetPermissionSystemEnabled，只有 Portal 管理员能调用），也永远可以列出和启用权限方案，即使方案把管理员挡在外面。Portal 管理员节点上的规则覆盖“共享”上的全部动作，所以 Portal 管理员在默认方案中也能执行它们。
 - “使用设备”是“协作”下的分类节点，与“给 Resident 发消息”同级。`RunDeviceCommand` 对必填的 `resource_id` 指向的设备要求 `@use_device`；网页对有托管 SSH 配置的设备打开终端问同一个问题；Resident 在 shell 里直接 ssh 时由 `AuthorizeSshHost`（免检）替它静默判定同一要求。权限表有一条规则让全员对“共享”（设备所在节点）拥有它，所以默认谁都感觉不到检查；管理员写 deny 表项即可同时从三条路收回某个主体或某台设备。`CheckDeviceSsh` 仍是设备 `@viewer`，`UpdateDeviceSshCredential` 与 `DeleteDeviceSshCredential` 仍是设备 `@admin`。
 - “使用 AI 接入”是“协作”下的分类节点，与“使用设备”同级。对一个 AI 接入持有它，表示可以让模型调用落到这个接入上。它不由节点规则统一放行：每个 AI 接入按自己的使用范围生成表项，登记人和 Portal 管理员因持有 `@admin` 而包含它。AI 接入的对象模型见 decision_09ddd61a51e4。
 - A 树不再按读、写、删、管理细分。“持有 `@contributor` 但不能删除”这类需求用 deny 表项表达。
@@ -83,6 +83,7 @@ A 根：全部动作（@actions）
 | 对参数所指 Lineage 有 `@admin` | ResolveEffectActivation、ResolveTriggerPath（对必填的 `lineage_id`，人工终结结果未知的 Effect 激活或无法自行结束的触发流程）、CancelScriptRun（对脚本运行所属的 Lineage）、DeleteFamily（删除整个 Family 及其成员，与 DeleteLineage 同级）、RunScript（对运行所属的 Lineage；以服务所属操作系统账号在主机上运行，不受沙箱限制） |
 | 对参数所指 Project 有 `@admin` | UpdateLineage 的 `changes.project_id`（可选；给出时对目标 Project 要求 `@admin`，在入口判定；`lineage_id` 槽仍是 `@contributor`） |
 | 对“Portal 运维”有 `@admin` | RestartPortal |
+| 对 Portal 根有 `@admin`（只有 Portal 管理员能调用，在方案之前判定，这一分类不参与判定） | SetPermissionSystemEnabled |
 | 对账号或模型接口所属的 AI 接入有“使用 AI 接入” | 按 `account_id` 或 `api_id` 找到所属的 AI 接入再判定（`via` 槽位）：CheckProviderAccount、GetProviderAccountCheck、GetProviderAccountSetup、GetProviderUsageEvents、CompleteChat |
 | 对账号或模型接口所属的 AI 接入有 `@admin` | 同样按 `account_id` 或 `api_id` 判定：UpdateProviderAccount、UpdateProviderAccountRegistration、DeleteProviderAccount、CreateProviderAccountLogin、GetProviderAccountLogin、UpdateProviderAccountLogin、CancelProviderAccountLogin（登录结果含 verification_code 与 verification_url）、GetProviderAccountConfiguration、UpdateProviderAccountConfiguration、UpdateModelApi、DeleteModelApi，以及给出 `api_id` 时的 CheckModelApi |
 | 对参数所指 AI 接入有 `@admin` | SetBackendUseScope（对必填的 `resource_id`） |
@@ -165,7 +166,7 @@ Resident 在 P 树中的层级与它在 R 树中的位置一致，这样“同�
 
 AMA 中登记了所有者（`personal_owner_id`）的 Resident 由引擎按所有者判定（decision_b820faf42218 §5.5）：它的路径之外再加上所有者的 P 路径，所有者分类节点上的表项、所有者名下的表项和所有者收到的临时凭证都对它生效，权限与所有者相同；所有者改分类时随之改变。没有放进 P 树的主体（例如描述尚未同步的 Resident）落在 P 树默认节点“User”下，不属于任何分类，只有对 P 根的表项覆盖它。
 
-每个 User 属于一个分类：Portal 管理员、一般用户或实习用户。分类是账号的事实；没有记录的 User 是一般用户。分类保存在账号记录的 `category` 字段中，改分类与 P 树中的移动在同一事务提交（decision_b820faf42218 §5.7）。方案规则用 P 树分类节点上的 `user_category` 字段声明哪个节点代表哪个分类，每个分类最多一个节点；User 放在自己分类的节点下，改分类（UpdateUser 的 `changes.category`）就是在 P 树中移动。写在分类节点上的表项对该分类的全部 User 生效，例如 Portal 管理员的权限就是 Portal 管理员节点上的一条固定表项。分类只属于 User，Resident 没有分类；Resident 需要 Project 之外的权限时，由 Portal 管理员写表项或由持有者签发临时凭证。
+每个 User 属于一个分类：Portal 管理员、一般用户或实习用户。分类是账号的事实，权限系统关闭时同样保留和生效；没有记录的 User 是一般用户。分类保存在账号记录的 `category` 字段中，改分类与 P 树中的移动在同一事务提交（decision_b820faf42218 §5.7）。方案规则用 P 树分类节点上的 `user_category` 字段声明哪个节点代表哪个分类，每个分类最多一个节点；User 放在自己分类的节点下，改分类（UpdateUser 的 `changes.category`）就是在 P 树中移动。写在分类节点上的表项对该分类的全部 User 生效，例如 Portal 管理员的权限就是 Portal 管理员节点上的一条固定表项。分类只属于 User，Resident 没有分类；Resident 需要 Project 之外的权限时，由 Portal 管理员写表项或由持有者签发临时凭证。
 
 一般用户管理全部 Project：一般用户节点上有一条固定表项 (一般用户, @admin, 全部 Project)。实习用户没有这条表项，对 Project 只有全员可读；需要参与某个 Project 时，由管理员写表项，例如 (实习用户, @contributor, 该 Project)。
 
@@ -201,7 +202,7 @@ AMA 中登记了所有者（`personal_owner_id`）的 Resident 由引擎按所�
 - 创建者在资源创建时记录，此后不随修改改变；Project、聊天室、帖子的创建者是创建它的认证调用者。Resident 处理某位 User 的输入时创建的对象，这位 User 也是创建者：User 本可以自己直接创建并成为创建者，交给 Resident 代办不应因此失去这份权限。发起的 User 取自这次调用所属、仍在运行的执行的输入消息来源（经过认证，由投递入口写入）；只认直接输入，输入来自另一个 Resident 时不沿转交链追溯，取不到就只记 Resident。权限端口的 `creation_fields` 计算这两项，创建对象的存储把它们写进对象记录的 `created_by`、`created_for`；创建者有什么权限仍由方案的创建者规则决定。目前写入 `created_for` 的只有 Project 登记记录；帖子表没有这一列，只记作者；聊天室只由 User 创建。已删除的 Resident 不再是主体，不因创建者规则得到表项。这些例外规则以及 steward、聊天室成员规则合称关系规则，只有现存的 User 或 Resident 因它们得到表项；导入脚本这类不是主体的创建者、已删除的 Resident 不生成表项。
 - 关系规则对每个对象写一行，不看其他表项是否已经覆盖（decision_b820faf42218 §5.2）。规则只在对象第一次出现在实例中时应用到这个对象：之后对这行表项的修改、停用或删除保持原样，对象移动也不改动它。关系本身变化时（Family 换 steward、聊天室成员变化），旧关系的行按内容删除，写入新关系的行；对象删除时，指名它的行一并删除。
 - 要收回创建人对某个 Project 的管理权，删除或停用实例中的这行表项；修改方案规则会重新生成实例，这类修改随之丢失。
-- 创建者写在对象自己的记录里，权限系统只读（decision_b820faf42218 §5.7）：Project 登记记录的 `created_by`/`created_for`、聊天室记录的 `created_by`、帖子的作者；steward 每次从 Family 记录读取。生成实例时，“Project 创建人”从登记记录展开。缺少创建者事实的 Project 按通用权限规则管理。
+- 创建者写在对象自己的记录里，权限系统只读（decision_b820faf42218 §5.7）：Project 登记记录的 `created_by`/`created_for`、聊天室记录的 `created_by`、帖子的作者；steward 每次从 Family 记录读取。权限系统开或关，创建者都照常写入记录，实例也照常随对象变化维护；生成实例时，“Project 创建人”从登记记录展开。缺少创建者事实的 Project 按通用权限规则管理。
 - Workspace 的登记人是登记它的认证调用者：CreateWorkspace、RegisterWorkspace，以及 BindWorkspace 绑定一个尚未登记的目录时的自动登记。登记人由 Workspace 登记记录保存，并在 Workspace 描述中写成 `attributes.created_by`；个人 AMA 的 Resident 登记时，`created_for` 记其主人，两者都是创建者。Portal 为 Resident、Lineage、Project 创建的 Workspace，以及 Lineage 交接生成的 Workspace，登记人是服务自身，不记登记人，触发创建的 Resident 不因此得到 @admin。经 ResourceService 远程调用时，只能把已签名的操作者本人记为登记人。新登记的 Workspace 在登记事务内进入实例并写入登记人的表项。
 - Portal 管理员分类由 Portal 管理员用 UpdateUser 的 `changes.category` 修改（见第 1 节）；新部署时第一个创建的账号自动成为 Portal 管理员。管理员不能取消自己，Portal 因此始终至少有一位启用中的 Portal 管理员。Resident 通过“Project 内管理”管理所在 Project；需要 Project 之外的权限时，由 Portal 管理员写表项或由持有者签发临时凭证。
 - steward 来自 Family 的登记记录：steward 换人时旧 steward 的行换成新 steward 的行，Family 解散时这行删除。steward 与 Family 在同一 Project 中、或个人 AMA 中的 steward 已被“Project 内管理”或“个人空间”覆盖，同样有自己的一行，判定结果不变。
@@ -217,6 +218,6 @@ AMA 中登记了所有者（`personal_owner_id`）的 Resident 由引擎按所�
 
 ## 6. 不在方案中的规则
 
-个人秘密、只能撤回自己的消息、个人待办只属于本人，以及 Family steward、Leader 等工作流角色的领域规则，属于权限系统之外的固定规则（decision_b820faf42218 第 4 节）。领域在调用时独立检查这些规则。
+个人秘密、只能撤回自己的消息、个人待办只属于本人，以及 Family steward、Leader 等工作流角色的领域规则，属于权限系统之外的固定规则（decision_b820faf42218 第 4 节）。领域在调用时独立检查这些规则，权限系统开关关闭时同样生效，默认方案不重复表达。
 
-个人 AMA 的私有性是 Society 的规定，不是权限规则（decision_bd5217d08c09、decision_b820faf42218 §5.5）：Society 先检查私有边界，通过后再按本方案判定；本方案对个人 AMA 的放置（第 2、3 节）负责主人对 AMA 的管理权，以及让管理员表项覆盖不到个人空间。
+个人 AMA 的私有性是 Society 的规定，不是权限规则（decision_bd5217d08c09、decision_b820faf42218 §5.5）：Society 先检查私有边界，开关开或关都生效，删改本方案的节点不会改变它；开关开启时，通过后再按本方案判定；本方案对个人 AMA 的放置（第 2、3 节）负责主人对 AMA 的管理权，以及让管理员表项覆盖不到个人空间。

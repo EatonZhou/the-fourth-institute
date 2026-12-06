@@ -16,7 +16,8 @@ const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
   await openNativeModulePage(p,'<!doctype html><section id="panel" class="portalHatgPanelComponent">'+fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/hatg-panel.html"),'utf8')+'</section>');
   for(const n of ['portal_design_system','portal_themes',...PORTAL_COMPONENTS_STYLES,...HATG_PANEL_STYLES])await p.addStyleTag({path:fixtureStaticPath(n+'.css')});
   await p.evaluate(()=>{window.__PORTAL_LANGUAGE__='en';});
-  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  await p.evaluate(async()=>{await import('/static/portal_detail_surface.mjs');});
   await p.evaluate(async () => {
     window.PortalHatgLineageDialogs = (await import('/static/hatg_lineage_dialogs.js')).PortalHatgLineageDialogs;
   });

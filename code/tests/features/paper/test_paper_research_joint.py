@@ -85,10 +85,12 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
             repo=Path(__file__).resolve().parents[3]
             # Reuse the existing ordered production Chat package dependency lists.
             script_list=subprocess.check_output(['node','-e',"const a=require('./tests/core/javascript/chat_workspace_modules.cjs');const b=require('./tests/core/javascript/portal_workbench_scripts.cjs');console.log(JSON.stringify([...b.portalWorkbenchScripts(),...a.chatWorkspaceScripts()]));"],cwd=repo,text=True)
-            names=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',*json.loads(script_list)]
+            names=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',*json.loads(script_list)]
             from management_portal.resources.portal import portal_route_script
             page.add_script_tag(content=portal_route_script().decode())
-            for name in dict.fromkeys(names):page.add_script_tag(content=catalog().static('/static/'+name).read_text())
+            # Native modules run as classic bundles that register their window bindings.
+            files=[str(catalog().static('/static/'+name)) for name in dict.fromkeys(names)]
+            for source in json.loads(subprocess.check_output(['node','-e',"const {nativeScript}=require('./tests/support/native_fixture_modules.cjs');console.log(JSON.stringify(process.argv.slice(1).map(file=>nativeScript(file))))",*files],cwd=repo,text=True)):page.add_script_tag(content=source)
             if os.environ.get('PAPER_RESEARCH_VISUAL_ONLY'):
                 import re
                 for css in re.findall(r'href="(/static/[^"?]+\.css)"', (repo/'management_portal/features/paper/templates/paper.html').read_text()):

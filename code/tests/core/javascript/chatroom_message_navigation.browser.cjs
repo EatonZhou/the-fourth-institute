@@ -7,6 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { routeScript } = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -28,10 +29,8 @@ const server = http.createServer((req, res) => {
       <script>${routeScript}</script>${modules.map(n => `<script src="/${n}"></script>`).join('')}`;
   } else if (name === 'portal_chatroom_view.js') {
     body = fs.readFileSync(path.join(repo, 'management_portal/features/chatroom/static',name));
-  } else if (modules.includes(name) || styles.includes(name)) {
-    body = fs.readFileSync(fixtureStaticPath(name));
-    if (name.endsWith('.css')) type = 'text/css';
-  }
+  } else if (modules.includes(name)) body = pageScript(name);
+  else if (styles.includes(name)) { body = fs.readFileSync(fixtureStaticPath(name)); type = 'text/css'; }
   res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body || 'not found');
 });
 let browser;

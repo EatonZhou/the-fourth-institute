@@ -1,6 +1,7 @@
 'use strict';
 const {loadHatgModules} = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // Native form, UI controller, translations and ISA client; isolated transport only.
 const assert = require('node:assert/strict');
@@ -29,7 +30,9 @@ const { HATG_PANEL_STYLES } = require('./hatg_panel_styles.cjs');
       for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n',
         'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface',
         'portal_society_service']) {
-        await page.addScriptTag({ path: fixtureStaticPath(name + '.js') });
+        await page.addScriptTag(name === 'portal_detail_surface'
+          ? { content: nativeScript(fixtureStaticPath(name + '.mjs'), 'PortalDetailSurface') }
+          : { path: fixtureStaticPath(name + '.js') });
       }
       await loadHatgModules(page, ['hatg_lineage_dialogs']);
       requests.length = 0;

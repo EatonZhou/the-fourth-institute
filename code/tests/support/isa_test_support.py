@@ -21,7 +21,8 @@ ACTOR = "sample_admin"
 def reset_kernels() -> None:
     """Forget kernels built for earlier tests, so each test sees its own stores."""
 
-    kernel_module.reset_kernels_for_tests()
+    with kernel_module._KERNELS_LOCK:
+        kernel_module._KERNELS.clear()
 
 
 def run(

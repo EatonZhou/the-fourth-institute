@@ -499,7 +499,7 @@ def test_named_recipient_users_are_asked(resident_record, allowed):
 
 
 @pytest.mark.parametrize("ready", [True, False])
-def test_offline_cutover_preserves_only_open_slots_and_repeats(resident_record, allowed, ready):
+def test_offline_question_migration_preserves_only_open_slots_and_repeats(resident_record, allowed, ready):
     """离线切换保留当前收件人，未完成过回填的库也保留全部待答卡。"""
     from scripts.maintenance import questions as upgrade
     from management_portal.society_service import user_pending_question_storage as storage
@@ -592,7 +592,7 @@ def test_drop_metadata_verifies_the_installed_move_fences(resident_record):
         assert not upgrade.exists(c, "lineage_meta")
 
 
-def test_tool_cutover_previews_and_preserves_other_settings(resident_record, monkeypatch):
+def test_tool_selection_migration_previews_and_preserves_other_settings(resident_record, monkeypatch):
     """预演与失败都回滚整批 Resident 设置，实际提交只替换旧工具引用。"""
     from psycopg.types.json import Jsonb
     from scripts.maintenance import questions as upgrade

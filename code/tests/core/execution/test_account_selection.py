@@ -90,11 +90,9 @@ def test_first_admission_without_catalog_uses_provider_default(monkeypatch):
 @pytest.mark.parametrize("remaining", [None, 0, -1, float("nan")])
 @pytest.mark.parametrize("fresh", [False, True])
 def test_disabled_balance_protection_never_requires_positive_balance(remaining, fresh):
-    from management_portal.execution.accounts.selection import priority_candidates
     row = api_account()
     row["quota_reserve"].update(remaining=remaining, fresh=fresh)
     assert candidates([row], row, model="model") == [row]
-    assert priority_candidates([row], ["codex:api_profile:custom-api"]) == [row]
 
 
 def test_account_selection_ignores_balance_threshold():
@@ -115,15 +113,12 @@ def test_account_selection_ignores_balance_threshold():
 def test_unmeasured_api_preserves_billing_scope_and_requires_explicit_selection(monkeypatch):
     from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
     from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
-    from management_portal.execution.accounts.selection import priority_candidates
     row = api_account()
     other_api = api_account("other", api_id="other-api")
     other_harness = api_account("other-harness", provider="kimi")
     missing_scope = api_account("missing", api_id="")
     assert candidates([other_api, other_harness, missing_scope], row) == []
     assert candidates([missing_scope], missing_scope) == []
-    assert priority_candidates([row], ["codex:subscription_login"]) == []
-    assert priority_candidates([row], ["codex:api_profile:custom-api"]) == [row]
     monkeypatch.setattr(account_registrations, "registrations", lambda provider: [
         {"account_id": row["account_id"], "route_id": row["backend_route_id"],
          "provider": "codex", "kind": "api_profile", "config": {"api_id": "custom-api"}}])
@@ -258,7 +253,6 @@ def test_no_candidate_or_missing_scope_never_uses_unrelated_api(monkeypatch):
 
 
 def test_backend_priority_drives_quota_recovery():
-    from management_portal.execution.accounts import selection as account_selection
     from management_portal.society_service.family import role_intake as family_quota
     source, fuller, claude = account("one", 10), account("two", 80), account("claude", 50)
     claude.update(provider="claude", selection_catalog={"fresh": True, "default_model": "sonnet", "models": ["sonnet"]})
@@ -277,13 +271,3 @@ def test_backend_priority_drives_quota_recovery():
     fuller["quota_reserve"]["used_up"] = True
     assert fallback_account(samples, "codex", "one", [], priority=models, model="model") == dict(claude, migration_model="sonnet")
     assert fallback_account(samples, "codex", "one", ["two"], priority=models, model="model") == dict(claude, migration_model="sonnet")
-    claude["selection_catalog"]["fresh"] = False
-    assert account_selection.priority_candidates(samples, ["claude:subscription_login"]) == [claude]
-
-
-def test_backend_priority_never_includes_unlisted_paid_kind():
-    from management_portal.execution.accounts.selection import priority_candidates
-    paid = account("paid"); paid.update(kind="api_profile", billing_account_id="api")
-    paid["selection_catalog"]["default_model"] = "model"
-    assert priority_candidates([paid], ["codex:subscription_login"]) == []
-    assert priority_candidates([paid], ["codex:api_profile:api"]) == [paid]

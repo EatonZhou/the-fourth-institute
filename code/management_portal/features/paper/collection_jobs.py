@@ -248,8 +248,8 @@ def delete_paper_collection_job(payload: dict, actor: str = "") -> dict:
         row = connection.execute(f"""SELECT state FROM {tasks()} WHERE kind='paper-collection'
             AND task_id=%s FOR UPDATE""", (job_id,)).fetchone()
         from management_common.state import deletions
-        from management_common.tasks.store import request_cancel
-        if row["state"] in {"queued","running","expiring"}:
+        from management_common.tasks.store import OPEN_STATES, request_cancel
+        if row["state"] in OPEN_STATES:
             request_cancel(connection, "paper-collection", job_id)
         else:
             _reconcile_paper_collection_retention(job, connection=connection)

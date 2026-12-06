@@ -1,5 +1,6 @@
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
+import logging
 
 import json
 import os
@@ -23,6 +24,7 @@ from management_common.clock import utc_now_iso
 from ...resources import device_identity_backend
 from . import disk_capacity_report, token_usage_charts
 from .agent_status_values import nonnegative_int as _nonnegative_int
+from ..http_errors import failure_frames
 from ...execution.service import ExecutionService
 from ...execution.accounts.backends import home_rows
 from ...execution.accounts.resources import home_account_resources
@@ -1480,7 +1482,9 @@ def _build_agent_status_summary(actor: str = "", force_refresh: bool = False) ->
         account_snapshot = ExecutionService().accounts(
             force_refresh=force_refresh, manual_quota=force_refresh,
         )
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Agent Status accounts unreadable: %s; frames=%s",
+                                            type(exc).__name__, failure_frames(exc))
         return {"generated_at": utc_now_iso(), "refreshing": False, "accounts_error": "账号状态暂不可读取"}
     return {
         "generated_at": utc_now_iso(),

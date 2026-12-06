@@ -303,7 +303,7 @@ def test_outbox_confirmation_obeys_exact_identity_and_current_publication(regist
     resident_id = record["resident_id"]
     store.put_resident_record(resident_id, record)
     store.enqueue_resident_resource_projection(resident_id, record)
-    unrelated = {**record, "resident_id": "resident_333333333333"}
+    unrelated = resident_domain.register_resident(_new_session_payload("Unrelated ACK owner"), "sample_admin")
     store.enqueue_resident_resource_projection(unrelated["resident_id"], unrelated)
     published = []
 

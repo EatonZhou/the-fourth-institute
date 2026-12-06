@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // One Chromium, the production Resident panel and question cards, local snapshots.
 // All instructions are intercepted. No live conversation or credential is issued.
@@ -37,7 +38,7 @@ function check(name, actual, expected) {
     } else if (name === 'routes.js') body = routes;
     else if (modules.includes(name)) {
       const baseline = process.env.PORTAL_QUESTION_FIXTURE_STATIC && path.join(process.env.PORTAL_QUESTION_FIXTURE_STATIC, name);
-      body = fs.readFileSync(baseline && fs.existsSync(baseline) ? baseline : fixtureStaticPath(name));
+      body = nativeScript(baseline && fs.existsSync(baseline) ? baseline : fixtureStaticPath(name));
     }
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'unexpected request');
   });

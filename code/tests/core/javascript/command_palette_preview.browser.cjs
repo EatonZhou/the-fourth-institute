@@ -1,4 +1,10 @@
-const {scriptTag} = require('../../support/native_fixture_modules.cjs');
+const {nativeScript, scriptTag} = require('../../support/native_fixture_modules.cjs');
+// Modules the case reads by window name: each runs as its own bundle, which
+// binds that name (neither imports another module).
+const BOUND_MODULES = {
+  'portal_resource_favorites.mjs': 'PortalResourceFavorites',
+  'lineage_workbench_sidebar_favorites.mjs': 'PortalLineageWorkbenchSidebarFavorites',
+};
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -76,6 +82,10 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/static/portal_resource_routes.js') {
     res.setHeader('Content-Type', 'text/javascript');
     return res.end('window.PortalResourceRoutes={schema:"tfi.resource-portal-routes.v1",routes:[{resource_type:"thinking",detail_kind:"knowledge",path:"/resource/knowledge",parameter:"item"},{resource_type:"decision",detail_kind:"knowledge",path:"/resource/knowledge",parameter:"item"}],text_resource_types:["thinking","decision"],navigation_resource_types:["resident"],identity_parameters:[]};');
+  }
+  if (Object.hasOwn(BOUND_MODULES, url.pathname.slice(8))) {
+    res.setHeader('Content-Type', 'text/javascript');
+    return res.end(nativeScript(fixtureStaticPath(url.pathname), BOUND_MODULES[url.pathname.slice(8)]));
   }
   if (url.pathname.startsWith('/static/')) {
     const file = fixtureStaticPath(url.pathname);

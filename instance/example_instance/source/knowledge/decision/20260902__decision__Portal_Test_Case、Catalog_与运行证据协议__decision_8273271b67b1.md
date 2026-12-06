@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 61
+  number: 62
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:36Z"
+  updated_at: "2026-12-06T05:39:45Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -42,7 +42,7 @@ Portal 的测试框架（Python 包 `management_portal/test_framework`）把仓�
 - **Test Case（测试条目）**：一项稳定的测试意图，说明验证什么、属于 Portal 哪个功能模块、有多重要、从哪个角度覆盖。它有一个永久 ID，Python 函数改名或移动文件不改变这个 ID。
 - **Implementation（实现入口）**：把测试意图连接到可运行的 pytest 函数，或保留的 TAU 任务声明。一个 Test Case 可以有零个或多个 Implementation；没有 Implementation 的条目只登记测试意图。
 - **Catalog（测试目录）**：全部 Test Case 的集合。pytest 函数从源码自动发现，标题、说明和分类写在 docstring；TAU、SPEC Design 和设计点 Live 用例保存在各自 JSON。仓库不保存生成目录。
-- **runner（执行方式）**：`pytest` 是当前可运行的本地执行方式；`tau` 执行 Resident 真实页面验收；运行前须安装独立 TAU 浏览器运行时并配置 portal-test 状态。`browser-script` 不再注册。
+- **runner（执行方式）**：`pytest` 是当前可运行的本地执行方式；`tau` 执行 Resident 真实页面验收；运行前须安装独立 TAU 浏览器运行时并配置测试用户的登录状态。`browser-script` 不再注册。
 - **profile（运行配置）**：实现声明可以在哪种环境下运行。当前有 `local.fixture`（本地测试数据，风险 `isolated`）、`live.controlled`（在显式选择的实例 Dev 上使用受控测试账号，风险 `live-account`）和 `provider.native-opt-in`（显式的独立 Provider 原生账号验收，风险 `live-account`）。
 - **外部 Provider 原生账号验收**使用 `provider.native-opt-in`。默认回归及发布选择均排除该 Profile 的实现，即使请求直接列出 Case ID 或 implementation ID。没有兼容实现时，计划返回 `native-provider-opt-in-required`。只有显式设置 `implementation.profile = "provider.native-opt-in"` 才选择对应实现；Case ID 不变，同文件其余离线实现继续参加默认回归。
 - 该 Profile 保持独立 pytest 隔离。运行方使用已有受控测试账号、路线、模型及隔离环境；目录和 Planner 不获取凭据，不转授配置管理权限。显式选择后遇到缺前提或真实失败，仍按原结果和证据报告。在默认计划中排除的用例没有执行结果，不记为跳过或通过。
@@ -250,7 +250,7 @@ Windows 使用 `native_executor.py` 启动本站 Python 执行器：在运行前
 
 Web 进程创建运行记录（`queued`）后，用 `systemd-run --user` 启动一个临时单元 `tfi-testrun-<16 位十六进制>`，在 Web 所在代码目录中运行 `python -m management_portal.test_framework.executor --state-root <状态目录> <run_id>`。单元位于 Web 的 cgroup 之外，CPU 与 IO 权重为 20（默认 100）、nice 为 10。单元名称按运行 ID 确定，同一运行在同一时间只能有一个执行单元。启动失败时运行直接记为 `error`。
 
-本地运行的单元最长运行 8 小时，只接收状态目录、实例名、`PATH`、portal-test 存储状态路径和名额目录这几个环境变量，不接收数据库地址或其他密钥。TAU Campaign 的单元不设运行时长上限，接收发起进程中全部不含密钥的 `PORTAL_*` 变量：服务套接字、ISA 套接字路由、SocietyService 与 ResourceService 的客户端模式、NATS 地址、实例目录和 TAU 测试设置，使它与 Web 用同一方式调用 Resident；数据库地址由单元从 PostgreSQL 环境文件（`PORTAL_POSTGRES_ENV_FILE`，默认 `~/.config/tfi/portal-postgres.env`）读取，不出现在命令行中。
+本地运行的单元最长运行 8 小时，只接收状态目录、实例名、`PATH`、测试用户登录状态路径和名额目录这几个环境变量，不接收数据库地址或其他密钥。TAU Campaign 的单元不设运行时长上限，接收发起进程中全部不含密钥的 `PORTAL_*` 变量：服务套接字、ISA 套接字路由、SocietyService 与 ResourceService 的客户端模式、NATS 地址、实例目录和 TAU 测试设置，使它与 Web 用同一方式调用 Resident；数据库地址由单元从 PostgreSQL 环境文件（`PORTAL_POSTGRES_ENV_FILE`，默认 `~/.config/tfi/portal-postgres.env`）读取，不出现在命令行中。
 
 执行进程先在运行记录的锁内认领运行并写入自己的进程身份：`queued` 改为 `running`；尚未开始就被取消的运行直接记为 `cancelled`；已有存活执行进程或已经结束的运行不执行。原执行进程已经退出时，TAU Campaign 由本进程接管，保持 `running` 或 `cancelling`；已经开始的本地运行无法继续，记为 `error`。TAU Campaign 随后按模块执行（见 `decision_c953eab654cd`）；本地运行为计划中的每组启动一个线程，各组并发执行。组内进程的输出、逐项结果和分组状态先在内存中累积，每 2 秒合并成一次记录写入；同一次写入读回的状态是 `cancelling` 时开始停止。全部组结束后，执行进程按各组状态写入最终状态。
 
@@ -271,7 +271,7 @@ pytest 和保留的 TAU 任务共用主机并发预算，默认 32 个名额，�
 
 Portal 的真实状态目录（当前运行用户的 `~/.local/state/tfi-portal` 和当前测试框架状态目录）在沙箱中被替换为组目录旁的空白目录，只有本组自己的产物目录重新挂回。组结束后，替换目录中出现的文件说明有测试写入了真实状态：这些路径记入分组的 `isolation_holes`，分组和运行至少记为 `failed`，隔离失败产生的夹具与取出的排查证据按《目录与路径协议》（decision_4aa13bc21e8e）分别清理和保留。
 
-`live` 组不进沙箱，在当前唯一的 DEV 上以 portal-test 身份运行，同一时间全主机只有一个 Live 组执行。执行进程本身也不进沙箱，它负责写运行记录。TAU Campaign 不进沙箱，它的用例由模块 Resident 在当前真实 DEV 上执行。
+`live` 组不进沙箱，在当前唯一的 DEV 上以测试用户身份运行，同一时间全主机只有一个 Live 组执行。执行进程本身也不进沙箱，它负责写运行记录。TAU Campaign 不进沙箱，它的用例由模块 Resident 在当前真实 DEV 上执行。
 
 ### 进程重启后的恢复
 

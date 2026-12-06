@@ -137,10 +137,6 @@ class AsyncNotificationFanout:
         self._subscriber_sequence = 0
         self._closed = True
 
-    @property
-    def subscriber_count(self) -> int:
-        return len(self._subscribers)
-
     def memory_diagnostics(self) -> dict:
         subscribers = tuple(self._subscribers.values())
         with self._lock:

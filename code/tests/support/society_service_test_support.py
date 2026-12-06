@@ -165,7 +165,7 @@ def publish_registered_lineage_members(
         )
         get_agent_data_store().ensure_agent(resident_id, actor_ref=actor)
         store.put_resident_record(resident_id, record)
-        resource_client.sync_resident(record, updated_by=actor)
+        resource_client.sync_resident_resource_bundles([record], updated_by=actor)
         existing.add(resident_id)
 
 
@@ -450,12 +450,7 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_pro
         return {"resource_id": lineage_id}
 
 
-    def sync_resident(
-        record: Mapping[str, Any],
-        *,
-        updated_by: object = "",
-    ):
-        del updated_by
+    def record_resident(record: Mapping[str, Any]):
         resident_id = str(record.get("resident_id") or "")
         records[resident_id] = {
             "status": "deleted" if record.get("deleted_at") else "active",
@@ -468,8 +463,9 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_pro
         updated_by: object = "society-service",
     ):
         count = 0
+        del updated_by
         for record in resident_records:
-            sync_resident(record, updated_by=updated_by)
+            record_resident(record)
             count += 1
         return count
 
@@ -480,7 +476,6 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_pro
             new_id=lambda: get_resource_type_registry().new_id('workspace'))
 
     monkeypatch.setattr(resource_client, "sync_lineage", sync_lineage)
-    monkeypatch.setattr(resource_client, "sync_resident", sync_resident)
     monkeypatch.setattr(
         resource_client,
         "sync_resident_resource_bundles",
@@ -489,7 +484,6 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_pro
     monkeypatch.setattr(resource_client, "workspace_id_for_path", workspace_id_for_path)
     for method_name in (
         "sync_lineage",
-        "sync_resident",
         "sync_resident_resource_bundles",
     ):
         monkeypatch.delitem(lineage_state.resource_port.__dict__, method_name, raising=False)

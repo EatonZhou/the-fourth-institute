@@ -118,65 +118,6 @@ def complete_mutation(
         ) from exc
 
 
-def notify_mutation(
-    service: "ResourceService",
-    *,
-    path: str = "",
-    resource_id: str,
-    resource_type: str,
-    kind: str,
-    wait_for_index: bool = False,
-    index_timeout: float = 45.0,
-) -> dict[str, Any]:
-    try:
-        notify_options: dict[str, Any] = {}
-        if path:
-            notify_options["path"] = path
-        if wait_for_index:
-            notify_options.update({
-                "wait": True,
-                "timeout": index_timeout,
-            })
-        notification = service.notify_source_changed(
-            resource_id=resource_id,
-            resource_type=resource_type,
-            kind=kind,
-            **notify_options,
-        )
-        if wait_for_index and (
-            not notification.get("targets")
-            or notification.get("finished") is not True
-        ):
-            LOGGER.warning(
-                "resource mutation index projection unconfirmed: %s",
-                resource_id,
-            )
-            return {
-                "status": "unconfirmed",
-                "reason": (
-                    "refresh_incomplete"
-                    if notification.get("targets")
-                    else "no_targets"
-                ),
-                "wait_requested": True,
-                "targets": list(notification.get("targets") or []),
-            }
-    except Exception:
-        # The domain registry write is authoritative. Reconciliation can
-        # rebuild the derived index if this best-effort hint cannot queue.
-        LOGGER.exception(
-            "resource mutation committed but index notification failed: %s",
-            resource_id,
-        )
-        return {
-            "status": "unconfirmed",
-            "reason": "notification_failed",
-            "wait_requested": bool(wait_for_index),
-            "targets": [],
-        }
-    return {}
-
-
 def register(
     service: "ResourceService",
     resource_type: str,

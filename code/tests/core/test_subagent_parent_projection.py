@@ -92,7 +92,9 @@ def test_known_root_ownership_survives_another_trace_with_the_same_tool_id():
 
 
 def test_known_nested_parent_survives_child_echo_before_parent_content():
-    """孙级内容先到且回显工具 ID，稍后父级内容到达时仍保持原嵌套边。
+    """孙级内容先到时等父级 trace 登记再写入，之后回显工具 ID 也保持原嵌套边。
+
+    父级 B 还没有 trace 时，C 的祖先链未经证实，什么都不写；B 登记后 C 按原顺序写入。
 
     :design-point:
     """
@@ -101,11 +103,12 @@ def test_known_nested_parent_survives_child_echo_before_parent_content():
                 parentTraceKey="B")
     child_id = store.subagent_id(request.agent_id, "C")
     parent_id = store.subagent_id(request.agent_id, "B")
-    before = store.agent(child_id)
-    assert before["parent_agent_id"] == parent_id
-    assert store.agent(parent_id)["parent_agent_id"] is None
+    assert not store.agent(child_id) and not store.agent(parent_id)
 
     _start_call(projector, request, "spawn-C", trace="B", ancestorTraceKeys=[])
+    before = store.agent(child_id)
+    assert before["parent_agent_id"] == parent_id
+    assert store.agent(parent_id)["parent_agent_id"] == request.agent_id
     event = _item("agentMessage", "nested-result", text="nested-only answer")
     for _ in range(2):
         _observe(projector, request, event, trace="C", parent_call="spawn-C")
@@ -121,9 +124,9 @@ def test_known_nested_parent_survives_child_echo_before_parent_content():
 
 @pytest.mark.parametrize("parent", ["root", "nested"])
 def test_self_echo_stays_unknown_until_external_parent_evidence(parent):
-    """只有子 trace 的同名工具时父级保持未知，外部证据到达后补边且重放稳定。
+    """只有子 trace 的同名工具时子 trace 等待，外部证据到达后带父级写入且重放稳定。
 
-    子输入、工具结果和回复留在子 trace；主会话仍能继续记录自己的工具结果。
+    等待期间不建 trace；子输入、工具结果和回复按原顺序留在子 trace；主会话仍能继续记录自己的工具结果。
 
     :design-point:
     """
@@ -134,8 +137,7 @@ def test_self_echo_stays_unknown_until_external_parent_evidence(parent):
     call = "toolu-child"
     _start_call(projector, request, call, trace=call)
     child_id = store.subagent_id(request.agent_id, call)
-    before = store.agent(child_id)
-    assert before["parent_agent_id"] is None
+    assert not store.agent(child_id)
 
     _observe(projector, request, _item(
         "toolCall", call, name="Agent", output="child tool result", status="completed",
@@ -143,7 +145,7 @@ def test_self_echo_stays_unknown_until_external_parent_evidence(parent):
     _observe(projector, request, _item(
         "userMessage", "child-input", text="child-only task",
     ), trace=call)
-    assert store.agent(child_id)["parent_agent_id"] is None
+    assert not store.agent(child_id)
 
     if parent == "root":
         _start_call(projector, request, call)
@@ -151,6 +153,8 @@ def test_self_echo_stays_unknown_until_external_parent_evidence(parent):
     else:
         _start_call(projector, request, call, trace="B", ancestorTraceKeys=[])
         expected_parent = store.subagent_id(request.agent_id, "B")
+    before = store.agent(child_id)
+    assert before["parent_agent_id"] == expected_parent
     reply = _item("agentMessage", "child-result", text="child-only answer")
     for _ in range(2):
         _observe(projector, request, reply, trace=call)
@@ -188,6 +192,7 @@ def test_explicit_self_parent_is_still_rejected(ancestry):
     :design-point:
     """
     store, projector, request, _ = _turn()
+    _start_call(projector, request, "C")
     event = _item("agentMessage", "before", text="valid child output")
     _observe(projector, request, event, trace="C")
     child_id = store.subagent_id(request.agent_id, "C")
@@ -203,7 +208,7 @@ def test_explicit_self_parent_is_still_rejected(ancestry):
 
 
 def test_explicit_cycle_is_still_rejected_without_persisting_output():
-    """已有 C→B 时拒绝补 B→C，失败事件不追加段也不改变父边。
+    """C 等待 B 时拒绝 B 等待 C 的成环事件，失败事件不写入；B 得到证实后 C 写在 B 下。
 
     :design-point:
     """
@@ -213,13 +218,41 @@ def test_explicit_cycle_is_still_rejected_without_persisting_output():
     ), trace="C", parentTraceKey="B")
     parent_id = store.subagent_id(request.agent_id, "B")
     child_id = store.subagent_id(request.agent_id, "C")
-    before = store.agent(parent_id)
 
     with pytest.raises(ValueError, match="cycle"):
         _observe(projector, request, _item(
             "agentMessage", "invalid", text="invalid output",
         ), trace="B", parentTraceKey="C")
+    assert not store.agent(parent_id) and not store.agent(child_id)
 
-    assert store.agent(parent_id)["parent_agent_id"] is None
+    _observe(projector, request, _item(
+        "agentMessage", "parent-result", text="parent result",
+    ), trace="B", ancestorTraceKeys=[])
+    assert store.agent(parent_id)["parent_agent_id"] == request.agent_id
     assert store.agent(child_id)["parent_agent_id"] == parent_id
-    assert store.sequence_segment_ids(before["trace_sequence_id"]) == []
+    parent_ids = store.sequence_segment_ids(store.agent(parent_id)["trace_sequence_id"])
+    assert [store.segment(segment_id)["content"] for segment_id in parent_ids] == ["parent result"]
+    child_ids = store.sequence_segment_ids(store.agent(child_id)["trace_sequence_id"])
+    assert [store.segment(segment_id)["content"] for segment_id in child_ids] == ["nested result"]
+
+
+def test_stream_end_places_unproven_traces_under_the_root():
+    """流结束时仍未证实祖先链的子 trace 写在 root 下，已知直接父级的写在该父级下。
+
+    :design-point:
+    """
+    store, projector, request, _ = _turn()
+    _observe(projector, request, _item("agentMessage", "orphan", text="no evidence"), trace="X")
+    _observe(projector, request, _item("agentMessage", "nested", text="direct parent only"),
+             trace="Y", parentTraceKey="P")
+    orphan_id, nested_id, parent_id = (store.subagent_id(request.agent_id, key) for key in ("X", "Y", "P"))
+    assert not any(store.agent(agent_id) for agent_id in (orphan_id, nested_id, parent_id))
+
+    projector.discard(request.execution_id)
+
+    assert store.agent(orphan_id)["parent_agent_id"] == request.agent_id
+    assert store.agent(parent_id)["parent_agent_id"] == request.agent_id
+    assert store.agent(nested_id)["parent_agent_id"] == parent_id
+    for agent_id, text in ((orphan_id, "no evidence"), (nested_id, "direct parent only")):
+        ids = store.sequence_segment_ids(store.agent(agent_id)["trace_sequence_id"])
+        assert [store.segment(segment_id)["content"] for segment_id in ids] == [text]

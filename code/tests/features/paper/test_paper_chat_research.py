@@ -14,9 +14,9 @@ def test_slots_atomic_selection_account_scope_and_no_creation(monkeypatch):
         values = list(pool.map(lambda _: research.reserve_slot(actor='alice', operation_id='one', title='Research'), range(4)))
     assert all(v == values[0] for v in values)
     key = values[0]['slot_id']
-    assert research.selected_slot(actor='alice') is None
+    assert research.catalog({}, actor='alice')['selected'] is None
     research.select_slot(actor='alice', slot_id=key)
-    assert research.selected_slot(actor='alice')['slot_id'] == key
+    assert research.catalog({}, actor='alice')['selected']['slot_id'] == key
     with pytest.raises(KeyError):
         research.select_slot(actor='bob', slot_id=key)
     with pytest.raises(ValueError, match='operation_conflict'):
@@ -39,13 +39,11 @@ def test_index_rechecks_old_acl_versions_without_changing_selected_slot(monkeypa
     two = {**one, 'paper_id': 'paper_000000000002'}
     for doc in [one, two, {**one, 'attachment_version': '2'}]:
         research.index_document(actor='alice', slot_id=key, document=doc)
-    assert research.selected_slot(actor='alice')['slot_id'] == key
+    assert research.catalog({}, actor='alice')['selected']['slot_id'] == key
     assert [d['attachment_version'] for d in research.material_index(actor='alice', slot_id=key)['documents']] == ['2', '1']
     revoked.add(one['paper_id'])
     value = research.material_index(actor='alice', slot_id=key)
     assert value['documents'] == [two] and len(value['warnings']) == 1
-    research.remove_document(actor='alice', slot_id=key, paper_id=two['paper_id'])
-    assert research.material_index(actor='alice', slot_id=key)['documents'] == []
     with pytest.raises(KeyError):
         research.index_document(actor='bob', slot_id=key, document=one)
     assert all(actor == 'alice' for actor, _ in calls)
@@ -160,7 +158,6 @@ def test_mismatched_ama_leader_has_no_creation_side_effect(monkeypatch):
 
 def test_legacy_catalog_reads_visible_references_without_creating_or_migrating(monkeypatch):
     from management_portal.workbench import service
-    monkeypatch.setattr(research,'selected_slot',lambda **k:None)
     monkeypatch.setattr(research,'list_slots',lambda **k:[])
     from management_portal.features.paper import conversations
     for actor, key, rid in [('alice','paper:paper_000000000001','resident_visible'),

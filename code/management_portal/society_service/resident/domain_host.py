@@ -5,7 +5,7 @@ from . import execution_work, input_recovery, mailbox
 from pathlib import Path
 from typing import Any
 
-from ..family import direct_delivery as family_direct_delivery, quality_reviewers as family_quality_reviewers, role_intake; from . import directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, lineage as resident_lineage, management_domain as resident_management_domain, media_domain as resident_media_domain, record_domain as resident_record_domain, registration_domain as resident_registration_domain, restart_domain as resident_restart_domain, workspace_domain as resident_workspace_domain
+from ..family import quality_reviewers as family_quality_reviewers, role_intake; from . import directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, lineage as resident_lineage, management_domain as resident_management_domain, media_domain as resident_media_domain, record_domain as resident_record_domain, registration_domain as resident_registration_domain, restart_domain as resident_restart_domain, workspace_domain as resident_workspace_domain
 
 
 from . import protocol as resident_protocol
@@ -33,10 +33,6 @@ class ResidentDomainHost:
         return family_quality_reviewers.instructions(record)
 
     @staticmethod
-    def resume_direct_family_delivery(record, message_id, actor):
-        return family_direct_delivery.resume(record, message_id, actor)
-
-    @staticmethod
     def prepare_pending_questions(resident_id, message, repository):
         from .. import user_pending_questions
         return user_pending_questions.prepare(resident_id, message, repository)
@@ -60,10 +56,6 @@ class ResidentDomainHost:
     def relay_family_message(*args, **kwargs):
         from ..relay_domain import relay_message
         return relay_message(*args, **kwargs)
-
-    @staticmethod
-    def publish_quota_switch(record, gate, before):
-        return role_intake._publish_quota_switch(record, gate, before)
 
     _delegates = {
         name: module
@@ -128,14 +120,6 @@ class ResidentDomainHost:
     @staticmethod
     def invalidate_lineage_access_projection(lineage_id: str) -> None:
         resident_lineage.invalidate_access_projection(lineage_id)
-
-    @staticmethod
-    def delete_registered_lineage(lineage_id: str, preferred_resident_id: str, actor: str) -> dict[str, Any] | None:
-        preparation = ResidentDomainHost.prepare_registered_lineage_deletion(lineage_id, preferred_resident_id, actor)
-        if preparation is None:
-            return None
-        with preparation as commit:
-            return commit()
 
     @staticmethod
     def prepare_registered_lineage_deletion(

@@ -353,7 +353,8 @@ def test_adopted_effect_does_not_acquire_generated_family_identity(lineage, work
     ordinary_effect = state["steps"]["effect"]
     _assert_owner(view, [ordinary_effect], family)
     facade, router = family["facade_resident_id"], family["router_resident_id"]
-    assert family_familize.facade_for_internal_note(view, ordinary_effect, router) == ""
+    assert family_familize.component_family(view, ordinary_effect) is None
     assert family_familize.facade_for_family_state(view, ordinary_effect, f"family.{family['function_block_id']}.corrections") == ""
-    assert family_familize.facade_for_internal_note(view, generated_router, router) == facade
+    assert family_familize.role_of(family_familize.component_family(view, generated_router), "facade") == facade
+    assert family_familize.role_of(family_familize.component_family(view, generated_router), "router") == router
     assert family_familize.facade_for_family_state(view, generated_router, f"family.{family['function_block_id']}.corrections") == facade

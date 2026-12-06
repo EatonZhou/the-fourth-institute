@@ -3,6 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM} = require('jsdom');
+// A native module's own code with each import bound to the window global the
+// case supplies, so the case's stubs stand in for its page dependencies.
+const moduleBody = (name, edit = text => text) => '(() => {\n' + edit(fs.readFileSync(
+  path.resolve(__dirname, '../../management_portal/static', name), 'utf8'))
+  .replace(/^import "[^"]+";\n/gm, '')
+  .replace(/^import ([A-Za-z_$][\w$]*) from "[^"]+";$/gm, 'const $1 = window.$1;')
+  .replace(/^export default /m, '') + '})();\n';
 
 test('host protects pending or failed sandbox state writes until a successful retry', async () => {
   const dom = new JSDOM('',{url:'http://localhost',runScripts:'outside-only'}), w=dom.window;
@@ -19,8 +26,7 @@ test('host protects pending or failed sandbox state writes until a successful re
     assert.equal(name,'SaveWorkbenchPanelState');assert.equal(payload.panel,'packaging');
     return new Promise((resolve,reject)=>{resolveWrite=resolve;rejectWrite=reject;});
   }};
-  const source=fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8');
-  w.eval(source.replace('const active = new Map();','const active = window.testActive;'));
+  w.eval(moduleBody('projection_host.mjs',source=>source.replace('const active = new Map();','const active = window.testActive;')));
   const guarded=()=>{const e=new w.Event('beforeunload',{cancelable:true});w.dispatchEvent(e);return e.defaultPrevented;};
   const send=payload=>w.dispatchEvent(new w.MessageEvent('message',{source:child,data:{type:'portal-projection-request',channel:'channel',requestId:'state-test',method:'state',payload}}));
   const tick=()=>new Promise(resolve=>setImmediate(resolve));

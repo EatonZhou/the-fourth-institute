@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const {portalWorkbenchScripts,STATIC}=require('./portal_workbench_scripts.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const {PORTAL_COMPONENTS_STYLES}=require('./portal_components_styles.cjs');
 const out=process.env.TAB_POINTER_EVIDENCE;fs.mkdirSync(out,{recursive:true});
 (async()=>{
@@ -14,7 +15,7 @@ const out=process.env.TAB_POINTER_EVIDENCE;fs.mkdirSync(out,{recursive:true});
       for(const file of ['portal_design_system','portal_themes',...PORTAL_COMPONENTS_STYLES,'portal_workbench'])
         await page.addStyleTag({path:path.join(STATIC,file+'.css')});
       for(const file of ['portal_state.js','portal_text.js','portal_ui.js','portal_ui_primitives.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts()])
-        await page.addScriptTag({path:path.join(STATIC,file)});
+        await page.addScriptTag({content:nativeScript(path.join(STATIC,file))});
       await page.evaluate(()=>{
         PortalWorkbench.registerPanelPackage({type:'pointer-fixture',version:1,presentation:{title:'Chat',icon:'chat'},
           sizing:{minWidth:100,minHeight:100},instances:'multiple',capabilities:[],context:{channels:['*']},persistence:{schemaVersion:1},

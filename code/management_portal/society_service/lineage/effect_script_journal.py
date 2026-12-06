@@ -374,24 +374,3 @@ def call_summary(record: dict[str, Any]) -> list[dict[str, Any]]:
         })
     items.sort(key=lambda item: (item["sequence"], item["at"]))
     return items
-
-
-def path_calls(lineage_id: str, trigger_path_id: str, *, journals: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Every call of the Effect activations in one Run: finished ones from run records, running ones from journals."""
-
-    path = trigger_paths.get(lineage_id, trigger_path_id)
-    activations = {
-        step["activation_key"]: {**step["result"], "effect_id": step["node_id"]}
-        for step in (path or {}).get("steps", []) if step["kind"] == "effect" and step["status"] in trigger_paths.TERMINAL
-    }
-    if journals is None:
-        journals = get_lineage_data_store().effect_work.list(lineage_id)
-    for key, record in journals.items():
-        if str(record.get("trigger_path_id") or "") == trigger_path_id:
-            activations.setdefault(key, record)
-    result = []
-    for key, record in activations.items():
-        for item in call_summary(record):
-            result.append({"effect_id": str(record.get("effect_id") or ""), "activation_key": key, **item})
-    result.sort(key=lambda item: (item["at"], item["sequence"]))
-    return result

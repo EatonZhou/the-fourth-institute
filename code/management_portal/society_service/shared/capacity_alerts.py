@@ -157,31 +157,19 @@ def _disk_alerts(state, report, admins, lineage_id):
     observed = datetime.fromtimestamp(_timestamp(report["observed_at"]), REMINDER_TZ)
     today = observed.date().isoformat()
     episodes = state.setdefault("disk_episodes", {})
-    old_date = datetime.fromtimestamp(_timestamp(state.get("observed_at") or report["observed_at"]), REMINDER_TZ).date().isoformat()
-    for key, informed in state.pop("ssd_episodes", {}).items():
-        episodes.setdefault(key, {"date": old_date, "recipients": informed})
     disks = {}
     for device in report["devices"]:
         if device["status"] != "ok":
             continue
         for volume in device["filesystems"]:
-            legacy = f"{device['resource_id']}:{volume['key']}"
+            # One episode per physical disk; a volume without disk IDs keeps
+            # its own resource and volume key.
             ids = volume.get("disk_ids")
-            key = f"disk:{device['host_id']}:{','.join(ids)}" if ids else legacy
-            disk = disks.setdefault(key, {"host": device["host"], "medium": volume["medium"],
-                                          "volumes": {}, "legacy": set()})
+            key = (f"disk:{device['host_id']}:{','.join(ids)}" if ids
+                   else f"{device['resource_id']}:{volume['key']}")
+            disk = disks.setdefault(key, {"host": device["host"], "medium": volume["medium"], "volumes": {}})
             disk["volumes"].setdefault(volume["key"], volume)
-            if key != legacy:
-                disk["legacy"].add(legacy)
     for key, disk in disks.items():
-        for legacy in disk["legacy"]:
-            old = episodes.pop(legacy, None)
-            if old:
-                prior = episodes.get(key)
-                if not prior or prior["date"] < old["date"]:
-                    episodes[key] = old
-                elif prior["date"] == old["date"]:
-                    prior["recipients"] = sorted(set(prior["recipients"]) | set(old["recipients"]))
         volumes = list(disk["volumes"].values())
         first = volumes[0]
         label = ", ".join(first.get("disk_names") or [first["filesystem"]])
@@ -216,7 +204,6 @@ def _disk_alerts(state, report, admins, lineage_id):
             })
         episodes[key] = {"date": today if daily or not previous else previous["date"],
                          "recipients": sorted(informed.union(remaining))}
-    state.pop("ssd_observation", None)
     state["disk_observation"] = report
 
 
@@ -331,7 +318,7 @@ def run_once(isa, *, lineage_id, recipients, overrides=None, monitor_media=False
     collect_disks = True
     if monitor_media:
         saved = _read(isa, lineage_id) or {}
-        last = (saved.get("disk_observation") or saved.get("ssd_observation") or {}).get("observed_at")
+        last = (saved.get("disk_observation") or {}).get("observed_at")
         # Both scheduled and manual runs share the same five-minute collection slot.
         collect_disks = not last or datetime.now(REMINDER_TZ).timestamp() // DISK_SCAN_SECONDS > _timestamp(last) // DISK_SCAN_SECONDS
     if monitor_media and collect_disks:

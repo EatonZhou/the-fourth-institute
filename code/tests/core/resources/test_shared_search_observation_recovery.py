@@ -64,7 +64,7 @@ def test_pending_retries_the_same_submission_on_every_surface(surface_jobs, monk
         assert current['error'] == '' and current['results'] == []
         assert current['run_generation'] == job['run_generation']
         assert current['message_id'] == jobs.submitted[0]
-        assert client.read_shared_search_plan(job=current, surface=jobs.surface)['batches'][0]['message_id'] == jobs.submitted[0]
+        assert jobs.plan(current)['batches'][0]['message_id'] == jobs.submitted[0]
         jobs.cancel.assert_not_called()
 
     jobs.invoke.side_effect = invoke
@@ -77,7 +77,7 @@ def test_pending_retries_the_same_submission_on_every_surface(surface_jobs, monk
         assert all(call[field] == observations[0][field] for call in observations)
     current = jobs.getter(job['search_id'])
     assert current['status'] == 'done' and not current['observation_pending']
-    assert current['results'] and client.read_shared_search_plan(job=current, surface=jobs.surface)['status'] == 'completed'
+    assert current['results'] and jobs.plan(current)['status'] == 'completed'
     assert 'service_invocation' not in current
     assert jobs.prepare.call_count == 3
     jobs.cancel.assert_not_called()
@@ -101,7 +101,7 @@ def test_pending_second_batch_keeps_prior_success_and_never_publishes_partial_re
         current = jobs.getter(job['search_id'])
         assert current['completed_batch_count'] == 1
         assert current['results'] == [] and current['status'] == 'running'
-        assert client.read_shared_search_plan(job=current, surface=jobs.surface)['batches'][0]['status'] == 'completed'
+        assert jobs.plan(current)['batches'][0]['status'] == 'completed'
         jobs.cancel.assert_not_called()
 
     jobs.invoke.side_effect = invoke

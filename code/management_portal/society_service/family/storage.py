@@ -61,7 +61,7 @@ def install_membership_versions(connection):
         WHERE TRUE""")
 
 
-def store_program(connection: Any, lineage_id: str, definition: dict, now: str) -> None:
+def store_program(connection: Any, lineage_id: str, definition: dict, now: str, *, actor: str = "") -> None:
     """Persist Family facts alongside the enclosing graph transaction."""
     from ...identity import resource_ids as identity_contract
     from management_portal.resources.deleted_identity_boundary import require_live_identities
@@ -93,7 +93,7 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
         with deletion_scope(connection):
             for row in retiring:
                 record_removal(connection, "family", row["resource_id"], title=row["title"], parent_id=lineage_id,
-                               actor=definition.get("updated_by") or "", project_id=row["project_id"] or "", deleted_at=now)
+                               actor=actor or definition.get("updated_by") or "", project_id=row["project_id"] or "", deleted_at=now)
             connection.execute("DELETE FROM families WHERE family_id=ANY(%s)", ([r["family_id"] for r in retiring],))
     desired_rosters: dict[str, set[tuple[str, str]]] = {}
     resource_ids = {row["family_id"]: row["resource_id"] for row in connection.execute(

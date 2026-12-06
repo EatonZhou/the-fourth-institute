@@ -309,7 +309,10 @@ def test_pin_limit_is_atomic_and_disappeared_targets_release_their_slot(isolated
         assert not read_state.set_pinned("CASE-A", "resident:0", True)
         with pytest.raises(ValueError, match="50"):
             read_state.set_pinned("CASE-A", "resident:overflow", True)
-        read_state.retain_pins("CASE-A", {"resident:0"})
+        # The Inbox page releases pins whose targets left the authorized page (web_inbox).
+        from management_common.state import reads as state_reads
+        with state_reads.database().transaction(state_reads.actor_key("CASE-A")) as connection:
+            state_reads.release_pins(connection, "CASE-A", {"resident:0"})
         read_state.set_pinned("CASE-A", "resident:overflow", True)
         assert read_state.load("CASE-A")["pinned_keys"] == ["resident:0", "resident:overflow"]
 

@@ -41,16 +41,6 @@ def relocate_registered_copy(lineage_id, handoff_id, item_id, actor, *, workspac
     return {**result, 'status': 'completed'}
 
 
-def reconcile_locations(lineage_id, handoff_id, actor):
-    """Explicit current-reference repair; return missing targets without inventing readiness."""
-    with _handoff_lease(lineage_id, handoff_id), lineage_aggregate.lineage_scope(lineage_id):
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
-        lineage_aggregate.ensure_manager(current, actor)
-        _handoff_edge(current, handoff_id)
-        return get_lineage_data_store().database.write(
-            lambda c: synchronize(c, handoff_id=handoff_id, clear_missing=True))
-
-
 def relocate_copy(lineage_id, handoff_id, item_id, actor, *, workspace_id,
                   expected_version, expected_owner, expected_path, operation_id):
     """Move an existing created copy, preserving identity and all usage bindings."""

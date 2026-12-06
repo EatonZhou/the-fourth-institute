@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from management_common.clock import utc_now
 from management_common.tasks import store as tasks
 
 KIND = "telepus.notification_retry"
@@ -17,7 +18,7 @@ def defer(conn, actor, failures, retry_at, previous=None):
     due = datetime.fromtimestamp(retry_at, timezone.utc)
     if not previous:
         tasks.enqueue(conn, kind=KIND, task_id=identity, actor=actor, subject=actor,
-                      payload={"actor": actor}, deadline_at=max(due, datetime.now(timezone.utc)) + timedelta(days=1))
+                      payload={"actor": actor}, deadline_at=max(due, utc_now()) + timedelta(days=1))
     match = tasks.Match(attempt=tasks.current_attempt()) if previous else tasks.Match()
     tasks.record(conn, KIND, identity, match=match, requeue=bool(previous), merge={"progress": {"failures": failures}},
                  values={"next_attempt_at": due})

@@ -169,13 +169,13 @@ await sdk.resource('read_many', { addresses, format: 'text' }); // 或 yaml
 
 门面对话的运行、排队和未读标记来自原生 Chat Workspace 状态，同时写入活动轨入口的可访问名称与提示；恢复布局后的发送仍须与当前 facade 绑定一致。进展摘要按当前产品 Design 呈现成果与体验，来源及验证细节按需展开；没有可读取依据时不标记为已验证。摘要条目使用批次文件独立行锚点，以保持跨功能区对象身份一致。
 
-实现归属：page.py 校验清单，tables.py 的 versions 在同一行保存清单、面板和应用包；semantics.py 鉴权对象；projection_host.js 管理 Panel 生命周期、Context 和原生 Chat 桥接；projection_sdk.js 只负责隔离通道。设计索引为 SPEC.md 的 decision_7a5ae487e2e9 与 decision_13e1a748cf04。
+实现归属：page.py 校验清单，tables.py 的 versions 在同一行保存清单、面板和应用包；semantics.py 鉴权对象；projection_host.mjs 管理 Panel 生命周期、Context 和原生 Chat 桥接；projection_sdk.js 只负责隔离通道。设计索引为 SPEC.md 的 decision_7a5ae487e2e9 与 decision_13e1a748cf04。
 
 首个工作台是 `workbench_75b51c00005e`，入口 `/workbenches/view?id=workbench_75b51c00005e`。提交 `development_app` 源码后，用本文开头的 `development_projection --commit <SHA>` 生成应用包定义，通过 HATG UpdateResource 保存构建成功的新修订并独立发布。读取 architecture/modules.yaml、architecture/evolution.yaml 与 IMPROVE.md；阶段摘要的接入由汇报成员提供真实资源和结构，无摘要时显示缺少依据。
 
 ## 页面代码与基础模板
 
-工作台目录由 `portal_workbench_catalog.js` 管理显示与收藏交互，Studio 负责数据读取和收藏写入。每个挂载实例按点击顺序串行提交收藏操作，以最后确认的列表叠加尚未完成的选择即时显示；失败只撤回对应操作，保留后续选择和当前控件焦点。销毁目录时丢弃尚未提交的操作，并忽略在途回执；已提交的写入不因此撤销。失败后的重试由用户再次点击发起。
+工作台目录由 `portal_workbench_catalog.mjs` 管理显示与收藏交互，Studio 负责数据读取和收藏写入。每个挂载实例按点击顺序串行提交收藏操作，以最后确认的列表叠加尚未完成的选择即时显示；失败只撤回对应操作，保留后续选择和当前控件焦点。销毁目录时丢弃尚未提交的操作，并忽略在途回执；已提交的写入不因此撤销。失败后的重试由用户再次点击发起。
 
 宿主页、Studio 预览和内置组合页复用 Lineage 同一公共布局：`portal_workbench.css` 的 `portalWorkbenchPageLayout`，直接包含 `portalActivityRail` 与 `portalWorkbenchViewportRoot` 内容槽位。该组件统一侧栏尺寸、border-box 占位、间距和窄屏横排；调用方不复制 grid 列宽、侧栏定位或内容补偿边距。外层已有活动轨时将内层 rail 设为 hidden，公共模板同时取消其占位。页面仅决定业务视图与容器高度，iframe 内部内容仍由应用负责。协议依据 `decision_7a5ae487e2e9` 的“页面模板必须在代码层复用”。
 
@@ -200,9 +200,9 @@ Portal 宿主统一提供 TFI Portal 导航；投影源码只负责业务界面�
 
 开发投影的原生页面外壳由开发投影和已安装功能登记的原生视图组成，当前是 WALL 和 Test。默认 `/development` 显示现有投影区域组和门面对话；`/development?view=wall` 与 `?view=test` 按需装配原生 `PortalWall`、`PortalTestWorkbench`。WALL/Test 的资源、修订、绑定、所属 Lineage、业务接口和当前用户鉴权仍由原领域拥有。页面合并不迁移业务身份或数据。
 
-这些入口由 `development_workspace.js` 的 `PortalDevelopmentWorkspace` 统一装配。功能在 `portal_features.py` 的 `web.native_view` 接入点登记自己的视图：编号、活动轨图标与标题，以及一个模板文件（WALL 为 `wall.html`，Test 为 `test_framework/page/test_native_view.html`），文件中是 `<id>NativeView` 模板和 `<id>NativeViewAssets` 依赖清单，不提供独立页面。页面启动时读取 `GET /development/native-views` 得到已安装视图的清单并列入活动轨；首次选择某个视图时读取 `?view=<id>` 的模板，再载入它的样式和模块入口。宿主调用模块导出的 `mountNativeView(host, {elements})`，再调用返回控制器的 `activate`、`deactivate`、`setVisible` 和 `destroy`。地址中的视图没有安装时打开开发投影。切换保留已装配节点，不搬移或重建投影 iframe/原生 Chat；宿主组合页面显隐和区域显隐向 SDK 通知，并撤销隐藏区域尚未确认的反馈。WALL 离开时停用刷新，返回沿用原实例；Test 仅首次选择时调用其 mount。原生视图加载失败显示本视图错误和重试，默认开发投影启动只读取视图清单，不读取各视图的模板、样式和脚本。旧 `/wall`、`/wall/` 以 302 转到新入口，保留 view/project/block/semantic/case/run 参数；带 case/run 的旧链接默认进入 Test，其他默认进入 WALL。顶层导航不再单列 WALL。
+这些入口由 `development_workspace.mjs` 的 `PortalDevelopmentWorkspace` 统一装配。功能在 `portal_features.py` 的 `web.native_view` 接入点登记自己的视图：编号、活动轨图标与标题，以及一个模板文件（WALL 为 `wall.html`，Test 为 `test_framework/page/test_native_view.html`），文件中是 `<id>NativeView` 模板和 `<id>NativeViewAssets` 依赖清单，不提供独立页面。页面启动时读取 `GET /development/native-views` 得到已安装视图的清单并列入活动轨；首次选择某个视图时读取 `?view=<id>` 的模板，再载入它的样式和模块入口。宿主调用模块导出的 `mountNativeView(host, {elements})`，再调用返回控制器的 `activate`、`deactivate`、`setVisible` 和 `destroy`。地址中的视图没有安装时打开开发投影。切换保留已装配节点，不搬移或重建投影 iframe/原生 Chat；宿主组合页面显隐和区域显隐向 SDK 通知，并撤销隐藏区域尚未确认的反馈。WALL 离开时停用刷新，返回沿用原实例；Test 仅首次选择时调用其 mount。原生视图加载失败显示本视图错误和重试，默认开发投影启动只读取视图清单，不读取各视图的模板、样式和脚本。旧 `/wall`、`/wall/` 以 302 转到新入口，保留 view/project/block/semantic/case/run 参数；带 case/run 的旧链接默认进入 Test，其他默认进入 WALL。顶层导航不再单列 WALL。
 
-外层组合者调用 `PortalWorkbench` 实例的 `setVisible(boolean)` 同步该工作台的顶栏工具与面板 `show/hide`；它不修改保存的布局、不销毁面板、不写入用户的面板隐藏偏好。创建时默认 `visible: true`，保持旧调用方在隐藏容器中装配的生命周期；只有显式 `visible: false` 或 `setVisible(false)` 才暂停面板。异步装配须在实际创建时读取外层当前选择，Test 通过 `mount({isVisible})` 取得该值。选中 WALL/Test 时，`portal_projections.js` 仍按原业务名称初始化各自内置登记，不借用 development 的 Lineage。
+外层组合者调用 `PortalWorkbench` 实例的 `setVisible(boolean)` 同步该工作台的顶栏工具与面板 `show/hide`；它不修改保存的布局、不销毁面板、不写入用户的面板隐藏偏好。创建时默认 `visible: true`，保持旧调用方在隐藏容器中装配的生命周期；只有显式 `visible: false` 或 `setVisible(false)` 才暂停面板。异步装配须在实际创建时读取外层当前选择，Test 通过 `mount({isVisible})` 取得该值。选中 WALL/Test 时，`portal_projections.mjs` 仍按原业务名称初始化各自内置登记，不借用 development 的 Lineage。
 
 Portal 开发投影通过共享 `development` 登记提供内置入口 `/development`，出现在固定顶栏与目录内置组，不占个人扩展名额。登记保留现有 workbench ID、修订、构建产物及团队绑定；owner 是维护归属，不能据此将它显示为个人工作台。显式启用使用 `UpdateResource` 的 `changes={expected_revision,activate_builtin:true,builtin:"development",previous_app_id}`，与修改内容分开提交；已登记的其他内置类型不能改名，冲突不部分迁移。所有读取、动作和 Chat 继续使用当前访问者身份，草稿及布局按用户保存。
 

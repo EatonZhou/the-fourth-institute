@@ -1,9 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const A = 'workbench_aaaaaaaaaaaa', B = 'workbench_bbbbbbbbbbbb';
 
@@ -18,7 +18,8 @@ function fixture() {
   };
   w.PortalUI = { toast: message => errors.push(message), formatDateTime: () => '' };
   w.CSS = { escape: value => value };
-  w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_workbench_catalog.js'), 'utf8'));
+  w.matchMedia = query => ({ media: query, matches: false, addEventListener() {}, removeEventListener() {} });
+  w.eval(fixtureScript(path.resolve(__dirname, '../../../management_portal/static/portal_workbench_catalog.mjs')));
   const root = w.document.querySelector('main');
   const api = w.PortalWorkbenchCatalog.mount(root, {
     workbenches: [A, B].map(id => ({ workbench_id: id, title: id, published_revision: 1, project_ids: [], bindings: {} })),

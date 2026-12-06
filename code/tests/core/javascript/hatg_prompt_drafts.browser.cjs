@@ -7,6 +7,8 @@ const fs = require('node:fs'), path = require('node:path'), http = require('node
 const {execFileSync} = require('node:child_process');
 const {chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
 const {portalWorkbenchScripts} = require('./portal_workbench_scripts.cjs');
+const {pageScript} = require('./chat_workspace_bundle.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const {LINEAGE_TEMPLATES_SCRIPTS} = require('./lineage_templates_scripts.cjs');
 const repo = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -21,7 +23,8 @@ const routes = execFileSync(process.env.PYTHON || 'python3', ['-c',
   const name=new URL(req.url,'http://fixture').pathname.slice(1);
   const css=/^[a-z_]+\.css$/.test(name);
   const body=!name ? '<!doctype html><meta charset="utf-8">'+['portal_design_system','portal_components','portal_components_chat_frame','portal_components_composer','portal_components_resource_chips','lineage_templates'].map(n=>`<link rel="stylesheet" href="/${n}.css">`).join('')+'<style>#templateShelf{position:fixed;right:10px;top:10px;width:300px;max-height:calc(100vh - 20px);overflow:auto}#hatgCanvas button{margin:15px;padding:20px}.composerInput{min-height:120px;border:1px solid}#chat{max-width:800px;height:450px}</style><div id="templateShelf"></div><div id="hatgCanvas"><button data-node-id="resident-a">Resident A</button></div><main id="chat"></main><script src="/routes.js"></script>'+modules.map(n=>`<script src="/${n}"></script>`).join('')
-   : name==='routes.js'?routes:modules.includes(name)||css?fs.readFileSync(fixtureStaticPath(name)):null;
+   : name==='routes.js'?routes:name==='lineage_workbench_selection.mjs'?nativeScript(fixtureStaticPath(name),'PortalLineageWorkbenchSelection')
+   : modules.includes(name)?pageScript(name):css?fs.readFileSync(fixtureStaticPath(name)):null;
   res.writeHead(body===null?404:200,{'Content-Type':!name?'text/html':css?'text/css':'text/javascript'});res.end(body||'');
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

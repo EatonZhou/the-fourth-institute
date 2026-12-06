@@ -86,13 +86,13 @@ def test_all_primitive_creation_paths_allocate_without_overlaps(primitive_store:
                 "config": {"event_type": "manual.triggered"},
             }, ACTOR)["lineage"]
     elif entry == "patch":
-        lineage = lineage_graph_edits.apply_lineage_graph_patch(lineage_id, {
+        lineage = lineage_graph_edits._apply_lineage_graph_patch(lineage_id, {
             "expected_revision": lineage["revision"],
             "patch": {"program": {"components": [
                 *lineage["program"]["components"],
                 *(dict(component, id=f"event_source_patch_{index}") for index in range(5)),
             ], "wires": []}},
-        }, ACTOR)
+        }, ACTOR, synchronize_external_projections=True)
     elif entry == "clone":
         lineage = lineage_graph_edits.apply_lineage_changes(lineage_id, {
             "program_operations": [

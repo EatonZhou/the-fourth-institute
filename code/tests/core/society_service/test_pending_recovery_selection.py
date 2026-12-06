@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from management_portal.society_service.graph import graph_storage; from management_portal.society_service.lineage import catalog as lineage_catalog, program_polling as polling; from management_portal.society_service import program_work_storage; from management_portal.society_service.resident import catalog as resident_catalog, execution_work as resident_execution_work, storage as resident_storage
+from management_portal.society_service.graph import graph_storage; from management_portal.society_service.lineage import catalog as lineage_catalog, program_polling as polling; from management_portal.society_service import program_work_storage; from management_portal.society_service.resident import catalog as resident_catalog, execution_work as resident_execution_work
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.conversation_projection_authority_test_support import RESIDENT, _repository
 
@@ -172,21 +172,6 @@ def test_failed_inputs_get_independent_tasks(tmp_path, monkeypatch, request):
         new = tasks.current(c, tasks.RECOVERY, [RESIDENT, "new"])
         assert old["task_id"] != new["task_id"]
         assert old["deadline_at"] > old["created_at"]
-
-
-def test_restart_and_quota_policies_are_discovered_without_execution_work(tmp_path):
-    """无执行工作时仍可发现延期重启与额度覆盖策略"""
-    store = _repository(tmp_path).state_store
-    with store.database.transaction() as c:
-        c.execute("INSERT INTO resident_sessions(resident_id,session_restart_json) VALUES(%s,%s)", (RESIDENT, '{"deferred":{"request_id":"restart"}}'))
-        c.execute("UPDATE residents SET quota_reserve_override_json=%s WHERE resident_id=%s", ('{"reserve":1}', RESIDENT))
-        assert resident_storage.deferred_restart_resident_ids(c) == [RESIDENT]
-        assert resident_storage.quota_override_resident_ids(c) == [RESIDENT]
-        assert c.execute("SELECT count(*) FROM resident_execution_work").fetchone()[0] == 0
-        c.execute("UPDATE resident_sessions SET session_restart_json='{}'")
-        c.execute("UPDATE residents SET quota_reserve_override_json='{}'")
-        assert resident_storage.deferred_restart_resident_ids(c) == []
-        assert resident_storage.quota_override_resident_ids(c) == []
 
 
 def test_periodic_program_recovery_does_not_block_resident_notifications():

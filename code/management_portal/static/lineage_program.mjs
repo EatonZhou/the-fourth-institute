@@ -61,9 +61,8 @@ export default (function (global) {
         tone: "amber",
         id_prefix: ID_PREFIX.effect,
         default_title: "新 Effect",
-        // The default used when creating an Effect
-        // (lineage_program_authoring.DEFAULT_EFFECT_CONFIG): deliver this
-        // input to the Resident wired to "target".
+        // The default used when creating an Effect: deliver this input to
+        // the Resident wired to "target".
         default_config: {
           script: 'DeliverMessage resident_id="${endpoint.target}"',
           endpoints: ["target"],

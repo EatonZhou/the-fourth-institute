@@ -68,10 +68,15 @@ def resolve_resident_identities(resident_ids: list[str], actor: str) -> dict:
                 routes[rid] = resident_lineage.lineage_id(record)
         except SocietyServiceUnavailable:
             routes[rid] = None
-        except (KeyError, PermissionError, RuntimeError, ValueError):
+        except (KeyError, PermissionError, RuntimeError, ValueError) as error:
+            # Denied or without a canonical Lineage: the reference keeps its plain address.
+            routine = isinstance(error, (PermissionError, ValueError))
+            logging.getLogger(__name__).log(logging.DEBUG if routine else logging.WARNING,
+                                            "Resident %s has no navigation route (%s)", rid, type(error).__name__)
             continue
         except Exception as error:
-            logging.getLogger(__name__).warning("resolve_resident_identities failed (%s)", type(error).__name__)
+            logging.getLogger(__name__).warning("resolve_resident_identities failed for %s (%s)", rid,
+                                                type(error).__name__)
             routes[rid] = None
     return routes
 

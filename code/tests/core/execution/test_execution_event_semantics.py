@@ -8,6 +8,7 @@ from pathlib import Path
 
 from management_portal.web import portal_chat_workspace_projection as presentation
 from management_portal.execution import event_projection as semantics
+from tests.support.execution_test_support import execution_outputs_from_events
 
 
 def completed_event(text: str) -> dict:
@@ -36,9 +37,9 @@ def test_completed_output_is_independent_of_display_budget_contracts(monkeypatch
         with monkeypatch.context() as monkeypatch:
             text = "完整内容\n" * 4000 + "END"
             event = completed_event(text)
-            before = semantics.execution_outputs_from_events([event])
+            before = execution_outputs_from_events([event])
             monkeypatch.setattr(presentation, "RUNTIME_MESSAGE_CHARS", 16)
-            after = semantics.execution_outputs_from_events([event])
+            after = execution_outputs_from_events([event])
             assert before == after
             assert after[0]["text"] == text
             shown = [presentation.runtime_detail(item) for item in semantics.runtime_details_from_objects([(7, event)], include_updates=True)]

@@ -155,7 +155,3 @@ def reconcile(wanted: Mapping[str, str]) -> dict[str, str]:
         remove(key)
     return {key: known.get(key) or ensure(key, title=title, grantees=(EVERYONE,))["resource_id"]
             for key, title in sorted(wanted.items())}
-
-
-def permission_record(record: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: record[key] for key in ("resource_id", "created_by", "created_for", "grantees") if key in record}

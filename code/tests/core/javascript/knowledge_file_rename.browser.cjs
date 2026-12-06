@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 // One browser/page, sequential cases, fixture-only HTTP. No live Portal access.
 const assert = require('node:assert/strict');
@@ -10,7 +11,7 @@ const root = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 assert.ok(process.argv.includes('--workers=1'), 'This browser case must run serially');
 const id = 'concept_123456789abc', other = 'concept_abcdef123456';
-const source = name => fs.readFileSync(fixtureStaticPath(name), 'utf8');
+const source = name => name.endsWith('.mjs') ? nativeScript(fixtureStaticPath(name)) : fs.readFileSync(fixtureStaticPath(name), 'utf8');
 const { portalWorkspaceSurfaceScripts } = require('./portal_workspace_surface_scripts.cjs');
 const scripts = ['portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_api.js',
   'portal_instruction_client.js', 'portal_identity.js', ...portalWorkspaceSurfaceScripts(), 'knowledge_board_detail_metadata.js', 'knowledge_board_detail_files.js',

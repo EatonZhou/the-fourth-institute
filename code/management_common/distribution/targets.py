@@ -115,10 +115,3 @@ def preflight_manifest(manifest, *, host=None):
     return {'ok': not reasons, 'host': actual, 'selected_targets': resolution['selected_targets'],
             'target_resolution': manifest.get('target_resolution', resolution['target_resolution']),
             'capability_gaps': gaps, 'architecture_constraints': constraints, 'dependency_requirements': requirements, 'reasons': reasons}
-
-
-def require_installable(manifest, *, host=None):
-    result = preflight_manifest(manifest, host=host)
-    if not result['ok']:
-        raise ValueError('; '.join(result['reasons']))
-    return result

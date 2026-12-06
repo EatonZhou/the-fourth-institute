@@ -118,7 +118,7 @@ def test_posts_are_summarized_and_sorted_by_latest_activity_contracts(monkeypatc
             post_id = created["post"]["post_id"]
             reply = backend.add_reply("bob", post_id, "Keep this reply")
             reply_id = reply["post"]["replies"][0]["reply_id"]
-            backend.set_pinned("CASE-A", post_id, True)
+            backend.update_marks("CASE-A", post_id, pinned=True)
 
             updated = backend.update_post(
                 "bob",
@@ -152,14 +152,14 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
         older = backend.create_post("alice", "Older", "Body")
         backend.create_post("bob", "Newer", "Body")
 
-        assert backend.set_pinned("alice", older["post"]["post_id"], True)["post"]["pinned"]
+        assert backend.update_marks("alice", older["post"]["post_id"], pinned=True)["post"]["pinned"]
 
-        pinned = backend.set_pinned("CASE-A", older["post"]["post_id"], True)
+        pinned = backend.update_marks("CASE-A", older["post"]["post_id"], pinned=True)
         assert pinned["post"]["pinned"] is True
         assert pinned["post"]["pinned_by"] == "CASE-A"
         assert backend.list_posts("reader")["posts"][0]["title"] == "Older"
 
-        unpinned = backend.set_pinned("tfi", older["post"]["post_id"], False)
+        unpinned = backend.update_marks("tfi", older["post"]["post_id"], pinned=False)
         assert unpinned["post"]["pinned"] is False
         assert unpinned["post"]["pinned_by"] == ""
     with subtests.test(contract='test_notice_board_validates_content_and_persists'), isolated_portal_case() as case_path:
@@ -306,9 +306,9 @@ def test_stale_posts_fold_while_pinned_and_featured_posts_remain_visible(
     backend.create_post("dana", "Recent regular", "Body")
     current["value"] = "2026-08-11T08:00:00+00:00"
 
-    assert backend.set_featured("alice", featured["post"]["post_id"], True)["post"]["featured"]
-    backend.set_featured("CASE-A", featured["post"]["post_id"], True)
-    backend.set_pinned("tfi", pinned["post"]["post_id"], True)
+    assert backend.update_marks("alice", featured["post"]["post_id"], featured=True)["post"]["featured"]
+    backend.update_marks("CASE-A", featured["post"]["post_id"], featured=True)
+    backend.update_marks("tfi", pinned["post"]["post_id"], pinned=True)
 
     listed = backend.list_posts("reader")
     by_title = {post["title"]: post for post in listed["posts"]}
@@ -337,7 +337,7 @@ def test_stale_posts_fold_while_pinned_and_featured_posts_remain_visible(
         "featured"
     ] is True
 
-    backend.set_featured("CASE-A", featured["post"]["post_id"], False)
+    backend.update_marks("CASE-A", featured["post"]["post_id"], featured=False)
     assert {
         post["title"]: post["folded"]
         for post in backend.list_posts("reader")["posts"]

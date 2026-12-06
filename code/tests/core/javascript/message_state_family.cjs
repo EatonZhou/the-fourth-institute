@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { ENTRY, chatWorkspaceScript } = require('./chat_workspace_bundle.cjs');
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 
@@ -64,12 +65,13 @@ function mount(routeScript, messages, { older = [], family = true, transform = (
   window.PortalIdentity = { username: () => 'playwright' };
   window.eval(routeScript);
   try {
-    for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
+    for (const name of ['portal_refresh_coordinator.js', 'portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
       'portal_overlay.js', 'portal_file_links.js', 'portal_resource_chips.js', 'portal_image_editor.js',
       'portal_editor_open_service.js', 'portal_command_registry.js', 'portal_workbench_context.js',
-      ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-      window.eval(transform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
+      ...portalWorkbenchScripts(), 'resident_protocol.js']) {
+      window.eval(transform(name, fixtureScript(fixtureStaticPath(name))) + `\n//# sourceURL=${name}`);
     }
+    window.eval(transform(ENTRY, chatWorkspaceScript()) + `\n//# sourceURL=${ENTRY}`);
     const style = window.document.createElement('style');
     style.textContent = PORTAL_COMPONENTS_STYLES.map(name => transform(`${name}.css`, fs.readFileSync(fixtureStaticPath(`${name}.css`), 'utf8'))).join('\n');
     window.document.head.append(style);
@@ -336,8 +338,10 @@ const checks = {
         assert.equal(host.querySelector('[data-subagent-action="stop"], [data-subagent-action="steer"]'), null,
           'facade cards do not offer the executor controls');
         card(REQUEST_B).querySelector('[data-subagent-action="detail"]').click();
-        assert.deepEqual(calls.map(({name, args}) => [name, args.resident_id, args.trace_ref]),
-          [['GetSubagentRun', memberB, 'shared-trace']]);
+        // The detail dialog reads its steps through its refresh coordinator.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.deepEqual(calls.filter(({name}) => name === 'GetSubagentRun')
+          .map(({name, args}) => [name, args.resident_id, args.trace_ref]), [['GetSubagentRun', memberB, 'shared-trace']]);
         assert.match(window.document.querySelector('[data-subagent-detail-title]').textContent, /Run B/);
         snapshot.messages[0].relay.state = 'completed';
         draw();

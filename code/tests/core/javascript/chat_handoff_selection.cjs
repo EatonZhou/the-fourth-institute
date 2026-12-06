@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 
 // Production Chat and protocol; synthetic source/transport only, one browser worker.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http');
@@ -15,7 +16,7 @@ const {routeScript: routes} = JSON.parse(fs.readFileSync(0, 'utf8'));
   const server = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://fixture').pathname.slice(1);
     const body = !name ? '<!doctype html><meta charset="utf-8"><main id="chat"></main><script src="/routes.js"></script>' + scripts.map(n => `<script src="/${n}"></script>`).join('')
-      : name === 'routes.js' ? routes : scripts.includes(name) ? fs.readFileSync(fixtureStaticPath(name)) : '';
+      : name === 'routes.js' ? routes : scripts.includes(name) ? nativeScript(fixtureStaticPath(name)) : '';
     res.writeHead(200, {'Content-Type': name ? 'text/javascript' : 'text/html'}); res.end(body);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

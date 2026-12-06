@@ -26,12 +26,12 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 103
+  number: 104
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:53Z"
+  updated_at: "2026-12-06T05:39:52Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -338,7 +338,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 - 切换到同一实际账号且没有配置改动时 noop。其他配置提交以来源绑定和设置 revision 为栅栏。保存失败恢复原绑定，不能覆盖并发修改。
 - `RestartSession` 等待当前工作真正结束。服务持久保存原请求并暂时关闭接单，后到输入按原 ID 排队；完成、失败或取消时，仅恢复本操作关闭且未被外部改动的接单。已提交但未开始的输入沿用原安全改派与撤回合同。调用者明确选择停止当前工作时，先对该条输入调用 `CancelInput`，通过 `GetInputState` 或对话事件确认执行实际结束，再调用 `RestartSession`。队列中的其他输入保留。
 - 新请求不接受 resume_failed_input 或 credits_consent；内部入口对要求重投或使用 credits 的参数也拒绝。首条实际输入仍经持久接单、权限和正常容量调度；历史已受理操作的恢复不因此被重新解释。
-- 配置完成返回 completed/configuration_only=true/model_operation=false，context_result=pending_first_input。这不表示原生 Fork 已执行或模型已接收第一条输入。详情见 decision_4dea0db1f45a 的 session-account-switch.md。
+- 配置完成返回 completed/configuration_only=true/model_operation=false，context_result=pending_first_input。这不表示原生 Fork 已执行或模型已接收第一条输入。详情见 `docs/routing/session-account-switch.md`。
 
 ### `GetSessionRestart`
 

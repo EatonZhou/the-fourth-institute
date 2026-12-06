@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -80,7 +81,8 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
     }, {id});
     // Load the actual shared owners after Knowledge has already declared containers.
     for (const name of ['portal_state.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.mjs']) {
-      await page.addScriptTag({content: source(name)});
+      await page.addScriptTag({content: name.endsWith('.mjs')
+        ? nativeScript(fixtureStaticPath(name), 'PortalResourceFavorites') : source(name)});
     }
     await page.evaluate(({id}) => {
       // The detail payload refreshes its identity after the asynchronous shell loads.

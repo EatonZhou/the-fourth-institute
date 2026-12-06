@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHarness} = require('./workbench_visibility_state.cjs');
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const code = path.resolve(__dirname, '../../..');
-const evaluate = (window, file) => window.eval(fs.readFileSync(path.join(code, file), 'utf8'));
+const evaluate = (window, file) => window.eval(fixtureScript(path.join(code, file)));
 function storageFixture(window) {
   window.PortalState = {storage: {
     readJson: (key, fallback) => JSON.parse(window.localStorage.getItem(key) || 'null') ?? fallback,
@@ -30,7 +31,7 @@ test('native workspace shows progress through asset loading and activation, then
     '<script type="application/json" id="testNativeViewAssets">' +
     JSON.stringify({styles: []}) + '</script>', entry: '/static/fixture-native.mjs'
   } : {views: [{id: 'test', label: 'Test'}]}};
-  evaluate(window, 'management_portal/static/development_workspace.js');
+  evaluate(window, 'management_portal/static/development_workspace.mjs');
   let failModule, activate, requested = 0;
   const owner = window.PortalDevelopmentWorkspace.mount(root, {
     loadModule: async url => {

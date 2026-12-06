@@ -7,7 +7,6 @@ Installing or repairing those objects is an explicit graph edit.
 from __future__ import annotations
 
 from ...tools import application_targets; from ...hatg import isa_client
-from ..lineage.effect_script import deliver_message_script
 from .lineage_workflows import WorkflowBindings
 
 
@@ -69,31 +68,3 @@ def submit(application: str, *, actor: str, prompt: str, request_id: str,
     flow = binding(application, actor=actor, entry=entry)
     return WorkflowBindings().trigger(flow, actor=actor, prompt=prompt,
                                      request_id=request_id, content_parts=content_parts, entry=entry)
-
-
-def migration_operations(application: str, resident_id: str) -> list[dict]:
-    """Draft only; ApplyLineageChanges allocates identities and resolves refs."""
-    title = APPLICATIONS[application]
-    event_ref, effect_ref = application + "_event", application + "_effect"
-    return [
-        {"op": "create", "kind": "component", "ref": event_ref, "value": {
-            "kind": "event_source", "title": title + " · 请求入口",
-            "client_key": component_key(application, "event"),
-            "config": {"event_type": "manual.triggered"},
-        }},
-        {"op": "create", "kind": "component", "ref": effect_ref, "value": {
-            "kind": "effect", "title": title + " · 派发",
-            "client_key": component_key(application, "effect"),
-            "config": {"script": deliver_message_script(""), "endpoints": ["target"]},
-        }},
-        {"op": "create", "kind": "wire", "value": {
-            "kind": "route", "client_key": component_key(application, "invoke"),
-            "source": "$ref:" + event_ref, "source_port": "output",
-            "target": "$ref:" + effect_ref, "target_port": "invoke",
-            "config": {"include_envelope": False, "unavailable_policy": "queue", "queue_limit": 100},
-        }},
-        {"op": "create", "kind": "wire", "value": {
-            "kind": "target", "client_key": component_key(application, "target"),
-            "source": "$ref:" + effect_ref, "source_port": "target", "target": resident_id,
-        }},
-    ]

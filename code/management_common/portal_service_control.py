@@ -235,26 +235,6 @@ class ServiceControl:
         else:
             raise RuntimeError('Worker handoff signals are not supported on Windows')
 
-    def require_stop_barrier(self, service: str) -> None:
-        """Validate the ability to stop the complete writer tree before stopping."""
-        if self.platform != 'linux':
-            raise RuntimeError('Persistent cutover process-tree proof is unavailable on ' + self.platform)
-        result = self.run('systemctl', '--user', 'show', service, '-p', 'KillMode', '--value')
-        if result.stdout.strip() != 'control-group':
-            raise RuntimeError('Persistent cutover requires KillMode=control-group: ' + service)
-
-    def require_stopped(self, service: str) -> None:
-        """Prove all old writers exited; inactive alone is insufficient."""
-        if self.platform != 'linux':
-            raise RuntimeError('Persistent cutover process-tree proof is unavailable on ' + self.platform)
-        result = self.run('systemctl', '--user', 'show', service, '-p', 'ActiveState',
-                          '-p', 'MainPID', '-p', 'ControlPID', '-p', 'ControlGroup')
-        state = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
-        if (state.get('ActiveState') not in {'inactive', 'failed'}
-                or state.get('MainPID') != '0' or state.get('ControlPID') != '0'
-                or state.get('ControlGroup') != ''):
-            raise RuntimeError('Persistent cutover writer has not fully exited: ' + service)
-
     def restart(self, service: str) -> None:
         if self.platform == "linux":
             self.run("systemctl", "--user", "restart", service)

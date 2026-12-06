@@ -16,15 +16,6 @@ from ..domain_ports import resident_domain_port as resident_domain
 from . import state as lineage_state, resident_nodes as lineage_resident_nodes, lifecycle as lineage_lifecycle, graph_edits as lineage_graph_edits
 
 
-
-
-def _resident_move_patch(
-    source: dict[str, Any], resident_id: str, *, allow_empty_source: bool = False,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    plan = _resident_move_plan(source, resident_id, allow_empty_source=allow_empty_source)
-    return plan["node"], plan["patch"]
-
-
 def _moving_family_member(source: dict[str, Any], resident_id: str) -> dict[str, Any] | None:
     """The Family a moving Resident leaves; refuses its facade, Router, steward and personal AMA.
 

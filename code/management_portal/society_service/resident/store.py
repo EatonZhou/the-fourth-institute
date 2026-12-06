@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from management_portal.runtime.shared_state import atomic_replace_json, atomic_replace_text
+from management_portal.runtime.shared_state import atomic_replace_json
 
 
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -24,10 +24,6 @@ def read_text(path: Path, limit: int = 50_000) -> str:
     if limit and len(text) > limit:
         return text[:limit].rstrip() + "\n\n[truncated]"
     return text
-
-
-def replace_file_text(path: Path, text: str) -> None:
-    atomic_replace_text(path, text)
 
 
 def unlink(path: Path) -> None:

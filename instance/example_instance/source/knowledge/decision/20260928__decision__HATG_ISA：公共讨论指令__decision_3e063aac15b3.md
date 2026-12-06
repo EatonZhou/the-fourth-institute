@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-28T14:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T09:25:54Z"
+  updated_at: "2026-12-06T05:39:39Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -26,7 +26,6 @@ links:
   - decision_898b8911a2ff
   - decision_605810a1292b
   - decision_865ac8ebef25
-  - decision_cc96fce57ab6
   - decision_2fe6fd5367fb
   - decision_ad3e21094f14
   - decision_15f7df737ed5
@@ -137,7 +136,7 @@ Notice Board 的 11 个操作（`ListNoticeMentionUsers`、`ListPosts`、`GetPos
 
 **由回复作者删除自己的回复。**
 
-服务端核对真实调用者与回复的原作者；其他调用者不能删除，对帖子有 admin 的主体和管理员也不例外。这是权限系统之外的固定规则（decision_b820faf42218）。
+服务端核对真实调用者与回复的原作者；其他调用者不能删除，对帖子有 admin 的主体和管理员也不例外。这是权限系统之外的固定规则，权限系统关闭时同样生效（decision_b820faf42218）。
 
 - 参数：`post_id`、`reply_id`。
 - 结果：删除后的帖子。删除不改变通知版本。

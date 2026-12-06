@@ -127,7 +127,7 @@ def test_an_ama_resident_is_judged_as_its_owner_under_any_scheme(monkeypatch):
 
 
 def test_an_administrators_ama_passes_the_administrator_guarantee_but_never_on_its_owner(monkeypatch):
-    """管理员的 AMA 同样享有 Portal 管理员保底（启用方案、管理员名单），但不能取消、停用或删除主人自己
+    """管理员的 AMA 同样享有 Portal 管理员保底（开关、启用方案、管理员名单），但不能取消、停用或删除主人自己
 
     「不能对自己做」把 AMA 当作主人本人；名单里仍只有 User。
     """
@@ -139,6 +139,7 @@ def test_an_administrators_ama_passes_the_administrator_guarantee_but_never_on_i
                 'member': {'configured': True, 'status': 'active', 'category': 'member'}}
     monkeypatch.setattr(administrators, '_account', lambda username: accounts.get(username, {}))
     assert administrators.is_administrator(AMA) and not administrators.is_administrator(WORKER)
+    assert administrators.passes(AMA, 'SetPermissionSystemEnabled', {'enabled': True})
     assert administrators.passes(AMA, 'ActivatePermissionScheme', {'scheme_id': 'default'})
     assert not administrators.passes(SIBLING, 'ActivatePermissionScheme', {'scheme_id': 'default'})
     assert administrators.check_change(AMA, 'deputy', category='member') is True

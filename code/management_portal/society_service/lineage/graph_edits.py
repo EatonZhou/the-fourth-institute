@@ -16,7 +16,8 @@ from .values import _clone_json, _safe_actor, _text
 from . import program_authoring as lineage_program_authoring
 from .view_projection import node_resident_id as _node_resident_id
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from ..resident import catalog as resident_catalog
-from . import aggregate as lineage_aggregate
+from . import aggregate as lineage_aggregate, data_definitions as lineage_data_definitions
+from ..graph import graph_storage
 from ..domain_ports import resident_domain_port as resident_domain
 from . import state as lineage_state, resident_nodes as lineage_resident_nodes
 
@@ -70,22 +71,6 @@ def _synchronize_canonical_resident_titles(
                 title = _text(renamed.get("title"), 120) or title
         node["title"] = title
         node["resident_title"] = title
-
-
-def apply_lineage_graph_patch(
-    lineage_id: str,
-    payload: dict[str, Any],
-    actor: str,
-    *,
-    previous: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return _apply_lineage_graph_patch(
-        lineage_id,
-        payload,
-        actor,
-        synchronize_external_projections=True,
-        previous=previous,
-    )
 
 
 def _apply_lineage_graph_patch(
@@ -192,16 +177,24 @@ def commit_lineage_edit(
                 removed_family_ids = frozenset(
                     item["id"] for item in previous.get("function_blocks", [])
                 ) - frozenset(item["id"] for item in lineage.get("function_blocks", []))
+                # Wires this edit redirects away from a deleted Resident keep
+                # their identity instead of being retired with it.
+                lineage_aggregate.lineage_catalog_store().state_store.database.write(
+                    lambda connection: graph_storage.reattach_retained_edges(connection, lineage_id, lineage, deleted))
                 resident_domain.delete_resident_identities(
                     lineage_id, deleted, actor_id, removed_family_ids=removed_family_ids,
                 )
-            lineage_state._persist_lineage_state(
-                previous,
-                lineage,
-                reason,
-                placement_request=placement_request or {},
-                resident_references=references or None,
-            )
+            # Families and graph objects this write removes are recorded as
+            # deleted by the editing actor, like the Residents above: one
+            # deletion cleanup task holds them all under the same actor.
+            with lineage_data_definitions.written_by(actor_id):
+                lineage_state._persist_lineage_state(
+                    previous,
+                    lineage,
+                    reason,
+                    placement_request=placement_request or {},
+                    resident_references=references or None,
+                )
 
         with (
             lineage_state._program_contract_authority(lineage_id, impact),

@@ -30,12 +30,12 @@ def test_official_routes_to_owner_and_delete(tmp_path, monkeypatch):
         patch.setattr(paper_store, 'PAPER_STORE', other_library)
         result = store.delete_paper(paper, actor='user_fixture')
     assert result['paper_id'] == paper and is_deleted(paper)
-    assert reader.has_data(paper)
+    assert reader._head(paper)
     with pytest.raises(KeyError):
         reader.open(actor, paper)
     route, objects, cause = reader_cleanup(paper)
     route.handler(objects, cause)
-    assert not reader.has_data(paper)
+    assert not reader._head(paper)
     assert bundle.exists()  # existing cleanup queue alone owns physical removal
 
 
@@ -46,7 +46,7 @@ def test_unused_delete_never_initializes_reader(tmp_path, monkeypatch):
         with service.database.database.read_current() as db:
             return db.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename LIKE %s ORDER BY tablename", ('reader_%',)).fetchall()
     before = tables()
-    assert not service.has_data(paper)
+    assert not service._head(paper)
     assert store.delete_paper(paper)['paper_id'] == paper
     assert tables() == before
     assert not (bundle / 'reader-attachments').exists()
@@ -75,7 +75,7 @@ def test_official_delete_committed_cleanup_retry(tmp_path, monkeypatch):
             route.handler(objects, cause)
     with reader.database.read() as conn:
         assert conn.execute('SELECT count(*) FROM reader_annotations').fetchone()[0] == 1
-    assert reader.has_data(paper)
+    assert reader._head(paper)
     for _ in range(2):
         route.handler(objects, cause)
     with reader.database.read() as conn:
@@ -103,7 +103,7 @@ def test_leased_worker_resumes_reader_cleanup_after_lost_reply(tmp_path, monkeyp
         job = tasks.claim_one(conn, 'reader-test', 'deletion-cleanup.resource', cause,
                               owner_service='ResourceService', lease_seconds=60)
     cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')
-    assert not reader.has_data(paper)
+    assert not reader._head(paper)
     # The first receiver committed. The sender restarts before saving its progress.
     cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')
     with pytest.raises(PermissionError):

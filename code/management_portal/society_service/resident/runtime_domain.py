@@ -346,11 +346,6 @@ def _compile_lineage_identity(identity: dict[str, Any]) -> dict[str, Any]:
     return identity
 
 
-def _lineage_graph_resident_ids(record: dict[str, Any]) -> set[str]:
-    identity = lineage_identity_record(record)
-    return set(identity.get("_access_resident_ids") or ())
-
-
 def _is_direct_family_resident(
     record: dict[str, Any],
     candidate: dict[str, Any],

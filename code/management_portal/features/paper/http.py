@@ -1,5 +1,6 @@
 """Paper library, review, collector, and asset HTTP routes."""
 
+import logging
 import re
 from pathlib import Path
 from .page_access import authorize_write, payload_project_ids
@@ -7,6 +8,7 @@ from management_portal.features.paper.http_reader import production_routes as re
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, page_api_auth, web_accounts, web_resources; from management_portal.features.paper import assets as paper_assets, ccf as paper_ccf, ccf_enrichment as paper_ccf_enrichment, detail as paper_detail, favorites as paper_favorites, figure_jobs as paper_figure_jobs, figures as paper_figures, highlights as paper_highlights, library as paper_library, notes as paper_notes, reading_jobs as paper_reading_jobs, refs as paper_refs, registration as paper_registration, exp_adoption as paper_exp_adoption, resources as paper_resources, reviews as paper_reviews, summaries as paper_summaries
+from management_portal.web.http_errors import failure_frames
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 
 ROOT = Path(__file__).resolve().parent
@@ -18,7 +20,9 @@ def authorize_api(request, auth, *, respond):
         return page_api_auth.authorize(auth)
     except PermissionError as exc:
         respond(request, 403, {"error": str(exc)})
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Paper API identity verification failed: %s; frames=%s",
+                                            type(exc).__name__, failure_frames(exc))
         respond(request, 503, {"error": "Paper API 身份校验暂不可用"})
     return ""
 

@@ -23,8 +23,8 @@ const report = {checks:[], errors:[], ok:false};
     });
     await page.goto('https://hatg-state.fixture.invalid');
     for (const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES]) await page.addStyleTag({url:'/static/'+name+'.css'});
-    for (const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_resident_service','resident_protocol'])
-      await page.addScriptTag({url:'/static/'+name+'.js'});
+    for (const name of ['portal_text.js','portal_state.js','portal_translations.js','portal_i18n.js','portal_ui_primitives.js','portal_resident_service.mjs','resident_protocol.js'])
+      await page.addScriptTag({url:'/static/'+name, ...(name.endsWith('.mjs') ? {type:'module'} : {})});
     await loadHatgModules(page, ['lineage_graph','hatg_graph_model','hatg_node_status','hatg_graph_view','hatg_resident_runtime']);
     await page.evaluate(() => {
       PortalI18n.apply('zh-CN');

@@ -155,30 +155,3 @@ def test_reviewer_protocol_uses_real_owner_and_read_is_not_provisioning(future_c
     duty = family_quality_reviewers.instructions(reviewer)
     assert duty and duty in prompts.build_resident_message(reviewer, {"message": "Review"})
     assert records.find_resident(result["reviewer_id"]) == before
-
-
-def test_failure_recovery_port_keeps_pending_cas_and_definitive_settlement(team, monkeypatch):
-    from tests.support.resident_work_recovery_test_support import _failed, _record
-    from management_portal.society_service.resident import work_recovery as recovery
-    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import restart_domain as resident_restart_domain
-    rid, mid = _failed(team, monkeypatch, "You've hit your weekly limit")
-    record = _record(rid)
-    record["execution_settings"]["auto_switch_on_quota"] = True
-    records.save_resident_record(record, commit_configuration=True)
-    pending = {"idempotency_key": "exact-recovery", "context_strategy": "preserve"}
-    recovery.set_recovery_entry(record, mid, pending_restart=pending)
-    records.save_resident_record(record)
-    published = []
-    monkeypatch.setattr(family_quota, "_publish_quota_switch", lambda *args: published.append(args))
-    recovery._commit_switch_result(record, mid, expected_pending={"other": True}, pending_restart=None)
-    assert recovery.recovery_entry(_record(rid), mid)["pending_restart"] == pending
-    assert published == []
-
-    def rejected(*_args, **_kwargs):
-        raise ValueError("context cannot be preserved")
-
-    monkeypatch.setattr(resident_restart_domain, "restart_resident_session", rejected)
-    assert recovery._restart_quota_recovery(record, mid, pending) is False
-    current = recovery.recovery_entry(_record(rid), mid)
-    assert current["pending_restart"] is None and current["switch_reason"] == "migration_failed"
-    assert len(published) == 1 and published[0][0]["resident_id"] == rid

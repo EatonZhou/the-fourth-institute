@@ -543,6 +543,8 @@ async def _report_mcp_startup(client, servers, emit):
             except TimeoutError:
                 pass
             except Exception:
+                LOGGER.warning("Claude Code MCP status unreadable; reporting %s unavailable",
+                               ", ".join(pending), exc_info=True)
                 statuses = dict.fromkeys(pending, "unavailable")
         for name, row in list(pending.items()):
             status = statuses.get(name)

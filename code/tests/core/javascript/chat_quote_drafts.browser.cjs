@@ -1,11 +1,11 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const root = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -22,7 +22,7 @@ const server = http.createServer((request, response) => {
     body = '<!doctype html><html><meta charset="utf-8"><main id="chat"></main><script src="/routes.js"></script>'
       + scripts.map(name => `<script src="/${name}"></script>`).join('');
   } else if (name === 'routes.js') body = routeScript;
-  else if (scripts.includes(name)) body = fs.readFileSync(fixtureStaticPath(name));
+  else if (scripts.includes(name)) body = pageScript(name);
   response.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type });
   response.end(body ?? 'not found');
 });

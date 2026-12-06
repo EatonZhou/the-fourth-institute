@@ -1,5 +1,6 @@
 'use strict';
 const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
@@ -38,7 +39,7 @@ async function checkAdapter(file) {
     createActivityRail: noop,
   };
   try {
-    w.eval(fs.readFileSync(staticPath('chat_workspace_surface_binding.mjs'), 'utf8'));
+    w.eval(nativeScript(staticPath('chat_workspace_surface_binding.mjs'), 'ResidentChatSurface'));
     w.PortalChatWorkspace = {resourceDiscussion: w.ResidentChatSurface.resourceDiscussion};
     w.eval(fs.readFileSync(staticPath(file), 'utf8'));
     if (file === 'article_workspace_chat.js') {
@@ -46,11 +47,12 @@ async function checkAdapter(file) {
       const deps = Object.fromEntries(host.dependencies.map(key => [key, noop]));
       await host.createChat({...deps, state: {selectedId: 'fixture'}, $: () => root}).loadArticleChat();
     } else if (file === 'knowledge_board_chat.js') {
-      Object.assign(w, {el: {}, state: {detailChat: {}}, alertError: noop, renderArchiveWorkspace: noop,
+      Object.assign(w, {el: {}, state: {detailChat: {}}, alertError: noop, createArchiveWorkspace: noop,
         PortalRefreshCoordinator: {create: noop, portalSubscription: noop}});
       w.initChatWorkspaces();
     } else {
       w.PortalCommandRegistry = {root: {register: noop}};
+      w.PortalRefreshCoordinator = {watchContent: () => noop};
       w.PortalRepositoryPanels = w.PortalSourceEditorPanel = {register: noop};
       w.PortalRepoDevelopment.mount({repoId: 'fixture', root, overview: {},
         runInstruction: execute, writeInstruction: (name, args) =>

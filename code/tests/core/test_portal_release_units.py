@@ -83,7 +83,7 @@ def test_management_panel_and_scheme_page_publish_with_their_parts():
     assert schemes.isdisjoint(closure)
     for selected in schemes:
         assert expand(selected) == schemes
-    assert 'management_portal/static/portal_management_backend.js' not in expand('management_portal/static/portal_management.js')
+    assert 'management_portal/static/portal_management_backend.js' not in expand('management_portal/static/portal_management.mjs')
 
 
 def test_page_scripts_publish_with_their_page():

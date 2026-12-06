@@ -11,6 +11,7 @@ const playwright = require(path.resolve(__dirname, "../../../../management_porta
 const { portalWorkbenchScripts } = require("../../../core/javascript/portal_workbench_scripts.cjs");
 const { portalWorkspaceSurfaceScripts } = require("../../../core/javascript/portal_workspace_surface_scripts.cjs");
 const { chatWorkspaceScripts } = require("../../../core/javascript/chat_workspace_modules.cjs");
+const { pageScript } = require("../../../core/javascript/chat_workspace_bundle.cjs");
 const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
   'portal_refresh_coordinator.js', 'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js', 'portal_file_links.js',
@@ -38,7 +39,9 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
     }
     const file = fixtureStaticPath('.' + url.pathname.replace(/^\/static/, ''));
     if (!url.pathname.startsWith('/static/') || !isStaticPath(file)) { res.writeHead(404); return res.end(); }
-    try { res.setHeader('Content-Type',file.endsWith('.css')?'text/css':'text/javascript'); res.end(fs.readFileSync(file)); }
+    // Native entries run as classic bundles, keeping the page's script order.
+    try { res.setHeader('Content-Type',file.endsWith('.css')?'text/css':'text/javascript');
+      res.end(file.endsWith('.mjs') ? pageScript(url.pathname.slice('/static/'.length)) : fs.readFileSync(file)); }
     catch { res.writeHead(404); res.end(); }
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

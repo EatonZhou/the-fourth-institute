@@ -48,8 +48,7 @@ def isolated_team(future_creation_store, tmp_path, monkeypatch):
         source["lineage_id"], _new_session_payload("Helper04 target"), ACTOR,
     )["resident"]
     target = resident_record_domain.find_resident(target["resident_id"])
-    for record in (source, target):
-        resource_client.sync_resident(record, updated_by=ACTOR)
+    resource_client.sync_resident_resource_bundles([source, target], updated_by=ACTOR)
     assert Path(source["default_cwd"]).is_relative_to(tmp_path)
     assert Path(target["default_cwd"]).is_relative_to(tmp_path)
     yield SimpleNamespace(source=source, target=target, lineage_id=source["lineage_id"])
@@ -466,7 +465,7 @@ def test_notification_index_produces_browser_contract_from_real_owner(isolated_t
     assert not conversation_index_projection.lineage_human_notification_entries("fixture-stranger", {team.lineage_id})
     destination = os.environ.get("WALL07_HELPER04_ARTIFACT_DIR")
     if destination:
-        Path(destination, "wall07-notification-browser-fixture.json").write_text(json.dumps({"entries": entries, "unread_count": 1, "schema": "tfi.portal.agent-conversation-index.v1", "content_signature": "helper04-isolated-notice"}, ensure_ascii=False))
+        Path(destination, "wall07-notification-browser-fixture.json").write_text(json.dumps({"entries": entries, "unread_count": 1, "schema": "tfi.portal.agent-conversation-index", "content_signature": "helper04-isolated-notice"}, ensure_ascii=False))
 
 
 @pytest.mark.parametrize("attachment_kind", ["image", "context_reference"])

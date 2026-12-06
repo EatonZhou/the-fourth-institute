@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const staticRoot = path.join(process.env.SOURCE_ROOT || path.resolve(__dirname, '../../..'), 'management_portal/static');
 const drain = () => new Promise(resolve => setImmediate(resolve));
 
@@ -89,8 +90,10 @@ function mailbox({ connected = false, targetRead, cachedSnapshot, clearResult, e
     for (const name of ['portal_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js',
       'portal_ui_primitives.js', 'portal_instruction_client.js',
       'portal_overlay.js', 'portal_refresh_coordinator.js', 'resident_protocol.js', 'portal_conversation_store.js',
-      'portal_mailbox_todos.mjs', 'portal_agent_inbox.mjs']) {
-      window.eval(transform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
+      'portal_agent_inbox.mjs']) {
+      // The Inbox entry bundles its Mailbox To-do and Resident service modules.
+      const source = nativeScript(fixtureStaticPath(name), name === 'portal_agent_inbox.mjs' ? 'PortalAgentInbox' : '');
+      window.eval(transform(name, source) + `\n//# sourceURL=${name}`);
     }
     const style = window.document.createElement('style');
     style.textContent = PORTAL_COMPONENTS_STYLES.map(name => transform(`${name}.css`, fs.readFileSync(fixtureStaticPath(`${name}.css`), 'utf8'))).join('\n');

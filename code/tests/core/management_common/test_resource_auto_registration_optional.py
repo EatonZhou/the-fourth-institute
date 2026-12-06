@@ -76,7 +76,9 @@ for path in (article, ignored):
 project_registry.replace({**project_registry.empty_registry(), "schema_version": 1,
                           "projects": [{"id": "OptionalProject", "path": str(project),
                                         "directory": {"owner_id": "OptionalProject"}}]})
-resource_auto_registration.suppress_paths("article", "article_0123456789ab", [ignored])
+from management_portal.resources.directory.registrations import suppress_removed
+with get_registry_store().writer(resource_auto_registration.IGNORE_COLLECTION) as writer:
+    suppress_removed(writer, "article", "article_0123456789ab", [{"path": str(ignored)}])
 
 def run():
     if action == "register":

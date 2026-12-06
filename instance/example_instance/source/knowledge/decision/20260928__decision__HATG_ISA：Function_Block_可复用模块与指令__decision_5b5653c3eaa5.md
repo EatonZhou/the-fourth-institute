@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 73
+  number: 74
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:52Z"
+  updated_at: "2026-12-06T05:39:42Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -255,7 +255,7 @@ Family 的成员、生成结构与普通工作流共用 `elements` 唯一直接�
 程序形状仅含 `schema`、`components`、`wires`，所有持久封装通过顶层 `function_blocks` 及其元素关系读取。
 
 
-### 折叠模块的内部对象管理与问题确认（TFI portal 10-15）
+### 折叠模块的内部对象管理与问题确认
 
 Family 的概览采用场景化“工作流程”，将关联的 Event、Effect、失败通知及角色指南放在同一卡片，详见 decision_44cf587c1721。首页不重复完整元素清单；全部内部组件与批量操作仍由“内部对象”页管理，完整元素列表可在该页展开。共用组件保留同一身份并提示关联场景数量；普通 Function Block 的概览保留现有触发、通知汇总和元素入口。
 

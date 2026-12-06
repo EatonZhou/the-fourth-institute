@@ -116,33 +116,3 @@ def select(provider: str, *, anchor: str = "", model: str = "", effort: str = ""
     if not selected:
         raise DefaultAccountUnavailable("No compatible account is available")
     return next(row for row in rows if row["account_id"] == selected[0]["account_id"])
-
-
-def priority_candidates(accounts: list[dict], priority: list[str], *, source=None, model="", effort="", excluded=()) -> list[dict]:
-    """Order explicitly allowed kinds; each target must advertise a usable model."""
-    from .migration_types import migration_type
-    from ..providers.declarations import DECLARATIONS
-    ordered = []
-    for kind in priority:
-        group = []
-        for account in accounts:
-            if account.get("provider") not in DECLARATIONS or migration_type(account)["id"] != kind:
-                continue
-            same = source is not None and compatible(account, source)
-            catalog = account.get("selection_catalog") or {}
-            from .migration_settings import migration_settings
-            if catalog.get("fresh") is True:
-                try:
-                    selected = migration_settings(catalog, source_provider=(source or {}).get("provider", ""),
-                                                  target_provider=account["provider"], model=model, effort=effort)
-                except ValueError:
-                    continue
-                target_model, target_effort = selected["model"], selected["reasoning_effort"]
-            else:
-                target_model, target_effort = (model, effort) if same else ("", "")
-            if candidates([account], account, model=target_model, effort=target_effort,
-                          excluded=excluded):
-                group.append(account)
-        if group:
-            ordered.extend(candidates(group, group[0], excluded=excluded))
-    return ordered

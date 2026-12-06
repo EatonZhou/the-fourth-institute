@@ -7,8 +7,8 @@ def test_component_identity_comes_from_elements():
     block = {"id": "fbi_111111111111", "elements": [{"id": "effect_111111111111", "kind": "component", "key": "router"}],
              "family": {"facade": "resident_111111111111", "router": "resident_222222222222", "members": []}}
     lineage = {"function_blocks": [block], "program": {"components": [{"id": "effect_111111111111", "kind": "effect"}]}}
-    assert family_familize.facade_for_internal_note(lineage, "effect_111111111111", "resident_222222222222") == "resident_111111111111"
-    assert family_familize.facade_for_internal_note(lineage, "effect_333333333333", "resident_222222222222") == ""
+    assert family_familize.role_of(family_familize.component_family(lineage, "effect_111111111111"), "facade") == "resident_111111111111"
+    assert family_familize.component_family(lineage, "effect_333333333333") is None
 
 
 def test_reconcile_replaces_generated_wires_that_lost_their_keys():

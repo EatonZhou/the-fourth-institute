@@ -145,7 +145,7 @@ Worker 提交终态时带上最终用量。Scheduler 逐项计算“最终用量
 
 Scheduler 用一张小时表 `execution_account_usage_hourly(bucket_hour, provider, account_id, resident_id, 五项用量, updated_at)`，键为“小时 + Provider + 账号 + Resident”。所有用量都写入这张表。
 
-数据库结构版本 15 留下的旧账本 `execution_token_usage_hourly` 没有账号维度；10-07 它的 11745 行按“小时 + Provider + Resident”并入这张表，账号为空（“未记录账号”），合并前后各组合计一致，旧表随后删除（执行库结构版本 18）。这些行的 Provider 字段如果恰好是某个登记 API 账号的 ID，读取时还原为这个账号，并归到它所属的 Backend；其余不推测账号。小时数据保留 400 天，Scheduler 初始化时删除更早的数据；去重表随执行记录一起清理；AgentData 中单次执行的用量按 AgentData 自己的规则保留。
+账号为空的行显示为“未记录账号”。Provider 字段恰好是某个登记 API 账号的 ID 时，读取时还原为这个账号，并归到它所属的 Backend；其余不推测账号。小时数据保留 400 天，Scheduler 初始化时删除更早的数据；去重表随执行记录一起清理；AgentData 中单次执行的用量按 AgentData 自己的规则保留。
 
 ### 查询接口
 

@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../support/native_fixture_modules.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const code=path.resolve(__dirname,'../../..'),staticDir=path.join(code,'management_portal/static');
@@ -13,13 +14,13 @@ const {PORTAL_COMPONENTS_STYLES}=require('./portal_components_styles.cjs');
   p.on('request',r=>requests.push(r.url()));p.on('pageerror',e=>errors.push(e.message));
   await p.setContent('<!doctype html><main>Local scope entry</main>');
   for(const name of ['portal_design_system','portal_themes',...PORTAL_COMPONENTS_STYLES,'portal_resident_menu'])await p.addStyleTag({path:fixtureStaticPath(name+'.css')});
-  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface'])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui'])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
   await p.evaluate(()=>{
    PortalI18n.apply('en');window.advancedCalls=0;window.avatarReads=[];
    window.PortalInstructionClient={execute:()=>{throw new Error('Unexpected instruction');}};
    window.PortalAvatarEditor={loadAssets:async()=>{},read:async(kind,id)=>{avatarReads.push({kind,id});return null;},paint:node=>{node.textContent='L';},mount:()=>({close(){},destroy(){},isBusy:()=>false,hasUnsavedChanges:()=>false})};
   });
-  await p.addScriptTag({path:path.join(staticDir,'portal_scope_menu.mjs')});
+  await p.addScriptTag({content:nativeScript(path.join(staticDir,'portal_scope_menu.mjs'),'PortalScopeMenu')});
   await p.evaluate(()=>{
    window.openLocal=id=>PortalScopeMenu.open({kind:'lineage',id,record:{lineage_id:id,title:'Local Lineage',description:'Local fixture',function_blocks:[],nodes:[],allows:{UpdateLineage:true}},onOpenAdvanced:()=>{advancedCalls++;}});
   });

@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {JSDOM} = require('jsdom');
 const {readHatgModule, createHatgModule} = require('./hatg_modules.cjs');
+const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 
 // Execute production owners with controlled inputs. Page journeys cover their DOM;
 // these cases isolate request ordering and language-dependent presentation.
@@ -154,6 +155,8 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
     setInterval: () => 1, clearInterval: noop, addEventListener: noop,
     PortalUIPrimitives: {randomUUID: () => "fixture"},
     PortalUI: {toast: (...args) => notices.push(args)},
+    // Quota changes arrive through the refresh coordinator; this case sends none.
+    PortalRefreshCoordinator: {watchContent: () => noop},
     PortalAPI: {get: async url => {calls.push(['get', url]); return url.includes('agent-runtime-catalog') ? catalog : {accounts: []};}},
     // The status panel reads the caller's Family M/S chat preferences for the facade first.
     PortalInstructionClient: {execute: async (name, args) => {
@@ -190,8 +193,8 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
       restart: options => ({open: (...args) => sessionDialogs.push(args), close: options.onClose, destroy: noop}),
     },
   });
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
-    '../../../management_portal/static/chat_workspace_family_status.js'), 'utf8'), {
+  vm.runInNewContext(nativeScript(path.resolve(__dirname,
+    '../../../management_portal/static/chat_workspace_family_status.mjs'), 'PortalChatWorkspaceFamilyStatus'), {
     window, Node: document.defaultView.Node, URLSearchParams, queueMicrotask, requestAnimationFrame: queueMicrotask, document: fixtureDocument, CSS: {escape: value => value},
   });
   const familyStatus = window.PortalChatWorkspaceFamilyStatus.createFamilyStatus({

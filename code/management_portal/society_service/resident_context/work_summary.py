@@ -127,20 +127,13 @@ def record_completed_work_round(resident_id: str, message_id: str) -> None:
     resident_context().store.missing_work_round(resident_id, message_id)
 
 
-def _work_summary_reminder(record: dict, resident_id: str, missing_ids: list[str]) -> dict | None:
-    from ..resident import held_infos as resident_held_infos
-    return _work_summary_reminders({resident_id: record}, {resident_id: missing_ids},
-                                  held={resident_id: resident_held_infos.peek(record)}).get(resident_id)
-
-
-def _work_summary_reminders(records: dict[str, dict], missing: dict[str, list[str]], *, held=None) -> dict[str, dict]:
+def _work_summary_reminders(records: dict[str, dict], missing: dict[str, list[str]]) -> dict[str, dict]:
     """Request-local batches; canonical message holders still decide acceptance."""
     from ..resident import conversation_stream as resident_conversation_stream, held_infos as resident_held_infos
     if not records:
         return {}
     repo = resident_conversation_stream.get_repository()
-    if held is None:
-        held = resident_held_infos.peek_many(records.values())
+    held = resident_held_infos.peek_many(records.values())
     held_keys = [(rid, entry['message_id']) for rid in records for entry in held.get(rid, [])]
     held_messages = repo.messages.stored_messages_many(held_keys) if held_keys else {}
     waiting = {rid for (rid, _), message in held_messages.items()

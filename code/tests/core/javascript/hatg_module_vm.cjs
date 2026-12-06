@@ -6,15 +6,55 @@ const { babelParse, traverse } = require("./babel_parse.cjs");
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
 const scripts = new Map();
 const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
+// The window names the HATG runtime and its page scripts read for native modules.
 const fixtureBindings = {
   'portal_json.mjs': 'PortalJSON',
   'lineage_program.mjs': 'PortalLineageProgram',
+  'template_store.mjs': 'PortalTemplateStore',
+  'lineage_element_fields.mjs': 'PortalLineageElementFields',
+  'portal_code_editor.mjs': 'PortalCodeEditor',
+  'lineage_primitive_inspector.mjs': 'PortalLineagePrimitiveInspector',
+  'lineage_invocation_inspector.mjs': 'PortalLineageInvocationInspector',
+  'portal_detail_surface.mjs': 'PortalDetailSurface',
+  'portal_resident_menu_memory.mjs': 'PortalResidentMenuMemory',
+  'portal_script_runs.mjs': 'PortalScriptRuns',
+  'lineage_workbench_controller.mjs': 'PortalLineageWorkbenchController',
+  'portal_resident_discovery_service.mjs': 'PortalResidentDiscoveryService',
 };
+
+// Native modules whose relative imports lead back to them through an absolute
+// /static/ import. A bundle cannot hold that cycle, so their imports read the
+// window bindings the page's other scripts register, as in the browser.
+const windowLinked = new Set(['template_store.mjs']);
+
+function windowLinkedScript(file, binding) {
+  const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
+  const ast = babelParse(source, file);
+  const edits = [];
+  for (const node of ast.program.body) {
+    if (node.type === 'ImportDeclaration') {
+      const names = node.specifiers.map(specifier => specifier.local.name);
+      edits.push([node.start, node.end, names.map(name => `const ${name} = window.${name};`).join('')]);
+    } else if (node.type === 'ExportDefaultDeclaration') {
+      edits.push([node.start, node.declaration.start, `window.${binding} ??= `]);
+    }
+  }
+  let text = source;
+  for (const [from, to, replacement] of edits.sort((a, b) => b[0] - a[0])) {
+    text = text.slice(0, from) + replacement + text.slice(to);
+  }
+  return `(() => {${text}\n})();`;
+}
 
 // Existing VM unit fixtures inject dependencies through their isolated window.
 // Real browser tests exercise native linking and import identity.
 function vmScript(file) {
   if (scripts.has(file)) return scripts.get(file);
+  if (windowLinked.has(file)) {
+    const script = windowLinkedScript(file, fixtureBindings[file]);
+    scripts.set(file, script);
+    return script;
+  }
   if (file.endsWith('.mjs')) {
     const bundle = fixtureScript(fixtureStaticPath(file));
     const binding = fixtureBindings[file];

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 58
+  number: 59
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:25Z"
+  updated_at: "2026-12-06T05:39:45Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -89,7 +89,7 @@ Workspace 的名称通过 `UpdateResource(resource_id=workspace_id, changes={tit
 
 调用方先通过 `ResolveResource(address=workspace_id)` 取得 `result.resource.title` 与 `result.resource.version`。版本是当前 Workspace 行 `updated_at` 的不透明字符串，原样传入 `changes.expected_version` 或标准请求顶层 `expected_version`，不得由界面计算。两个位置同时提供时沿标准请求规则以顶层值为准。版本为必填非空字符串；成功结果的 `result.version` 与 `result.resource.version` 相同，资源记录直接由已提交行投影，不依赖搜索索引。`GetResourceType(resource_type="workspace")` 返回扁平 `result.updatable=true`；名称更新不开放正文或通用登记能力；Workspace 的注销由下述独立入口提供。
 
-WorkspaceStore 在同一事务内对当前行 `SELECT ... FOR UPDATE`，确认未删除、由资源提供器按真实 actor 检查权限，再比较版本并写入 title/updated_at。权限沿当前 permission_system 的 UpdateResource 端口；个人 AMA 的隐私检查使用锁定行的真实路径，已有绑定和归属规则不变。移动、删除与改名竞争同一行；变更版本严格前进，避免时钟回拨或相同时间精度重用旧版本。名称未变且版本匹配时保持版本不变；已删除身份不能改名或复活。
+WorkspaceStore 在同一事务内对当前行 `SELECT ... FOR UPDATE`，确认未删除、由资源提供器按真实 actor 检查权限，再比较版本并写入 title/updated_at。权限沿当前 permission_system 的 UpdateResource 端口；个人 AMA 的隐私检查使用锁定行的真实路径，权限系统关闭时同样生效，已有绑定和归属规则不变。移动、删除与改名竞争同一行；变更版本严格前进，避免时钟回拨或相同时间精度重用旧版本。名称未变且版本匹配时保持版本不变；已删除身份不能改名或复活。
 
 正式 ISA 错误：非法名称、只读字段、缺少或非法版本为 `instruction.invalid_arguments`（400）；普通资源缺少更新权限为 `instruction.forbidden`（403）；缺失、已删除或因 AMA 隐私隐藏为 `instruction.not_found`（404）；旧版本为 `instruction.version_conflict`（409），details 保留 expected_version/current_version。冲突后重新读取并处理差异，不自动覆盖重试。索引未确认或提交后错误沿 ResourceService 既有合同处理，不能解释为领域写入已回滚。本入口只更新 Workspace 元信息，不改变文件正文写入的 CAS 协议。
 

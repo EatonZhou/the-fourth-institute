@@ -12,11 +12,6 @@ def validate(document):
         raise ValueError('Resource lifecycle record must be an object')
 
 
-def initialize_collection(connection, schema, kind):
-    """Install one owned table in the explicit per-collection transfer window."""
-    _records.initialize_table(connection, schema, TABLES[kind])
-
-
 def after_table(connection, schema, table):
     if table == TABLES["project_registry"]:
         install_project_notifications(connection, schema)

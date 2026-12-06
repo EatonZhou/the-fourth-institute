@@ -163,7 +163,7 @@ def test_concurrent_identical_inserts_allocate_one_revision(registry):
 def test_project_cache_accepts_a_put_equal_after_storage_normalization(registry):
     from management_portal.resources import project_registry
 
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     project_registry.replace({**project_registry.empty_registry(), 'projects': [{
         'id': 'Example', 'directory': {'owner_id': 'Example'}, 'description': 'same �',
     }]})
@@ -171,7 +171,7 @@ def test_project_cache_accepts_a_put_equal_after_storage_normalization(registry)
     with project_registry.mutate() as payload:
         payload['projects'][0]['description'] = 'same \x00'
     assert revision_state(registry, project_registry.COLLECTION) == before
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     assert project_registry.load()['projects'][0]['description'] == 'same �'
 
 

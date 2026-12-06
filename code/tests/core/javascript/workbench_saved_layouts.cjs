@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
-const source = fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_workbench_storage.js'), 'utf8');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
+const staticFile = name => path.resolve(__dirname, '../../../management_portal/static', name);
+const source = nativeScript(staticFile('portal_workbench_storage.mjs'), 'PortalWorkbenchStorage');
 const clone = value => JSON.parse(JSON.stringify(value));
 const preset = id => ({id:'workspace-'+id,name:id,layout:{type:'stack',children:[{type:'panel',panelId:'a'},{type:'panel',panelId:'b'}],active:'b'},hidden:['c'],collapsed:['a']});
 
@@ -131,7 +132,7 @@ test('account presets match their Workbench and association identity across labe
 
 test('panel state follows panel identity, package type, and restore capability', () => {
   const window = {};
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_workbench_snapshot.js'), 'utf8'), {window, console});
+  vm.runInNewContext(nativeScript(staticFile('portal_workbench_snapshot.mjs'), 'PortalWorkbenchSnapshot'), {window, console});
   const restored = [];
   const descriptor = {id: 'source', capabilities: ['restore'], panelPackage: {
     type: 'source-editor', persistence: {schemaVersion: 1, restore: value => value?.path ? value : undefined},

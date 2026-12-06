@@ -82,13 +82,6 @@ class WorkRepository:
         with self.database.read() as connection:
             return list_work(connection, self.table, lineage_id)
 
-    def by_keys(self, keys):
-        if not self.key:
-            raise ValueError("Singleton repository has no keyed collection")
-        with self.database.read() as connection:
-            rows = connection.execute(f"SELECT {self.key},{self.payload} FROM {self.table} WHERE {self.key}=ANY(%s)", (list(set(keys)),)).fetchall()
-        return {row[self.key]: located_record(row[self.payload]) for row in rows}
-
     def lineage_id(self, key):
         if not self.key:
             raise ValueError("Singleton repository has no keyed collection")

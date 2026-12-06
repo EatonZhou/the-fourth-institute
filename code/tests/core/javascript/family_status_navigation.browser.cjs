@@ -8,6 +8,7 @@ const path = require('node:path');
 const runtime = path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const browsers = require(fs.existsSync(runtime) ? runtime : 'playwright');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const resident = 'resident_111111111111';
 const lineage = 'lineage_222222222222';
@@ -16,16 +17,20 @@ async function fixture(browser) {
   const page = await browser.newPage({viewport: {width: 1200, height: 900}});
   page.on('pageerror', error => console.error('pageerror:', error.message));
   const styles = [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes'];
-  const scripts = ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
-    'portal_ui', 'portal_overlay', 'resident_protocol', 'chat_workspace_family_status'];
+  // Family status watches account quota through the page's refresh coordinator.
+  const scripts = ['portal_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js', 'portal_ui_primitives.js',
+    'portal_ui.js', 'portal_overlay.js', 'resident_protocol.js', 'portal_refresh_coordinator.js', 'chat_workspace_family_status.mjs'];
   const documentHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
     ${styles.map(name => `<link rel="stylesheet" href="/static/${name}.css">`).join('')}
     <script>window.__PORTAL_LANGUAGE__ = 'zh-CN';</script>
-    ${scripts.map(name => `<script defer src="/static/${name}.js"></script>`).join('')}
+    ${scripts.map(name => `<script defer src="/static/${name}"></script>`).join('')}
     </head><body><button id="anchor">Family 成员</button><div id="inline"></div></body></html>`;
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname !== 'family.fixture.invalid') return route.abort();
+    if (url.pathname === '/static/chat_workspace_family_status.mjs') return route.fulfill({
+      body: nativeScript(fixtureStaticPath(url.pathname.slice(8)), 'PortalChatWorkspaceFamilyStatus'), contentType: 'text/javascript',
+    });
     if (url.pathname.startsWith('/static/')) return route.fulfill({
       body: fs.readFileSync(fixtureStaticPath(url.pathname.slice(8))),
       contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript',

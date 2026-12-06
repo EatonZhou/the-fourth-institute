@@ -459,19 +459,3 @@ def authoring_config_fields(
             )
         ),
     })
-
-
-def manifest_fragment() -> Mapping[str, Any]:
-    """Return the exact fragment installed into the browser Program manifest."""
-
-    payload = _definitions()
-    return {
-        key: deepcopy(payload[key])
-        for key in (
-            "default_types",
-            "event_type_categories",
-            "event_common_fields",
-            "event_types",
-            "component_types",
-        )
-    }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -167,7 +168,9 @@ class KimiCodeClient:
         except HTTPError as exc:
             try:
                 detail = exc.read().decode("utf-8", errors="replace")
-            except Exception:
+            except Exception as read_error:
+                logging.getLogger(__name__).debug("Kimi Code HTTP %s error body unreadable (%s)", exc.code,
+                                                  type(read_error).__name__)
                 detail = str(exc)
             raise KimiCodeError(f"Kimi Code HTTP {exc.code}: {detail[:500]}") from exc
         except (URLError, TimeoutError, OSError) as exc:

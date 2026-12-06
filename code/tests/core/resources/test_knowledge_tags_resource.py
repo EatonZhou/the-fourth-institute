@@ -28,7 +28,7 @@ PROJECT = {"id": "Demo", "status": "active", "directory": {"owner_id": "Demo"}}
 def legacy_rows():
     raw = {"schema_version": 1, "status_vocab": ["active"], "tag_vocab": TAGS, "projects": [PROJECT]}
     put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     return copy.deepcopy(raw)
 
 
@@ -67,7 +67,7 @@ def test_legacy_list_migrates_once_preserving_content_version_and_metadata(legac
     assert migrated == {"resource_id": IDENTIFIER, "tags": TAGS, "version": project_registry.tags_version(TAGS)}
     assert store.get(project_registry.COLLECTION, "projects") == {k: v for k, v in legacy.items() if k != "tag_vocab"}
     revision = store.revision(project_registry.COLLECTION)
-    project_registry.reset_cache_for_tests()
+    project_registry.clear_cache()
     assert project_registry.load() == legacy
     assert project_registry.knowledge_tags_configuration() == migrated
     assert store.revision(project_registry.COLLECTION) == revision

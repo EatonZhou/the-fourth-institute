@@ -20,16 +20,15 @@ def test_canonical_definition_file_is_the_complete_browser_manifest_source_contr
         payload = json.loads(path.read_text(encoding="utf-8"))
 
         assert payload["schema"] == lineage_primitive_definitions.SCHEMA
-        assert lineage_primitive_definitions.manifest_fragment() == {
-            key: payload[key]
-            for key in (
-                "default_types",
-                "event_type_categories",
-                "event_common_fields",
-                "event_types",
-                "component_types",
-            )
-        }
+        manifest_keys = (
+            "default_types",
+            "event_type_categories",
+            "event_common_fields",
+            "event_types",
+            "component_types",
+        )
+        definitions = lineage_primitive_definitions.definitions()
+        assert {key: definitions[key] for key in manifest_keys} == {key: payload[key] for key in manifest_keys}
         assert set(payload["event_types"]) == lineage_program_vocabulary.EVENT_SOURCE_TYPES
         assert (
             lineage_primitive_definitions.default_type("event")

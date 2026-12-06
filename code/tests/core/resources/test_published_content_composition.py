@@ -75,16 +75,14 @@ def test_export_retains_retired_template_restore_source():
     store.install_builtins([])
     with store.database().read() as connection:
         rows = store.read_rows(connection, 'builtin_template_sources')
-        ledger = store.read_rows(connection, 'installed_builtins')
+    assert any(row['template_id'] == declaration['template_id'] and row['installed_at'] for row in rows)
     source = ExportSource()
     source.tables['templates', 'templates'] = SimpleNamespace(columns={})
     source.data['templates', 'templates'] = []
-    for name, data in [('builtin_template_sources', rows), ('installed_builtins', ledger)]:
-        source.tables['templates', name] = SimpleNamespace(columns={})
-        source.data['templates', name] = deepcopy(data)
+    source.tables['templates', 'builtin_template_sources'] = SimpleNamespace(columns={})
+    source.data['templates', 'builtin_template_sources'] = deepcopy(rows)
     result = resolve(selected(), source)
     assert result['tables']['templates', 'builtin_template_sources'] == rows
-    assert result['tables']['templates', 'installed_builtins'] == ledger
     assert result['tables']['templates', 'templates'] == []
 
 

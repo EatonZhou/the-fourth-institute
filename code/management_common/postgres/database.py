@@ -275,6 +275,22 @@ class _SchemaConnection(PostgresConnection):
 
 
 @contextmanager
+def _after_successful_transaction(keys):
+    # All schemas enlisted in one physical transaction share its commit effects.
+    callbacks = []
+    token = _AFTER_COMMIT.set({**_AFTER_COMMIT.get(), **dict.fromkeys(keys, callbacks)})
+    try:
+        yield
+    finally:
+        _AFTER_COMMIT.reset(token)
+    for callback in callbacks:
+        try:
+            callback()
+        except Exception:
+            logging.getLogger(__name__).exception("Post-commit notification failed")
+
+
+@contextmanager
 def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
     """Commit domain stores in the same database as one physical transaction.
 
@@ -289,7 +305,7 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
         raise RuntimeError("Start the atomic transaction before domain operations")
     for db in databases:
         db._connection_pool()
-    with databases[0]._domain_checkout() as raw:
+    with _after_successful_transaction(keys), databases[0]._domain_checkout() as raw:
         with transaction_exit(raw, raw.transaction()):
             active.update({key: _SchemaConnection(raw, key[1]) for key in keys})
             token = _CURRENT_CONNECTIONS.set(active)
@@ -670,20 +686,9 @@ class PostgresDatabase(_PoolOwner):
         if current is not None and current.in_transaction:
             yield current
             return
-        callbacks: list[Callable[[], Any]] = []
-        key = self.transaction_key
-        token = _AFTER_COMMIT.set({**_AFTER_COMMIT.get(), key: callbacks})
-        try:
-            with self._connection() as connection:
-                with transaction_exit(connection.raw, connection.raw.transaction()):
-                    yield connection
-        finally:
-            _AFTER_COMMIT.reset(token)
-        for callback in callbacks:
-            try:
-                callback()
-            except Exception:
-                logging.getLogger(__name__).exception("Post-commit notification failed")
+        with _after_successful_transaction([self.transaction_key]), self._connection() as connection:
+            with transaction_exit(connection.raw, connection.raw.transaction()):
+                yield connection
 
     def after_commit(self, callback: Callable[[], Any], *, connection=None) -> None:
         key = self.transaction_key
@@ -770,7 +775,10 @@ class PostgresDatabase(_PoolOwner):
                         unlocked = connection.execute(f"SELECT pg_advisory_unlock{suffix}(%s)", (key,)).fetchone()[0]
                         if not unlocked:
                             connection.close()
-                    except Exception:
+                    except Exception as exc:
+                        # Closing the session releases its advisory lock as well.
+                        logging.getLogger(__name__).debug("Advisory unlock of %s failed (%s); closing its session",
+                                                          key, type(exc).__name__)
                         connection.close()
                 if yield_session:
                     connection.close()

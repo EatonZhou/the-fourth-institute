@@ -460,7 +460,7 @@ class DirectoryMoveStore:
             raise ValueError('Directory files are not ready for registration commit')
         self._verify_participants(row, connection)
         source, target = cleanup_path(row['source']), cleanup_path(row['target'])
-        if row['mode'] != 'external' and _directory_identity(target) != row['file_identity']:
+        if _directory_identity(target) != row['file_identity']:
             raise FileExistsError('Move destination was replaced before registration commit')
         self.cleanup.assert_available(target, connection=connection, operation_id=operation_id)
         # Registration writers must be able to register the destination, while
@@ -485,29 +485,6 @@ class DirectoryMoveStore:
         with self.operation_lock(operation_id):
             self.prepare(source, target, owner_id=owner_id, actor=actor,
                          terminate=terminate, operation_id=operation_id)
-            try:
-                result = database.write(lambda c: self.commit(operation_id, connection=c, update=update))
-            except BaseException:
-                self.abort(operation_id)
-                raise
-            self.finish(operation_id, dependencies=dependencies)
-        return operation_id, result
-
-    def register_external_move(self, source, target, *, owner_id, actor, database, update, dependencies):
-        """Files were already moved by the owner; update their registration."""
-        source, target = lexical_path(source), lexical_path(target)
-        if not target.is_dir() or target.is_symlink() or source == target:
-            raise ValueError('External relocation requires an existing real destination')
-        operation_id = 'directory-move_' + uuid4().hex
-        with self.operation_lock(operation_id):
-            with self.database.transaction() as connection:
-                self._reserve_writer(source, operation_id, connection)
-                self.cleanup.reserve(target, operation_id=operation_id, purpose='external-move', connection=connection)
-                self._assert_writer(operation_id, connection)
-                connection.execute(f'INSERT INTO {self.table}(operation_id,owner_id,actor,source,target,mode,phase) '
-                    "VALUES (%s,%s,%s,%s,%s,'external','files_ready')",
-                    (operation_id, owner_id, actor, cleanup_location(source), cleanup_location(target)))
-                self._prepare_participants(operation_id, connection)
             try:
                 result = database.write(lambda c: self.commit(operation_id, connection=c, update=update))
             except BaseException:
@@ -545,9 +522,8 @@ class DirectoryMoveStore:
                 if self.get(operation_id, connection=connection)['phase'] != 'committed':
                     return self.get(operation_id, connection=connection)
                 self._verify_participants(self.get(operation_id, connection=connection), connection)
-                if row['mode'] != 'external':
-                    enqueue_directory_cleanup(cleanup_path(row['source']), owner_id=row['owner_id'],
-                        operation_id=operation_id, actor=row['actor'], connection=connection)
+                enqueue_directory_cleanup(cleanup_path(row['source']), owner_id=row['owner_id'],
+                    operation_id=operation_id, actor=row['actor'], connection=connection)
                 self._assert_writer(operation_id, connection)
                 connection.execute(f"UPDATE {self.table} SET phase='completed',last_error='',updated_at=clock_timestamp() "
                                    "WHERE operation_id=%s AND phase='committed'", (operation_id,))
@@ -662,18 +638,17 @@ def cancel_owner_moves(connection, owner_id):
         operations = connection.execute(f"UPDATE {table} SET phase='cancelled',updated_at=clock_timestamp() "
                            "WHERE owner_id=%s AND phase='committed' RETURNING *", (owner_id,)).fetchall()
         for row in operations:
-            if row['mode'] != 'external':
-                from . import dependencies as deps
-                from .paths import DirectoryComparison
-                deps.require_ready(connection)
-                source = cleanup_path(row['source'])
-                comparison = DirectoryComparison()
-                entries = deps.overlaps(connection, source, comparison=comparison,
-                    kinds=['identity', 'workspace', 'resource', 'artifact'])
-                cuts = sorted({entry['location'] for entry in entries if entry['kind'] not in {'identity', 'workspace'}
-                               or comparison.contains(source, cleanup_path(entry['location']))})
-                queue.enqueue(source, owner_id=row['owner_id'], operation_id=row['operation_id'],
-                              actor=row['actor'], connection=connection, preserved_locations=cuts)
+            from . import dependencies as deps
+            from .paths import DirectoryComparison
+            deps.require_ready(connection)
+            source = cleanup_path(row['source'])
+            comparison = DirectoryComparison()
+            entries = deps.overlaps(connection, source, comparison=comparison,
+                kinds=['identity', 'workspace', 'resource', 'artifact'])
+            cuts = sorted({entry['location'] for entry in entries if entry['kind'] not in {'identity', 'workspace'}
+                           or comparison.contains(source, cleanup_path(entry['location']))})
+            queue.enqueue(source, owner_id=row['owner_id'], operation_id=row['operation_id'],
+                          actor=row['actor'], connection=connection, preserved_locations=cuts)
             receipts = connection.execute(f'SELECT purpose FROM {queue.reservations} '
                 'WHERE operation_id=%s AND purpose LIKE %s',
                 (row['operation_id'], _WRITER_PREFIX + '%')).fetchall()

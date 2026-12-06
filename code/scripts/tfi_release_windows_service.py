@@ -118,8 +118,9 @@ def run_command_service(name, command, *, cwd, log, environment=None):
             if child is not None:
                 try:
                     terminate_process_tree(child, timeout=15, force=True, tree_id=name)
-                except Exception:
-                    pass
+                except Exception as stop_error:
+                    with log.with_suffix(".error.log").open("a", encoding="utf-8") as output:
+                        output.write(f"forced stop failed: {type(stop_error).__name__}: {stop_error}\n")
         finally:
             report(1, code=result["code"])  # STOPPED
 

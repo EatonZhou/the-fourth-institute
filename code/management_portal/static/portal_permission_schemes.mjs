@@ -383,31 +383,31 @@ export default (() => {
   // module scripts that load with this one; schemesPart(name) returns what a
   // script registers, when the page is mounted, so this script alone still
   // gives indexTree and authDiffParts:
-  //   portal_permission_schemes_lookups.js  what the page reads off its state:
+  //   portal_permission_schemes_lookups.mjs  what the page reads off its state:
   //     unsaved changes, allowed instructions, the vocabulary's A elements,
   //     labels and the notice
-  //   portal_permission_schemes_loading.js  reading the system and the scheme
+  //   portal_permission_schemes_loading.mjs  reading the system and the scheme
   //     list, opening a scheme, the busy guard
-  //   portal_permission_schemes_compile.js  marking the draft changed and the
+  //   portal_permission_schemes_compile.mjs  marking the draft changed and the
   //     server's dry_run checks of it
-  //   portal_permission_schemes_edits.js  moving, adding and removing tree
+  //   portal_permission_schemes_edits.mjs  moving, adding and removing tree
   //     nodes, classifying A elements, entry kinds
-  //   portal_permission_schemes_drag.js  drag and drop onto tree nodes and
+  //   portal_permission_schemes_drag.mjs  drag and drop onto tree nodes and
   //     entry cells
-  //   portal_permission_schemes_merge_notes.js  a copy's source, merging its
+  //   portal_permission_schemes_merge_notes.mjs  a copy's source, merging its
   //     changes and the last merge or release write-back
-  //   portal_permission_schemes_review.js  the server's check, and the save and
+  //   portal_permission_schemes_review.mjs  the server's check, and the save and
   //     activation waiting for confirmation
-  //   portal_permission_schemes_trees.js  the trees view and a node's detail
-  //   portal_permission_schemes_entries.js  the entry rules view
-  //   portal_permission_schemes_instructions.js  the instruction map view
-  //   portal_permission_schemes_instance.js  the instance view and its writes
-  //   portal_permission_schemes_check.js  the try-decide view
-  //   portal_permission_schemes_render.js  the scheme list, the editor and its
+  //   portal_permission_schemes_trees.mjs  the trees view and a node's detail
+  //   portal_permission_schemes_entries.mjs  the entry rules view
+  //   portal_permission_schemes_instructions.mjs  the instruction map view
+  //   portal_permission_schemes_instance.mjs  the instance view and its writes
+  //   portal_permission_schemes_check.mjs  the try-decide view
+  //   portal_permission_schemes_render.mjs  the scheme list, the editor and its
   //     actions
-  //   portal_permission_schemes_editor_events.js  the editor's click, input and
+  //   portal_permission_schemes_editor_events.mjs  the editor's click, input and
   //     change listeners
-  //   portal_permission_schemes_actions.js  saving, discarding, merging,
+  //   portal_permission_schemes_actions.mjs  saving, discarding, merging,
   //     copying, activating and deleting
   // mount holds the state the parts share, creates the parts in that order
   // (the drag, instance and editor listeners are added in it) and returns the

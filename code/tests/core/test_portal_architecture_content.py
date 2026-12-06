@@ -2,7 +2,8 @@
 
 :module: platform.core
 """
-from scripts.portal_architecture_content import inspect_text, inotify_watches
+from scripts.portal_architecture_content import (crowded_inotify_processes, inspect_text, inotify_watches,
+                                                  people_pattern, skill_paths)
 from tests.core.test_portal_architecture_audit import fixture, runtime_audit
 
 
@@ -12,7 +13,7 @@ def test_prompt_findings_are_counts_and_tool_calls_are_valid():
     def check(text, published=True):
         return inspect_text(text, names=names, tables=available,
                             exists=lambda path: path=='scripts/resident_hatg_instruction.py',
-                            published=published)
+                            published=published, people=people_pattern({'weihao', 'ET', 'dirty-base'}))
     assert not check('用 ApplyLineageChanges、CreatePost，读取 `society.residents` 表。OpenAI。'
                      '使用 scripts/resident_hatg_instruction.py 和 https://github.com/weihao/demo/wiki/Init')
     assert check('CreateWire。表 `society.missing` 和 `family_relays`。使用 scripts/missing.py。') == {
@@ -22,6 +23,23 @@ def test_prompt_findings_are_counts_and_tool_calls_are_valid():
     assert check('已于11月7日删除')['dated_prose']==1
     assert check('weihao 2026-11-01',False)=={}
     assert check('weihao 2026-11-01')=={'site_or_person':1,'dated_prose':1}
+    assert check('（decision_44cf587c1721，ET 10-06）')=={'site_or_person':1,'dated_prose':1}
+    assert check('迁移在 11月7日 完成，2026年11月7日 记录')=={'dated_prose':2}
+    assert check('ETag、GET、Dirty-Base 与 OpenRouter、OpenClaw、ResetBell')=={}
+    assert check('协议版本 `2025-06-18`，见 https://modelcontextprotocol.io/specification/2026-07-28/server')=={}
+    assert check('调用 `agent.steer`。区间 1-10、v1.10-12')=={}
+
+
+def test_people_come_from_the_site_and_skills_name_their_own_files():
+    assert people_pattern(set()) is None
+    assert people_pattern({'x', 'hk'}).findall('hk 与 x、hk-1') == ['hk']
+    files = {'core_skills/tool/scripts/id.py'}
+    paths = skill_paths(files.__contains__, lambda relative: 'core_skills/tool/' + relative in files)
+    names = {'ApplyLineageChanges'}
+    def count(exists):
+        return inspect_text('运行 scripts/id.py', names=names, tables={}, exists=exists, published=True)
+    assert count(paths) == {}
+    assert count(files.__contains__) == {'missing_path': 1}
 
 
 def test_inotify_per_pid(tmp_path):
@@ -31,6 +49,12 @@ def test_inotify_per_pid(tmp_path):
     (tmp_path/'17/fdinfo/8').write_text('flags: 0\ninotify wd:2 ino:1\ninotify wd:1 ino:3\n')
     (tmp_path/'17/fd/9').symlink_to('socket:[1]')
     assert inotify_watches(tmp_path)=={'by_pid':{'17':2},'inaccessible_processes':0}
+    (tmp_path/'sys/fs/inotify').mkdir(parents=True)
+    (tmp_path/'sys/fs/inotify/max_user_watches').write_text('4\n')
+    observation = inotify_watches(tmp_path)
+    assert observation['max_user_watches'] == 4 and crowded_inotify_processes(observation) == 0
+    assert crowded_inotify_processes({'by_pid': {'1': 3, '2': 1}, 'max_user_watches': 4}) == 1
+    assert crowded_inotify_processes({'by_pid': {'1': 3}}) == 0
 
 
 def test_module_entry_file(tmp_path):

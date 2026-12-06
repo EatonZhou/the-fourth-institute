@@ -18,7 +18,7 @@ test('service adapter uses server identities and the closed candidate operation'
  const calls=[],sdk={release:async(operation,args)=>{
    calls.push({operation,args});
    if(operation==='configs.save')return {config:{config_id:'actual_config',revision:1,name:args.name,snapshot:args.snapshot}};
-   if(operation==='runs.start')return {run:{run_id:'actual_run',state:'checking',mode:'full_test',supervisor_resident_id:'resident_e4f55ad12dae',result:{instance_url:'http://localhost:18100/',manifest:{schema:'tfi.distribution.v1'}},stages:[{stage:'installation',evidence:{status:'installed'}}]}};
+   if(operation==='runs.start')return {run:{run_id:'actual_run',state:'checking',mode:'full_test',supervisor_resident_id:'resident_e4f55ad12dae',result:{instance_url:'http://localhost:18100/',manifest:{schema:'tfi.release-engineering'}},stages:[{stage:'installation',evidence:{status:'installed'}}]}};
    return {types:[]};
  }};
  const api=releaseApi(sdk),config=await api.saveConfig({name:'A',checklist:{source:'Dev'},config_id:'client-placeholder',request_key:'save-key'});
@@ -133,7 +133,7 @@ test('a pending save cannot update a different loaded configuration',async()=>{
 
 test('server frozen dependencies do not look like edits and remain on the run request',async()=>{
  let draft={version:'v54',notes:'same'},state={config:{config_id:'A',revision:2}},request;
- const frozen={schema:'tfi.release-resource-dependencies.v1',projections:[{id:'wb',revision:7}]};
+ const frozen={schema:'tfi.release-resource-dependencies',projections:[{id:'wb',revision:7}]};
  const api={config:async()=>({config_id:'A',revision:2,checklist:{...draft,resource_dependencies:frozen}}),startRun:async value=>{request=value;return {run_id:'controlled'};}};
  const session=releaseSession({api,readState:()=>state,writeState:async value=>{state=value;},collect:()=>draft,requestText:JSON.stringify});
  await session.start('publish',false);assert.deepEqual(request.checklist_snapshot.resource_dependencies,frozen);

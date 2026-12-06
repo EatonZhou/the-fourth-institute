@@ -60,13 +60,13 @@ test('Lineage card menus follow the server permissions and delete a Lineage afte
 });
 
 test('Resident delete menus require the projected ApplyLineageChanges permission', async t => {
-  const fs = require('node:fs');
   const path = require('node:path');
   const { JSDOM } = require('jsdom');
   const dom = new JSDOM('<div id="agentFloatingMenu"></div>', {runScripts: 'outside-only'});
   t.after(() => dom.window.close());
   const w = dom.window;
-  const source = path.join(__dirname, '../../../management_portal/static/lineage_workbench_card_menus.js');
+  const { nativeScript } = require('../../support/native_fixture_modules.cjs');
+  const source = path.join(__dirname, '../../../management_portal/static/lineage_workbench_card_menus.mjs');
   const template = (strings, ...values) => String.raw({raw: strings}, ...values);
   const permissions = new Map();
   const projectionReads = [];
@@ -77,7 +77,7 @@ test('Resident delete menus require the projected ApplyLineageChanges permission
     projectionReads.push(residentId);
     return {allows: permissions.get(residentId)};
   }};
-  w.eval(fs.readFileSync(source, 'utf8'));
+  w.eval(nativeScript(source, 'PortalLineageWorkbenchCardMenus'));
   const {createCardMenus, dependencies} = w.PortalLineageWorkbenchCardMenus;
   const state = {residents: [{resident_id: A}], personalAmaResidentId: 'resident_eeeeeeeeeeee'};
   const doc = w.document;

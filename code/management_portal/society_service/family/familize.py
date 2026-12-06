@@ -61,24 +61,6 @@ def facade_speaking_to(lineage: Mapping[str, Any], resident_id: str) -> str:
     return ""
 
 
-def facade_for_internal_note(
-    lineage: Mapping[str, Any], component_id: str, resident_id: str, *, roles: tuple[str, ...] = ("steward", "router"),
-) -> str:
-    """The facade a Family component's call to its own steward or Router Resident is made as.
-
-    The Family Router runs with the requester's authority so a relay keeps its
-    real sender; asking its Router Resident to choose, and its note asking the
-    steward to review a route, are the Family's own internal traffic and come
-    from the facade.  Only components of that Resident's own Family block
-    qualify; ``roles`` narrows which of its Residents.
-    """
-
-    block = component_family(lineage, component_id)
-    if block and resident_id and resident_id in {role_of(block, role) for role in roles}:
-        return role_of(block, "facade")
-    return ""
-
-
 def facade_for_family_state(lineage: Mapping[str, Any], component_id: str, key: str) -> str:
     """The facade a Family component's read or write of its own State Cells is made as.
 

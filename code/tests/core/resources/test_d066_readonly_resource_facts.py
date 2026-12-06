@@ -99,7 +99,7 @@ def test_collaboration_and_project_facts_do_not_migrate_or_cache(database, monke
     assert project_registry._cache is cache
     assert store.readonly_snapshot(project_registry.COLLECTION)[1] == {project_registry.DOCUMENT_ID: document}
     with pytest.raises(ValueError, match='workspace'):
-        descriptors.readonly_list('workspace')
+        descriptors.readonly_lists('workspace')
 
 
 def test_index_readonly_facts_use_persisted_snapshot_without_workers(database, monkeypatch):

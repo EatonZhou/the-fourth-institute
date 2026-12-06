@@ -123,7 +123,7 @@ def test_copied_marker_does_not_prove_replaced_staging(workspace, monkeypatch):
     assert 'ownership' in result['last_error']
 
 
-@pytest.mark.parametrize('mode', ['rename', 'copy', 'external'])
+@pytest.mark.parametrize('mode', ['rename', 'copy'])
 def test_retention_metadata_and_link_location_follow_move(workspace, monkeypatch, mode):
     if mode == 'copy':
         cross_device(monkeypatch, workspace.root)
@@ -140,11 +140,7 @@ def test_retention_metadata_and_link_location_follow_move(workspace, monkeypatch
     mover = DirectoryMoveStore()
     kwargs = dict(owner_id=WID, actor='alice', database=workspace.store.database,
                   update=relocate_nested, dependencies=lambda *_: None)
-    if mode == 'external':
-        workspace.root.rename(target)
-        mover.register_external_move(workspace.root, target, **kwargs)
-    else:
-        mover.move(workspace.root, target, terminate=lambda _: None, **kwargs)
+    mover.move(workspace.root, target, terminate=lambda _: None, **kwargs)
     with retention.database.read() as c:
         after = dict(c.execute(f'SELECT * FROM {retention.table}').fetchone())
     assert after == {**before, 'location': cleanup_location(target / link.name)}

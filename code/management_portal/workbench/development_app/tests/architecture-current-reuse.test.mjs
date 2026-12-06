@@ -5,7 +5,7 @@ import { MAP_REF, EVOLUTION_REF, REPOSITORY } from '../src/architecture/model.js
 
 function fixture() {
   const map={schema:'tfi.portal-architecture',modules:[{id:'root',title:'Root',designs:['decision_111111111111'],code_paths:[]}],protocols:[]};
-  const evolution={schema:'tfi.portal-evolution.v1',plans:[{id:'plan_111111111111',modules:['root']}]};
+  const evolution={schema:'tfi.portal-evolution',plans:[{id:'plan_111111111111',modules:['root']}]};
   const entries={[MAP_REF]:{data:map,text:'modules:\n  - id: root\n'},[EVOLUTION_REF]:{data:evolution,text:'plans:\n  - id: plan_111111111111\n'}};
   const reads=[],resolves=[],denied=new Set();
   let onRead=()=>{};

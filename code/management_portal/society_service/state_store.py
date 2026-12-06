@@ -546,9 +546,3 @@ def get_lineage_data_store() -> LineageDataStore:
         if _STORE is None or _STORE.database_identity != identity:
             _STORE = LineageDataStore()
         return _STORE
-
-
-def reset_lineage_data_store_for_tests() -> None:
-    global _STORE
-    with _STORE_LOCK:
-        _STORE = None

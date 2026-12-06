@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 41
+  number: 42
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-12-05T19:21:58Z"
+  updated_at: "2026-12-06T05:39:35Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -225,7 +225,7 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
 
 站点配置 `deployment.development_projection` 登记本站 Portal 自身开发的位置，代码不写死某个站点的仓库或 Project：
 
-- `repo_id` 与 `code_directory` 指出 Portal 代码所在的登记仓库及仓库内目录。`development_projection.portal_source()` 据此把代码相对路径换成 `(repo_id, 仓库内目录)`，开发投影与研究工作台（`research_apps/definition.py`）的应用定义都经它生成。
+- `repo_id` 与 `code_directory` 指出 Portal 代码所在的登记仓库及仓库内目录。开发投影的应用定义（`development_projection.application_definition()`）据此把代码相对路径换成 `(repo_id, 仓库内目录)`。
 - `project_ids` 是 Portal 开发所属的 Project，由 `management_common.site.config.portal_project_ids()` 读取。开发投影工作台、Portal 自身 Test 资源记录与索引的 `project_ids`、WALL 内置 Portal 工程的 `project_id`（取第一项）都使用它；未登记时为空，没有隐含的默认 Project。
 
 ### 架构检查的本站开关与发行映射

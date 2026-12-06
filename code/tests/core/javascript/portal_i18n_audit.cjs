@@ -8,6 +8,7 @@ const { babelParse, traverse } = require('./babel_parse.cjs');
 const { execFileSync } = require('node:child_process');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { fixtureScript, nativeScript } = require('../../support/native_fixture_modules.cjs');
 const root = path.resolve(__dirname, '../../..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 
@@ -43,7 +44,7 @@ async function chatHarness(t) {
   for (const file of ['portal_state.js', 'portal_page_state.js', 'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js',
     'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
     'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-    w.eval(read(`management_portal/static/${file}`));
+    w.eval(fixtureScript(path.join(root, 'management_portal/static', file)));
   }
   return w;
 }
@@ -97,7 +98,7 @@ test('late HATG forms, tooltips, and accessibility labels translate without touc
 test('management service descriptions and network settings render full English text', async t => {
   const w = await harness(t);
   w.eval(read('management_portal/static/portal_ui_primitives.js'));
-  w.eval(read('management_portal/static/portal_detail_surface.js'));
+  w.eval(nativeScript(path.join(root, 'management_portal/static/portal_detail_surface.mjs'), 'PortalDetailSurface'));
   w.eval(functionSource('management_portal/static/portal_management.mjs', 'panelMarkup') + ';window.auditPanelMarkup=panelMarkup;');
   const host = w.document.getElementById('host');
   host.innerHTML = w.auditPanelMarkup();

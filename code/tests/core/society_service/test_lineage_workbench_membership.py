@@ -99,7 +99,6 @@ def test_lineage_members_use_uniform_actor_access_contracts(monkeypatch, subtest
                 }),
             )
 
-            assert FORMAL_RESIDENT_ID not in resident_runtime_domain._lineage_graph_resident_ids(main)
             assert resident_access.can_manage_resident(
                 formal_resident,
                 "lineage-owner",

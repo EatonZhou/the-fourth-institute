@@ -104,7 +104,8 @@ def test_view_lease_promotes_only_authorized_repo_then_expires(monkeypatch, tmp_
             events._interest(SimpleNamespace(subject=subject, payload=payload))
         monkeypatch.setattr(files, "get_notification_publisher", lambda: SimpleNamespace(publish=publish))
         assert events._locations()[2] == set()
-        files.renew_open_repos("viewer", ids)
+        from management_portal.web.asgi import renew_open_repos
+        renew_open_repos("viewer", ids)
         assert events._locations()[2] == {tmp_path}
         events.leases[authorized] = 0
         assert events._locations()[2] == set()

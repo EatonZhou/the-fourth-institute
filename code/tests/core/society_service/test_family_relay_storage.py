@@ -1,4 +1,4 @@
-"""Old Family snapshots expand transactionally in a disposable PostgreSQL schema."""
+"""Family relay rows are purged with their owner and its deletion record."""
 
 import pytest
 

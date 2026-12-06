@@ -2,8 +2,8 @@
 
 Background session replacement and the coordinator share a bounded retry budget.
 Explicit recovery, including a requested session replacement, does not spend it.
-Family stewards choose member migrations; the coordinator can migrate a
-quota-exhausted steward so supervision does not depend on its own model.
+A Provider usage limit never fails an input: ``quota_rejection`` returns it to
+the queue and owns the account switch and the blocked-steward notice.
 """
 from __future__ import annotations
 
@@ -189,88 +189,6 @@ def _notify_steward_blocked(record: Mapping[str, Any], message_id: str, reason: 
                 resident_record_domain.save_resident_record(current)
 
 
-def reconcile_failed_work(residents: list[dict[str, Any]], *, jobs: Mapping[str, Any] | None = None) -> int:
-    import logging
-    if not residents:
-        return 0
-    changed = 0
-    context: dict[str, Any] = {"network": {}, "jobs": resident_execution_work.read_many(residents, content=False) if jobs is None else jobs}
-    for record in residents:
-        try:
-            changed += _reconcile_failed_work([record], context)
-        except Exception:
-            # A missing Provider service, malformed input or competing manual
-            # recovery must not stop unrelated Residents from being dispatched.
-            logging.getLogger(__name__).exception("Failed work recovery deferred for %s", record.get("resident_id"))
-    return changed
-
-
-def _commit_switch_result(record, message_id, *, expected_pending=None, **values):
-    from . import record_domain as resident_record_domain
-    gate = {"state": "closed", "reason": "quota_used_up"}
-    with resident_record_domain.state_lock(record["resident_id"]):
-        current = resident_record_domain.find_resident(record["resident_id"])
-        if not current or (expected_pending is not None and recovery_entry(current, message_id).get("pending_restart") != expected_pending):
-            return
-        explicit = resident_domain_port.quota_switch_policy(current) is True
-        before = resident_domain_port.quota_switch_state(current, execution_gate=gate) if explicit else {}
-        if not explicit:
-            values.pop("switch_reason", None)
-        set_recovery_entry(current, message_id, **values)
-        resident_record_domain.save_resident_record(current)
-    if explicit:
-        resident_domain_port.publish_quota_switch(current, gate, before)
-
-
-def _restart_quota_recovery(record, message_id, payload):
-    from . import catalog as resident_catalog, record_domain as resident_record_domain
-
-    rid = record["resident_id"]
-    request_id = payload["idempotency_key"]
-    receipt = record.get("session_restart") or {}
-    if receipt.get("request_id") != request_id:
-        return False
-
-    if receipt.get("status") in {"failed", "cancelled"}:
-        _commit_switch_result(record, message_id, expected_pending=payload, pending_restart=None,
-                              switch_reason="migration_failed", switch_protocol=2)
-        return False
-    if receipt.get("status") != "completed":
-        return False
-
-    with resident_record_domain.state_lock(rid):
-        current = resident_record_domain.find_resident(rid)
-        if not current:
-            return False
-        entry = recovery_entry(current, message_id)
-        if entry.get("pending_restart") != payload:
-            return False
-        saved = current.get("session_restart") or {}
-        if (saved.get("request_id") != request_id or saved.get("status") != "completed"
-                or current.get("backend_route_id") != payload["target_account"]
-                or resident_backend.execution_provider(current) != payload["target_provider"]):
-            _commit_switch_result(current, message_id, expected_pending=payload, pending_restart=None,
-                                  switch_reason="migration_failed", switch_protocol=2)
-            return False
-        failed = _recoverable_input(current)
-        if (entry.get("disabled") or not _intake_allows_recovery(current)
-                or not resident_domain_port.auto_migration_enabled(current)
-                or failed.get("message_id") != message_id
-                or (entry.get("switch_execution_id") and failed.get("execution_id") != entry["switch_execution_id"])):
-            _commit_switch_result(current, message_id, expected_pending=payload, pending_restart=None)
-            return False
-
-        def resume():
-            resident_domain_port.requeue(rid, rid, message_id, portal_reason="steward_quota_recovery",
-                                           automatic=True)
-            updated = resident_record_domain.find_resident(rid)
-            set_recovery_entry(updated, message_id, pending_restart=None, switch_reason="")
-            resident_record_domain.save_resident_record(updated)
-
-        resident_catalog.get_catalog().state_store.transaction(resume)
-    return True
-
-
 def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, Any]) -> int:
     """Recheck only eligible failed rounds; no model or sleeping worker required."""
     from ..family import facade as family_facade; from . import catalog as resident_catalog
@@ -300,11 +218,6 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
         if recovery.get("disabled"):
             continue
         if not net:
-            # An imported history switch can still own a receipt. Reconcile it
-            # only after its admission is proven by this Resident's restart.
-            pending = recovery.get("pending_restart")
-            if pending and (snapshot.get("session_restart") or {}).get("request_id") == pending.get("idempotency_key"):
-                changed += int(_restart_quota_recovery(snapshot, message_id, pending))
             continue
         checked = float(recovery.get("checked_at") or 0)
         if now - checked < RECHECK_SECONDS:

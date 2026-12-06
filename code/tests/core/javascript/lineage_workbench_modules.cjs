@@ -84,6 +84,9 @@ async function startWorkbenchPage({ answers = {}, instructions = {}, url = 'http
     // The server injects the site's name and links into each page.
     PortalSite: { apply() {} },
   });
+  // The page reads its navigation entry while it starts, before a case could
+  // stub one, as a browser's performance lists it; JSDOM's has no entry list.
+  w.performance.getEntriesByType ??= () => [];
   let closed = false;
   // A closed page runs no more microtasks; jsdom cannot report their errors.
   w.queueMicrotask = callback => queueMicrotask(() => {

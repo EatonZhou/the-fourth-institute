@@ -1,16 +1,13 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
-const { PORTAL_MANAGEMENT_SCRIPTS } = require('./portal_management_scripts.cjs');
+const { PORTAL_MANAGEMENT_ENTRY, portalManagementScript } = require('./portal_management_scripts.cjs');
 
-// The panel's part scripts and portal_management.js, in the page's order.
-const sources = PORTAL_MANAGEMENT_SCRIPTS.map(file => [file, fs.readFileSync(fixtureStaticPath(file), 'utf8')]);
+// The panel's native entry with its part modules, as one classic bundle.
+const sources = [[PORTAL_MANAGEMENT_ENTRY, portalManagementScript()]];
 const state = (overrides = {}) => ({
   access: { mode: 'local', port: 18084, urls: ['http://127.0.0.1:18084'], legacy_restriction: false },
   proxy: { http: 'http://proxy.example:8080', https: '', all: '', no_proxy: 'localhost,127.0.0.1,::1' },

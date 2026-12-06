@@ -1,5 +1,5 @@
 // The template shelf's scripts as names under /static/ without ".js", in the
-// order portal_hatg_loader.js loads them: the part modules, then
+// order portal_hatg_loader.mjs loads them: the part modules, then
 // lineage_templates.js, which creates the parts.
 const fs = require('node:fs');
 const path = require('node:path');

@@ -7,13 +7,15 @@ const path = require('node:path');
 const http = require('node:http');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
+const { pageScript } = require('./chat_workspace_bundle.cjs');
+const { nativeScript } = require('../../support/native_fixture_modules.cjs');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { routeScript, featureModules, chatroomPath } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
   'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts(),
-  'portal_refresh_coordinator.js', 'portal_conversation_store.js', 'portal_mailbox_todos.mjs', 'portal_agent_inbox.mjs'];
+  'portal_refresh_coordinator.js', 'portal_conversation_store.js', 'portal_agent_inbox.mjs'];
 const styles = ['portal_design_system.css', 'lineage_workbench.css', 'portal_components.css',
   'portal_components_markdown.css', 'portal_components_chat_frame.css', 'portal_components_messages.css',
   'portal_components_agent_inbox.css', 'portal_components_composer.css', 'portal_components_queue.css', 'portal_components_conversation.css'];
@@ -51,6 +53,9 @@ const server = http.createServer((req,res)=>{
  if(!name){type='text/html';body=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles.map(n=>`<link rel="stylesheet" href="/static/${n}">`).join('')}<style>:root{--text:#172030;--muted:#64748b;--panel:#fff;--border:#cbd5e1;--bg:#f5f7f9;--accent:#0b7972}*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px sans-serif}.portalSiteHeader{height:56px;padding:18px;border-bottom:1px solid var(--border)}main{padding:40px}</style><header class="portalSiteHeader">TFI Portal</header><main><h1>工作台</h1><p>群聊可直接在 Mailbox 中打开。</p></main><script>window.__PORTAL_FRONTEND__={modules:${JSON.stringify(featureModules)}};
 ${routeScript}\n${fixture}</script>${modules.map(n=>`<script src="/static/${n}"></script>`).join('')}<script>PortalAgentInbox.mount()</script></html>`;}
  else if('/static/'+name===featureModules.chatroom){body=fs.readFileSync(chatroomPath);}
+ // The inbox entry brings its mailbox todo module along, as one bundle bound to its global.
+ else if(name==='portal_agent_inbox.mjs'){body=nativeScript(fixtureStaticPath(name),'PortalAgentInbox');}
+ else if(name.endsWith('.mjs')&&modules.includes(name)){body=pageScript(name);}
  else if([...modules,...styles,'portal_feature_modules.js'].includes(name)){body=fs.readFileSync(fixtureStaticPath(name));if(name.endsWith('.css'))type='text/css';}
  res.writeHead(body===undefined?404:200,{'Content-Type':type+'; charset=utf-8'});res.end(body||'not found');
 });

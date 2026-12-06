@@ -142,7 +142,7 @@ def test_selected_archive_boots_login_and_generated_assets(source_checkout, tmp_
                 d3 = next(item['output'] for item in copies if '/vendor/d3/' in item['output'])
                 page.add_script_tag(url=origin + '/' + d3.removeprefix('management_portal/'))
                 assert page.evaluate('() => d3.sum([1, 2, 3])') == 6
-                page.add_script_tag(url=origin + '/static/portal_resident_service.js')
+                page.add_script_tag(url=origin + '/static/portal_resident_service.mjs', type='module')
                 assert page.evaluate('() => typeof PortalResidentService.createClient') == 'function'
                 record_property('browser_readback', json.dumps(readback))
                 record_property('http_responses', json.dumps(responses))

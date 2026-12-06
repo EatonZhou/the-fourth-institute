@@ -10,7 +10,6 @@ from unittest.mock import Mock
 from knowledge_board_lan import knowledge_backend
 from management_portal.features.wall import search_catalog as board_semantic_search_backend; from management_portal.resources import semantic_search_jobs; from management_common.tasks import business_tasks; from management_portal.society_service.resident import handoff as resident_handoff; from management_portal.society_service.runtime import shared_search_adapter
 from tests.support.shared_search_invocation_test_support import runtime
-from management_portal.society_service.runtime.shared_search_invocation import read_shared_search_plan
 
 
 def _set_execution_response(runtime, monkeypatch, response, *, complete_after_cancel=False):
@@ -73,7 +72,7 @@ def test_board_search_starts_portal_business_task(monkeypatch, runtime) -> None:
     assert request.actor == "alice"
     assert request.session.mode == "stateless"
     assert saved["message_id"] == request.metadata["user_message_id"]
-    plan = read_shared_search_plan(job=saved, surface="wall")
+    plan = runtime.owner.read_plan(job=saved, surface="wall")
     assert plan["resident_id"] == runtime.binding["resident_id"]
     assert plan["surface"] == "wall"
     assert "service_invocation" not in saved
@@ -110,7 +109,7 @@ def test_knowledge_search_starts_portal_business_task(monkeypatch, runtime) -> N
     assert request.actor == "alice"
     assert request.session.mode == "stateless"
     assert saved["message_id"] == request.metadata["user_message_id"]
-    plan = read_shared_search_plan(job=saved, surface="knowledge")
+    plan = runtime.owner.read_plan(job=saved, surface="knowledge")
     assert plan["resident_id"] == runtime.binding["resident_id"]
     assert plan["surface"] == "knowledge"
     assert "service_invocation" not in saved

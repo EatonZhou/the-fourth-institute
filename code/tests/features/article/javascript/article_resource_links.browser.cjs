@@ -1,5 +1,6 @@
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
+const { nativeScript } = require("../../../support/native_fixture_modules.cjs");
 
 // Real Markdown, link binding, browser clicks and navigation; only HTTP data is a fixture.
 const assert = require('node:assert/strict');
@@ -15,10 +16,11 @@ const workspaceFile = 'workspace_3b0fde01f618/file/talk_tfi/';
 const fileAddresses = [workspaceFile + 'TFI_Agent_Dynamics_Talk_EN_v2.pptx',
   workspaceFile + encodeURIComponent('第四大学_Agent动力学_汇报初稿_v1.pptx'),
   workspaceFile + '中文 稿件.pptx'];
-const scripts = ['portal_state', 'portal_text', 'portal_i18n', 'portal_ui_primitives',
-  'portal_api', 'portal_instruction_client', 'portal_preview_contract', 'portal_resource_chips', 'markdown', 'chat_workspace_message_content'];
+const scripts = ['portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js',
+  'portal_api.js', 'portal_instruction_client.js', 'portal_preview_contract.js', 'portal_resource_chips.js', 'markdown.js',
+  'chat_workspace_message_content.mjs'];
 const html = '<!doctype html><meta charset="utf-8"><main id="chat"></main><output id="notice"></output>' +
-  '<script src="/routes.js"></script>' + scripts.map(name => `<script src="/static/${name}.js"></script>`).join('') +
+  '<script src="/routes.js"></script>' + scripts.map(name => `<script src="/static/${name}"></script>`).join('') +
   `<script>
 window.previews=[];
 window.PortalUI={toast:message=>document.getElementById('notice').textContent=message};
@@ -47,7 +49,9 @@ window.renderLinks=markdown=>{
     }
     if (url.pathname.startsWith('/static/')) {
       res.setHeader('Content-Type', 'text/javascript');
-      return res.end(fs.readFileSync(fixtureStaticPath(path.basename(url.pathname))));
+      const name = path.basename(url.pathname);
+      return res.end(name.endsWith('.mjs') ? nativeScript(fixtureStaticPath(name), 'PortalChatWorkspaceMessageContent')
+        : fs.readFileSync(fixtureStaticPath(name)));
     }
     if (url.pathname === '/api/instructions/execute') {
       let body = '';

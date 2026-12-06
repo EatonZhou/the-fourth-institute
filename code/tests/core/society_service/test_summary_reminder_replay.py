@@ -27,8 +27,8 @@ def reminder_owner(repository, monkeypatch):
 
     monkeypatch.setattr(repository, 'input_statuses_by_id', statuses)
     # Exercise the canonical receipt check even after a held info was consumed.
-    monkeypatch.setattr(resident_held_infos, 'peek', lambda _record: [])
-    return repository, lambda: work._work_summary_reminder({'resident_id': RID}, RID, [GAP])
+    monkeypatch.setattr(resident_held_infos, 'peek_many', lambda _records: {})
+    return repository, lambda: work._work_summary_reminders({RID: {'resident_id': RID}}, {RID: [GAP]}).get(RID)
 
 
 def accepted_message():

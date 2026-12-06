@@ -829,12 +829,19 @@ def reverse_service(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "isa", execute)
     monkeypatch.setattr(isa_client, "call", execute)
     projection = SimpleNamespace(store=store, lock=lambda _: nullcontext(), update=lambda app_id, payload, actor: store.update(app_id, payload, actor, payload["expected_revision"]))
+    def create_step(label, kind, value):
+        return {"id": label, "instruction": "ApplyLineageChanges",
+                "arguments": {"operations": [{"op": "create", "kind": kind, "value": value}]}}
+
     plan = {"summary": "Create manual workflow", "steps": [
-        {"id": "event", "instruction": "CreateComponent", "arguments": {"kind": "event_source", "title": "Input", "config": {"event_type": "manual.triggered"}}},
-        {"id": "effect", "instruction": "CreateComponent", "arguments": {"kind": "effect", "title": "Handle", "config": {
-            "script": 'DeliverMessage resident_id="${endpoint.target}"', "endpoints": ["target"]}}},
-        {"id": "target", "instruction": "CreateWire", "arguments": {"kind": "target", "source": {"$ref": "effect.component_id"}, "source_port": "target", "target": RESIDENT}},
-        {"id": "invoke", "instruction": "CreateWire", "arguments": {"kind": "route", "source": {"$ref": "event.component_id"}, "target": {"$ref": "effect.component_id"}}},
+        create_step("event", "component", {"kind": "event_source", "title": "Input",
+                                          "config": {"event_type": "manual.triggered"}}),
+        create_step("effect", "component", {"kind": "effect", "title": "Handle", "config": {
+            "script": 'DeliverMessage resident_id="${endpoint.target}"', "endpoints": ["target"]}}),
+        create_step("target", "wire", {"kind": "target", "source": {"$ref": "effect.component_id"},
+                                      "source_port": "target", "target": RESIDENT}),
+        create_step("invoke", "wire", {"kind": "route", "source": {"$ref": "event.component_id"},
+                                      "target": {"$ref": "effect.component_id"}}),
     ], "page_update": {"html": "<section>Updated draft</section>", "events": {"validate": {"$ref": "event.component_id"}}}}
     job = {"id": "reverse_job", "kind": "reverse", "workbench_id": app["workbench_id"], "base_revision": app["revision"], "target_lineage_id": LINEAGE, "target_revision": 1, "plan": plan, "plan_hash": studio.plan_hash(plan), "status": "completed"}
     store.job(job["id"], "owner", job)
