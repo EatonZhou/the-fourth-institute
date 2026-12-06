@@ -195,6 +195,10 @@ def recover(database, repo, item, family, states):
         return "closed"
     if status == "running" or (status == "queued" and states[rid].get("intake_state", "open") == "open"):
         return "progressing"
+    if status == "queued" and rid == family["steward"]:
+        # A queued request has not failed. Role quota handling owns the
+        # shared blocker; recovery should not alert once per waiting input.
+        return "waiting"
     if states[family["facade"]].get("intake_state") == "closed":
         return "waiting"
     if status == "queued" and rid != family["facade"]:
@@ -236,7 +240,7 @@ def recover(database, repo, item, family, states):
         disposition = steward_duty_disposition(database, repo, family, item["family_id"], mid, states[rid])
         if disposition:
             return disposition
-    if reviewed or (attempts >= 3 and not replay) or rid == family["steward"] or receipt in {"failed", "cancelled"}:
+    if reviewed or (attempts >= 3 and not replay) or (rid == family["steward"] and status == "failed") or receipt in {"failed", "cancelled"}:
         from .owners import recovery_recipients
         recipients = recovery_recipients({"resident_id": rid, "lineage_id": family["lineage_id"],
                                           "family": {"family_id": item["family_id"]}}, repo.message(rid, mid))

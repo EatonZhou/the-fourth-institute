@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 45
+  number: 46
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-05T19:22:01Z"
+  updated_at: "2026-12-06T08:18:09Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_4b1da6140cf2"
 importance: 8
 ai_generated: true
 links:
@@ -135,6 +135,8 @@ Mailbox 操作和授权由 [Mailbox Design](/resource/knowledge?item=decision_15
 门面关闭时暂停 Family 自维护。门面开放后，角色可用性脚本读取 Router 和 Steward 的持久接单状态；发现 Closed 就报告暂停，保留人工关闭、阈值关闭和生命周期持有。既有运行、取消、停止和已受理请求沿各自身份处理。
 
 Steward 自己失败、收不到恢复任务、恢复后仍不能接单，或 Steward 用 CreateNotification 把无法继续的原因报告给实际创建人时，视为已升级。故障与当前状态保留，后续完成仍可结案。
+
+Steward 接单关闭时，其尚在排队的输入等待接单恢复。恢复监督继续跟踪原请求，不逐条发出「Family 需要恢复协助」。Steward 的额度不足只有在有排队或运行业务、额度观测有效、接单已因额度关闭且角色未开启自动切换时才提醒联系人。同一个 Family、Steward 和账号在同一低额度周期只发一次。已确认的非额度值守失败仍按故障规则处理。
 
 ## 接单状态与实际失败恢复
 

@@ -69,7 +69,7 @@ def observe(database, record, account, accounts, *, closed=False):
             "WHERE family_id=%s AND resident_id=%s AND account_id=%s", key).fetchone()
         if row:
             return None
-        if not (steward and closed) and not has_work(c, rid):
+        if not has_work(c, rid):
             return None
         roles = storage.roles_of(c, family_id)
         if not roles["facade"] or not roles["steward"]:

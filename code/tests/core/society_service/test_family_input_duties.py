@@ -168,6 +168,22 @@ def test_receipt_events_escalate_and_stop(configured_family, monkeypatch):
         assert not jobs.current(c, jobs.NOTICE, (block["id"],))
 
 
+def test_queued_steward_input_waits_without_recovery_alert(monkeypatch):
+    from types import SimpleNamespace
+
+    from management_portal.society_service.family import maintenance
+
+    def unexpected_alert(*args, **kwargs):
+        pytest.fail("A waiting input must not notify the user")
+
+    monkeypatch.setattr(maintenance, "create_notification", unexpected_alert)
+    repo = SimpleNamespace(input_statuses_by_id=lambda keys: {keys[0]: {"state": "queued"}})
+    item = {"resident_id": "steward", "message_id": "input"}
+    family = {"steward": "steward", "facade": "facade"}
+    states = {"steward": {"intake_state": "closed"}, "facade": {"intake_state": "open"}}
+    assert maintenance.recover(None, repo, item, family, states) == "waiting"
+
+
 def test_reviewed_failure_requires_reply_after_original_failure():
     from types import SimpleNamespace
     from management_portal.society_service.family.maintenance import reviewed_failure

@@ -260,6 +260,35 @@ def test_steward_low_quota_episodes(catalog, monkeypatch):
     assert len(sends) == 4 and "保留原绑定" in sends[-1]["content_parts"][0]["text"]
 
 
+def test_closed_steward_quota_notice_waits_for_work(catalog):
+    from management_portal.society_service import background_tasks as tasks
+    from management_portal.society_service.lineage.data_mailbox import sync_mailbox_queue
+    from tests.support.family_test_support import set_role
+
+    steward, facade = populate(2, routes=[("codex", "one"), ("codex", "two")])
+    family_id = "fbi_000000000001"
+    for rid, role in [(steward, "steward"), (facade, "facade")]:
+        set_role(rid, family_id=family_id, role=role)
+    database = resident_catalog.get_catalog().state_store.database
+    record = {"resident_id": steward, "family": {"family_id": family_id, "role": "steward"}}
+    account = observation()
+    account["quota_reserve"].update(remaining=0)
+    account["quota_reserve"]["close_threshold"]["metric"] = "percent"
+
+    def contacts():
+        with database.read() as c:
+            return c.execute(f"SELECT payload FROM {tasks.table()} WHERE kind=%s AND subject=%s",
+                             (tasks.LOW_QUOTA, steward)).fetchall()
+
+    observer.low_quota.observe(database, record, account, [account], closed=True)
+    assert not contacts()
+    database.write(lambda c: sync_mailbox_queue(c, steward, [{"user_message_id": "waiting"}]))
+    observer.low_quota.observe(database, record, account, [account], closed=True)
+    observer.low_quota.observe(database, record, account, [account], closed=True)
+    (notice,) = contacts()
+    assert notice["payload"]["contact"] is True
+
+
 def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
     from management_portal.society_service.lineage.data_mailbox import sync_mailbox_queue
     from management_portal.society_service.resident import restart_domain
