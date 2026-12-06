@@ -4,7 +4,7 @@ const {JSDOM} = require('jsdom');
 const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
 const {nativeScript} = require('../../support/native_fixture_modules.cjs');
 
-test('Family settings keep member management and delegate quota choices to individual Residents', () => {
+test('Family settings mount member management and batch account-switch settings', () => {
   const dom = new JSDOM('<section id="nodeMenuFamilySettings"></section>', {runScripts:'outside-only'});
   const w = dom.window;
   try {
@@ -28,9 +28,69 @@ test('Family settings keep member management and delegate quota choices to indiv
     assert.equal(mounts, 1);
     assert.ok(root.querySelector('[data-family-add]'));
     assert.ok(root.querySelector('[data-family-members]'));
+    assert.ok(root.querySelector('[data-family-bulk-account-switch] select[name=auto_switch_on_quota]'));
     assert.equal(root.querySelector('[data-family-auto-migrate], [data-family-priority]'), null);
     settings.disposeFamilySettings();
     assert.equal(releases, 1);
     assert.equal(root.childElementCount, 0);
+  } finally { w.close(); }
+});
+
+test('batch scope resolves nested Family roles once and reports partial updates', async () => {
+  const dom = new JSDOM('<div id="family"></div><div id="lineage"></div>', {runScripts:'outside-only'});
+  const w = dom.window;
+  try {
+    const ids = ['facade', 'router', 'steward', 'worker', 'sub', 'subrouter', 'subworker', 'outside'];
+    const lineage = {
+      nodes: ids.map(id => ({id: `resident_${id}`, title: id})),
+      function_blocks: [
+        {family: {facade: 'resident_facade', router: 'resident_router', steward: 'resident_steward',
+          members: ['resident_worker', 'resident_sub']}},
+        {family: {facade: 'resident_sub', router: 'resident_subrouter', members: ['resident_subworker']}},
+      ],
+    };
+    let seq = 0;
+    const writes = [];
+    w.PortalI18n = {html:String.raw, text:String.raw, t:text => text};
+    w.PortalUIPrimitives = {randomUUID:() => String(++seq)};
+    w.PortalInstructionClient = {async execute(name, args) {
+      if (name === 'GetLineage') {
+        assert.equal(args.lineage_id, 'lineage_target');
+        return {lineage};
+      }
+      const id = args.resident_id;
+      if (name === 'GetResidentSettings') return {
+        runtime_settings_resident_id: id, runtime_settings_revision: `revision:${id}`,
+        settings: {auto_switch_on_quota: id === 'resident_worker', emergency_switch_on_quota: true},
+      };
+      assert.equal(name, 'UpdateResidentSettings');
+      assert.equal(args.expected_revision, `revision:${id}`);
+      writes.push({id, changes: {...args.changes}});
+      if (id === 'resident_steward') throw new Error('无权修改');
+      return {};
+    }};
+    w.eval(nativeScript(staticPath('portal_bulk_account_switch.mjs'), 'mountBulkAccountSwitch'));
+    const apply = async (host, field, value) => {
+      const form = host.querySelector('form');
+      form.elements.namedItem(field).value = value;
+      form.elements.namedItem(field).dispatchEvent(new w.Event('change', {bubbles:true}));
+      form.dispatchEvent(new w.Event('submit', {cancelable:true}));
+      await new Promise(resolve => setImmediate(resolve));
+      return form.querySelector('[role=status]').textContent;
+    };
+    const family = w.document.querySelector('#family');
+    w.mountBulkAccountSwitch(family, {lineageId:'lineage_target', familyFacadeId:'resident_facade'});
+    assert.match(await apply(family, 'auto_switch_on_quota', 'on'), /已更新 3 位，1 位原设置已符合，1 位未更新/);
+    assert.match(family.querySelector('li').textContent, /steward：无权修改/);
+    assert.deepEqual(writes.map(entry => entry.id), ['resident_router', 'resident_steward', 'resident_subrouter', 'resident_subworker']);
+    assert.ok(writes.every(entry => Object.keys(entry.changes).join() === 'auto_switch_on_quota'));
+    writes.length = 0;
+    const all = w.document.querySelector('#lineage');
+    w.mountBulkAccountSwitch(all, {lineageId:'lineage_target'});
+    assert.match(await apply(all, 'emergency_switch_on_quota', 'off'), /已更新 5 位，0 位原设置已符合，1 位未更新/);
+    assert.deepEqual(writes.map(entry => entry.id), ['resident_router', 'resident_steward', 'resident_worker',
+      'resident_subrouter', 'resident_subworker', 'resident_outside']);
+    assert.ok(writes.every(entry => Object.keys(entry.changes).join() === 'emergency_switch_on_quota'
+      && entry.changes.emergency_switch_on_quota === false));
   } finally { w.close(); }
 });

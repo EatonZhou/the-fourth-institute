@@ -1,4 +1,5 @@
 import PortalDetailSurface from "./portal_detail_surface.mjs";
+import mountBulkAccountSwitch from "./portal_bulk_account_switch.mjs";
 export default (() => {
   "use strict";
   // Project and Lineage Menus, built on the Resident Menu's dialog:
@@ -126,6 +127,7 @@ export default (() => {
           </div>
           ${save}
         </form>
+        <div data-lineage-bulk-account-switch></div>
         <section class="menuRow" aria-label="Family">
           <div class="menuRowCopy"><strong>Family</strong><small>${family ? "解除整条 Lineage 的 Family，保留业务成员和子 Family。" : "将整条 Lineage 组成 Family；已有 Family 保留为子 Family，之后新建的成员自动加入。"}</small></div>
           <button class="portalButton is-compact" type="button" data-scope-family>${family ? "Unfamilize Lineage" : "Familize Lineage"}</button>
@@ -136,6 +138,7 @@ export default (() => {
           <button class="portalButton is-compact" type="button" data-scope-advanced>打开</button>
         </section>` : ""}`;
       const form = node.querySelector("form");
+      mountBulkAccountSwitch(node.querySelector("[data-lineage-bulk-account-switch]"), {lineageId: owner.id});
       form.title.value = lineage.title || "";
       form.description.value = lineage.description || "";
       form.leader_resident_id.value = lineage.leader_resident_id || "";
@@ -180,7 +183,7 @@ export default (() => {
       if (busy()) return;
       const node = panel("settings");
       const line = node.querySelector("[data-scope-family-status]");
-      const buttons = [...node.querySelectorAll("form button, [data-scope-family], [data-scope-advanced]")];
+      const buttons = [...node.querySelectorAll("#scopeSettingsForm button, [data-scope-family], [data-scope-advanced]")];
       owner.busy = true;
       buttons.forEach(button => { button.disabled = true; });
       status(line, t(family ? "正在 Unfamilize…" : "正在 Familize…"));

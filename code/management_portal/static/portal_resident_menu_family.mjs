@@ -1,4 +1,5 @@
 import PortalResidentMenuFrame from "./portal_resident_menu_frame.mjs";
+import mountBulkAccountSwitch from "./portal_bulk_account_switch.mjs";
 export default (() => {
   "use strict";
 
@@ -38,6 +39,9 @@ export default (() => {
       mountedResidentId = context.residentId;
       const root = $id("nodeMenuFamilySettings");
       PortalResidentMenuFrame.fillFamily(root);
+      mountBulkAccountSwitch(root.querySelector("[data-family-bulk-account-switch]"), {
+        lineageId: context.lineageId, familyFacadeId: context.residentId,
+      });
       const members = root.querySelector("[data-family-members]");
       const mountMembers = () => {
         if (root.contains(members)) familySettingsView = window.PortalChatWorkspace.mountFamilyStatus(context.residentId, members);

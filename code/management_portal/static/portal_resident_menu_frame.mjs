@@ -145,6 +145,7 @@ export default (() => {
   }
   function fillFamily(root) {
       root.innerHTML = window.PortalI18n.html`<p class="paneNote">在这里查看和调整 Family 内部成员的工作状态、Backend、账号与接单设置。</p>
+        <div data-family-bulk-account-switch></div>
         <div class="residentMenuMembersHeader"><strong>成员</strong><button class="portalButton is-compact" type="button" data-family-add aria-expanded="false" aria-controls="familyMemberPicker">＋ 添加成员</button></div>
         <div id="familyMemberPicker" class="residentMenuMemberPicker" hidden></div>
         <div data-family-members></div>

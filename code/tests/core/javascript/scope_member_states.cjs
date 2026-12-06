@@ -89,6 +89,28 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     checks.push('read failure is visible without stale success and reopening performs a fresh read');
     await page.locator('[data-portal-detail-close]').click();
     assert.equal(await page.evaluate(() => f.destroyed === f.subscriptions), true);
+    await page.evaluate(async () => {
+      f.writes = [];
+      const record = {title: 'Fixture', function_blocks: [], nodes: [{id: 'resident_child', title: 'Child'}]};
+      window.PortalInstructionClient.execute = async (name, args) => {
+        if (name === 'GetLineage') return {lineage: record};
+        if (name === 'GetResidentSettings') return {
+          runtime_settings_resident_id: args.resident_id, runtime_settings_revision: 'v1', settings: {},
+        };
+        if (name === 'UpdateResidentSettings') { f.writes.push(args); return {}; }
+        throw new Error(`Unexpected instruction ${name}`);
+      };
+      await PortalScopeMenu.open({kind:'lineage', id:'lineage_fixture', record});
+    });
+    const batch = page.locator('[data-lineage-bulk-account-switch]');
+    await batch.locator('summary').click();
+    await batch.locator('select[name=auto_switch_on_quota]').selectOption('on');
+    await batch.locator('button').click();
+    await batch.getByText('已更新 1 位，0 位原设置已符合，0 位未更新。').waitFor();
+    assert.deepEqual(await page.evaluate(() => f.writes), [{
+      resident_id:'resident_child', changes:{auto_switch_on_quota:true}, expected_revision:'v1',
+    }]);
+    checks.push('Lineage Settings saves the selected batch policy against each Resident revision');
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ok: true, checks, errors}));
   } finally { await browser.close(); }
