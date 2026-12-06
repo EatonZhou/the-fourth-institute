@@ -68,11 +68,17 @@ class Summary:
         roles = definitions(ROLE) if definitions else []
         if len(roles) != 1 or roles[0]["name"] != ROLE:
             raise PermissionError("Paper summary role is unavailable")
-        desired = _deliver_effect_config(roles[0]["prompt"])
+        # The installer can restrict the very same delivery to a fresh, text-only
+        # execution. Only scripts generated from the published role are trusted.
+        text_only = {"text_only": True, "context": "fresh"}
+        allowed_scripts = tuple(
+            _deliver_effect_config(roles[0]["prompt"], execution_constraints=constraints)["script"]
+            for constraints in (None, text_only, {"version": 1, **text_only})
+        )
         if (components[event].get("config", {}).get("event_type") != "manual.triggered"
                 or target_wire.get("source_port") != "target"
                 or component.get("kind") != "effect"
-                or component["config"].get("script") != desired["script"]
+                or component["config"].get("script") not in allowed_scripts
                 or (invoke.get("config") or {}).get("context_policy") != "fresh"):
             raise PermissionError("Paper summary workflow has changed")
         return binding, runtime_actor(graph)

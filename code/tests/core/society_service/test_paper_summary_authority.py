@@ -116,10 +116,19 @@ def test_summary_binding_uses_published_role_and_current_graph():
                                    {"id":"target","kind":"target","source":"effect","source_port":"target","target":rid}]}}
     summary = paper_summary.Summary(PAPER, "job", "reader")
     assert summary.workflow(graph) == (BINDING, LEADER)
+    prompt = _workflow(paper_summary.ROLE)["prompt"]
+    text_only = {"text_only": True, "context": "fresh"}
+    for constraints in (text_only, {"version": 1, **text_only}):
+        config["script"] = _deliver_effect_config(prompt, execution_constraints=constraints)["script"]
+        assert summary.workflow(graph) == (BINDING, LEADER)
     graph["program"]["wires"].append({"id":"extra","source":"source","target":"other"})
     with pytest.raises(PermissionError):
         summary.workflow(graph)
     graph["program"]["wires"].pop()
-    config["script"] = ""
-    with pytest.raises(PermissionError):
-        summary.workflow(graph)
+    from management_portal.society_service.lineage.effect_script import deliver_message_script
+    for script in ("", _deliver_effect_config("custom prompt", execution_constraints=text_only)["script"],
+                   deliver_message_script(prompt, lend_temporary_credentials=True),
+                   _deliver_effect_config(prompt, execution_constraints={**text_only, "context": "session"})["script"]):
+        config["script"] = script
+        with pytest.raises(PermissionError):
+            summary.workflow(graph)
