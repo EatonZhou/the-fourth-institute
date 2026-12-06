@@ -421,10 +421,22 @@ function connectStorageResources({ context, signal }) {
       key: () => `home-drive:${portalUsername}`,
       ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "drive"),
       pauseWhenHidden: true,
-      fetch: ({signal}) => window.PortalInstructionClient.execute("GetDeviceStatus", {kind: "drive_storage"}, {signal}),
-      apply: report => { node.innerHTML = driveStorageHtml(report.devices?.[0]); },
+      fetch: ({signal, force}) => window.PortalInstructionClient.execute("GetDeviceStatus", {kind: "drive_storage", refresh: !!force}, {signal}),
+      apply: report => {
+        const expanded = node.querySelector("[data-drive-login]")?.open;
+        node.innerHTML = driveStorageHtml(report.devices?.[0]);
+        const login = node.querySelector("[data-drive-login]");
+        if (login && expanded) login.open = true;
+      },
       onError: () => { node.textContent = window.PortalI18n.t("云盘状态暂不可用"); },
     });
+    node.addEventListener("click", event => {
+      const button = event.target.closest("[data-drive-recheck]");
+      if (button) {
+        button.disabled = true;
+        driveStatusRefresh.refresh({force: true}).catch(() => {}).finally(() => { button.disabled = false; });
+      }
+    }, {signal});
     driveStatusRefresh.start();
     Promise.allSettled([disk.refresh(), driveStatusRefresh.refresh()]);
   });

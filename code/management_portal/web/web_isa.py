@@ -725,11 +725,25 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
         from management_portal.resources import google_cloud_devices
         from management_portal.resources.access import ResourceAccessPolicy
 
-        drive_id = google_cloud_devices.settings().get("drive_device_id")
+        from management_common.principal.principal_core import actor_principal
+        from management_portal import permission_system
+
+        config = google_cloud_devices.settings()
+        drive_id = config.get("drive_device_id")
         if not drive_id or drive_id not in ResourceAccessPolicy().readable_ids([drive_id], actor=inv.caller):
             return {"devices": []}
-        devices = agent_status_backend.get_google_device_status(device_id=drive_id)
-        return {"devices": [{**device, "transfers": google_cloud_devices.active_drive_transfers() or None} for device in devices]}
+        devices = agent_status_backend.get_google_device_status(force_refresh=refresh, device_id=drive_id)
+        reports = []
+        for device in devices:
+            report = {**device, "transfers": google_cloud_devices.active_drive_transfers() or None}
+            if ((device.get("stale") or device.get("status") == "warning")
+                    and actor_principal(inv.caller).kind == "user"
+                    and permission_system.allows_roles(inv.caller, [("@admin", drive_id)])):
+                command = google_cloud_devices.drive_login_command(config)
+                if command:
+                    report["login_command"] = command
+            reports.append(report)
+        return {"devices": reports}
     if inv.argument("kind") == "cloud":
         return {"devices": agent_status_backend.get_google_device_status(force_refresh=refresh, device_id=device_id)}
     if inv.argument("kind") == "disk":

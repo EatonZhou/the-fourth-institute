@@ -1521,3 +1521,5 @@ details[open] > summary .statusDisclosureIcon { transform: rotate(180deg); }
     padding: 10px 12px 12px 19px;
   }
 }
+
+.drive-login-command { display: block; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }

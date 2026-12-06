@@ -201,7 +201,12 @@
       }).join("") : "";
       return window.PortalI18n.html`<div class="agent-status-gpu-card"><strong>Google Drive</strong>
         <div>总量 ${esc(bytes(device.storage_total_bytes))} · 已用 ${esc(bytes(device.storage_used_bytes))} · 可用 ${esc(bytes(device.storage_free_bytes))}</div>
-        ${device.stale ? esc(window.PortalI18n.t("容量为上次观测")) : ""}
+        ${device.stale ? window.PortalI18n.html`<div class="agent-status-muted">连接待检查，容量暂未更新。</div>` : ""}
+        ${device.login_command ? window.PortalI18n.html`<details data-drive-login><summary>重新登录 Google Drive</summary>
+          <p>在连接 Portal 的电脑上打开终端，运行以下命令。需要主机管理员的 SSH 和 sudo 权限。</p>
+          <code class="drive-login-command">${esc(device.login_command)}</code>
+          <p>允许刷新已有授权，选择使用浏览器。在本机浏览器打开终端给出的一次性链接，用原云盘账号登录。终端结束后重新检查连接。</p>
+          <button type="button" class="btn" data-drive-recheck>重新检查连接</button></details>` : ""}
         ${rows || esc(window.PortalI18n.t("暂无可展示的 rclone 传输统计"))}</div>`;
     }
 

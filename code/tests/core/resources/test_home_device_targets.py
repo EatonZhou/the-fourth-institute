@@ -91,6 +91,40 @@ def test_home_drive_checks_resource_visibility_before_collection(monkeypatch):
     assert web_isa.get_device_status(request) == {"devices": []}
 
 
+@pytest.mark.parametrize(("actor", "admin", "stale", "show_login"), [
+    ("operator", True, True, True), ("viewer", False, True, False),
+    ("resident_111111111111", True, True, False), ("operator", True, False, False),
+])
+def test_home_drive_login_uses_live_permission_and_status(monkeypatch, tmp_path, actor, admin, stale, show_login):
+    import shlex
+    from management_common.instance import manifest
+    from management_portal import permission_system
+    from management_portal.resources import google_cloud_devices as drive
+    from management_portal.resources.access import ResourceAccessPolicy
+    from management_portal.web import web_isa
+
+    config_path = tmp_path / "live login.conf"
+    monkeypatch.setattr(manifest, "load", lambda: SimpleNamespace(
+        document={"dependencies": {"drive_login_config": str(config_path)}}, resolve=Path))
+    monkeypatch.setattr(drive, "settings", lambda: {"drive_device_id": "drive", "drive_login_ssh_host": "ops@storage"})
+    monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", lambda self, ids, actor: set(ids))
+    monkeypatch.setattr(permission_system, "allows_roles", lambda caller, roles: admin and roles == [("@admin", "drive")])
+    monkeypatch.setattr(drive, "active_drive_transfers", lambda: None)
+
+    def collect(*, force_refresh, device_id):
+        assert force_refresh and device_id == "drive"
+        return [{"device_id": device_id, "stale": stale, "status": "warning" if stale else "online"}]
+
+    monkeypatch.setattr(status, "get_google_device_status", collect)
+    request = SimpleNamespace(caller=actor, argument={"kind": "drive_storage", "refresh": True}.get)
+    device, = web_isa.get_device_status(request)["devices"]
+    assert ("login_command" in device) == show_login
+    if show_login:
+        ssh = shlex.split(device["login_command"])
+        assert ssh[-2] == "ops@storage" and "127.0.0.1:53682:127.0.0.1:53682" in ssh
+        assert shlex.split(ssh[-1])[-5:] == ["--config", str(config_path), "config", "reconnect", "colab_drive:"]
+
+
 def test_disk_triage_reports_registered_hdd_link_into_workspace_below_size_threshold(tmp_path, monkeypatch):
     from management_portal.resources.workspace import store as workspace_store
 
