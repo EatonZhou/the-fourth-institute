@@ -132,6 +132,18 @@ def test_scheduler_existing_storage_opens_without_repair_or_metadata_gate(change
             reopened.input_control("unknown-control")
 
 
+def assert_scheduler_triggers(connection):
+    rows = connection.execute(
+        "SELECT c.relname,t.tgname,t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid "
+        "WHERE c.relnamespace=current_schema()::regnamespace AND NOT t.tgisinternal"
+    )
+    tables = {"executions", "execution_workers", "capacity_dispatch_state", "capacity_settings",
+              "execution_input_controls"}
+    assert {(r["relname"], r["tgname"], r["tgenabled"]) for r in rows} == {
+        (name, name + "_scheduler_change", "O") for name in tables
+    }
+
+
 @pytest.mark.parametrize("change", [
     "DROP TRIGGER executions_scheduler_change ON executions",
     "ALTER TABLE executions DISABLE TRIGGER executions_scheduler_change",
@@ -143,9 +155,7 @@ def test_scheduler_does_not_install_or_reenable_existing_notifications(change):
     first = Scheduler(accounts=ExecutionAccounts(()))
     with connect(first) as connection:
         # A fresh schema still has its normal notification triggers.
-        assert connection.execute("SELECT count(*) FROM pg_trigger "
-            "WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace) "
-            "AND NOT tgisinternal").fetchone()[0] == 6
+        assert_scheduler_triggers(connection)
         connection.execute(change)
     reopened = Scheduler(accounts=ExecutionAccounts(()))
     assert reopened.latest_runtime_root(["unknown-binding"]) == ""
@@ -167,9 +177,7 @@ def test_scheduler_first_install_after_execution_settings_preserves_settings():
     assert scheduler.latest_runtime_root(["unknown-binding"]) == ""
     assert ExecutionSettings().get() == before
     with connect(scheduler) as connection:
-        assert connection.execute("SELECT count(*) FROM pg_trigger "
-            "WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace) "
-            "AND NOT tgisinternal").fetchone()[0] == 6
+        assert_scheduler_triggers(connection)
 
 
 @pytest.mark.parametrize("state", ["core_missing", "capacity_only", "workers_only"])

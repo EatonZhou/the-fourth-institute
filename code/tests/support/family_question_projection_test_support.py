@@ -3,6 +3,7 @@
 from unittest.mock import Mock
 import pytest
 from management_common.provider.user_input import content_part
+from management_portal.society_service.family.relay_marks import relay_mark
 from management_portal.society_service import execution_client; from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import access as resident_access, conversation_stream as resident_conversation_stream, input_queue_domain as resident_input_queue_domain
 from tests.support.family_facade_test_support import facade, MEMBER, _register_test_member  # noqa: F401
 from tests.support.codex_user_input_test_support import request_params
@@ -15,6 +16,7 @@ def question_round(facade, monkeypatch):
     facade_id = facade['resident_id']
     outer = resident_input_queue_domain.build_message('user', 'Check this', 'CASE-A')
     inner = resident_input_queue_domain.build_message('user', 'Check this', 'CASE-A')
+    inner['business_ref'] = relay_mark(facade_id, outer['message_id'])
     repo.append_message(facade_id, outer)
     repo.append_message(MEMBER, inner)
     repo.set_input_state(facade_id, outer['message_id'], 'queued')

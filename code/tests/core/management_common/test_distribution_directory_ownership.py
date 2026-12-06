@@ -27,7 +27,7 @@ def _snapshot(connection):
     result['registry'] = {
         (row['collection'], row['document_id']): json_value(row['document_json'])
         for row in connection.execute('SELECT collection,document_id,document_json '
-                                      'FROM resource_registry.registry_documents')
+                                      'FROM resource_registry.current_resource_documents')
     }
     return result
 

@@ -247,15 +247,18 @@ def ensure(name: str, *, create_role: bool = False, **options) -> dict:
 
 
 def turn(name: str, **options) -> dict:
-    from ..society_service.workflow.paper_summary import current, ROLE
+    from ..society_service.workflow.paper_summary import current, ROLE, SummarySubmissionDenied
     summary = current()
     if summary is not None:
         if (name != "paper" or options["actor"] != summary.actor or options.get("resident_scope") != ROLE
                 or options.get("business_ref") != summary.job_id or options.get("cwd")):
-            raise PermissionError("Paper summary request does not match its admitted task")
+            raise SummarySubmissionDenied("Paper summary request does not match its admitted task")
         options.pop("workflow")
-        summary.state()
-        workflow, _ = summary.workflow()
+        try:
+            summary.state()
+            workflow, _ = summary.workflow()
+        except PermissionError as exc:
+            raise SummarySubmissionDenied(str(exc)) from exc
         bindings = {"workflow_binding": workflow,
                     "resident_binding": {key: workflow[key] for key in ("resident_id", "lineage_id")}}
     else:

@@ -274,27 +274,23 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
         'title': 'Selected', 'nodes': [{**_worker(WORK_A), 'control_kind': 'filter',
             'control_settings': {'branches': ['pass'], 'semantic_prompt': 'Portable gate'}}], 'edges': [],
         'program': {'components': [{'id': 'effect_012345abcdef', 'kind': 'effect',
-                                  'config': {'script': 'output status="ready"', 'endpoints': []}}], 'wires': []},
+                                  'config': {'script': 'output status="ready"', 'endpoints': []}},
+                                  {'id': 'blackboard_012345abcdef', 'kind': 'blackboard', 'config': {}}], 'wires': []},
     }, ACTOR)['lineage_id']
     sibling = lifecycle.create_lineage({'title': 'Other', 'nodes': [_worker(WORK_B)], 'edges': []}, ACTOR)['lineage_id']
     database = aggregate.lineage_catalog_store().state_store.database
     with database.transaction() as writer:
         writer.execute("UPDATE lineages SET runtime_revision=17 WHERE lineage_id=%s", (selected,))
-        writer.execute("UPDATE residents SET description='Portable description' WHERE resident_id=%s", (WORK_A,))
         writer.execute("""
-            INSERT INTO resident_execution_configuration(resident_id, execution_settings_json)
-            VALUES (%s, '{"mode":"portable"}') ON CONFLICT (resident_id)
-            DO UPDATE SET execution_settings_json=excluded.execution_settings_json
+            UPDATE residents SET description='Portable description',
+                execution_settings_json='{"model":"portable"}', fork_mode='copy', recent_rounds=7
+            WHERE resident_id=%s
         """, (WORK_A,))
         writer.execute("""
-            INSERT INTO resident_derivations(resident_id, fork_mode, recent_rounds)
-            VALUES (%s, 'copy', 7) ON CONFLICT (resident_id)
-            DO UPDATE SET fork_mode=excluded.fork_mode,recent_rounds=excluded.recent_rounds
-        """, (WORK_A,))
-        writer.execute("""
-            INSERT INTO lineage_blackboards(board_id,lineage_id,title)
-            VALUES ('blackboard_012345abcdef',%s,'Outside portable structure')
-        """, (selected,))
+            INSERT INTO blackboard_entries(board_id,seq,entry_id,author_id,created_at,body)
+            VALUES ('blackboard_012345abcdef',1,'entry-1',%s,now(),'Outside portable structure')
+        """, (ACTOR,))
+
 
     with read_snapshot() as source:
         assert all(set(source.tables['society', name].columns) == set(columns)
@@ -311,7 +307,9 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
         rows['workspace', 'workspaces'] = source.rows(
             'workspace', 'workspaces', predicates={'workspace_id': workspace_ids},
         )
+        assert rows['society', 'residents'][0]['execution_settings_json'] == {'model': 'portable'}
         source.prepare_references(rows, [])
+        assert 'execution_settings_json' not in rows['society', 'residents'][0]
         # The standalone fixture also packages source-side trigger DDL's
         # directory dependency, without including any rows from that schema.
         source.schemas['directory_lifecycle'] = _database_schema('directory_lifecycle')
@@ -324,16 +322,14 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
         assert target.execute('SELECT resident_id, description FROM society.residents').fetchall() == [
             (WORK_A, 'Portable description'),
         ]
-        assert target.execute('SELECT execution_settings_json FROM society.resident_execution_configuration').fetchone() == (
-            {'mode': 'portable'},
-        )
-        assert target.execute("SELECT node_id, control_kind, control_settings_json->>'semantic_prompt' FROM society.lineage_decision_nodes").fetchall() == [
+        assert target.execute('SELECT execution_settings_json FROM society.residents').fetchone() == (None,)
+        assert target.execute("SELECT node_id, control->>'control_kind', control->'control_settings'->>'semantic_prompt' FROM society.lineage_nodes WHERE control IS NOT NULL").fetchall() == [
             (WORK_A, 'filter', 'Portable gate'),
         ]
-        assert target.execute('SELECT fork_mode, recent_rounds FROM society.resident_derivations').fetchone() == ('copy', 7)
-        assert target.execute("SELECT config_json->>'script' FROM society.lineage_components").fetchone() == (
+        assert target.execute('SELECT fork_mode, recent_rounds FROM society.residents').fetchone() == ('copy', 7)
+        assert target.execute("SELECT config_json->>'script' FROM society.lineage_components WHERE node_id='effect_012345abcdef'").fetchone() == (
             'output status="ready"',
         )
-        assert target.execute('SELECT count(*) FROM society.lineage_blackboards').fetchone() == (0,)
+        assert target.execute('SELECT count(*) FROM society.blackboard_entries').fetchone() == (0,)
         assert target.execute('SELECT count(*) FROM society.resident_sessions').fetchone() == (0,)
         assert target.execute("SELECT to_regnamespace('society_releasing')").fetchone() == (None,)

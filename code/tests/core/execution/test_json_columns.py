@@ -34,7 +34,7 @@ from management_portal.society_service.resident.conversation_stream import Resid
 from management_portal.society_service.service_invocation_store import ServiceInvocationStore
 from management_portal.society_service.state_store import LineageDataStore, create_lineage_data_schema
 from management_portal.workbench.integration.resource_index_backend import IndexStore
-from management_portal.resources.registry_store import RegistryStore
+from management_portal.resources.registry_store import RegistryStore, collection_table
 from management_portal.runtime.service_invocation_contract import ServiceInvocationConflict
 from tests.support.database_test_support import register_owned_workspace
 from tests.support.agent_data_store_test_support import _chat
@@ -250,7 +250,7 @@ def test_installed_registry_reads_and_writes_jsonb_documents():
     """注册文档按现行 JSONB 合同持久化，单读、批读和增量读得到相同数据。"""
     store = RegistryStore()
     store.install()
-    collection = "test_untyped"
+    collection = "aibackend"
     with store.writer(collection) as writer:
         writer.put(collection, RESIDENT, {"title": "a\x00b", "tags": ["x"]})
         assert writer.get(collection, RESIDENT) == {"title": "a�b", "tags": ["x"]}
@@ -258,7 +258,7 @@ def test_installed_registry_reads_and_writes_jsonb_documents():
     assert store.get_many(collection, [RESIDENT]) == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
     assert store.changes_since(collection, 0)[1] == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
     with store.database.read() as connection:
-        assert column_types(connection, "registry_documents", ("document_json",)) == {
+        assert column_types(connection, collection_table(collection), ("document_json",)) == {
             "document_json": "jsonb"
         }
 
@@ -283,10 +283,8 @@ def test_resource_index_reloads_installed_jsonb_records():
 
 
 PROGRAM_COLUMNS = {
-    "event_source_progress": ("checkpoint_json",), "pending_event_deliveries": ("delivery_json",),
-    "workspace_handoff_work": ("progress_json",), "component_work": ("checkpoint_json",),
-    "pending_expiry_notices": ("notice_json",), "resident_delivery_profiles": ("checkpoint_json",),
-    "context_absorption_work": ("progress_json",),
+    "lineage_program_work": ("payload",),
+    "workspace_handoff_work": ("progress_json",),
 }
 
 
@@ -356,7 +354,10 @@ def test_trigger_path_accepts_retried_native_occurrence():
 
 def test_input_scope_accepts_same_native_grant(monkeypatch, guarded_lineage_database):
     database = guarded_lineage_database
-    database.write(_prepare_retired_identity)
+    database.write(lambda connection: connection.execute(
+        "INSERT INTO residents(resident_id,title,owned_workspace_id) VALUES (%s,%s,%s)",
+        (RESIDENT, RESIDENT, register_owned_workspace(connection, RESIDENT)),
+    ))
     monkeypatch.setattr(resident_input_scope, "_database", lambda: database)
     grant = {"resident_id": RESIDENT, "message_id": "message_a", "actor": "user_a"}
     resident_input_scope.register(**grant, profile={"b": [1], "a": "x"})

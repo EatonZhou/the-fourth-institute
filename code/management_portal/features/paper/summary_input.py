@@ -1,7 +1,7 @@
 """Persist one summary input at admission and resume its original receipt."""
 import re
 
-from ...society_service.workflow.paper_summary import summary_scope
+from ...society_service.workflow.paper_summary import SummarySubmissionDenied, summary_scope
 from ... import permission_system
 from ...resources import get_resource_service
 from . import projection as projection
@@ -18,11 +18,12 @@ MAX_RECHECK_SECONDS = 60
 
 def confirmation_failure(state, exc, now):
     receipt = state.get("receipt") or {}
-    if isinstance(exc, WorkflowFailed) or (
+    rejected = isinstance(exc, (WorkflowFailed, SummarySubmissionDenied))
+    if rejected or (
             isinstance(exc, projection.PaperInputIdentityError) and not receipt.get("input_message_id")):
         reason = str(getattr(exc, "handle", {}).get("submission_reason") or exc)
         receipt = {**receipt, "submission_reason": reason}
-        if isinstance(exc, WorkflowFailed):
+        if rejected:
             receipt["submission_state"] = "not_submitted"
         return {"status": "error", "step": "error", "finished_at": now, "error": reason,
                 "summary_input": {**state, "receipt": receipt}}

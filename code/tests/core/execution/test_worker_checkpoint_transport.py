@@ -84,6 +84,7 @@ class SchedulerProbe:
     def __init__(self):
         self.calls = defaultdict(list)
         self.hooks = {}
+        self.renewed = threading.Event()
         self.stopped = threading.Event()
 
     def invoke(self, name, *args):
@@ -108,7 +109,9 @@ class SchedulerProbe:
         return self.invoke("control", *args)
 
     def heartbeat(self, *args):
-        return self.invoke("heartbeat", *args)
+        result = self.invoke("heartbeat", *args)
+        self.renewed.set()
+        return result
 
     def finish(self, result, claim_token):
         self.invoke("finish", result, claim_token)
@@ -174,6 +177,8 @@ def test_checkpoint_retry_keeps_heartbeat_live_and_preserves_uncertain_write(fau
     def write(*args):
         observations.append(len(probe.scheduler.calls["heartbeat"]))
         if len(observations) == 1:
+            probe.scheduler.renewed.clear()
+            assert probe.scheduler.renewed.wait(5), "checkpoint outage stalled lease renewal"
             # Unknown includes the case where the first write DID commit.
             if fault is ExecutionResponseUnknown:
                 persisted.append(deepcopy(args[-1]))
@@ -300,6 +305,8 @@ def test_start_can_recover_before_running_provider_once(fault):
         heartbeats.append(len(probe.scheduler.calls["heartbeat"]))
         assert not probe.invocations
         if len(heartbeats) == 1:
+            probe.scheduler.renewed.clear()
+            assert probe.scheduler.renewed.wait(5), "start outage stalled lease renewal"
             raise fault("start reply unavailable")
         return {"status": "running"}
 

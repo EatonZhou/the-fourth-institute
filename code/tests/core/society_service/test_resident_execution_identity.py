@@ -13,9 +13,12 @@ AT = "2026-10-14T00:00:00Z"
 
 
 def preparation(message="msg_primary"):
-    return {**work.new_item({"message_id": message, "role": "user", "author_id": "sample_admin",
+    item = {**work.new_item({"message_id": message, "role": "user", "author_id": "sample_admin",
                             "content_parts": [{"type": "text", "text": "inspect"}]}, "inspect", "inspect", AT),
             "actor": "sample_admin"}
+    job = {}
+    work.promote_queue_item(job, item, [], AT)
+    return job
 
 
 def test_prepare_cancel_retains_one_execution_and_input(resident_record):

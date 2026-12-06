@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common.operation.errors import OperationError
+from management_portal.hatg.contracts import InstructionContext
 from management_portal.society_service.lineage import execution_authority as locks
 from management_portal.society_service.lineage import program_execution as owner
 from management_portal.society_service.lineage import primitives as lineage_primitives; from management_portal.society_service.resident import intake_admission as intake
@@ -48,10 +49,7 @@ def test_route_preparation_releases_authority_and_fences_changed_route(tmp_path,
         resident=SimpleNamespace(send_node_message=send, register_program_agent_invocation=register),
     )
     monkeypatch.setattr(owner, '_compiled_program', lambda g: g['program'])
-    monkeypatch.setattr(owner.wire_delivery_budget, 'reserve', lambda *a: {'status': 'reserved', 'instruction_id': 'inst_lin_0123456789abcdef0123'})
-    monkeypatch.setattr(owner.wire_delivery_budget, 'accept', lambda *a: None)
-    monkeypatch.setattr(owner.wire_delivery_budget, 'release', lambda *a: None)
-    monkeypatch.setattr(owner.lineage_instruction_context, 'resident_context', lambda *a, **k: SimpleNamespace(caller='sample_admin'))
+    monkeypatch.setattr(owner.lineage_instruction_context, 'resident_context', lambda *a, **k: InstructionContext(caller='sample_admin', entry='lineage'))
     monkeypatch.setattr(family_familize, 'facade_speaking_to', lambda *a: '')
     event = lineage_primitives.make_event('manual.triggered', payload={})
     invocation = {'source_wire_id': 'wire_test', 'source_id': 'source', 'prompt': 'hello',

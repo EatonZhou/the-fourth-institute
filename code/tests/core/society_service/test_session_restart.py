@@ -54,6 +54,29 @@ def test_model_api_restart_defaults_to_current_api_profile(monkeypatch):
     assert target.route == 'test-api'
 
 
+@pytest.mark.parametrize(("role", "transition", "automatic", "on_close", "admitted"), [
+    ("steward", "quota:sample", True, False, True),
+    ("member", "quota:sample", True, False, False),
+    ("member", "quota:sample", True, True, True),
+    ("member", "quota:rejected:input", True, False, True),
+    ("steward", "quota:rejected:input", False, True, False),
+    ("steward", "manual-close", True, True, False),
+])
+def test_restart_admission_obeys_the_current_quota_close(monkeypatch, role, transition, automatic, on_close, admitted):
+    record, operations, _ = _restart_domain(monkeypatch)
+    record.update(family={"role": role}, intake_open=False, intake_transition_id=transition,
+                  execution_settings={"auto_switch_on_quota": automatic, "switch_on_quota_close": on_close})
+    monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: record)
+    # Request the current route so successful admission can be observed without starting a session.
+    body = {"operation": "switch_account", "target_account": record["backend_route_id"], "idempotency_key": "quota-switch"}
+    def restart(expected):
+        return resident_restart_domain.restart_resident_session(record["resident_id"], record["resident_id"], body,
+            portal_reason="quota_switch", intake_transition_id=expected)
+    assert restart("quota:superseded")["status"] == "superseded"
+    assert restart(transition)["status"] == ("completed" if admitted else "superseded")
+    assert operations == []
+
+
 def test_api_account_switch_keeps_portal_owned_history_without_import():
     from management_portal.society_service.resident import session_preservation as preservation
     source = {'provider': 'provider_api', 'account_id': 'api-a', 'has_session': False}

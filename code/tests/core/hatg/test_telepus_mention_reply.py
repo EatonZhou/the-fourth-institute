@@ -82,7 +82,8 @@ def test_excerpt_author_truncation_and_attachment_placeholders(mentions):
 
 
 @pytest.mark.parametrize('failure', ['denied', 'missing', 'retracted', 'network'])
-def test_read_failure_preserves_pending_and_never_sends(mentions, failure, capsys):
+def test_read_failure_preserves_pending_and_never_sends(mentions, failure, capsys, caplog):
+    caplog.set_level("INFO", logger="management_portal.features.telepus.router_store")
     r = mentions
     enable(r, mention=True)
     add(r, 'one')
@@ -98,7 +99,8 @@ def test_read_failure_preserves_pending_and_never_sends(mentions, failure, capsy
 
 
 @pytest.mark.parametrize('kind', ['svr_id', 'msg_id', 'full_text', 'excerpt'])
-def test_quote_routes_as_bound_user_with_original_quote_and_safe_audit(mentions, kind, capsys):
+def test_quote_routes_as_bound_user_with_original_quote_and_safe_audit(mentions, kind, capsys, caplog):
+    caplog.set_level("INFO", logger="management_portal.features.telepus.router_store")
     r = mentions
     enable(r, mention=True)
     add(r, 'one')
@@ -114,9 +116,11 @@ def test_quote_routes_as_bound_user_with_original_quote_and_safe_audit(mentions,
     assert key['key'].startswith('weixin-chatroom:')
     assert '✅ 已发到' in sent_text(r) and not r.portal.delivered
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', 'audit_events', task_table()):
+        assert c.execute("SELECT to_regclass(current_schema() || '.audit_events')").fetchone()[0] is None
+        for table in ('notification_deliveries', task_table()):
             assert 'PRIVATE TEXT' not in str(c.execute('SELECT * FROM ' + table).fetchall())
     assert 'PRIVATE TEXT' not in str(capsys.readouterr())
+    assert 'PRIVATE TEXT' not in caplog.text
 
 
 def test_multiple_excerpt_matches_not_adopted_and_other_user_isolated(mentions):

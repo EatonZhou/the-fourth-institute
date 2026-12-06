@@ -59,7 +59,7 @@ def test_execution_contract_round_trip(namespace, kind):
     parsed = type(obj).from_payload(payload)
     assert parsed.to_payload() == original
     if kind == 'request':
-        assert ExecutionRequest.from_payload({**payload, 'schema_version': True}).schema_version is True
+        assert ExecutionRequest.from_payload({**payload, 'schema_version': True}).to_payload()['schema_version'] is True
         with pytest.raises(ValueError, match="identity"):
             ExecutionRequest.from_payload({**payload, 'identity': {**payload['identity'], 'actor': 'other'}})
         with pytest.raises(ValueError, match="input media"):

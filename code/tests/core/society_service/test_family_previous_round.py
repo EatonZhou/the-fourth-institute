@@ -68,7 +68,7 @@ def test_only_positive_relation_injects_previous_round_and_keeps_original(exchan
     record = resident_record_domain.find_resident(family['right'])
     job = resident_execution_work.read(record)
     queued = next(item for item in [job, *resident_execution_work.normalized_queue(job)]
-                  if item['user_message_id'] == result['message_id'])
+                  if item.get('user_message_id') == result['message_id'])
     assert queued['raw_message'] == '请这样修改'
     copied = resident_conversation_stream.get_repository().message(family['right'], result['message_id'])
     assert copied['content_parts'] == before['content_parts'] and copied['author_id'] == before['author_id']
@@ -162,7 +162,7 @@ def test_reassignment_carries_same_confirmed_background(exchange):
     record = resident_record_domain.find_resident(family['wrong'])
     job = resident_execution_work.read(record)
     selected = next(item for item in [job, *resident_execution_work.normalized_queue(job)]
-                    if item['user_message_id'] == result['message_id'])
+                    if item.get('user_message_id') == result['message_id'])
     assert reply in selected['runtime_context'] and selected['raw_message'] == '请这样修改'
 
 
@@ -184,6 +184,6 @@ def test_nested_relay_retains_one_outer_previous_round(exchange, monkeypatch):
     record = resident_record_domain.find_resident(family['wrong'])
     job = resident_execution_work.read(record)
     selected = next(item for item in [job, *resident_execution_work.normalized_queue(job)]
-                    if item['user_message_id'] == result['message_id'])
+                    if item.get('user_message_id') == result['message_id'])
     assert reply in selected['runtime_context'] and previous in selected['runtime_context']
     assert selected['runtime_context'].count('Family 已确认本请求') == 1

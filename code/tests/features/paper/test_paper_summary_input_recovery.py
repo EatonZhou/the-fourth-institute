@@ -293,6 +293,23 @@ def test_background_confirmation_expires_once_without_redelivery(env, monkeypatc
     assert sent.call_count == 1
 
 
+def test_changed_binding_ends_new_submission_with_original_reason(env, monkeypatch):
+    from management_portal.society_service.workflow import paper_summary
+    from management_portal.workbench import native
+
+    sent, _ = env
+    sent.side_effect = lambda **options: native.turn("paper", workflow={"name": "paper:summary"}, **options)
+    monkeypatch.setattr(paper_summary.Summary, "workflow", Mock(side_effect=PermissionError("Paper summary workflow has changed")))
+    with pytest.raises(paper_summary.SummarySubmissionDenied):
+        run()
+    job = read_job()
+    assert job["status"] == "error"
+    assert job["error"] == "Paper summary workflow has changed"
+    assert job["summary_input"]["receipt"]["submission_state"] == "not_submitted"
+    assert summaries.run_task(JOB, {"paper_id": PAPER, "actor": ACTOR}) is None
+    assert sent.call_count == 1
+
+
 def test_explicit_summary_rejection_retains_locator_and_reason(env):
     from management_portal.society_service.workflow.lineage_workflows import WorkflowFailed
     sent, _ = env

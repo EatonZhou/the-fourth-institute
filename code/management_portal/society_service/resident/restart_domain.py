@@ -9,6 +9,7 @@ from .restart_handoff import can_preserve as can_preserve_restart_input
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_domain as resident_execution_domain, execution_provider as resident_execution_provider, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain, state as resident_state
 from ..domain_ports import execution_port
 from .access import manage_refusal
+from .intake_reason import should_switch_closed_account
 from .lifecycle import LifecycleStepPending
 from management_common.actor_identity import canonical_actor_id
 from management_portal.execution.accounts.accounts import resolve_account_configuration, runtime_configuration_catalog
@@ -352,9 +353,7 @@ def restart_resident_session(
         if not portal_reason and not resident_access.can_manage(record, actor_id):
             raise manage_refusal(record)
         if portal_reason == "quota_switch" and intake_transition_id:
-            settings = record.get("execution_settings") or {}
-            if (record.get("intake_transition_id") != intake_transition_id or record.get("intake_open") is not False
-                    or not settings.get("auto_switch_on_quota") or not settings.get("switch_on_quota_close")):
+            if record.get("intake_transition_id") != intake_transition_id or not should_switch_closed_account(record):
                 return {"status": "superseded"}
             previous = record.get("session_restart") or {}
             if previous.get("request_id") == request_id or previous.get("status") == "accepted":

@@ -30,7 +30,7 @@ def marker_store(request, monkeypatch):
         reopen = registry.RegistryStore
 
         table, suffix = "registry_meta", "resource-registry.v2"
-        rows_table = "registry_documents"
+        rows_table = registry.collection_table("aibackend")
     else:
         monkeypatch.setattr(resource_index_store, "resource_database_schema", lambda: schema)
         resource_index_store.install_index_schema()
@@ -51,13 +51,19 @@ def marker(database, table):
     return next(row for row in snapshot(database, table) if row["key"] == "schema")
 
 
+def create_historical_marker(database, table, value):
+    with database.transaction() as connection:
+        connection.execute(f"CREATE TABLE {table}(key text PRIMARY KEY,value text NOT NULL)")
+        connection.execute(f"INSERT INTO {table} VALUES ('schema',%s)", (value,))
+
+
 def test_new_store_writes_tfi_marker_and_reopen_is_read_only(marker_store):
-    _kind, database, reopen, table, suffix, _rows = marker_store
-    reopen()
-    before = marker(database, table)
-    assert before["value"] == "tfi." + suffix
-    reopen()
-    assert marker(database, table) == before
+    _, database, reopen, table, _, rows = marker_store
+    for _ in range(2):
+        reopen()
+        with database.snapshot() as connection:
+            assert connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None
+            assert connection.execute("SELECT to_regclass(%s)", (rows,)).fetchone()[0] is not None
 
 
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
@@ -68,13 +74,12 @@ def test_existing_marker_and_documents_keep_value_and_xmin(marker_store, namespa
     if kind == "registry":
         with database.transaction() as connection:
             connection.execute(
-                "INSERT INTO registry_documents VALUES ('fixture', 'original', 17, %s)",
+                f"INSERT INTO {rows}(collection,document_id,revision,document_json) VALUES ('aibackend', 'original', 17, %s)",
                 ('{"schema":"archive.fixture.v1","value":"unchanged"}',),
             )
     else:
         store.publish_snapshot("skill", [_record("skill_0123456789ab", "skill", adapter="skill")], {})
-    with database.transaction() as connection:
-        connection.execute(f"UPDATE {table} SET value=%s WHERE key='schema'", (namespace + "." + suffix,))
+    create_historical_marker(database, table, namespace + "." + suffix)
     before_marker, before_rows = marker(database, table), snapshot(database, rows)
     reopened = reopen()
     assert marker(database, table) == before_marker
@@ -82,7 +87,7 @@ def test_existing_marker_and_documents_keep_value_and_xmin(marker_store, namespa
     if kind == "index":
         assert reopened.internal_get("skill_0123456789ab")["resource_id"] == "skill_0123456789ab"
     else:
-        assert reopened.get("fixture", "original") == {"schema": "archive.fixture.v1", "value": "unchanged"}
+        assert reopened.get("aibackend", "original") == {"schema": "archive.fixture.v1", "value": "unchanged"}
     reopen()
     assert marker(database, table) == before_marker
     assert snapshot(database, rows) == before_rows
@@ -97,16 +102,15 @@ def test_marker_name_version_or_prefix_does_not_gate_reads_or_rewrite(marker_sto
     kind, database, reopen, table, _suffix, rows = marker_store
     store = reopen()
     if kind == "registry":
-        with store.writer("fixture") as writer:
-            writer.put("fixture", "original", {"value": "unchanged"})
+        with store.writer("aibackend") as writer:
+            writer.put("aibackend", "original", {"value": "unchanged"})
     else:
         store.publish_snapshot("skill", [_record("skill_0123456789ab", "skill", adapter="skill")], {})
-    with database.transaction() as connection:
-        connection.execute(f"UPDATE {table} SET value=%s WHERE key='schema'", (value,))
+    create_historical_marker(database, table, value)
     before_marker, before_rows = marker(database, table), snapshot(database, rows)
     reopened = reopen()
     if kind == "registry":
-        assert reopened.get("fixture", "original") == {"value": "unchanged"}
+        assert reopened.get("aibackend", "original") == {"value": "unchanged"}
     else:
         assert reopened.internal_get("skill_0123456789ab")["resource_id"] == "skill_0123456789ab"
     assert marker(database, table) == before_marker

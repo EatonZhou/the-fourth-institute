@@ -710,11 +710,9 @@ def test_replay_uses_same_receipt_only_while_the_bound_task_is_live(active):
 
 
 def test_deleted_resident_cannot_use_retained_execution_work(active):
-    from management_common.directory.cleanup_store import get_directory_cleanup_store
-
-    with active.repository.state_store.database.transaction() as connection:
-        get_directory_cleanup_store().lock(connection)
-        connection.execute("UPDATE residents SET deleted_at=now() WHERE resident_id=%s", (active.resident,))
+    active.repository.state_store.remove_residents([{
+        "resident_id": active.resident, "deleted_at": "2026-11-03T00:02:00Z", "deleted_by": "lender",
+    }])
     with pytest.raises(PermissionError, match="live Resident"):
         conversation.request_permission(active.inv)
     assert not active.calls

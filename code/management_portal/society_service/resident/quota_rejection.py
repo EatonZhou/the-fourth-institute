@@ -97,9 +97,9 @@ def recover(task_id, payload):
                 input_queue_domain.commit_resident_intake_state(record, "open")
         wake_execution_binding(rid)
         return
-    settings = current.get("execution_settings") or {}
-    if account and settings.get("auto_switch_on_quota"):
-        if observer._migrate_closed(catalog.get_catalog(), current, settings, account, accounts):
+    from .intake_reason import should_switch_closed_account
+    if account and should_switch_closed_account(current):
+        if observer._migrate_closed(catalog.get_catalog(), current, current["execution_settings"], account, accounts):
             return 5
     if (current.get("family") or {}).get("role") == "steward":
         from .work_recovery import _notify_steward_blocked

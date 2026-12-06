@@ -135,12 +135,15 @@ def test_all_finished_fires_once_per_run_whose_named_residents_all_completed(mon
     """所有指定 Resident 在同一次运行中都完成时，每次运行产生一个 residents.all_finished"""
     from management_portal.society_service.lineage import path_notifications as notifications, domain, program_occurrences
 
+    from management_portal.society_service.state_store import get_lineage_data_store
+
     source = {"event_type": "residents.all_finished", "resident_ids": [ALICE, BOB]}
     monkeypatch.setattr(notifications, "definition_from_connection", lambda *_: {})
     monkeypatch.setattr(notifications, "_compiled_program", lambda _: {"event_sources": {"watch": source}})
     done = [{"node_id": node, "status": "completed"} for node in (ALICE, BOB)]
     def pending(path, steps):
-        return notifications.finished_items_in(None, lineage_id, path, steps, "2026-12-01T00:00:00Z")
+        with get_lineage_data_store().database.transaction() as connection:
+            return notifications.finished_items_in(connection, lineage_id, path, steps, "2026-12-01T00:00:00Z")
 
     assert not pending("partial", done[:1])
     assert not pending("open", [*done, {"node_id": BOB, "status": "running"}])

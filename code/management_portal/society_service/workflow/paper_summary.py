@@ -9,6 +9,10 @@ ROLE = "paper:summary"
 _current = ContextVar("paper_summary", default=None)
 
 
+class SummarySubmissionDenied(PermissionError):
+    """The summary binding was refused before the first handoff to the Resident."""
+
+
 @dataclass(frozen=True)
 class Summary:
     paper_id: str

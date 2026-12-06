@@ -164,28 +164,38 @@ def test_resident_family_and_lineage_display(domains, monkeypatch):
             assert resident()["title"] == "Transient"
             raise ValueError("rollback")
         assert resident()["title"] == "Alice"
-        workspace = get_workspace_store()
-        with observed(clock, workspace.database.schema + ":workspace:" + WID), workspace.database.transaction() as c:
-            c.execute("UPDATE workspaces SET path=path || '-moved'")
+    workspace = get_workspace_store()
+    with observed(clock, workspace.database.schema + ":workspace:" + WID), workspace.database.transaction() as c:
+        c.execute("UPDATE workspaces SET path=path || '-moved'")
+    with read_snapshot_scope():
         assert resident()["owned_workspace"]["path"].endswith("-moved")
-        with observed(clock, db.schema + ":lineage:" + LID), db.transaction() as c:
-            c.execute("UPDATE lineages SET title='Moved',revision=2")
+    with observed(clock, db.schema + ":lineage:" + LID), db.transaction() as c:
+        c.execute("UPDATE lineages SET title='Moved',revision=2")
+    with read_snapshot_scope():
         assert resident()["lineage_title"] == "Moved"
         assert definitions.lineage_snapshot(LID)[0]["title"] == "Moved"
-        with observed(clock, db.schema + ":resident:" + RID), db.transaction() as c:
-            c.execute("INSERT INTO families(family_id,lineage_id,title,goal,resource_id,created_at,updated_at) VALUES (%s,%s,'F','','family_000000000001',now(),now())", (FID,LID))
-            c.execute("INSERT INTO family_residents VALUES (%s,%s,'facade')", (FID,RID))
+    with observed(clock, db.schema + ":resident:" + RID), db.transaction() as c:
+        c.execute("INSERT INTO families(family_id,lineage_id,title,goal,resource_id,created_at,updated_at) VALUES (%s,%s,'F','','family_000000000001',now(),now())", (FID,LID))
+        c.execute("INSERT INTO family_residents VALUES (%s,%s,'facade')", (FID,RID))
+    with read_snapshot_scope():
         assert resident()["family"]["family_id"] == FID
-        member = "resident_000000000002"
-        with observed(clock, db.schema + ":family:" + FID), db.transaction() as c:
-            c.execute("INSERT INTO residents(resident_id,deleted_at) VALUES (%s,now())", (member,))
-            c.execute("INSERT INTO family_residents VALUES (%s,%s,'member')", (FID,member))
+    member = "resident_000000000002"
+    member_workspace = "workspace_000000000002"
+    with workspace.database.transaction() as c:
+        c.execute("INSERT INTO workspaces(workspace_id,path,title,owner_id,created_at,updated_at) "
+                  "SELECT %s,path || '-member','Member',%s,now(),now() FROM workspaces WHERE workspace_id=%s",
+                  (member_workspace, member, WID))
+    with observed(clock, db.schema + ":family:" + FID), db.transaction() as c:
+        c.execute("INSERT INTO residents(resident_id,owned_workspace_id) VALUES (%s,%s)", (member,member_workspace))
+        c.execute("INSERT INTO family_residents VALUES (%s,%s,'member')", (FID,member))
+    with read_snapshot_scope():
         assert roster.relay_target_ids({"resident_id": RID}) == [member]
         with patch.object(roster.facade_members,"read_rosters", side_effect=AssertionError("warm roster SQL")):
             assert roster.relay_target_ids({"resident_id": RID}) == [member]
-        key = _database_schema("agent") + ":observation:" + RID
-        with observed(clock, key), portal_database(schema="agent").transaction() as c:
-            c.execute("INSERT INTO agents(agent_id,current_execution_id,current_status,current_version) VALUES (%s,'x','running',1)", (RID,))
+    key = _database_schema("agent") + ":observation:" + RID
+    with observed(clock, key), portal_database(schema="agent").transaction() as c:
+        c.execute("INSERT INTO agents(agent_id,current_execution_id,current_status,current_version) VALUES (%s,'x','running',1)", (RID,))
+    with read_snapshot_scope():
         assert definitions.lineage_snapshot(LID)[1]["nodes"][RID]["status"] == "running"
 
 

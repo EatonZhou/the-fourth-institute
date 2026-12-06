@@ -354,7 +354,7 @@ def test_resident_tools_keep_execution_identity_across_concurrent_turns(tmp_path
     monkeypatch.setattr(accounts, "account_runtime", lambda *_: tmp_path)
     both = threading.Barrier(2)
 
-    def observe(caller, arguments, *, execution_id, call_id):
+    def observe(caller, arguments, *, execution_id, call_id, resource_lifecycle_id):
         assert arguments["instruction"] == "GetResident"
         both.wait(timeout=4)
         return {"caller": caller, "execution": execution_id}

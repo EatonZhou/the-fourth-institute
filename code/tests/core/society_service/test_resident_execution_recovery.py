@@ -250,8 +250,13 @@ def test_lineage_projects_terminal_execution_without_harness_recovery(resident_r
     message_id = 'msg_123456789abcdef0123456789abcdef0'
     user_item = resident_input_queue_domain.resident_user_message(resident_id, 'isolated original task', 'CASE-A', message_id=message_id)
     repository.commit_user_message(resident_id, user_item)
-    job = resident_execution_work.new_item(user_item, 'isolated original task', 'isolated original task', resident_domain_common.now_iso(), prompt_cwd=str(resident_record['default_cwd']))
-    job.update({'actor': 'CASE-A', 'queue': []})
+    admitted_at = resident_domain_common.now_iso()
+    item = resident_execution_work.new_item(
+        user_item, 'isolated original task', 'isolated original task', admitted_at,
+        prompt_cwd=str(resident_record['default_cwd']),
+    )
+    job = {}
+    resident_execution_work.promote_queue_item(job, {**item, 'actor': 'CASE-A'}, [], admitted_at)
     original_job_id = job['execution_id']
     resident_execution_work.write(resident_record, job)
     prepared = resident_execution_domain._prepare_resident_continuation(resident_record)

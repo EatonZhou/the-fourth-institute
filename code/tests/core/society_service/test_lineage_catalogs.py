@@ -50,8 +50,8 @@ def test_stop_reads_only_access_facts_and_rejects_missing_members(monkeypatch):
             LINEAGE_ID, {**payload, "resident_id": "resident_bbbbbbbbbbbb"}, "sample_admin")
     with pytest.raises(PermissionError):
         lineage_resident_controls.cancel_lineage_resident_execution(LINEAGE_ID, payload, "")
-    store.database.write(lambda connection: connection.execute(
-        "UPDATE residents SET deleted_at=%s WHERE resident_id=%s", ("2026-10-13T00:00:00Z", resident_id)))
+    store.remove_residents([{"resident_id": resident_id, "deleted_at": "2026-10-13T00:00:00Z",
+                             "deleted_by": "sample_admin"}])
     with pytest.raises(ValueError, match="Agent 节点"):
         lineage_resident_controls.cancel_lineage_resident_execution(LINEAGE_ID, payload, "sample_admin")
     assert len(cancelled) == 1

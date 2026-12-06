@@ -11,6 +11,7 @@ from .resident import record_domain as resident_record_domain, session_credits a
 from .family import low_quota
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
+from .resident.intake_reason import should_switch_closed_account
 from .resident.quota_account_routes import _resident_quota_account_resolver
 
 
@@ -162,14 +163,11 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
             if _needs_change(record, target):
                 if _apply(record, target, account_id, account, resolve, binding, released=released):
                     record = catalog.get_admission(record["resident_id"])
-            if target == "closed" and record.get("intake_open") is False and (
-                    record.get("intake_transition_id") or "").startswith("quota:"):
-                settings = record.get("execution_settings") or {}
-                if settings.get("auto_switch_on_quota") and (settings.get("switch_on_quota_close") or (record.get("family") or {}).get("role") == "steward"):
-                    try:
-                        _migrate_closed(catalog, record, settings, account, accounts)
-                    except Exception:
-                        logging.getLogger(__name__).exception("Quota close migration deferred for %s", record["resident_id"])
+            if target == "closed" and should_switch_closed_account(record):
+                try:
+                    _migrate_closed(catalog, record, record["execution_settings"], account, accounts)
+                except Exception:
+                    logging.getLogger(__name__).exception("Quota close migration deferred for %s", record["resident_id"])
     return ids[-1] if len(ids) == PAGE_SIZE else ""
 
 
@@ -196,7 +194,7 @@ def _migrate_closed(catalog, record, settings, account, accounts):
     receipt = restart_domain.restart_resident_session(rid, rid, {
         **options, "operation": "switch_account", "idempotency_key": "switch:" + transition,
     }, portal_reason="quota_switch", intake_transition_id=transition)
-    return (receipt or {}).get("status") not in {"failed", "cancelled"}
+    return bool(receipt) and receipt.get("status") not in {"failed", "cancelled", "superseded"}
 
 
 def recheck_quota_closed_intake(record):

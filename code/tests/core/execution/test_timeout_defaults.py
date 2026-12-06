@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from management_common.postgres.database import PostgresDatabase
+from management_common.portal.database import portal_database
 from management_common.service.socket import retry_delays
 from management_portal.execution.providers.codex_app_server_client import CodexAppServerClient
 from management_portal.execution.scheduler.service import SchedulerClient
@@ -17,12 +17,9 @@ from management_portal.execution.transport import ExecutionServiceClient
 
 class TimeoutDefaultsTests(unittest.TestCase):
     def test_database_connection_configures_query_and_lock_budgets(self):
-        connection = MagicMock()
-        PostgresDatabase("postgresql:///test", schema="agent")._configure(connection)
-        statements = [call.args[0] for call in connection.execute.call_args_list]
-        self.assertIn("SET statement_timeout = '360s'", statements)
-        self.assertIn("SET lock_timeout = '30s'", statements)
-        connection.commit.assert_called_once()
+        with portal_database(schema="agent").read() as connection:
+            self.assertEqual(connection.execute("SHOW statement_timeout").fetchone()[0], "6min")
+            self.assertEqual(connection.execute("SHOW lock_timeout").fetchone()[0], "30s")
 
     def test_codex_defaults_and_explicit_overrides_are_not_scaled_twice(self):
         default = CodexAppServerClient("/tmp/not-connected.sock")

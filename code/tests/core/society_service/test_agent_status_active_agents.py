@@ -18,6 +18,24 @@ from management_portal.society_service.resident import avatar as resident_avatar
 from management_portal.society_service import active_agent_projection; from management_portal.society_service.resident import directory_domain as resident_directory_domain, intake_domain as resident_intake_domain, protocol as resident_protocol, usage_projection as resident_usage_projection
 
 
+def _schedule_in_test(dispatch):
+    def schedule(_key, refresh, *, on_done=None):
+        done = threading.Event()
+
+        def run():
+            try:
+                refresh()
+            finally:
+                done.set()
+                if on_done is not None:
+                    on_done()
+
+        dispatch(run)
+        return done
+
+    return schedule
+
+
 class ActiveAgentStatusTest(unittest.TestCase):
     def test_usage_snapshot_is_independent_of_blocked_agent_status(self) -> None:
         """用量快照独立刷新，不等待阻塞中的 Agent 状态汇总"""
@@ -84,7 +102,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 self.assertNotIn("windows", other_actor)
                 self.assertEqual(other_actor["actor"], "bob")
                 build.side_effect = None
-                schedule.side_effect = lambda _key, refresh: refresh()
+                schedule.side_effect = _schedule_in_test(lambda run: run())
                 completed = status_backend.get_token_usage_summary("bob")
                 self.assertGreater(completed["snapshot_version"], 0)
                 self.assertFalse(completed["refreshing"])
@@ -414,7 +432,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             mock.patch.object(
                 status_backend,
                 "_schedule_background_refresh",
-                side_effect=lambda _key, refresh: scheduled.append(refresh),
+                side_effect=_schedule_in_test(scheduled.append),
             ),
             mock.patch.object(
                 status_backend,
@@ -450,7 +468,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 status_backend,
                 "_refresh_disk_status",
             ) as refresh_disk,
-            mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=lambda _key, refresh: scheduled.append(refresh)),
+            mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
             mock.patch.object(status_backend, "_read_status_cache", return_value={}),
             mock.patch.object(
                 status_backend,
@@ -539,7 +557,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 self.subTest(cached=cached),
                 tempfile.TemporaryDirectory() as temporary,
                 mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
-                mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=lambda _key, refresh: scheduled.append(refresh)),
+                mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
                 mock.patch.object(status_backend, "_collect_df_rows", return_value=([], "df timed out")),
                 mock.patch.object(status_backend, "_collect_transfer_targets") as targets,
             ):
@@ -565,7 +583,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temporary,
             mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
-            mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=lambda _key, refresh: scheduled.append(refresh)),
+            mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([{"mount": "/", "status": "warn"}], "one path unavailable")),
             mock.patch.object(status_backend, "_collect_transfer_targets", return_value=([], "lsblk timed out")),
             mock.patch.object(status_backend, "_disk_triage_deleted_open", return_value=(None, "")),
@@ -636,7 +654,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temporary,
             mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
-            mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=lambda _key, refresh: scheduled.append(refresh)),
+            mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([{"mount": "/", "status": "ok"}], "")),
             mock.patch.object(status_backend, "_collect_transfer_targets", return_value=([], "")),
         ):

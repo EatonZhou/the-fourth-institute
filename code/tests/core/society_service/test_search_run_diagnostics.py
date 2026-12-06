@@ -16,7 +16,7 @@ from management_portal.resources import semantic_search_store; from management_p
 from management_portal.runtime.service_invocation_contract import batch_manifest
 from tests.support.registry_support import put_registry_document, registry_document, remove_registry_document
 from tests.support.resource_portal_routes_test_support import _server
-from tests.support.shared_search_invocation_test_support import job, runtime
+from tests.support.shared_search_invocation_test_support import activate_search, job, runtime
 
 SEARCH = "search_0123456789ab"
 SECRET = "PRIVATE-CANDIDATE-AND-KEY-MUST-NOT-LEAK"
@@ -33,6 +33,7 @@ def observed(runtime, monkeypatch):
     catalogs = [[{key: "article_0123456789ab", "title": SECRET}],
                 [{key: "article_1123456789ab", "title": "Unicode 中文"}]]
     prompts = [adapter.candidate_prompt(current, rows) for rows in catalogs]
+    activate_search(identity)
     plan = runtime.owner.prepare_batches(job=identity, surface="knowledge", batches=batch_manifest(identity, prompts))
     states = {batch["message_id"]: {"message_id": batch["message_id"],
               "state": "completed" if index == 0 else "failed", "error": SECRET,

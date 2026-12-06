@@ -63,7 +63,7 @@ def test_usage_memberships_keep_live_request_order_and_only_two_fields(canonical
     other, deleted = 'resident_eeeeeeeeeeee', 'resident_dddddddddddd'
     state.put_resident_record(other, _record(other, lineage_id=L))
     state.put_resident_record(deleted, _record(deleted, lineage_id=L))
-    state.database.write(lambda c: c.execute("UPDATE residents SET deleted_at='2026-10-08T00:00:00Z' WHERE resident_id=%s", (deleted,)))
+    state.remove_residents([{"resident_id": deleted, "deleted_at": "2026-10-08T00:00:00Z", "deleted_by": "fixture"}])
     assert state.resident_usage_memberships([other, deleted, R, other, 'resident_ffffffffffff']) == [
         {'resident_id': other, 'lineage_id': L}, {'resident_id': R, 'lineage_id': L}]
 

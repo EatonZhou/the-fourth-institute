@@ -3,6 +3,7 @@
 from tests.support.family_test_support import set_test_members
 import pytest
 from management_common.async_questions import CREDENTIAL_APPROVE, question_message_parts
+from management_portal.society_service.family.relay_marks import relay_mark
 from management_portal import society_service
 from management_portal.execution.service import ExecutionService
 from management_portal.permission_system.facts import Fact
@@ -59,12 +60,18 @@ def approval(delivery_resident, monkeypatch, request):
     permission = {"a": "@admin", "resource_id": "@shared"}
     outer = resident_input_queue_domain.build_message("user", "Check this", user)
     inner = resident_input_queue_domain.build_message("user", "Check this", user)
+    middle = None
+    if nested_id:
+        middle = resident_input_queue_domain.build_message("user", "Check this", user)
+        middle["business_ref"] = relay_mark(facade_id, outer["message_id"])
+        inner["business_ref"] = relay_mark(nested_id, middle["message_id"])
+    else:
+        inner["business_ref"] = relay_mark(facade_id, outer["message_id"])
     repo.append_message(facade_id, outer)
     repo.append_message(worker_id, inner)
     repo.set_input_state(facade_id, outer["message_id"], "queued")
     repo.set_input_state(worker_id, inner["message_id"], "running")
-    if nested_id:
-        middle = resident_input_queue_domain.build_message("user", "Check this", user)
+    if middle is not None:
         repo.append_message(nested_id, middle)
         repo.set_input_state(nested_id, middle["message_id"], "queued")
         family_facade.complete_relay((nested_id, middle["message_id"]), worker_id, inner["message_id"])
