@@ -344,7 +344,7 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
         raise ValueError("Paired deployments require a managed gateway")
     _object(services.get('programs', {}), 'service programs')
     dependencies = _object(doc["dependencies"], "dependencies")
-    if dependencies.keys() - {"postgres", "backup", "rclone", "colab_cli", "direct_rclone_program", "drive_archive", "drive_login_config", "disk_resources"} or "postgres" not in dependencies:
+    if dependencies.keys() - {"postgres", "backup", "rclone", "colab_cli", "direct_rclone_program", "drive_archive", "direct_drive_quota_launcher", "drive_login_config", "disk_resources"} or "postgres" not in dependencies:
         raise ValueError("Unknown instance dependency")
     postgres = _object(dependencies["postgres"], "PostgreSQL dependency")
     if set(postgres) != {"bin", "lib", "share"}:

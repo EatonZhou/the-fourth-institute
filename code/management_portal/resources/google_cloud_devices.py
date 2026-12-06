@@ -124,13 +124,20 @@ def read_status(config: dict, kind: str) -> dict:
         return values
     from management_common.transfer_network import drive_transfer, resolve_route
 
+    from management_common.instance.manifest import load
+
     route = resolve_route()
-    args = [
-        "--config", str(portal_path("secrets") / "colab-drive.conf"),
-        "--retries", "1", "--low-level-retries", "1", "about", "colab_drive:", "--json",
-    ]
-    with drive_transfer(dict(os.environ), route, _executable("rclone")) as (binary, env):
-        data = json.loads(_read([binary, *args], env=env))
+    args = ["--retries", "1", "--low-level-retries", "1", "about", "colab_drive:", "--json"]
+    instance = load()
+    launcher = instance.document["dependencies"].get("direct_drive_quota_launcher")
+    if route == "direct" and launcher:
+        # The host launcher enters the physical-egress slice, then drops to the
+        # caller before rclone opens its managed user remote.
+        data = json.loads(_read(["/usr/bin/sudo", "-n", "--", str(instance.resolve(launcher)), *args],
+                                env={"PATH": os.defpath, "LANG": "C"}))
+    else:
+        with drive_transfer(dict(os.environ), route, _executable("rclone")) as (binary, env):
+            data = json.loads(_read([binary, "--config", str(portal_path("secrets") / "colab-drive.conf"), *args], env=env))
     return {
         field: data[key]
         for field, key in (("storage_total_bytes", "total"), ("storage_used_bytes", "used"),

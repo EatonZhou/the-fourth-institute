@@ -43,6 +43,8 @@ Workspace 的 HDD 登记表保存盘 ID 和盘内相对位置。磁盘上的软�
 
 使用宿主机托管的 Google Drive 桌面 OAuth 时，在实例清单的 `dependencies.drive_login_config` 登记生产 rclone 配置的位置。此接入使用配置同目录的 `access-token.lock` 与刷新程序互斥。首页仅向该设备的人类管理员显示重新登录步骤。管理员复制命令后在宿主机终端以已有的 sudo 权限执行。
 
+直连部署可登记 `dependencies.direct_drive_quota_launcher` 作为容量采集入口。它须支持无交互 sudo，在物理出口分组中降权到调用者，再读取该用户的托管 remote。采集仅执行 `about colab_drive: --json`。
+
 ## 附加服务注册
 
 附加服务通过安装器的 `register-service` 入口登记，见 [安装器说明](../INSTALL.md)。服务组件、完整程序定义与可选监听在实例配置锁和主机登记锁内一起校验、一次原子替换，不能分别手工写入 `components` 和 `programs`。Provider 账号服务使用同一注册与服务定义安装入口，内置启动器目录由代码统一持有，不重复登记程序。

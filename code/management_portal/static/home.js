@@ -439,7 +439,10 @@ function connectStorageResources({ context, signal }) {
           node.innerHTML = driveStorageHtml(device);
         }
       },
-      onError: () => { node.textContent = window.PortalI18n.t("云盘状态暂不可用"); },
+      onError: () => {
+        node.innerHTML = window.PortalI18n.html`<div class="agent-status-gpu-card">云盘状态暂不可用
+          <button type="button" class="portalButton is-compact" data-drive-recheck>重试</button></div>`;
+      },
     });
     node.addEventListener("click", async event => {
       if (event.target.closest("[data-drive-copy]")) {
@@ -453,7 +456,26 @@ function connectStorageResources({ context, signal }) {
       const button = event.target.closest("[data-drive-recheck]");
       if (button) {
         button.disabled = true;
-        driveStatusRefresh.refresh({force: true}).catch(() => {}).finally(() => { button.disabled = false; });
+        const label = button.textContent;
+        button.textContent = window.PortalI18n.t("正在检查…");
+        button.setAttribute("aria-busy", "true");
+        try {
+          const report = await driveStatusRefresh.refresh({force: true});
+          if (!report || signal.aborted) return;
+          const device = report.devices?.[0];
+          if (device?.status === "online" && !device.stale) {
+            window.PortalUI.toast(window.PortalI18n.t("已连接 Google Drive，容量已更新。"));
+          } else {
+            window.PortalUI.toast(device ? window.PortalI18n.t("未取得最新容量，请检查采集服务和云盘授权。")
+              : window.PortalI18n.t("当前无法查看此云盘。"), "warning");
+          }
+        } catch {
+          if (!signal.aborted) window.PortalUI.toast(window.PortalI18n.t("检查请求失败，请重试。"), "error");
+        } finally {
+          button.disabled = false;
+          button.removeAttribute("aria-busy");
+          button.textContent = label;
+        }
       }
     }, {signal});
     driveStatusRefresh.start();

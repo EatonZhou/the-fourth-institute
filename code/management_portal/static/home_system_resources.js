@@ -220,13 +220,14 @@
           ${warning ? window.PortalI18n.html`<span class="home-drive-status">连接待检查</span>` : ""}
           ${device.login_command ? window.PortalI18n.html`<button type="button" class="portalButton is-compact home-drive-login" data-drive-login
             aria-controls="home-drive-login-panel" aria-expanded="false">重新登录</button>` : ""}
+          <button type="button" class="portalButton is-compact" data-drive-recheck>检查连接</button>
         </div>
         ${device.login_command ? window.PortalI18n.html`<div id="home-drive-login-panel" class="home-drive-instructions" hidden>
           <p>在云盘宿主机的终端运行以下命令（需要 sudo 权限）。</p>
           <textarea readonly rows="3" class="drive-login-command" aria-label="云盘登录命令">${esc(device.login_command)}</textarea>
           <button type="button" class="portalButton is-compact" data-drive-copy>复制命令</button>
           <p>使用宿主机上的浏览器登录原云盘账号。如果浏览器在另一台电脑上，在 rclone 询问是否使用本地浏览器时选 n，按终端提示授权。</p>
-          <button type="button" class="portalButton is-compact" data-drive-recheck>重新检查连接</button></div>` : ""}
+        </div>` : ""}
         <div class="home-drive-metrics">${driveMetricsHtml(device)}</div>
       </section>`;
     }
