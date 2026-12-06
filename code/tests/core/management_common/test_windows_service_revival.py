@@ -136,6 +136,9 @@ def test_two_start_processes_fence_supervisor_launch(unit, crash):
     from subprocess import Popen, PIPE
 
     control, value, _ = unit
+    # The spawned supervisor imports the installed service package from its code root.
+    value["code"] = str(Path(services.__file__).resolve().parents[1])
+    (control.directory / "tfi-one-codex.json").write_text(json.dumps(value))
     root = Path(value["root"])
     state = services.state_path(value)
     supervisor = """

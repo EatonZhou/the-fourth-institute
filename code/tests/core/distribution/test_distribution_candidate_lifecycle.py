@@ -36,9 +36,9 @@ def test_deleted_missing_and_deleted_are_consistent_before_pagination(monkeypatc
     ids = ['lineage_'+c*12 for c in 'abcdef']
     records = {rid: {'resource_id':rid, 'resource_type':'lineage', 'title':rid} for rid in ids}
     source = Source(records, {
-        ('society','lineages'):[{'lineage_id':rid, 'deleted_at':'2026-01-01' if n==1 else None}
-                              for n,rid in enumerate(ids) if n!=2],
-        ('resource_registry','deleted_identities'):[{'resource_id':ids[3], 'kind':'lineage'}],
+        ('society','lineages'):[{'lineage_id': rid} for rid in ids if rid != ids[2]],
+        ('resource_registry','deleted_identities'):[{'resource_id': rid, 'kind': 'lineage'}
+                                                   for rid in (ids[1], ids[3], ids[4])],
         ('resource_registry','discovery_descriptors'):[{'collection':'lineage','document_id':ids[4],
                                                     'document_json':json.dumps({'status':'deleted'}) if json_text else {'status':'deleted'}}]})
     monkeypatch.setattr(candidates, 'read_snapshot', lambda: nullcontext(source))
@@ -54,7 +54,7 @@ def test_deleted_missing_and_deleted_are_consistent_before_pagination(monkeypatc
     assert candidates.candidate('resolve',{'address':ids[0]})['resource']['resource_id']==ids[0]
     assert source.queries[-1]=={'resource_ids':[ids[0]]}
     assert records[ids[1]].get('attributes') is None  # No source index repair.
-    source.tables['society','lineages'][0]['deleted_at']='2026-02-01'
+    source.tables['resource_registry', 'deleted_identities'].append({'kind': 'lineage', 'resource_id': ids[0]})
     with pytest.raises(KeyError): candidates.candidate('resolve',{'address':ids[0]})
 
 
@@ -70,8 +70,8 @@ def test_registered_file_disappearance_and_workspace_authority(tmp_path):
 
 def test_missing_required_lineage_is_a_gap_not_a_selectable_structure():
     source=DependencySource()
-    source.data['society','lineages']=[{**r,'deleted_at':'2026-01-01'} if r['lineage_id']==KNOWLEDGE else r
-                                     for r in source.data['society','lineages']]
+    source.data['society','lineages']=[row for row in source.data['society', 'lineages']
+                                      if row['lineage_id'] != KNOWLEDGE]
     result=resolve(selected('decision'),source)
     assert not result['valid']
     assert any(g['id']==KNOWLEDGE and 'missing' in g['reason'] for g in result['gaps'])

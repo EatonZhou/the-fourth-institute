@@ -128,5 +128,5 @@ def test_alias_and_deletion_record_identity_checks_remain_locked(store, tmp_path
         store.for_path(str(lower), new_id=lambda: '', preferred_id='workspace_aaaaaaaaaaaa')
     with store.database.transaction() as conn:
         store.mark_deleted(wid, deleted_at='2026-10-10T00:00:00Z', deleted_by='tester', connection=conn)
-    with pytest.raises(ValueError, match='restored'):
+    with pytest.raises(PermissionError, match=f'Cannot write or inherit from deleted identity: {wid}'):
         store.for_path(str(lower), new_id=lambda: '', preferred_id=wid)

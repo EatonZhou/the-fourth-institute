@@ -114,8 +114,14 @@ else:
     if mode == "missing":
         # A dormant Article row must not be read, validated or used as a Repo
         # boundary in a deployment that does not install Article.
-        with get_registry_store().writer("article") as writer:
-            writer.put("article", "article_abcdef012345", {"id": "malformed"})
+        from management_portal.resources.registry_import import create_record_table
+        from management_common.directory.dependencies import prepare_write
+        registry = get_registry_store()
+        with registry.database.transaction() as conn:
+            prepare_write(conn)
+            relation = create_record_table(conn, registry.database.schema, "article", "article_registration_records")
+            conn.execute(f"INSERT INTO {relation}(collection,document_id,revision,document_json) "
+                         "VALUES ('article','article_abcdef012345',1,%s::jsonb)", (json.dumps({"id": "malformed"}),))
     report = run()
     assert report["resource_errors"] == [], report
     assert report["removed"] == []

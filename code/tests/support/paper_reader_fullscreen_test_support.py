@@ -66,12 +66,11 @@ window.PortalI18n={t:(s,p={})=>s.replace(/\{(\w+)\}/g,(_,k)=>p[k]??'{'+k+'}'),me
 window.PortalI18n.text=window.PortalI18n.html;
 window.readerChat={width:()=>320,mount:()=>()=>{},addSelection:()=>{},answers:()=>[]};
 </script><script src="/static/portal_ui_primitives.js"></script><script src="/static/portal_workbench.js"></script><script src="/static/paper_artifact_presentation.js"></script>'''
-    workbench_scripts = ['/static/portal_workbench.mjs']
+    workbench_scripts = ['/static/portal_api.js', '/static/portal_instruction_client.js', '/static/portal_workbench.mjs']
     bootstrap = bootstrap.replace('<script src="/static/portal_workbench.js"></script>',
+                                  '<script src="/static/portal_api.js"></script>'
+                                  '<script src="/static/portal_instruction_client.js"></script>'
                                   '<script type="module" src="/static/portal_workbench.mjs"></script>')
-    if '/static/portal_instruction_client.js' not in workbench_scripts:
-        workbench_scripts.append('/static/portal_instruction_client.js')
-        bootstrap += '<script src="/static/portal_instruction_client.js"></script>'
     (bundle / 'paper.pdf').write_bytes((root/'tests/fixtures/paper-synthetic-means.pdf').read_bytes())
     from management_portal.resources.directory.registrations import register_owned
     second = tmp_path / 'second'; second.mkdir()

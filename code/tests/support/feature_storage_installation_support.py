@@ -21,8 +21,13 @@ def runtime(tmp_path_factory):
 
 @pytest.fixture
 def configured(runtime):
+    from tests.support.runtime_owner_support import reset_process_owners
+    reset_process_owners()
     with using_configuration(replace(runtime, database_namespace='features_' + uuid.uuid4().hex[:12])) as config:
-        yield config
+        try:
+            yield config
+        finally:
+            reset_process_owners()
 
 
 @pytest.fixture

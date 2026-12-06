@@ -61,10 +61,13 @@ def test_snapshot_input_query_visits_page_and_active_inputs_only(history_reposit
 
     # Read the real trace and mailbox through their owners, with bounded batches.
     terminal = expected_ids - {"queued", "running"}
-    final_replies.assert_called_once()
-    (requested,) = final_replies.call_args.args
-    assert set(requested) == ({A} if terminal else set())
-    assert sorted(requested.get(A, [])) == sorted(terminal)
+    if terminal:
+        final_replies.assert_called_once()
+        (requested,) = final_replies.call_args.args
+        assert set(requested) == {A}
+        assert sorted(requested[A]) == sorted(terminal)
+    else:
+        final_replies.assert_not_called()
     work_states.assert_called_once()
     assert work_states.call_args.args == (A, [item["message_id"] for item in inputs])
     mailbox.assert_called_once_with(

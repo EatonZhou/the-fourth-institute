@@ -93,7 +93,7 @@ class ResidentLifecycleOperations:
             lambda c: self._insert(c, operation_id, resident_id, steps)
         )
 
-    def enqueue_cleanup(self, resident_id, steps):
+    def enqueue_cleanup(self, resident_id, steps, *, connection=None):
         def append(c):
             _admission_lock(c, resident_id)
             row = _pending(c, resident_id)
@@ -110,6 +110,8 @@ class ResidentLifecycleOperations:
             _progress(c, row, p)
             return row["task_id"]
 
+        if connection is not None:
+            return append(connection)
         return self.store.database.write(append)
 
     @contextmanager

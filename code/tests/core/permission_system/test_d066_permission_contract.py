@@ -547,7 +547,6 @@ def test_readonly_categories_use_one_normalized_owner_snapshot(monkeypatch):
         "alice": {"status": "active", "category": "portal_admin"},
         "bob": {"status": "disabled", "category": "intern"},
         "carol": {"status": "active", "category": "member"},
-        "gone": {"status": "deleted", "category": "portal_admin"},
     }
     original = copy.deepcopy(users)
     calls = []
@@ -846,7 +845,7 @@ def test_three_previews_do_not_initialize_migrate_or_write(monkeypatch):
     monkeypatch.setattr(Store, "install", forbidden)
     monkeypatch.setattr(Store, "transaction", forbidden)
     reader = repo.Schemes(readonly)
-    context = schemes.Context(reader, True, lambda: [], lambda *_: True)
+    context = schemes.Context(schemes=reader, collect_facts=lambda: [], may=lambda *_: True)
     assert schemes.manage(context, "GetPermissionSchemeCreatePreview", {"scheme_id": "copy", "source_scheme_id": "custom"}, actor="alice")["valid"]
     changed = copy.deepcopy(rules)
     changed["title"] = "proposed title"

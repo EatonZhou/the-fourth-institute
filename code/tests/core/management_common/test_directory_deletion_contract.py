@@ -96,6 +96,22 @@ def test_nested_unregistration_returns_workspace_and_enlists_permissions(workspa
         assert ([WID], connection) in calls
 
 
+def apply_workspace_cleanup(workspace_id):
+    from management_common.state import deletions
+    from management_common.tasks.schema import task_table
+    from management_portal.society_service.resident.workspace_storage import cleanup_deleted_workspace_bindings
+
+    with get_lineage_data_store().database.read() as conn:
+        cause = deletions.get(conn, 'workspace', workspace_id)['cause']
+        job, = conn.execute(f'SELECT payload FROM {task_table()} WHERE task_id=%s AND kind=ANY(%s)',
+                            (cause, deletions.cleanup_kinds())).fetchall()
+        payload = job['payload']
+        assert payload['routes']['SocietyService:workspace'] == 'SocietyService'
+        objects = [obj for obj in payload['objects'] if obj['kind'] == 'workspace']
+        assert workspace_id in {obj['resource_id'] for obj in objects}
+    cleanup_deleted_workspace_bindings(objects, cause)
+
+
 def test_unregister_bound_workspace_commits_without_waiting_for_users(
     future_creation_store, workspace,
 ):
@@ -104,8 +120,9 @@ def test_unregister_bound_workspace_commits_without_waiting_for_users(
         resident['resident_id'], str(workspace.root), 'sample_admin', workspace_id=WID,
     )
     result = call(workspace).raise_for_error()
-    assert result['attributes']['status'] == 'deleted'
+    assert result['deletion']['resource_id'] == WID and result['deletion']['deleted_at']
     assert workspace.store.rows([WID]) == {}
+    apply_workspace_cleanup(WID)
     with get_lineage_data_store().database.read() as connection:
         assert not connection.execute(
             'SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (WID,),
@@ -124,7 +141,7 @@ def test_registered_ownership_decides_cleanup_regardless_of_area(workspace, inte
     wid = 'workspace_aaaaaaaaaaaa'
     workspace.store.ensure(wid, str(root))
     result = call(workspace, wid).raise_for_error()
-    assert result['attributes']['status'] == 'deleted'
+    assert result['deletion']['resource_id'] == wid and result['deletion']['deleted_at']
     assert root.exists()
     assert workspace.store.rows([wid]) == {}
     cleanup = get_directory_cleanup_store()
@@ -213,10 +230,15 @@ def test_workspace_identity_deletion_enlists_binding_cleanup_and_projection(futu
     with store.database.transaction() as connection:
         get_directory_cleanup_store().lock(connection)
         workspace.store.mark_deleted(WID, deleted_at=now(), deleted_by='sample_admin', connection=connection)
+        assert connection.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (WID,)).fetchone()
+    apply_workspace_cleanup(WID)
+    from management_common.tasks.schema import task_table
+    with store.database.read() as connection:
         assert not connection.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (WID,)).fetchall()
-        row = connection.execute('SELECT payload_json FROM resident_lifecycle_operations WHERE resident_id=%s', (resident['resident_id'],)).fetchone()
-        from management_common.json_columns import json_value
-        assert {'kind':'workspace_document', 'resident_id':resident['resident_id']} in json_value(row['payload_json'])['steps']
+        job, = connection.execute(f"SELECT progress FROM {task_table()} WHERE kind=%s AND subject=%s "
+                                  "AND state NOT IN ('succeeded','cancelled')",
+                                  ('society.workspace_document', resident['resident_id'])).fetchall()
+        assert {'kind': 'workspace_document', 'resident_id': resident['resident_id']} in job['progress']['steps']
 
 
 def test_resource_outer_directory_uses_the_same_workspace_cascade(future_creation_store, workspace):
@@ -232,6 +254,7 @@ def test_resource_outer_directory_uses_the_same_workspace_cascade(future_creatio
     register_owned('knowledge', 'experiment_111111111111', [outer])
     unregister_owned('knowledge', 'experiment_111111111111', actor='sample_admin')
     assert not workspace.store.rows([wid])
+    apply_workspace_cleanup(wid)
     with get_lineage_data_store().database.read() as connection:
         bindings = connection.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (wid,)).fetchall()
         assert not bindings

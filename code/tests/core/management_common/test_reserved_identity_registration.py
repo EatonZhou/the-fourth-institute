@@ -125,8 +125,8 @@ def test_only_first_covered_identity_allowed(future_creation_store, tmp_path, fa
             if fault == 'previous':
                 deps.replace(connection, 'identity', identity, [('', identity, root, 'owned')])
             elif fault == 'retired':
-                connection.execute(f'INSERT INTO {deps.schema()}.identity_retirements VALUES (%s,%s,%s::jsonb)',
-                                   (identity, cleanup_location(root), '{}'))
+                from management_common.state import deletions
+                deletions.record(connection, 'resident', identity, cause='test-retirement', deleted_by='tester')
         with pytest.raises(ValueError):
             with creation.db.transaction() as connection, creation.identity_registration(connection):
                 identities.record_identity_directory(identity, root.parent if fault == 'uncovered' else root,

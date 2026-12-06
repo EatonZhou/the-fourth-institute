@@ -33,7 +33,7 @@ def test_postgres_agent_registry_is_atomic_across_connections():
                 raise RuntimeError("rollback")
         assert stores[1].get("counter") == {"token_lookup": "", "expires_at": 24}
         stores[0].put("indexed", {"token_lookup": "sha256:test", "enabled": False})
-        assert stores[1].candidates("sha256:test") == [("indexed", {"token_lookup": "sha256:test", "enabled": False})]
+        assert stores[1].candidates("sha256:test") == [("indexed", {"token_lookup": "sha256:test", "enabled": False, "lifecycle_id": None})]
     finally:
         for store in stores:
             store.database.close()

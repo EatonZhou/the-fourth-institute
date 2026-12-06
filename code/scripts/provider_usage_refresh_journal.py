@@ -112,9 +112,9 @@ class RefreshJournal:
 
     def _put(self, source, provider, account, observation):
         from scripts.provider_weekly_usage import moment
-        self.db.execute('INSERT OR IGNORE INTO observations VALUES(?,?,?,?,?,?)',
+        return self.db.execute('INSERT OR IGNORE INTO observations VALUES(?,?,?,?,?,?)',
                         (source, digest(observation), provider, account,
-                         moment(observation['at']).timestamp(), json.dumps(observation)))
+                         moment(observation['at']).timestamp(), json.dumps(observation))).rowcount
 
     def sync_file(self, provider, account, reference):
         path = record_path(reference)
@@ -180,7 +180,7 @@ class RefreshJournal:
                 if current:
                     new_after = max(new_after, current[0])
                     newest = max(newest, datetime.fromisoformat(current[1]))
-                changes = self.db.total_changes
+                added = 0
                 for row in page:
                     snapshot = {'id': row['id'], 'provider': provider, 'account_id': account,
                                 'sample': row['sample']}
@@ -188,8 +188,7 @@ class RefreshJournal:
                                     (provider, account, row['id'], datetime.fromisoformat(row['finished_at'].replace('Z', '+00:00')).timestamp(),
                                      json.dumps(snapshot)))
                     for observation in home_quota_records([row]):
-                        self._put(key, provider, account, observation)
-                added = self.db.total_changes - changes
+                        added += self._put(key, provider, account, observation)
                 self.db.execute('INSERT OR REPLACE INTO home VALUES(?,?,?)', (key, new_after, newest.isoformat()))
                 self.db.execute('INSERT OR REPLACE INTO reset_home VALUES(?,?,?)', (key, new_after, newest.isoformat()))
             after, latest = new_after, newest.isoformat()

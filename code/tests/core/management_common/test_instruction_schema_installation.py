@@ -153,8 +153,13 @@ def test_workbench_jsonb_preferences_and_role_conflicts(runtime, monkeypatch):
         store.role_request("workbench", "lineage", "slot")
     with pytest.raises(psycopg.errors.UndefinedTable):
         bindings.get("lineage", "resident", "workflow")
+    from management_common.state import reads as read_state
+    read_state.install()
     store.install()
     assert bindings.get("lineage", "resident", "workflow") is None
+    with store.connect() as connection:
+        connection.execute("INSERT INTO apps(id,actor,builtin,revision,created_at,updated_at,navigation) "
+                           "VALUES ('workbench','alice','',1,now(),now(),'')")
     # This storage test supplies the result of the unchanged visibility owner.
     # state() must still invoke that boundary on every request.
     reads = []

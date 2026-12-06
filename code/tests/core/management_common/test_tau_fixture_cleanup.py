@@ -267,6 +267,12 @@ def test_collaboration_fixtures_use_their_owner_and_verify_deletion(tmp_path, mo
     """
     from management_portal.hatg import isa_client; from management_portal.society_service.resident import handoff as resident_handoff
     from management_portal.resources.providers import collaboration
+    from management_portal.resources import deleted_identity_boundary
+    def deleted_keys(keys):
+        assert keys == [(kind, resource_id)]
+        calls.append("deleted_identity")
+        return set(keys) if deleted else set()
+    monkeypatch.setattr(deleted_identity_boundary, "deleted_resource_keys", deleted_keys)
     providers = {}
     collaboration.install_mutation_provider(SimpleNamespace(register_mutation_provider=lambda types, **kwargs: providers.update(kwargs)))
     resource_id = f'{kind}_123456789abc'
@@ -293,13 +299,25 @@ def test_collaboration_fixtures_use_their_owner_and_verify_deletion(tmp_path, mo
             deleted = True
             return {}
         assert name == ('GetResident' if kind == 'resident' else 'GetLineage')
-        return {kind: {'lineage_id': lineage_id, 'status': 'deleted' if deleted else 'active'}}
+        if deleted:
+            from management_portal.hatg.contracts import InstructionError
+            raise InstructionError('instruction.not_found', resource_id)
+        return {kind: {'lineage_id': lineage_id}}
     monkeypatch.setattr(isa_client, 'call', instruction)
     monkeypatch.setattr(resident_handoff, 'release_resident', release)
     tau_fixtures.cleanup(tmp_path)
-    assert calls == (['GetResident', 'release_resident', 'GetResident'] if kind == 'resident'
-                     else ['GetLineage', 'DeleteLineage', 'GetLineage'])
+    assert calls == (['GetResident', 'deleted_identity', 'release_resident', 'deleted_identity'] if kind == 'resident'
+                     else ['GetLineage', 'deleted_identity', 'DeleteLineage', 'deleted_identity'])
     assert json.loads(path.read_text())['resources'] == []
+
+    # A masked denial on a later cleanup cannot confirm the object's deletion.
+    from management_portal.hatg.contracts import InstructionError
+    def hidden(*args, **kwargs):
+        raise InstructionError('instruction.not_found', 'hidden', details={'reason': 'no_permit'})
+    monkeypatch.setattr(isa_client, 'call', hidden)
+    with pytest.raises(InstructionError) as denied:
+        providers['unregister'](resource_id, actor='test-actor')
+    assert denied.value.details == {'reason': 'no_permit'}
 
 
 @pytest.mark.parametrize('code', ['instruction.not_found', 'instruction.forbidden'])

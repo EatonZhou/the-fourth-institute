@@ -177,7 +177,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
                 if not deleted_resource_keys([(kind, resource_id)]):
                     raise RuntimeError(f'{resource_id}: 删除尚未完成')
         except InstructionError as exc:
-            if exc.code != 'instruction.not_found':
+            if exc.code != 'instruction.not_found' or exc.details.get('reason') == 'no_permit':
                 raise
         return canonical_record(resource_id, {"deleted": True})
 

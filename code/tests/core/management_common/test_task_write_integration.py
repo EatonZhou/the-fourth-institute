@@ -39,9 +39,11 @@ def test_archive_preserves_both_generation_proofs(isolated_portal_case):
         with pytest.raises(ValueError, match="verified end"):
             archive(conn, created, deletion_cause="deleted")
         writer["ended"] = True
+        created = {**created, "operation_id": "with-credential", "resource_id": "WithCredential"}
         artifact["access_token"] = "value"
         with pytest.raises(ValueError, match="credentials"):
             archive(conn, created, deletion_cause="deleted")
+        assert lifecycle_tasks.retired_project_creation(conn, "WithCredential", "deleted") is None
 
 
 def test_recovery_run_and_wake_share_progress(isolated_portal_case, monkeypatch):
@@ -102,7 +104,7 @@ def test_creation_replay_cannot_bind_an_unproven_actor(isolated_portal_case):
             pass
         with intent.db.transaction() as conn:
             store.record(conn, "resource-creation", intent.key, values={"actor": ""}, remove={"payload": [("journal_id",)]})
-        with pytest.raises(ValueError, match="ownership requires review"):
+        with pytest.raises(ValueError, match="no confirmed allocation"):
             with intent.open(lambda: pytest.fail("unexpected allocation")):
                 pytest.fail("unexpected replay")
         with intent.db.read() as conn:

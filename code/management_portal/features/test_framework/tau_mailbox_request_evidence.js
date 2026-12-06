@@ -91,7 +91,7 @@ async function observeMailboxRequests({page, origin, residentId, requestId} = {}
     while (stack && depth++ < 4) {
       for (const f of stack.callFrames || []) {
         let url; try { url = new URL(f.url); } catch { continue; }
-        if (url.origin !== base.origin || !/^\/static\/[A-Za-z0-9_./-]+\.js$/.test(url.pathname)) continue;
+        if (url.origin !== base.origin || !/^\/static\/[A-Za-z0-9_./-]+\.m?js$/.test(url.pathname)) continue;
         frames.push({source: url.pathname,
           function_name: cleanToken(f.functionName, /^[A-Za-z_$][A-Za-z0-9_.$]{0,100}$/),
           line: Number.isSafeInteger(f.lineNumber) ? f.lineNumber + 1 : null,

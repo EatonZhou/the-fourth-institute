@@ -67,8 +67,7 @@ def injected(installation):
 def test_defaults_refresh_and_whitelisted_projection(installation, monkeypatch, tmp_path):
     data, config, _ = injected(installation)
     assert config == {'storage_namespace': site_config.browser_storage_namespace(), 'site_name': 'TFI Portal',
-                      'paths': expected_paths(installation.root),
-                      'compatibility': {'browser_identifiers': {}, 'format_namespaces': []}}
+                      'paths': expected_paths(installation.root)}
     assert b'PRIVATE-' not in data
     installation.write_site({'site_name': 'Custom site', 'private_key': 'PRIVATE-KEY', 'deployment': {
         'native_shell': {'database_env_file': '/private/DBENV-MARKER'},
@@ -92,7 +91,7 @@ def test_old_browser_configuration_is_not_projected(installation):
         }},
     }})
     data, config, _ = injected(installation)
-    assert config['compatibility'] == {'browser_identifiers': {}, 'format_namespaces': []}
+    assert 'compatibility' not in config
     assert config['site_name'] == 'Current site'
     assert config['paths'] == expected_paths(installation.root)
     assert b'archive.' not in data and b'PRIVATE-TOKEN' not in data and b'current/reports' not in data
@@ -171,7 +170,6 @@ def test_production_injection_reaches_actual_js_consumers(installation):
     installation.write_areas(projects=installation.tmp / 'public files', papers=installation.tmp / 'paper files')
     data, config, _ = injected(installation)
     expected = {'site_name': 'Named "site" & literal', 'paths': expected_paths(installation.root)}
-    expected['compatibility'] = {'browser_identifiers': {}, 'format_namespaces': []}
     expected["storage_namespace"] = site_config.browser_storage_namespace()
     assert config == expected
     assert expected['paths']['projects'] == str(installation.tmp / 'public files')
