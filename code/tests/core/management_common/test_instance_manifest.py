@@ -168,6 +168,18 @@ class InstanceManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the code"):
             validate(self.base / "source/instance/example", self.document)
 
+    def test_running_reader_accepts_new_dependencies_after_manifest_replacement(self):
+        with patch.dict(os.environ, {"PORTAL_INSTANCE_ROOT": str(self.root)}):
+            before = instance_manifest.current_instance()
+            self.document["dependencies"]["future_launcher"] = {"command": "features:new"}
+            replacement = self.root / "next.json"
+            replacement.write_text(json.dumps(self.document))
+            replacement.replace(self.root / "instance.json")
+            after = instance_manifest.current_instance()
+            self.assertEqual(after.document, self.document)
+            self.assertEqual(after.directory("runtime"), before.directory("runtime"))
+            self.assertEqual(after.service_name("web"), before.service_name("web"))
+
     def test_runtime_environment_is_not_an_instance_dependency(self):
         document = copy.deepcopy(self.document)
         document["dependencies"]["python"] = "/usr/bin/python3"

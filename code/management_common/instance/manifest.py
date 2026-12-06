@@ -282,6 +282,12 @@ def _validate_listener(value: Any) -> dict:
     return listener
 
 
+_PATH_DEPENDENCIES = frozenset({
+    "rclone", "colab_cli", "direct_rclone_program", "drive_archive",
+    "direct_drive_quota_launcher", "drive_login_config",
+})
+
+
 def validate_core(root: str | Path, document: dict) -> InstanceManifest:
     """Validate shared identity, deployments and storage, independently of services.
 
@@ -344,8 +350,8 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
         raise ValueError("Paired deployments require a managed gateway")
     _object(services.get('programs', {}), 'service programs')
     dependencies = _object(doc["dependencies"], "dependencies")
-    if dependencies.keys() - {"postgres", "backup", "rclone", "colab_cli", "direct_rclone_program", "drive_archive", "direct_drive_quota_launcher", "drive_login_config", "disk_resources"} or "postgres" not in dependencies:
-        raise ValueError("Unknown instance dependency")
+    if "postgres" not in dependencies:
+        raise ValueError("Missing PostgreSQL dependency")
     postgres = _object(dependencies["postgres"], "PostgreSQL dependency")
     if set(postgres) != {"bin", "lib", "share"}:
         raise ValueError("PostgreSQL dependency requires bin, lib and share")
@@ -359,9 +365,9 @@ def validate_core(root: str | Path, document: dict) -> InstanceManifest:
     for value in areas.values():
         absolute_path(value)
     instance = InstanceManifest(root, doc)
-    for key, value in dependencies.items():
-        if key not in {"postgres", "backup", "disk_resources"}:
-            instance.resolve(value)
+    # Later releases can add dependencies with new value shapes.
+    for key in _PATH_DEPENDENCIES.intersection(dependencies):
+        instance.resolve(dependencies[key])
     if "disk_resources" in dependencies:
         if not isinstance(dependencies["disk_resources"], list):
             raise ValueError("Disk resources must be a list")
@@ -408,6 +414,8 @@ def service_configuration_errors(instance: InstanceManifest) -> dict[str, str]:
 def validate(root: str | Path, document: dict) -> InstanceManifest:
     """Validate the complete candidate before any configuration is committed."""
     instance = validate_core(root, document)
+    if document["dependencies"].keys() - _PATH_DEPENDENCIES - {"postgres", "backup", "disk_resources"}:
+        raise ValueError("Unknown instance dependency")
     from ..linux_service_accounts import validate as validate_linux_accounts
     validate_linux_accounts(instance)
     errors = service_configuration_errors(instance)
