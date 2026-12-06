@@ -33,11 +33,14 @@ def test_a_mention_queues_one_input_with_the_chatroom_business_reference(deliver
     delivery, = posted["deliveries"]
     assert delivery["status"] == "delivered", delivery
     job = resident_execution_work.read(delivery_resident)
-    assert job["business_ref"] == f"{chatroom_id}/{posted['message']['message_id']}"
     assert delivery["input_message_id"] in _input_ids(job)
-    text = chatroom_backend._execute(
+    message = chatroom_backend._execute(
         "GetMessage", {"resident_id": resident_id, "message_id": delivery["input_message_id"]}, "sample_admin",
-    )["message"]["content_parts"][0]["text"]
+    )["message"]
+    from management_portal.society_service.resident import conversation_stream
+    reference = conversation_stream.get_repository().message_business_ref(resident_id, delivery["input_message_id"])
+    assert reference == f"{chatroom_id}/{posted['message']['message_id']}"
+    text = message["content_parts"][0]["text"]
     assert chatroom_id in text and text.endswith(f"@{resident_id} 请给出意见")
     assert "背景：先看第三节" not in text
 

@@ -241,7 +241,7 @@ def test_cancellation_expiry_keeps_first_failure_reason():
         assert tasks.store.finish(connection, job, error='deadline')
         assert not tasks.store.finish(connection, job, error='duplicate')
         row = tasks.store.read_task(connection, tasks.KIND, mid)
-    assert (row['state'], row['last_error']) == ('failed', 'deadline')
+    assert (row['state'], row['last_error']) == ('failed', tasks.store.DEADLINE_REASON + '\ndeadline')
 
 
 @pytest.mark.parametrize("kind", ["ordinary", "delivery_rejected", "incomplete_rejection"])

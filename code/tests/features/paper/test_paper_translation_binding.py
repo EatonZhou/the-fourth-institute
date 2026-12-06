@@ -26,7 +26,7 @@ def test_translation_binding_inspection_preserves_published_role(store, monkeypa
                      'residents': {binding.ROLE: resident_id}}}}, 'alice', 1)
     store.publish(APP, 'alice', store.get(APP, 'alice')['revision'])
     with store.connect() as connection:
-        connection.execute("INSERT INTO native_entrypoints (name, app_id) VALUES ('paper', %s)", (APP,))
+        connection.execute("UPDATE apps SET native_entrypoint='paper',builtin='paper' WHERE id=%s", (APP,))
     runtime = service.ProjectionService(store)
     monkeypatch.setattr(binding, 'get_service', lambda: runtime)
     before = store.get(APP, 'alice')
@@ -46,7 +46,7 @@ def test_draft_main_is_not_silently_published(store, monkeypatch):
     """
     fake_team(monkeypatch, [{'id': RESIDENT}])
     with store.connect() as connection:
-        connection.execute("INSERT INTO native_entrypoints (name, app_id) VALUES ('paper', %s)", (APP,))
+        connection.execute("UPDATE apps SET native_entrypoint='paper',builtin='paper' WHERE id=%s", (APP,))
     runtime = service.ProjectionService(store)
     monkeypatch.setattr(binding, 'get_service', lambda: runtime)
     before = store.get(APP, 'alice')

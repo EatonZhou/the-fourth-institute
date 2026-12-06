@@ -20,9 +20,10 @@ def test_unchanged_workspace_avoids_lock_but_mutations_keep_it(tmp_path, monkeyp
         store.ensure(wid, str(tmp_path / 'other'), move=True)
     with pytest.raises(RuntimeError, match='global path lock'):
         store.ensure('workspace_814b042cd124', str(tmp_path / 'new'))
+    monkeypatch.undo()
     with store.database.transaction() as c:
-        c.execute(f'UPDATE {store.table} SET deleted_at=CURRENT_TIMESTAMP WHERE workspace_id=%s', (wid,))
-    with pytest.raises(ValueError, match='Deleted Workspace'):
+        store.mark_deleted(wid, deleted_at="2026-10-01T00:00:00Z", deleted_by="owner", connection=c)
+    with pytest.raises(PermissionError, match='deleted identity'):
         store.ensure(wid, path)
 
 

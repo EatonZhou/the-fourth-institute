@@ -68,6 +68,10 @@ def test_mobile_ignores_web_solo_mute_but_keeps_quotes_and_answers(personal, mon
     prefs.change(facade['resident_id'], 'newcomer', ama['resident_id'], 'solo', True)
     prefs.change(facade['resident_id'], 'newcomer', rid, 'mute', True)
     message = {'message_id': 'msg_mobile', 'author_id': 'newcomer', 'origin': {'channel': {'kind': 'weixin'}}}
+    from management_portal.society_service.family import chat_storage
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.transaction() as conn:
+        chat_storage.capture(conn, facade['resident_id'], 'newcomer', message['message_id'])
     assert family_facade.direct_member(facade, message) == rid
     prefs.validate_target(facade, message, rid)
     assert family_facade.direct_member(facade, {**message, 'origin': {}}) == ama['resident_id']
@@ -137,6 +141,10 @@ def test_mobile_quotes_are_enriched_projected_and_route_to_the_source(personal, 
     send(first_id)
     link = family_facade.relay_links(facade)[first_id]
     if source_kind in {'member_reply', 'history'}:
+        # Consume the admitted input into Chat before completing the simulated turn.
+        admitted = repo.messages.stored_message(link['resident_id'], link['message_id'])
+        assert admitted['business_ref'] == family_facade.relay_mark(facade['resident_id'], first_id)
+        repo.append_message(link['resident_id'], admitted)
         repo.append_message(link['resident_id'], {'message_id': reply_id, 'role': 'agent',
             'author_id': link['resident_id'], 'reply_to_message_id': link['message_id'],
             'content_parts': [{'type': 'text', 'text': 'member reply'}]})

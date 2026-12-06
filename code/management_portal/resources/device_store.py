@@ -51,8 +51,9 @@ class Writer:
 
     def _next_revision(self):
         if self._revision is None:
-            self._revision = self.connection.execute(f"""UPDATE {self.schema}.registry_collections
-                SET revision=revision+1 WHERE collection='device' RETURNING revision""").fetchone()['revision']
+            self._revision = self.connection.execute(f"""INSERT INTO {self.schema}.registry_collections AS current(collection, revision)
+                VALUES ('device', 1) ON CONFLICT(collection) DO UPDATE
+                SET revision=current.revision+1 RETURNING revision""").fetchone()['revision']
         return self._revision
 
     def put(self, device_id, document):

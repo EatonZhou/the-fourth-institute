@@ -19,7 +19,7 @@ def test_enqueue_rollback_retry_original_actor_and_success(monkeypatch):
         request_projection_release(rid,actor='replacement',connection=c)
     with store.database.read() as c:
         assert c.execute('SELECT count(*) FROM projection_release_records').fetchone()[0]==1
-        assert not c.execute('SELECT 1 FROM registry_documents WHERE collection=%s',(PROJECTION_RELEASES,)).fetchone()
+        assert c.execute("SELECT to_regclass('registry_documents')").fetchone()[0] is None
     enqueued_at = store.get(PROJECTION_RELEASES, rid)["enqueued_at"]
     assert datetime.fromisoformat(enqueued_at).utcoffset() is not None
     seen=[]

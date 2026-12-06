@@ -18,7 +18,7 @@ def after_table(connection, schema, table):
 
 
 def install_project_notifications(connection, schema):
-    from management_common.state.registry import StateDeclaration, install_notifications
+    from management_common.state.registry import StateDeclaration, install_notifications, physical_name
     from .state_declaration import PROJECT_HINT
     from psycopg import sql
     install_notifications(connection, (StateDeclaration("resource", notifications=(PROJECT_HINT,)),))
@@ -29,14 +29,14 @@ def install_project_notifications(connection, schema):
           IF OLD.document_id IS DISTINCT FROM 'projects' AND NEW.document_id IS DISTINCT FROM 'projects' THEN
             RETURN NULL;
           END IF;
-          PERFORM state_notify(TG_TABLE_SCHEMA,'project',coalesce(a.id,b.id)) FROM
+          PERFORM {}.state_notify(TG_TABLE_SCHEMA,'project',coalesce(a.id,b.id)) FROM
             (SELECT item->>'id' id,item FROM jsonb_array_elements(
               CASE WHEN OLD.document_id='projects' THEN OLD.document_json->'projects' END) item) a
             FULL JOIN (SELECT item->>'id' id,item FROM jsonb_array_elements(
               CASE WHEN NEW.document_id='projects' THEN NEW.document_json->'projects' END) item) b USING(id)
             WHERE a.item IS DISTINCT FROM b.item;
           RETURN NULL;
-        END $$""").format(function, sql.Identifier(schema)))
+        END $$""").format(function, sql.Identifier(schema), sql.Identifier(physical_name(PROJECT_HINT.table).split(".")[0])))
     connection.execute(sql.SQL("CREATE OR REPLACE TRIGGER project_registration_changed "
         "AFTER INSERT OR UPDATE OR DELETE ON {} FOR EACH ROW EXECUTE FUNCTION {}()").format(
             sql.Identifier(schema, TABLES["project_registry"]), function))

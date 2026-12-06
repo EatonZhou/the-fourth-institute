@@ -23,8 +23,9 @@ from tests.support.domain_deletion_replay_test_support import projection, descri
 
 
 def workspace(path, *, time=T1, deleted=False):
-    return {**descriptor(W, time=time, deleted=deleted), 'attributes': {
-        'path': path}}
+    raw = descriptor(W, time=time, deleted=deleted)
+    return {key: value for key, value in {**raw, 'attributes': {'path': path}}.items()
+            if key not in ('status', 'deleted_at')}
 
 
 def test_workspace_get_index_view_and_resolver_read_the_workspace_store(projection, tmp_path):
@@ -39,7 +40,8 @@ def test_workspace_get_index_view_and_resolver_read_the_workspace_store(projecti
 
     row = descriptor_resource_record(workspace(str(tmp_path / "retained")))
     assert 'owner_ids' not in index._record_with_current_facts(row, 'CASE-A')['attributes']
-    assert projection.registry.get('workspace', W) is None
+    with pytest.raises(KeyError, match='workspace'):
+        projection.registry.get('workspace', W)
 
 
 def test_workspace_descriptor_writes_and_replay_cannot_modify_typed_authority(projection, tmp_path):
@@ -55,7 +57,8 @@ def test_workspace_descriptor_writes_and_replay_cannot_modify_typed_authority(pr
             projection.service.sync_collaboration_resources([payload], domain_identity='society-service')
     assert store.rows([W]) == before
     assert projection.descriptors.get(W)['title'] == 'Independent title'
-    assert projection.registry.get('workspace', W) is None
+    with pytest.raises(KeyError, match='workspace'):
+        projection.registry.get('workspace', W)
 
 
 @pytest.mark.parametrize('deleted', [False, True])

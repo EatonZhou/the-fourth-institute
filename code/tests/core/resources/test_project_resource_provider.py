@@ -60,17 +60,16 @@ def test_project_registry_consumes_fields_and_keeps_declared_version(metadata) -
     record = {"id": "Kept", "status": "active", "directory": {"owner_id": "Kept"}}
     raw = {**metadata, "projects": [record],
            "status_vocab": ["active", "paused"], "tag_vocab": []}
-    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
+    stored = {key: value for key, value in raw.items() if key != "tag_vocab"}
+    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, stored)
     store = project_registry.get_registry_store()
     before_revision = project_registry.revision()
     assert project_registry.projects_readonly() == raw["projects"]
     assert project_registry.revision() == before_revision
     assert project.load_projects_payload() == raw
-    stored = {key: value for key, value in raw.items() if key != "tag_vocab"}
     assert store.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID) == stored
     assert project_registry.knowledge_tags_configuration()["tags"] == []
-    assert project_registry.revision() > before_revision
-    before_revision = project_registry.revision()
+    assert project_registry.revision() == before_revision
     records, state = ProjectRegistryAdapter().scan()
     assert [record["resource_id"] for record in records] == ["Kept"]
     assert state["project_ids"] == ["Kept"] and state["resource_errors"] == []
@@ -113,7 +112,13 @@ def test_project_registry_rejects_unreadable_fields(document, message):
 
 def test_project_registry_bad_projects_are_not_read_or_overwritten_as_empty():
     raw = {"schema_version": 1, "projects": {}}
-    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
+    # Reproduce already-persisted damaged storage, before current notification triggers.
+    store = project_registry.get_registry_store()
+    with store.database.transaction() as conn:
+        conn.execute("ALTER TABLE project_registration_records DISABLE TRIGGER project_registration_changed")
+        with store.writer(project_registry.COLLECTION, connection=conn) as writer:
+            writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
+        conn.execute("ALTER TABLE project_registration_records ENABLE TRIGGER project_registration_changed")
     revision = project_registry.revision()
     with pytest.raises(RuntimeError, match="projects must be an array"):
         project.load_projects_payload()

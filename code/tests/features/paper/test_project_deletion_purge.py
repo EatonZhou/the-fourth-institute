@@ -13,7 +13,13 @@ from management_common import feature_contributions
 from management_portal.resources import isa, project_deletion_effects as effects
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.society_service import project_domain
-from tests.support.project_deletion_test_support import _configure_project
+from tests.support.project_deletion_test_support import _configure_project, finish_project_cleanup
+
+
+def project_hooks(monkeypatch, callback):
+    contributions = feature_contributions.contributions
+    monkeypatch.setattr(feature_contributions, 'contributions',
+                        lambda key: callback(key) if key.startswith('project.') else contributions(key))
 
 
 @pytest.fixture
@@ -22,7 +28,7 @@ def deletion(monkeypatch, tmp_path):
     from management_portal import society_service
     monkeypatch.setattr(society_service, 'get_society_service',
                         lambda: SimpleNamespace(project=project_domain))
-    monkeypatch.setattr(feature_contributions, 'contributions', lambda key: [])
+    project_hooks(monkeypatch, lambda key: [])
     monkeypatch.setattr(effects, '_index', lambda entry: None)
     inv = SimpleNamespace(caller='alice', argument=lambda key: 'Example')
     return root, inv
@@ -59,23 +65,29 @@ def test_effect_failure_keeps_committed_identity_and_retries_durably(deletion, m
         calls.append('failed')
         raise OSError('effect unavailable')
     if failed_effect == 'relations':
-        monkeypatch.setattr(feature_contributions, 'contributions',
-                            lambda key: [('test', fail)] if key == 'project.relations' else [])
+        project_hooks(monkeypatch, lambda key: [('test', fail)] if key == 'project.relations' else [])
+    elif failed_effect == 'avatar':
+        project_hooks(monkeypatch, lambda key: [('presentation', {'avatar': fail})]
+                      if key == 'project.deletion_effects' else [])
     else:
         monkeypatch.setattr(effects, '_' + failed_effect, fail)
     result = isa.delete_project(inv)
     assert result['registration_status'] == 'unregistered'
     assert result['effects']['status'] == 'pending'
     assert is_deleted('Example')
-    assert get_registry_store().get('project_deletions', 'Example')['effects']['errors']
+    with pytest.raises(Exception, match='effect unavailable'):
+        finish_project_cleanup('Example', monkeypatch)
+    assert 'effect unavailable' in effects.status_for_actor('Example', inv.caller)['effects']['errors']['cleanup']
     if failed_effect == 'relations':
-        monkeypatch.setattr(feature_contributions, 'contributions',
-                            lambda key: [('test', lambda entry: ['kept-object'])] if key == 'project.relations' else [])
+        project_hooks(monkeypatch, lambda key: [('test', lambda entry: ['kept-object'])] if key == 'project.relations' else [])
+    elif failed_effect == 'avatar':
+        project_hooks(monkeypatch, lambda key: [('presentation', {'avatar': lambda entry: calls.append('retried')})]
+                      if key == 'project.deletion_effects' else [])
     else:
         monkeypatch.setattr(effects, '_' + failed_effect, lambda entry: calls.append('retried'))
     # Simulate another process using the durable receipt and no external grants.
-    effects.run_pending()
-    entry = get_registry_store().get('project_deletions', 'Example')
+    finish_project_cleanup('Example', monkeypatch)
+    entry = effects.status_for_actor('Example', inv.caller)
     assert entry['effects']['status'] == 'complete'
     assert entry['effects']['attempts'] == 2
     assert isa.delete_project(inv)['registration_status'] == 'unregistered'
@@ -103,7 +115,7 @@ def test_failed_registration_rolls_back_nested_resources_and_receipt(deletion, m
     assert registry.get('repo', rid) is not None
     assert project_registry.load()['projects']
     assert not is_deleted(rid)
-    assert registry.get('project_deletions', 'Example') is None
+    assert effects.receipt_for_actor('Example', inv.caller) is None
 
 
 def test_paper_objects_survive_relation_removal(deletion, monkeypatch, tmp_path):
@@ -117,8 +129,10 @@ def test_paper_objects_survive_relation_removal(deletion, monkeypatch, tmp_path)
             'projects': [{'project_id': item, 'relation': 'relevant'} for item in projects]}}))
         manifests[name] = path
     papers = paper_store.PaperStore(tmp_path / 'papers')
-    monkeypatch.setattr(feature_contributions, 'contributions', lambda key: [
+    project_hooks(monkeypatch, lambda key: [
         ('paper', lambda project: papers.replace_project(project, ''))] if key == 'project.relations' else [])
+    result = isa.delete_project(inv)
+    finish_project_cleanup('Example', monkeypatch)
     result = isa.delete_project(inv)
     assert sorted(result['unlinked']['paper']) == ['paper_only', 'paper_shared']
     assert {name: [item['project_id'] for item in json.loads(path.read_text())['relations']['projects']]
@@ -165,6 +179,7 @@ def test_delete_project_reads_package_manifests_and_reports_inflight_attempt(tmp
     start = monotonic()
     result = ok('DeleteProject', args, key='delete-sample')
     record_property('delete_seconds', monotonic() - start)
+    finish_project_cleanup('Example', monkeypatch)
     receipt = ok('GetProjectDeletion', args)
     assert receipt['deletion_id'] == result['deletion_id']
     assert receipt['effects']['status'] == 'complete', receipt['effects']
@@ -190,7 +205,7 @@ def test_project_provider_refuses_unregistration_of_live_project(monkeypatch):
     monkeypatch.setattr(provider, 'load_projects_payload', lambda: {'projects': [{'id': 'Example'}]})
     with pytest.raises(ValueError, match='DeleteProject'):
         providers['project']['unregister']('Example', actor='alice')
-    assert providers['project']['unregister']('Gone', actor='alice') == {'resource_id': 'Gone', 'status': 'deleted'}
+    assert providers['project']['unregister']('Gone', actor='alice') == {'resource_id': 'Gone', 'deleted': True}
 
 
 def test_relation_retries_delegate_to_original_feature_owner(deletion, monkeypatch):
@@ -199,12 +214,12 @@ def test_relation_retries_delegate_to_original_feature_owner(deletion, monkeypat
     def unlink(project_id):
         calls.append(project_id)
         raise OSError('map owner unavailable')
-    monkeypatch.setattr(feature_contributions, 'contributions',
-                        lambda key: [('projects', unlink)] if key == 'project.relations' else [])
+    project_hooks(monkeypatch, lambda key: [('projects', unlink)] if key == 'project.relations' else [])
     result = isa.delete_project(inv)
     assert result['effects']['status'] == 'pending'
-    monkeypatch.setattr(feature_contributions, 'contributions',
-                        lambda key: [('projects', lambda project_id: ['direction_kept'])] if key == 'project.relations' else [])
-    effects.run_pending()
+    with pytest.raises(Exception, match='map owner unavailable'):
+        finish_project_cleanup('Example', monkeypatch)
+    project_hooks(monkeypatch, lambda key: [('projects', lambda project_id: ['direction_kept'])] if key == 'project.relations' else [])
+    finish_project_cleanup('Example', monkeypatch)
     assert isa.delete_project(inv)['unlinked']['projects'] == ['direction_kept']
     assert calls == ['Example']

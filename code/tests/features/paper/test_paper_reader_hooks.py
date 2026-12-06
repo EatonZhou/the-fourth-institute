@@ -85,24 +85,32 @@ def test_official_delete_committed_cleanup_retry(tmp_path, monkeypatch):
 
 
 def test_leased_worker_resumes_reader_cleanup_after_lost_reply(tmp_path, monkeypatch):
-    from management_common.portal.database import portal_database
     from management_common.state import cleanup_rpc
     from management_common.tasks import store as tasks
-    from management_portal.hatg import kernel
-    from management_portal.hatg.store import ExecutionStore
 
     paper, _, library = setup_paper(tmp_path, monkeypatch)
     reader = production_service()
     reader.open('user_fixture', paper)
     library.delete_paper(paper)
     _, _, cause = reader_cleanup(paper)
-    receipt_store = ExecutionStore(portal_database(schema='resource_instructions'))
-    receipt_store.install()
-    monkeypatch.setitem(kernel._KERNELS, 'resource', SimpleNamespace(store=receipt_store))
+    from management_common.state import deletions
+    from management_common.tasks.attempts import attempt_scope
+    from tests.support.project_deletion_test_support import isolated_cleanup_worker
+    isolated_cleanup_worker(monkeypatch)
     with tasks.database().transaction() as conn:
         job = tasks.claim_one(conn, 'reader-test', 'deletion-cleanup.resource', cause,
                               owner_service='ResourceService', lease_seconds=60)
-    cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')
+    dispatch = cleanup_rpc.dispatch
+
+    def lose_reply(attempt, step, recipient):
+        dispatch(attempt, step, recipient)
+        if step == 'reader:paper':
+            raise ConnectionError('reader acknowledgement lost')
+
+    with monkeypatch.context() as patch, attempt_scope(job):
+        patch.setattr(cleanup_rpc, 'dispatch', lose_reply)
+        with pytest.raises(ConnectionError, match='acknowledgement lost'):
+            deletions.run_cleanup(cause, job['payload'])
     assert not reader._head(paper)
     # The first receiver committed. The sender restarts before saving its progress.
     cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')

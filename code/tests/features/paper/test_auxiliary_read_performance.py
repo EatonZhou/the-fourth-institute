@@ -22,69 +22,45 @@ def test_paper_lookup_checks_only_selected_binding_and_live_membership(monkeypat
     :design: decision_528bf9985705, decision_e37f240e186d
     :design-point:
     """
-    from management_portal.workbench import native, service
+    from management_portal.workbench import native
+    from management_portal.workbench.personal_bindings import declarations
     from management_portal.workbench.store import ProjectionError
-    from management_portal.features.paper import conversations as paper_conversations
+    from management_portal.features.paper import conversations
     from management_portal.hatg.contracts import InstructionError
 
     scope = 'surface-chat:CASE-A:paper:library'
     rid = 'resident_111111111111'
-    app = {'workbench_id': 'workbench_111111111111', 'bindings': {
-        'main': {'lineage_id': 'lineage_111111111111', 'residents': {scope: rid}},
-        'unrelated': {'lineage_id': 'lineage_222222222222', 'residents': {'reviewer': 'resident_222222222222'}},
-    }}
+    original = 'lineage_111111111111'
+    current = original
     reads = []
-    available = [True]
-    current_lineage = ['lineage_111111111111']
-    def graph(actor, lid):
-        assert actor == 'CASE-A'
-        if lid == 'lineage_222222222222':
-            raise KeyError('Unrelated deleted team')
-        return {'nodes': [{'id': rid}] if available[0] else []}
+    store = conversations.get_portal_ui_state_store()
+
     def resident(actor, instruction, arguments):
         assert (actor, instruction, arguments) == ('CASE-A', 'GetResident', {'resident_id': rid})
-        reads.append((actor, rid))
-        if not available[0]:
-            raise InstructionError('resident.not_found', 'deleted', http_status=404)
-        return {'resident': {'resident_id': rid, 'lineage_id': current_lineage[0]}}
-    def builtin(name, actor):
-        assert (name, actor) == ('paper', 'CASE-A')
-        return deepcopy(app)
-    projection = service.ProjectionService(store=SimpleNamespace(builtin=builtin))
-    monkeypatch.setattr(native, 'get_service', lambda: projection)
-    monkeypatch.setattr(service, 'get_service', lambda: projection)
-    monkeypatch.setattr(service, 'lineage_graph', graph)
-    monkeypatch.setattr(paper_conversations.isa_client, 'call', resident)
+        reads.append(rid)
+        if current is None:
+            raise InstructionError('instruction.not_found', 'deleted', http_status=404)
+        return {'resident': {'resident_id': rid, 'lineage_id': current}}
 
-    for _ in range(2):
-        reads.clear()
-        result = native.lookup('paper', actor='CASE-A', resident_scope=scope)
-        assert result == {'resident_id': rid, 'lineage_id': 'lineage_111111111111'}
-        assert reads == [('CASE-A', rid)]
-    reads.clear()
-    app['bindings']['main']['residents'].pop(scope)
-    assert native.lookup('paper', actor='CASE-A', resident_scope=scope) == {}
-    assert reads == []
-    app['bindings']['main']['residents'][scope] = rid
-    app['bindings']['unrelated']['residents'][scope] = rid
+    monkeypatch.setattr(conversations.isa_client, 'call', resident)
+    lookup = lambda: native.lookup('paper', actor='CASE-A', resident_scope=scope)
+    # A legacy shared declaration cannot stand in for the user's association.
+    assert lookup() == {}
     with pytest.raises(ProjectionError) as error:
-        native.lookup('paper', actor='CASE-A', resident_scope=scope)
+        declarations({alias: {'lineage_id': original, 'residents': {scope: rid}} for alias in ('main', 'other')})
     assert error.value.code == 'projection.role_ambiguous'
+    store.put('CASE-A', conversations.NAMESPACE, scope, {'resident_id': rid})
+    store.put('CASE-A', conversations.NAMESPACE, scope + '-other', {'resident_id': 'resident_222222222222'})
+    with pytest.raises(PermissionError):
+        native.lookup('paper', actor='bob', resident_scope=scope)
     assert reads == []
-    app['bindings']['unrelated']['residents'].pop(scope)
-    available[0] = False  # Deletion or a move must invalidate the next read.
+    for current in (original, 'lineage_333333333333'):
+        assert lookup() == {'resident_id': rid, 'lineage_id': current}
+    current = None
     with pytest.raises(InstructionError) as error:
-        native.lookup('paper', actor='CASE-A', resident_scope=scope)
-    assert error.value.code == 'resident.not_found'
-    available[0] = True
-    current_lineage[0] = 'lineage_333333333333'
-    with pytest.raises(ProjectionError) as error:
-        native.lookup('paper', actor='CASE-A', resident_scope=scope)
-    assert error.value.code == 'paper.association_migration_required'
-    # Retained personal conversations do not invalidate application roles;
-    # the unrelated broken binding remains visible in Settings.
-    detail = projection.initialize('paper', 'CASE-A')
-    assert {issue['binding'] for issue in detail['binding_issues']} == {'unrelated'}
+        lookup()
+    assert error.value.code == 'instruction.not_found'
+    assert reads == [rid] * 3
 
 
 @pytest.mark.parametrize('failure', ['forbidden', 'deleted', 'outage'])

@@ -127,7 +127,10 @@ def test_operation_identity_is_not_payload_identity():
     assert reserve('first') == (first, False)
     assert reserve('second')[0] != first
     assert reserve('')[0] != reserve('')[0]
-    ResourceRegistrationStore().forget(first)
+    from management_common.state import deletions
+    from management_common.tasks import store
+    with store.database().transaction() as connection:
+        deletions.record(connection, 'experiment', first, deleted_by='alice', cause='remove-first')
     with pytest.raises(KeyError):
         reserve('first')
 

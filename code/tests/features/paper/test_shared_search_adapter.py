@@ -81,13 +81,13 @@ def test_deleted_during_invocation_fences_result_and_uses_original_generation(su
     job = jobs.create()
     def remove(**kwargs):
         result = jobs.completion(**kwargs)
-        jobs.setter(job['search_id'], {'status': 'deleted', 'deleted': True})
+        _delete(jobs, job['search_id'])
         assert kwargs['cancellation_requested']()
         return result
     jobs.invoke.side_effect = remove
     adapter.run_search_job(job['search_id'], jobs.surface, 1)
-    assert jobs.getter(job['search_id'])['status'] == 'deleted'
-    assert jobs.getter(job['search_id'])['results'] == []
+    assert jobs.getter(job['search_id']) is None
+    assert semantic_search_store.stored_run_input(job['search_id']) is None
     assert jobs.cancel.call_args.kwargs['job']['run_generation'] == 1
     assert jobs.cancel.call_args.kwargs['deleted'] is True
 
@@ -232,11 +232,26 @@ def test_delete_before_assignment_fences_search_generation(surface_jobs):
     jobs = surface_jobs
     job = jobs.create()
     _delete(jobs, job['search_id'])
-    jobs.cancel.assert_called_once()
-    assert jobs.cancel.call_args.kwargs['deleted'] is True
-    assert jobs.cancel.call_args.kwargs['job']['run_generation'] == 1
-    assert jobs.getter(job['search_id'])['deleted'] is True
+    assert jobs.getter(job['search_id']) is None
+    with pytest.raises((SearchRunSuperseded, ValueError)):
+        adapter.authoritative_job(job['search_id'], jobs.surface, 1)
+    _claim_deleted_search(job)
 
+
+def _claim_deleted_search(job):
+    from management_common.state import deletions
+    from management_common.tasks import store
+    cause = 'delete-search:' + job['search_id']
+    with store.database().transaction() as connection:
+        attempt = store.claim_one(connection, 'test-worker', deletions.cleanup_kind('SocietyService'),
+                                  cause, owner_service='SocietyService', lease_seconds=60)
+    assert attempt['payload']['objects'] == [{
+        'kind': 'search', 'resource_id': job['search_id'], 'created_by': job['created_by'],
+        'surface': job['surface'], 'run_generation': job['run_generation'],
+    }]
+    assert attempt['payload']['routes']['service-invocations:search'] == 'SocietyService'
+    assert 'service-invocations:search' in attempt['payload']['steps']
+    return attempt
 
 
 def _delete(jobs, search_id):
@@ -267,7 +282,7 @@ def test_deleting_a_search_removes_its_frozen_input(surface_jobs):
     assert semantic_search_store.stored_run_input(job['search_id']) is None
 
 
-def test_failed_cancellation_still_removes_frozen_input(surface_jobs):
+def test_failed_cancellation_still_removes_frozen_input(surface_jobs, monkeypatch):
     """取消失败时仍删除冻结输入
 
     删除检索时取消执行失败，检索仍标记为已删除，冻结输入仍被删除。
@@ -277,10 +292,24 @@ def test_failed_cancellation_still_removes_frozen_input(surface_jobs):
     jobs = surface_jobs
     job = jobs.create()
     adapter.run_search_job(job['search_id'], jobs.surface, 1)
-    jobs.cancel.side_effect = RuntimeError('SocietyService unavailable')
-    with pytest.raises(RuntimeError):
-        _delete(jobs, job['search_id'])
-    assert jobs.getter(job['search_id'])['deleted'] is True
+    from management_common.state import cleanup_rpc, deletions
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
+    _delete(jobs, job['search_id'])
+    attempt = _claim_deleted_search(job)
+    from tests.support.project_deletion_test_support import isolated_cleanup_worker
+    isolated_cleanup_worker(monkeypatch)
+    original = cleanup_rpc.dispatch
+    def unavailable(worker, step, service):
+        if step == 'service-invocations:search' and service == 'SocietyService':
+            raise RuntimeError('SocietyService unavailable')
+        return original(worker, step, service)
+    monkeypatch.setattr(cleanup_rpc, 'dispatch', unavailable)
+    with attempt_scope(attempt), pytest.raises(RuntimeError, match='SocietyService unavailable'):
+        deletions.run_cleanup(attempt['task_id'], attempt['payload'])
+    with store.database().transaction() as connection:
+        assert store.finish(connection, attempt, delay=1, error='SocietyService unavailable')
+    assert jobs.getter(job['search_id']) is None
     assert semantic_search_store.stored_run_input(job['search_id']) is None
 
 

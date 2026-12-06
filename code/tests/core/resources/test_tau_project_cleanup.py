@@ -107,9 +107,8 @@ def test_closed_test_project_cleanup_checks_both_registries(tmp_path, monkeypatc
     if owner != 'open_scope':
         LifecycleStore().request_close(scope)
     monkeypatch.setattr(project_registry, 'projects_readonly', lambda: [{'id': pid}] if owner == 'registered' else [])
-    entry = {'effects': {'status': 'pending'}} if owner == 'pending' else None
-    registry = SimpleNamespace(readonly_snapshot=lambda _: (1, {pid: entry} if entry is not None else {}))
-    monkeypatch.setattr(project_deletion_effects, 'get_registry_store', lambda: registry)
+    monkeypatch.setattr(project_deletion_effects, '_job', lambda conn, project:
+                        ({'cause': 'fixture'}, {'state': 'queued'}) if owner == 'pending' else (None, None))
     monkeypatch.setattr(project_deletion_effects, 'exclusive', lambda _id: nullcontext())
     monkeypatch.setattr(wall_backend, 'projects', lambda actor: {
         'capabilities': {'register': True},
@@ -206,8 +205,14 @@ def test_named_project_cleanup_reaches_real_owner(tmp_path, monkeypatch):
     from management_portal.resources.project_deletion_effects import registration_release_complete
     project_root, _, _, _ = _configure_project(monkeypatch, tmp_path)
     assert not registration_release_complete('Example')
-    tau_fixtures._release_resource('Example', 'real-project-owner')
-    monkeypatch.setattr(project_registry, '_cache', None)
+    from tests.support.project_deletion_test_support import finish_project_cleanup
+    scope = allocate(tmp_path, 'Example')
+    LifecycleStore().request_close(scope)
+    key = f'test-release:{scope}:Example'
+    with pytest.raises(RuntimeError, match='unfinished owner effects'):
+        tau_fixtures._release_resource('Example', key)
+    finish_project_cleanup('Example', monkeypatch)
+    tau_fixtures._release_resource('Example', key)
     assert registration_release_complete('Example')
     assert project_registry.project('Example') is None
     run_directory_tasks(get_directory_cleanup_store())
@@ -288,7 +293,7 @@ def test_hidden_workspace_registration_still_blocks_fixture_removal(tmp_path, mo
     monkeypatch.setattr(isa_client, 'call', lambda *a, **kw: pytest.fail('hidden object must not be mutated'))
     with pytest.raises(RuntimeError, match=wid):
         tau_fixtures.cleanup(tmp_path)
-    assert store.rows([wid])[wid]['deleted_at'] is None
+    assert store.rows([wid])[wid]['workspace_id'] == wid
     assert (sample / 'keep.txt').read_text() == 'private registered business content'
     assert evidence.read_text() == 'keep evidence'
 
@@ -302,14 +307,6 @@ def test_closing_scope_resumes_original_project_effects_after_release_interrupti
     scope = allocate(tmp_path, 'Example')
     store = LifecycleStore()
     store.request_close(scope)
-    original = project_domain.delete_project('Example', 'test-actor')
-    assert original['effects']['attempts'] == 0
-    # The interrupted deployment left a historical receipt with no deletion_id.
-    registry = effects.get_registry_store()
-    with registry.writer(effects.COLLECTION) as writer:
-        legacy = writer.get(effects.COLLECTION, 'Example')
-        legacy.pop('deletion_id')
-        writer.put(effects.COLLECTION, 'Example', legacy)
     calls = []
     call = isa_client.call
 
@@ -330,10 +327,24 @@ def test_closing_scope_resumes_original_project_effects_after_release_interrupti
 
     monkeypatch.setattr(effects, '_effects', lambda: [('first', lambda entry: completed.append(entry['project_id'])),
                                                        ('recovering', recovering)])
+    original = project_domain.delete_project('Example', 'test-actor')
+    assert original['effects']['attempts'] == 0
+    # A migrated task can predate the optional directory operation id.
+    from management_common.state import deletions
+    from management_common.tasks.schema import task_table
+    registry = effects.get_registry_store()
+    with registry.database.transaction() as conn:
+        cause = deletions.get(conn, 'project', 'Example')['cause']
+        assert conn.execute(f"UPDATE {task_table()} SET payload=payload #- '{{project,deletion_id}}' "
+                            "WHERE task_id=%s AND kind=%s AND attempts=0", (cause, deletions.cleanup_kind('SocietyService'))).rowcount == 1
     key = f'test-release:{scope}:Example'
     with pytest.raises(RuntimeError, match='unfinished owner effects'):
         tau_fixtures._release_resource('Example', key)
     assert 'Example' in store.pending(scope)
+    from tests.support.project_deletion_test_support import finish_project_cleanup
+    with pytest.raises(RuntimeError, match='temporarily unavailable'):
+        finish_project_cleanup('Example', monkeypatch)
+    finish_project_cleanup('Example', monkeypatch)
     tau_fixtures._release_resource('Example', key)
     assert calls == ['DeleteProject', 'GetProjectDeletion']
     assert completed == ['Example'] and attempts == [original['deleted_at']] * 2
@@ -367,8 +378,13 @@ def test_scoped_project_effects_refuse_unmatched_receipts(tmp_path, monkeypatch,
                                        actor='someone-else' if control == 'other_actor' else 'test-actor',
                                        deleted_at=original['deleted_at'],
                                        deletion_id='previous' if control == 'wrong_generation' else original['deletion_id'])
-    receipt = effects.get_registry_store().get(effects.COLLECTION, 'Example')
-    assert receipt['effects'] == original['effects']
+    from management_common.tasks import store as tasks
+    with tasks.database().readonly_snapshot() as conn:
+        from management_common.state import deletions
+        cause = deletions.get(conn, 'project', 'Example')['cause']
+        job = tasks.read_task(conn, 'deletion-cleanup.society', cause)
+    assert job['attempts'] == original['effects']['attempts']
+    assert job['progress'].get('effects', {}) == original['effects']['completed']
 
 
 def test_scoped_recovery_over_signed_resource_rpc_finishes_index(tmp_path, monkeypatch):
@@ -398,6 +414,9 @@ def test_scoped_recovery_over_signed_resource_rpc_finishes_index(tmp_path, monke
                   'deletion_id': deleted['deletion_id']}
         with pytest.raises(ValueError):
             client.resume_scoped_project_deletion(**params, actor='other')
+        assert client.resume_scoped_project_deletion(**params, actor='test-actor')['status'] == 'pending'
+        from tests.support.project_deletion_test_support import finish_project_cleanup
+        finish_project_cleanup('Example', monkeypatch)
         effects = client.resume_scoped_project_deletion(**params, actor='test-actor')
         assert effects['status'] == 'complete', effects['errors']
         assert effects['attempts'] == 1 and 'index' in effects['completed']

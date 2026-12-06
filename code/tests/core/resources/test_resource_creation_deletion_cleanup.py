@@ -86,14 +86,14 @@ def test_active_creation_writer_keeps_original_rows_until_retry(isolated_portal_
         with psycopg.connect(portal_database_url(), autocommit=True) as writer:
             writer.execute("SELECT pg_advisory_lock(%s)", (_creation_lock_key(creation_operation_key('creator', DEAD)),))
             with pytest.raises(RuntimeError, match="writer is active"), conn.transaction():
-                deletions._lock(conn, DEAD)
+                deletions.lock_identity(conn, DEAD)
                 retire_deleted_creation(conn, 'resident', DEAD, 'deleted-' + DEAD)
         with conn.transaction():
             row = conn.execute(f"SELECT actor FROM {physical_name('directory_lifecycle.resource_creations')} WHERE resource_id=%s",
                                (DEAD,)).fetchone()
             assert row['actor'] == 'creator'
             assert not store.read_task(conn, 'resource-creation', creation_operation_key('creator', DEAD))
-            deletions._lock(conn, DEAD)
+            deletions.lock_identity(conn, DEAD)
             retire_deleted_creation(conn, 'resident', DEAD, 'deleted-' + DEAD)
             job = store.read_task(conn, 'resource-creation', creation_operation_key('creator', DEAD))
             assert job['result_ref'] == {'retired': True, 'deletion_cause': 'deleted-' + DEAD}

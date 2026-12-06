@@ -452,6 +452,7 @@ def test_watch_discovery_does_not_hold_publication_lock(isolated_portal_case, mo
             assert list(directories) == [tmp_path]
 
     class Adapter:
+        resource_types = ()
         def __init__(self, name):
             self.name = name
 

@@ -37,7 +37,8 @@ def test_a_project_with_content_is_deleted_with_its_lineages_residents_and_files
     assert "deleted_path" not in result
     assert yaml.safe_load(registry.read_text(encoding="utf-8"))["projects"] == []
     from management_portal.resources.registry_store import get_registry_store
-    entry = get_registry_store().get('project_deletions', 'Example')
+    from management_portal.resources import project_deletion_effects as effects
+    entry = effects.receipt_for_actor('Example', 'alice')
     assert entry['project_id'] == 'Example'
     assert entry['lineage_ids'] == [*ordinary, *principal]
 
@@ -73,6 +74,8 @@ def test_created_project_deletion_cascades_external_bindings_before_file_cleanup
     resident_domain.add_resident_reference_workspace(reader_id, str(root), 'sample_admin')
 
     project_domain.delete_project('Example', 'alice')
+    from tests.support.project_deletion_test_support import finish_project_cleanup
+    finish_project_cleanup('Example', monkeypatch)
 
     assert root.exists()
     assert not workspaces.rows(['workspace_cccccccccccc'])
@@ -83,8 +86,10 @@ def test_created_project_deletion_cascades_external_bindings_before_file_cleanup
             ('workspace_cccccccccccc',),
         ).fetchone()
         assert connection.execute(query, (reader_id,)).fetchall() == original_bindings
-        assert connection.execute('SELECT deleted_at FROM residents WHERE resident_id=%s',
-                                  (reader_id,)).fetchone()['deleted_at'] is None
+        assert connection.execute('SELECT resident_id FROM residents WHERE resident_id=%s',
+                                  (reader_id,)).fetchone()[0] == reader_id
+        from management_common.state import deletions
+        assert deletions.get(connection, 'resident', reader_id) is None
     run_directory_tasks(get_directory_cleanup_store())
     assert not root.exists()
     assert reader.is_dir()

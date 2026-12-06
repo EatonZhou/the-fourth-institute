@@ -102,7 +102,10 @@ class ToolStore:
         with database.transaction() as c:
             for kind in names:
                 c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(database.schema+':registry:'+kind,))
-            yield ToolWriter(c,database.schema,names)
+            writer = ToolWriter(c, database.schema, names)
+            yield writer
+            if writer._revisions:
+                database.after_commit(get_registry_store()._revision_cache.clear)
 
     def get(self, kind, identity):
         with self.database.read_current() as c:return ToolWriter(c,self.database.schema,TABLES).get(kind,identity)

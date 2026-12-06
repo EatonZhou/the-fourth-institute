@@ -220,7 +220,7 @@ def test_deleted_owned_workspace_does_not_destroy_resident_reads_or_revive_on_sa
     assert not get_catalog().get(resident['resident_id']).get('deleted_at')
 
 
-def test_workspace_identity_deletion_enlists_binding_cleanup_and_projection(future_creation_store, workspace):
+def test_workspace_identity_deletion_enlists_binding_cleanup_and_projection(future_creation_store, workspace, monkeypatch):
     from management_portal.resources.workspace.store import now
     resident = resident_domain.register_resident(_new_session_payload('Nested binding'), 'sample_admin')
     resident_workspace_domain.add_resident_reference_workspace(
@@ -231,6 +231,19 @@ def test_workspace_identity_deletion_enlists_binding_cleanup_and_projection(futu
         get_directory_cleanup_store().lock(connection)
         workspace.store.mark_deleted(WID, deleted_at=now(), deleted_by='sample_admin', connection=connection)
         assert connection.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (WID,)).fetchone()
+    from management_portal.society_service.resident.lifecycle import ResidentLifecycleOperations
+    enqueue = ResidentLifecycleOperations.enqueue_cleanup
+
+    def fail_after_enqueue(self, rid, steps, *, connection):
+        enqueue(self, rid, steps, connection=connection)
+        raise RuntimeError("interrupted after projection admission")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ResidentLifecycleOperations, "enqueue_cleanup", fail_after_enqueue)
+        with pytest.raises(RuntimeError, match="after projection admission"):
+            apply_workspace_cleanup(WID)
+    with store.database.read() as connection:
+        assert connection.execute("SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s", (WID,)).fetchone()
     apply_workspace_cleanup(WID)
     from management_common.tasks.schema import task_table
     with store.database.read() as connection:

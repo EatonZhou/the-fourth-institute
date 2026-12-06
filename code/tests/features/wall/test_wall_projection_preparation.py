@@ -38,7 +38,7 @@ def test_keyed_creation_is_committed_before_external_projection(future_creation_
             for record in records:
                 row = connection.execute(
                     sql.SQL("SELECT l.revision FROM {}.lineages l JOIN {}.lineage_nodes n USING (lineage_id) "
-                            "WHERE l.lineage_id=%s AND n.node_id=%s AND n.deleted_at IS NULL").format(schema, schema),
+                            "WHERE l.lineage_id=%s AND n.node_id=%s").format(schema, schema),
                     (parent["lineage_id"], record["resident_id"]),
                 ).fetchone()
                 assert row, "projected Resident must already belong to the committed graph"

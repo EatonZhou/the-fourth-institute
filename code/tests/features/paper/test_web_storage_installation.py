@@ -88,7 +88,7 @@ def test_owner_cold_install_reads_and_reinstall(configured, name):
 def test_owner_failed_install_rolls_back_new_schema(configured, name, monkeypatch):
     module = importlib.import_module(OWNERS[name] if name == 'conversation_receipt_store' else 'management_portal.' + OWNERS[name])
     db = domain(name, module)
-    if name in PAPER_OWNERS:
+    if name in PAPER_OWNERS or name in {'chatroom_store', 'paper_state_store'}:
         monkeypatch.setattr(module, 'DDL', module.DDL + '\nSELECT 1/0;')
     else:
         monkeypatch.setattr(db, 'ddl', db.ddl + '\nSELECT 1/0;')

@@ -27,7 +27,7 @@ def test_selection_keeps_original_event_but_excludes_unselected_and_device_histo
         scope._collect_registry();scope._collect_resource_settings()
         rows=scope.rows['resource_registry','domain_live_records']
         assert len(rows)==1 and rows[0]['document_json']==event
-        assert all(r['collection']!=COL for r in scope.registry)
+        assert ('resource_registry', 'registry_documents') not in scope.rows
         assert COL in {r['collection'] for r in scope.rows['resource_registry','registry_collections']}
     assert store.get('resident',RID)['title']=='independent edit'
     assert store.get(COL,RID)==event

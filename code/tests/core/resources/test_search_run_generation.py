@@ -17,7 +17,7 @@ from management_portal.resources.semantic_search_runs import SearchRunSuperseded
 @pytest.fixture(params=['knowledge', 'paper'])
 def jobs(request, monkeypatch):
     surface = request.param
-    monkeypatch.setattr(semantic_search_jobs, 'publish_local_projection_change', Mock())
+    monkeypatch.setattr(semantic_search_jobs, 'publish_projection_change', Mock())
     starter = semantic_search_jobs.start_task
     launch = Mock(side_effect=lambda job: job)
     monkeypatch.setattr(semantic_search_jobs, 'start_task', launch)
@@ -69,12 +69,19 @@ def test_refresh_claims_exactly_one_new_run_under_concurrency(jobs):
 def test_terminal_state_fences_worker_writes(jobs, terminal):
     """检索已删除、取消、完成或失败后，运行中的 worker 不能再写入结果"""
     job = new_job(jobs)
-    jobs.setter(job['search_id'], {'status': terminal, 'deleted': terminal == 'deleted'})
+    if terminal == 'deleted':
+        jobs.delete(job['search_id'])
+    else:
+        jobs.setter(job['search_id'], {'status': terminal})
     with pytest.raises(SearchRunSuperseded):
         jobs.setter(job['search_id'], {'status': 'done', 'results': ['late']},
                     expected_generation=1, expected_status=('queued', 'running'))
-    assert jobs.getter(job['search_id'])['status'] == terminal
-    assert jobs.getter(job['search_id'])['results'] == []
+    current = jobs.getter(job['search_id'])
+    if terminal == 'deleted':
+        assert current is None
+    else:
+        assert current['status'] == terminal
+        assert current['results'] == []
 
 
 def test_old_generation_and_missing_job_cannot_be_recreated(jobs):

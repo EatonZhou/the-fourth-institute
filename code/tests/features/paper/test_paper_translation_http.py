@@ -24,6 +24,11 @@ def test_replay_uses_shared_instruction_receipt(client, monkeypatch, operation, 
     body = {"operation_id":identifier}
     if payload == "request":
         body.update(text="selected",source_language="en",target_language="zh",mode="google",document={})
+    else:
+        from management_portal.features.paper.reader_annotations import Attachment
+        document = {"paper_id": "paper_0123456789ab", "attachment_id": "fixture", "attachment_version": "1"}
+        body.update(document)
+        owner.resolve_attachment = Mock(return_value=Attachment(**document))
     def call(principal, key):
         return client.post("/api/tools/execute",headers=session_headers(),json={
             "tool":"builtin:paper","operation":operation,"arguments":{"expected_principal":principal,payload:body},
@@ -39,3 +44,5 @@ def test_replay_uses_shared_instruction_receipt(client, monkeypatch, operation, 
     changed = call("alice",identifier)
     assert changed.status_code == 409
     callback.assert_called_once()
+    if payload == "batch":
+        owner.resolve_attachment.assert_called_once_with("alice", document)

@@ -323,7 +323,18 @@ def test_registration_forget_is_idempotent_for_an_unknown_resource() -> None:
     """遗忘未知资源的注册记录可重复执行"""
     store = ResourceRegistrationStore()
 
-    store.forget("repo_0123456789ab")
+    from management_common.state import deletions
+    from management_portal.resources.registration import RegistrationEvidenceMissing
+    from management_portal.resources.resource_identity_backend import unregister_repo
+    rid = "repo_0123456789ab"
+    for _ in range(2):
+        with pytest.raises(KeyError, match=rid):
+            unregister_repo(rid, actor="alice")
+        with pytest.raises(RegistrationEvidenceMissing) as absent:
+            store.verify_deleted("repo", {}, actor="alice", operation_id="unknown", resource_id=rid)
+        assert absent.value.reason == "row_not_found"
+        with store._database.readonly_snapshot() as conn:
+            assert deletions.get(conn, "repo", rid) is None
 
 
 def test_fresh_experiment_registration_does_not_scan_all_documents(

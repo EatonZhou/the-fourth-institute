@@ -157,10 +157,11 @@ def test_project_operations_serialize_and_release_on_error(wall_project):
             return key
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        with pytest.raises(ValueError), wall.project_lock("one"):
+        with pytest.raises(ValueError, match="abort project operation"), wall.project_lock("one"):
             same = pool.submit(enter, "one")
             assert waiting.wait(5)
             assert pool.submit(enter, "two").result(timeout=5) == "two"
-            assert not same.done()
+            with pytest.raises(wall.ProjectBusy):
+                same.result(timeout=5)
             raise ValueError("abort project operation")
-        assert same.result(timeout=5) == "one"
+        assert pool.submit(enter, "one").result(timeout=5) == "one"

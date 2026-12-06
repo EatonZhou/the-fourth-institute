@@ -38,9 +38,9 @@ def test_committed_source_ignores_dirty_tree_and_retry_preserves_identity(engine
     assert first['source']['commit'] == commit
     original_tools = first['owners']['tools']
     assert original_tools['tools']['builtin:hatg_instruction'].startswith('tool_')
-    before = tool_store.get_tool_store().documents('tool_versions')
+    before = tool_store.get_tool_store().documents('tool')
     assert install(commit) == first
-    assert tool_store.get_tool_store().documents('tool_versions') == before
+    assert tool_store.get_tool_store().documents('tool') == before
     gateway.write_text(original + '\n_original = builtin_tool_definitions\ndef builtin_tool_definitions():\n'
                        '    values = _original()\n    values["builtin:pulse"]["description"] = "Published update"\n    return values\n')
     git(root, 'add', 'code'); git(root, 'commit', '-m', 'published update')
@@ -64,20 +64,21 @@ def test_engineering_tampering_refused_before_database_write(engineering_tool_bu
 
 def test_owner_write_failure_rolls_back_and_retry(monkeypatch):
     definitions = module_definitions()
-    original = tool_store._audit
+    from management_portal.resources.tool_storage import ToolWriter
+    original = ToolWriter.put
     count = 0
     def fail(*args, **kwargs):
         nonlocal count
         count += 1
         if count == 2:
-            raise RuntimeError('second tool audit failed')
+            raise RuntimeError('second tool write failed')
         return original(*args, **kwargs)
     with monkeypatch.context() as patch:
-        patch.setattr(tool_store, '_audit', fail)
-        with pytest.raises(RuntimeError, match='second tool audit'):
+        patch.setattr(ToolWriter, 'put', fail)
+        with pytest.raises(RuntimeError, match='second tool write'):
             install_portal_tools(definitions)
     assert tool_store.list_tools() == []
-    assert tool_store.get_tool_store().documents('tool_versions') == {}
+    assert tool_store.get_tool_store().documents('tool') == {}
     installed = install_portal_tools(definitions)
     assert installed and all(row['version'] == 1 for row in installed.values())
     assert install_portal_tools(definitions) == installed
@@ -91,8 +92,8 @@ def test_publication_keeps_user_edits_and_does_not_restore_deleted_tool():
     install_portal_tools(module_definitions())
     assert tool_store.get_tool(identity) == edited
     tool_store.unregister_tool(identity, actor='alice')
-    before = tool_store.get_tool_store().documents('tool_versions')
+    before = tool_store.get_tool_store().documents('tool')
     install_portal_tools(module_definitions())
     with pytest.raises(KeyError):
         tool_store.get_tool(identity)
-    assert tool_store.get_tool_store().documents('tool_versions') == before
+    assert tool_store.get_tool_store().documents('tool') == before

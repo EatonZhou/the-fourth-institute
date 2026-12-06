@@ -39,7 +39,8 @@ def test_tau_family_cleanup_uses_domain_owner_and_preserves_existing_member(line
     tau_fixtures._release_resource(made['resource_id'], 'tau-family-cleanup')
     tau_fixtures._release_resource(made['resource_id'], 'tau-family-cleanup-recheck')
     drain()
-    assert get_resource_service().resolve(made['resource_id'], actor='sample_admin')['exists'] is False
+    with pytest.raises(KeyError):
+        get_resource_service().resolve(made['resource_id'], actor='sample_admin')
     nodes = {node['id'] for node in graph(lineage)['nodes']}
     assert member in nodes
     assert made['facade_resident_id'] not in nodes
@@ -113,7 +114,8 @@ def test_family_resource_lifecycle_and_legacy_function_block_address(lineage, ch
     drain()
     assert removed["family_id"] == removed["resource_id"] == rid
     assert removed["function_block_id"] == bid
-    assert service.resolve(rid, actor="sample_admin")["exists"] is False
+    with pytest.raises(KeyError):
+        service.resolve(rid, actor="sample_admin")
     assert service.query(q=rid, resource_types=["family"], actor="sample_admin")["total"] == 0
     with pytest.raises(KeyError):
         service.reference(rid, actor="sample_admin")
@@ -130,7 +132,8 @@ def test_empty_lineage_family_has_stable_resource_id_and_follows_lineage_deletio
     payload = json.loads(ok("ReadResource", {"address": made["resource_id"]})["text"])
     assert payload["lineage_scope"] is True and payload["members"] == []
     ok("DeleteLineage", {"lineage_id": lineage})
-    assert get_resource_service().resolve(made["resource_id"], actor="sample_admin")["exists"] is False
+    with pytest.raises(KeyError):
+        get_resource_service().resolve(made["resource_id"], actor="sample_admin")
     # The Family record itself is deleted, not left live under a deleted Lineage.
     with get_lineage_data_store().database.read() as connection:
         roster = connection.execute("SELECT count(*) AS n FROM family_residents WHERE family_id=%s", (made["function_block_id"],)).fetchone()
@@ -193,7 +196,8 @@ def test_family_reconciliation_rereads_after_concurrent_edit_or_deletion(
     drain()
     record = get_registry_store().get('family', made['resource_id'])
     if deleted:
-        assert record['status'] == 'deleted'
+        from management_portal.resources.directory.registrations import is_deleted
+        assert is_deleted(made['resource_id'], kind='family')
     else:
         assert record['summary'] == 'new canonical goal'
     assert 'Family resource reconciliation failed' not in caplog.text
@@ -290,7 +294,7 @@ def test_family_permission_follows_its_current_lineage_and_deletes(lineage, char
     assert store.paths('R', [rid])[rid][-2] == destination
     assert permissions.holds('bob', '@viewer', rid) and not permissions.holds('bob', '@contributor', rid)
     assert permissions.holds(steward, '@admin', destination)
-    permission_system.sync_resource({**rebound, 'status': 'deleted', 'deleted_at': '2026-10-15T00:00:00Z'}, resource_type='family')
+    permission_system.unregister_resources([rid])
     assert store.paths('R', [rid]) == {}
     assert permissions.holds(steward, '@viewer', destination) and not permissions.holds(steward, '@contributor', destination)
 

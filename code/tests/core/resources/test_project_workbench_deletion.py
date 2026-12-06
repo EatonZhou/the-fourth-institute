@@ -67,7 +67,9 @@ def test_rejected_project_delete_rolls_back_workbench_and_identity(monkeypatch, 
     assert project_registry.project('Example') and root.exists()
     assert store.get(APP, 'alice')['revision'] == 1
     assert not is_deleted(APP)
-    assert get_registry_store().get('project_deletions', 'Example') is None
+    from management_common.state import deletions
+    with get_registry_store().database.readonly_snapshot() as conn:
+        assert deletions.get(conn, 'project', 'Example') is None
 
 
 def test_deleted_project_cannot_gain_new_workbench_and_direct_delete_records_removal(monkeypatch, tmp_path):

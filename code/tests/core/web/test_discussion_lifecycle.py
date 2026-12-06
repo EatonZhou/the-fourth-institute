@@ -159,7 +159,6 @@ def test_workspace_prepare_reuses_bound_resident_and_keeps_project_in_metadata(m
             return ensure(name, **options)
 
         monkeypatch.setattr(paper_conversations, "get_portal_ui_state_store", lambda: store)
-        monkeypatch.setattr(paper_conversations, "_app", lambda actor: {"bindings": {}})
         monkeypatch.setattr(paper_conversations.isa_client, "call", read_resident)
         monkeypatch.setattr(workspace, "_context_for", lambda *args, **kwargs: context)
         monkeypatch.setattr(workspace, "_cwd", lambda context: "")

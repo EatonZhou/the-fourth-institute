@@ -104,9 +104,10 @@ def test_bulk_navigation_applies_actor_grants_and_personal_scope(monkeypatch):
     from management_portal.society_service.resident import access, workspace_domain as domain
 
     records = [{"resident_id": str(i), "lineage_id": "lineage_0123456789ab", "personal_owner_id": "other" if i == 1 else "",
-                "deleted_at": "date" if i == 2 else "", "ready": i != 3} for i in range(5)]
+                "ready": i != 3} for i in range(5)]
     catalog = Mock()
-    catalog.get_identity_records.return_value = records
+    # Retired identities have no live owner row; the caller can still request their IDs.
+    catalog.get_identity_records.return_value = [record for record in records if record["resident_id"] != "2"]
     monkeypatch.setattr(domain.resident_catalog, "get_catalog", lambda: catalog)
     monkeypatch.setattr(domain.resident_catalog, "registration_ready", lambda record: record["ready"])
     monkeypatch.setattr(access, "actor_can_manage_residents", lambda actor: actor == "alice")

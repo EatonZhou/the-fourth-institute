@@ -116,7 +116,8 @@ def test_workspace_files_inside_a_personal_ama_folder_answer_only_to_that_ama(wo
     install_domain_test_backend(monkeypatch)
     ama_lineage, ama = "lineage_aaaaaaaaaaaa", "resident_aaaaaaaaaaaa"
     workspace.descriptors.put({"schema": COLLABORATION_DESCRIPTOR_SCHEMA, "resource_id": ama, "title": "AMA",
-                               "status": "active", "attributes": {"personal_owner_id": "owner"}})
+                               "attributes": {"personal_owner_id": "owner"}})
+    workspace.grants.update({("owner", WORKSPACE): "@admin", (ama, WORKSPACE): "@admin"})
     # The Workspace is the AMA's folder.
     monkeypatch.setattr(lineage_access_policy, "personal_folders", lambda: [(str(workspace.root), ama_lineage, "owner")], raising=False)
     monkeypatch.setattr(resource_isa, "_service", lambda: workspace.service)

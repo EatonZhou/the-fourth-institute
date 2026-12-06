@@ -103,7 +103,7 @@ def test_wall_tool_review_and_action_replay(run, wall_project, monkeypatch):
     assert list(backend._read_state()["jobs"]) == [replay.result["job"]["id"]]
 
 
-def test_wall_page_tool_route(request, registered_portal_tools, permission_system_off, monkeypatch):
+def test_wall_page_tool_route(request, registered_portal_tools, monkeypatch):
     from starlette.applications import Starlette
     from starlette.routing import Route
     from starlette.testclient import TestClient
@@ -167,8 +167,9 @@ def test_wall_tool_orphan_recovery_replay(run, permissions, wall_project):
     assert run("UnregisterWallProject", args, key="one-orphan").result == {"removed": True}
     assert run("UnregisterWallProject", args, key="one-orphan").replayed
     with store.database().read() as db:
-        rows = db.execute("SELECT actor, project_id FROM wall_unregister_audit WHERE wall_id=%s", (key,)).fetchall()
-    assert [dict(row) for row in rows] == [{"actor": "owner", "project_id": parent}]
+        from management_common.state import deletions
+        removed = deletions.get(db, "wall", key)
+    assert (removed["deleted_by"], removed["project_id"]) == ("owner", parent)
     assert (wall_project / "SPEC.md").is_file()
 
 

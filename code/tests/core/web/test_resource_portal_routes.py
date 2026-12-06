@@ -61,7 +61,7 @@ def _with_board_scripts(html: str) -> str:
     The scripts are read from the files the private static route serves for their addresses.
     """
     parts = [html]
-    for src in re.findall(r'<script src="(/static/knowledge_board[^"]*)"', html):
+    for src in re.findall(r'<script\b[^>]*?\bsrc="(/static/knowledge_board[^"]*)"', html):
         static_file = http_static_files._static_fallback_file(urllib.parse.urlsplit(src).path)
         parts.append(static_file.read_text(encoding="utf-8"))
     return "\n".join(parts)
@@ -565,7 +565,7 @@ def test_resource_routes_expose_category_shells_and_canonical_deep_links() -> No
             assert 'data-resource-section-header' in html
             assert 'data-portal-nav-active="resource"' in html
             assert 'knowledgeSearchModeHint' not in html
-            assert "Archive" in html
+            assert 'id="archiveBtn"' in html
 
         with session_urlopen(f"{base}/resource/repo") as response:
             html = response.read().decode("utf-8")
@@ -744,7 +744,7 @@ def test_resource_bridge_routes_do_not_fall_back_to_the_generic_resolver_page_co
         http_auth.bind_request_identity(handler)
         with mock.patch.object(http_auth.agent_token_auth, 'authenticate_bearer_token', return_value={'agent_id': 'resident_0123456789ab', 'categories': ['resource:read']}):
             auth = http_auth._get_agent_api_auth(handler)
-            assert auth == {'type': 'agent', 'id': 'resident_0123456789ab', 'lineage_id': 'lineage_0123456789ab', 'execution_id': 'execution-test'}
+            assert auth == {'type': 'agent', 'id': 'resident_0123456789ab', 'lineage_id': 'lineage_0123456789ab', 'execution_id': 'execution-test', 'resource_lifecycle_id': ''}
     with subtests.test(contract='test_resource_knowledge_surface_excludes_resources_with_dedicated_pages'), isolated_portal_case() as case_path:
         server, thread, base = _server("CASE-A")
         view = mock.Mock(return_value={'items': [], 'allowed_types': [], 'projects': [], 'page': {'offset': 0, 'limit': 200, 'count': 0, 'total': 0}})

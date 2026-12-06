@@ -21,7 +21,7 @@ from management_portal.resources import registry_store
 
 
 RID = "skill_0123456789ab"
-COLLECTION = "registry_install_fixture"
+COLLECTION = "aibackend"
 
 
 def _storage(kind, monkeypatch):
@@ -62,8 +62,8 @@ def _storage(kind, monkeypatch):
     return SimpleNamespace(
         kind=kind, database=database, open=open_store, install=install, put=put, get=get,
         meta="registry_meta" if kind == "registry" else "resource_index_meta",
-        records="registry_documents" if kind == "registry" else "resource_index_records",
-        read_relation="registry_documents" if kind == "registry" else "resource_index_records",
+        records=registry_store.collection_table(COLLECTION) if kind == "registry" else "resource_index_records",
+        read_relation=registry_store.collection_table(COLLECTION) if kind == "registry" else "resource_index_records",
         content="document_json" if kind == "registry" else "record_json",
         marker=registry_store.SCHEMA_VERSION if kind == "registry" else resource_index_store.RESOURCE_INDEX_STORE_SCHEMA,
     )
@@ -81,7 +81,7 @@ def storage(request, monkeypatch):
 def test_existing_store_preserves_unknown_or_missing_label_and_extensions(storage, marker):
     storage.put(storage.open())
     with storage.database.transaction() as connection:
-        connection.execute(sql.SQL("DELETE FROM {} WHERE key='schema'").format(sql.Identifier(storage.meta)))
+        connection.execute(sql.SQL("CREATE TABLE {} (key text PRIMARY KEY, value text)").format(sql.Identifier(storage.meta)))
         if marker is not None:
             connection.execute(sql.SQL("INSERT INTO {}(key,value) VALUES ('schema',%s)").format(
                 sql.Identifier(storage.meta)), (marker,))
@@ -105,8 +105,8 @@ def test_existing_store_preserves_unknown_or_missing_label_and_extensions(storag
 
 def test_missing_unrelated_structure_does_not_block_resource_access(storage):
     storage.put(storage.open())
-    relation = "deleted_identities" if storage.kind == "registry" else "resource_index_records_adapter_idx"
-    command = "DROP TABLE {}" if storage.kind == "registry" else "DROP INDEX {}"
+    relation = "repo_records" if storage.kind == "registry" else "resource_index_records_adapter_idx"
+    command = "DROP TABLE {} CASCADE" if storage.kind == "registry" else "DROP INDEX {}"
     with storage.database.transaction() as connection:
         connection.execute(sql.SQL(command).format(sql.Identifier(relation)))
     reopened = storage.open()
@@ -160,13 +160,11 @@ def test_empty_store_initialization_is_serialized_and_retains_concurrent_writes(
     reopened = storage.open()
     assert [storage.get(reopened, rid)["title"] for rid in ids] == [str(n) for n in range(4)]
     with storage.database.read_current() as connection:
-        assert connection.execute(sql.SQL("SELECT value FROM {} WHERE key='schema'").format(
-            sql.Identifier(storage.meta))).fetchone()["value"] == storage.marker
+        assert connection.execute("SELECT to_regclass(%s) AS relation", (storage.meta,)).fetchone()["relation"] is None
         # The storage installer creates the read relation. Directory owner
         # readiness is certified by its separate, explicit bootstrap.
         assert connection.execute("SELECT to_regclass(%s) AS relation", (qualified_relation,)).fetchone()["relation"] is not None
-        assert connection.execute(sql.SQL("SELECT value FROM {} WHERE key='directory_ownership_v1'").format(
-            sql.Identifier(storage.meta))).fetchone() is None
+
 
 
 @pytest.mark.parametrize("storage", ["registry"], indirect=True)

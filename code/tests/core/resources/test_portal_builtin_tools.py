@@ -50,9 +50,9 @@ def test_all_declarations_idempotent_refresh_and_retired_identity(monkeypatch):
         with mock.patch.object(tool_store, "get_tool_by_key", side_effect=AssertionError("duplicate lookup")):
             assert tool_store.builtin_tool_id(key) == record["resource_id"]
     assert set(first["builtin:pulse"]["capabilities"]) == {"GetPulse", "PublishPulseItem", "UnpublishPulseItem"}
-    audit = tool_store.get_tool_store().documents("tool_versions")
+    audit = tool_store.get_tool_store().documents("tool")
     assert install_portal_tools(module_definitions()) == first
-    assert tool_store.get_tool_store().documents("tool_versions") == audit
+    assert tool_store.get_tool_store().documents("tool") == audit
     key = "builtin:pulse"
     monkeypatch.setattr(tools, "builtin_tool_definitions", lambda: {**definitions, key: dict(definitions[key], description="Updated")})
     refreshed = install_portal_tools(module_definitions())
@@ -80,7 +80,7 @@ def test_separate_explicit_installers_converge():
         assert results[0] == results[1] == install_portal_tools(module_definitions())
         assert len(tool_store.list_tools()) == len(results[0])
         assert all(record['version'] == 1 for record in results[0].values())
-        assert len(tool_store.get_tool_store().documents('tool_versions')) == len(results[0])
+        assert len(tool_store.get_tool_store().documents('tool')) == len(results[0])
     finally:
         for process in processes:
             if process.poll() is None:

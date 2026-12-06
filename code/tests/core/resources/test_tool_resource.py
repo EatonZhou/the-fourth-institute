@@ -22,31 +22,49 @@ MCP = {"schema": "tfi.mcp-connection.v1",
 
 
 
-def test_service_crud_index_and_durable_audit(service):
+def test_service_crud_index_and_durable_audit(service, monkeypatch):
+    from management_portal.resources import isa
+    from management_portal.hatg import routing
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+
+    monkeypatch.setattr(isa, '_service', lambda: service)
+    identifiers = set()
+    def execute(instruction, arguments, actor, *, key, version=None):
+        result = routing.execute(InstructionCall(instruction, arguments, idempotency_key=key, expected_version=version),
+                                 InstructionContext(actor, 'harness'))
+        body = result.raise_for_error()
+        identifiers.add(result.instruction_id)
+        return body
+
     capabilities = service.capabilities("tool")
     assert all(capabilities[k] for k in ("indexed", "readable", "registerable", "updatable", "unregisterable"))
     assert set(capabilities['contracts']['register']['properties']) == {'name', 'title', 'description', 'usage', 'mount'}
-    first = service.register("tool", FIELDS, actor="alice", operation_id="create-tool")
+    first = execute("RegisterResource", {"resource_type": "tool", "fields": FIELDS}, "alice", key="create-tool")["resource"]
     identifier = first['resource_id']
-    assert service.register("tool", FIELDS, actor="alice", operation_id="create-tool") == first
+    replay = execute("RegisterResource", {"resource_type": "tool", "fields": FIELDS}, "alice", key="create-tool")
+    assert replay["resource_id"] == identifier and replay["resource"]["version"] == first["version"]
+    assert service.register("tool", FIELDS, actor="alice", operation_id="RegisterResource:create-tool") == first
     assert service.get(identifier, actor="bob") == first
     data, mime, _ = service.read_content(identifier, actor="bob")
     assert mime == "application/json" and json.loads(data) == first
     assert not {'owner', 'available', 'created_by', 'tool_key'} & first.keys()
     records, _ = ResourceRegistryAdapter().scan()
     assert next(r for r in records if r['resource_id'] == identifier)['summary'] == FIELDS['description']
-    second = service.update(identifier, {"description": "Revised", "expected_version": "1"}, actor="bob")
+    second = execute("UpdateResource", {"resource_id": identifier, "changes": {"description": "Revised"}},
+                     "bob", key="update-tool", version="1")["resource"]
     assert second['version'] == 2 and second['usage'] == first['usage']
     with pytest.raises(ResourceVersionConflict):
         service.update(identifier, {"usage": "stale", "expected_version": "1"}, actor="alice")
     assert service.get(identifier, actor="bob") == second
-    service.unregister(identifier, actor="bob", expected_version="2")
+    execute("UnregisterResource", {"resource_id": identifier}, "bob", key="delete-tool", version="2")
     with pytest.raises(KeyError):
         service.resolve(identifier, actor="alice")
     assert service._index().store.type_counts().get('tool', 0) == 0
-    audit = tool_store.get_tool_store().documents(tool_store.AUDIT_COLLECTION)
-    assert [v['operation'] for v in audit.values()] == ['register', 'update', 'unregister']
-    assert [v['actor'] for v in audit.values()] == ['alice', 'bob', 'bob']
+    receipts = routing.kernel_for('resource', required=True).store
+    audit = sorted((receipts.get(key) for key in identifiers), key=lambda row: row['created_at'])
+    assert [row['instruction'] for row in audit] == ['RegisterResource', 'UpdateResource', 'UnregisterResource']
+    assert [row['caller'] for row in audit] == ['alice', 'bob', 'bob']
+
 
 
 @pytest.mark.parametrize('extra', [{'owner': 'x'}, {'available': True}, {'tool_key': 'builtin:x'}, {'project_ids': ['x']}])
@@ -85,6 +103,15 @@ def test_mount_update_removal_and_builtin_protection(service):
     assert tool_store.get_tool(first['resource_id']) == builtin
 
 
+def registration_tasks(resource_id):
+    from management_common.tasks.schema import task_table
+    from management_common.tasks import store
+
+    with store.database().readonly_snapshot() as conn:
+        return conn.execute(f"SELECT * FROM {task_table()} WHERE kind='resource-registration' "
+                            "AND subject=%s ORDER BY task_id", (resource_id,)).fetchall()
+
+
 def test_index_initialization_does_not_migrate_documents_or_audit(service):
     first = service.register('tool', FIELDS | {'name': 'eda', 'mount': {'type': 'mcp', 'connection': MCP}}, actor='alice')
     store = tool_store.get_tool_store()
@@ -93,11 +120,12 @@ def test_index_initialization_does_not_migrate_documents_or_audit(service):
     with store.writer('tool') as writer:
         writer.put('tool', first['resource_id'], retained)
     before = store.documents('tool')
-    audit = store.documents(tool_store.AUDIT_COLLECTION)
+    audit = registration_tasks(first['resource_id'])
+    assert len(audit) == 1 and audit[0]['state'] == 'succeeded'
     tool_store.install_tool_storage()
     tool_store.install_tool_storage()
     assert store.documents('tool') == before
-    assert store.documents(tool_store.AUDIT_COLLECTION) == audit
+    assert registration_tasks(first['resource_id']) == audit
 
 
 def test_database_enforces_unique_builtin_key(service):
@@ -295,9 +323,8 @@ def test_mcp_schema_label_is_optional_description_without_rewriting(service, lab
     assert registered['mount']['connection'] == expected
     assert service.register('tool', fields, actor='alice', operation_id='label-registration') == registered
     assert service.get(registered['resource_id'], actor='alice') == registered
-    audit = tool_store.get_tool_store().documents(tool_store.AUDIT_COLLECTION)
-    records = [v for v in audit.values() if v['resource_id'] == registered['resource_id']]
-    assert len(records) == 1 and records[0]['actor'] == 'alice' and records[0]['operation'] == 'register'
+    records = registration_tasks(registered['resource_id'])
+    assert len(records) == 1 and records[0]['actor'] == 'alice' and records[0]['state'] == 'succeeded'
     assert registered['version'] == 1  # Reading the label never creates a migration/version.
     with pytest.raises(ValueError, match='invalid_connection'):
         validate_mcp_connection(document | {'unknown_business_option': True})

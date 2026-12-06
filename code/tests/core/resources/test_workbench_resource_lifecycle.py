@@ -145,10 +145,9 @@ def test_page_mutations_use_real_rpc_and_one_resource_lifecycle(lifecycle, monke
     unregister.assert_called_once_with(app_id, connection=mock.ANY, actor="alice")
     assert registrations.is_deleted(app_id)
     with resources._registrations._database.read() as connection:
-        receipt = connection.execute(
-            "SELECT deleted FROM resource_registration_operations WHERE resource_id=%s", (app_id,)
-        ).fetchone()
-    assert receipt and receipt["deleted"] is True
+        from management_common.state import deletions
+        receipt = deletions.get(connection, "workbench", app_id)
+    assert receipt and receipt["deleted_by"] == "alice" and receipt["cause"]
     resources._index().project_unregistered.assert_called_once_with("workbench", app_id)
     notify.assert_not_called()
     with pytest.raises(ResourceOperationError) as raised:
@@ -185,12 +184,14 @@ def test_failed_provider_delete_does_not_release_registration(lifecycle, monkeyp
     runtime, store, resources, client = lifecycle
     app = create_page()
     resources.notify_source_changed.reset_mock()
-    forget = mock.Mock(wraps=resources._registrations.forget)
-    monkeypatch.setattr(resources._registrations, "forget", forget)
+    from management_portal.resources.directory import registrations
+    unregister = mock.Mock(wraps=registrations.unregister_identity)
+    monkeypatch.setattr(registrations, "unregister_identity", unregister)
     monkeypatch.setattr(store, "delete", mock.Mock(side_effect=RuntimeError("injected deletion failure")))
     with pytest.raises(RuntimeError, match="injected deletion failure"):
         runtime.delete(app["workbench_id"], "alice")
-    forget.assert_not_called()
+    unregister.assert_not_called()
+    assert not registrations.is_deleted(app["workbench_id"])
     resources.notify_source_changed.assert_not_called()
     assert client.resolve(app["workbench_id"], actor="alice")["exists"] is True
 
@@ -307,8 +308,8 @@ def test_archived_project_cannot_be_published_or_copied(lifecycle, tmp_path, mon
 
     app = post('create', {'title': 'Archive', 'html': '<p>Old</p>', 'project_ids': ['Old']})
     app_id = app['workbench_id']
+    post('publish', {'id': app_id, 'expected_revision': 1})
     post('update', {'id': app_id, 'expected_revision': 1, 'title': 'Second'})
-    post('publish', {'id': app_id, 'expected_revision': 2})
     post('update', {'id': app_id, 'expected_revision': 2, 'title': 'Third'})
     archive = store.get_revision(app_id, 'alice', 1)
     prepare = store.prepare_application
@@ -320,18 +321,18 @@ def test_archived_project_cannot_be_published_or_copied(lifecycle, tmp_path, mon
         assert data['project_ids'] == ['Old']
         write_projects({'projects': [{'id': 'New', 'path': str(root)}]})
         with store.connect() as conn:
-            conn.execute("UPDATE projects SET project_id='New' WHERE app_id=%s AND revision IN (2,3)", (app_id,))
+            conn.execute("UPDATE versions SET project_ids=ARRAY['New'] WHERE app_id=%s AND revision IN (2,3)", (app_id,))
 
     with monkeypatch.context() as m:
         m.setattr(store, 'prepare_application', rename_after_read)
         post('update', {'id': app_id, 'expected_revision': 3, 'html': archive['html']})
 
-    assert [store.get_revision(app_id, 'alice', r)['project_ids'] for r in range(1, 5)] == [
-        ['Old'], ['New'], ['New'], ['New']]
+    assert [store.get_revision(app_id, 'alice', r)['project_ids'] for r in (1, 3, 4)] == [
+        ['Old'], ['New'], ['New']]
     with pytest.raises(ResourceOperationError) as stale:
         post('publish', {'id': app_id, 'expected_revision': 1})
     assert stale.value.http_status == 409
-    assert store.get(app_id, 'alice')['published_revision'] == 2
+    assert store.get(app_id, 'alice')['published_revision'] == 1
 
     copied = {key: archive[key] for key in ('title', 'html', 'project_ids')}
     with pytest.raises(ResourceOperationError) as missing:
@@ -344,6 +345,9 @@ def test_archived_project_cannot_be_published_or_copied(lifecycle, tmp_path, mon
     assert store.get(app_id, 'alice')['revision'] == 4
     copy = post('create', {**copied, 'project_ids': ['New']})
     assert copy['project_ids'] == ['New'] and copy['html'] == archive['html']
+    assert store.get_revision(app_id, 'alice', 1) == archive
     published = post('publish', {'id': app_id, 'expected_revision': 4})
     assert published['published_revision'] == 4 and published['project_ids'] == ['New']
-    assert store.get_revision(app_id, 'alice', 1) == {**archive, 'published_revision': 4}
+    with pytest.raises(ResourceOperationError) as pruned:
+        store.get_revision(app_id, 'alice', 1)
+    assert pruned.value.http_status == 404

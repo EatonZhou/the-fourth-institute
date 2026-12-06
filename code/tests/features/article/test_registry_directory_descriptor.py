@@ -82,7 +82,7 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
     users=PortalAccessStore();users.upsert_user('descriptor-owner',actor='sample_admin')
     users.delete_user('descriptor-owner',actor='sample_admin')
     run_directory_tasks(store.queue)
-    assert users.user('descriptor-owner')['status']=='deleted'
+    assert users.is_deleted('descriptor-owner') and not users.is_active('descriptor-owner')
     assert not (root/'private').exists()
     for collection,(rid,doc) in records.items():
         assert registry.get(collection,rid)==doc

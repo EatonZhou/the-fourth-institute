@@ -41,3 +41,57 @@ def _configure_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *,
         yield lambda: delete_lineage(lineage_id, actor)
     monkeypatch.setattr(lineage_lifecycle, "prepare_lineage_deletion", prepare)
     return project_root, registry, archive, deleted
+
+
+def isolated_cleanup_worker(monkeypatch):
+    """Run a single frozen cleanup through the real leased handlers and local RPC receivers."""
+    from management_common.state import cleanup_rpc, deletions
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.resources import isa as resource_isa
+    from management_portal.hatg import kernel
+
+    from management_portal.society_service import isa as society_isa
+    from management_portal.web.web_isa import build_kernel as build_web_kernel
+    from tests.support.runtime_configuration_support import configure_service_mode
+    configure_service_mode("web", "local")
+    for build in (resource_isa.build_kernel, society_isa.build_kernel, build_web_kernel):
+        local = build()
+        local.store.install()
+        monkeypatch.setitem(kernel._KERNELS, local.owner, local)
+
+    def local_exchange(service, addresses, method, params, *, actor, **kwargs):
+        assert method == cleanup_rpc.METHOD
+        target = next(name for name, short in deletions.SERVICES.items() if short == service)
+        return cleanup_rpc.receive(target, actor, **params)
+    monkeypatch.setattr(cleanup_rpc, 'exchange', local_exchange)
+
+
+    def run(cause, *, service='SocietyService'):
+        kind = deletions.cleanup_kind(service)
+        with tasks.database().transaction() as conn:
+            current = tasks.read_task(conn, kind, cause)
+            if current['state'] == 'succeeded':
+                return
+            attempt = tasks.claim_one(conn, 'fixture-worker', kind, cause,
+                                      owner_service=service, lease_seconds=60)
+        assert attempt is not None
+        try:
+            with attempt_scope(attempt):
+                deletions.run_cleanup(cause, attempt['payload'])
+        except Exception as exc:
+            with tasks.database().transaction() as conn:
+                assert tasks.finish(conn, attempt, delay=0.001, error=str(exc))
+            raise
+        with tasks.database().transaction() as conn:
+            assert tasks.finish(conn, attempt)
+    return run
+
+
+def finish_project_cleanup(project_id, monkeypatch):
+    from management_common.state import deletions
+    from management_common.tasks import store
+
+    with store.database().readonly_snapshot() as conn:
+        deletion = deletions.get(conn, 'project', project_id)
+    isolated_cleanup_worker(monkeypatch)(deletion['cause'])

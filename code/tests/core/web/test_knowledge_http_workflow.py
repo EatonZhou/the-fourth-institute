@@ -534,8 +534,11 @@ def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
         return jobs.search_by_id("knowledge", job["search_id"])
 
     monkeypatch.setattr(jobs, "start_task", complete)
-    cancel = mock.Mock()
-    monkeypatch.setattr(semantic_search_runtime, "runtime", lambda: SimpleNamespace(cancel_run=cancel))
+    from management_common.state import cleanup_rpc
+    from tests.support.project_deletion_test_support import isolated_cleanup_worker
+    run_cleanup = isolated_cleanup_worker(monkeypatch)
+    dispatch = mock.Mock(wraps=cleanup_rpc.dispatch)
+    monkeypatch.setattr(cleanup_rpc, "dispatch", dispatch)
     notify = mock.Mock()
     monkeypatch.setattr(web_resources, "_notify_resource_index", notify)
 
@@ -555,6 +558,12 @@ def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
     assert run("DeleteCatalogSemanticSearch", target)["ok"]
     assert all(entry["search_id"] != hit["search_id"] for entry in run("ListCatalogSemanticSearches", {})["searches"])
     assert started == [1, 2]
-    cancel.assert_called_once()
+    from management_common.state import deletions
+    from management_common.tasks import store as tasks
+    with tasks.database().read() as conn:
+        cause = deletions.get(conn, "search", hit["search_id"])["cause"]
+    run_cleanup(cause)
+    cancellation, = [call for call in dispatch.call_args_list if call.args[1:] == ("service-invocations:search", "SocietyService")]
+    assert cancellation.args[0]["payload"]["objects"][0]["run_generation"] == 2
     assert notify.call_args_list == [mock.call(resource_id=hit["search_id"], resource_type="search", kind=kind)
                                      for kind in ("created", "updated", "deleted")]

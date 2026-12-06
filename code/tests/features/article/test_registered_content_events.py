@@ -43,6 +43,10 @@ def test_direct_worktree_and_shared_git_refs(configured, tmp_path, events, monke
     store = registry_store.RegistryStore()
     monkeypatch.setattr(registry_store, "_STORE", store)
     store.install()
+    from management_portal.resources.tool_storage import install_tool_storage
+    from management_portal.resources.resource_types import ResourceTypeStateStore
+    ResourceTypeStateStore().install()
+    install_tool_storage()
     install_index_schema()
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     git = ["git", "-C", str(tmp_path), "-c", "user.name=test", "-c", "user.email=test@localhost"]
@@ -60,8 +64,13 @@ def test_direct_worktree_and_shared_git_refs(configured, tmp_path, events, monke
     with pytest.raises(FileExistsError):
         files.create_article_entry(ARTICLE, "initial.tex", "file")
     assert events.empty()
+    from management_portal.notifications import content_files
     service = AdapterLayer(IndexStore(), [ResourceRegistryAdapter()])
+    hub = bus.get_notification_hub()
+    monkeypatch.setattr(content_files, "get_notification_publisher", lambda: hub)
+    unsubscribe = hub.subscribe(service._content_files._interest)
     try:
+        content_files.publish_open_repos([REPO])
         expect_files(events, ARTICLE, REPO)
         subprocess.run(["tee", str(paper / "note.tex")], input=b"external edit",
                        stdout=subprocess.DEVNULL, check=True)
@@ -76,6 +85,7 @@ def test_direct_worktree_and_shared_git_refs(configured, tmp_path, events, monke
         subprocess.run(git + ["branch", "new-ref"], check=True)
         expect_files(events, ARTICLE, REPO)
     finally:
+        unsubscribe()
         service.stop()
 
 

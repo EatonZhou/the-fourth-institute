@@ -1075,20 +1075,18 @@ class IndexStore:
         scores: dict[int, float] | None = None,
     ) -> tuple[list[dict[str, Any]], float]:
         """Read live facts before applying project, lifecycle and personal AMA filters."""
-        from management_portal.society_service import business_fact_views
-
         if records_projector is not None and (
             records_projector_types is None or
             any(record["resource_type"] in records_projector_types for record in records)
         ):
             records = records_projector(records)
         mark = timer.add("descriptors", mark)
-        current_facts_needed = any(
-            record["resource_type"] in business_fact_views.PROJECTED_RESOURCE_TYPES
-            for record in records
-        )
-        if current_facts_needed:
+        from management_portal.society_service import business_fact_views
+
+        if any(row["resource_type"] in business_fact_views.PROJECTED_RESOURCE_TYPES for row in records):
             records = self._project_business_facts(records)
+        else:
+            records = business_fact_views.live_resources(records)
         mark = timer.add("business_facts", mark)
         records = filter_query_candidates(records, query, scores=scores)
         mark = timer.add("filter", mark)

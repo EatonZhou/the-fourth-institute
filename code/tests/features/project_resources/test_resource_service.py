@@ -424,13 +424,11 @@ def test_collaboration_bundle_validates_before_writing_and_notifies_after_commit
                 "resource_id": resident_id,
                 "title": "Resident",
                 "summary": "",
-                "status": "active",
                 "project_ids": [],
                 "relations": [],
                 "attributes": {},
                 "created_at": "",
                 "updated_at": "",
-                "deleted_at": "",
             },
 
         },
@@ -440,13 +438,11 @@ def test_collaboration_bundle_validates_before_writing_and_notifies_after_commit
                 "resource_id": workspace_id,
                 "title": "Workspace",
                 "summary": "",
-                "status": "active",
                 "project_ids": [],
                 "relations": [{"kind": "resident", "target_id": resident_id}],
                 "attributes": {"path": str(tmp_path / "workspace")},
                 "created_at": "",
                 "updated_at": "",
-                "deleted_at": "",
             },
 
         },
@@ -513,13 +509,11 @@ def test_collaboration_store_cold_exact_write_does_not_parse_the_type(
         "schema": COLLABORATION_DESCRIPTOR_SCHEMA,
         "title": "Resident",
         "summary": "",
-        "status": "active",
         "project_ids": [],
         "relations": [],
         "attributes": {},
         "created_at": "",
         "updated_at": "",
-        "deleted_at": "",
     }
     for index in range(32):
         writer.put({

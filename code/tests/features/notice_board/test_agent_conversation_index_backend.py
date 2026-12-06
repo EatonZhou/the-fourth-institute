@@ -817,7 +817,7 @@ def test_human_notifications_are_visible_in_the_conversation_index_only_to_reque
             assert len(entries) == 1
             entry = entries[0]
             assert entry["key"] == (
-                f"lineage-notification:{lineage_id}:human_notice_sample_admin"
+                f"notification:{lineage_id}:human_notice_sample_admin"
             )
             assert entry["title"] == "HATG 图架构师 Proposal"
             assert entry["subtitle"] == full_message[:320]

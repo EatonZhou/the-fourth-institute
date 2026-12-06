@@ -27,6 +27,8 @@ def install_registry(db, documents=()):
     with db.install_schema() as conn:
         for statement in registry_store._DDL:
             conn.execute(statement)
+        conn.execute('CREATE TABLE registry_meta (key TEXT PRIMARY KEY, value TEXT)')
+        conn.execute('CREATE TABLE deleted_identities (kind TEXT NOT NULL, resource_id TEXT NOT NULL, PRIMARY KEY(kind, resource_id))')
         conn.execute('INSERT INTO registry_meta VALUES (%s,%s)', ('schema', registry_store.SCHEMA_VERSION))
         registry_store.initialize_current_owner_tables(conn, db.schema)
         for collection, identifier, document in documents:
@@ -38,6 +40,8 @@ def install_registry(db, documents=()):
 
 def install_index(db, records=()):
     with db.install_schema() as conn:
+        conn.execute('CREATE TABLE resource_index_adapters (adapter TEXT PRIMARY KEY, content_changed_at TEXT)')
+        conn.execute("INSERT INTO resource_index_adapters VALUES ('article', 'stable-revision')")
         conn.execute('CREATE TABLE resource_index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
         conn.execute('CREATE TABLE resource_index_records (resource_id TEXT PRIMARY KEY, adapter TEXT, record_json JSONB)')
         conn.execute('INSERT INTO resource_index_meta VALUES (%s,%s),(%s,%s)',
@@ -73,7 +77,7 @@ def test_registry_readonly_snapshot_never_initializes_and_detaches(database, mon
 def test_collaboration_and_project_facts_do_not_migrate_or_cache(database, monkeypatch):
     rid = 'resident_0123456789ab'
     descriptor = {'schema': collaboration_registry.COLLABORATION_DESCRIPTOR_SCHEMA, 'resource_id': rid,
-                  'title': 'Author', 'status': 'active', 'project_ids': ['Alpha'],
+                  'title': 'Author', 'project_ids': ['Alpha'],
                   'attributes': {}, 'relations': [], 'updated_at': '2026-11-26T00:00:00Z'}
     project = {'id': 'Alpha', 'directory': {'owner_id': 'Alpha'}, 'status': 'active', 'created_by': {'user': 'alice'}}
     document = {'schema_version': 1, 'status_vocab': [], 'tag_vocab': [{'legacy': 'unchanged'}],
@@ -88,15 +92,15 @@ def test_collaboration_and_project_facts_do_not_migrate_or_cache(database, monke
     monkeypatch.setattr(store, 'install', Mock(side_effect=AssertionError('bootstrap')))
     monkeypatch.setattr(store, 'writer', Mock(side_effect=AssertionError('writer')))
     monkeypatch.setattr(project_registry, 'load', Mock(side_effect=AssertionError('load migration')))
-    cache = (999, {'projects': [{'id': 'stale'}]})
-    monkeypatch.setattr(project_registry, '_cache', cache)
+    cache = project_registry._project_cache
+    monkeypatch.setattr(cache, 'read', Mock(side_effect=AssertionError('cached project read')))
     descriptors = collaboration_registry.CollaborationDescriptorStore(registry=store)
     result = descriptors.readonly_lists('resident', 'lineage', 'family')
     assert result['resident'][0]['project_ids'] == ['Alpha']
     assert result['lineage'] == result['family'] == []
     assert descriptors._records == descriptors._revisions == {}
     assert project_registry.projects_readonly() == [project]
-    assert project_registry._cache is cache
+    assert project_registry._project_cache is cache
     assert store.readonly_snapshot(project_registry.COLLECTION)[1] == {project_registry.DOCUMENT_ID: document}
     with pytest.raises(ValueError, match='workspace'):
         descriptors.readonly_lists('workspace')
@@ -196,7 +200,7 @@ def test_format_labels_do_not_gate_or_rewrite_persisted_facts(database, monkeypa
         install_registry(database, [(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)])
         read = project_registry.projects_readonly
         expected = [project]
-        sql = 'SELECT document_json FROM registry_documents'
+        sql = 'SELECT document_json FROM ' + registry_store.collection_table(project_registry.COLLECTION)
     else:
         if target == 'registry':
             install_registry(database, [('resident', 'resident_0123456789ab', {'value': 'kept'})])
@@ -238,11 +242,13 @@ def test_format_label_removal_keeps_content_validation(database, monkeypatch, co
     store.database = database
     monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
     if corruption == 'registry_object':
-        # Typed collections reject arrays on write. An untyped registry row
-        # can still expose an invalid payload to the shared reader.
-        install_registry(database, [('test_untyped', 'fixture', [])])
+        # Model a restored, incompatible owner table predating the JSON constraint.
+        install_registry(database)
+        with database.transaction() as conn:
+            conn.execute('ALTER TABLE discovery_descriptors DROP CONSTRAINT discovery_descriptors_document_json_check')
+            conn.execute("INSERT INTO discovery_descriptors VALUES ('resident', 'fixture', 7, '[]')")
         with pytest.raises(RuntimeError, match='must be an object'):
-            store.readonly_snapshot('test_untyped')
+            store.readonly_snapshot('resident')
     else:
         record = {'resource_id': 'article_0123456789ab', 'resource_type': 'article', 'title': 'Paper',
                   'source': {'adapter': 'article'}, 'attributes': {'project_ids': [], 'relations': []}}
@@ -268,7 +274,7 @@ def test_project_owner_rejection_preserves_catalog(database, monkeypatch, direct
     with store.writer(project_registry.COLLECTION) as writer:
         writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, doc)
     monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
-    monkeypatch.setattr(project_registry, '_cache', None)
+    project_registry.clear_cache()
     before = store.readonly_snapshot(project_registry.COLLECTION)
     for read in (project_registry.projects_readonly, project_registry.load):
         with pytest.raises(ValueError, match='Project owner ID'):
@@ -283,7 +289,7 @@ def test_project_edit_rolls_back_with_catalog_callback(database, monkeypatch):
     store.database = database
     store.install()
     monkeypatch.setattr(project_registry, 'get_registry_store', lambda: store)
-    monkeypatch.setattr(project_registry, '_cache', None)
+    project_registry.clear_cache()
     record = {'id': 'Alpha', 'description': 'before', 'directory': {'owner_id': 'Alpha'}}
     with store.writer(project_registry.COLLECTION) as writer:
         writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {'projects': [record]})
@@ -303,9 +309,9 @@ def test_project_edit_rolls_back_with_catalog_callback(database, monkeypatch):
 def test_batched_snapshots_read_each_requested_owner_once(database, monkeypatch, method):
     from management_common.postgres.database import PostgresConnection
 
-    unknown = "unclaimed' collection"
+    extra = 'aibackend'
     documents = [('resident', 'one', {'role': 'resident'}), ('family', 'one', {'role': 'family'}),
-                 (unknown, 'one', {'extension': True})]
+                 (extra, 'one', {'extension': True})]
     install_registry(database, documents)
     store = registry_store.RegistryStore()
     store.database = database
@@ -318,7 +324,7 @@ def test_batched_snapshots_read_each_requested_owner_once(database, monkeypatch,
         return execute(connection, statement, *args, **kwargs)
 
     monkeypatch.setattr(PostgresConnection, 'execute', observe)
-    result = getattr(store, method)('resident', 'family', unknown, 'family', 'repo')
+    result = getattr(store, method)('resident', 'family', extra, 'family', 'repo')
     assert result == {**{kind: (7, {key: doc}) for kind, key, doc in documents}, 'repo': (0, {})}
-    assert reads == [registry_store.collection_table('resident'), 'registry_documents',
+    assert reads == [registry_store.collection_table('resident'), registry_store.collection_table(extra),
                      registry_store.collection_table('repo')]

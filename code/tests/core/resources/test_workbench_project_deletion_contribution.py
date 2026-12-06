@@ -19,6 +19,24 @@ from tests.support.project_workbench_deletion_test_support import APP, setup_pro
 MOVED = 'workbench_bbbbbbbbbbbb'
 
 
+def save_project_receipt(conn, workbenches):
+    from management_common.state import deletions
+    from management_portal.resources import project_deletion_effects
+    cause = 'test-project-generation'
+    facts = {'project_id': 'Example', 'deleted_by': 'alice', 'workbench_ids': workbenches,
+             'deleted_at': '2026-10-01T00:00:00Z', 'deletion_id': cause}
+    with deletions.operation('SocietyService', cause):
+        project_deletion_effects.freeze(conn, 'Example', {}, facts, cause)
+
+
+def read_project_receipt(registry):
+    from management_common.tasks import store
+    from management_common.tasks.kinds import cleanup_kind
+    with registry.database.readonly_snapshot() as conn:
+        row = store.read_task(conn, cleanup_kind('SocietyService'), 'test-project-generation')
+    return row['payload']['project'] if row else None
+
+
 def prepared_deletion():
     owners = portal_features.contributions('project.deletion_transaction')
     assert [callback for feature, callback in owners if feature == 'workbench'] == [project_deletion.prepare]
@@ -52,10 +70,7 @@ def test_contribution_joins_caller_transaction_with_current_members_and_actor(mo
         with registry.database.transaction() as connection:
             deleted = delete('Example', connection=connection, actor='alice')
             assert deleted == [APP]
-            with registry.writer('project_deletions', connection=connection) as writer:
-                writer.put('project_deletions', 'Example', {
-                    'project_id': 'Example', 'deleted_by': 'alice', 'workbench_ids': deleted,
-                })
+            save_project_receipt(connection, deleted)
             # Re-entry neither rediscovers old versions nor repeats deletion.
             assert delete('Example', connection=connection, actor='alice') == []
             if rollback:
@@ -63,7 +78,7 @@ def test_contribution_joins_caller_transaction_with_current_members_and_actor(mo
 
     assert store.get(MOVED, 'alice')['project_ids'] == ['Other']
     assert is_deleted(APP) is not rollback
-    receipt = registry.get('project_deletions', 'Example')
+    receipt = read_project_receipt(registry)
     if rollback:
         assert receipt is None
         assert registry.get(PROJECTION_RELEASES, APP) is None
@@ -86,11 +101,10 @@ def test_contribution_propagates_entrypoint_rejection_and_rolls_back_caller_writ
     delete = prepared_deletion()
     with pytest.raises(ProjectionError) as failure:
         with registry.database.transaction() as connection:
-            with registry.writer('project_deletions', connection=connection) as writer:
-                writer.put('project_deletions', 'Example', {'project_id': 'Example'})
+            save_project_receipt(connection, [])
             delete('Example', connection=connection, actor='alice')
     assert failure.value.code == 'projection.active_entrypoint'
-    assert registry.get('project_deletions', 'Example') is None
+    assert read_project_receipt(registry) is None
     assert registry.get(PROJECTION_RELEASES, APP) is None
     assert not is_deleted(APP)
     assert store.get(APP, 'alice')['revision'] == 1

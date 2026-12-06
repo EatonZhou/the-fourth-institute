@@ -227,6 +227,12 @@ def test_project_changes_match_a_paged_projects_query_in_one_pass(monkeypatch, i
             _record("skill_ffff00000003", "skill", modified_at="2026-12-03T00:00:00Z",
                     attributes={"project_ids": ["Gamma"], "status": "active"}),
         ]
+        from management_common.state import deletions
+        from management_common.tasks import store as tasks
+        with tasks.database().transaction() as conn:
+            for row in records:
+                if row['attributes'].pop('status') == 'deleted':
+                    deletions.record(conn, 'skill', row['resource_id'], cause='fixture-delete', deleted_by='alice')
         store.publish_snapshot("test", records, {})
         hidden = {record["resource_id"] for record in records[::9]} | {"skill_ffff00000001"}
         batches, projected = [], []
@@ -521,12 +527,19 @@ def test_query_exposes_all_private_resources_to_resident_contracts(subtests, iso
     with subtests.test(contract='test_resource_query_excludes_deleted_records_unless_explicitly_requested'), isolated_portal_case() as case_path:
         active = _record('resident_0123456789ab', 'resident', attributes={'status': 'active'})
         deleted = _record('resident_fedcba987654', 'resident', attributes={'status': 'deleted'})
+        from management_common.state import deletions
+        from management_common.tasks import store as tasks
+        from management_portal.society_service.resident.deleted_history import read_history
+        with tasks.database().transaction() as conn:
+            deletions.record(conn, 'resident', deleted['resource_id'], cause='fixture-delete', deleted_by='sample_admin')
         store = backend.IndexStore()
         store.publish_snapshot('test', [active, deleted], {})
         default_result = store.query(resource_types=['resident'], actor='test-actor')
         deleted_result = store.query(resource_types=['resident'], statuses=['deleted'], actor='test-actor')
         assert [item['resource_id'] for item in default_result['resources']] == [active['resource_id']]
-        assert [item['resource_id'] for item in deleted_result['resources']] == [deleted['resource_id']]
+        assert deleted['resource_id'] not in [item['resource_id'] for item in deleted_result['resources']]
+        history = read_history(deleted['resource_id'], 'sample_admin')
+        assert [item['resident_id'] for item in history['items']] == [deleted['resource_id']]
     with subtests.test(contract='test_adapter_uses_fingerprint_and_preserves_last_good_snapshot_on_failure'), isolated_portal_case():
         record = _record('paper_0123456789ab', 'paper', adapter='paper')
         adapter = FakeAdapter('paper', [record])

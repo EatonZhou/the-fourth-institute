@@ -96,7 +96,8 @@ def test_repo_recovery_conflicts_leave_all_records_intact(tmp_path, monkeypatch,
     elif failure == "deleted":
         store = get_registry_store()
         with store.writer("repo") as writer:
-            writer.connection.execute(f'INSERT INTO "{store.database.schema}".deleted_identities(resource_id) VALUES (%s)', (old["id"],))
+            from management_common.state import deletions
+            deletions.record(writer.connection, "repo", old["id"], cause="test-removal", deleted_by="owner")
     elif failure == "suppressed":
         from management_portal.resources.directory.registrations import IGNORE_COLLECTION, suppress_removed
         with get_registry_store().writer(IGNORE_COLLECTION) as writer:

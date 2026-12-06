@@ -64,15 +64,15 @@ def test_suggest_projects_and_authorizes_only_needed_candidates(isolated_portal_
 
         monkeypatch.setattr(store, "_filter_private_records", authorize)
 
+        from management_common.state import deletions
+        from management_common.tasks import store as tasks
+        with tasks.database().transaction() as conn:
+            for record in records[:2]:
+                deletions.record(conn, 'skill', record['resource_id'], cause='fixture-delete', deleted_by='alice')
+
         def project(batch):
-            result = []
-            for record in batch:
-                projected_ids.append(record["resource_id"])
-                attributes = {**record["attributes"]}
-                if record["resource_id"] in {records[0]["resource_id"], records[1]["resource_id"]}:
-                    attributes["status"] = "deleted"
-                result.append({**record, "attributes": attributes})
-            return result
+            projected_ids.extend(record['resource_id'] for record in batch)
+            return batch
 
         found = store.suggest(actor="test-actor", q="Match", limit=2, records_projector=project)
         assert [item["resource_id"] for item in found["resources"]] == [records[2]["resource_id"], records[3]["resource_id"]]

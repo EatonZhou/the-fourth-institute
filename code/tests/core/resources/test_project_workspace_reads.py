@@ -24,10 +24,18 @@ def test_workspace_owner_reads_and_historical_fallback(isolated_portal_case, mon
         store = IndexStore()
         service = ResourceService(index_provider=store)
         owner = get_workspace_store()
-        # Current Workspace descriptors have no project; legacy index-only rows
-        # retain their stored project and timestamp. Force a second query batch.
+        # A stale index-only row must not outrank the live project. Force a second query batch.
         registered = [workspace_record(i, '2026-05-10') for i in range(270)]
-        legacy = workspace_record(275, '2026-04-01')
+        member = workspace_record(274, '2026-04-01')
+        registered.append(member)
+        legacy = workspace_record(275, '2026-06-01')
+        descriptor = owner.descriptor
+        def membership(row):
+            current = descriptor(row)
+            if row['workspace_id'] == member['resource_id']:
+                current['project_ids'] = ['Example']
+            return current
+        monkeypatch.setattr(owner, 'descriptor', membership)
         with owner.database.transaction() as connection:
             for row in registered:
                 rid = row['resource_id']
@@ -41,14 +49,12 @@ def test_workspace_owner_reads_and_historical_fallback(isolated_portal_case, mon
         monkeypatch.setattr(service, 'projection_state', lambda adapter: {'project_ids': ['Example']})
         monkeypatch.setattr(isa, '_read_teams', lambda *args: None)
         calls = Counter()
-        for name in ('rows', 'lifecycle_facts'):
-            original = getattr(owner, name)
+        rows = owner.rows
+        def counted(ids, *args, **kwargs):
+            calls['rows'] += 1
+            return rows(ids, *args, **kwargs)
 
-            def counted(ids, *args, _name=name, _original=original, **kwargs):
-                calls[_name] += 1
-                return _original(ids, *args, **kwargs)
-
-            monkeypatch.setattr(owner, name, counted)
+        monkeypatch.setattr(owner, 'rows', counted)
         response = isa.list_projects(SimpleNamespace(caller='alice'))
         assert [(r['project_id'], r['last_changed_at']) for r in response['projects']] == [('Example', '2026-04-01')]
         record_property('workspace_owner_batch_reads', json.dumps(calls, sort_keys=True))
@@ -57,11 +63,15 @@ def test_workspace_owner_reads_and_historical_fallback(isolated_portal_case, mon
         # tombstone, even if it tries to resurrect the newest indexed Workspace.
         def custom(rows):
             return [{**r, 'attributes': {'project_ids': ['custom'], 'status': 'active'}}
-                    for r in rows if r['resource_id'] in {registered[0]['resource_id'], legacy['resource_id']}]
+                    for r in rows if r['resource_id'] in {registered[0]['resource_id'], member['resource_id']}]
 
-        before = calls.copy()
+        from management_portal.society_service import business_fact_views
+        from unittest.mock import Mock
+        lookup = Mock(wraps=business_fact_views.deleted_resource_keys)
+        monkeypatch.setattr(business_fact_views, 'deleted_resource_keys', lookup)
         assert store.project_changes(['custom'], actor='alice', records_projector=custom) == {'custom': '2026-04-01'}
-        assert calls - before == {'lifecycle_facts': 1}
+        lookup.assert_called_once()
+        assert ('workspace', registered[0]['resource_id']) in lookup.call_args.args[0]
 
 
 def test_missing_workspace_keeps_ama_filter_and_checks_revocation(isolated_portal_case, monkeypatch):
@@ -89,6 +99,13 @@ def test_missing_workspace_keeps_ama_filter_and_checks_revocation(isolated_porta
         grant = permissions.grant('bob', public['resource_id'], '@viewer')
         permissions.grant('bob', personal['resource_id'], '@viewer')
         permissions.grant('alice', personal['resource_id'], '@viewer')
+        assert service.project_changes(['Example'], actor='bob') == {}
+        assert service.project_changes(['Example'], actor='alice') == {}
+        owner = get_workspace_store()
+        for row, parent in ((public, root), (personal, root / 'personal')):
+            owner.ensure(row['resource_id'], str(parent / 'workspace'))
+        descriptor = owner.descriptor
+        monkeypatch.setattr(owner, 'descriptor', lambda row: {**descriptor(row), 'project_ids': ['Example']})
         assert service.project_changes(['Example'], actor='bob') == {'Example': '2026-05-01'}
         assert service.project_changes(['Example'], actor='alice') == {'Example': '2026-05-02'}
         with permissions.store.transaction() as connection:

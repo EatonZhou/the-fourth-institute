@@ -67,21 +67,29 @@ def test_report_legacy_registration_replays_only_original_committed_request(work
         pytest.fail("legacy replay attempted to allocate an identity")
 
     monkeypatch.setattr(ledger, "reserve", unexpected_reservation)
-    replay = register("report", payload, actor="alice", operation_id="original")
-    assert replay["resource_id"] == RID
-    for key, actor, fields in (
-        ("", "alice", payload), ("missing", "alice", payload), ("original", "bob", payload),
-        ("original", "alice", {**payload, "quality": "high"}), ("uncommitted", "alice", payload),
-    ):
-        with pytest.raises(ValueError):
-            register("report", fields, actor=actor, operation_id=key)
+
+    # Historical receipts resolve their original identity. Reading the committed
+    # document still requires current Report access.
+    identifier = ledger.existing("report", payload, actor="alice", operation_id="original")
+    assert identifier == RID
+    assert store.get(identifier, "alice")[0]["resource_id"] == RID
+    with pytest.raises(ResourceMutationValidationError):
+        register("report", payload, actor="alice", operation_id="original")
+    for key, actor in (("", "alice"), ("missing", "alice"), ("original", "bob")):
+        assert ledger.existing("report", payload, actor=actor, operation_id=key) is None
+    with pytest.raises(ValueError):
+        ledger.existing("report", {**payload, "quality": "high"}, actor="alice", operation_id="original")
+    missing = ledger.existing("report", payload, actor="alice", operation_id="uncommitted")
+    assert missing == incomplete
+    with pytest.raises((KeyError, FileNotFoundError)):
+        store.get(missing, "alice")
     state["deny_report"] = True
     with pytest.raises(PermissionError):
-        register("report", payload, actor="alice", operation_id="original")
+        store.get(identifier, "alice")
     state["deny_report"] = False
     workspace.service.unregister(RID, actor="alice")
-    with pytest.raises(KeyError):
-        register("report", payload, actor="alice", operation_id="original")
+    with pytest.raises((KeyError, FileNotFoundError)):
+        store.get(identifier, "alice")
 
 
 @pytest.mark.parametrize(("payload", "path"), [

@@ -52,14 +52,23 @@ def test_empty_summary_material_records_failure_without_calling_model_or_writing
     enqueue("summary", "summary-source-test", {"actor": "alice", "paper_id": "paper_012345abcdef"})
     path = tmp_path / "summary.md"
     paper = {"id": "paper_012345abcdef", "title": "No source", "abstract": ""}
+    def read(identifier, *, actor):
+        if (identifier, actor) != (paper["id"], "alice"):
+            raise PermissionError("Paper read denied")
+        return paper
+
     with (
+        mock.patch.object(paper_summaries.paper_summary_input, "get_resource_service", return_value=mock.Mock(get=read)),
+        mock.patch.object(paper_summaries.paper_summary_input.permission_system, "permitted_ids",
+                          side_effect=lambda actor, op, field, ids: set(ids) if
+                          (actor, op, field, ids) == ("alice", "ReadResource", "address", [paper["id"]]) else set()),
         mock.patch.object(paper_summaries, "_paper_by_id", return_value=paper),
         mock.patch.object(paper_summaries, "_paper_store_file", return_value=path),
         mock.patch.object(paper_summaries, "_analysis_text", return_value="  "),
         mock.patch.object(paper_summaries, "_pdf_text_for_paper", return_value="\n"),
         mock.patch.object(paper_summaries, "PAPER_STORE_ROOT", tmp_path),
         mock.patch.object(paper_summaries, "_paper_run_record_by_job_id", return_value={
-            "job_id": "summary-source-test", "kind": "summary", "actor": "alice", "status": "queued",
+            "job_id": "summary-source-test", "paper_id": paper["id"], "kind": "summary", "actor": "alice", "status": "queued",
             "summary_input": {"schema": "tfi.paper-summary-input", "phase": "new"},
         }),
         mock.patch('management_portal.features.paper.projection.turn') as reply,

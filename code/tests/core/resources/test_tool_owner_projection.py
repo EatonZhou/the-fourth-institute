@@ -13,7 +13,8 @@ def test_projection_and_export_read_only_the_tool_authority():
     rid='tool_0123456789ab'
     tool_store.register_tool(FIELDS,resource_id=rid,actor='alice')
     registry=get_registry_store()
-    assert registry.get('tool',rid) is None
+    from management_portal.resources.registry_store import collection_tables
+    assert 'tool' not in collection_tables()
     adapter=ResourceRegistryAdapter()
     records,_=adapter.scan()
     projected=next(row for row in records if row['resource_id']==rid)
@@ -28,7 +29,7 @@ def test_projection_and_export_read_only_the_tool_authority():
     scope=_ExportScope.__new__(_ExportScope)
     scope.source,scope.ids,scope.index,scope.rows=source,{rid},{rid:projected},{}
     scope._collect_registry()
-    assert scope.rows['resource_registry','registry_documents']==[]
+    assert ('resource_registry','registry_documents') not in scope.rows
     assert scope.rows['resource_registry','tool_records'][0]['document_json']==tool_store.get_tool(rid)
     assert rid in current_records(source,{rid:projected})
     tool_store.unregister_tool(rid,actor='alice')

@@ -27,7 +27,7 @@ def _set_execution_response(runtime, monkeypatch, response, *, complete_after_ca
 
 
 def _isolate_search_jobs(runtime, monkeypatch, surface):
-    monkeypatch.setattr(semantic_search_jobs, "publish_local_projection_change", Mock())
+    monkeypatch.setattr(semantic_search_jobs, "publish_projection_change", Mock())
     monkeypatch.setattr(resident_handoff, "run_resident_turn", Mock(side_effect=AssertionError("actor-scoped invocation forbidden")))
     runtime.binding["surface"] = surface
     return lambda search_id: semantic_search_jobs.search_by_id(surface, search_id)

@@ -41,7 +41,9 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
     run_directory_tasks(queue)
     from management_portal.resources import project_deletion_effects
     from management_portal.workbench.resource_lifecycle import finish_resource_releases
-    completion = project_deletion_effects.run('SameName')['effects']
+    from tests.support.project_deletion_test_support import finish_project_cleanup
+    finish_project_cleanup('SameName', monkeypatch)
+    completion = project_deletion_effects.status_for_actor('SameName', 'alice')['effects']
     assert completion['status'] == 'complete', completion
     assert finish_resource_releases(['SameName']) == []
     rows = queue.status(owner_id="SameName")
@@ -63,16 +65,17 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
     from management_portal.resources.registry_store import get_registry_store
     registry = get_registry_store()
     with registry.database.readonly_snapshot() as conn:
-        row = conn.execute("SELECT document_id, revision, document_json FROM retired_creation_records").fetchone()
-        assert row['document_id'] == row['document_json']['operation_id']
-        assert row['document_json']['resource_id'] == 'SameName'
-        assert row['revision'] == registry.revision('retired_resource_creations')
-        assert not conn.execute("SELECT 1 FROM registry_documents WHERE collection='retired_resource_creations'").fetchone()
+        from management_common.tasks.schema import task_table
+        job = conn.execute(f"SELECT task_id, result_ref FROM {task_table()} WHERE kind='resource-creation' AND subject='SameName' AND state='succeeded' AND result_ref->>'retired'='true'").fetchone()
+        archive = job['result_ref']['creation']
+        assert job['task_id'] == archive['operation_id'] and archive['resource_id'] == 'SameName'
+        assert conn.execute("SELECT to_regclass('registry_documents')").fetchone()[0] is None
     # A second deletion must enqueue a fresh physical operation for this name.
     project_domain.delete_project('SameName', 'alice')
     run_directory_tasks(queue)
     assert not (projects_root / 'SameName').exists()
-    assert project_deletion_effects.run('SameName')['effects']['status'] == 'complete'
+    finish_project_cleanup('SameName', monkeypatch)
+    assert project_deletion_effects.status_for_actor('SameName', 'alice')['effects']['status'] == 'complete'
     assert finish_resource_releases(['SameName']) == []
     project.create_project(payload, actor='bob', operation_id='third-instance')
     assert project_registry.project('SameName')['created_by'] == 'bob'
@@ -100,40 +103,10 @@ def project_cycle(tmp_path, monkeypatch):
     payload = {'id': 'SameName', 'project_type': 'company'}
     def create(operation='first', actor='alice'):
         return project.create_project(payload, actor=actor, operation_id=operation)
-    from management_common.state import cleanup_rpc, deletions
-    from management_common.tasks import store as tasks
-    from management_common.tasks.attempts import attempt_scope
-    from management_portal.resources import isa as resource_isa
-    from management_portal.hatg import kernel
-
-    from management_portal.society_service import isa as society_isa
-    from management_portal.web.web_isa import build_kernel as build_web_kernel
-    from tests.support.runtime_configuration_support import configure_service_mode
-    configure_service_mode("web", "local")
-    for build in (resource_isa.build_kernel, society_isa.build_kernel, build_web_kernel):
-        local = build()
-        local.store.install()
-        monkeypatch.setitem(kernel._KERNELS, local.owner, local)
-
-    def local_exchange(service, addresses, method, params, *, actor, **kwargs):
-        assert method == cleanup_rpc.METHOD
-        target = next(name for name, short in deletions.SERVICES.items() if short == service)
-        return cleanup_rpc.receive(target, actor, **params)
-    monkeypatch.setattr(cleanup_rpc, 'exchange', local_exchange)
+    from tests.support.project_deletion_test_support import finish_project_cleanup
 
     def finish_effects():
-        with tasks.database().transaction() as conn:
-            record = deletions.get(conn, 'project', 'SameName')
-            kind, cause = 'deletion-cleanup.society', record['cause']
-            if tasks.read_task(conn, kind, cause)['state'] == 'succeeded':
-                return
-            attempt = tasks.claim_one(conn, 'project-fixture', kind, cause,
-                                      owner_service='SocietyService', lease_seconds=60)
-        assert attempt is not None
-        with attempt_scope(attempt):
-            deletions.run_cleanup(cause, attempt['payload'])
-        with tasks.database().transaction() as conn:
-            assert tasks.finish(conn, attempt)
+        finish_project_cleanup('SameName', monkeypatch)
         assert effects.status_for_actor('SameName', 'alice')['effects']['status'] == 'complete'
 
     def finish(*, omit=None):
@@ -147,19 +120,35 @@ def project_cycle(tmp_path, monkeypatch):
                            finish=finish, finish_effects=finish_effects, root=root/'SameName', registry=project_registry, effects=effects)
 
 
-def assert_retired_journal(original):
+def normalized_archive(saved):
+    from copy import deepcopy
     from datetime import datetime
-    from management_common.tasks import store
+    result = deepcopy(saved)
+    result['created_at'] = datetime.fromisoformat(result['created_at'])
+    for artifact in result['artifacts']:
+        if 'writer' in artifact:
+            writer = artifact['writer']
+            writer['token'] = writer.pop('generation')
+    return result
+
+
+def assert_retired_journal(original):
     from management_portal.resources.creation import get_resource_creation
 
     with pytest.raises(KeyError):
         get_resource_creation(original['resource_id'])
+    assert_archived_creation(original)
+
+
+def assert_archived_creation(original):
+    from management_common.tasks import store
+
     with store.database().read() as connection:
         job = store.read_task(connection, 'resource-creation', original['operation_id'])
     assert (job['actor'], job['subject'], job['state']) == (original['actor'], original['resource_id'], 'succeeded')
     assert job['result_ref']['retired'] and job['result_ref']['deletion_cause']
     saved = job['result_ref']['creation']
-    assert {**saved, 'created_at': datetime.fromisoformat(saved['created_at'])} == original
+    assert normalized_archive(saved) == original
 
 
 @pytest.mark.parametrize('pending', ['directory', 'effects', 'projection'])
@@ -190,7 +179,7 @@ def test_recreation_waits_for_all_old_deletion_owners(project_cycle, pending):
         history = read_task(conn, 'resource-creation', original['operation_id'])
     assert history['result_ref']['retired'] and history['actor'] == original['actor']
     archived = history['result_ref']['creation']
-    assert {**archived, 'created_at': datetime.fromisoformat(archived['created_at'])} == original
+    assert normalized_archive(archived) == original
 
 
 def test_recreated_project_gets_new_creator_permissions_and_registration_retry(project_cycle, monkeypatch):
@@ -202,7 +191,11 @@ def test_recreated_project_gets_new_creator_permissions_and_registration_retry(p
     permissions.users('alice', 'bob', category='intern')
     c.create()
     assert permissions.holds('alice', '@admin', 'SameName')
-    c.delete()
+    receipt = c.delete()
+    from management_common.state import deletions
+    from management_common.tasks.store import read_task
+    with get_registry_store().database.readonly_snapshot() as conn:
+        cause = deletions.get(conn, 'project', 'SameName')['cause']
     c.finish()
     def refused(*args, **kwargs):
         raise RuntimeError('placement rejected')
@@ -219,10 +212,13 @@ def test_recreated_project_gets_new_creator_permissions_and_registration_retry(p
     with pytest.raises(KeyError):
         c.effects.status_for_actor('SameName', 'alice')
     for _ in range(2):
-        c.effects.run('SameName')
+        with pytest.raises(ValueError, match='another generation or actor'):
+            c.effects.resume_deletion('SameName', deleted_by='alice', deleted_at=receipt['deleted_at'],
+                                      deletion_id=receipt['deletion_id'])
     assert permissions.holds('bob', '@admin', 'SameName')
-    history = get_registry_store().documents('project_instance_history')
-    assert len(history) == 1 and next(iter(history.values()))['deleted_by'] == 'alice'
+    with get_registry_store().database.readonly_snapshot() as conn:
+        history = read_task(conn, deletions.cleanup_kind('SocietyService'), cause)
+    assert history['state'] == 'succeeded' and history['payload']['project']['deleted_by'] == 'alice'
 
 
 @pytest.mark.parametrize('replacement', ['directory', 'symlink'])
@@ -269,16 +265,21 @@ def test_old_scope_cannot_claim_replacement_and_provenance_survives(project_cycl
     new = store.open('new', actor='bob', run_id='new', case_id='case')
     with lifecycle_scope(old, actor='alice'):
         c.create()
+        from management_portal.resources.creation import get_resource_creation
+        original = get_resource_creation('SameName')
+        assert original['scope_id'] == old
     c.delete()
     c.finish()
-    with lifecycle_scope(new, actor='bob'), pytest.raises(RuntimeError, match='lifecycle cleanup'):
+    with lifecycle_scope(new, actor='bob'), pytest.raises(ValueError, match='allocation scope is still open'):
         c.create('replacement', 'bob')
     store.seal(old)
     store.released(old, 'SameName')
     store.complete(old)
     with lifecycle_scope(new, actor='bob'):
         c.create('replacement', 'bob')
-    assert store.owns(old, 'SameName')
+    assert_archived_creation(original)
+    assert get_resource_creation('SameName')['scope_id'] == new
+    assert not store.owns(old, 'SameName')
     assert store.owns(new, 'SameName')
     assert store.pending(old) == []
     assert store.pending(new) == ['SameName']
@@ -295,8 +296,17 @@ def test_same_open_scope_keeps_ownership_of_recreated_project(project_cycle):
         c.create()
         c.delete()
         c.finish()
-        c.create('replacement')
+        with pytest.raises(ValueError, match='allocation scope is still open'):
+            c.create('replacement')
     assert store.pending(scope) == ['SameName']
+    assert c.registry.project('SameName') is None
+    store.seal(scope)
+    store.released(scope, 'SameName')
+    store.complete(scope)
+    successor = store.open('successor', actor='alice', run_id='next', case_id='case')
+    with lifecycle_scope(successor, actor='alice'):
+        c.create('replacement')
+    assert store.pending(scope) == [] and store.pending(successor) == ['SameName']
 
 
 def test_running_old_effects_finish_before_new_creation(project_cycle, monkeypatch):

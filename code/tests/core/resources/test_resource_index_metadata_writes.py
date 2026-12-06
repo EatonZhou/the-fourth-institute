@@ -21,8 +21,10 @@ def test_adapter_checks_preserve_index_marker_but_content_changes_advance_it(mon
     store.apply(ChangeSet(adapter='skill', upserts=(item,)))
     def marker():
         with store.database.read() as connection:
-            return tuple(connection.execute("SELECT ctid::text,xmin::text,value FROM resource_index_meta "
-                                            "WHERE key='index_updated_at'").fetchone())
+            row = tuple(connection.execute("SELECT ctid::text,xmin::text,record_json FROM resource_index_records "
+                                            "WHERE resource_id='skill_aaaaaaaaaaaa'").fetchone())
+            revision = connection.execute("SELECT content_changed_at FROM resource_index_adapters WHERE adapter='skill'").fetchone()[0]
+            return row[:2] + (revision,)
     first = marker()
     clock[0] = '2026-11-04T00:00:01Z'
     store.mark_checked('skill', {'fixture_cursor': 1})

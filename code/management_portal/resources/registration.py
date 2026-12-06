@@ -123,7 +123,7 @@ class ResourceRegistrationStore:
                 return row["subject"], False
             resource_id = allocate()
             facts = {"resource_type":resource_type, "resource_id":resource_id, "scope_id":current_lifecycle(),
-                     "request":dict(payload), "fingerprint":self._fingerprint(resource_type,payload,actor=actor)}
+                     "fingerprint":self._fingerprint(resource_type,payload,actor=actor)}
             store.enqueue(conn,kind="resource-registration",task_id=key,payload=facts,subject=resource_id,actor=actor)
         return resource_id, True
 

@@ -49,7 +49,8 @@ def test_writer_live_retry_keeps_later_independent_edit_and_original_source(proj
     from management_portal.society_service.errors import ResourceProjectionConflict
     live = live_lineage_projection(L)
     item = projection.descriptors.normalize(live['descriptor'])
-    item['schema'] = f'{namespace}.collaboration-descriptor.v2'
+    item['schema'] = ('tfi.collaboration-descriptor' if namespace == 'tfi'
+                      else 'archive.collaboration-descriptor.v2')
     with projection.registry.writer('lineage','domain_live_sources') as writer:
         writer.put('lineage', L, {**item,'title':'independent edit','updated_at':T2})
         writer.put('domain_live_sources', L, item)
@@ -99,19 +100,20 @@ def test_writer_content_snapshot_keeps_historical_bytes_and_hash():
 def test_writer_identity_projection_keeps_encryption_and_digests():
     from management_portal.permission_system.access.identity_store import decode, encode
     raw = {'two_factor_users':[{'username':'isolated','nonce':'exact nonce','ciphertext':'exact ciphertext',
-                               'enabled_at':None,'last_counter':42}],
-           'two_factor_recovery_codes':[{'username':'isolated','digest':'exact digest'}]}
+                               'enabled_at':None,'last_counter':42,
+                               'recovery_code_digests':['exact digest']}]}
     before = copy.deepcopy(raw)
     current = decode('two_factor',copy.deepcopy(raw))
     assert current['schema'] == 'tfi.portal-two-factor'
     assert current['users']['isolated']['secret'] == {'nonce':'exact nonce','ciphertext':'exact ciphertext'}
+    assert current['users']['isolated']['recovery_code_digests'] == ['exact digest']
     old = {**current,'schema':'archive.portal-two-factor.v1'}
     assert encode('two_factor',old) == encode('two_factor',current)
     assert raw == before
     for kind,tables,tag in [('access',{'user_accounts':[]},'portal-access'),
                             ('password_resets',{'password_reset_tokens':[]},'portal-password-resets'),
                             ('passkeys',{'passkey_users':[],'passkey_credentials':[]},'portal-passkeys')]:
-        assert decode(kind,tables)['schema'] == f'tfi.{tag}.v1'
+        assert decode(kind,tables)['schema'] == f'tfi.{tag}'
 
 
 def test_writer_build_report_new_output_and_historical_json_no_rewrite():
@@ -180,7 +182,7 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
     device = devices.register_device({'name':'isolated','device_kind':'workstation','hostname':'isolated-host'})
     registry = get_registry_store()
     for kind,record in [('repo',repo),('article',article)]:
-        assert registry.get(kind,record['id'])['schema'] == f'tfi.{kind}.v1'
+        assert registry.get(kind,record['id'])['schema'] == f'tfi.{kind}'
     from management_portal.resources.directory.registrations import suppress_removed
     with registry.writer(auto.IGNORE_COLLECTION) as writer:
         suppress_removed(writer,'repo',repo['id'],[{'path':str(checkout)}])

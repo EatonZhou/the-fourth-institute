@@ -662,7 +662,8 @@ class ConversationInputs:
         requested = {key: value for key, value in requested.items() if value}
         if not requested:
             return {}
-        window = 8
+        # Cover the first two reply probes (one newest input, then eight).
+        window = 9
         large = {rid: set(ids) for rid, ids in requested.items() if len(ids) > window}
         if not large:
             with self.state_store.database.read() as connection:
@@ -698,7 +699,7 @@ class ConversationInputs:
             remaining = {rid: [mid for mid in requested[rid] if mid not in checked[rid]]
                          for rid in truncated if rid not in result}
             if remaining:
-                result.update(self._latest_notifiable(self._terminal_states(connection, remaining)))
+                result.update(self._latest_notifiable(self._terminal_states(connection, remaining), batch_size=64))
             return result
 
     @staticmethod
@@ -716,7 +717,7 @@ class ConversationInputs:
             values.setdefault(row["resident_id"], []).append(input_state_value(row))
         return values
 
-    def _latest_notifiable(self, values_by_resident):
+    def _latest_notifiable(self, values_by_resident, *, batch_size=1):
         values_by_resident = {rid: values for rid, values in values_by_resident.items() if values}
         # Start at the newest candidate. If it is only a control receipt, widen
         # the bounded window so long stretches of receipts do not cause one
@@ -727,7 +728,6 @@ class ConversationInputs:
         for values in values_by_resident.values():
             values.sort(key=lambda value: (str(value["updated_at"]), str(value["message_id"])))
         result: dict[str, dict[str, Any]] = {}
-        batch_size = 1
         while values_by_resident:
             batch = {resident_id: [values.pop() for _ in range(min(batch_size, len(values)))]
                      for resident_id, values in values_by_resident.items()}

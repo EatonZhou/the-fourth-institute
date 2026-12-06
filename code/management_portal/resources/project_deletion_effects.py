@@ -19,6 +19,15 @@ def _job(connection, project_id):
     row = deletions.get(connection,"project",project_id)
     if not row:
         return None, None
+    from . import project_registry
+    from .registry_store import collection_table
+    current = connection.execute(
+        f"SELECT document_json FROM {collection_table(project_registry.COLLECTION)} "
+        "WHERE collection=%s AND document_id=%s",
+        (project_registry.COLLECTION, project_registry.DOCUMENT_ID),
+    ).fetchone()
+    if current and any(project["id"] == project_id for project in current["document_json"]["projects"]):
+        return None, None
     job = connection.execute(f"""SELECT * FROM {task_table()} WHERE task_id=%s AND kind=ANY(%s)
         AND payload->'project'->>'project_id'=%s""",
         (row["cause"], [cleanup_kind("SocietyService"), cleanup_kind("ResourceService")], project_id)).fetchone()
@@ -147,6 +156,14 @@ def resume_deletion(project_id, *, deleted_by, deleted_at, deletion_id=None):
             with registry.database.transaction() as conn:
                 if not store.owned_attempt(conn,job):
                     raise RuntimeError("Project deletion lost its lease")
+            if step not in effects:
+                message = f"Frozen project deletion effect unavailable: {step}"
+                previous = job["last_error"]
+                if previous and not previous.startswith(message):
+                    message += f" (previous error: {previous})"
+                elif previous:
+                    message = previous
+                raise RuntimeError(message)
             completed[step]=effects[step](entry)
             with registry.database.transaction() as conn:
                 if not store.update_progress(conn,job,{**dict(job["progress"]),"effects":completed},force=True):

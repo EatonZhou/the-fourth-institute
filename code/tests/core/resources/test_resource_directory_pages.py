@@ -186,11 +186,15 @@ def test_resident_current_lifecycle_and_privacy(folders, monkeypatch, change):
     first = service.list_files(RESIDENT + '/file', actor='alice', limit=1)
     index = service._index()
     original = index.get_resource.side_effect
+    if change == 'deleted':
+        from management_common.state import deletions
+        from management_portal.resources.registry_store import get_registry_store
+        with get_registry_store().database.transaction() as conn:
+            deletions.record(conn, 'resident', RESIDENT, deleted_by='alice', cause='directory-test')
     def record(resource_id, *args, **kwargs):
         value = original(resource_id, *args, **kwargs)
-        if resource_id == RESIDENT:
-            value['attributes'].update({'status': 'deleted'} if change == 'deleted'
-                                       else {'personal_owner_id': 'someone-else'})
+        if resource_id == RESIDENT and change == 'private':
+            value['attributes']['personal_owner_id'] = 'someone-else'
         return value
     index.get_resource.side_effect = record
     from management_portal.permission_system import temporary

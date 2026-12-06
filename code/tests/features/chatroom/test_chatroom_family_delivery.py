@@ -132,8 +132,8 @@ def test_nested_family_state_and_events_follow_the_original_request(monkeypatch)
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: records[rid])
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", lambda rid: records[rid])
     members = {outer: [inner], inner: [worker]}
-    monkeypatch.setattr(roster.facade_members, "read_many",
-                        lambda connection, ids: {rid: members[rid] for rid in ids if rid in members})
+    monkeypatch.setattr(roster, "_rosters",
+                        lambda ids: {rid: members[rid] for rid in ids if rid in members})
     def relay_links(record, message_ids):
         available = links.get(record["resident_id"], {})
         return {mid: available[mid] for mid in message_ids if mid in available}

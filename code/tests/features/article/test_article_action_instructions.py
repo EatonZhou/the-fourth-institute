@@ -172,7 +172,7 @@ def test_compile_failure_422_replay_keeps_previous_pdf_and_http(controlled_build
     assert again.replayed
     assert again.error['code']==result.error['code']
     assert again.error['message']==result.error['message']
-    assert again.error['details']=={}  # Normal receipt minimization does not duplicate build logs.
+    assert again.error['details']=={'requires_resolution': True}  # Normal receipt minimization does not duplicate build logs.
     assert (tmp/'calls').read_text().splitlines()==['run']
     assert pdf.read_bytes()==b'%PDF previous'
     reader=http_reader(); reader.read_json=lambda _:{}
@@ -256,6 +256,6 @@ def test_actual_asgi_422_response_and_failed_receipt_replay(article,monkeypatch)
     a,b=json.loads(first.body),json.loads(retry.body)
     assert a['error']['code']==b['error']['code'] and b['replayed']
     assert a['error']['message']==b['error']['message']
-    assert b['error']['details']=={}
+    assert b['error']['details']=={'requires_resolution': True}
     assert a['error']['details']['log']=='x'*12000
     assert len(calls)==1

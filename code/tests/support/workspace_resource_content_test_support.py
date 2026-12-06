@@ -37,7 +37,7 @@ def workspace(tmp_path, monkeypatch):
     descriptors = CollaborationDescriptorStore()
     descriptor = {
         "schema": COLLABORATION_DESCRIPTOR_SCHEMA, "resource_id": WORKSPACE,
-        "title": "Fixture Workspace", "status": "active", "attributes": {"path": str(root)},
+        "title": "Fixture Workspace", "attributes": {"path": str(root)},
     }
     from management_portal.resources.workspace.store import get_workspace_store
     get_workspace_store().ensure(WORKSPACE, str(root), title="Fixture Workspace")

@@ -661,7 +661,7 @@
         "discovery_group": "operations",
         "owner": "web",
         "owner_title": "Portal Web",
-        "description": "为调用者 User 打开一个 Portal 主机 shell，或经 SSH 连到一台 Device 的终端；会话之后由 Portal 页面读写。按启用方案判定，默认方案只给 Portal 管理员。",
+        "description": "为调用者 User 打开一个 Portal 主机 shell，或经 SSH 连到一台 Device 的终端；会话之后由 Portal 页面读写。权限系统开启时按启用方案判定，默认方案只给 Portal 管理员；关闭时任何已登录的 User 都可以打开。",
         "mutates": true,
         "streaming": false
       },
@@ -1765,7 +1765,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "读取启用中的权限方案、实例及调用者可执行的操作。",
+        "description": "读取权限系统开关、启用中的权限方案、实例及调用者可执行的操作。",
         "mutates": false,
         "streaming": false
       },
@@ -8530,7 +8530,7 @@
         "discovery_group": "operations",
         "owner": "web",
         "owner_title": "Portal Web",
-        "description": "为调用者 User 打开一个 Portal 主机 shell，或经 SSH 连到一台 Device 的终端；会话之后由 Portal 页面读写。按启用方案判定，默认方案只给 Portal 管理员。",
+        "description": "为调用者 User 打开一个 Portal 主机 shell，或经 SSH 连到一台 Device 的终端；会话之后由 Portal 页面读写。权限系统开启时按启用方案判定，默认方案只给 Portal 管理员；关闭时任何已登录的 User 都可以打开。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -13741,11 +13741,17 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "读取启用中的权限方案、实例及调用者可执行的操作。",
+        "description": "读取权限系统开关、启用中的权限方案、实例及调用者可执行的操作。",
         "mutates": false,
         "streaming": false,
         "parameters": [],
         "result": [
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "required": true,
+            "description": "权限系统开关：true 时按启用方案检查；false 时已登录主体的调用不做方案检查"
+          },
           {
             "name": "scheme",
             "type": "object",

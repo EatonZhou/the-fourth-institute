@@ -25,9 +25,11 @@ def source():
 
 
 def test_legacy_test_choice_and_real_projection_resolve_one_identity():
-    old = {'test_view': True, 'projections': [{'id': TEST_APP}]}
-    before = deepcopy(old)
-    result = deps.resolve(old, source())
+    selection = {'feature_states': {'test_view': {'included': True}}, 'projections': [{'id': TEST_APP}]}
+    with pytest.raises(ValueError, match='Convert the saved release selection'):
+        deps.resolve({'test_view': True}, source())
+    before = deepcopy(selection)
+    result = deps.resolve(selection, source())
     assert result['valid'] and len(result['projections']) == 1
     projection = result['projections'][0]
     assert projection['id'] == TEST_APP and projection['builtin'] == 'test'
@@ -35,12 +37,12 @@ def test_legacy_test_choice_and_real_projection_resolve_one_identity():
     assert projection['bindings'] == [{'alias': 'main', 'lineage_id': OTHER}]
     assert projection['required_by'] == ['feature_states.test_view', 'manual.projections']
     assert set(result['features']) == {'test_view', 'test_framework'}
-    assert old == before
-    for snapshot in [{'test_view': True}, {'projections': [{'id': TEST_APP}]}]:
+    assert selection == before
+    for snapshot in [{'feature_states': {'test_view': {'included': True}}}, {'projections': [{'id': TEST_APP}]}]:
         resolution = resolve_features(snapshot, source=source())
         assert {'test_view', 'test_framework'} <= set(resolution['included_features'])
-    # Canonical state wins over stale legacy true; explicit manual selection remains independent.
-    deselected = {'test_view': True, 'feature_states': {'test_view': {'included': False}}}
+    # Explicit manual selection remains independent of the feature state.
+    deselected = {'feature_states': {'test_view': {'included': False}}}
     assert not deps.resolve(deselected, source())['projections']
     deselected['projections'] = [{'id': TEST_APP}]
     assert resolve_features(deselected, source=source())['states']['test_view']['included']
@@ -50,14 +52,14 @@ def test_test_projection_does_not_guess_identity_from_title_or_path():
     value = source()
     value.data['workbenches', 'apps'][-1]['builtin'] = 'some-other-app'
     value.data['workbenches', 'apps'][-1].update(title='Test', path='/test')
-    result = deps.resolve({'test_view': True}, value)
+    result = deps.resolve({'feature_states': {'test_view': {'included': True}}}, value)
     assert not result['valid'] and not result['projections']
 
 
 @pytest.mark.parametrize("tag", [None, "tfi.release-resource-dependencies.v1", "archive.v999", {"label": 3}])
 def test_existing_frozen_v1_keeps_its_original_scope(tag):
     """Frozen content and selected scope are binding; format tags are descriptive."""
-    snapshot = {'test_view': True}
+    snapshot = {'feature_states': {'test_view': {'included': True}}}
     frozen = deps.resolve(snapshot, source())
     frozen.pop('schema', None)
     if tag is not None:
@@ -69,7 +71,7 @@ def test_existing_frozen_v1_keeps_its_original_scope(tag):
     saved['projections'].clear()
     assert snapshot == original
     with pytest.raises(ValueError, match='scope differs'):
-        deps.frozen_or_resolve({**snapshot, 'test_view': False}, source())
+        deps.frozen_or_resolve({**snapshot, 'feature_states': {'test_view': {'included': False}}}, source())
     for missing in ('project_principals', 'application_targets', 'projection_resources'):
         malformed = deepcopy(frozen)
         malformed.pop(missing)

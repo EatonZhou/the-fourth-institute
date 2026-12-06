@@ -273,16 +273,21 @@ def test_delete_or_refresh_during_batch_never_writes_old_results(paper_jobs, cha
 
     def replace_run(**kwargs):
         result = jobs.complete(**kwargs)
-        patch = {'deleted': True, 'status': 'deleted'} if change == 'delete' else {'run_generation': 2, 'status': 'queued'}
-        jobs.setter(job['search_id'], patch)
+        if change == 'delete':
+            semantic_search_jobs.delete_search('paper', {'search_id': job['search_id']}, actor=ACTOR)
+        else:
+            jobs.setter(job['search_id'], {'run_generation': 2, 'status': 'queued'})
         assert kwargs['cancellation_requested']()
         return result
 
     jobs.invoke.side_effect = replace_run
     run(jobs, job)
     current = jobs.getter(job['search_id'])
-    assert current['status'] == ('deleted' if change == 'delete' else 'queued')
-    assert current['results'] == []
+    if change == 'delete':
+        assert current is None
+    else:
+        assert current['status'] == 'queued'
+        assert current['results'] == []
     assert jobs.invoke.call_count == 1
     assert jobs.cancel.call_args.kwargs['job']['run_generation'] == 1
 

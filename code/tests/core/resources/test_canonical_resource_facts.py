@@ -168,19 +168,20 @@ def test_live_retry_rejects_same_second_different_source_and_mixed_bundle(canoni
     current = canonical.residents.get(R)
     canonical.residents.upsert({**current, 'title': 'new source same second'})
     bad = copy.deepcopy(first)
-    deleted = {'descriptor': descriptor(L, deleted=True)}
+    sibling = payload(canonical, 'lineage')
     before = projection.registry.documents('lineage')
     with pytest.raises(ValueError, match='Stale canonical'):
-        projection.service.sync_collaboration_resources([deleted, bad], domain_identity='society-service')
+        projection.service.sync_collaboration_resources([sibling, bad], domain_identity='society-service')
     assert projection.registry.documents('lineage') == before
     assert projection.registry.get('domain_live_sources', R) == projection.descriptors.normalize(first['descriptor'])
 
 
 def test_missing_canonical_descriptor_keeps_observations_separate(projection):
     """规范记录缺失时只凭已存描述的投影被拒绝"""
-    projection.descriptors.put(descriptor(R))
+    current = {k: v for k, v in descriptor(R).items() if k not in ('status', 'deleted_at')}
+    projection.descriptors.put(current)
     with pytest.raises(ValueError, match='Stale canonical'):
-        projection.service.sync_collaboration_resources([{'descriptor': descriptor(R)}])
+        projection.service.sync_collaboration_resources([{'descriptor': current}])
 
 
 @pytest.mark.parametrize('write_kind', ['resident', 'parent', 'membership', 'binding'])
@@ -326,19 +327,26 @@ def test_real_socket_domain_projection_and_canonical_reads(canonical, projection
 def test_current_domain_restore_requires_later_lifecycle_and_keeps_canonical_fields(canonical, projection, later):
     """领域恢复要求更新的生命周期并保留规范字段"""
     item = payload(canonical, 'resident')
-    tombstone = {**item['descriptor'], 'status': 'deleted', 'deleted_at': T1}
-    projection.descriptors.put(tombstone)
+    from management_common.state import deletions
+    projection.service.sync_collaboration_resources([item], domain_identity='society-service')
     if later:
         record = canonical.residents.get(R)
         canonical.residents.upsert({**record, 'updated_at': T2})
         item = payload(canonical, 'resident')
         result = projection.service.sync_collaboration_resources([item], domain_identity='society-service')
-        assert result['resources'][0]['descriptor']['status'] == 'active'
+        assert result['resources'][0]['descriptor']['updated_at'] == item['descriptor']['updated_at']
         assert 'acl' not in result['resources'][0] and 'owner_ids' not in canonical.residents.get(R)
-    else:
-        with pytest.raises(ValueError, match='Stale canonical'):
-            projection.service.sync_collaboration_resources([item], domain_identity='society-service')
-        assert projection.descriptors.get(R)['status'] == 'deleted'
+    with projection.registry.database.transaction() as conn:
+        deletions.record(conn, 'resident', R, cause='retired', deleted_by='sample_admin', deleted_at=T1)
+    # A permanent retirement fences both an old event and a later canonical
+    # event; a newer timestamp alone cannot authorize reuse of the identity.
+    with pytest.raises((PermissionError, ValueError), match='deleted|retired|Stale canonical'):
+        projection.service.sync_collaboration_resources([item], domain_identity='society-service')
+    with pytest.raises(KeyError, match=R):
+        projection.descriptors.get(R)
+    with projection.registry.database.readonly_snapshot() as conn:
+        assert deletions.get(conn, 'resident', R)['cause'] == 'retired'
+
 
 
 def test_persistence_payload_discards_readonly_parent_view_and_preserves_direct_facts(canonical, monkeypatch):

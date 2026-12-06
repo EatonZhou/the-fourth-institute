@@ -23,8 +23,8 @@ def test_lineage_layout_skips_runtime_and_second_graph_copy(lineage_store, monke
         calls.append(lineage_id)
         return original(lineage_id)
     monkeypatch.setattr(lineage_aggregate, 'read_lineage_state', full_read)
-    # Existing readers retain the complete default; the layout call is narrow.
-    assert lineage_aggregate.read_lineage(created['lineage_id'], actor=ACTOR)['lineage_id'] == created['lineage_id']
+    # The explicit runtime view reads the whole graph; layout reads only the definition.
+    assert lineage_aggregate.read_lineage(created['lineage_id'], actor=ACTOR, include_runtime=True)['lineage_id'] == created['lineage_id']
     assert len(calls) == 1
     calls.clear()
     monkeypatch.setattr(lineage_lifecycle, '_clone_json', lambda *args: pytest.fail('layout copied the entire graph'))

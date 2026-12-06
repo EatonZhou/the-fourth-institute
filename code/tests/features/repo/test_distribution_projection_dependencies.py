@@ -41,8 +41,8 @@ class Source:
         return {REPO: {'resource_type': 'repo', 'attributes': {'canonical_checkout': str(self.checkout), 'project_ids': ['demo']}}}
 
     def rows(self, schema, table, **_):
-        if (schema, table) == ('workbenches', 'application_packages'):
-            return [{'app_id': APP, 'revision': 2, 'application': json.dumps(self.application)}]
+        if (schema, table) == ('workbenches', 'versions'):
+            return [{'app_id': APP, 'revision': 2, 'project_ids': [], 'application': json.dumps(self.application)}]
         if (schema, table) == ('workspace', 'workspaces'):
             return [{'workspace_id': WORKSPACE, 'path': str(self.workspace)}]
         return []
@@ -168,11 +168,17 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
     snapshot = selected('repo')
     snapshot['resource_types'][0]['instances'] = [REPO]
     if projection:
+        from management_portal.workbench import application_build
+        data = b'<html>fixture</html>'
+        index = {'entries': {'main': 'index.html'}, 'files': {
+            'index.html': {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                           'content_type': 'text/html; charset=utf-8'}}}
+        digest = application_build._store(index, {'index.html': data})
         snapshot['projections'] = [{'id': APP}]
         source.data['workbenches', 'apps'] = [{'id': APP, 'published': 2, 'revision': 2}]
         source.data['workbenches', 'bindings'] = [{'app_id': APP, 'revision': 2, 'alias': 'main', 'lineage_id': SYSTEM}]
-        source.data['workbenches', 'versions'] = [{'app_id': APP, 'revision': 2}]
-        source.data['workbenches', 'application_packages'] = assets.rows('workbenches', 'application_packages')
+        source.data['workbenches', 'versions'] = assets.rows('workbenches', 'versions')
+        source.data['workbenches', 'versions'][0]['build'] = {'status': 'ready', 'artifact_hash': digest, **index}
         source.data['workspace', 'workspaces'] = assets.rows('workspace', 'workspaces')
         for table in ('apps', 'bindings', 'versions'):
             source.tables['workbenches', table] = SimpleNamespace(columns={'revision': object()})

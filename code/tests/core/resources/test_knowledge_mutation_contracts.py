@@ -64,7 +64,8 @@ def test_registration_contract_rejects_before_reservation_or_domain(service, fie
 @pytest.mark.parametrize(('resource_id', 'changes', 'path'), [
     ('decision_0123456789ab', {'body': 17}, '/body'),
     ('decision_0123456789ab', {'body': 'valid', 'expected_version': True}, '/expected_version'),
-    ('decision_0123456789ab', {'text': 'valid', 'version_recovery_change_ids': ['change_a']}, '/expected_version'),
+    pytest.param('decision_0123456789ab', {'text': 'valid', 'version_recovery_change_ids': ['change_a']},
+                 '/version_recovery_change_ids', id='decision_0123456789ab-changes2-/expected_version'),
     ('skill_0123456789ab', {'body': 'unsupported'}, '/body'),
     ('knowledge_tags_7d4e9a2c6f10', {'content': '[]'}, '/expected_version'),
 ])

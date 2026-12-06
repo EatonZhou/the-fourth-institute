@@ -316,10 +316,11 @@ def test_search_unregister_uses_page_deletion_and_is_idempotent(monkeypatch, sur
 
 def test_page_search_creation_is_automatically_cleaned_via_resource_service(tmp_path, monkeypatch):
     """用例范围内新建的页面检索由清理自动删除，刷新已有检索不计入"""
-    from management_portal.resources import semantic_search_jobs as searches; from management_portal.society_service.runtime import shared_search_adapter
+    from management_portal.resources import semantic_search_jobs as searches
     monkeypatch.setattr(searches, 'start_task', lambda job: job)
-    cancelled = []
-    monkeypatch.setattr(shared_search_adapter, 'cancel_run', lambda job, **options: cancelled.append(job['search_id']))
+    from management_common.tasks import store as tasks
+    from management_common.tasks.schema import task_table
+    from management_common.state import deletions
     existing = searches.start_search('paper', {'query': 'existing input'}, 'test-actor')['search_id']
     scope = open_scope(tmp_path)
     with lifecycle_scope(scope, actor='test-actor'):
@@ -328,9 +329,15 @@ def test_page_search_creation_is_automatically_cleaned_via_resource_service(tmp_
     assert LifecycleStore().pending(scope) == [created]
     tau_fixtures.cleanup(tmp_path)
     assert LifecycleStore().pending(scope) == []
-    assert searches.search_by_id('paper', created)['deleted']
+    assert searches.search_by_id('paper', created) is None
     assert not searches.search_by_id('paper', existing).get('deleted')
-    assert cancelled == [created]
+    with tasks.database().readonly_snapshot() as conn:
+        cancelled = conn.execute(f"SELECT subject FROM {task_table()} WHERE kind='semantic-search' "
+                                 "AND subject=ANY(%s) AND cancel_requested_at IS NOT NULL", ([created, existing],)).fetchall()
+        assert [row['subject'] for row in cancelled] == [created]
+        cause = deletions.get(conn, 'search', created)['cause']
+        cleanup = tasks.read_task(conn, deletions.cleanup_kind('SocietyService'), cause)
+        assert [obj['resource_id'] for obj in cleanup['payload']['objects']] == [created]
 
 
 def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, monkeypatch):

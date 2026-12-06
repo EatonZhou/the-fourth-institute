@@ -384,7 +384,7 @@ def test_scoped_resource_semantic_result_and_search_resolution(tmp_path: Path) -
     assert resolved["portal_url"] == "/resource/repo?semantic=search_0123456789ab"
 
 
-def test_catalog_paper_search_keeps_project_and_uses_paper_store(monkeypatch, permission_system_off):
+def test_catalog_paper_search_keeps_project_and_uses_paper_store(monkeypatch):
     from types import SimpleNamespace
     from management_common import feature_contributions
     from management_portal.hatg.catalog import declaration

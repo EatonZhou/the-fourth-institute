@@ -3,13 +3,27 @@
 :module: workflow.project
 :design: decision_4648f7fa3295
 """
-from copy import deepcopy
-from types import SimpleNamespace
+from management_common.state import deletions
+from management_common.tasks import store as tasks
+from management_common.tasks.kinds import cleanup_kind
 
 import pytest
 
 from management_portal.resources import project_registry
 from management_portal.resources import project_deletion_effects as effects
+
+
+def seed_receipt(state):
+    cause = "status-fixture"
+    kind = cleanup_kind("SocietyService")
+    facts = {"project_id": "sample", "deleted_by": "owner", "deleted_at": "original-time"}
+    with effects.get_registry_store().database.transaction() as conn:
+        deletions.record(conn, "project", "sample", deleted_by="owner", cause=cause)
+        tasks.enqueue(conn, kind=kind, task_id=cause, actor="owner", subject="sample", payload={"project": facts})
+        attempt = tasks.claim_one(conn, "fixture", kind, cause, owner_service="SocietyService", lease_seconds=60)
+        assert attempt is not None
+        if state == "complete":
+            assert tasks.finish(conn, attempt)
 
 
 @pytest.mark.parametrize('state', ['complete', 'pending'])
@@ -19,15 +33,12 @@ def test_original_deleter_observes_real_effect_status_without_running_effects(mo
     :risk: no-external-side-effects
     :profiles: local.fixture
     """
-    receipt = {'project_id': 'sample', 'deleted_by': 'owner', 'deleted_at': 'original-time',
-               'effects': {'status': state, 'attempts': 1}}
-    rows = {(effects.COLLECTION, 'sample'): receipt,
-            (project_registry.COLLECTION, project_registry.DOCUMENT_ID): {'projects': []}}
-    monkeypatch.setattr(effects, 'get_registry_store', lambda: SimpleNamespace(get=lambda *key: deepcopy(rows.get(key))))
-    monkeypatch.setattr(effects, 'run', lambda *args: pytest.fail('read must not retry effects'))
+    seed_receipt(state)
+    monkeypatch.setattr(effects, '_effects', lambda: pytest.fail('read must not retry effects'))
     result = effects.status_for_actor('sample', 'owner')
     assert result == {'project_id': 'sample', 'registration_status': 'unregistered',
-                      'deleted_at': 'original-time', 'effects': {'status': state, 'attempts': 1}}
+                      'deleted_at': 'original-time', 'deleted_by': 'owner',
+                      'effects': {'status': state, 'attempts': 1, 'completed': {}, 'errors': {}}}
 
 
 @pytest.mark.parametrize('actor,registered,has_receipt', [('other', False, True), ('', False, True),
@@ -38,8 +49,10 @@ def test_other_actor_missing_receipt_and_reused_project_name_cannot_confirm_dele
     :risk: no-external-side-effects
     :profiles: local.fixture
     """
-    rows = {(effects.COLLECTION, 'sample'): {'deleted_by': 'owner', 'effects': {'status': 'complete'}} if has_receipt else None,
-            (project_registry.COLLECTION, project_registry.DOCUMENT_ID): {'projects': [{'id': 'sample'}] if registered else []}}
-    monkeypatch.setattr(effects, 'get_registry_store', lambda: SimpleNamespace(get=lambda *key: deepcopy(rows.get(key))))
+    if has_receipt:
+        seed_receipt("complete")
+    if registered:
+        from tests.support.registry_support import write_projects
+        write_projects({'projects': [{'id': 'sample'}]})
     with pytest.raises(KeyError):
         effects.status_for_actor('sample', actor)

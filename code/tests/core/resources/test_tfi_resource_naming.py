@@ -13,7 +13,9 @@ import json
 
 import pytest
 
-from knowledge_board_lan import knowledge_source, knowledge_versions
+from knowledge_board_lan import knowledge_source
+from management_portal.resources import ResourceService
+from management_portal.resources.mutation_contracts import ResourceMutationValidationError
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
 from management_portal.permission_system.scheme.repository import builtin_documents, source_digest
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
@@ -107,10 +109,13 @@ def test_permission_scheme_alias_preserves_rules_and_raw_source_digest():
         assert getattr(canonical, field) == getattr(reference, field)
         assert getattr(labelled, field) == getattr(reference, field)
     assert dict(canonical.source) == new
-    assert canonical.digest == hashlib.sha256(new_bytes.encode()).hexdigest()[:16]
+    fingerprint = json.dumps({**new, "schema": "tfi.permission-scheme.v2"}, ensure_ascii=False, sort_keys=True)
+    assert canonical.digest == hashlib.sha256(fingerprint.encode()).hexdigest()[:16]
     # The copy-source digest excludes display identity, but includes the schema.
     for source in (old, new):
         material = {key: value for key, value in source.items() if key not in ("scheme_id", "title")}
+        if material['schema'] == 'tfi.permission-scheme':
+            material['schema'] = 'tfi.permission-scheme.v2'
         expected = hashlib.sha256(json.dumps(material, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
         assert source_digest(source) == expected
     assert source_digest(new) != source_digest(old)
@@ -149,12 +154,26 @@ def recovery_evidence(tmp_path, tag, *, corrupt=False):
     return path, original, current, store, [change_id]
 
 
+def read_change(resource_id, path, ids):
+    service = ResourceService()
+    changes = service.execution_content_changes("isolated", actor=RESIDENT)
+    assert not service.execution_content_changes("isolated", actor="resident_abcdef123456")
+    change, = changes
+    assert [change["change_id"]] == ids
+    assert (change["actor"], change["resource_id"], change["address"], change["path"]) == (
+        RESIDENT, resource_id, resource_id, str(path))
+    return change
+
+
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
 def test_recovery_reads_evidence_without_changing_receipt_or_content(tmp_path, namespace):
     path, original, current, store, ids = recovery_evidence(tmp_path, f"{namespace}.resource-content-change.v1")
     retained = store.for_execution("isolated", RESIDENT)
     stamp = path.stat().st_mtime_ns
-    assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
+    change = read_change(KNOWLEDGE, path, ids)
+    for side, text in (("before", original), ("after", current)):
+        assert change[side]["text"] == text
+        assert change[side]["sha256"] == hashlib.sha256(text.encode()).hexdigest()
     assert store.for_execution("isolated", RESIDENT) == retained
     assert path.read_text() == current
     assert path.stat().st_mtime_ns == stamp
@@ -165,7 +184,10 @@ def test_recovery_reads_evidence_without_changing_receipt_or_content(tmp_path, n
 def test_recovery_ignores_labels_without_changing_evidence(tmp_path, tag):
     path, original, current, store, ids = recovery_evidence(tmp_path, tag)
     retained = store.for_execution("isolated", RESIDENT)
-    assert knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids) == original
+    change = read_change(KNOWLEDGE, path, ids)
+    for side, text in (("before", original), ("after", current)):
+        assert change[side]["text"] == text
+        assert change[side]["sha256"] == hashlib.sha256(text.encode()).hexdigest()
     assert store.for_execution("isolated", RESIDENT) == retained
     assert path.read_text() == current
 
@@ -176,7 +198,17 @@ def test_recovery_ignores_labels_without_changing_evidence(tmp_path, tag):
 def test_recovery_alias_cannot_bypass_snapshot_hash(tmp_path, namespace):
     path, _, current, store, ids = recovery_evidence(tmp_path, f"{namespace}.resource-content-change.v1", corrupt=True)
     retained = store.for_execution("isolated", RESIDENT)
-    with pytest.raises(ValueError, match="snapshot hash is invalid"):
-        knowledge_versions._knowledge_version_recovery_source(KNOWLEDGE, path, current, ids)
+    change = read_change(KNOWLEDGE, path, ids)
+    assert change["before"]["sha256"] != hashlib.sha256(change["before"]["text"].encode()).hexdigest()
+    # Historical snapshots are readable evidence. Even a correctly labelled
+    # receipt cannot authorize a body write or recover a missing version.
+    from management_portal.resources.providers import knowledge
+    service = ResourceService()
+    knowledge.install_mutation_provider(service)
+    with pytest.raises(ResourceMutationValidationError) as rejected:
+        service.update(KNOWLEDGE, {"text": change["before"]["text"],
+                                 "version_recovery_change_ids": ids}, actor=RESIDENT)
+    assert rejected.value.commit_state == "not_committed"
+    assert any(e["path"] == "/version_recovery_change_ids" for e in rejected.value.details["errors"])
     assert store.for_execution("isolated", RESIDENT) == retained
     assert path.read_text() == current

@@ -190,16 +190,20 @@ def test_lifecycle_change_between_observations_never_revives_old_run(paper_jobs,
     jobs.invoke.side_effect = lambda **arguments: pending(jobs, arguments)
 
     def change_lifecycle():
-        patch = {'run_generation': 2, 'status': 'queued'} if change == 'refresh' else {
-            'status': 'deleted' if change == 'delete' else 'cancelled', 'deleted': change == 'delete',
-        }
-        jobs.setter(job['search_id'], patch)
+        if change == 'delete':
+            semantic_search_jobs.delete_search('paper', {'search_id': job['search_id']}, actor=ACTOR)
+        else:
+            patch = {'run_generation': 2, 'status': 'queued'} if change == 'refresh' else {'status': 'cancelled'}
+            jobs.setter(job['search_id'], patch)
 
     worker(jobs, job, change_lifecycle)
     jobs.invoke.assert_called_once()
     current = jobs.getter(job['search_id'])
-    assert current['status'] == {'refresh': 'queued', 'delete': 'deleted', 'cancel': 'cancelled'}[change]
-    assert current['results'] == []
+    if change == 'delete':
+        assert current is None
+    else:
+        assert current['status'] == {'refresh': 'queued', 'cancel': 'cancelled'}[change]
+        assert current['results'] == []
 
 
 def poll(jobs, actor):

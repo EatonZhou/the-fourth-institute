@@ -23,13 +23,14 @@ test('execution state restores from the same batch with any descriptive label', 
   const inputBefore = JSON.stringify(input), sim = factory(input);
   sim.advance();
   const saved = sim.getViewState(), scene = sim.getScene();
-  assert.equal(saved.schema, `tfi.${tag}.v1`);
-  const old = freeze({...saved, schema: `archive.${tag}.v1`});
-  const before = JSON.stringify(old);
-  sim.reset(); sim.restore(old); assert.deepEqual(sim.getScene(), scene);
-  sim.reset(); sim.restore(freeze(structuredClone(saved)));
-  assert.deepEqual(sim.getScene(), scene);
-  assert.equal(JSON.stringify(old), before);
+  assert.equal(saved.schema, `tfi.${tag}`);
+  for (const schema of [saved.schema, `tfi.${tag}.v1`, `archive.${tag}.v1`]) {
+    const snapshot = freeze({...saved, schema});
+    const before = JSON.stringify(snapshot);
+    sim.reset(); sim.restore(snapshot);
+    assert.deepEqual(sim.getScene(), scene);
+    assert.equal(JSON.stringify(snapshot), before);
+  }
   assert.equal(JSON.stringify(input), inputBefore);
   for (const change of [{batchKey: 'other'},
     {mechanismId: 'other'}, {prefix: ['invented']}]) assert.throws(() => sim.restore({...saved, ...change}));

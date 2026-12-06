@@ -62,7 +62,8 @@ def test_named_accounts_follow_the_same_lifecycle(account_boundary):
     access.upsert_user("CASE-A", actor="fixture-user", status="disabled")
     assert access.user("CASE-A")["status"] == "disabled"
     access.upsert_user("CASE-A", actor="fixture-user", status="active")
-    assert access.delete_user("CASE-A", actor="fixture-user")["status"] == "deleted"
+    assert access.delete_user("CASE-A", actor="fixture-user")["deleted"] is True
+    assert access.is_deleted("CASE-A") and not access.is_active("CASE-A")
 
 
 def test_internal_password_reset_is_targeted(account_boundary):
@@ -394,10 +395,10 @@ def test_account_delete_preserves_lineage_definition(projection_fixture, account
     monkeypatch.setattr('management_portal.permission_system.access.portal_access_control.get_portal_access_store', lambda: account_boundary.access)
     result = web_accounts._admin_access_action("CASE-A", {"action": "delete", "username": "fixture-peer"})
     assert result["deleted"]
-    assert account_boundary.access.user("fixture-peer")["status"] == "deleted"
+    assert account_boundary.access.is_deleted("fixture-peer") and not account_boundary.access.is_active("fixture-peer")
     assert store.get(lineage_id) == before
     assert "owner_ids" not in before
-    assert "Lineage and Project resources" in result["retained"]
+    assert store.get(lineage_id)["project_id"] == before["project_id"]
 
 
 def test_page_machine_entry_rejects_missing_or_malformed_lineage(monkeypatch):

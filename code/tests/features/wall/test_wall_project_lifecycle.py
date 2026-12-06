@@ -9,7 +9,8 @@ from management_portal.features.wall import backend as wall
 from management_portal.features.wall import store
 from management_portal.hatg.contracts import InstructionError
 from management_portal.resources import project_registry
-from management_portal.resources.registry_store import get_registry_store
+from management_common.state import deletions
+from management_common.tasks import store as task_store
 from management_portal.society_service import project_domain
 from tests.support.permission_test_support import Fact, permissions
 from tests.support.project_deletion_test_support import _configure_project
@@ -51,7 +52,8 @@ def test_parent_requires_unregister_before_deletion(monkeypatch, tmp_path, permi
     with pytest.raises(InstructionError, match=key) as err:
         project_domain.delete_project("Example", "alice")
     assert err.value.commit_state == "not_committed"
-    assert get_registry_store().get("project_deletions", "Example") is None
+    with task_store.database().read() as connection:
+        assert deletions.get(connection, "project", "Example") is None
     assert parent.is_dir() and project_registry.project("Example")
     with pytest.raises(PermissionError, match="UpdateProject"):
         wall.unregister({"project": key, "project_id": "Other"}, "bob")

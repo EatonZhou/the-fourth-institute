@@ -202,10 +202,10 @@ def test_user_disable_and_deletion_are_distinct_lifecycle_states_contracts(tmp_p
         assert not store.is_active('engineer')
         assert store.list_users(['engineer'])[0]['username'] == 'engineer'
         deleted = store.delete_user('engineer', actor='CASE-A')
-        assert deleted['status'] == 'deleted'
+        assert deleted['deleted'] is True and store.is_deleted('engineer')
         assert 'memberships' not in deleted
         assert store.list_users(['engineer']) == []
-        assert store.user('engineer')['configured']
+        assert not store.is_configured('engineer') and not store.is_active('engineer')
     with subtests.test(contract='test_credential_store_deletes_only_the_selected_user'), isolated_portal_case() as case_path:
         tmp_path = case_path
         store = PortalCredentialStore()
@@ -225,7 +225,8 @@ def test_user_disable_and_deletion_are_distinct_lifecycle_states_contracts(tmp_p
                 assert not permission_system.allows(name, "CreateUser")
                 store.upsert_user(name, actor='ordinary', status='disabled')
                 assert store.user(name)['status'] == 'disabled'
-                assert store.delete_user(name, actor='ordinary')['status'] == 'deleted'
+                assert store.delete_user(name, actor='ordinary')['deleted'] is True
+                assert store.is_deleted(name) and not store.is_active(name)
         finally:
             permission_system.forget_implementation()
     with subtests.test(contract='test_portal_service_actor_is_unscoped'), isolated_portal_case() as case_path:
@@ -296,12 +297,11 @@ def test_admin_delete_user_removes_only_account_private_data(
     )
 
     assert result["deleted"]
-    assert result["deleted_data"]["avatar"] is True
-    # The Telegram router authorizes from these bindings; a deleted User's would keep acting as it.
-    assert result["deleted_data"]["telepus"] is True
+    from tests.support.project_deletion_test_support import isolated_cleanup_worker
+    isolated_cleanup_worker(monkeypatch)("delete-user:engineer", service="Web")
     with telegram.database().read() as connection:
         assert list(telegram.contacts(connection)) == ["2222222"]
-    assert access.user("engineer")["status"] == "deleted"
+    assert access.is_deleted("engineer") and not access.is_active("engineer")
     assert "engineer" not in credentials.load()
     assert "colleague" in credentials.load()
     assert presentation.preferences('engineer') == {}

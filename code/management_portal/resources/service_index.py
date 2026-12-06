@@ -127,6 +127,11 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
                 raise
         else:
             record = descriptor_resource_record(descriptor)
+            if kind == "family":
+                current = society().project_resources([record])
+                if not current:
+                    raise KeyError(resource_id)
+                record, = current
             if not service._access.can_read(record, actor=str(actor or "")) or society().hidden_private_ids(actor, [record]):
                 raise KeyError(resource_id)
             record["capabilities"] = {name: True for name in ("discover", "read", "manage")}
@@ -143,8 +148,14 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
     if record.get("resource_type") == "project" or record.get("resource_type") in authorities:
         raise KeyError(resource_id)
     service._identity.validate(resource_id, str(record.get("resource_type") or ""))
+    record = service._with_collaboration_descriptor(record)
+    if record.get("resource_type") == "family":
+        current = society().project_resources([record])
+        if not current or society().hidden_private_ids(actor, current):
+            raise KeyError(resource_id)
+        record, = current
     service._access.authorize_read(record, actor=str(actor or ""))
-    return service._with_collaboration_descriptor(record)
+    return record
 
 
 def with_collaboration_descriptors(

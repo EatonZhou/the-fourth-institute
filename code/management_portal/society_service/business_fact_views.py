@@ -46,21 +46,24 @@ def read_records(resource_ids, *, state=None):
     return result
 
 
+def live_resources(records):
+    """Filter one candidate batch against the resource owner’s deletion records."""
+    items = list(records)
+    keys = {(item['resource_type'], item['resource_id']) for item in items}
+    retired = deleted_resource_keys(keys)
+    return [item for item in items if (item['resource_type'], item['resource_id']) not in retired]
+
+
 def project_resources(records):
     """Omit retired identities and refresh Family relationships in one page."""
-    items = list(records)
-    keys = {(item['resource_type'], item['resource_id']) for item in items
-            if item.get('resource_type') in PROJECTED_RESOURCE_TYPES}
-    retired = deleted_resource_keys(keys)
-    family_ids = [rid for kind, rid in keys - retired if kind == 'family']
+    items = live_resources(records)
+    family_ids = {item['resource_id'] for item in items if item['resource_type'] == 'family'}
     families = read_records(family_ids) if family_ids else {}
     from .resource_client import _family_resource_projection
     from management_portal.resources.collaboration_registry import descriptor_resource_record
     result = []
     for item in items:
         rid = item['resource_id']
-        if (item.get('resource_type'), rid) in retired:
-            continue
         if item.get('resource_type') == 'family':
             if rid not in families:
                 continue

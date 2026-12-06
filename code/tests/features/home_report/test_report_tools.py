@@ -15,7 +15,7 @@ from tests.support.security_http_support import session_headers, session_resolve
 
 
 def test_report_tool_rechecks_access_to_revision_on_replay(
-    reports, registered_portal_tools, permission_system_off, monkeypatch,
+    reports, registered_portal_tools, monkeypatch,
 ):
     store, state = reports
     create(store)

@@ -19,8 +19,9 @@ from management_portal.resources.registry_store import get_registry_store
 def favorites(monkeypatch):
     declared = portal_features.contributions('project.deletion_effects')
     assert ('presentation', presentation_project_deletion.PROJECT_DELETION_EFFECTS) in declared
+    original = feature_contributions.contributions
     monkeypatch.setattr(feature_contributions, 'contributions',
-                        lambda hook: declared if hook == 'project.deletion_effects' else ())
+                        lambda hook: () if hook == 'project.relations' else original(hook))
     # A Project name can be reused after deletion. These effects may consume
     # only saved identities, never rediscover the new Project's workbenches.
     monkeypatch.setattr(project_registry, 'project',
@@ -39,8 +40,23 @@ def favorites(monkeypatch):
 
 
 def save(receipt):
-    with get_registry_store().writer(effects.COLLECTION) as writer:
-        writer.put(effects.COLLECTION, receipt['project_id'], receipt)
+    from management_common.state import deletions
+    from management_common.tasks import store
+    cause = 'old-generation'
+    kind = deletions.cleanup_kind('SocietyService')
+    with get_registry_store().database.transaction() as conn, deletions.operation('SocietyService', cause):
+        effects.freeze(conn, 'Reused', {}, receipt, cause)
+    # This task has already committed the old cursor set and failed its first attempt.
+    with store.database().transaction() as conn:
+        attempt = store.claim_one(conn, 'old-worker', kind, cause, owner_service='SocietyService', lease_seconds=60)
+        assert store.finish(conn, attempt, delay=.001, progress={'effects': receipt['effects']['completed']},
+                            error=receipt['effects']['errors'].get('favorites', ''))
+
+
+def run(monkeypatch):
+    from tests.support.project_deletion_test_support import finish_project_cleanup
+    finish_project_cleanup('Reused', monkeypatch)
+    return effects.status_for_actor('Reused', 'alice')
 
 
 def test_contribution_previews_without_mutating_favorites(favorites):
@@ -63,14 +79,15 @@ def test_old_error_cursor_retries_partial_cleanup_from_frozen_ids(favorites, mon
         return original(surface, target)
     monkeypatch.setattr(presentation_store, 'forget_favorite_target', interrupted)
     save(favorites)
-    pending = effects.run('Reused')
+    with pytest.raises(OSError, match='preference owner unavailable'):
+        run(monkeypatch)
+    pending = effects.status_for_actor('Reused', 'alice')
     assert pending['effects']['status'] == 'pending'
-    assert pending['effects']['errors'] == {'favorites': 'preference owner unavailable'}
+    assert pending['effects']['errors'] == {'cleanup': 'preference owner unavailable'}
     assert 'favorites' not in pending['effects']['completed']
     assert presentation_store.favorite_ids('alice', 'workbench') == [
         'workbench_bbbbbbbbbbbb', 'workbench_cccccccccccc']
-    effects.run_pending()
-    finished = get_registry_store().get(effects.COLLECTION, 'Reused')
+    finished = run(monkeypatch)
     assert finished['effects']['status'] == 'complete'
     assert finished['effects']['errors'] == {}
     assert finished['effects']['attempts'] == 3
@@ -79,7 +96,7 @@ def test_old_error_cursor_retries_partial_cleanup_from_frozen_ids(favorites, mon
     for actor in ('alice', 'bob'):
         assert presentation_store.favorite_ids(actor, 'workbench') == ['workbench_cccccccccccc']
         assert presentation_store.favorite_ids(actor, 'paper') == ['workbench_aaaaaaaaaaaa']
-    assert effects.run('Reused') == finished
+    assert run(monkeypatch) == finished
 
 
 def test_old_completed_cursor_is_not_applied_again(favorites, monkeypatch):
@@ -88,16 +105,20 @@ def test_old_completed_cursor_is_not_applied_again(favorites, monkeypatch):
     save(favorites)
     monkeypatch.setattr(presentation_store, 'forget_favorite_target',
                         lambda *args: pytest.fail('completed effect was applied again'))
-    result = effects.run('Reused')
+    result = run(monkeypatch)
     assert result['effects']['status'] == 'complete'
     assert result['effects']['completed']['favorites'] is None
     assert len(presentation_store.favorite_ids('alice', 'workbench')) == 3
 
 
 def test_missing_feature_does_not_discard_its_saved_error(favorites, monkeypatch):
-    monkeypatch.setattr(feature_contributions, 'contributions', lambda hook: ())
     save(favorites)
-    result = effects.run('Reused')
+    original = feature_contributions.contributions
+    monkeypatch.setattr(feature_contributions, 'contributions',
+                        lambda hook: () if hook == 'project.deletion_effects' else original(hook))
+    with pytest.raises(RuntimeError, match='Frozen project deletion effect unavailable: favorites'):
+        run(monkeypatch)
+    result = effects.status_for_actor('Reused', 'alice')
     assert result['effects']['status'] == 'pending'
-    assert result['effects']['errors'] == favorites['effects']['errors']
+    assert favorites['effects']['errors']['favorites'] in result['effects']['errors']['cleanup']
     assert len(presentation_store.favorite_ids('alice', 'workbench')) == 3

@@ -88,7 +88,6 @@ def test_descriptor_edit_invalidates_cache_but_readonly_preview_keeps_committed_
     descriptor = {
         "resource_id": "resident_123456abcdef",
         "title": "before",
-        "status": "active",
         "project_ids": [],
         "relations": [],
         "attributes": {"extension": {"keep": [None, True]}},

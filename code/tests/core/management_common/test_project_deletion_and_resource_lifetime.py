@@ -19,6 +19,7 @@ from management_portal.features.paper import assets as paper_assets, collection_
 from management_portal.resources.providers import project
 from management_portal.resources.registry_store import RegistryWriter
 from tests.support.registry_support import ProjectRegistryYaml
+from tests.support.resident_delivery_test_support import delivery_resident, future_creation_store
 
 
 def test_project_deletion_rejects_registered_symlink_without_touching_neighbor(monkeypatch, tmp_path):
@@ -561,22 +562,55 @@ def test_reference_registration_reuses_or_registers_and_returns_detail(monkeypat
     assert writes.call_args.args[0] == ref["paper_id"]
 
 
-def test_collector_job_listed_and_deleted_by_other_users_keeps_runtime_binding(monkeypatch):
-    """其他用户可以查看和删除论文收集任务，创建者与 Resident、Lineage 绑定保持不变"""
-    invocation = {
-        "resident_id": "resident_fixture", "lineage_id": "lineage_fixture",
-        "input_message_id": "msg_fixture",
-    }
-    state = {"job_id": "fixture", "created_by": "alice", "status": "done", "updated_at": 1700000000.0,
-             "invocation": invocation}
-    paper_state_store.append("collector_jobs", state)
-    monkeypatch.setattr(paper_collection_jobs, "_notify_paper_projection", Mock())
+def test_collector_job_listed_and_deleted_by_other_users_keeps_runtime_binding(delivery_resident):
+    """删除收集任务后，原作者、Resident 输入和 Lineage 仍可从各自的持久记录核对。"""
+    from management_common.state import deletions
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.society_service.resident.catalog import get_catalog
+    from management_portal.society_service.resident.conversation_stream import get_repository
+
+    kind = "paper-collection"
+    rid = delivery_resident["resident_id"]
+    lineage_id = get_catalog().get(rid)["lineage_id"]
+    message_id = "msg_collector_fixture"
+    repository = get_repository()
+    repository.accept_user_message(rid, {
+        "role": "user", "author_id": "alice", "message_id": message_id,
+        "business_ref": "paper-collector:fixture", "created_at": "2026-11-10T00:00:00Z",
+        "content_parts": [{"type": "text", "text": "Collect papers"}],
+    })
+    invocation = {"resident_id": rid, "lineage_id": lineage_id, "input_message_id": message_id}
+    paper_state_store.append("collector_jobs", {
+        "job_id": "fixture", "created_by": "alice", "status": "done",
+        "updated_at": 1700000000.0, "invocation": invocation,
+    })
     job, = paper_collection_jobs.list_paper_collection_jobs("bob")["jobs"]
     assert job["created_by"] == "alice"
     assert {key: job["invocation"][key] for key in invocation} == invocation
-    paper_collection_jobs.delete_paper_collection_job({"job_id": "fixture"}, "bob")
-    state = paper_state_store.collection_job("fixture")
-    assert state["deleted"] and state["step"] == "deleted"
-    assert state["status"] == "cancelled"  # Canonical terminal state of a deleted shared task.
-    assert state["created_by"] == "alice" and state["invocation"] == invocation
+    assert paper_collection_jobs.delete_paper_collection_job({"job_id": "fixture"}, "bob")["ok"]
+    assert paper_state_store.collection_job("fixture") is None
     assert paper_collection_jobs.list_paper_collection_jobs("bob")["jobs"] == []
+    with store.database().read() as connection:
+        deleted = deletions.get(connection, kind, "fixture")
+        completed = store.read_task(connection, kind, "fixture")
+    assert (deleted["owner_id"], deleted["deleted_by"]) == ("alice", "bob")
+    assert (completed["actor"], completed["state"]) == ("alice", "succeeded")
+    message = repository.stored_message(rid, message_id)
+    assert (message["message_id"], message["author_id"], message["business_ref"]) == (
+        message_id, "alice", "paper-collector:fixture",
+    )
+    assert get_catalog().get(rid)["lineage_id"] == lineage_id
+
+    # Deleting active work requests cancellation; its leased owner settles it.
+    paper_state_store.append("collector_jobs", {"job_id": "active", "created_by": "alice", "status": "queued"})
+    paper_collection_jobs.delete_paper_collection_job({"job_id": "active"}, "bob")
+    with store.database().transaction() as connection:
+        task = store.read_task(connection, kind, "active")
+        assert task["cancel_requested_at"] is not None
+        attempt = store.claim_one(connection, "collector-test", kind, "active",
+                                  owner_service=task["owner_service"], lease_seconds=60)
+    with attempt_scope(attempt):
+        paper_collection_jobs.cancel_task("active", attempt["payload"])
+    with store.database().read() as connection:
+        assert store.read_task(connection, kind, "active")["state"] == "cancelled"

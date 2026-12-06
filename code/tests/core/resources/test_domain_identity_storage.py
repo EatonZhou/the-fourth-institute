@@ -24,22 +24,31 @@ def test_deleted_identity_guard_rejects_reuse_and_inheritance(collection):
     from management_portal.resources.deleted_identity_boundary import require_live_identity
 
     registry = RegistryStore()
-    registry.snapshot(collection)
+    from management_common.state import deletions
+    from management_portal.workbench.store import Store
+
     deleted_id = collection + '_111111111111'
     live_id = collection + '_222222222222'
-    registry.database.write(lambda connection: connection.execute(
-        'INSERT INTO deleted_identities VALUES (%s)', (deleted_id,)))
-    with pytest.raises(PermissionError, match='deleted identity'):
+    with registry.database.transaction() as connection:
+        deletions.record(connection, collection, deleted_id, cause='test-delete', deleted_by='alice')
+    def create(identity):
+        if collection == 'workbench':
+            return Store().create(identity, {'title': 'Live', 'html': '<p>Page</p>',
+                                             'project_ids': []}, 'alice')
         with registry.writer(collection) as writer:
-            writer.put(collection, deleted_id, {'status': 'active'})
+            writer.put(collection, identity, {'resource_id': identity, 'title': 'Live'})
+
+    with pytest.raises(PermissionError, match='deleted identity'):
+        create(deleted_id)
     with pytest.raises(PermissionError, match='deleted identity'):
         registry.database.write(lambda connection: require_live_identity(
             connection, live_id, parents=[deleted_id]))
-    with registry.writer(collection) as writer:
-        writer.put(collection, deleted_id, {'status': 'deleted'})
-        writer.put(collection, live_id, {'status': 'active'})
-    assert registry.get(collection, deleted_id) == {'status': 'deleted'}
-    assert registry.get(collection, live_id) == {'status': 'active'}
+    create(live_id)
+    with registry.database.readonly_snapshot() as conn:
+        assert deletions.get(conn, collection, deleted_id)['cause'] == 'test-delete'
+        assert deletions.get(conn, collection, live_id) is None
+    live = Store().get(live_id, 'alice') if collection == 'workbench' else registry.get(collection, live_id)
+    assert live['title'] == 'Live'
 
 
 def test_existing_store_starts_without_waiting_for_its_table_locks():

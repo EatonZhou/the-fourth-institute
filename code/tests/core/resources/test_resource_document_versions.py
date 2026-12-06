@@ -17,7 +17,7 @@ DEVICE = "device_0123456789ab"
 
 
 def descriptor():
-    return {"resource_id": RESIDENT, "title": "Kept", "status": "active",
+    return {"resource_id": RESIDENT, "title": "Kept",
             "project_ids": ["Example"], "relations": [], "attributes": {},
             "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-02T00:00:00Z"}
 

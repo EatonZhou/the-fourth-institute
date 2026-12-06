@@ -249,9 +249,14 @@ class PortalAccessStore:
             for value in credential_usernames
             if stripped_text(value)
         } | set(configured)
-        return [
-            self.user(username) for username in sorted(names, key=str.casefold)
-        ]
+        if names:
+            with self.state.connection() as connection:
+                rows = connection.execute(
+                    f"SELECT resource_id FROM {deletions.table()} WHERE kind='user' AND resource_id=ANY(%s)",
+                    (list(names),),
+                )
+                names.difference_update(row["resource_id"] for row in rows)
+        return [self.user(username) for username in sorted(names, key=str.casefold)]
 
     def _write(self, payload: Mapping[str, Any]) -> None:
         normalized = self._normalize(payload)

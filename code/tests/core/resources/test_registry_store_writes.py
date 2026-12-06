@@ -3,9 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
+from psycopg import sql
 
 from management_common.directory import dependencies
-from management_portal.resources.registry_store import RegistryStore
+from management_portal.resources.registry_store import RegistryStore, collection_table
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 
 
@@ -17,8 +18,8 @@ def registry():
 def rows(registry, collection):
     with registry.database.read() as db:
         return [dict(row) for row in db.execute(
-            'SELECT document_id, document_json, revision, xmin::text, ctid::text '
-            'FROM registry_documents WHERE collection=%s ORDER BY document_id',
+            sql.SQL('SELECT document_id, document_json, revision, xmin::text, ctid::text '
+                    'FROM {} WHERE collection=%s ORDER BY document_id').format(sql.Identifier(collection_table(collection))),
             (collection,),
         ).fetchall()]
 
@@ -36,20 +37,20 @@ def revision_state(registry, collection):
 def test_equal_json_keeps_rows_sequence_and_incremental_cache_unchanged(registry, record_property):
     original = {'nested': {'b': None, 'a': [1, '中文']}, 'number': 1}
     equivalent = {'number': 1.0, 'nested': {'a': (1.0, '中文'), 'b': None}}
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'one', original)
-    before = rows(registry, 'sample')
-    revision = registry.revision('sample')
-    state = revision_state(registry, 'sample')
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'one', original)
+    before = rows(registry, 'aibackend')
+    revision = registry.revision('aibackend')
+    state = revision_state(registry, 'aibackend')
     for _ in range(3):
-        with registry.writer('sample') as writer:
-            writer.put('sample', 'one', equivalent)
+        with registry.writer('aibackend') as writer:
+            writer.put('aibackend', 'one', equivalent)
         assert writer.committed
-        assert writer.revisions == {'sample': revision}
-        assert writer.advances('sample', revision) is None
-    assert rows(registry, 'sample') == before
-    assert revision_state(registry, 'sample') == state
-    assert registry.changes_since('sample', revision) == (revision, {}, 1)
+        assert writer.revisions == {'aibackend': revision}
+        assert writer.advances('aibackend', revision) is None
+    assert rows(registry, 'aibackend') == before
+    assert revision_state(registry, 'aibackend') == state
+    assert registry.changes_since('aibackend', revision) == (revision, {}, 1)
     record_property('repeat_writes', 3)
     record_property('document_and_collection_tuple_versions_unchanged', True)
     record_property('sequence_unchanged', True)
@@ -61,78 +62,78 @@ def test_equal_json_keeps_rows_sequence_and_incremental_cache_unchanged(registry
     ({}, {'value': None}),
 ])
 def test_distinct_json_advances_revision_and_cache(registry, before, after):
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'one', before)
-    old = rows(registry, 'sample')
-    revision = registry.revision('sample')
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'one', after)
-    new_revision = registry.revision('sample')
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'one', before)
+    old = rows(registry, 'aibackend')
+    revision = registry.revision('aibackend')
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'one', after)
+    new_revision = registry.revision('aibackend')
     assert new_revision > revision
-    assert writer.advances('sample', revision) == new_revision
-    assert writer.advances('sample', revision - 1) is None
-    assert rows(registry, 'sample')[0]['ctid'] != old[0]['ctid']
-    assert registry.changes_since('sample', revision) == (new_revision, {'one': after}, 1)
+    assert writer.advances('aibackend', revision) == new_revision
+    assert writer.advances('aibackend', revision - 1) is None
+    assert rows(registry, 'aibackend')[0]['ctid'] != old[0]['ctid']
+    assert registry.changes_since('aibackend', revision) == (new_revision, {'one': after}, 1)
 
 
 def test_mixed_batch_changes_only_affected_documents(registry):
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'changed', {'value': 1})
-        writer.put('sample', 'stable', {'value': 2})
-    stable = rows(registry, 'sample')[1]
-    previous = registry.revision('sample')
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'stable', {'value': 2})
-        assert writer.revisions == {'sample': previous}
-        writer.put('sample', 'changed', {'value': 3})
-        changed = rows(registry, 'sample')[0]
-        writer.put('sample', 'changed', {'value': 3})
-        assert rows(registry, 'sample')[0] == changed
-        writer.put('sample', 'stable', {'value': 2})
-        writer.put('sample', 'new', {})
-    assert rows(registry, 'sample')[2] == stable
-    revision, changes, count = registry.changes_since('sample', previous)
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'changed', {'value': 1})
+        writer.put('aibackend', 'stable', {'value': 2})
+    stable = rows(registry, 'aibackend')[1]
+    previous = registry.revision('aibackend')
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'stable', {'value': 2})
+        assert writer.revisions == {'aibackend': previous}
+        writer.put('aibackend', 'changed', {'value': 3})
+        changed = rows(registry, 'aibackend')[0]
+        writer.put('aibackend', 'changed', {'value': 3})
+        assert rows(registry, 'aibackend')[0] == changed
+        writer.put('aibackend', 'stable', {'value': 2})
+        writer.put('aibackend', 'new', {})
+    assert rows(registry, 'aibackend')[2] == stable
+    revision, changes, count = registry.changes_since('aibackend', previous)
     assert changes == {'changed': {'value': 3}, 'new': {}}
     assert count == 3
-    assert writer.revisions == {'sample': revision}
+    assert writer.revisions == {'aibackend': revision}
 
 
 def test_borrowed_transaction_rollback_keeps_documents_and_cache(registry):
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'one', {'value': 1})
-    before = rows(registry, 'sample')
-    previous = registry.revision('sample')
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'one', {'value': 1})
+    before = rows(registry, 'aibackend')
+    previous = registry.revision('aibackend')
     with pytest.raises(RuntimeError, match='rollback'):
         with registry.database.transaction() as connection:
-            with registry.writer('sample', connection=connection) as writer:
-                writer.put('sample', 'one', {'value': 1})
-                writer.put('sample', 'one', {'value': 2})
+            with registry.writer('aibackend', connection=connection) as writer:
+                writer.put('aibackend', 'one', {'value': 1})
+                writer.put('aibackend', 'one', {'value': 2})
             assert not writer.committed
-            assert writer.advances('sample', previous) is None
-            abandoned = writer.revisions['sample']
+            assert writer.advances('aibackend', previous) is None
+            abandoned = writer.revisions['aibackend']
             raise RuntimeError('rollback')
-    assert rows(registry, 'sample') == before
-    assert registry.revision('sample') == previous
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'one', {'value': 2})
-    assert writer.revisions['sample'] > abandoned
+    assert rows(registry, 'aibackend') == before
+    assert registry.revision('aibackend') == previous
+    with registry.writer('aibackend') as writer:
+        writer.put('aibackend', 'one', {'value': 2})
+    assert writer.revisions['aibackend'] > abandoned
 
 
 def test_equal_document_still_checks_deleted_identity_and_collection_lock(registry):
     rid = 'resident_123456789abc'
-    document = {'status': 'active', 'resource_id': rid}
+    document = {'resource_id': rid}
     with registry.writer('resident') as writer:
         writer.put('resident', rid, document)
     before = rows(registry, 'resident')
     registry.database.write(lambda db: db.execute(
-        'INSERT INTO deleted_identities(resource_id) VALUES (%s)', (rid,),
+        "INSERT INTO deleted_identities(kind,resource_id,cause) VALUES ('resident',%s,'test')", (rid,),
     ))
     state = revision_state(registry, 'resident')
     with pytest.raises(PermissionError, match='deleted identity'):
         with registry.writer('resident') as writer:
             writer.put('resident', rid, document)
     with pytest.raises(ValueError, match='not locked'):
-        with registry.writer('sample') as writer:
+        with registry.writer('aibackend') as writer:
             writer.put('resident', rid, document)
     assert rows(registry, 'resident') == before
     assert revision_state(registry, 'resident') == state
@@ -146,18 +147,18 @@ def test_concurrent_identical_inserts_allocate_one_revision(registry):
 
     def put():
         ready.wait(timeout=10)
-        with registry.writer('sample') as writer:
-            writer.put('sample', 'one', {'value': 1})
-            persisted = rows(registry, 'sample')
+        with registry.writer('aibackend') as writer:
+            writer.put('aibackend', 'one', {'value': 1})
+            persisted = rows(registry, 'aibackend')
         return writer.revisions, persisted
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending = [pool.submit(put) for _ in range(2)]
         results = [future.result(timeout=15) for future in pending]
     assert results[0] == results[1]
-    assert registry.revision('sample') == expected
-    assert registry.snapshot('sample') == (registry.revision('sample'), {'one': {'value': 1}})
-    assert results[0][0] == {'sample': expected}
+    assert registry.revision('aibackend') == expected
+    assert registry.snapshot('aibackend') == (registry.revision('aibackend'), {'one': {'value': 1}})
+    assert results[0][0] == {'aibackend': expected}
 
 
 def test_project_cache_accepts_a_put_equal_after_storage_normalization(registry):

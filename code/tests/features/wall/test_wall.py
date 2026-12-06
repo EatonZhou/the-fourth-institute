@@ -537,7 +537,7 @@ def test_wall_background_checks_keep_cached_wall_visible(wall_project, monkeypat
 
 def test_wall_initial_scan_status_skips_full_state(wall_project, monkeypatch):
     """WALL 初始扫描状态查询跳过完整业务状态读取"""
-    monkeypatch.setattr(wall, "_cache", lambda *_args, **_kwargs: {"loading": True})
+    monkeypatch.setattr(wall, "_cache", lambda *_args, **_kwargs: {"loading": True, "errors": []})
     monkeypatch.setattr(wall, "_read_state", lambda: pytest.fail("scan poll read all WALL state"))
     board = wall.board("portal", "owner")
     assert board["loading"] and board["blocks"] == [] and board["signature"] == ""

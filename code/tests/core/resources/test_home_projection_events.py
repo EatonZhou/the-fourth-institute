@@ -111,6 +111,8 @@ def test_monitor_completes_sample_before_waking_reader(configured, monkeypatch):
     from unittest.mock import MagicMock
     from management_portal.execution.accounts.monitor import AccountMonitor
 
+    from management_portal.execution.schema import install_execution_schema
+    install_execution_schema()
     account = SimpleNamespace(account_id="fixture", provider="provider_api", kind="api_profile",
                               billing_account_id="", quota_enabled=False)
     accounts = MagicMock()
@@ -145,6 +147,8 @@ def test_committed_schedule_from_resident_writers(configured, monkeypatch):
     rid = "resident_123456789abc"
     lid = "lineage_123456789abc"
     with db.install_schema() as conn:
+        from management_common.state import changes
+        changes.install(conn)
         conn.execute("CREATE TABLE residents(resident_id text PRIMARY KEY, title text)")
         execution_storage.create_schema(conn)
         conn.execute("CREATE TABLE lineage_components(node_id text PRIMARY KEY, config_json jsonb)")

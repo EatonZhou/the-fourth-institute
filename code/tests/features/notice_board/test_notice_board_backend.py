@@ -331,7 +331,7 @@ def test_stale_posts_fold_while_pinned_and_featured_posts_remain_visible(
         for post in NoticeState("posts").read({})["posts"]
         if post["post_id"] == featured["post"]["post_id"]
     )
-    assert "featured" not in stored_post
+    assert stored_post["featured"] is True
     reloaded = NoticeBoardBackend(stale_after_days=30)
     assert reloaded.get_post("reader", featured["post"]["post_id"])["post"][
         "featured"

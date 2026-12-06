@@ -190,7 +190,7 @@ def test_project_deny_hides_native_workbench_and_blocks_direct_routes(store, per
 def test_only_who_the_permission_system_lets_change_a_workbench(store, permissions, monkeypatch):
     """工作台只允许权限系统给到 contributor 的人修改、发布、删除
 
-    其他人可以打开工作台，但保存、发布、删除和发起 AI 生成都被拒绝且不留下修订；管理工作台所在 Project 的用户和管理员可以修改；权限系统关闭时任何登录身份都可以修改。
+    其他人可以打开工作台，但保存、发布、删除和发起 AI 生成都被拒绝且不留下修订；管理工作台所在 Project 的用户和管理员可以修改；获授 contributor 后原来被拒绝的用户可以修改。
 
     :importance: P1
     :aspects: functional, behavior
@@ -215,8 +215,7 @@ def test_only_who_the_permission_system_lets_change_a_workbench(store, permissio
     assert store.get(APP, "alice")["revision"] == 1
     assert store.update(APP, {"title": "Alice"}, "alice", 1)["title"] == "Alice"
     assert store.publish(APP, "admin", 2)["published_revision"] == 2
-    from tests.support.permission_test_support import install_domain_test_backend
-    install_domain_test_backend(monkeypatch)
+    permissions.grant("bob", APP, "@contributor")
     assert store.update(APP, {"title": "bob"}, "bob", 2)["revision"] == 3
 
 
@@ -1482,7 +1481,7 @@ def test_generation_queue_expiry_and_deletion(store, monkeypatch):
         assert tasks.finish(connection, claim, error='deadline')
         assert not tasks.finish(connection, claim, error='another reason')
     assert store.job('lost', 'alice', {**job, 'status': 'completed'}, active_only=True)['status'] == 'failed'
-    assert runtime.generation('lost', 'alice')['error'] == 'deadline'
+    assert runtime.generation('lost', 'alice')['error'] == tasks.DEADLINE_REASON + '\ndeadline'
     assert handlers.run_generation('lost', {}) is None
     second = store.job('pending', 'alice', {**job, 'id': 'pending'})
     from management_common.tasks.attempts import attempt_scope
