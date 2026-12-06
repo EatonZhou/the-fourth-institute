@@ -124,3 +124,47 @@ def test_scanner_wait_begins_at_due_time(monkeypatch):
                    ('SocietyService','queued',now()-interval '30 seconds',NULL,now()-interval '10 days')""")
         result = db.execute(query).fetchone()[0]
         assert next(row for row in result if row['owner_service']=='SocietyService')['oldest_wait_seconds']==30
+
+
+def test_project_paths_and_engineering_terms_keep_real_findings(tmp_path):
+    project = tmp_path / 'project' / 'scripts'
+    project.mkdir(parents=True)
+    (project / 'board.py').touch()
+    text = (f'{project}/board.py {project}/absent.py scripts/stale.py '
+            'OpenPI OpenHands OpenGL OpenUSD CommitLimit CreateMissing '
+            'Liberty `setup/hold` 表，数据表 `missing_relation`')
+    result = inspect_text(text, names={'OpenThing', 'CommitThing'}, tables={}, published=False,
+                          project_root=tmp_path, exists=lambda path: path == 'scripts/absent.py')
+    assert result == {'missing_path': 2, 'unknown_instruction': 1, 'unknown_table': 1}
+
+
+def test_nested_skill_uses_its_own_package(tmp_path):
+    from scripts.portal_architecture_content import skill_folder
+    package = tmp_path / 'vendor' / 'sample'
+    docs = package / 'docs'
+    docs.mkdir(parents=True)
+    (package / 'SKILL.md').touch()
+    assert skill_folder(docs / 'guide.md', tmp_path) == package
+
+
+def test_directory_review_requires_current_identity_and_path(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from management_common.portal.database import portal_database
+    from scripts import portal_architecture_content as content
+    root = tmp_path / 'projects'
+    bound = root / 'p/agents/lineage_old/checkout'
+    bound.mkdir(parents=True)
+    entry = {'folder': 'p/agents/lineage_old', 'binding': 'p/agents/lineage_old/checkout',
+             'resource_id': 'workspace_reviewed'}
+    (tmp_path / 'architecture-folder-reviews.json').write_text(json.dumps({'instance_id': 'test', 'reviews': [entry]}))
+    instance = SimpleNamespace(root=tmp_path, instance_id='test', area=lambda _: root)
+    monkeypatch.setattr(content, '_database_schema', lambda _: 'pg_temp')
+    with portal_database(schema='society').transaction() as db:
+        db.execute('CREATE TEMP TABLE workspaces(workspace_id text, path text)')
+        db.execute('INSERT INTO workspaces VALUES (%s,%s)', ('workspace_other', 'projects:' + entry['binding']))
+        assert content.reviewed_folder_paths(instance, db) == set()
+        db.execute('UPDATE workspaces SET workspace_id=%s', (entry['resource_id'],))
+        assert content.reviewed_folder_paths(instance, db) == {bound.parent}
+        db.execute('UPDATE workspaces SET path=%s', ('projects:p/another',))
+        assert content.reviewed_folder_paths(instance, db) == set()

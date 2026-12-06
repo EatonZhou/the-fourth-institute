@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 from ast import parse, ClassDef, walk
 from functools import lru_cache
+import json
 import subprocess
 import os
 import re
@@ -34,7 +35,7 @@ event_source_progress component_work family_relays resident_execution_release_wo
 trigger_path_execution_links work_summary_layers resident_execution_configuration registry_documents review_jobs
 callback_tokens delivered_messages build_reports user_preferences registry_meta effect_recovery_cleanup
 lineage_observation_targets resident_derivations subscription_observations""".split()) - {"automation"}
-PRODUCTS = {"OpenAI", "OpenSSH", "OpenCode", "OpenAPI", "OpenID", "OpenSSL", "OpenRouter", "OpenClaw", "ResetBell", "RuntimeError",
+PRODUCTS = {"AutoModelForCausalLM", "AutoProcessor", "OpenGL", "OpenUSD", "OpenHands", "OpenPI", "CommitLimit", "OpenAI", "OpenSSH", "OpenCode", "OpenAPI", "OpenID", "OpenSSL", "OpenRouter", "OpenClaw", "ResetBell", "RuntimeError",
             "RunScript", "ReadOnly", "SQLite", "DeleteKey", "RuntimeWarning", "SyncTeX", "PreviewDocument", "KeepAlive", "PreviewRequest", "RestartSec", "OpenAlex", "OpenProcess", "RunAtLoad", "TriggerPath", "RunPlan"}
 WIKI = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/wiki(?:/[\w%./-]*)?")
 TAG = re.compile(r"\btfi\.[a-z][\w.-]*?\.v[1-9][0-9]*\b")
@@ -44,7 +45,7 @@ ABSOLUTE_CLIENT = re.compile(r"(?<![\w/}.])(/(?:[\w.-]+/)+(?:resident_)?hatg_ins
 DELETION_DATE = re.compile(r"已于\s*\d{1,2}月\d{1,2}日.{0,12}(?:删除|废弃|移除)")
 
 
-def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=None, task_kinds=(), people=None):
+def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=None, task_kinds=(), people=None, project_root=None):
     counts = Counter()
     if verbs is None:
         verbs = REMOVED_VERBS | {m[0] for name in names if (m := VERB.match(name))}
@@ -60,10 +61,19 @@ def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=No
         table_context |= bool(re.match(r'\s*表(?!示|达|单|格|现)', text[match.end():match.end()+6]))
         if (schema in tables and name.islower() and name.isidentifier() and name not in tables[schema]
                 and name not in {'pdf','yaml','md','js','py','json'} and value not in NON_TABLES and value not in task_kinds
-                or not name and (value in RETIRED or table_context)
+                or not name and value.isidentifier() and (value in RETIRED or table_context)
                 and not any(value in relations for relations in tables.values())):
             counts['unknown_table'] += 1
-    for path in PATH.findall(text):
+    for match in PATH.finditer(text):
+        path = match[1]
+        # An absolute path into a project belongs to that checkout.
+        prefix = re.search(r"(?<![\w./-])(/[\w./-]*/)$", text[:match.start(1)]) if project_root else None
+        if prefix:
+            absolute = Path(prefix[1] + path)
+            if absolute.is_relative_to(project_root):
+                if '..' in absolute.parts or not absolute.is_file():
+                    counts['missing_path'] += 1
+                continue
         if not exists(path):
             counts['missing_path'] += 1
     for path in ABSOLUTE_CLIENT.findall(text):
@@ -102,6 +112,14 @@ def skill_paths(exists, skill_root):
     return lambda path: exists(path) or skill_root(path)
 
 
+def skill_folder(path, collection):
+    """Resolve relative links from the package, including grouped installations."""
+    for folder in path.relative_to(collection).parents:
+        if folder != Path('.') and (collection / folder / 'SKILL.md').is_file():
+            return collection / folder
+    return collection / path.relative_to(collection).parts[0]
+
+
 def markdown_files(directory):
     if directory.is_symlink() or not directory.is_dir():
         return
@@ -126,6 +144,42 @@ def node_folders(instance):
             yield 'lineage', lineage
             for resident in children(lineage/'residents', 'resident_*'):
                 yield 'resident', resident
+
+
+def reviewed_folder_paths(instance, connection):
+    """A review covers one directory and one exact, still registered descendant."""
+    receipt = instance.root / 'architecture-folder-reviews.json'
+    if not receipt.is_file():
+        return set()
+    document = json.loads(receipt.read_text())
+    if document['instance_id'] != instance.instance_id:
+        return set()
+    projects = instance.area('projects')
+    reviewed = set()
+    for entry in document['reviews']:
+        relative, child = Path(entry['folder']), Path(entry['binding'])
+        if (relative.is_absolute() or child.is_absolute() or '..' in relative.parts
+                or '..' in child.parts or relative not in child.parents):
+            continue
+        folder, bound = projects / relative, projects / child
+        if not bound.is_dir() or bound.resolve() != projects.resolve() / child:
+            continue
+        location = 'projects:' + child.as_posix()
+        rid = entry['resource_id']
+        if rid.startswith('workspace_'):
+            schema = _database_schema('workspace')
+            row = connection.execute(f'SELECT 1 FROM "{schema}".workspaces WHERE workspace_id=%s AND path=%s',
+                                     (rid, location)).fetchone()
+        elif rid.startswith('repo_'):
+            schema = _database_schema('resource_registry')
+            row = connection.execute(f"""SELECT 1 FROM "{schema}".repo_records WHERE document_id=%s
+                AND document_json->>'status'='active' AND document_json->'checkouts' @> %s::jsonb""",
+                                     (rid, json.dumps([{'owner_id': rid, 'path': location, 'present': True}]))).fetchone()
+        else:
+            continue
+        if row:
+            reviewed.add(folder)
+    return reviewed
 
 
 def inotify_watches(proc=Path('/proc')):
@@ -218,7 +272,7 @@ def inspect_sources(repo, designs, names):
     def inspect(text, group, published=False, paths=exists):
         counts = result['counts'].setdefault(group, Counter())
         counts.update(inspect_text(text, names=names, tables=tables, exists=paths, published=published, clients=clients,
-                                   verbs=verbs, task_kinds=task_kinds, people=people))
+                                   verbs=verbs, task_kinds=task_kinds, people=people, project_root=manifest.area('projects')))
     tables = {}
     try:
         with portal_database(schema='society').readonly_snapshot() as c:
@@ -248,16 +302,26 @@ def inspect_sources(repo, designs, names):
                     result['unavailable'][table] = type(exc).__name__
             registered = {kind:{row[0] for row in c.execute(f'SELECT {kind}_id FROM {society}.{kind}s')}
                           for kind in ('resident','lineage')}
-        instance = current_instance()
+            try:
+                with c.raw.transaction():
+                    reviewed = reviewed_folder_paths(manifest, c)
+            except Exception as exc:
+                result['unavailable']['folder_reviews'] = type(exc).__name__
+                reviewed = set()
+        result['reviewed_bound_folders'] = 0
+        instance = manifest
         for kind, path in node_folders(instance):
             if path.name not in registered[kind]:
-                source_counts['unregistered_'+kind+'_folders'] += 1
+                if path in reviewed:
+                    result['reviewed_bound_folders'] += 1
+                else:
+                    source_counts['unregistered_'+kind+'_folders'] += 1
             prompt = path/'resident.md'
             if kind=='resident' and not prompt.is_symlink() and prompt.is_file():
                 inspect(prompt.read_text(), 'resident.md')
         skills = instance.area('skills')
         for path in markdown_files(skills):
-            folder = skills/path.relative_to(skills).parts[0]
+            folder = skill_folder(path, skills)
             inspect(path.read_text(), 'shared_skill',
                     paths=skill_paths(exists, lambda relative, folder=folder: (folder/relative).is_file()))
     except Exception as exc:
