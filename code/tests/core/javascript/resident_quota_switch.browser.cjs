@@ -288,6 +288,14 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.locator('.portalSessionRestartOverlay [data-session-restart-submit]').click();
     await page.waitForFunction(() => switches.length === 2);
     assert.equal(await page.evaluate(() => switches.at(-1).resident_id), 'worker');
+    await page.evaluate(() => quota({targets: [target('worker', 'blocked-request', {state: 'account_blocked',
+      reason: 'login_expired', account_id: 'claude_two', message: 'claude_two：账号登录已失效。'})]}));
+    const recovery = page.locator('[data-quota-target="worker"]');
+    assert.match(await recovery.innerText(), /登录已失效/);
+    assert.equal(await recovery.locator('button:visible').count(), 2);
+    await recovery.getByRole('button', {name: '自动迁移'}).click();
+    await page.waitForFunction(() => switches.length === 3);
+    assert.deepEqual(await page.evaluate(() => [switches.at(-1).resident_id, switches.at(-1).auto_recover_account]), ['worker', true]);
     await page.evaluate(() => {
       quota({targets: []}); controls.quotaSubmitted('f2');
       state.contract.request_progress = {input_states: [{message_id: 'f2', state: 'completed'}]};

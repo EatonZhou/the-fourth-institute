@@ -224,7 +224,7 @@
           });
         }
       }
-      async function open(kind, focusTarget, container = null) {
+      async function open(kind, focusTarget, container = null, initialAccountSelection = "") {
         // Progress remains readable during migration; settings and conflicting
         // submissions stay locked, and cancellation retains its own validation.
         if (b.disposed || e.opening || e.saving) return;
@@ -254,7 +254,8 @@
           kind = e.detail?.allows?.RestartSession === true ? "restart" : "settings";
           if (kind === "settings" && !canEditSettings(e)) throw denied();
           if (kind === "restart" && e.detail?.allows?.RestartSession !== true) throw denied();
-          const config = kind === "restart" ? {...await service().sessionRestartOptions(id), initial_view: initialView} : null;
+          const config = kind === "restart" ? {...await service().sessionRestartOptions(id), initial_view: initialView,
+            initial_account_selection: initialAccountSelection} : null;
           if (!live(token) || identity !== identityRevision) return;
           present(kind, token, focusTarget, config);
         })();
@@ -272,7 +273,8 @@
         }
         return load(e, adapters.readProjection);
       }, state: () => state(e),
-        openSettings: focusTarget => open("settings", focusTarget), openRestart: focusTarget => open("restart", focusTarget),
+        openSettings: focusTarget => open("settings", focusTarget),
+        openRestart: (focusTarget, initialAccountSelection) => open("restart", focusTarget, null, initialAccountSelection),
         mount: container => open("inline", null, container),
         async saveSettings(changes) {
           if (b.disposed || e.opening) throw stale();

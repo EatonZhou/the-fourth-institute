@@ -359,9 +359,10 @@ export default (() => {
         label = status.held === true ? `已交给 ${member} · 已暂存` : phaseLabel ? `已交给 ${member} · ${phaseLabel}` : `已交给 ${member} · 排队中${place}`;
         if (status.solo_member_id) label = status.held ? "已暂存" : phaseLabel || `排队中${place}`;
         if (status.held === true) body = window.PortalI18n.html`<div class="paneNote">暂存期间后续等待请求可先执行；请先在承接成员的队列中恢复，再立即注入。正在执行的工作不受影响。</div>`;
+        else if (context.accountStatus) body = `<div class="paneNote" role="status">${escapeHtml(context.accountStatus)}</div>`;
         // Disputing the Router's choice names the member that should take it, and why.
         actions = (status.held === true ? "" : button("family-request-inject", "立即注入",
-          status.resident_id && status.message_id ? "" : "等待确认承接成员的排队消息",
+          context.accountStatus || (status.resident_id && status.message_id ? "" : "等待确认承接成员的排队消息"),
           "当前工作可接收时立即注入，否则排到下一轮；暂停接单时仍会等待"))
           + (status.solo_member_id ? "" : button("family-request-correct", "纠正 Router")) + button("family-request-withdraw", "撤回");
       } else if (state === "running") {

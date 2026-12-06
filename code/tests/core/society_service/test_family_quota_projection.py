@@ -97,6 +97,19 @@ def test_finished_worker_is_not_a_blocker(view, terminal):
     assert view.read() == []
 
 
+def test_disabled_account_routes_recovery_to_the_linked_worker(view):
+    view.link('facade', 'ssd', 'worker', 'm1')
+    view.link('facade', 'kimi', 'worker', 'm2')
+    view.gates['worker'] = {'state': 'open', 'reason': '', 'account_id': 'claude_two',
+                            'account_blockers': ['account_disabled', 'login_expired']}
+    result, = view.read()
+    assert result['state'] == 'account_blocked'
+    assert result['request_message_ids'] == ['kimi', 'ssd']
+    assert result['target_resident_id'] == 'worker'
+    assert result['can_manage']
+    assert '已停用' in result['message'] and '登录已失效' in result['message']
+
+
 def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch):
     for i in range(500):
         view.link('facade', f'old-{i}', 'worker', f'finished-{i}', 'completed')

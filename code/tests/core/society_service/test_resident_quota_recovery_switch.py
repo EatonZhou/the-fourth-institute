@@ -154,7 +154,7 @@ def test_bounded_recovery_exhaustion_is_manual_not_an_infinite_retry(team, monke
 def test_switch_state_follows_the_restart_keyed_by_the_quota_close(monkeypatch, status, state, reason):
     """额度关闭接单后，换号状态按以这次关闭为键的会话重启回执投影
 
-    进行中显示正在切换，完成后等待排队消息执行，失败或取消要求手动选择；别的重启、手动关闭、关闭自动换号都不显示换号状态。
+    进行中显示正在切换，完成后等待排队消息执行，失败或取消要求手动选择；没有对应重启时继续显示额度阻塞。
     """
     monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda record: True)
     gate = {"state": "closed", "reason": "quota_threshold"}
@@ -163,7 +163,7 @@ def test_switch_state_follows_the_restart_keyed_by_the_quota_close(monkeypatch, 
     projected = family_quota.quota_switch_state(record, execution_gate=gate)
     assert (projected["state"], projected["reason"]) == (state, reason)
     other = {**record, "session_restart": {"request_id": "switch:quota:older", "status": status}}
-    assert family_quota.quota_switch_state(other, execution_gate=gate)["state"] == "ready"
+    assert family_quota.quota_switch_state(other, execution_gate=gate)["state"] == "account_blocked"
     manual = family_quota.quota_switch_state(record, execution_gate={"state": "closed", "reason": "manual"})
     assert (manual["state"], manual["reason"]) == ("unavailable", "manual")
     monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda record: False)

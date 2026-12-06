@@ -52,11 +52,11 @@ export default (() => {
       }
       return residentRuntime;
     };
-    const openResidentDialog = async kind => {
+    const openResidentDialog = async (kind, initialAccountSelection) => {
       const runtime = residentRuntimeController();
       if (!runtime) return;
       try {
-        await (kind === "restart" ? runtime.openRestart(runtimeButton) : runtime.openSettings(runtimeButton));
+        await (kind === "restart" ? runtime.openRestart(runtimeButton, initialAccountSelection) : runtime.openSettings(runtimeButton));
       } catch (error) {
         if (!destroyed && runtime === residentRuntime) window.PortalUI.toast(error.message, "error");
       }
@@ -82,14 +82,33 @@ export default (() => {
       || (value?.state === "disabled" && value.reason === "auto_switch_disabled");
     const chooseQuotaTarget = async row => {
       if (!row.allowed || runtimeTargetPending || quotaRows.get(row.id) !== row) return;
-      if (!row.family) { await openResidentDialog("restart"); return; }
+      if (!row.family) { await openResidentDialog("restart", "fixed"); return; }
       const scope = quotaScope;
       // Keep this binding separate from the facade's own settings/header.
       row.binding ||= window.PortalResidentRuntimeController.bind(row.id, {
         onChanged: () => { if (quotaScope === scope && quotaRows.get(row.id) === row) onRefresh?.(); },
       });
-      try { await row.binding.openRestart(() => row.button); }
+      try { await row.binding.openRestart(() => row.button, "fixed"); }
       catch (error) { if (quotaScope === scope && quotaRows.get(row.id) === row) window.PortalUI.toast(error.message); }
+    };
+    const autoRecoverAccount = async row => {
+      if (!row.autoAllowed || row.busy || runtimeTargetPending || quotaRows.get(row.id) !== row) return;
+      row.busy = true;
+      syncQuotaSwitch();
+      try {
+        row.requestId ||= `portal-session-restart:${globalThis.PortalUIPrimitives.randomUUID()}`;
+        await window.PortalResidentService.restartSession({
+          resident_id: row.id, auto_recover_account: true, idempotency_key: row.requestId,
+        });
+        row.requestId = "";
+        if (quotaRows.get(row.id) === row) await onRefresh?.();
+      } catch (error) {
+        if (!error.restartPending) row.requestId = "";
+        if (quotaRows.get(row.id) === row) window.PortalUI.toast(error.message, "error");
+      } finally {
+        row.busy = false;
+        if (quotaRows.get(row.id) === row) syncQuotaSwitch();
+      }
     };
     const syncQuotaSwitch = () => {
       if (destroyed || runtimeTargetPending) return;
@@ -106,7 +125,7 @@ export default (() => {
       if (terminal) quotaSubmissionId = "";
       const values = family ? value.targets : [{...value, target_resident_id: id}];
       const visible = values.filter(item => item.target_resident_id && (!family || item.target_resident_id !== id)
-        && (manualQuota(item) || item.state === "switching" || item.state === "retry_pending"));
+        && (manualQuota(item) || ["account_blocked", "switching", "retry_pending"].includes(item.state)));
       const kept = new Set();
       for (const item of visible) {
         const key = item.target_resident_id;
@@ -118,17 +137,26 @@ export default (() => {
           const text = document.createElement("span"), button = document.createElement("button");
           button.type = "button"; button.className = "portalButton is-compact";
           button.textContent = window.PortalI18n.t("手动选择 AI 后端");
-          row = {id: key, element, text, button};
+          const autoButton = document.createElement("button");
+          autoButton.type = "button"; autoButton.className = "portalButton is-compact";
+          autoButton.textContent = window.PortalI18n.t("自动迁移");
+          row = {id: key, element, text, button, autoButton};
+          autoButton.onclick = () => void autoRecoverAccount(row);
           button.onclick = () => void chooseQuotaTarget(row);
           element.append(text, button); quotaNotice.append(element); quotaRows.set(key, row);
         }
         row.family = family;
-        row.allowed = manualQuota(item) && (family ? item.can_manage === true : sessionRestartAvailable());
+        row.allowed = (manualQuota(item) || item.state === "account_blocked")
+          && (family ? item.can_manage === true : sessionRestartAvailable());
+        row.autoAllowed = row.allowed && Boolean(item.account_id);
         if (!row.allowed && row.binding) { row.binding.destroy(); row.binding = null; }
         const label = family ? `${item.target_role_label || item.target_role || ""} · ${item.target_title || key}：` : "";
         row.text.textContent = label + window.PortalI18n.t(item.message || (item.state === "switching"
           ? "正在切换 AI 后端" : "当前账号额度不足，请手动选择 AI 后端。"));
-        row.button.hidden = !row.allowed; row.button.disabled = !row.allowed;
+        row.button.hidden = !row.allowed; row.button.disabled = !row.allowed || row.busy;
+        if (row.autoAllowed && !row.autoButton.parentNode) row.button.before(row.autoButton);
+        else if (!row.autoAllowed) row.autoButton.remove();
+        row.autoButton.disabled = !row.autoAllowed || row.busy;
       }
       for (const [key, row] of quotaRows) if (!kept.has(key)) {
         row.binding?.destroy(); row.element.remove(); quotaRows.delete(key);
@@ -139,7 +167,7 @@ export default (() => {
       if (quotaSubmissionId && promptedSubmission !== quotaSubmissionId && linked.some(manualQuota)) {
         if (!family || (visible.length === 1 && linked.length === 1)) {
           const item = linked[0], row = quotaRows.get(item.target_resident_id);
-          if (row.allowed) {
+          if (row.allowed && !row.autoAllowed) {
             promptedSubmission = quotaSubmissionId;
             if (family || item.state === "disabled") void chooseQuotaTarget(row);
             else window.PortalUI.toast(row.text.textContent, "warning");

@@ -18,7 +18,11 @@ def configuration_version(record):
 
 
 def request_signature(body):
-    return digest({**{key: value for key, value in body.items() if key != "idempotency_key"},
+    excluded = {"idempotency_key"}
+    if body.get("auto_recover_account") is True:
+        # These fields are resolved once on admission and stored for continuation.
+        excluded.update(("target_provider", "target_account", "model", "reasoning_effort"))
+    return digest({**{key: value for key, value in body.items() if key not in excluded},
                    "operation": body.get("operation") or "restart",
                    "context_strategy": body.get("context_strategy") or "preserve",
                    "active_execution_policy": body.get("active_execution_policy") or "wait",

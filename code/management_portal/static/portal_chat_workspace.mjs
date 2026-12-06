@@ -1684,7 +1684,13 @@ export default (function () {
           ?? residentMessageBody(item, context),
         pinMessages: true,
         renderMessageFooter: residentMessageFooter,
-        renderAfterMessage: residentMessageAfter,
+        renderAfterMessage: (item, index, items, context) => {
+          const status = item?.family_status;
+          const blocker = status?.state === "queued" && this.snapshot()?.controls?.quota_switch?.targets?.find(target =>
+            target.target_resident_id === status.resident_id
+            && target.request_message_ids?.includes(status.request_message_id));
+          return residentMessageAfter(item, index, items, {...context, accountStatus: blocker?.message});
+        },
         formatTime: value => window.PortalUI?.formatDateTime?.(value, { style: "compact" }) || String(value || ""),
         enableLinkPreview: true,
         enableWithdrawnEdit: true,

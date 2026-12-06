@@ -282,7 +282,7 @@ export default (function () {
         const source = payload && typeof payload === "object" ? payload : {};
         const residentId = source.resident_id;
         const options = Object.fromEntries([
-          "idempotency_key", "target_provider", "target_account",
+          "idempotency_key", "target_provider", "target_account", "auto_recover_account",
           "model", "reasoning_effort", "collaboration_mode", "service_tier", "permission_preset", "prompt_context", "backend_options", "account_selection",
         ].filter(name => Object.prototype.hasOwnProperty.call(source, name))
           .map(name => [name, source[name]]));
@@ -305,6 +305,7 @@ export default (function () {
             resident_id: residentId,
             ...(options.target_provider ? { provider: options.target_provider } : {}),
             ...(options.target_account ? { account_id: options.target_account } : {}),
+            ...(options.auto_recover_account ? { auto_recover_account: true } : {}),
             ...(options.model ? { model: options.model } : {}),
             ...(options.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}),
             ...Object.fromEntries(["collaboration_mode", "service_tier", "permission_preset", "account_selection"]

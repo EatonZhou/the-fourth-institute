@@ -533,7 +533,11 @@ def restart_session(inv: Invocation) -> dict[str, Any]:
     for name in ("prompt_context", "backend_options", "collaboration_mode", "service_tier", "permission_preset", "account_selection"):
         if inv.argument(name) is not None:
             body[name] = inv.argument(name)
-    if {"target_provider", "target_account", "account_selection"} & body.keys():
+    if inv.argument("auto_recover_account") is True:
+        if body:
+            raise ValueError("自动迁移不能同时指定目标账号或运行设置")
+        body["auto_recover_account"] = True
+    if {"target_provider", "target_account", "account_selection", "auto_recover_account"} & body.keys():
         body["operation"] = "switch_account"
     if inv.idempotency_key:
         body["idempotency_key"] = inv.idempotency_key

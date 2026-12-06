@@ -318,6 +318,7 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
             R("resident_id", description="要切换的 Resident"),
             P("provider", description="目标 Provider；省略时保持当前 Provider", enum=(*native_providers, "provider_api")),
             P("account_id", description="固定目标 Provider 账号；按额度自动选择时省略"),
+            P("auto_recover_account", "boolean", "为阻塞的 Resident 自动选择可用账号并保留上下文；不改变日常选号策略，不能同时指定目标"),
             P("account_selection", description="原生后端账号策略：auto 按目标模型和额度选账号，不能同时指定 account_id；fixed 固定账号", enum=("auto", "fixed")),
             P("model", description="目标账号支持的模型；同Provider省略保持当前模型，跨Provider须明确选择"),
             P("reasoning_effort", description="目标模型支持的推理强度"),

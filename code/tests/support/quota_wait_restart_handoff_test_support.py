@@ -79,7 +79,9 @@ def exercise_withdrawal_claim_race(execution):
 
 @pytest.fixture
 def resident(monkeypatch, execution, request):
-    portal_reason = getattr(request, 'param', 'quota_switch')
+    mode = getattr(request, 'param', 'quota_switch')
+    automatic = mode == 'auto_recover_account'
+    portal_reason = '' if automatic else mode
     scheduler, service, request, args = execution
     store = LineageDataStore()
     transaction = store.transaction
@@ -137,13 +139,22 @@ def resident(monkeypatch, execution, request):
     store.put_resident_execution_record(RID, job)
     # A cross-Provider migration names its target model; RestartSession admits
     # no other request, so the deferred payload carries it (decision_ccbb1cac24aa).
-    receipt = resident_restart_domain.restart_resident_session(
-        RID, 'alice',
-        {'target_provider': 'codex', 'target_account': 'one', 'model': 'gpt-6-astra',
-         'context_strategy': 'preserve', 'active_execution_policy': 'wait',
-         'idempotency_key': 'original-migration'},
-        portal_reason=portal_reason,
-    )
+    payload = {'target_provider': 'codex', 'target_account': 'one', 'model': 'gpt-6-astra',
+               'context_strategy': 'preserve', 'active_execution_policy': 'wait',
+               'idempotency_key': 'original-migration'}
+    if automatic:
+        from management_portal.society_service.family import low_quota
+
+        source = {'provider': 'claude', 'backend_route_id': 'deepseek_primary', 'enabled': False}
+        native.accounts = lambda: {'accounts': [source]}
+        monkeypatch.setattr(low_quota, 'preferred_account', lambda *a, **kw: {
+            'provider': 'codex', 'backend_route_id': 'one', 'migration_model': 'gpt-6-astra',
+        })
+        payload = {'operation': 'switch_account', 'auto_recover_account': True,
+                   'idempotency_key': 'original-migration'}
+    receipt = resident_restart_domain.restart_resident_session(RID, 'alice', payload, portal_reason=portal_reason)
+    if automatic:
+        assert resident_restart_domain.restart_resident_session(RID, 'alice', payload) == receipt
     assert receipt['phase'] == 'waiting_current_execution'
     assert receipt.get('reason', '') == portal_reason
     return store, repo, operations, receipt, native

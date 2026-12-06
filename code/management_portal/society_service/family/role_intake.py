@@ -12,6 +12,7 @@ from . import roster, storage as family_storage
 from ..resident.session_credits import override_enabled
 from ..domain_ports import execution_port
 from ..resident.account_policy import resident_account, reserve_remaining
+from ..resident.execution_gate import ACCOUNT_BLOCK_MESSAGES
 from ..state_store import get_lineage_data_store
 
 QUOTA_REASONS = frozenset({"quota_threshold"})
@@ -154,17 +155,27 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
               "auto_switch_on_quota": enabled}
     if not gate:
         return result
+    if blockers := gate.get("account_blockers"):
+        account_id = gate.get("account_id") or ""
+        if (record.get("session_restart") or {}).get("status") == "accepted":
+            return {**result, "state": "switching", "reason": "account_switch_in_progress",
+                    "message": "正在切换 AI 后端"}
+        message = "、".join(ACCOUNT_BLOCK_MESSAGES[reason] for reason in blockers)
+        return {**result, "state": "account_blocked", "reason": blockers[0],
+                "account_id": account_id, "message": f"{account_id}：{message}。"}
     if gate.get("state") != "closed" or gate.get("reason") not in QUOTA_REASONS:
         if gate.get("state") != "open":
             result.update(state="unavailable", reason=gate.get("reason") or "quota_unknown")
         return result
+    result.update(account_id=gate.get("account_id") or "")
     if not enabled:
         return {**result, "state": "disabled", "reason": "auto_switch_disabled",
-                "message": "当前帐号额度不可用，请手动选择 AI 后端"}
+                "message": "当前账号可用额度已低于接单阈值。"}
     restart = record.get("session_restart") or {}
     transition = str(record.get("intake_transition_id") or "")
     if not transition or restart.get("request_id") != "switch:" + transition:
-        return result
+        return {**result, "state": "account_blocked", "reason": "quota_threshold",
+                "message": "当前账号可用额度已低于接单阈值。"}
     status = restart.get("status")
     if status in {"failed", "cancelled"}:
         return {**result, "state": "manual_required", "reason": "migration_failed",
@@ -175,7 +186,8 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
     if status == "accepted":
         return {**result, "state": "switching", "reason": "quota_switch_in_progress",
                 "message": "正在切换 AI 后端"}
-    return result
+    return {**result, "state": "account_blocked", "reason": "quota_threshold",
+            "message": "当前账号可用额度已低于接单阈值。"}
 
 
 def definitive_migration_failure(error: Exception) -> bool:

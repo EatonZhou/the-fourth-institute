@@ -84,9 +84,17 @@ class Admission:
             "SELECT * FROM capacity_dispatch_state WHERE capacity_key=ANY(%s)", (list(capacities),),
         ).fetchall()}
         disabled = {row["account_id"] for row in rows if not row["enabled"]}
+        binding_accounts = {
+            account.account_id for request in requests
+            if str((request.get("session") or {}).get("binding_id") or "").startswith("resident:")
+            if (account := self.accounts.for_request(request)) is not None
+        }
+        login_ids = {row["account_id"] for row in rows if row.get("kind") == "subscription_login"} & binding_accounts
+        from ..accounts.login_store import login_store
+        login = login_store().login_states(login_ids) if login_ids else {}
         return {"now": now, "active_counts": active_counts, "active_bindings": active_bindings,
                 "limits": limits, "dispatch": dispatch,
-                "disabled_accounts": disabled, "updating_providers": updating,
+                "disabled_accounts": disabled, "account_login": login, "updating_providers": updating,
                 "updating_routes": {key for key, locks in request_locks.items() if updating.intersection(locks)}}
 
     def admission_reason(self, request, available_at, admission, *, checkpoint):
@@ -96,10 +104,14 @@ class Admission:
                 in admission.get("updating_routes", set())):
             return "runtime_update"
         account = self.accounts.for_request(request)
+        binding = str((request.get("session") or {}).get("binding_id") or "")
         if not interrupt_only and account and account.account_id in admission.get("disabled_accounts", set()):
             return "account_disabled"
+        if not interrupt_only and account and binding.startswith("resident:"):
+            login = admission.get("account_login", {}).get(account.account_id)
+            if login in {"login_expired", "logged_out"}:
+                return login
         capacity = self.capacity.capacity_key(request)
-        binding = str((request.get("session") or {}).get("binding_id") or "")
         return _queue_reason(
             deferred=float(available_at) > admission["now"],
             capacity=interrupt_only or admission["limits"][capacity] > admission["active_counts"][capacity],

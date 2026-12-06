@@ -836,7 +836,7 @@ export default (() => {
           backend.replaceChildren(new Option(current.source.provider, current.source.provider));
           if (current.source.account_id) target.replaceChildren(new Option(current.source.account_id, current.source.account_id));
         }
-        policy.value = current.runtime_settings?.account_selection || "fixed";
+        policy.value = current.initial_account_selection || current.runtime_settings?.account_selection || "fixed";
         if (backend.value === "provider_api") policy.value = "fixed";
         targetCatalog = null; targetReady = false; renderContext();
         editor.open(current.runtime_settings || {}, {catalog: current.runtime_catalog, showApiAccount: false, showAccountSelection: false, hint: ""});

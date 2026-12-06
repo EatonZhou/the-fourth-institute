@@ -103,7 +103,7 @@ def _conversation_control_projection(
             quota_switch = resident_domain_port.quota_switch_state(
                 target.record, execution_gate=state.get("execution_gate") or {},
             )
-            if closed or not allowed:
+            if (closed and close_reason == "manual" and quota_switch["state"] != "account_blocked") or not allowed:
                 quota_switch = {**quota_switch, "state": "unavailable", "reason": close_reason if closed else "forbidden", "message": ""}
         send_hint = resident_execution_gate.HINTS.get(
             close_reason if closed else (state.get('execution_gate') or {}).get('reason'), '',

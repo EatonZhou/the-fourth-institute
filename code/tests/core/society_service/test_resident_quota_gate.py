@@ -158,6 +158,21 @@ def test_disabled_and_missing_accounts_cannot_be_opened_by_quota_override(catalo
     assert (missing['state'], missing['reason']) == ('unknown', 'account_unavailable')
 
 
+def test_expired_account_keeps_the_original_request_queued_until_login(catalog, scheduler):
+    from management_portal.execution.accounts.login_store import login_store
+
+    rid, = populate(1, routes=[('codex', 'one')])
+    login_store().observe('codex_one', 'login_expired')
+    request = submit(scheduler, binding_id='resident:' + rid)
+    assert not claim(scheduler)['claimed']
+    item, = resident_protocol.get_resident_states([rid], ACTOR)['items']
+    assert item['state']['intake_state'] == 'open'
+    assert item['controls']['can_send']
+    assert item['controls']['quota_switch']['reason'] == 'login_expired'
+    login_store().observe('codex_one', 'logged_in')
+    assert claim(scheduler)['execution']['execution_id'] == request.execution_id
+
+
 def test_invalid_or_empty_gate_requests_do_not_read_accounts_or_database(scheduler, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError('invalid requests must not read accounts or database')

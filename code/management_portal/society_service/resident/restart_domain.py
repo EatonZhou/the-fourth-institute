@@ -209,6 +209,7 @@ def get_resident_restart_options(
     actor: str = "",
 ) -> dict[str, Any]:
     from . import access as resident_access, initialization as resident_initialization
+    from management_portal.execution.accounts.backends import offered
     target = resident_record_domain.resolve_resident_runtime_target(
         resident_id,
         actor,
@@ -221,7 +222,7 @@ def get_resident_restart_options(
     source = resident_backend.session_record(record)
     source_snapshot = _session_restart_source(record, source)
     has_context = source_snapshot["has_session"] or _unbound_previous_context(record, source_snapshot)
-    catalog = runtime_configuration_catalog()["backends"]
+    catalog = offered(target.resident_id, runtime_configuration_catalog())["backends"]
     return {
         "resident_id": target.resident_id,
         "source": source_snapshot,
@@ -368,6 +369,26 @@ def restart_resident_session(
         source_binding = resident_backend.session_record(record)
         source_configuration = preservation.configuration_version(record)
     source = _session_restart_source(record, source_binding)
+    auto_recover = body.get("auto_recover_account") is True
+    if auto_recover and not admitted_strategy:
+        from .account_policy import migration_target_options, resident_account
+        from ..family.low_quota import preferred_account
+        accounts = execution_port.service().accounts()["accounts"]
+        source_account = resident_account(record, accounts)
+        quota_closed = record.get("intake_open") is False and str(record.get("intake_transition_id") or "").startswith("quota:")
+        if not source_account or (
+            source_account.get("enabled") is not False
+            and source_account.get("login_state") not in {"login_expired", "logged_out"}
+            and not quota_closed
+        ):
+            raise ValueError("当前账号没有已确认的阻塞，请刷新状态")
+        settings = record.get("execution_settings") or {}
+        candidate = preferred_account(settings, source_account, accounts, principal=resident_id)
+        if not candidate:
+            raise ValueError("没有符合权限、模型和额度要求的账号可自动迁移，请手动选择")
+        body = {**body, **migration_target_options(
+            candidate, source["provider"], source_settings=settings, source_account=source_account,
+        )}
     source_provider, target_provider = _restart_providers(body, source)
     if requested_strategy not in SESSION_RESTART_STRATEGIES and not admitted_strategy:
         raise ValueError("账号切换使用 preserve，保留完整有效上下文")
@@ -375,6 +396,11 @@ def restart_resident_session(
     if active_execution_policy not in SESSION_RESTART_ACTIVE_EXECUTION_POLICIES:
         raise ValueError("active_execution_policy 必须是 wait 或 cancel")
     restart_target = _restart_target(body, source, source_provider, target_provider)
+    if operation == "switch_account" and not restart_target.same_route and not portal_reason:
+        from management_portal.execution.accounts.backends import may_use
+        allowed, _ = may_use(resident_id, restart_target.provider, restart_target.route)
+        if not allowed:
+            raise PermissionError("此 Resident 没有目标账号的使用权，请手动选择")
     if body.get("credits_consent"):
         raise ValueError("切换仅保存配置；请在首次真实输入的额度提示中授权 credits")
     if operation == "switch_account" and restart_target.same_route and not admitted_strategy:
@@ -382,7 +408,7 @@ def restart_resident_session(
             raise ValueError("同账号参数修改请使用 UpdateResidentSettings；无需记忆交接或重建会话")
         return _unchanged_restart(resident_id, operation, source_binding)
     target_runtime_settings = _target_runtime_settings(record, body, restart_target, actor_id)
-    if body.get("target_account") and not portal_reason:
+    if body.get("target_account") and not portal_reason and not auto_recover:
         target_runtime_settings["account_selection"] = "fixed"
     strategy, unbound_previous_session = _restart_strategy(
         record, source, restart_target, requested_strategy,

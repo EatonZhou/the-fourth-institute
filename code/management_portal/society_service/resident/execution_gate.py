@@ -1,6 +1,8 @@
 """Project the recorded Resident intake and current account identity."""
 from .intake_reason import close_reason
 from management_portal.execution.accounts.accounts import shared_account_configuration
+from management_portal.execution.accounts.login_store import login_store
+from management_portal.execution.accounts.registrations import disabled_account_ids
 
 from ..family import facade as family_facade; from . import backend as resident_backend, catalog as resident_catalog
 
@@ -9,6 +11,12 @@ HINTS = {
     'quota_threshold': '额度达到关闭阈值，接单已关闭，消息将排队等待开启。',
     'manual': 'Agent 已关闭接单，发送的消息将排队等待开启。',
     'account_unavailable': '暂时无法读取此 Resident 的状态。',
+}
+
+ACCOUNT_BLOCK_MESSAGES = {
+    'account_disabled': '账号已停用',
+    'login_expired': '账号登录已失效',
+    'logged_out': '账号尚未登录',
 }
 
 
@@ -74,5 +82,15 @@ def project_states(snapshots, *, resident_records=None):
                 requests[binding] = account
         for binding, account in requests.items():
             gates[binding.removeprefix('resident:')] = {'state': 'open', 'reason': '', 'account_id': account}
+        account_ids = {gate['account_id'] for gate in gates.values() if gate.get('account_id')}
+        disabled = disabled_account_ids(account_ids)
+        login = login_store().login_states(account_ids) if account_ids else {}
+        for gate in gates.values():
+            account = gate.get('account_id')
+            blockers = ['account_disabled'] if account in disabled else []
+            if login.get(account) in {'login_expired', 'logged_out'}:
+                blockers.append(login[account])
+            if blockers:
+                gate['account_blockers'] = blockers
     return {rid: {**snapshot, 'state': {**snapshot['state'], 'execution_gate': gates[rid]}}
             for rid, snapshot in snapshots.items()}

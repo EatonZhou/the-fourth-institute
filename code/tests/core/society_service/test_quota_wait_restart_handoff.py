@@ -50,8 +50,8 @@ def test_original_deferred_request_advances_and_preserves_original_input(residen
 
 
 
-@pytest.mark.parametrize('resident', [''], indirect=True, ids=['manual-fixed-account'])
-def test_manual_deferred_switch_preserves_original_input_without_preparation(resident, execution):
+@pytest.mark.parametrize('resident', ['', 'auto_recover_account'], indirect=True, ids=['manual-fixed-account', 'automatic-account'])
+def test_requested_deferred_switch_preserves_original_input_without_preparation(resident, execution):
     store, repo, operations, original, _ = resident
     scheduler, _, request, _ = execution
     assert not original['model_operation']
