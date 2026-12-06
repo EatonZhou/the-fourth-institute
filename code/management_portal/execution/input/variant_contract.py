@@ -2,7 +2,7 @@
 from pathlib import PurePosixPath
 import re
 
-from ..session.input_binding import input_binding_id
+from ..session.input_binding import is_input_scoped_turn
 
 
 def validate_input_variants(request):
@@ -12,18 +12,7 @@ def validate_input_variants(request):
     if not isinstance(spec, dict) or spec.keys() - {"version"} != {"path_prompt", "materials"}:
         raise ValueError("Unsupported input_variants contract")
     session = request.session
-    message_id = request.metadata.get("user_message_id")
-    input_scoped = (
-        session.mode == "persistent"
-        and request.service_type == "agent_session"
-        and request.metadata.get("business_type") == "resident"
-        and request.agent_id and request.metadata.get("resident_id") == request.agent_id
-        and isinstance(message_id, str) and message_id
-        and session.binding_id == input_binding_id(request.agent_id, message_id)
-        and not session.context_source_binding_id
-        and not request.metadata.get("fork_context_input")
-    )
-    if ((session.mode != "stateless" and not input_scoped) or request.input_media
+    if ((session.mode != "stateless" and not is_input_scoped_turn(request)) or request.input_media
             or (request.service_type, request.operation) not in {
                 ("agent_session", "turn"), ("chat_completion", "generate")}):
         raise ValueError("input_variants requires a stateless or input-scoped text execution")

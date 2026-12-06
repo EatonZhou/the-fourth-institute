@@ -88,8 +88,9 @@ class KimiBackend(NativeSocketBackend):
     def execute(self, invocation, context):
         request, session = invocation.request, invocation.session
         from ...native.options import kimi_text_only
+        from ...session.input_binding import is_input_scoped_turn
         restricted = kimi_text_only(request.runtime_options)
-        if restricted and (request.session.mode != 'stateless' or request.input_media):
+        if restricted and (request.input_media or (request.session.mode != 'stateless' and not is_input_scoped_turn(request))):
             raise ValueError('Kimi text_only requires fresh text execution')
         if restricted and (request.runtime_options.get('tools') != [] or request.runtime_options.get('permission_mode') != 'manual'):
             raise ValueError('Kimi text_only final native options were not restricted')

@@ -70,6 +70,21 @@ def test_backend_rejects_post_prepare_tool_injection():
         KimiBackend(c).execute(SimpleNamespace(request=request,session=SimpleNamespace()), None)
     c.update_session_profile.assert_not_called()
 
+def test_fresh_resident_input_keeps_native_tool_and_session_guards():
+    resident, message = "resident_probe", "msg_probe"
+    request = SimpleNamespace(runtime_options={'execution_constraints':POLICY, 'tools':['Read'], 'permission_mode':'yolo'},
+                              session=SimpleNamespace(mode="persistent", binding_id=f"input:{resident}:{message}",
+                                                      context_source_binding_id=""),
+                              service_type="agent_session", operation="turn", agent_id=resident, input_media=(),
+                              metadata={"business_type": "resident", "resident_id": resident, "user_message_id": message})
+    c = client()
+    with pytest.raises(ValueError, match='final native options'):
+        KimiBackend(c).execute(SimpleNamespace(request=request,session=SimpleNamespace()), None)
+    c.update_session_profile.assert_not_called()
+    request.session.binding_id = "another-input"
+    with pytest.raises(ValueError, match="requires fresh text execution"):
+        KimiBackend(c).execute(SimpleNamespace(request=request, session=SimpleNamespace()), None)
+
 def test_invalid_tool_response_is_not_a_policy_capability():
     c = client(); c._request.return_value = {'other':[]}
     with pytest.raises(KimiCodeTurnFailed, match='native deny-all-tools'): settle(c)
