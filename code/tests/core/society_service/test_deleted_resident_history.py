@@ -10,19 +10,18 @@ import pytest
 
 from management_portal.society_service.resident import deleted_history as history
 from tests.support.deleted_workspace_history_readback_test_support import RID, sparse_history
+from tests.support.resident_conversation_deleted_contract_test_support import active_repository
 
 
 OTHER = "resident_444444444444"
 
 
-def _insert_deleted_identity(store, title):
-    from tests.support.directory_fixture_support import resident_identity_write
-    def insert(connection):
-        with resident_identity_write(connection, OTHER):
-            connection.execute(
-                "INSERT INTO residents(resident_id,title,deleted_at,deleted_by) VALUES (%s,%s,%s,%s)",
-                (OTHER, title, "2026-10-08T00:00:00Z", "fixture"))
-    store.database.write(insert)
+def _insert_deleted_identity(store, title, *, owner=""):
+    from management_common.state import deletions
+
+    with store.database.transaction() as connection:
+        deletions.record(connection, 'resident', OTHER, cause='history-fixture-' + OTHER, title=title, owner_id=owner,
+                         deleted_at="2026-10-08T00:00:00Z", deleted_by="fixture")
 
 
 def _tool(retained, content=None, *, owner=RID, segment_type="tool", status="completed"):
@@ -201,7 +200,6 @@ def retained(sparse_history, monkeypatch):
         return actor in allowed and arguments == {"resident_id": RID}
 
     monkeypatch.setattr(history.permission_system, "allows", authorize)
-    monkeypatch.setattr(history.personal_ama, "reaches", lambda *args, **kwargs: True)
     monkeypatch.setattr(history, "action_for_parameter", lambda *args: history.ACTION)
     monkeypatch.setattr(history, "agent_data", fixture.agents)
     return SimpleNamespace(**vars(fixture), allowed=allowed, checks=checks)
@@ -298,22 +296,20 @@ def test_no_read_from_viewer_creator_or_deleted_lineage_fact(retained, monkeypat
         history.read_history(RID, actor, section="messages")
 
 
-def test_missing_active_empty_and_personal_ama_are_distinct(retained, monkeypatch):
-    _insert_deleted_identity(retained.store, "Empty deleted identity")
+def test_missing_active_empty_and_personal_ama_are_distinct(active_repository, retained, monkeypatch):
+    _insert_deleted_identity(retained.store, "Empty deleted identity", owner="manager")
     monkeypatch.setattr(history.permission_system, "allows", lambda *args: True)
     empty = history.read_history(OTHER, "manager", section="messages")
     assert empty["items"] == [] and empty["next_cursor"] == ""
     assert empty["availability"]["agent"] == "not_recorded"
     with pytest.raises(KeyError):
         history.read_history("resident_555555555555", "manager")
-    monkeypatch.setattr(history.personal_ama, "reaches", lambda *args, **kwargs: False)
-    with pytest.raises(KeyError):
-        _read("identity")
-    monkeypatch.setattr(history.personal_ama, "reaches", lambda *args, **kwargs: True)
-    catalog = history.resident_catalog.get_catalog()
-    monkeypatch.setattr(catalog, "get_historical", lambda rid: {"resident_id": rid})
+    with pytest.raises(history.personal_ama.NotFound):
+        history.read_history(OTHER, "other_manager", section="identity")
+    active_id = "resident_111111111111"
+    assert active_repository.current_state(active_id)
     with pytest.raises(KeyError, match="deleted resident"):
-        _read("identity")
+        history.read_history(active_id, "manager", section="identity")
 
 
 def test_cursor_from_another_deleted_target_is_rejected_even_with_both_grants(retained, monkeypatch):
@@ -454,9 +450,9 @@ def test_metadata_and_identity_have_explicit_size_limits(retained, monkeypatch):
     page = _read("messages")
     assert page["items"][-1]["content_omitted"] is True
     assert "M" * MAX_METADATA_BYTES not in json.dumps(page)
-    catalog = history.resident_catalog.get_catalog()
-    record = catalog.get_historical(RID)
-    monkeypatch.setattr(catalog, "get_historical", lambda rid: {**record, "title": "t" * 10000})
+    store = history.resident_catalog.get_catalog().state_store
+    record = store.resident_deletion(RID)
+    monkeypatch.setattr(store, "resident_deletion", lambda rid: {**record, "title": "t" * 10000})
     identity = _read("identity")["identity"]
     assert len(identity["title"]) == 4096 and identity["metadata_truncated"]
 

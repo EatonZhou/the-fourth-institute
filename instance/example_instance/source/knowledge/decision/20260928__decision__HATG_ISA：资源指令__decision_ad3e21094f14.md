@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 85
+  number: 86
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:54Z"
+  updated_at: "2026-12-06T06:20:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -55,6 +55,7 @@ links:
 | --- | --- | --- | --- |
 | `SearchResources` | 否 | 按关键词、类型、项目和状态查找调用者可以看到的资源。 | 对“共享”有 @viewer |
 | `ResolveResource` | 否 | 把地址解析为资源记录 | 对 `address` 有 @viewer |
+| `SetBackendUseScope` | 是 | 替换指定 AI 接入的使用范围 | 对 `resource_id` 有 @admin |
 | `GetBusinessTask` | 否 | 按种类和任务 ID 读取任务。 | 免检；核验发起者或对象读取权 |
 | `ListBusinessTasks` | 否 | 分页读取对象或发起者的任务。 | 免检；逐项核验可见性 |
 | `ReadResource` | 否 | 读取资源正文或资源内部文件 | 对 `address` 有 @viewer |
@@ -393,6 +394,9 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | --- | --- |
 | `SearchResources` | `q`、`resource_type`、`user_id`、`project_id`、`status`、`limit`、`cursor` |
 | `ResolveResource` | `address` |
+| `SetBackendUseScope` | `resource_id`、`use_scope` |
+| `ListBusinessTasks` | `subject`、`actor`、`unfinished`、`limit`、`cursor` |
+| `GetBusinessTask` | `kind`、`task_id` |
 | `ReadResource` | `address`、`max_bytes`、`meta_only`、`preview` |
 | `ListResourceFiles` | `address`、`cursor`、`limit` |
 | `ListResourceTypes` | 无 |

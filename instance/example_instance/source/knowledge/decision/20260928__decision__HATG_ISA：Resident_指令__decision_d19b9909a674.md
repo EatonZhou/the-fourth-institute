@@ -26,12 +26,12 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 104
+  number: 105
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-06T05:39:52Z"
+  updated_at: "2026-12-06T06:20:45Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -397,7 +397,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `GetResidentSummaries` | `resident_ids`、`fields`、`include_maintenance` |
 | `RequestResidentSummaryRebuild` | `resident_id`、`reason` |
 | `GetResidentSummaryQueue` | 无 |
-| `ClaimResidentSummaryJobs` | `limit` |
+| `ClaimResidentSummaryJobs` | `renew_claim_ids`、`limit` |
 | `SubmitResidentSummary` | `claim_id`、`summary` |
 | `ReleaseResidentSummaryJob` | `claim_id`、`reason` |
 | `GetResidentSettings` | `resident_id` |

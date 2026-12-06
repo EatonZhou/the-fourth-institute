@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-06T05:39:44Z"
+  updated_at: "2026-12-06T06:20:45Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -109,6 +109,7 @@ Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_222
 | `ResolveWorkbenchObject` | 否 | 在可读工作台中解析语义对象。 | 免检；核验页面主体与领域权限 |
 | `ReviseWorkbenchPlan` | 是 | 按计划摘要保存变更。 | 免检；核验页面主体与领域权限 |
 | `SaveReleaseConfiguration` | 是 | 保存命名的发行配置。 | 免检；核验页面主体与领域权限 |
+| `StartReleaseRun` | 是 | 启动发布运行并冻结本次配置 | 免检；核验页面主体与发行权限 |
 | `SaveWorkbenchPanelState` | 是 | 保存工作台中当前用户的功能区状态。 | 免检；核验页面主体与领域权限 |
 | `SetResourceFavorite` | 是 | 收藏或取消收藏一个资源。 | 免检；核验页面主体与领域权限 |
 | `SetWorkbenchFavorite` | 是 | 保存调用者的工作台收藏。 | 免检；核验页面主体与领域权限 |
@@ -288,7 +289,8 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `RemoveUIAssociation` | `namespace`、`key` |
 | `ResolveWorkbenchObject` | `workbench_id`、`preview`、`object` |
 | `ReviseWorkbenchPlan` | `job_id`、`expected_plan_hash`、`plan` |
-| `SaveReleaseConfiguration` | `name`、`snapshot` |
+| `SaveReleaseConfiguration` | `config_id`、`name`、`snapshot` |
+| `StartReleaseRun` | `request_key`、`mode`、`snapshot`、`config_id`、`tau_validation`、`provenance` |
 | `SaveWorkbenchPanelState` | `workbench_id`、`panel`、`value` |
 | `SetResourceFavorite` | `address`、`favorite` |
 | `SetWorkbenchFavorite` | `workbench_id`、`favorite` |

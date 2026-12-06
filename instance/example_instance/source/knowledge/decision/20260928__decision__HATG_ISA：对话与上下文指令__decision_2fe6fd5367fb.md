@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 71
+  number: 72
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:54Z"
+  updated_at: "2026-12-06T06:20:46Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -70,6 +70,7 @@ links:
 | `ListRecentRounds` | 否 | 读取最近几轮往来：请求、由谁答复、结果和回复开头；也列出主动发给这位发送者的消息 | 对 `resident_id` 有 @viewer |
 | `GetMessageArtifact` | 否 | 读取消息引用的产物 | 对 `resident_id` 有 @viewer |
 | `WatchConversationEvents` | 否（流式） | 从游标之后订阅对话事件 | 对 `resident_id` 有 @viewer |
+| `GetConversationEvents` | 否 | 读取指定游标之后的一页对话事件 | 对 `resident_id` 有 @viewer |
 | `GetSentPrompt` | 否 | 读取某条消息实际发送给模型的内容 | 对 `resident_id` 有 @admin |
 | `GetSubagentRun` | 否 | 按分页读取一个子 agent 的任务、工具步骤、消息与时间 | 对 `resident_id` 有 @viewer |
 | `ClearContext` | 是 | 提交上下文重置并归档当前对话；后续输入待清理完成后从新的模型上下文开始，Resident 身份保持不变。此操作不保证删除 Provider 端保留的会话历史。 | 对 `resident_id` 有 @admin |
@@ -340,6 +341,7 @@ Resident 使用 Provider 原生的提问或批准工具时，这一轮工作会�
 | `GetDeletedResidentHistory` | `resident_id`、`section`、`ordinal`、`tool_index`、`expected_hash`、`tool_item_id`、`cursor`、`limit` |
 | `GetMessageArtifact` | `resident_id`、`artifact_id` |
 | `WatchConversationEvents` | `resident_id`、`after_cursor`、`limit`、`input_message_id` |
+| `GetConversationEvents` | `resident_id`、`after_cursor`、`limit`、`input_message_id` |
 | `GetSentPrompt` | `resident_id`、`message_id` |
 | `GetSubagentRun` | `resident_id`、`trace_ref`、`offset`、`limit` |
 | `ClearContext` | `resident_id` |

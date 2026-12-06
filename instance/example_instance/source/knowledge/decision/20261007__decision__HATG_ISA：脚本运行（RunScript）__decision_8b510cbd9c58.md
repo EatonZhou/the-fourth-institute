@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 44
+  number: 45
   created_at: "2026-10-07T03:07:05Z"
   created_by:
     user: "weihao"
     agent: "resident_dfadf5a85ef9"
-  updated_at: "2026-12-05T19:21:56Z"
+  updated_at: "2026-12-06T06:20:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -48,8 +48,8 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `RunScript` | 是 | 在主机上启动一次脚本运行，立即返回运行 ID | 默认对 `lineage_id` 有 @admin。固定运维 Lineage 的标准 Colab 入口检查配置设备的 @contributor |
-| `GetScriptRun` | 否 | 读取一次脚本运行的状态、输出字段和产物清单 | 对 `lineage_id` 有 @viewer，或调用者持有设备 @contributor 并读取自己经标准入口启动的 Colab 运行 |
+| `RunScript` | 是 | 在主机上启动一次脚本运行，立即返回运行 ID。固定运维 Lineage 的标准 Colab 入口按配置设备的 `@contributor` 检查 | 默认对 `lineage_id` 有 @admin |
+| `GetScriptRun` | 否 | 读取一次脚本运行的状态、输出字段和产物清单。读取自己经标准入口启动的 Colab 运行也可按设备的 `@contributor` 检查 | 默认对 `lineage_id` 有 @viewer |
 | `ListScriptRuns` | 否 | 按 Lineage、Effect、状态或脚本文件列出脚本运行 | 对 `lineage_id` 有 @viewer |
 | `ReadScriptRunOutput` | 否 | 按字节偏移读取脚本日志。 | 对 `lineage_id` 有 @viewer |
 | `CancelScriptRun` | 是 | 停止一次正在进行的脚本运行 | 对 `lineage_id` 有 @admin |

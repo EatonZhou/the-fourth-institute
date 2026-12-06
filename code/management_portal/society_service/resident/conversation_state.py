@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from management_common.async_questions import visible_message_input_ids
 from management_common.database.time import iso_time
 from management_common.location_records import located_record
+from management_common.state import deletions
 
 
 from .conversation_events import ConversationEvents
@@ -194,21 +195,19 @@ class ConversationProjection:
             "cursor": int(row["cursor"] or 0),
         }
 
+    @staticmethod
+    def _retained_projection_row(connection, resident_id):
+        row = connection.execute(PROJECTION, ([resident_id], [resident_id])).fetchone()
+        # PROJECTION also selects live identities without conversation state.
+        # An absent row can still belong to a retained, deleted identity.
+        if row is None and deletions.get(connection, "resident", resident_id) is None:
+            raise KeyError(resident_id)
+        return row
+
     def current_projection(self, resident_id: object) -> dict[str, Any]:
         stream_id = required_resident_id(resident_id)
         with self.state_store.database.read() as connection:
-            row = connection.execute(
-                PROJECTION,
-                ([stream_id], [stream_id]),
-            ).fetchone()
-            if row is None:
-                resident = connection.execute(
-                    'SELECT 1 FROM residents WHERE resident_id = %s',
-                    (stream_id,),
-                ).fetchone()
-                from management_common.state import deletions
-                if resident is None and deletions.get(connection, "resident", stream_id) is None:
-                    raise KeyError(stream_id)
+            row = self._retained_projection_row(connection, stream_id)
         return self._current_projection_from_row(stream_id, row, self.queues([stream_id])[stream_id])
 
     def activities(self, resident_id: object) -> list[dict[str, Any]]:
@@ -393,17 +392,8 @@ class ConversationProjection:
     ) -> dict[str, Any]:
         queue = self.queues([resident_id])[resident_id]
         with self.state_store.database.read() as connection:
-            row = connection.execute(
-                PROJECTION,
-                ([resident_id], [resident_id]),
-            ).fetchone()
+            row = self._retained_projection_row(connection, resident_id)
             if row is None:
-                resident = connection.execute(
-                    'SELECT 1 FROM residents WHERE resident_id = %s',
-                    (resident_id,),
-                ).fetchone()
-                if resident is None:
-                    raise KeyError(resident_id)
                 return {
                     "state": default_state(),
                     "input_states": [],

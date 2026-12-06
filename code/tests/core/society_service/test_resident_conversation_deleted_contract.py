@@ -3,6 +3,7 @@
 :module: resident.conversation
 """
 from tests.support.resident_conversation_deleted_contract_test_support import active_repository
+from management_common.state import deletions
 import json
 from concurrent.futures import ThreadPoolExecutor
 
@@ -69,7 +70,11 @@ def test_deleted_identity_is_absent_from_live_reads_but_history_is_read_only(del
     for read in (repo.states, repo.state_snapshots, repo.current_projections):
         assert read([RID]) == {}
     assert repo.current_projection(RID)["resident_id"] == RID
-    assert "state" in repo.projection._snapshot_projection(RID, [])
+    snapshot = repo.snapshot(RID)
+    assert snapshot["state"] == repo.current_projection(RID)["state"]
+    if before is None:
+        assert snapshot["cursor"] == 0
+        assert snapshot["activities"] == []
     assert _stored_state(repo) == before
 
 
@@ -115,6 +120,12 @@ def test_live_reads_derive_controls_while_stream_reads_keep_published_snapshot(a
         assert idle_state["work_state"] == "idle"
 
 
+def _delete_test_identity(connection, rid):
+    row = connection.execute("DELETE FROM residents WHERE resident_id=%s RETURNING title", (rid,)).fetchone()
+    deletions.record(connection, "resident", rid, title=row["title"], deleted_by="sample_admin",
+                     deleted_at="2026-10-08T00:00:00Z", cause="fixture-delete-" + rid)
+
+
 def test_unchanged_state_cannot_bypass_deleted_identity_admission(active_repository):
     """Resident 删除后，写入与原来相同的状态也被拒绝
 
@@ -126,10 +137,7 @@ def test_unchanged_state_cannot_bypass_deleted_identity_admission(active_reposit
     state = {"work_state": "queued", "queued_count": 9, "intake_state": "closed"}
     repo.set_state(rid, state)
     assert repo.set_state(rid, state) is None
-    repo.state_store.database.write(lambda connection: connection.execute(
-        "UPDATE residents SET deleted_at=%s,deleted_by=%s WHERE resident_id=%s",
-        ("2026-10-08T00:00:00Z", "sample_admin", rid),
-    ))
+    repo.state_store.database.write(lambda c: _delete_test_identity(c, rid))
     before = repo.current_projection(rid)
     with pytest.raises(KeyError):
         repo.set_state(rid, state)
@@ -149,10 +157,7 @@ def test_conversation_admission_holds_identity_lock_until_writer_commits(active_
     def delete_with_timeout():
         with repo.state_store.database.transaction() as connection:
             connection.execute("SET LOCAL lock_timeout = '100ms'")
-            connection.execute(
-                "UPDATE residents SET deleted_at=%s,deleted_by=%s WHERE resident_id=%s",
-                ("2026-10-08T00:00:00Z", "sample_admin", rid),
-            )
+            _delete_test_identity(connection, rid)
 
     with ThreadPoolExecutor(max_workers=1) as workers:
         with repo.state_store.database.transaction() as connection:
