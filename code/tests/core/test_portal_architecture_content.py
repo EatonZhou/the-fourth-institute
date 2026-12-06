@@ -147,6 +147,28 @@ def test_nested_skill_uses_its_own_package(tmp_path):
     assert skill_folder(docs / 'guide.md', tmp_path) == package
 
 
+def test_resident_relative_paths_follow_its_declared_checkout(tmp_path):
+    from scripts.portal_architecture_content import resident_paths
+    projects = tmp_path / 'projects'
+    project = projects / 'research'
+    resident = project / 'agents' / 'lineage' / 'residents' / 'resident'
+    checkout = project / 'worktree'
+    other = projects / 'other'
+    for root in (checkout, other, project / 'main'):
+        (root / '.git').mkdir(parents=True)
+        (root / 'scripts').mkdir()
+    (checkout / 'scripts' / 'run.py').touch()
+    (other / 'scripts' / 'private.py').touch()
+    (checkout / 'scripts' / 'escaped.py').symlink_to(other / 'scripts' / 'private.py')
+    note = f'- worktree：`{checkout}`\nOther branch: `{project / "main"}`.'
+    exists = lambda path: path == 'scripts/portal.py'
+    resolves = resident_paths(exists, note, resident, projects)
+    assert resolves('scripts/portal.py') and resolves('scripts/run.py')
+    assert not resolves('scripts/escaped.py') and not resolves('scripts/missing.py')
+    assert not resident_paths(exists, f'`{other}`', resident, projects)('scripts/private.py')
+    assert not resident_paths(exists, f'`{checkout}` or `{project / "main"}`', resident, projects)('scripts/run.py')
+
+
 def test_directory_review_requires_current_identity_and_path(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace

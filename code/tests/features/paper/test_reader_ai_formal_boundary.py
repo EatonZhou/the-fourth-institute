@@ -1,7 +1,7 @@
 """Actual Chat UI + prepare/adapter/native binding in disposable PG.
 
-This intentionally reports the isolated environment's missing Paper application
-binding instead of replacing the binding owner with a synthetic response.
+Reading an unbound workspace must succeed. Sending must require explicit
+research session creation by the authenticated reader.
 
 
 :module: platform.core
@@ -37,7 +37,10 @@ def test_actual_chat_prepare_binding_boundary(tmp_path, monkeypatch):
     for operation in ('lookup','ensure'):
         original=getattr(native,operation)
         def observed(*args,_original=original,_operation=operation,**kwargs):
-            try:return _original(*args,**kwargs)
+            try:
+                result = _original(*args, **kwargs)
+                seen.append({'operation': _operation, 'result': result})
+                return result
             except Exception as exc:
                 seen.append({'operation':_operation,'code':getattr(exc,'code',type(exc).__name__),'message':str(exc)})
                 raise
@@ -69,6 +72,7 @@ def test_actual_chat_prepare_binding_boundary(tmp_path, monkeypatch):
             capture_output=True,text=True,timeout=35,env={**os.environ,'TFI_TEST_PYTHON':os.sys.executable})
         print(result.stdout);print('ACTUAL_OWNER_ERRORS',json.dumps(seen,ensure_ascii=False))
         assert result.returncode==0,result.stdout+result.stderr
-        assert seen and all(e['code']=='projection.business_unbound' for e in seen),seen
-        assert {e['operation'] for e in seen}=={'lookup','ensure'}
+        assert [e['operation'] for e in seen] == ['lookup', 'ensure'], seen
+        assert not seen[0]['result'].get('resident_id')
+        assert seen[1]['code'] == 'paper.research_slot_required'
     finally:server.shutdown();server.server_close();thread.join()

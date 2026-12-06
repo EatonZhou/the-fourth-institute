@@ -17,5 +17,16 @@ let openError='',sendError='';try{await panel.openSurface({workspace_key:'reader
 try{await panel.send({text:'synthetic question',plainText:'synthetic question'});}catch(e){sendError=e.message;}
 const result={realComponent:!!panel.workspace,openError,sendError,responses:ownerResponses,composer:!!window.document.querySelector('[role="textbox"]')};panel.destroy();return result;
 },JSON.parse(raw));
-console.log(JSON.stringify(outcome,null,2));assert(outcome.realComponent);assert(outcome.composer);assert(outcome.responses.some(r=>r.read_only&&r.status===400&&r.error.includes('权威业务入口尚未启用')));assert(outcome.responses.some(r=>!r.read_only&&r.status===400&&r.error.includes('权威业务入口尚未启用')));
+console.log(JSON.stringify(outcome,null,2));assert(outcome.realComponent);assert(outcome.composer);assert.equal(outcome.openError, '');
+const [preview, send] = outcome.responses;
+assert.equal(outcome.responses.length, 2);
+assert.equal(preview.read_only, true);
+assert.equal(preview.status, 200);
+assert.equal(preview.binding_state, 'unbound');
+assert.equal(preview.resident_id, '');
+assert.ok(preview.initial_context.context_text.includes('actor: reader_one'));
+assert.equal(send.read_only, false);
+assert.equal(send.status, 400);
+assert.equal(send.error, '请显式新建个人研究会话');
+assert.ok(outcome.sendError.includes(send.error));
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -61,7 +61,13 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     document={k:document[k] for k in ('paper_id','attachment_id','attachment_version')}
     async def root(request):
         return HTMLResponse('<div id=research></div><link rel="stylesheet" href="/static/paper.css"><div id="chat"></div><script type="module">import {openReader} from "/static/paper_fullscreen_reader.js";window.signals=[];window.openDocument=()=>window.readerHost=openReader({chat:{width:()=>research.paperChatWidth(),mount:host=>research.mountChat(host),addSelection:text=>research.addSelectionToChatDraft(text),answers:()=>research.selectionAnswers()},paper:'+json.dumps({'id':paper_id,'title':'Isolated single paper','pdf_url':'/unused.pdf'})+',principal:'+json.dumps(ACTOR)+',isCurrent:()=>PortalIdentity.username()==='+json.dumps(ACTOR)+',onReady:s=>signals.push(s.paperId)});window.readerModuleReady=true;</script>')
-    app=Starlette(routes=[Route('/',root),Route('/api/instructions/execute',asgi.instruction_execute,methods=['POST']),Route('/{path:path}',asgi.portal_http,methods=['GET','POST'])])
+    from management_portal.hatg import routing
+    from management_portal.web import web_isa
+    web_kernel = web_isa.build_kernel()
+    kernel_for = routing.kernel_for
+    monkeypatch.setattr(routing, 'kernel_for', lambda owner, **options:
+                        web_kernel if owner == 'web' else kernel_for(owner, **options))
+    app=Starlette(routes=[Route('/',root),Route('/api/tools/execute',asgi.tools_api,methods=['POST']),Route('/api/instructions/execute',asgi.instruction_execute,methods=['POST']),Route('/{path:path}',asgi.portal_http,methods=['GET','POST'])])
     # Browser transport is forwarded verbatim to the real ASGI endpoints in this
     # process. No prepare/instruction response is intercepted or synthesized.
     monkeypatch.setattr(subprocess,'Popen',_REAL_POPEN)

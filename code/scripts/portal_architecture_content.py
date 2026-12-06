@@ -112,6 +112,41 @@ def skill_paths(exists, skill_root):
     return lambda path: exists(path) or skill_root(path)
 
 
+def resident_paths(exists, text, folder, projects):
+    """Check relative source paths in the checkout named by this project's Resident."""
+    if not folder.is_relative_to(projects):
+        return exists
+    project = projects / folder.relative_to(projects).parts[0]
+    if project.is_symlink():
+        return exists
+    checkouts = set()
+    declared = re.findall(r"(?im)^\s*(?:[-*]\s*)?(?:worktree|工作树|工作目录)\s*[:：]\s*`(/[^\n`]+)`", text)
+    for name in declared or re.findall(r"`(/[^\n`]+)`", text):
+        path = Path(name)
+        if not path.is_relative_to(project) or '..' in path.parts:
+            continue
+        try:
+            resolved = path.resolve(strict=True)
+            if resolved.is_relative_to(project) and (resolved / '.git').exists():
+                checkouts.add(resolved)
+        except (OSError, RuntimeError, ValueError):
+            continue
+    if len(checkouts) != 1:
+        return exists
+    checkout = checkouts.pop()
+
+    def resolves(relative):
+        if exists(relative):
+            return True
+        try:
+            target = (checkout / relative).resolve(strict=True)
+            return target.is_relative_to(checkout) and target.is_file()
+        except (OSError, RuntimeError):
+            return False
+
+    return resolves
+
+
 def skill_folder(path, collection):
     """Resolve relative links from the package, including grouped installations."""
     for folder in path.relative_to(collection).parents:
@@ -318,7 +353,8 @@ def inspect_sources(repo, designs, names):
                     source_counts['unregistered_'+kind+'_folders'] += 1
             prompt = path/'resident.md'
             if kind=='resident' and not prompt.is_symlink() and prompt.is_file():
-                inspect(prompt.read_text(), 'resident.md')
+                text = prompt.read_text()
+                inspect(text, 'resident.md', paths=resident_paths(exists, text, path, instance.area('projects')))
         skills = instance.area('skills')
         for path in markdown_files(skills):
             folder = skill_folder(path, skills)
