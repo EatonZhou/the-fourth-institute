@@ -19,6 +19,8 @@ const mathSource = [
   '',
   String.raw`Literal: \`$x^2$\` and \`\(x\)\`.`,
   '',
+  '```latex', String.raw`\para{Privilege level and execution domains.}`, 'Core kernel code shares an address space.', '```',
+  '```tex', 'The manuscript keeps $x$ and <tag> literal.', '```',
   '```js', String.raw`const source = "$x^2$";`, '```',
   '',
   String.raw`\(\href{javascript:alert(1)}{unsafe}\)`,
@@ -63,7 +65,8 @@ async function mathContract(transform = source => source) {
     assert.equal(chat.querySelectorAll('.katex').length, 4, 'inline and fenced math render through KaTeX');
     assert.equal(window.document.querySelectorAll('code .katex').length, 0, 'code content must not render as math');
     assert.deepEqual([...window.document.querySelectorAll('code')].map(node => node.textContent),
-      ['$x^2$', String.raw`\(x\)`, 'const source = "$x^2$";'], 'inline and fenced code remain literal');
+      ['$x^2$', String.raw`\(x\)`, String.raw`\para{Privilege level and execution domains.}` + '\nCore kernel code shares an address space.',
+        'The manuscript keeps $x$ and <tag> literal.', 'const source = "$x^2$";'], 'inline and fenced code remain literal');
     assert.equal(chat.querySelectorAll('a[href^="javascript:"], script').length, 0,
       'untrusted KaTeX commands cannot create executable markup');
     assert.ok(window.document.querySelector('.katex-error')?.textContent.includes(String.raw`\frac{`),

@@ -317,6 +317,15 @@
     if (fence && !fence.indent) blocks.push({ ...fence, endLine: lines.length, complete: false, source: lines.slice(fence.startLine + 1).join("\n") });
     return blocks;
   }
+  // TeX fences may contain either a formula or manuscript source. Keep document
+  // commands and prose literal; explicit math fences always use the math renderer.
+  function isTexManuscript(source) {
+    const body = source.replace(/^[ \t]*%[^\n]*/gm, "").trim();
+    const documentCommand = /\\(?:documentclass|usepackage|newcommand|renewcommand|chapter|section|subsection|subsubsection|paragraph|subparagraph|para|item|caption|includegraphics)\b/;
+    const documentEnvironment = /\\begin\{(?:document|abstract|itemize|enumerate|figure\*?|table\*?|tabular\*?)\}/;
+    const startsWithProse = /^(?:\p{L}{2,}[ \t]+){2}\p{L}{2,}/u;
+    return documentCommand.test(body) || documentEnvironment.test(body) || startsWithProse.test(body);
+  }
   function renderCodeFence(lines, language, complete = true, block = null) {
     const source = lines.join("\n");
     const normalizedLanguage = String(language || "").trim().toLowerCase();
@@ -324,7 +333,7 @@
       const rendered = activeRenderOptions.renderCodeFence(block);
       if (rendered != null) return String(rendered);
     }
-    if (["math", "tex", "latex"].includes(normalizedLanguage)) {
+    if (normalizedLanguage === "math" || (["tex", "latex"].includes(normalizedLanguage) && !isTexManuscript(source))) {
       return renderMath(source, true);
     }
     const safeLanguage = /^[a-z0-9_+-]{1,40}$/.test(normalizedLanguage) ? normalizedLanguage : "";

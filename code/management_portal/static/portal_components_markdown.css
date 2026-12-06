@@ -76,6 +76,11 @@
   word-break: inherit;
 }
 
+.markdownBody pre code:is(.language-tex, .language-latex) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .portalPreviewLargeView {
   width: min(100%, 1440px);
   min-height: 100vh;
