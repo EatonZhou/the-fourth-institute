@@ -3,6 +3,40 @@
 
   if (window.PortalArticleWorkspacePdf) return;
 
+  // PDF.js absolutely positions glyph runs. Browser Selection.toString() can
+  // insert a newline between runs even in the middle of the same sentence.
+  function selectedPdfText(pdf, range) {
+    let text = "", previous = null, previousLayer = null;
+    const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+    for (const layer of pdf.querySelectorAll(".articlePdfText")) {
+      if (!range.intersectsNode(layer)) continue;
+      for (const span of layer.querySelectorAll("span")) {
+        const node = span.firstChild;
+        if (node?.nodeType !== Node.TEXT_NODE || !range.intersectsNode(node)) continue;
+        const value = node.data.slice(node === range.startContainer ? range.startOffset : 0,
+          node === range.endContainer ? range.endOffset : undefined);
+        if (!value) continue;
+        const rect = span.getBoundingClientRect();
+        if (previous) {
+          const height = Math.max(1, Math.min(previous.height, rect.height));
+          const dy = rect.top - previous.top;
+          const newLine = layer !== previousLayer || Math.abs(dy) > height * 0.65;
+          const paragraph = newLine && (layer === previousLayer && dy > height * 1.65 ||
+            /^(?:[•▪]|\d+[.)]\s)/u.test(value));
+          if (paragraph) text = text.trimEnd() + "\n\n";
+          else if (newLine && text.endsWith("\u00ad")) text = text.slice(0, -1);
+          else if ((newLine || rect.left - previous.right > height * 0.16) &&
+              !/[\s\-‐‑/]$/u.test(text) && !/^[\s,.;:!?)}\]]/u.test(value) &&
+              !(cjk.test(text.slice(-1)) && cjk.test(value[0]))) text += " ";
+        }
+        text += value;
+        previous = rect;
+        previousLayer = layer;
+      }
+    }
+    return text.replaceAll("\u00ad", "").trim();
+  }
+
   // The PDF output: rendering the built PDF, zoom by buttons and gestures with
   // the reading position kept, redraws after layout changes, and SyncTeX
   // from the source to the PDF and back.
@@ -68,7 +102,7 @@
           $("articlePdfView").inert || !pdf?.dataset.pdfVersion || !range?.rangeCount || range.isCollapsed) return;
       const textLayer = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest(".articlePdfText");
       if (![range.anchorNode, range.focusNode].every(node => pdf.contains(textLayer(node)))) return;
-      const text = range.toString().trim();
+      const text = selectedPdfText(pdf, range.getRangeAt(0));
       if (!text || translation?.text === text && translation.pdf === pdf) return;
       clearTranslation();
       const current = translation = {pdf, text};

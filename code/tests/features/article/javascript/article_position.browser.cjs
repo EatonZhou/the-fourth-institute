@@ -23,7 +23,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R 11 0 R] /Count 5 >>'];
   for (let n = 1; n <= 5; n++) {
-    const stream = `0.8 g 40 40 420 620 re f 0 g BT /F1 24 Tf 60 600 Td (Page ${n}) Tj ET`;
+    const stream = `0.8 g 40 40 420 620 re f 0 g BT /F1 24 Tf 60 600 Td (Page ${n}) Tj 0 -28 Td (continues across lines.) Tj 0 -55 Td (Next paragraph.) Tj ET`;
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 700] /Resources << /Font << /F1 13 0 R >> >> /Contents ${n * 2 + 2} 0 R >>`,
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
   }
@@ -430,6 +430,17 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     finishFirst();
     assert.deepEqual(requests.map(r => [r.text, r.target_language, r.document]), ['Pa','Page'].map(text =>
       [text, 'zh-CN', {article_id:'article_000000000001', pdf_version:'full-initial'}]));
+    await full.locator('#articlePdfDocument .articlePdfText').first().evaluate(layer => {
+      const spans = [...layer.querySelectorAll('span')];
+      const first = spans[0].firstChild;
+      const last = spans.find(s => s.textContent === 'Next paragraph.').firstChild;
+      const range = document.createRange();
+      range.setStart(first, 2); range.setEnd(last, 4);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      layer.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+    });
+    await full.getByText('译文 ge 1 continues across lines. Next', {exact:true}).waitFor({timeout:5000});
+    assert.equal(requests.at(-1).text, 'ge 1 continues across lines.\n\nNext');
     await full.evaluate(async () => {
       await window.ArticleWorkspaceReady;
       const host = document.getElementById('articlePdfView');
