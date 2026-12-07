@@ -2162,7 +2162,7 @@ body.articleOutlineResizing { cursor: row-resize; user-select: none; }
   position: absolute;
   inset: 0;
   overflow: hidden;
-  opacity: .12;
+  mix-blend-mode: multiply;
   line-height: 1;
   transform-origin: 0 0;
 }
@@ -2177,7 +2177,8 @@ body.articleOutlineResizing { cursor: row-resize; user-select: none; }
 
 .articlePdfText ::selection,
 .articlePdfText::selection {
-  background: rgba(40, 112, 255, .38);
+  color: transparent;
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .articlePdfView iframe {
