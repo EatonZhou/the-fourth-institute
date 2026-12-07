@@ -70,14 +70,14 @@ export function TranslationPanel(props) {
   return <TranslationResult {...props} model={model} />;
 }
 
-export function TranslationResult({selection, mode, setMode, model, expand, full = false}) {
+export function TranslationResult({selection, mode, setMode, model, expand, full = false, sourceExpanded = true}) {
   const {view, retry} = model;
   const [copyError, setCopyError] = useState('');
   if (!selection) return null;
   return <section className="paperTranslation" aria-label={t('选区翻译')}>
     {full && setMode && <TranslationMode mode={mode} onChange={setMode} />}
     {selection && <div className="paperTranslationBody" aria-live="polite">
-      {full && <details open><summary>{t('所选原文')}</summary><p>{selection.text}</p></details>}
+      {full && <details className="paperTranslationSource" open={sourceExpanded}><summary>{t('所选原文')}</summary><p>{selection.text}</p></details>}
       {view.state === 'loading' && <p role="status">{t('正在翻译…')}</p>}
       {view.state === 'error' && <p role="alert">{window.PortalI18n?.message(view.error)||view.error}</p>}
       {view.state === 'success' && <>
@@ -92,9 +92,9 @@ export function TranslationResult({selection, mode, setMode, model, expand, full
         catch (_) {setCopyError('复制失败，请手动选择译文复制');}
       }}>{t('复制')}</button>}
       {expand && <button type="button" className="toolbar-button wide-button portalButton is-compact" onClick={expand}>{t('展开')}</button>}
+      {full && <button type="button" className="toolbar-button wide-button portalButton is-compact" onClick={retry}>{t('重试翻译')}</button>}
       </div>
       {copyError && <p role="alert">{t(copyError)}</p>}
-      {full && <button onClick={retry}>{t('重试翻译')}</button>}
     </div>}
   </section>;
 }

@@ -12,7 +12,7 @@ const t=value=>window.PortalI18n.t(value);
 export function mountSelectionTranslation(container, {selection, principal, isCurrent}) {
   const operations = readerOperations(principal, window.PortalToolClient);
   const root = createRoot(container);
-  root.render(<TranslationPanel full selection={selection} mode="auto" isCurrent={isCurrent}
+  root.render(<TranslationPanel full sourceExpanded={false} selection={selection} mode="auto" isCurrent={isCurrent}
     request={(input, mode, operationId, signal) => translateSelection({
       selection: input, mode, operationId, signal, principal, operations,
     })} />);

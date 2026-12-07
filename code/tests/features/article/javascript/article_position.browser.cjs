@@ -428,6 +428,22 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await selectText(4);
     await full.getByText('译文 Page', {exact:true}).waitFor({timeout:5000});
     finishFirst();
+    const translationPanel = full.locator('#articlePdfTranslation');
+    const original = translationPanel.locator('.paperTranslationSource');
+    assert.equal(await original.evaluate(node => node.open), false);
+    await original.locator('summary').click();
+    assert.equal(await original.locator('p').innerText(), 'Page');
+    const fontSize = locator => locator.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+    assert.ok(await fontSize(original.locator('p')) < await fontSize(translationPanel.locator('.paperTranslationText')));
+    await original.locator('summary').click();
+    const actionButtons = translationPanel.locator('.paperTranslationActions button');
+    assert.deepEqual(await actionButtons.allTextContents(), ['复制', '重试翻译']);
+    const [copy, retry] = await actionButtons.evaluateAll(nodes => nodes.map(node => ({
+      rect: node.getBoundingClientRect().toJSON(), rowRight: node.parentElement.getBoundingClientRect().right
+    })));
+    assert.equal(copy.rect.top, retry.rect.top);
+    assert.equal(copy.rect.height, retry.rect.height);
+    assert.ok(copy.rect.right <= retry.rect.left && Math.abs(retry.rect.right - retry.rowRight) < 1);
     assert.deepEqual(requests.map(r => [r.text, r.target_language, r.document]), ['Pa','Page'].map(text =>
       [text, 'zh-CN', {article_id:'article_000000000001', pdf_version:'full-initial'}]));
     await full.locator('#articlePdfDocument .articlePdfText').first().evaluate(layer => {
