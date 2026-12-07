@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**版本 1.0.0** · Release tag：`v1.0.0`
+**版本 1.1.0** · Release tag：`v1.1.0`
 
 **完整使用文档（Wiki）**：[从零安装、团队部署到日常协作实践的实战指南](https://eatonzhou.github.io/the-fourth-institute/) · [给 AI Agent 直接读取的 `llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt)
 

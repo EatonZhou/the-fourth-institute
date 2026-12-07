@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README_CN.md)
 
-**Version 1.0.0** · Release tag: `v1.0.0`
+**Version 1.1.0** · Release tag: `v1.1.0`
 
 **Full Documentation (Wiki)**: [Step-by-step guide from installation and team setup to everyday collaboration](https://eatonzhou.github.io/the-fourth-institute/en/) · [`llms.txt` for AI agents](https://eatonzhou.github.io/the-fourth-institute/en/llms.txt)
 
