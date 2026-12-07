@@ -51,8 +51,76 @@
     let articlePdfRenderKey = "";
     let articlePdfPending = null;
     let articlePdfCompilation = null;
+    const panel = $("articlePdfTranslation");
+    let translation = null;
+    let selectionTimer = 0, selecting = false;
+    function clearTranslation() {
+      window.clearTimeout(selectionTimer);
+      const previous = translation;
+      translation = null;
+      previous?.unmount?.();
+      panel.hidden = true;
+    }
+    async function translateRange() {
+      const pdf = $("articlePdfDocument");
+      const range = window.getSelection();
+      if (destroyed || articlePdfPending || getContext().view !== "pdf" || getContext().buildLoading ||
+          $("articlePdfView").inert || !pdf?.dataset.pdfVersion || !range?.rangeCount || range.isCollapsed) return;
+      const textLayer = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest(".articlePdfText");
+      if (![range.anchorNode, range.focusNode].every(node => pdf.contains(textLayer(node)))) return;
+      const text = range.toString().trim();
+      if (!text || translation?.text === text && translation.pdf === pdf) return;
+      clearTranslation();
+      const current = translation = {pdf, text};
+      const isCurrent = () => translation === current && pdf === $("articlePdfDocument") &&
+        getContext().articleId === pdf.dataset.articleId && getContext().view === "pdf";
+      panel.hidden = false;
+      const body = panel.querySelector("[data-translation-body]");
+      body.textContent = window.PortalI18n.t("正在翻译…");
+      try {
+        const [reader, identity] = await Promise.all([
+          import("/static/paper_fullscreen_reader.js"), window.PortalIdentity.load(),
+        ]);
+        if (!isCurrent()) return;
+        current.principal = identity.principal?.id;
+        if (!current.principal) throw new Error(window.PortalI18n.t("需要登录"));
+        current.unmount = reader.mountSelectionTranslation(body, {
+          isCurrent, principal: current.principal,
+          selection: {text, document: {article_id: pdf.dataset.articleId, pdf_version: pdf.dataset.pdfVersion}},
+        });
+      } catch (error) {
+        if (isCurrent()) body.textContent = error.message;
+      }
+    }
+    listen(panel.querySelector("button"), "click", clearTranslation);
+    listen(window, "portal:identity-changed", event => {
+      if (translation?.principal && event.detail?.identity?.principal?.id !== translation.principal) clearTranslation();
+    });
+    listen($("articlePdfView"), "pointerdown", () => {
+      selecting = true;
+      clearTranslation();
+    });
+    listen(document, "pointerup", event => {
+      const fromPdf = selecting || $("articlePdfView").contains(event.target);
+      selecting = false;
+      if (fromPdf) translateRange();
+    });
+    listen(document, "pointercancel", () => { selecting = false; });
+    listen(document, "selectionchange", () => {
+      window.clearTimeout(selectionTimer);
+      // Native selection handles and keyboard selections may change without a pointerup.
+      if (!selecting && $("articlePdfDocument")?.contains(window.getSelection()?.focusNode)) {
+        if (window.getSelection().isCollapsed) clearTranslation();
+        else selectionTimer = window.setTimeout(translateRange, 220);
+      }
+    });
+    listen(document, "keyup", event => {
+      if (event.key === "Escape") clearTranslation();
+      else if (event.shiftKey || event.key === "Shift") translateRange();
+    });
 
     function setPdfCompiling(compiling) {
+      if (compiling) clearTranslation();
       if (compiling && !articlePdfCompilation) {
         const position = captureArticlePdfPosition();
         articlePdfCompilation = { articleId: getContext().articleId, position: position && {
@@ -81,6 +149,7 @@
     );
 
     function cancelPdf({ keepCompilation = false } = {}) {
+      clearTranslation();
       cancelPendingPdf();
       if (!keepCompilation) setPdfCompiling(false);
       window.cancelAnimationFrame(view.pdfLayoutFrame);
@@ -108,12 +177,14 @@
     }
 
     function showPdfError(error) {
+      clearTranslation();
       if (getContext().view !== "pdf") return;
       updateArticlePdfZoomControls({ available: false });
       $("articlePdfView").innerHTML = window.PortalI18n.html`<div class="articlePdfEmpty"><div class="articlePdfEmptyIcon">PDF</div><h2>无法渲染 PDF</h2><p>${esc(error?.message || error)}</p></div>`;
     }
 
     function updateArticlePdfZoomControls({ available = Boolean(pdfUrl()) } = {}) {
+      if (getContext().view !== "pdf") clearTranslation();
       const controls = $("articlePdfZoomControls");
       if (!controls) return;
       controls.hidden = getContext().view !== "pdf" || !available;
@@ -345,6 +416,7 @@
       if (getContext().view !== "pdf") return;
       const host = $("articlePdfView");
       if (getContext().buildLoading) {
+        clearTranslation();
         host.innerHTML = window.PortalI18n.markup('<div class="articlePdfStatus">正在读取构建状态…</div>');
         return;
       }
@@ -362,7 +434,10 @@
         return;
       }
       updateArticlePdfZoomControls({ available: true });
-      const version = String(getContext().build?.compiled_at || getContext().article?.compiled_pdf?.mtime_ns || "");
+      const artifactVersion = (getContext().build?.pdf_available
+        ? getContext().build.pdf_version : getContext().article?.compiled_pdf?.pdf_version) || "";
+      const version = artifactVersion || String(getContext().build?.compiled_at || getContext().article?.compiled_pdf?.mtime_ns || "");
+      if (translation && translation.pdf.dataset.pdfVersion !== artifactVersion) clearTranslation();
       const articleId = getContext().articleId;
       const renderBase = `${articleId}|${url}|${version}`;
       const renderKey = `${renderBase}|${view.pdfZoom}`;
@@ -419,7 +494,7 @@
           root: documentHost,
           viewport: host,
           initialPages: () => prepareViewport().needed.map(page => Number(page.dataset.pdfPage)),
-          url,
+          url: artifactVersion ? url + (url.includes("?") ? "&" : "?") + "artifact_version=" + encodeURIComponent(artifactVersion) : url,
           title: getContext().article?.title || window.PortalI18n.t("Article"),
           version,
           statusClass: "articlePdfStatus",
@@ -467,6 +542,8 @@
           articlePdfPending = null;
           cancelPdf({ keepCompilation: true });
           documentHost.id = "articlePdfDocument";
+          documentHost.dataset.articleId = articleId;
+          documentHost.dataset.pdfVersion = artifactVersion;
           host.replaceChildren(documentHost);
           articlePdfController = controller;
           articlePdfRenderKey = `${renderBase}|${view.pdfZoom}`;
@@ -619,7 +696,7 @@
       getSyncLocation: () => view.pdfSyncLocation, restoreReadingPosition,
       getReadingPosition: () => view.pdfRestorePosition || captureArticlePdfPosition(),
       show() { dragging = false; scheduleArticlePdfLayout(); },
-      hide() { window.cancelAnimationFrame(view.pdfLayoutFrame); window.clearTimeout(view.pdfRedrawTimer); },
+      hide() { clearTranslation(); window.cancelAnimationFrame(view.pdfLayoutFrame); window.clearTimeout(view.pdfRedrawTimer); },
       snapshot() { return { articleId: getContext().articleId, pdfZoom: view.pdfZoom, pdf: captureArticlePdfPosition() }; },
       restore(saved) { if (saved?.articleId === getContext().articleId) restoreReadingPosition(saved); },
       destroy() { if (destroyed) return; destroyed = true; disconnect(); events.abort(); cancelPdf(); root.remove(); },

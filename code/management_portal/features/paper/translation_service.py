@@ -82,7 +82,8 @@ class ReaderTranslationService:
                 raise ValueError('invalid language code')
         if request['mode'] not in ('auto', 'google', 'deepseek', 'kimi'): raise ValueError('invalid translation mode')
         document = request['document']
-        if not isinstance(document, dict) or set(document) != {'paper_id', 'attachment_id', 'attachment_version'}:
+        if not isinstance(document, dict) or set(document) not in (
+                {'paper_id', 'attachment_id', 'attachment_version'}, {'article_id', 'pdf_version'}):
             raise ValueError('Reader document required')
         if any(not isinstance(v, str) or not v or len(v) > 256 for v in document.values()):
             raise ValueError('invalid document descriptor')
@@ -443,11 +444,24 @@ def expire_task(task_id, payload, reason):
 _production = None
 
 
+def authorize_translation_document(actor, document):
+    if 'article_id' in document:
+        from management_portal.resources import get_resource_service
+        from management_portal.features.article.build_results import compiled_article_pdf, pdf_version
+        from .reader_annotations import Conflict
+        article_id = document['article_id']
+        get_resource_service().get(article_id, actor=actor)
+        if pdf_version(compiled_article_pdf(article_id).stat()) != document['pdf_version']:
+            raise Conflict('Compiled Article PDF changed')
+    else:
+        from .reader_service import production_service as reader_service
+        reader_service().read(actor, document)
+
+
 def production_service():
     global _production
     if _production is None:
         from management_portal.web.page_api_auth import authorize
-        from management_portal.features.paper.reader_service import production_service as reader_service
         from management_portal.execution.service import ExecutionService
         from management_portal.execution.providers.ai_provider_registry import shared_ai_provider_registry
         from management_portal.execution.prompt.agent_prompt_context import material_task_instructions
@@ -470,7 +484,7 @@ def production_service():
                 parameters={'thinking':{'type':'disabled'}, 'max_tokens':4096},
                 system_instructions=asdict(material_task_instructions(SYSTEM)))
         _production = ReaderTranslationService(authenticate=authenticate,
-            authorize_document=lambda context, doc: reader_service().read(authenticate(context), doc),
+            authorize_document=lambda context, doc: authorize_translation_document(authenticate(context), doc),
             configuration=configuration, execution=ExecutionService(),
             kimi_configuration=lambda context: kimi_api_configuration(shared_ai_provider_registry, SYSTEM),
             google_timeout=float(process_configuration().option('PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS')))

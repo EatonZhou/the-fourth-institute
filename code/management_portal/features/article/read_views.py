@@ -19,7 +19,7 @@ def list_articles(actor, *, resource_service):
             path = build_results.compiled_article_pdf(article_id)
             stat = path.stat()
             item["compiled_pdf"] = {
-                "available": True, "size": stat.st_size,
+                "available": True, "size": stat.st_size, "pdf_version": build_results.pdf_version(stat),
                 "modified_at": datetime.fromtimestamp(stat.st_mtime).astimezone().isoformat(),
                 "url": f"/api/articles/{quote(article_id, safe='')}/pdf",
             }

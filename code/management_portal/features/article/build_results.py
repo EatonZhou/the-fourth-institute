@@ -16,6 +16,11 @@ from management_portal.resources import get_resource_service
 DEFAULT_BUILD_ROOT = portal_path("cache") / "article_builds"
 
 
+def pdf_version(stat) -> str:
+    # Each successful build atomically replaces the published file.
+    return f"{stat.st_ino:x}-{stat.st_mtime_ns:x}-{stat.st_size:x}"
+
+
 def article_build_pdf_path(
     article_id: str,
     *,
@@ -71,9 +76,12 @@ def load_article_build_report(
             "counts": {"all": 0, "error": 0, "warning": 0, "info": 0},
             "log": "",
         }
-    report["pdf_available"] = output.is_file()
-    if output.is_file():
-        report["pdf_size"] = output.stat().st_size
+    try:
+        stat = output.stat()
+    except FileNotFoundError:
+        report["pdf_available"] = False
+    else:
+        report.update(pdf_available=True, pdf_size=stat.st_size, pdf_version=pdf_version(stat))
     return report
 
 

@@ -31,28 +31,33 @@ def _serve_local_file(
     handler: SimpleHTTPRequestHandler, path: Path, content_type: str, *, download: bool = False,
 ) -> None:
     try:
-        stat = path.stat()
+        stream = path.open("rb")
     except OSError:
         return http_responses._send_empty(handler, 404)
+    with stream:
+        return serve_open_media(handler, stream, os.fstat(stream.fileno()), content_type,
+                                download=download, filename=path.name)
+
+
+def serve_open_media(handler, stream, stat, content_type, *, download=False, filename=""):
     response = plan_media_response(
         handler, size=stat.st_size, mtime_ns=stat.st_mtime_ns, download=download,
     )
     response.send_headers(
         handler, content_type,
-        content_disposition=_download_content_disposition(path.name) if download else "",
+        content_disposition=_download_content_disposition(filename) if download else "",
     )
     if response.status not in {200, 206} or not http_responses._response_body_allowed(handler):
         return
     try:
-        with path.open("rb") as f:
-            f.seek(response.start)
-            remaining = response.length
-            while remaining > 0:
-                chunk = f.read(min(1024 * 256, remaining))
-                if not chunk:
-                    break
-                handler.wfile.write(chunk)
-                remaining -= len(chunk)
+        stream.seek(response.start)
+        remaining = response.length
+        while remaining > 0:
+            chunk = stream.read(min(1024 * 256, remaining))
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+            remaining -= len(chunk)
     except (BrokenPipeError, ConnectionResetError):
         return
 

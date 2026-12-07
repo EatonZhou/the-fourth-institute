@@ -2,11 +2,22 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal} from 'react-dom';
 import {connectZotero, ZOTERO_URL} from './zotero_adapter.js';
-import {useTranslation, TranslationResult} from './translation_panel.jsx';
+import {useTranslation, TranslationPanel, TranslationResult} from './translation_panel.jsx';
 import {readerOperations} from './reader_operations.js';
 import {translateSelection} from './translation_client.js';
 import {PaperChatMount} from './ai_panel.jsx';
 const t=value=>window.PortalI18n.t(value);
+
+// Article uses a native PDF.js selection, then the same panel, client and task as Paper.
+export function mountSelectionTranslation(container, {selection, principal, isCurrent}) {
+  const operations = readerOperations(principal, window.PortalToolClient);
+  const root = createRoot(container);
+  root.render(<TranslationPanel full selection={selection} mode="auto" isCurrent={isCurrent}
+    request={(input, mode, operationId, signal) => translateSelection({
+      selection: input, mode, operationId, signal, principal, operations,
+    })} />);
+  return () => root.unmount();
+}
 
 function ReaderSplit({content, width}) {
   const handle=useRef(null);

@@ -1,5 +1,6 @@
 """Article build and workspace HTTP routes."""
 
+import os
 import re
 import time
 from pathlib import Path
@@ -160,6 +161,14 @@ class ArticlesHttp:
         try:
             self.require_resource(article_id, self.session_actor(request) or "")
             path = article_build_results.compiled_article_pdf(article_id)
+            versions = parse_qs(parsed.query, keep_blank_values=True).get("artifact_version")
+            if versions is not None:
+                # Compare and stream the same open artifact even if a build replaces its path.
+                with path.open("rb") as stream:
+                    stat = os.fstat(stream.fileno())
+                    if versions != [article_build_results.pdf_version(stat)]:
+                        return self.respond(request, 409, {"error": "编译 PDF 版本已更新"})
+                    return http_files.serve_open_media(request, stream, stat, "application/pdf")
             return self.serve_media(request, path, "application/pdf")
         except PermissionError as exc:
             return self.respond(request, 403, {"error": str(exc)})

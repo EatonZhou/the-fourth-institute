@@ -1956,6 +1956,23 @@ body.articleOutlineResizing { cursor: row-resize; user-select: none; }
 
 .articlePdfView.articlePdfCompiling { visibility: hidden; }
 
+.articlePdfTranslation {
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: min(320px, 55%);
+  max-height: 85%;
+  z-index: 3;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.articlePdfTranslation header { display: flex; align-items: center; justify-content: space-between; }
+.articlePdfTranslation p { white-space: pre-wrap; }
+.articlePdfView:not(.active) ~ .articlePdfTranslation { display: none; }
+
 .articlePdfCompileStatus {
   position: absolute;
   left: 50%;

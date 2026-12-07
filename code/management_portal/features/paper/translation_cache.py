@@ -84,7 +84,7 @@ class TranslationCache:
                     facts["lineage_id"] = lineage_id
                 document = payload["context"].get("document") or {}
                 enqueue("translation", task_id, facts, connection=db,
-                        subject=document.get("paper_id", ""), actor=actor)
+                        subject=document.get("paper_id") or document.get("article_id", ""), actor=actor)
                 task_store.record(db, "paper-translation", task_id, values={"merge_key": key}, touch=False)
                 db.execute("INSERT INTO reader_translation_tasks(task_id,cache_key) VALUES (%s,%s)", (task_id,key))
         return {**self.get(context, task_id), 'cache': cache}

@@ -76,6 +76,64 @@ def test_catalog_matches_http_pdf_and_hidden_records(article, tmp_path, monkeypa
     assert identifier not in {row['id'] for row in ok('ListArticles')['articles']}
 
 
+def test_versioned_pdf_range_reads_original_open_file(article, tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    article_id, _, _ = article
+    monkeypatch.setattr(build_results, 'DEFAULT_BUILD_ROOT', tmp_path)
+    path = tmp_path / (article_id + '.pdf')
+    path.write_bytes(b'first document')
+    version = build_results.pdf_version(path.stat())
+    replacement = tmp_path / 'replacement.pdf'
+    replacement.write_bytes(b'other document')
+    handler = Mock(command='GET', headers={'Range': 'bytes=0-4'}, path='/pdf', wfile=BytesIO())
+    handler.end_headers.side_effect = lambda: replacement.replace(path)
+    reader = http_reader()
+    query = urlsplit('/pdf?artifact_version=' + version)
+    reader.pdf_read(handler, query, '', {'article_id': article_id})
+    handler.send_response.assert_called_once_with(206)
+    assert handler.wfile.getvalue() == b'first'
+    assert reader.pdf_read(handler, query, '', {'article_id': article_id})[0] == 409
+
+
+def test_compiled_translation_cache_rechecks_article_pdf_and_access(article, tmp_path, monkeypatch):
+    from management_portal.features.paper.reader_annotations import Conflict
+    from management_portal.features.paper.translation_service import ReaderTranslationService, authorize_translation_document
+    from tests.support.paper_translation_service_test_support import FakeGoogle, request
+
+    article_id, _, permissions = article
+    monkeypatch.setattr(build_results, 'DEFAULT_BUILD_ROOT', tmp_path)
+    pdf = tmp_path / (article_id + '.pdf')
+    pdf.write_bytes(b'first PDF')
+    version = build_results.load_article_build_report(article_id)['pdf_version']
+    service = ReaderTranslationService(authenticate=lambda user: user, authorize_document=authorize_translation_document,
+                                       configuration=lambda _: {}, execution=None, google=FakeGoogle())
+    selection = request('google')
+    selection['document'] = {'article_id': article_id, 'pdf_version': version}
+    def translate(op):
+        return service.request('alice', operation_id=op, request=selection)
+    first = translate('first')
+    assert first['status'] == 'succeeded' and translate('repeat')['cache'] == 'hit'
+    assert service.google.calls == 1
+    replacement = tmp_path / 'new.pdf'
+    replacement.write_bytes(b'other PDF')
+    replacement.replace(pdf)
+    with pytest.raises(Conflict):
+        service.get('alice', first['task_id'])
+    with pytest.raises(Conflict):
+        translate('old-selection')
+    assert http_reader().pdf_read(None, urlsplit('/?artifact_version=' + version), '', {'article_id': article_id})[0] == 409
+    selection['document']['pdf_version'] = build_results.pdf_version(pdf.stat())
+    second = translate('new-build')
+    assert second['task_id'] != first['task_id'] and service.google.calls == 2
+    permissions.deny('alice', article_id)
+    with pytest.raises((KeyError, PermissionError)):
+        service.get('alice', second['task_id'])
+    with pytest.raises((KeyError, PermissionError)):
+        translate('revoked')
+
+
 def test_tree_search_paging_primary_file_and_revocation(article):
     identifier, root, permissions = article
     build_store.save_settings(identifier, {'compiler': 'pdflatex', 'primary_file': 'other.tex',

@@ -66,7 +66,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
       else if (url.pathname.endsWith('/semantic')) data = { id, sections: [], labels: [], references: [] };
       else if (url.pathname.endsWith('/comments')) data = { id, threads: [] };
       else if (url.pathname.endsWith('/preferences')) data = { preferences: {} };
-      else if (/identity|current-user|\/me$/.test(url.pathname)) data = { username: 'fixture', user: { username: 'fixture' }, authenticated: true };
+      else if (/identity|current-user|\/me$/.test(url.pathname)) data = { username: 'fixture', principal: {id: 'fixture'}, user: { username: 'fixture' }, authenticated: true };
       res.setHeader('Content-Type', 'application/json');
       if (url.pathname.endsWith('/compile')) return setTimeout(() => res.end(JSON.stringify(data)), 5500);
       return res.end(JSON.stringify(data));
@@ -379,7 +379,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await full.route('**/api/instructions/execute', async route => {
       const {instruction, arguments: args} = route.request().postDataJSON();
       const id = args.article_id;
-      const build = {id, pdf_available: true, pdf_url: '/fixture.pdf', status: 'success', compiled_at: 'full-initial', diagnostics: []};
+      const build = {id, pdf_available: true, pdf_url: '/fixture.pdf', status: 'success', pdf_version: 'full-initial', compiled_at: 'full-initial', diagnostics: []};
       const reads = {
         ListArticleComments: {threads: [], actor: 'fixture', can_write: false},
         GetArticleBuild: {build},
@@ -388,10 +388,22 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
       };
       if (instruction === 'CompileArticle') {
         await new Promise(resolve => setTimeout(resolve, 5500));
-        return route.fulfill({json: {status: 'committed', result: {build: {...build, compiled_at: 'full-rebuilt'}}}});
+        return route.fulfill({json: {status: 'committed', result: {build: {...build, pdf_version: 'full-rebuilt', compiled_at: 'full-rebuilt'}}}});
       }
       if (!reads[instruction]) return route.fallback();
       return route.fulfill({json: {status: 'committed', result: reads[instruction]}});
+    });
+    const requests = [];
+    let finishFirst;
+    const firstResponse = new Promise(resolve => { finishFirst = resolve; });
+    await full.route('**/api/tools/execute', async route => {
+      const call = route.request().postDataJSON();
+      if (call.operation !== 'RequestPaperReaderTranslation') return route.fallback();
+      const req = call.arguments.request;
+      requests.push(req);
+      if (req.text === 'Pa') await firstResponse;
+      return route.fulfill({json: {status: 'committed', result: {task_id: 'task-' + requests.length,
+        status: 'succeeded', provider: 'google', text: '译文 ' + req.text}}});
     });
     await full.goto(origin + '/full?item=article_000000000001');
     await full.waitForFunction(() => document.querySelectorAll('#articlePdfDocument [data-pdf-page]').length === 5, null, { timeout: 10000 }).catch(async error => {
@@ -400,6 +412,24 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         notices: Array.from(document.querySelectorAll('[role="alert"],[data-portal-toast-stack]')).map(n => n.textContent),
       })) }));
     });
+    const selectText = async length => {
+      const span = full.locator('#articlePdfDocument .articlePdfText span').first();
+      await span.waitFor();
+      await span.evaluate((node, length) => {
+        const range = document.createRange();
+        range.setStart(node.firstChild, 0);
+        range.setEnd(node.firstChild, length);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+        node.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+      }, length);
+    };
+    await Promise.all([full.waitForRequest(req => req.url().endsWith('/api/tools/execute') &&
+      req.postDataJSON().arguments?.request?.text === 'Pa'), selectText(2)]);
+    await selectText(4);
+    await full.getByText('译文 Page', {exact:true}).waitFor({timeout:5000});
+    finishFirst();
+    assert.deepEqual(requests.map(r => [r.text, r.target_language, r.document]), ['Pa','Page'].map(text =>
+      [text, 'zh-CN', {article_id:'article_000000000001', pdf_version:'full-initial'}]));
     await full.evaluate(async () => {
       await window.ArticleWorkspaceReady;
       const host = document.getElementById('articlePdfView');
@@ -416,7 +446,8 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         const pages = Array.from(host.querySelectorAll('[data-pdf-page]')).filter(p => {
           const bounds = p.getBoundingClientRect(); return bounds.bottom > rect.top && bounds.top < rect.bottom;
         });
-        pdfFrameSamples.push({ top: host.scrollTop, old: pdfOldDocument === document.getElementById('articlePdfDocument'),
+        pdfFrameSamples.push({ translationClosed: document.getElementById('articlePdfTranslation').hidden,
+          top: host.scrollTop, old: pdfOldDocument === document.getElementById('articlePdfDocument'),
           busy, hidden: getComputedStyle(host).visibility === 'hidden',
           statusVisible: busy && status.getBoundingClientRect().width > 0,
           ready: pages.length > 0 && pages.every(p => p.dataset.pdfRenderState === 'done' && p.querySelector('canvas')) });
@@ -430,6 +461,8 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await full.waitForFunction(() => pdfOldDocument !== document.getElementById('articlePdfDocument') && !document.querySelector('[data-article-pdf-staging]'));
     await full.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const fullResult = await full.evaluate(() => { pdfSampling = false; return { frames: pdfFrameSamples, top: pdfTargetTop }; });
+    assert.ok(fullResult.frames.filter(frame => frame.busy || !frame.old).every(frame => frame.translationClosed),
+      'old translation is cleared during compilation and after the PDF swap');
     assert.ok(fullResult.frames.every(frame => Math.abs(frame.top - fullResult.top) < 2), JSON.stringify(fullResult));
     assert.ok(fullResult.frames.some(frame => frame.busy && frame.old), 'the actual compile button immediately shows status');
     assert.ok(fullResult.frames.filter(frame => frame.busy).every(frame => frame.hidden && frame.statusVisible),
