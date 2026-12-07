@@ -29,7 +29,7 @@ export default (() => {
   function createMenu() {
     const host = document.createElement("div");
     const menu = PortalDetailSurface.menu;
-    const tabs = [["settings", "Settings"], ["package", "Package"], ["members", "Members"], ["journal", "Work Journal"]]
+    const tabs = [["settings", "Settings"], ["runtime", "运行"], ["package", "Package"], ["members", "Members"], ["journal", "Work Journal"]]
       .map(([key, label]) => {
         const stem = key[0].toUpperCase() + key.slice(1);
         return { key, label, id: `scope${stem}Tab`, panel: `scope${stem}Panel` };
@@ -46,6 +46,7 @@ export default (() => {
         rail: menu.rail({ label: "Menu 分栏", tabs: menu.tabs(tabs, { attribute: "data-scope-tab", active: "settings" }) }),
         panels: `
             <section id="scopeSettingsPanel" role="tabpanel" aria-labelledby="scopeSettingsTab"></section>
+            <section id="scopeRuntimePanel" role="tabpanel" aria-labelledby="scopeRuntimeTab" hidden></section>
             <section id="scopePackagePanel" role="tabpanel" aria-labelledby="scopePackageTab" hidden></section>
             <section id="scopeMembersPanel" role="tabpanel" aria-labelledby="scopeMembersTab" hidden></section>
             <section id="scopeJournalPanel" role="tabpanel" aria-labelledby="scopeJournalTab" hidden></section>
@@ -56,7 +57,7 @@ export default (() => {
     document.body.append(modal);
     const $id = id => modal.querySelector(`#${CSS.escape(id)}`);
     const surface = PortalDetailSurface.mount(modal.querySelector("[data-portal-detail-surface]"));
-    const TABS = ["settings", "package", "members", "journal"];
+    const TABS = ["settings", "runtime", "package", "members", "journal"];
     // One context per opened scope; async work checks it is still current.
     let context = null;
     let options = {};
@@ -64,7 +65,7 @@ export default (() => {
     const panel = tab => $id(`scope${tab[0].toUpperCase()}${tab.slice(1)}Panel`);
     const tabButton = tab => modal.querySelector(`[data-scope-tab="${tab}"]`);
     const current = () => TABS.find(tab => tabButton(tab).getAttribute("aria-selected") === "true") || "settings";
-    const busy = () => Boolean(context?.busy);
+    const busy = () => Boolean(context?.busy || context?.runtimeView?.isBusy());
     const status = (node, message, tone = "") => { node.textContent = message; node.dataset.tone = tone; };
     const changed = async detail => {
       window.dispatchEvent(new CustomEvent("portal:scope-menu-changed", {detail}));
@@ -72,7 +73,7 @@ export default (() => {
     };
 
     async function switchTab(tab) {
-      if (busy()) { toast(t("权限操作正在处理，请稍后再试。"), "info"); return; }
+      if (busy()) { toast(t("设置正在保存，请稍后再试。"), "info"); return; }
       if (context?.avatarEditor?.isBusy()) { toast(t("头像正在保存，请稍后再试。"), "info"); return; }
       // Leaving Settings drops an unsaved avatar choice, and the portrait shows the saved one again.
       context?.avatarEditor?.close();
@@ -88,11 +89,19 @@ export default (() => {
       const owner = context;
       if (!owner) return;
       try {
-        await {settings: renderSettings, package: renderPackage, members: renderMembers, journal: renderJournal}[tab](owner);
+        await {settings: renderSettings, runtime: renderRuntime, package: renderPackage, members: renderMembers, journal: renderJournal}[tab](owner);
       } catch (error) {
         if (tab === "journal") owner.journal = null;
         if (owner === context) panel(tab).textContent = window.PortalI18n.text`读取失败：${error.message || error}`;
       }
+    }
+
+    function renderRuntime(owner) {
+      owner.runtimeView ||= mountBulkAccountSwitch(panel("runtime"), {
+        lineageId: owner.id, scopeTitle: identityTitle(owner),
+        onChanged: () => void changed({type: "settings", kind: owner.kind, id: owner.id})
+          .catch(error => toast(error.message || String(error), "error")),
+      });
     }
 
     // Settings: the avatar row, the registry fields of a Project or the metadata
@@ -127,7 +136,6 @@ export default (() => {
           </div>
           ${save}
         </form>
-        <div data-lineage-bulk-account-switch></div>
         <section class="menuRow" aria-label="Family">
           <div class="menuRowCopy"><strong>Family</strong><small>${family ? "解除整条 Lineage 的 Family，保留业务成员和子 Family。" : "将整条 Lineage 组成 Family；已有 Family 保留为子 Family，之后新建的成员自动加入。"}</small></div>
           <button class="portalButton is-compact" type="button" data-scope-family>${family ? "Unfamilize Lineage" : "Familize Lineage"}</button>
@@ -138,7 +146,6 @@ export default (() => {
           <button class="portalButton is-compact" type="button" data-scope-advanced>打开</button>
         </section>` : ""}`;
       const form = node.querySelector("form");
-      mountBulkAccountSwitch(node.querySelector("[data-lineage-bulk-account-switch]"), {lineageId: owner.id});
       form.title.value = lineage.title || "";
       form.description.value = lineage.description || "";
       form.leader_resident_id.value = lineage.leader_resident_id || "";
@@ -512,7 +519,7 @@ export default (() => {
       modal, openClass: "portalDialogOpen", backdropClose: true, escapeClose: true,
       onOpen: () => { modal.hidden = false; },
       beforeClose: () => !busy() && !context?.avatarEditor?.isBusy(),
-      onClose: () => { modal.hidden = true; stopMemberStates(context); context?.avatarEditor?.destroy(); context = null; TABS.forEach(tab => panel(tab).replaceChildren()); },
+      onClose: () => { modal.hidden = true; stopMemberStates(context); context?.avatarEditor?.destroy(); context?.runtimeView?.destroy(); context = null; TABS.forEach(tab => panel(tab).replaceChildren()); },
     });
     modal.querySelector("[data-portal-detail-close]").addEventListener("click", () => dialog.close());
     TABS.forEach(tab => tabButton(tab).addEventListener("click", () => void switchTab(tab)));
@@ -521,13 +528,15 @@ export default (() => {
 
     return {
       async open(next) {
-        if (busy()) { toast(t("权限操作正在处理，请稍后再试。"), "info"); return false; }
+        if (busy()) { toast(t("设置正在保存，请稍后再试。"), "info"); return false; }
         options = next;
         stopMemberStates(context);
         context?.avatarEditor?.destroy();
+        context?.runtimeView?.destroy();
         context = null;
         context = {kind: next.kind, id: next.id, record: next.record, busy: false, members: null, journal: null};
         tabButton("journal").hidden = next.kind === "project";
+        tabButton("runtime").hidden = next.kind === "project";
         context.avatar = avatarModule().then(() => window.PortalAvatarEditor.read(next.kind, next.id, {fresh: true})).catch(() => null);
         $id("scopeMenuPortrait").replaceChildren();
         renderIdentity(context);

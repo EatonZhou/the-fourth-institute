@@ -117,7 +117,6 @@ export default (() => {
       $id("nodeDescriptionReadout").hidden = false;
       $id("removeNodeBtn").hidden = !resident || Boolean(family);
       $id("nodeMenuFamilySettings").hidden = !family;
-      if (family) renderFamilySettings({residentId});
     }
     const $id = id => modal.id === id ? modal : modal.querySelector(`#${CSS.escape(id)}`);
     const societyService = window.PortalSocietyService.createClient();

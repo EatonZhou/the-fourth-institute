@@ -1,106 +1,269 @@
-const FIELDS = ["auto_switch_on_quota", "emergency_switch_on_quota"];
+const FIELDS = [
+  ["auto_switch_on_quota", "自动账号切换"],
+  ["switch_on_quota_close", "额度暂停时换号"],
+  ["emergency_switch_on_quota", "允许跨模型／账号种类"],
+];
 
 function targetResidents(lineage, familyFacadeId) {
   const families = new Map((lineage.function_blocks || []).filter(block => block.family?.facade)
-    .map(block => [block.family.facade, block.family]));
+    .map(block => [block.family.facade, { ...block.family, title: block.title }]));
   const nodes = new Map((lineage.nodes || []).map(node => [node.resident_id || node.id, node]));
-  const targets = new Set();
+  const targets = new Map();
   const visited = new Set();
-  const visit = id => {
+  const visit = (id, role = "成员", familyTitle = "") => {
     if (!id?.startsWith("resident_") || visited.has(id)) return;
     visited.add(id);
     const family = families.get(id);
-    if (family) [family.router, family.steward, ...(family.members || [])].forEach(visit);
-    else targets.add(id);
+    if (family) {
+      const title = family.title || nodes.get(id)?.title || id;
+      visit(family.router, "Router", title);
+      visit(family.steward, "Steward", title);
+      for (const member of family.members || []) visit(member, "成员", title);
+    } else if (nodes.has(id)) {
+      targets.set(id, {id, title: nodes.get(id).title || id, role, familyTitle});
+    }
   };
   if (familyFacadeId) {
     if (!families.has(familyFacadeId)) throw new Error(window.PortalI18n.t("Family 已不存在或不可访问。"));
     visit(familyFacadeId);
   } else {
-    nodes.forEach((_, id) => visit(id));
+    families.forEach((_, id) => visit(id));
+    nodes.forEach((_, id) => visit(id, "Resident"));
   }
-  return [...targets].map(id => ({id, title: nodes.get(id)?.title || id}));
+  return [...targets.values()];
 }
 
-export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId = ""}) {
-  host.innerHTML = window.PortalI18n.html`<details class="menuRow">
-    <summary><strong>批量设置账号切换</strong></summary>
-    <form class="menuRowEditor">
-      <p class="paneNote">${familyFacadeId ? "应用到当前 Family 的成员、Router、Steward 和子 Family 成员。" : "应用到当前 Lineage 的 Resident，包括各 Family 的运行成员。"}</p>
-      <fieldset class="scopeMenuFields">
-        <label class="portalField"><span>自动账号切换</span><select name="auto_switch_on_quota">
-          <option value="">保持现有设置</option><option value="on">开启</option><option value="off">关闭</option>
-        </select></label>
-        <label class="portalField"><span>允许切换为不同模型（含跨账号种类）</span><select name="emergency_switch_on_quota">
-          <option value="">保持现有设置</option><option value="on">开启</option><option value="off">关闭</option>
-        </select></label>
-        <button class="portalButton is-compact is-primary" type="submit" disabled>应用到全部成员</button>
+export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId = "", scopeTitle = "", onChanged}) {
+  const {t, text, html} = window.PortalI18n;
+  const esc = value => window.PortalUIPrimitives.escapeHtml(value);
+  const run = (name, args, options) => window.PortalInstructionClient.execute(name, args, options);
+  const scope = familyFacadeId ? "Family" : "Lineage";
+  const options = value => html`<option value="on"${value === true ? " selected" : ""}>开启</option><option value="off"${value === false ? " selected" : ""}>关闭</option>`;
+  host.innerHTML = html`<div class="scopeRuntime">
+    <header class="scopeRuntimeHeader"><div><h3>成员运行设置</h3><p class="scopeMenuNote">${esc(scopeTitle ? scope + " · " + scopeTitle : scope)}</p></div>
+      <button class="portalButton is-compact" type="button" data-reload>刷新</button></header>
+    <p class="scopeMenuNote">下表显示各成员当前保存的配置。范围默认策略与模板设置独立管理。</p>
+    <form class="scopeRuntimeBatch">
+      <fieldset>
+        <legend data-selection>已选择 0 位</legend>
+        ${FIELDS.map(([key, label]) => html`<label class="portalField"><span>${t(label)}</span><select name="${key}">
+          <option value="">保持现有设置</option>${options()}</select></label>`).join("")}
+        <button class="portalButton is-compact is-primary" type="submit" disabled>应用到所选成员</button>
       </fieldset>
-      <p class="scopeMenuStatus" role="status"></p><ul hidden></ul>
     </form>
-  </details>`;
-  const form = host.querySelector("form");
-  const fields = form.querySelector("fieldset");
-  const selects = FIELDS.map(name => form.elements.namedItem(name));
+    <p class="scopeMenuStatus" role="status"></p><ul class="scopeRuntimeFailures" hidden></ul>
+    <div class="scopeRuntimeScroll"><table class="scopeRuntimeTable">
+      <thead><tr><th><input type="checkbox" data-all aria-label="选择所有可编辑成员" disabled></th><th>成员</th>
+        ${FIELDS.map(([,label]) => `<th scope="col">${esc(t(label))}</th>`).join("")}<th>操作</th>
+      </tr></thead><tbody></tbody></table></div>
+  </div>`;
+  const find = selector => host.querySelector(selector);
+  const form = find("form"), body = find("tbody"), selectAll = find("[data-all]");
+  const reload = find("[data-reload]"), status = find("[role=status]"), failures = find("ul");
   const button = form.querySelector("button");
-  const status = form.querySelector("[role=status]");
-  const failures = form.querySelector("ul");
-  const updateButton = () => { button.disabled = !selects.some(select => select.value); };
-  form.addEventListener("change", updateButton);
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (fields.disabled || button.disabled) return;
-    const changes = Object.fromEntries(selects.filter(select => select.value)
-      .map(select => [select.name, select.value === "on"]));
-    const {execute} = window.PortalInstructionClient;
-    fields.disabled = true;
+  const selected = new Set();
+  const rows = new Map();
+  let busy = false, saving = false, disposed = false;
+  const isCurrent = () => !disposed && host.contains(body);
+  const line = (message, tone = "") => { status.textContent = message; status.dataset.tone = tone; };
+  const reason = error => error?.message || String(error);
+  const controls = container => [...container.querySelectorAll("select")];
+  const patch = container => Object.fromEntries(controls(container).filter(select => select.value)
+    .map(select => [select.name, select.value === "on"]));
+  const editable = row => row.current && row.current.allows?.UpdateResidentSettings !== false
+    && row.current.runtime_settings_access !== "read_only";
+  const same = (settings, key, value) => (settings[key] === true) === value;
+  const rowPatch = row => Object.fromEntries(Object.entries(patch(row.element))
+    .filter(([key, value]) => !same(row.current.settings, key, value)));
+
+  function syncControls() {
+    const eligible = [...rows.values()].filter(editable).length;
+    selectAll.checked = eligible > 0 && selected.size === eligible;
+    selectAll.indeterminate = selected.size > 0 && selected.size < eligible;
+    selectAll.disabled = busy || eligible === 0;
+    find("[data-selection]").textContent = text`已选择 ${selected.size} 位，共 ${rows.size} 位`;
+    form.querySelector("fieldset").disabled = busy;
+    button.disabled = busy || !selected.size || !Object.keys(patch(form)).length;
+    reload.disabled = busy;
+    for (const row of rows.values()) {
+      const writable = editable(row);
+      row.element.querySelector("[data-select]").disabled = busy || !writable;
+      controls(row.element).forEach(control => { control.disabled = busy || !writable; });
+      row.element.querySelector("[data-save]").disabled = busy || !writable || !Object.keys(rowPatch(row)).length;
+      row.element.querySelector("[data-details]").disabled = busy;
+    }
+  }
+
+  function renderRow(row) {
+    const element = row.element;
+    const title = esc(row.title);
+    element.innerHTML = html`<td><input type="checkbox" data-select aria-label="${esc(text`选择 ${row.title}`)}"${selected.has(row.id) ? " checked" : ""}></td>
+      <th scope="row"><strong>${title}</strong><small>${esc(t(row.role))}${row.familyTitle ? " · " + esc(row.familyTitle) : ""}</small>
+        <small data-row-error hidden></small></th>
+      ${FIELDS.map(([key, label]) => row.current ? `<td><select name="${key}" aria-label="${esc(row.title + " · " + t(label))}">${options(row.current.settings[key] === true)}</select></td>` : "<td>—</td>").join("")}
+      <td><div class="scopeRuntimeActions"><button class="portalButton is-compact" type="button" data-save>保存</button>
+      <button class="portalButton is-quiet is-compact" type="button" data-details>详情</button></div></td>`;
+    if (row.error) {
+      const error = element.querySelector("[data-row-error]");
+      error.textContent = row.error;
+      error.hidden = false;
+    }
+  }
+
+  async function getSettings(id) {
+    const current = await run("GetResidentSettings", {resident_id: id});
+    if (current.runtime_settings_resident_id !== id || !current.runtime_settings_revision || !current.settings) {
+      throw new Error(t("无法读取此成员的运行设置。"));
+    }
+    return current;
+  }
+
+  async function getTargets() {
+    if (!lineageId) throw new Error(t("无法确定此运行设置所属的 Lineage。"));
+    const {lineage} = await run("GetLineage", {lineage_id: lineageId});
+    if (!lineage) throw new Error(t("Lineage 已不存在或不可访问。"));
+    return targetResidents(lineage, familyFacadeId);
+  }
+
+  // Limit concurrent settings reads/writes when the Lineage has a large roster.
+  async function eachRow(items, action) {
+    const pending = items.values();
+    await Promise.all(Array.from({length: Math.min(6, items.length)}, async () => {
+      for (const row of pending) {
+        if (!isCurrent()) return;
+        await action(row);
+      }
+    }));
+  }
+
+  async function load() {
+    busy = true;
+    syncControls();
+    line(t("正在读取成员运行设置…"));
     failures.replaceChildren();
     failures.hidden = true;
-    status.textContent = window.PortalI18n.t("正在读取成员并保存设置…");
-    status.dataset.tone = "";
     try {
-      const {lineage} = await execute("GetLineage", {lineage_id: lineageId});
-      if (!lineage) throw new Error(window.PortalI18n.t("Lineage 已不存在或不可访问。"));
-      const targets = targetResidents(lineage, familyFacadeId);
-      let updated = 0, alreadySet = 0;
-      const errors = [];
-      for (const {id, title} of targets) {
+      const targets = await getTargets();
+      if (!isCurrent()) return;
+      const entries = targets.map(target => ({...target, current: null, error: "", element: document.createElement("tr")}));
+      rows.clear();
+      selected.clear();
+      for (const row of entries) {
+        row.element.dataset.resident = row.id;
+        rows.set(row.id, row);
+        renderRow(row);
+      }
+      body.replaceChildren(...entries.map(row => row.element));
+      syncControls();
+      await eachRow(entries, async row => {
+        try { row.current = await getSettings(row.id); }
+        catch (error) { row.error = reason(error); }
+        if (isCurrent()) renderRow(row);
+      });
+      if (isCurrent()) line(entries.length ? "" : t("这个范围内没有可配置的 Resident。"));
+    } catch (error) {
+      if (isCurrent()) line(reason(error), "error");
+    } finally {
+      busy = false;
+      if (isCurrent()) syncControls();
+    }
+  }
+
+  async function save(entries, changesFor) {
+    if (busy || !entries.length) return;
+    busy = true;
+    saving = true;
+    syncControls();
+    failures.replaceChildren();
+    failures.hidden = true;
+    line(text`正在保存 ${entries.length} 位成员的设置…`);
+    let updated = 0, alreadySet = 0;
+    const errors = new Map();
+    try {
+      const stillInScope = new Set((await getTargets()).map(row => row.id));
+      if (!isCurrent()) return;
+      await eachRow(entries, async row => {
         try {
-          const current = await execute("GetResidentSettings", {resident_id: id});
-          if (current.runtime_settings_resident_id !== id || !current.runtime_settings_revision) {
-            throw new Error(window.PortalI18n.t("无法读取此成员的运行设置。"));
+          if (!stillInScope.has(row.id)) throw new Error(t("成员已不在此范围。"));
+          const changes = changesFor(row);
+          const current = await getSettings(row.id);
+          if (!isCurrent()) return;
+          row.current = current;
+          const diff = Object.fromEntries(Object.entries(changes).filter(([key, value]) => !same(current.settings, key, value)));
+          if (!Object.keys(diff).length) { row.current = current; alreadySet++; return; }
+          await run("UpdateResidentSettings", {resident_id: row.id, changes: diff, expected_revision: current.runtime_settings_revision},
+            {idempotencyKey: `scope-runtime:${window.PortalUIPrimitives.randomUUID()}`});
+          window.PortalResidentProjection?.invalidate?.(row.id);
+          window.PortalResidentRuntimeController?.invalidate?.(row.id);
+          row.current = null;
+          row.current = await getSettings(row.id);
+          if (Object.entries(diff).some(([key, value]) => !same(row.current.settings, key, value))) {
+            throw new Error(t("回读值与提交值不一致，请刷新后核对。"));
           }
-          if (Object.entries(changes).every(([key, value]) => (current.settings[key] === true) === value)) {
-            alreadySet++;
-            continue;
-          }
-          await execute("UpdateResidentSettings", {
-            resident_id: id, changes, expected_revision: current.runtime_settings_revision,
-          }, {idempotencyKey: `bulk-account-switch:${window.PortalUIPrimitives.randomUUID()}`});
           updated++;
         } catch (error) {
-          errors.push({title, message: error.message || String(error)});
-          continue;
+          errors.set(row.id, reason(error));
+          if (!row.current) selected.delete(row.id);
+        } finally {
+          row.error = errors.get(row.id) || "";
+          if (isCurrent()) { renderRow(row); syncControls(); }
         }
-        window.PortalResidentProjection?.invalidate?.(id);
-        window.PortalResidentRuntimeController?.invalidate?.(id);
-      }
-      status.textContent = targets.length
-        ? window.PortalI18n.text`已更新 ${updated} 位，${alreadySet} 位原设置已符合，${errors.length} 位未更新。`
-        : window.PortalI18n.t("这个范围内没有可配置的 Resident。");
-      for (const {title, message} of errors) {
+      });
+      if (!isCurrent()) return;
+      for (const row of entries) {
+        if (!errors.has(row.id)) continue;
         const item = document.createElement("li");
-        item.textContent = window.PortalI18n.text`${title}：${message}`;
+        item.textContent = text`${row.title}：${errors.get(row.id)}`;
         failures.append(item);
       }
-      failures.hidden = errors.length === 0;
-      if (errors.length) status.dataset.tone = "error";
+      failures.hidden = !errors.size;
+      line(text`共 ${entries.length} 位，已更新 ${updated} 位，${alreadySet} 位原设置已符合，${errors.size} 位未确认更新。`, errors.size ? "error" : "success");
+      if (updated) onChanged?.();
     } catch (error) {
-      status.textContent = error.message || String(error);
-      status.dataset.tone = "error";
+      if (isCurrent()) line(reason(error), "error");
     } finally {
-      fields.disabled = false;
-      updateButton();
+      busy = false;
+      saving = false;
+      if (isCurrent()) syncControls();
+    }
+  }
+
+  body.addEventListener("change", event => {
+    const id = event.target.closest("tr")?.dataset.resident;
+    if (event.target.matches("[data-select]")) {
+      if (event.target.checked) selected.add(id);
+      else selected.delete(id);
+    }
+    syncControls();
+  });
+  body.addEventListener("click", event => {
+    const row = rows.get(event.target.closest("tr")?.dataset.resident);
+    if (!row) return;
+    if (event.target.closest("[data-save]")) {
+      const changes = rowPatch(row);
+      void save([row], () => changes);
+    } else if (!busy && event.target.closest("[data-details]")) {
+      void window.PortalNav.openResidentMenu({residentId: row.id, tab: "display"})
+        .catch(error => line(reason(error), "error"));
     }
   });
+  selectAll.addEventListener("change", () => {
+    selected.clear();
+    for (const row of rows.values()) {
+      const checked = selectAll.checked && editable(row);
+      if (checked) selected.add(row.id);
+      row.element.querySelector("[data-select]").checked = checked;
+    }
+    syncControls();
+  });
+  form.addEventListener("change", syncControls);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const changes = patch(form);
+    void save([...selected].map(id => rows.get(id)), () => changes);
+  });
+  reload.addEventListener("click", () => void load());
+  void load();
+  return {destroy() { disposed = true; host.replaceChildren(); }, isBusy: () => saving};
 }

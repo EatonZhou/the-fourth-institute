@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 5
+  number: 7
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-05T19:22:01Z"
+  updated_at: "2026-12-07T10:37:42Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -60,7 +60,11 @@ Family 默认折叠，显示门面卡片与鸽子图标。门面卡片采用叠�
 
 ## 门面 Settings 与结构操作
 
-门面没有独立模型会话。Settings 嵌入 Family 状态表，管理成员、Router、Steward 的真实运行设置和接单；切页或关闭时释放订阅。名称、目标、成员及路由参数由 UpdateFamily 修改，通用 UpdateFunctionBlock 对 Family 只调整坐标。
+门面没有独立模型会话。基本信息保留 Family 成员状态和结构管理。名称、目标、成员及路由参数由 UpdateFamily 修改，通用 UpdateFunctionBlock 对 Family 只调整坐标。
+
+Family 与 Lineage 的 Menu 在「运行」中提供同一成员配置表。Family 范围包含当前成员、Router、Steward 和子 Family 的运行成员，Lineage 范围包含整条 Lineage 的运行 Resident。门面不作为写入目标，角色和所属 Family 随成员显示。表中显示按成员保存的配置，范围默认策略和模板设置独立管理。
+
+自动账号切换、额度导致暂停接单时换号以及跨模型和账号种类许可支持逐行保存与勾选批改。逐行操作提交本行改动，批量操作只提交显式选择的字段。保存前核对范围和成员配置版本，按权限单独写入并回读。界面显示范围、人数、已更新、原值符合及未确认更新的成员与原因。完整的后端、账号与模型参数从该行的运行详情打开。
 
 结构操作明确区分：
 

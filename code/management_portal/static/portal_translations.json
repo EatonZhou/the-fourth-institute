@@ -1,4 +1,20 @@
 {
+  "成员运行设置": {"en":"Member runtime settings","zh-CN":"成员运行设置"},
+  "下表显示各成员当前保存的配置。范围默认策略与模板设置独立管理。": {"en":"The table shows saved member settings. Scope defaults and template settings are managed separately.","zh-CN":"下表显示各成员当前保存的配置。范围默认策略与模板设置独立管理。"},
+  "额度暂停时换号": {"en":"Switch when quota pauses intake","zh-CN":"额度暂停时换号"},
+  "允许跨模型／账号种类": {"en":"Allow other models or account types","zh-CN":"允许跨模型／账号种类"},
+  "已选择 0 位": {"en":"0 selected","zh-CN":"已选择 0 位"},
+  "已选择 {p0} 位，共 {p1} 位": {"en":"{p0} selected of {p1} members","zh-CN":"已选择 {p0} 位，共 {p1} 位"},
+  "应用到所选成员": {"en":"Apply to selected members","zh-CN":"应用到所选成员"},
+  "选择所有可编辑成员": {"en":"Select all editable members","zh-CN":"选择所有可编辑成员"},
+  "无法读取此成员的运行设置。": {"en":"Could not read this member’s runtime settings.","zh-CN":"无法读取此成员的运行设置。"},
+  "无法确定此运行设置所属的 Lineage。": {"en":"Could not determine the Lineage for these settings.","zh-CN":"无法确定此运行设置所属的 Lineage。"},
+  "正在读取成员运行设置…": {"en":"Loading member runtime settings…","zh-CN":"正在读取成员运行设置…"},
+  "正在保存 {p0} 位成员的设置…": {"en":"Saving settings for {p0} members…","zh-CN":"正在保存 {p0} 位成员的设置…"},
+  "成员已不在此范围。": {"en":"The member is no longer in this scope.","zh-CN":"成员已不在此范围。"},
+  "回读值与提交值不一致，请刷新后核对。": {"en":"The saved value differs from the submitted value. Refresh to check.","zh-CN":"回读值与提交值不一致，请刷新后核对。"},
+  "共 {p0} 位，已更新 {p1} 位，{p2} 位原设置已符合，{p3} 位未确认更新。": {"en":"{p0} members: {p1} updated, {p2} already matched, {p3} updates unconfirmed.","zh-CN":"共 {p0} 位，已更新 {p1} 位，{p2} 位原设置已符合，{p3} 位未确认更新。"},
+  "设置正在保存，请稍后再试。": {"en":"Settings are being saved. Try again shortly.","zh-CN":"设置正在保存，请稍后再试。"},
   "收尾失败": {
     "en": "Finalization failed",
     "zh-CN": "收尾失败"

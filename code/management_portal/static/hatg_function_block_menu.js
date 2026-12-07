@@ -1,5 +1,4 @@
 import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
-import mountBulkAccountSwitch from "./portal_bulk_account_switch.mjs";
 export const PortalHatgFunctionBlockMenu = (() => {
   // A Function Block's Menu: its objects and their status, who hears about
   // Effect failures, a Family's work guides and progress settings, and the
@@ -415,7 +414,6 @@ export const PortalHatgFunctionBlockMenu = (() => {
       const selected = new Set();
       const editor = document.createElement("section");
       editor.className = "functionBlockObjectEditor";
-      const bulkAccountSwitch = document.createElement("div");
       const draw = () => {
         if (disposed) return;
         const previousWorkflow = root.querySelector(".familyWorkflowOwnership");
@@ -446,7 +444,7 @@ export const PortalHatgFunctionBlockMenu = (() => {
         <section class="functionBlockSource"><div><h3>来源模板</h3><p>${esc(sourceTitle)}</p></div>${sourceTemplate ? '<button class="portalButton is-quiet" type="button" data-function-block-source>查看来源模板</button>' : ""}</section>
         ${functionBlockDutyHtml(block)}
         ${functionBlockInsideResidentsHtml(block)}
-        ${roles ? '<div data-family-block-account-switch></div>' : ''}
+        ${roles?.facade ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-family-runtime>运行设置</button>` : ''}
         ${functionBlockOverviewWorkflowHtml(block, readonly, taskDrafts, expandedTasks)}
         <div class="functionBlockInstanceActions">
           ${block.duty ? '<button class="portalButton" type="button" data-duty-workshop>在工坊中编辑</button>' : ''}
@@ -457,16 +455,14 @@ export const PortalHatgFunctionBlockMenu = (() => {
           roles ? familyWorkflowHtml(block, workflowDraft, readonly, workflowError) : "") : window.PortalI18n.html`<p>打开本页会自动消除当前错误提醒，保留错误与运行记录；新的失败会再次提示。成功运行或修正配置后，对应问题会自动移出当前清单。</p>${functionBlockInsideResidentsHtml(block)}${issueRows || '<p data-block-no-issues>当前没有问题。</p>'}`}
         <div data-block-object-editor></div>
       </div></div>`;
-        const accountSwitchHost = root.querySelector("[data-family-block-account-switch]");
-        if (accountSwitchHost) {
-          if (!bulkAccountSwitch.childElementCount) mountBulkAccountSwitch(bulkAccountSwitch, {lineageId: menuLineageId, familyFacadeId: roles.facade});
-          accountSwitchHost.append(bulkAccountSwitch);
-        }
         const action = (selector, callback, closing = true) => root.querySelector(selector)?.addEventListener("click", () => {
           if (closing) close();
           Promise.resolve().then(callback).catch(error => toast(error.message || String(error), "error"));
         });
         action('[data-duty-workshop]',() => window.PortalNav.openPage(`/lineage?${new URLSearchParams({lineage:menuLineageId,view:'hatg',duty:block.id})}`));
+        action('[data-family-runtime]', () => window.PortalNav.openResidentMenu({
+          ...residentMenuHandlers(), lineage: state.lineage, residentId: roles.facade, tab: "display",
+        }));
         const workflowForm = root.querySelector("[data-family-workflow-form]");
         if (workflowForm) {
           const draft = workflowDraft;

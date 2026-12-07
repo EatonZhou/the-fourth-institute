@@ -1,3 +1,4 @@
+import mountBulkAccountSwitch from "./portal_bulk_account_switch.mjs";
 export default (() => {
   "use strict";
 
@@ -196,7 +197,7 @@ export default (() => {
       renderNodeSettingsTab(tab);
       const node = nodeSettingsNode();
       if (!node) return;
-      if (["display", "tools", "harness"].includes(tab)) showRouterLink(tab);
+      if (["tools", "harness"].includes(tab)) showRouterLink(tab);
       if (tab === "mailbox") {
         nodeMailboxInstance = window.PortalMailboxPanel?.mount({
           container: $id("nodeMailboxPanel"),
@@ -237,7 +238,19 @@ export default (() => {
         }) || null;
         return;
       }
-      if (tab === "display") { await loadNodeMenuRuntime(); return; }
+      if (tab === "display") {
+        const context = menuState.nodeMenuContext;
+        if (context.family) {
+          nodeEditorInstance = mountBulkAccountSwitch($id("nodeMenuRuntime"), {
+            lineageId: context.lineageId, familyFacadeId: context.residentId, scopeTitle: context.node.title,
+            onChanged: () => void changed({type: "settings", residentId: context.residentId, lineageId: context.lineageId})
+              .catch(error => toast(error.message || String(error), "error")),
+          });
+        } else {
+          await loadNodeMenuRuntime();
+        }
+        return;
+      }
       if (tab === "details") {
         const epoch = nodeEditorEpoch;
         const panel = panelOf(tabs.get(tab));

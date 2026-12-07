@@ -67,3 +67,14 @@ def test_resident_menu_bulk_account_switch_saves_against_fresh_revision():
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_scope_runtime_settings_browser():
+    runtime = Path(__file__).resolve().parents[3] / 'management_portal/features/test_framework/tau_runtime/node_modules/playwright'
+    if not runtime.is_dir():
+        pytest.skip('requires the Portal browser test runtime')
+    result = subprocess.run(
+        ['node', str(Path(__file__).resolve().parents[1] / "javascript/scope_runtime_settings.browser.cjs")],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
