@@ -129,7 +129,7 @@ def advance_duty(database, fid, rid, mid, kind="recovery"):
     assert run_inline(jobs.DUTY, row["task_id"], run)
 
 
-def test_receipt_events_escalate_and_stop(configured_family, monkeypatch):
+def test_receipt_events_stop_without_human_alert(configured_family, monkeypatch, caplog):
     from management_portal.society_service.family import maintenance
     from management_portal.society_service.resident.conversation_stream import get_repository
     from management_portal.society_service.state_store import get_lineage_data_store
@@ -162,7 +162,9 @@ def test_receipt_events_escalate_and_stop(configured_family, monkeypatch):
         assert "${" not in sent[-1]["content_parts"][0]["text"]
         repo.set_input_state(family["steward"], sent[-1]["message_id"], "completed")
     advance_duty(database, block["id"], rid, mid)
-    assert len(alerts) == 1 and mid in alerts[0]["message"]
+    assert not alerts
+    assert mid in caplog.text
+    assert repo.input_state(rid, mid)["state"] == "failed"
     with database.read() as c:
         assert not jobs.current(c, jobs.DUTY, (block["id"], rid, mid, "recovery"))
         assert not jobs.current(c, jobs.NOTICE, (block["id"],))
@@ -394,7 +396,7 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
     repo.append_message(steward, reply)
     repo.set_input_state(steward, notice_id, "completed")
     advance_duty(db, block["id"], rid, mid)
-    assert len(alerts) == int(disposition not in {"legacy", "verified"})
+    assert not alerts
     assert repo.input_state(rid, mid)["state"] == ("completed" if disposition == "verified" else "failed")
     with db.read() as c:
         assert not jobs.current(c, jobs.DUTY, (block["id"], rid, mid, "recovery"))
@@ -481,7 +483,7 @@ def test_steward_inputs_do_not_wait_behind_unrelated_recovery(configured_family,
     alerts = []
     monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
     advance_duty(db, block["id"], steward, mid)
-    assert mid in alerts[0]["message"]
+    assert not alerts
     assert repo.input_state(steward, mid)["state"] == "failed"
     with db.read() as c:
         assert jobs.current(c, jobs.NOTICE, (block["id"],))["payload"]["notice_id"] == "review"

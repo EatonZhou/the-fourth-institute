@@ -255,14 +255,9 @@ def recover(database, repo, item, family, states):
             text += f" Steward 已提交复核结果，见 {notice['steward']} 的输入 {notice['notice_id']}。"
         notice_id = identity(item, "escalation")
         if recipients:
-            create_notification(
-                family["lineage_id"],
-                title="Family 需要恢复协助",
-                message=text,
-                recipients=recipients,
-                severity="error",
-                created_by=family["facade"],
-                notification_id=notice_id,
+            logging.getLogger(__name__).warning(
+                "Family recovery assistance notification paused (%s, %s): %s",
+                item["family_id"], notice_id, text,
             )
         else:
             send(family, family["router"], "family-escalation", envelope(notice_id, text))

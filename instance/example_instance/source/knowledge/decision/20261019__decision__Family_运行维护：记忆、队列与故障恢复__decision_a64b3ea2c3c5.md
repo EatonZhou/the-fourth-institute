@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 46
+  number: 47
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-06T08:18:09Z"
+  updated_at: "2026-12-07T14:25:04Z"
   updated_by:
     user: ""
     agent: "resident_4b1da6140cf2"
@@ -168,7 +168,7 @@ Execution 的 ListProviderAccounts 为可执行 Agent 账号提供 migration_typ
 
 ## 升级、显示与保障边界
 
-已确认的故障需要升级或恢复用尽时，平台记录诊断并通知 Family 的实际真人创建人 human_familizer_id。持续角色故障不把最近发言者、owner 或 Project 管理员当作创建人。缺少创建人时保留待升级状态并显示缺失，不能声称已经通知；普通业务需要人类决定时，先追溯本次工作的真人发起人，缺少时再用创建人。
+恢复监督到达人工升级条件时，暂停发送「Family 需要恢复协助」收件箱通知。平台保留原输入状态、恢复回执和升级诊断，已有的内部 Router 回退仍按原规则处理。Steward 额度不足和值守任务失败有独立的通知条件。持续角色故障使用 Family 的实际真人创建人。普通业务需要人类决定时，先追溯本次工作的真人发起人，缺少时再用创建人。
 
 门面转交只处理请求归属与投递。遇到历史额度复核时，沿同一原请求和目标重试，保留原观测和已提交回执。取消、成员名册、附件授权和幂等规则继续约束投递。角色健康合并真实 Session 绑定、接单状态及迁移和恢复记录，并独立显示缺失角色、执行服务不可达与缺少联系人。
 
