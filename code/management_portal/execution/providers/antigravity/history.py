@@ -93,6 +93,23 @@ def _read_steps(env, sid, after_idx=-1):
     return int(rows[-1][0]), steps
 
 
+def _native_tail(env, sid):
+    """Return (index, committed error) from the native step stream for this session."""
+    home = env.get("GEMINI_HOME")
+    if not home or not sid or Path(sid).name != sid:
+        return None
+    db = Path(home) / "antigravity-acp" / "conversations" / f"{sid}.db"
+    if not db.exists():
+        return (-1, False)
+    try:
+        with closing(sqlite3.connect(db.absolute().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+            row = conn.execute("SELECT idx, step_type, status FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return None
+    # Cortex error-report step (17), committed (3).
+    return (row[0], row[1:] == (17, 3)) if row else (-1, False)
+
+
 def _latest_checkpoint(env, sid):
     """Read the committed Cortex checkpoint, never a model reply or a usage estimate."""
     if not sid or Path(sid).name != sid:

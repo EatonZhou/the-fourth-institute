@@ -20,7 +20,7 @@ from . import cli as antigravity_cli
 from ...backend_contracts import BackendResult
 from ...context.seed import context_seed, quote_context_seed, seed_reached_provider
 from ...native.harness_tools import prepare_tools
-from .history import _read_steps, _latest_checkpoint
+from .history import _read_steps, _latest_checkpoint, _native_tail
 from ..turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
 from ...resident.capability_assembly import require_offered_tools
 from ...native.socket_backend import _report_tool_events, _observe_tool_edit_artifacts, record_native_compaction
@@ -451,10 +451,15 @@ class AntigravityCliBackend:
                 if not turn.compact and session_features_enabled("antigravity"):
                     turn.input_pump = stack.enter_context(TurnInputPump(context=turn.context,
                         event_processor=getattr(turn.invocation, "provider_event_processor", None), deliver=steer, settle_inflight=True))
+                baseline = _native_tail(turn.env, turn.sid)
                 result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": content},
                                      timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
             if canonical_status_spelling(str(result.get("stopReason") or "")) == "cancelled" or turn.context.is_cancelled():
                 raise InterruptedError("Antigravity turn cancelled")
+            tail = _native_tail(turn.env, turn.sid)
+            if baseline is not None and tail is not None and tail[0] > baseline[0] and tail[1]:
+                turn.accept()
+                raise RuntimeError("Antigravity terminated the turn with a native error report")
             if turn.request.operation == "turn" and (turn.after_tool or not "".join(turn.text_parts).strip()):
                 turn.accept()
                 raise ProviderTurnEnded("missing_final_response", input_received=True)

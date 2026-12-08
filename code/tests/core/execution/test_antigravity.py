@@ -1005,3 +1005,34 @@ def test_missing_reply_ends_execution_before_same_session_continuation(agent, mo
     result = backend.execute(invocation(agent, successor.prompt, sid=sid, execution=successor.execution_id), context()[0])
     assert result.backend_session_id == sid
     assert result.output["message"] == "continue"
+
+
+@pytest.mark.parametrize("new_error", [True, False])
+def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_error):
+    import sqlite3
+
+    store = agent / "antigravity-acp" / "conversations"
+    store.mkdir(parents=True)
+    sid = "google-session-1"
+    with sqlite3.connect(store / f"{sid}.db") as db:
+        db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER)")
+        db.execute("INSERT INTO steps VALUES (4, 17, 3)")
+    original = AcpClient.call
+
+    def call(client, method, params, **kwargs):
+        result = original(client, method, params, **kwargs)
+        if method == "session/prompt" and new_error:
+            with sqlite3.connect(store / f"{sid}.db") as db:
+                db.execute("INSERT INTO steps VALUES (5, 17, 3)")
+        return result
+
+    monkeypatch.setattr(AcpClient, "call", call)
+    warning = "⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument."
+    backend = AntigravityBackend()
+    if new_error:
+        with pytest.raises(RuntimeError, match="native error report"):
+            backend.execute(invocation(agent, warning, sid=sid), context()[0])
+    else:
+        result = backend.execute(invocation(agent, warning, sid=sid), context()[0])
+        assert result.output["message"] == warning
+    assert sum(r["method"] == "session/prompt" for r in requests(agent)) == 1
