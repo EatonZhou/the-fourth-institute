@@ -184,6 +184,7 @@ def read_agent_context(
     connection: Any, agent_id: str, *, before_message_id: str = "", through_message_id: str = "",
     through_turn_id: str = "", provider_session_ref: str = "", respect_latest_reset: bool = False,
     recent_turns: int = 0, require_round_count: bool = False, binding_id: str = "", references_only: bool = False,
+    mailbox_pending: bool = False,
 ) -> dict[str, Any]:
     trace = agent_trace(connection, agent_id)
     if trace is None:
@@ -208,9 +209,12 @@ def read_agent_context(
             before = window[2] + 1
     if before_message_id:
         member = chat_member(connection, sequence_id, before_message_id)
-        if member is None:
+        if member is not None:
+            before = int(member["ordinal"])
+        elif not mailbox_pending:
             raise ValueError("Context input boundary is not in the Agent trace")
-        before = int(member["ordinal"])
+        # A waiting input follows this snapshot's tail. If it was placed
+        # concurrently, its actual ordinal above already excludes it.
     if through_message_id:
         member = chat_member(connection, sequence_id, through_message_id)
         if member is None:
@@ -402,13 +406,14 @@ class AgentContexts:
                 recent_turns=recent_turns, require_round_count=require_round_count, references_only=references_only,
             )
 
-    def delivery_context_snapshot(self, agent_id: str, *, message_id: str, binding_id: str = "") -> dict[str, Any]:
+    def delivery_context_snapshot(self, agent_id: str, *, message_id: str, binding_id: str = "", mailbox_pending: bool = False) -> dict[str, Any]:
         """Read contextual input predecessors within the current reset window."""
         if message_id:
             self.chat.chat_traces([agent_id])
         with self.database.snapshot() as connection:
             return read_agent_context(
                 connection, agent_id, before_message_id=message_id, respect_latest_reset=True, binding_id=binding_id,
+                mailbox_pending=mailbox_pending,
             )
 
     def insert_import_checkpoint(self, agent_id, *, source_ids, segment_id, items, serialize,

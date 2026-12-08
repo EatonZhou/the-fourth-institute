@@ -435,8 +435,9 @@ class AgentDataStore:
             recent_turns=recent_turns, require_round_count=require_round_count, references_only=references_only,
         )
 
-    def delivery_context_snapshot(self, agent_id: str, *, message_id: str, binding_id: str = "") -> dict[str, Any]:
-        return self.contexts.delivery_context_snapshot(agent_id, message_id=message_id, binding_id=binding_id)
+    def delivery_context_snapshot(self, agent_id: str, *, message_id: str, binding_id: str = "", mailbox_pending: bool = False) -> dict[str, Any]:
+        return self.contexts.delivery_context_snapshot(agent_id, message_id=message_id, binding_id=binding_id,
+                                                       mailbox_pending=mailbox_pending)
 
     def context_evidence_snapshot(self, agent_id: str) -> dict[str, Any]:
         return self.contexts.context_evidence_snapshot(agent_id)

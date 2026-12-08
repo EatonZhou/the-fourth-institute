@@ -126,6 +126,32 @@ def test_context_reads_preserve_absent_and_typed_results_over_the_socket(isolate
     finally:
         _close(server, thread)
 
+def test_delivery_context_tracks_mailbox_input_before_and_after_placement(resident_record):
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from management_portal.society_service.resident import conversation_stream
+
+    rid = resident_record["resident_id"]
+    repo = conversation_stream.get_repository()
+    store = get_agent_data_store()
+    prior = store.put_segment(segment_type="model", content="previous reply")
+    store.append_agent_segments(rid, [prior], actor_ref="test")
+    message = {"message_id": "waiting", "role": "user", "author_id": "alice",
+               "created_at": "2026-12-08T07:56:13Z", "content_parts": [{"type": "text", "text": "next"}]}
+    repo.accept_user_message(rid, message)
+    def history():
+        return [s["segment_id"] for s in execution_client.delivery_context_snapshot(
+            rid, message_id="waiting")["segments"]]
+    assert history() == [prior]
+    assert repo.waiting(rid, "waiting")
+    repo.commit_user_message(rid, message)
+    later = store.put_segment(segment_type="model", content="later reply")
+    store.append_agent_segments(rid, [later], actor_ref="test")
+    assert history() == [prior]
+    # The input may have been placed after Society sampled the mailbox.
+    snapshot = store.delivery_context_snapshot(rid, message_id="waiting", mailbox_pending=True)
+    assert [s["segment_id"] for s in snapshot["segments"]] == [prior]
+
+
 def test_society_append_group_rolls_back_and_replays_over_socket(resident_record, monkeypatch):
     from management_portal.execution.agent_data.data_store import get_agent_data_store
     from management_portal.society_service.resident import conversation_stream
