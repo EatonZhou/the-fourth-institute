@@ -615,28 +615,33 @@
 .scopeMenuNote { margin:0; color:var(--muted); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
 .scopeMenuEmpty { margin:0; padding:6px 0; color:var(--muted); font-size:12px; }
 
-.nodeSettingsSurface:has(#nodeDisplayPanel:not([hidden]) .scopeRuntime, #scopeRuntimePanel:not([hidden]) .scopeRuntime) {
-  --portal-detail-width: 1040px;
-  height: min(92dvh, 740px);
-}
-.scopeRuntime { display:grid; gap:12px; min-width:0; }
-.scopeRuntimeHeader { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.scopeRuntimeHeader h3 { margin:0 0 3px; }
-.scopeRuntimeBatch fieldset { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin:0; padding:8px 12px 12px; min-width:0; border:1px solid var(--border); border-radius:10px; }
+.scopeRuntime { display:grid; gap:10px; min-width:0; font-size:12px; line-height:1.4; }
+.scopeRuntimeHeader { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.scopeRuntimeHeader h3 { margin:0 0 2px; font-size:14px; }
+.scopeRuntimeBatch fieldset { display:flex; flex-wrap:wrap; align-items:end; gap:6px 8px; margin:0; padding:6px 8px 8px; min-width:0; border:1px solid var(--border); border-radius:8px; }
 .scopeRuntimeBatch legend { padding:0 5px; font-size:12px; color:var(--muted); }
-.scopeRuntimeBatch .portalField { flex:1 1 145px; min-width:0; }
-.scopeRuntimeScroll { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
-.scopeRuntimeTable { width:100%; min-width:620px; border-collapse:collapse; text-align:start; }
+.scopeRuntimeBatch .portalField { flex:1 1 117px; min-width:0; font-size:12px; }
+.scopeRuntime .portalButton.is-compact { min-height:26px; padding:3px 7px; font-size:12px; }
+.scopeRuntimeScroll { min-width:0; overflow-x:auto; border:1px solid var(--border); border-radius:8px; }
+.scopeRuntimeScroll:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.scopeRuntimeTable { width:100%; min-width:520px; table-layout:fixed; border-collapse:collapse; text-align:start; }
 .scopeRuntimeTable thead { background:color-mix(in srgb, var(--muted) 9%, transparent); color:var(--muted); }
-.scopeRuntimeTable th, .scopeRuntimeTable td { padding:8px 9px; text-align:start; vertical-align:middle; }
-.scopeRuntimeTable thead th { font-size:12px; font-weight:600; }
-.scopeRuntimeTable tbody tr + tr { border-top:1px solid var(--border); }
+.scopeRuntimeTable th, .scopeRuntimeTable td { padding:5px 6px; text-align:start; vertical-align:middle; }
+.scopeRuntimeTable thead th { font-size:11px; font-weight:600; }
+.scopeRuntimeTable thead th:first-child { width:28px; }
+.scopeRuntimeTable thead th:nth-child(3), .scopeRuntimeTable thead th:nth-child(4) { width:88px; }
+.scopeRuntimeTable thead th:nth-child(5) { width:116px; }
+.scopeRuntimeTable thead th:last-child { width:88px; }
+.scopeRuntimeTable [type="checkbox"] { width:13px; height:13px; margin:0; vertical-align:middle; accent-color:var(--accent); }
+.scopeRuntimeTable tbody tr { border-top:1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.scopeRuntimeTable tbody tr:hover { background:color-mix(in srgb, var(--muted) 5%, transparent); }
 .scopeRuntimeTable tbody tr:has([data-select]:checked) { background:color-mix(in srgb, var(--accent) 7%, transparent); }
 .scopeRuntimeTable tbody th { overflow-wrap:anywhere; }
-.scopeRuntimeTable small { display:block; color:var(--muted); font-weight:400; }
+.scopeRuntimeTable tbody strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.scopeRuntimeTable small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
 .scopeRuntimeTable small[hidden] { display:none; }
-.scopeRuntimeTable select { width:100%; min-width:66px; padding:5px 6px; color:inherit; background:var(--surface, Canvas); border:1px solid var(--border); border-radius:6px; font:inherit; }
-.scopeRuntimeActions { display:flex; gap:3px; white-space:nowrap; }
+.scopeRuntimeBatch .portalField select, .scopeRuntimeTable select { box-sizing:border-box; width:100%; min-width:0; min-height:26px; padding:3px 5px; color:inherit; background:var(--panel, Canvas); border:1px solid var(--border); border-radius:5px; font:inherit; }
+.scopeRuntimeActions { display:flex; gap:2px; white-space:nowrap; }
 .scopeRuntimeFailures, .scopeRuntimeTable [data-row-error] { color:var(--danger, #c62828); }
 .scopeRuntimeFailures { margin:0; padding-inline-start:21px; }
 

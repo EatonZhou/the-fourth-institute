@@ -42,7 +42,6 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
   host.innerHTML = html`<div class="scopeRuntime">
     <header class="scopeRuntimeHeader"><div><h3>成员运行设置</h3><p class="scopeMenuNote">${esc(scopeTitle ? scope + " · " + scopeTitle : scope)}</p></div>
       <button class="portalButton is-compact" type="button" data-reload>刷新</button></header>
-    <p class="scopeMenuNote">下表显示各成员当前保存的配置。范围默认策略与模板设置独立管理。</p>
     <form class="scopeRuntimeBatch">
       <fieldset>
         <legend data-selection>已选择 0 位</legend>
@@ -52,7 +51,7 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
       </fieldset>
     </form>
     <p class="scopeMenuStatus" role="status"></p><ul class="scopeRuntimeFailures" hidden></ul>
-    <div class="scopeRuntimeScroll"><table class="scopeRuntimeTable">
+    <div class="scopeRuntimeScroll" role="region" aria-label="成员设置表" tabindex="0"><table class="scopeRuntimeTable">
       <thead><tr><th><input type="checkbox" data-all aria-label="选择所有可编辑成员" disabled></th><th>成员</th>
         ${FIELDS.map(([,label]) => `<th scope="col">${esc(t(label))}</th>`).join("")}<th>操作</th>
       </tr></thead><tbody></tbody></table></div>
@@ -103,7 +102,7 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
     const element = row.element;
     const title = esc(row.title);
     element.innerHTML = html`<td><input type="checkbox" data-select aria-label="${esc(text`选择 ${row.title}`)}"${selected.has(row.id) ? " checked" : ""}></td>
-      <th scope="row"><strong>${title}</strong><small>${esc(t(row.role))}${row.familyTitle ? " · " + esc(row.familyTitle) : ""}</small>
+      <th scope="row"><strong title="${title}">${title}</strong><small>${esc(t(row.role))}${row.familyTitle ? " · " + esc(row.familyTitle) : ""}</small>
         <small data-row-error hidden></small></th>
       ${FIELDS.map(([key, label]) => row.current ? `<td><select name="${key}" aria-label="${esc(row.title + " · " + t(label))}">${options(row.current.settings[key] === true)}</select></td>` : "<td>—</td>").join("")}
       <td><div class="scopeRuntimeActions"><button class="portalButton is-compact" type="button" data-save>保存</button>
@@ -222,7 +221,16 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
         failures.append(item);
       }
       failures.hidden = !errors.size;
-      line(text`共 ${entries.length} 位，已更新 ${updated} 位，${alreadySet} 位原设置已符合，${errors.size} 位未确认更新。`, errors.size ? "error" : "success");
+      if (alreadySet === entries.length) {
+        line(text`${alreadySet} 位成员的设置均已符合，无需更新。`, "success");
+      } else {
+        const outcomes = [
+          updated && text`已更新 ${updated} 位`,
+          alreadySet && text`${alreadySet} 位原设置已符合`,
+          errors.size && text`${errors.size} 位未确认更新`,
+        ].filter(Boolean);
+        line(text`${outcomes.join(t("，"))}。`, errors.size ? "error" : "success");
+      }
       if (updated) onChanged?.();
     } catch (error) {
       if (isCurrent()) line(reason(error), "error");

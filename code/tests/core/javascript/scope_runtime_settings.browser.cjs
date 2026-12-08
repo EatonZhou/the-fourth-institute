@@ -100,11 +100,20 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
 
     await page.evaluate(() => openFamily());
     assert.equal(await page.locator('#nodeIdentityPanel .scopeRuntime').count(), 0);
+    const cardSize = surface => surface.evaluate(element => {
+      const {width, height} = element.getBoundingClientRect();
+      return {width, height};
+    });
+    const familySurface = page.locator('#nodeSettingsModal .nodeSettingsSurface');
+    const familySize = await cardSize(familySurface);
     await page.locator('[data-resident-tab="display"]').click();
     const family = page.locator('#nodeMenuRuntime .scopeRuntime');
     await row(family, 'router').locator('[data-select]:enabled').waitFor();
     assert.equal(await family.locator('tbody tr').count(), 6);
+    assert.deepEqual(await cardSize(familySurface), familySize);
     assert.match(await row(family, 'nestedRouter').innerText(), /Router.*资料小组/s);
+    await updateSelected(family, [], 'emergency_switch_on_quota', 'on', '6 位成员的设置均已符合，无需更新。');
+    assert.equal(await page.evaluate(() => writes.length), 0);
     await updateRow(family, 'router', 'switch_on_quota_close', 'on');
     await updateSelected(family, ['analyst','steward'], 'auto_switch_on_quota', 'on', '1 位未确认更新');
     assert.match(await family.locator('ul').innerText(), /Steward.*无权修改/);
@@ -115,10 +124,13 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
 
     await page.evaluate(() => openLineage());
     assert.equal(await page.locator('#scopeSettingsPanel .scopeRuntime').count(), 0);
+    const lineageSurface = page.locator('#scopeMenuModal .nodeSettingsSurface');
+    const lineageSize = await cardSize(lineageSurface);
     await page.locator('[data-scope-tab="runtime"]').click();
     const lineage = page.locator('#scopeRuntimePanel .scopeRuntime');
     await row(lineage, 'outside').locator('[data-select]:enabled').waitFor();
     assert.equal(await lineage.locator('tbody tr').count(), 7);
+    assert.deepEqual(await cardSize(lineageSurface), lineageSize);
     assert.equal(await field(row(lineage,'router'), 'switch_on_quota_close').inputValue(), 'on');
     await updateRow(lineage, 'outside', 'auto_switch_on_quota', 'on');
     await updateSelected(lineage, ['writer','outside'], 'emergency_switch_on_quota', 'off', '已更新 2 位');
@@ -133,6 +145,9 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       const lastWrite = calls.findLastIndex(([name,args]) => name === 'UpdateResidentSettings' && args.resident_id === id);
       assert.ok(calls.slice(lastWrite + 1).some(([name,args]) => name === 'GetResidentSettings' && args.resident_id === id));
     }
+    await page.setViewportSize({width:600, height:760});
+    assert.ok(await lineage.locator('.scopeRuntimeScroll').evaluate(element => element.scrollWidth > element.clientWidth));
+    assert.ok((await cardSize(lineageSurface)).width <= 600);
     assert.deepEqual(errors, []);
     console.log('Family and Lineage runtime menus saved, read back, and reported partial failure through Chromium.');
   } finally { await browser.close(); }

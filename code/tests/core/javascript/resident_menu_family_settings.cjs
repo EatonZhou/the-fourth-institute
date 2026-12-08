@@ -102,13 +102,13 @@ test('batch scope resolves nested Family roles once and reports partial updates'
     writes.length = 0;
     const all = w.document.querySelector('#lineage');
     w.mountBulkAccountSwitch(all, {lineageId:'lineage_target'});
-    assert.match(await apply(all, 'emergency_switch_on_quota', 'off'), /已更新 5 位，0 位原设置已符合，1 位未确认更新/);
+    assert.match(await apply(all, 'emergency_switch_on_quota', 'off'), /已更新 5 位，1 位未确认更新/);
     assert.deepEqual(writes.map(entry => entry.id), ['resident_router', 'resident_steward', 'resident_worker',
       'resident_subrouter', 'resident_subworker', 'resident_outside']);
     assert.ok(writes.every(entry => Object.keys(entry.changes).join() === 'emergency_switch_on_quota'
       && entry.changes.emergency_switch_on_quota === false));
     writes.length = 0;
-    assert.match(await apply(all, 'emergency_switch_on_quota', 'on', 'resident_outside'), /共 1 位，已更新 1 位/);
+    assert.equal(await apply(all, 'emergency_switch_on_quota', 'on', 'resident_outside'), '已更新 1 位。');
     assert.deepEqual(writes, [{id:'resident_outside', changes:{emergency_switch_on_quota:true}}]);
   } finally { w.close(); }
 });
