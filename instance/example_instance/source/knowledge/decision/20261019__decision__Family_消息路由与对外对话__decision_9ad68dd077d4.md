@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 45
+  number: 46
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-06T05:39:47Z"
+  updated_at: "2026-12-08T11:56:38Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_4b1da6140cf2"
 importance: 8
 ai_generated: true
 links:
@@ -79,7 +79,7 @@ Router 选人输入另外保存 `family-route/<门面ID>/message/<原消息ID>`�
 
 Solo 一次一个；点另一成员的 S 切换，点亮着的 S 或头部“退出 Solo”退出。Mute 可选择多个；Solo 优先展示其选定成员，退出 Solo 后仍按 Mute 隐藏。所有普通输入在受理时冻结 Solo/Mute 路由约束，后续切换不重分配已受理、排队或运行的工作。解除 Mute 后门面的原有历史重新可见。
 
-问题卡片答案保持原问题组、原 Execution 与原承接者，即使偏好改变也不按 Solo 改交。普通引用在 Solo 时服从 Solo，未 Solo 时直接交合法引用的写信成员；Mute 的路由约束只限制自动选择。全部成员被 Mute 时明确提示允许至少一位参与自动路由或进入 Solo，不暗中选回被排除的成员。Solo 成员离开或不能投递时保留真实目标与失败／等待状态，提供退出入口，不回退其他成员。
+问题卡片答案保持原问题组、原 Execution 与原承接者，即使偏好改变也不按 Solo 改交。普通引用在 Solo 时服从 Solo，未 Solo 时直接交合法引用的写信成员；Mute 的路由约束只限制自动选择。全部成员被 Mute 时明确提示允许至少一位参与自动路由或进入 Solo，不暗中选回被排除的成员。Solo 成员离开或不能投递时保留真实目标与失败／等待状态，提供退出入口，不回退其他成员。 候选已由 Solo 指定时，Steward 复核只表示这条转交尚待核对，不能据此判定超出职责。门面显示「Solo 请求暂未转交，等待 Steward 复核」。一般转交复核的提示也以复核状态为准。
 
 #### 门面的 Solo 代理界面
 

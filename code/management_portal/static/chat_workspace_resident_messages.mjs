@@ -341,8 +341,8 @@ export default (() => {
         label = "等待 Family 恢复成员";
         actions = button("family-request-withdraw", "撤回");
       } else if (state === "scope_review") {
-        // No member's duties cover it: the steward decides who takes it, maybe a new member.
-        label = "不在现有成员职责内，steward 正在安排成员";
+        // A review receipt says the transfer needs review, not why it was blocked.
+        label = window.PortalI18n.t(status.solo_member_id ? "Solo 请求暂未转交，等待 Steward 复核" : "等待 Steward 复核转交");
         actions = button("family-request-withdraw", "撤回");
       } else if (state === "quota_review") {
         label = ({

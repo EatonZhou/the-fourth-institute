@@ -198,6 +198,10 @@ function requestProgress() {
   assert.deepEqual(actions(unconfirmed), ['family-request-inject:disabled', 'family-request-correct', 'family-request-withdraw'],
     'inject waits until the member\'s queued message is known');
   assert.deepEqual(actions(progress({ state: 'routing' })), ['family-request-withdraw']);
+  const review = progress({ state: 'scope_review', solo_member_id: 'resident_m' });
+  assert.equal(words(review.querySelector('.familyRequestLabel')), 'Solo 请求暂未转交，等待 Steward 复核');
+  assert.deepEqual(actions(review), ['family-request-withdraw']);
+  assert.equal(words(progress({ state: 'scope_review' }).querySelector('.familyRequestLabel')), '等待 Steward 复核转交');
   for (const [state, label] of [['routing', '已恢复转交'], ['completed', '已恢复并完成'], ['failed', '失败']]) {
     const message = { message_id: 'restored', role: 'user', content_parts: [text('resume')],
       relay: { state, routing_retry_at: '2026-12-03T08:54:17Z' } };

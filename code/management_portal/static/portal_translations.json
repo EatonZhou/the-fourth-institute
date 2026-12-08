@@ -1,4 +1,7 @@
 {
+  "等待复核": {"en": "Waiting for review", "zh-CN": "等待复核"},
+  "Solo 请求暂未转交，等待 Steward 复核": {"en": "Solo request not yet delivered. Waiting for Steward review.", "zh-CN": "Solo 请求暂未转交，等待 Steward 复核"},
+  "等待 Steward 复核转交": {"en": "Waiting for the Steward to review the transfer", "zh-CN": "等待 Steward 复核转交"},
   "成员运行设置": {"en":"Member runtime settings","zh-CN":"成员运行设置"},
   "下表显示各成员当前保存的配置。范围默认策略与模板设置独立管理。": {"en":"The table shows saved member settings. Scope defaults and template settings are managed separately.","zh-CN":"下表显示各成员当前保存的配置。范围默认策略与模板设置独立管理。"},
   "额度暂停时换号": {"en":"Switch when quota pauses intake","zh-CN":"额度暂停时换号"},

@@ -4,7 +4,7 @@ export default (() => {
   const terminal = new Set(['completed', 'failed', 'cancelled', 'rejected', 'stopped']);
   const labels = { running: '运行中', queued: '排队中', completed: '已完成', failed: '失败',
     cancelled: '已取消', paused: '已暂停', waiting_members: '等待成员', routing: '正在分派',
-    delivering: '正在转交', scope_review: '等待分工', quota_review: '等待额度', recovery: '恢复中', unknown: '状态待确认' };
+    delivering: '正在转交', scope_review: '等待复核', quota_review: '等待额度', recovery: '恢复中', unknown: '状态待确认' };
   const el = (tag, className, text) => {
     const node = document.createElement(tag); node.className = className;
     if (text !== undefined) node.textContent = text;
