@@ -27,23 +27,35 @@ def visible_facade(resident_id, actor):
     return facade
 
 
-def check_target(resident_id, member_id, actor):
+def check_target(resident_id, member_id, actor, *, message_id=None):
     """Read the target's intake without changing either."""
     facade = visible_facade(resident_id, actor)
     with family_facade.membership_projection([resident_id]):
         if not family_facade.is_relay_target(facade, member_id):
             return _readiness("unavailable", "not_member")
-        return target_status(facade, member_id)
+        message = (resident_conversation_stream.get_repository().message(resident_id, message_id)
+                   if message_id else None)
+        return target_status(facade, member_id, message=message)
 
 
-def target_status(facade, member_id):
+def target_status(facade, member_id, *, message=None):
     """Check a target for a facade whose caller or admission is already verified."""
     if not family_facade.is_relay_target(facade, member_id):
         raise ValueError("所选 Resident 不在门面转交成员中")
     member = resident_record_domain.find_resident_for_admission(member_id)
-    if member and (resident_deferred_restart.pending(member) or resident_record_domain.lifecycle_operations().pending(member_id)):
-        return _readiness("unavailable", "lifecycle_pending")
     reason, _, _ = availability_reason(member, operating_role=family_facade.is_operating_role(member))
+    quota_wait = False
+    if reason == "intake_closed" and message and member:
+        from .resident.intake_reason import close_reason
+        from .family.routing_policy import is_solo_target
+
+        quota_wait = (close_reason(member.get("intake_transition_id")) == "quota_threshold"
+                      and is_solo_target(facade, message, member_id))
+    if member and (resident_deferred_restart.pending(member) or resident_record_domain.lifecycle_operations().pending(member_id)):
+        return _readiness("unavailable", "quota_threshold" if quota_wait else "lifecycle_pending")
+    if quota_wait:
+        # A closed quota gate prevents execution but permits durable queue admission.
+        return _readiness("ready", "quota_threshold")
     if reason:
         return _readiness("unavailable", reason)
     if family_facade.is_facade(member):

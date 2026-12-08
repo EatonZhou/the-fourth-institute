@@ -14,6 +14,10 @@ from pathlib import Path
 import pytest
 from management_portal.society_service.family import facade as family_facade, routing_policy
 from tests.support.isa_test_support import ACTOR
+from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
+from management_portal.society_service.resident import intake_domain
+
+REAL_INTAKE = intake_domain.deliver_resident_message_content
 
 
 def freeze_request(facade, message):
@@ -139,6 +143,44 @@ def test_real_admission_freezes_routing_and_projection_uses_viewer(family_chat):
     assert family_facade.routing_snapshot(f, message)['muted_member_ids'] == []
     snap = resident_protocol.get_resident_conversation_snapshot(f['resident_id'], ACTOR)
     assert snap['family_facade']['chat_preferences']['muted_member_ids'] == [m]
+
+
+def test_quota_closed_solo_target_accepts_original_request_into_its_queue(family_chat, monkeypatch):
+    from management_portal.society_service import followup_tasks, relay_domain, resident_quota_intake
+    from management_portal.society_service.domain_ports import resident_domain_port
+    from management_portal.society_service.family import chat_preferences, direct_delivery, maintenance
+    from management_portal.society_service.resident import conversation_stream, domain, input_queue_domain, record_domain
+
+    facade, member = family_chat
+    fid = facade["resident_id"]
+    monkeypatch.setattr(resident_domain_port, "deliver_resident_input", REAL_DELIVER_RESIDENT_INPUT)
+    monkeypatch.setattr(resident_quota_intake, "recheck_quota_closed_intake", lambda record: False)
+    monkeypatch.setattr(resident_domain_port, "recheck_quota_closed_intake", lambda record: False)
+    monkeypatch.setattr(intake_domain, "deliver_resident_message_content", REAL_INTAKE)
+    monkeypatch.setattr(maintenance, "send", lambda *args: pytest.fail("Solo quota wait dispatched Steward"))
+    monkeypatch.setattr(followup_tasks, "wake", lambda *_: None)
+    with record_domain.state_lock(member, transactional=True):
+        record = record_domain.find_resident_canonical(member)
+        input_queue_domain.commit_resident_intake_state(record, "closed", quota_close=True)
+    chat_preferences.change(fid, ACTOR, member, "solo", True)
+    mid = "msg_0000000000000772"
+    domain.deliver_resident_message_content(fid, ACTOR, "solo quota retry", message_id=mid)
+    chat_preferences.change(fid, ACTOR, member, "solo", False)
+    assert relay_domain.check_target(fid, member, ACTOR)["status"] == "unavailable"
+    assert relay_domain.check_target(fid, member, ACTOR, message_id=mid) == {
+        "status": "ready", "reason": "quota_threshold",
+    }
+    delivery = direct_delivery.deliver(facade, mid, ACTOR)
+    assert delivery and delivery["status"] == "relayed"
+    link = family_facade.relay_links(facade, [mid])[mid]
+    assert link["resident_id"] == member
+    repo = conversation_stream.get_repository()
+    assert repo.input_state(member, link["message_id"])["state"] == "queued"
+    family = {"facade": fid, "steward": family_facade.family_steward_id(facade), "lineage_id": facade["lineage_id"]}
+    item = {"resident_id": member, "message_id": link["message_id"], "family_id": facade["family"]["family_id"]}
+    assert maintenance.recover(repo.state_store.database, repo, item, family, {
+        member: {"intake_state": "closed"}, fid: {"intake_state": "open"},
+    }) == "waiting"
 
 def test_projection_includes_outward_history_and_queue_ownership(family_chat):
     from management_portal.society_service.family import chat_preferences as p

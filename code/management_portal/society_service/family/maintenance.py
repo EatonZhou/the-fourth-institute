@@ -190,6 +190,18 @@ def recover(database, repo, item, family, states):
                 if settled and settled["status"] == "relayed":
                     return "closed"
             projected = recovery.request_status(facade, mid)["state"]
+            if projected == "routing":
+                from . import routing_policy
+
+                message = repo.message(rid, mid)
+                if message and (solo := routing_policy.routing_snapshot(facade, message)["solo_member_id"]):
+                    from .chat_preferences import solo_route
+                    from .roster import is_relay_target
+
+                    hop = solo_route(facade, solo)
+                    if is_relay_target(facade, hop) and relay_domain.target_status(
+                            facade, hop, message=message)["reason"] == "quota_threshold":
+                        return "waiting"
             status = "queued" if projected == "routing" else projected
     if status in {None, "missing", "completed", "cancelled"}:
         return "closed"
@@ -208,6 +220,19 @@ def recover(database, repo, item, family, states):
         records = catalog.get_catalog().get_identity_records([rid])
         if records and (records[0].get("intake_open") or resident_domain_port.recheck_quota_closed_intake(records[0])):
             return "progressing"
+        if records:
+            from ..resident.intake_reason import close_reason
+
+            if close_reason(records[0].get("intake_transition_id")) == "quota_threshold":
+                from ..resident.record_domain import find_resident
+                from .relay_ledger import relay_source_of
+                from .routing_policy import is_solo_target
+
+                if origin := relay_source_of(rid, mid):
+                    facade = find_resident(origin[0])
+                    facade_message = repo.message(*origin)
+                    if facade and facade_message and is_solo_target(facade, facade_message, rid):
+                        return "waiting"
     with database.read() as c:
         slot = tasks.current(c, tasks.NOTICE, [item["family_id"]])
         notice = storage.live_notice(slot)

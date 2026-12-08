@@ -21,7 +21,7 @@ REASONS = {
 }
 
 
-def run_route(branch, status, *, cancelled=False, denied=False):
+def run_route(branch, status, *, cancelled=False, denied=False, reason="没有可用账号"):
     calls = []
     inputs = {
         "arguments": {"steward": STEWARD, "members": [MEMBER]},
@@ -39,7 +39,7 @@ def run_route(branch, status, *, cancelled=False, denied=False):
         if request.instruction == "CheckRelayTarget":
             if denied:
                 return CallResult(False, {}, {"code": "instruction.no_permit", "message": "denied"})
-            return CallResult(True, {"status": status, "reason": "没有可用账号", "remaining_percent": 3})
+            return CallResult(True, {"status": status, "reason": reason, "remaining_percent": 3})
         if request.instruction == "DeliverMessage":
             return CallResult(True, {"message_id": request.arguments["message"]["message_id"]})
         if request.instruction == "RelayRequest":
@@ -58,7 +58,7 @@ def test_addressed_request_checks_gate_before_relay_or_steward(branch, status):
     assert result.status == "succeeded", result.error
     assert calls[0] == ("GetRelayContext", {
         "resident_id": FACADE, "message_id": MESSAGE, "section": "request"})
-    assert calls[1] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER})
+    assert calls[1] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER, "message_id": MESSAGE})
     assert result.outputs["target"] == MEMBER
     assert result.outputs["reason"] == REASONS[branch]
     assert len(calls) == 3
@@ -84,6 +84,13 @@ def test_cancelled_addressed_request_does_not_relay_or_create_review(branch):
     assert result.status == "succeeded", result.error
     assert result.outputs == {"state": "withdrawn"}
     assert [name for name, _ in calls] == ["GetRelayContext"]
+
+
+def test_solo_quota_block_during_restart_does_not_dispatch_steward():
+    result, calls = run_route("direct_member_id", "unavailable", reason="quota_threshold")
+    assert result.status == "succeeded", result.error
+    assert result.outputs["state"] == "waiting_for_quota"
+    assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget"]
 
 
 @pytest.mark.parametrize("denied,status", [(True, "ready"), (False, "unexpected")])

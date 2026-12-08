@@ -80,9 +80,13 @@ fi
 chosen="${event.payload.direct_member_id}"
 reason="按发送者的直连目标转交"
 if [ -n "$chosen" ]; then
-  target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen")
+  target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen" message_id="$mid")
   review_ref="family-review/$facade/message/$mid"
   if [ "${target_state.status}" = "unavailable" ]; then
+    if [ "${target_state.reason}" = "quota_threshold" ]; then
+      output target="$chosen" state="waiting_for_quota" confidence:=100 reason="$reason"
+      exit
+    fi
     recruit_id="msg_d066000000000003${event.id:6}"
     brief="为门面 $facade 原请求 $mid 安排承接者。所选成员 $chosen，转交理由：$reason。可用性缺口：${target_state.reason}"
     held=$(DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${recruit_id},"content_parts":[{"type":"text","text":${brief}}]})

@@ -24,7 +24,7 @@ def deliver(record, message_id, actor):
     target = family_facade.direct_member(record, message)
     if not target:
         return
-    if relay_domain.target_status(record, target)["status"] == "unavailable":
+    if relay_domain.target_status(record, target, message=message)["status"] == "unavailable":
         return  # The arrival Effect handles unavailable members.
     return relay_domain.relay_message(rid, message_id, target, actor)
 

@@ -67,7 +67,8 @@ def update_family(inv):
 
 def check_relay_target(inv):
     from ..relay_domain import check_target
-    return check_target(inv.argument("resident_id"), inv.argument("member_id"), inv.caller)
+    return check_target(inv.argument("resident_id"), inv.argument("member_id"), inv.caller,
+                        message_id=inv.argument("message_id"))
 
 
 def get_relay_context(inv):

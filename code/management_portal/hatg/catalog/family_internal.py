@@ -14,6 +14,7 @@ DECLARATIONS = (
     _d("CheckRelayTarget", ON_RESIDENT, "读取门面可转交成员的接单与生命周期状态。", (
         R("resident_id", description="门面 Resident"),
         R("member_id", description="候选成员"),
+        P("message_id", description="可选的门面原请求 ID，用于核对该输入受理时的 Solo 目标能否进入额度等待队列"),
     ), (
         R("status", description="候选状态", enum=("ready", "unavailable")),
         P("reason", description="状态原因"),
