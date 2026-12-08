@@ -169,6 +169,18 @@ def test_account_selection_without_session_saves_only_configuration(monkeypatch,
                 assert len(saved) == 1
 
 
+def test_account_switch_before_first_input(monkeypatch, isolated_portal_case):
+    with isolated_portal_case():
+        record, operations, saved = _restart_domain(monkeypatch, with_history=False)
+        monkeypatch.setattr(resident_backend, "session_record", lambda *args, **kwargs: {})
+        result = resident_domain.restart_resident_session(
+            record["resident_id"], "alice", {"target_account": "one"},
+        )
+        assert result["configuration_only"]
+        assert saved[-1]["backend_route_id"] == "one"
+        assert operations == []
+
+
 def test_account_selection_reconciles_runtime_tuple_for_target_catalog(
     monkeypatch: pytest.MonkeyPatch,
     isolated_portal_case,

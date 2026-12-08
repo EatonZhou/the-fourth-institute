@@ -785,8 +785,8 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
     from . import access as resident_access
 
     resident_id, actor_id, target = restart.resident_id, restart.actor_id, restart.target
-    # Reuse full Fork's canonical context and first-input seed. This Resident
-    # already owns its trace: no child identity or summary history is needed.
+    # A Resident can switch accounts before its first input creates a trace.
+    resident_catalog.ensure_resident_agent(restart.work.record, actor=actor_id)
     resident_fork_context.require_snapshot(execution_port.agent_context_snapshot(resident_id))
     with resident_record_domain.state_lock(resident_id, transactional=False):
         current = copy.deepcopy(resident_record_domain.find_resident(resident_id) or {})

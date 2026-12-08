@@ -59,6 +59,7 @@ def _restart_domain(
     *,
     source_provider: str = "codex",
     source_route: str = "zero",
+    with_history: bool = True,
 ) -> tuple[dict, list[dict], list[dict]]:
     # These restart cases omit the account and use the fixture's registered Claude API route.
     instance = load_instance()
@@ -104,18 +105,21 @@ def _restart_domain(
         "workspace_path": str(load_instance().root / "restart-target-workspace"),
     }
     history = AgentDataStore()
+    from management_portal.society_service import execution_client
+    monkeypatch.setattr(execution_client, "agent_data", history)
     monkeypatch.setattr(execution_port, "agent_context_snapshot", history.agent_context_snapshot)
     monkeypatch.setattr(execution_port, "delivery_context_snapshot", history.delivery_context_snapshot)
-    history.append_agent_segments(record['resident_id'], [
-        history.put_segment(segment_type='input', content='old request'),
-        history.put_segment(segment_type='model', content='old result'),
-    ], actor_ref='test')
-    source_session = history.ensure_provider_session(
-        provider=source_provider, backend_route_id=source_route,
-        backend_session_id="session_old", agent_id=record["resident_id"], actor_ref="alice",
-    )
-    history.bind_provider_session("resident:" + record["resident_id"], source_session["provider_session_ref"],
-                                  harness_tool_names=("hatg_instruction",))
+    if with_history:
+        history.append_agent_segments(record['resident_id'], [
+            history.put_segment(segment_type='input', content='old request'),
+            history.put_segment(segment_type='model', content='old result'),
+        ], actor_ref='test')
+        source_session = history.ensure_provider_session(
+            provider=source_provider, backend_route_id=source_route,
+            backend_session_id="session_old", agent_id=record["resident_id"], actor_ref="alice",
+        )
+        history.bind_provider_session("resident:" + record["resident_id"], source_session["provider_session_ref"],
+                                      harness_tool_names=("hatg_instruction",))
     runtime_settings = {
         "backend": "codex",
         "model": "gpt-6-astra",
