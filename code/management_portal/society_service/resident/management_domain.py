@@ -128,7 +128,9 @@ def reset_resident_context(
                     resident_id, operation_id=cleanup_id,
                 )
             return receipt
-        if resident_deferred_restart.pending(record) or resident_record_domain.lifecycle_operations().pending(resident_id):
+        deferred = resident_deferred_restart.pending(record)
+        if ((deferred and not resident_deferred_restart.release_finished(record, deferred))
+                or resident_record_domain.lifecycle_operations().pending(resident_id)):
             raise ValueError("Resident 生命周期操作正在完成，请稍后重试")
         job = resident_execution_work.read(record)
         if active_execution_policy == "wait":

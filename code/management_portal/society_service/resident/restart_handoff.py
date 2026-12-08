@@ -35,6 +35,13 @@ def can_preserve(record, job):
     )
 
 
+def original_input_finished(record, handoff):
+    from . import conversation_stream
+
+    original = conversation_stream.get_repository().input_state(record['resident_id'], handoff['message_id'])
+    return original.get('state') in TERMINAL_INPUT_STATES
+
+
 def restore_preparation(record):
     """Called inside the restart's release transaction, after binding promotion.
 
@@ -43,7 +50,7 @@ def restore_preparation(record):
     source. The store keeps the input links and schedules old execution release.
     """
     from .execution_storage import queue_input
-    from . import conversation_stream, domain_common as resident_domain_common
+    from . import domain_common as resident_domain_common
 
     deferred = (record.get('session_restart') or {}).get('deferred') or {}
     handoff = deferred.get('handoff') or {}
@@ -51,8 +58,7 @@ def restore_preparation(record):
         return
     # The worker can finish this input while withdrawal is still being resolved.
     # Its terminal receipt settles the handoff without reserving another run.
-    original = conversation_stream.get_repository().input_state(record['resident_id'], handoff['message_id'])
-    if original.get('state') in TERMINAL_INPUT_STATES:
+    if original_input_finished(record, handoff):
         return
     if handoff.get('phase') != 'withdrawn':
         raise ValueError('排队执行交接回执尚未确认')
@@ -85,19 +91,24 @@ def advance(record):
         handoff = deferred.get('handoff')
         if (deferred.get('phase') != 'waiting' or not resident_execution_work.is_active(job)
                 or not resident_execution_work.submitted_execution_id(job)
-                or (job.get('stop_requested_at') and not handoff)
                 or (job.get('operation') or 'turn') != 'turn'):
             return False
+        if handoff and (handoff['execution_id'], handoff['message_id']) != (job['execution_id'], job['user_message_id']):
+            if not original_input_finished(current, handoff):
+                return False
+            # The next queued input may now be the one waiting on this migration.
+            deferred.pop('handoff')
+            handoff = None
         if handoff and handoff.get('phase') == 'withdrawn':
             return can_preserve(current, job)
         if not handoff:
+            if job.get('stop_requested_at'):
+                return False
             handoff = {"execution_id": job['execution_id'], "message_id": job['user_message_id'],
                        "replacement_execution_id": 'execution-' + secrets.token_hex(12),
                        "operation_id": state['restart_id'], "binding_id": 'resident:' + rid}
             deferred['handoff'] = handoff
             resident_record_domain.save_resident_record(current)
-        if handoff['execution_id'] != job['execution_id'] or handoff['message_id'] != job['user_message_id']:
-            return False
         actor = resident_execution_work.request_actor(job)
         performer = deferred['actor']
     # A connection loss leaves the exact intent for the next reconciliation.

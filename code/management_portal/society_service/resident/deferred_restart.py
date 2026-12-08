@@ -97,10 +97,14 @@ def release_finished(record, deferred):
 def cancel(record, restart_id):
     deferred = pending(record)
     state = record.get("session_restart") or {}
-    if not deferred or deferred.get("phase") != "waiting" or state.get("restart_id") != restart_id:
+    if (state.get("status") != "accepted" or not deferred
+            or deferred.get("phase") != "waiting" or state.get("restart_id") != restart_id):
         return None
-    if deferred.get('handoff') and deferred['handoff'].get('phase') != 'withdrawn':
-        raise ValueError('排队执行正在交接，请在回执确认后取消迁移')
+    handoff = deferred.get('handoff')
+    if handoff and handoff.get('phase') != 'withdrawn':
+        from .restart_handoff import original_input_finished
+        if not original_input_finished(record, handoff):
+            raise ValueError('排队执行正在交接，请在回执确认后取消迁移')
     state = {**state, "status": "cancelled", "phase": "cancelled", "context_result": "unchanged"}
     record["session_restart"] = state
     release(record, deferred)

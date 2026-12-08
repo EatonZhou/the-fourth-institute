@@ -9,6 +9,7 @@ import copy
 from types import SimpleNamespace
 
 import pytest
+from management_portal.execution.contracts import ExecutionRequest
 
 from management_portal.society_service.resident import backend as resident_backend, deferred_restart as resident_deferred_restart, execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain
 
@@ -115,6 +116,7 @@ def test_finished_original_input_releases_stale_handoff_without_replacing_queue(
     state.update(status='completed', phase='completed', execution_request_id=deferred['payload']['idempotency_key'])
     store.put_resident_record(RID, record)
 
+    assert resident_deferred_restart.cancel(store.resident_record(RID), original['restart_id']) is None
     assert resident_deferred_restart.advance(store.resident_record(RID)) is False
     current = store.resident_record(RID)
     assert current['session_restart']['restart_id'] == original['restart_id']
@@ -124,6 +126,53 @@ def test_finished_original_input_releases_stale_handoff_without_replacing_queue(
     assert [item['user_message_id'] for item in resident_execution_work.read(current)['queue']] == [
         'msg_handoff_one', 'msg_handoff_two',
     ]
+
+
+@pytest.mark.parametrize(('old_state', 'stopping', 'can_withdraw'), [
+    ('completed', False, True),
+    ('queued', False, False),
+    ('completed', True, False),
+])
+def test_later_input_can_take_over_handoff_only_after_original_settles(
+    resident, execution, old_state, stopping, can_withdraw,
+):
+    from management_portal.society_service.resident import restart_handoff
+
+    store, repo, _, original, _ = resident
+    scheduler, _, request, _ = execution
+    record = store.resident_record(RID)
+    job = resident_execution_work.read(record)
+    next_input, remaining = job['queue']
+    next_request = ExecutionRequest.new(
+        actor=request.actor, agent_id=RID, prompt='next input preparation',
+        service_type=request.service_type, provider=request.provider, operation=request.operation,
+        session=request.session,
+    )
+    scheduler.submit(next_request)
+    store.put_resident_execution_record(RID, {
+        **next_input, 'execution_id': next_request.execution_id, 'execution_request': next_request.to_payload(),
+        'started_at': job['started_at'], 'submitted_at': job['submitted_at'], 'queue': [remaining],
+        **({'stop_requested_at': '2026-10-19T00:01:00Z'} if stopping else {}),
+    })
+    old_handoff = {
+        'execution_id': request.execution_id, 'message_id': MID,
+        'replacement_execution_id': 'execution-unused', 'operation_id': original['restart_id'],
+        'binding_id': 'resident:' + RID,
+    }
+    record['session_restart']['deferred']['handoff'] = old_handoff
+    store.put_resident_record(RID, record)
+    repo.set_input_state(RID, MID, old_state)
+
+    assert restart_handoff.advance(store.resident_record(RID)) is can_withdraw
+    saved = store.resident_record(RID)['session_restart']['deferred']['handoff']
+    assert scheduler.snapshot(request.execution_id)['status'] == 'queued'
+    assert repo.input_state(RID, MID)['state'] == old_state
+    if can_withdraw:
+        assert saved['execution_id'] == next_request.execution_id
+        assert saved['phase'] == 'withdrawn'
+    else:
+        assert saved == old_handoff
+        assert scheduler.snapshot(next_request.execution_id)['status'] == 'queued'
 
 
 def test_receipt_save_failure_keeps_exact_intent_for_recovery(resident, monkeypatch):
