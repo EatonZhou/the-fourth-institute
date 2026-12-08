@@ -85,6 +85,15 @@ def release(record, pending):
     resident_catalog.get_catalog().state_store.transaction(commit)
 
 
+def release_finished(record, deferred):
+    state = record.get("session_restart") or {}
+    if (deferred and state.get("status") in TERMINAL_STATUSES
+            and (state.get("execution_request_id") or state.get("request_id")) == deferred["payload"]["idempotency_key"]):
+        release(record, deferred)
+        return True
+    return False
+
+
 def cancel(record, restart_id):
     deferred = pending(record)
     state = record.get("session_restart") or {}
@@ -112,10 +121,7 @@ def advance(record):
         state = current.get("session_restart") or {}
         execute_key = deferred["payload"]["idempotency_key"]
         if (state.get("execution_request_id") or state.get("request_id")) == execute_key:
-            if state.get("status") in TERMINAL_STATUSES:
-                release(current, deferred)
-                return False
-            return True
+            return not release_finished(current, deferred)
         if state.get("request_id") != deferred.get("request_id"):
             # A newer human migration takes precedence.
             release(current, deferred)

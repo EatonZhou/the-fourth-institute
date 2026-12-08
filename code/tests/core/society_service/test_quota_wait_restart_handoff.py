@@ -100,6 +100,32 @@ def test_lost_withdraw_reply_is_reconciled_without_terminal_input(resident, exec
     assert not operations
 
 
+def test_finished_original_input_releases_stale_handoff_without_replacing_queue(resident):
+    store, repo, _, original, _ = resident
+    record = store.resident_record(RID)
+    job = resident_execution_work.read(record)
+    repo.set_input_state(RID, MID, 'completed')
+    store.put_resident_execution_record(RID, {'queue': job['queue']})
+    state = record['session_restart']
+    deferred = state['deferred']
+    deferred['handoff'] = {
+        'execution_id': job['execution_id'], 'message_id': MID,
+        'replacement_execution_id': 'execution-unused',
+    }
+    state.update(status='completed', phase='completed', execution_request_id=deferred['payload']['idempotency_key'])
+    store.put_resident_record(RID, record)
+
+    assert resident_deferred_restart.advance(store.resident_record(RID)) is False
+    current = store.resident_record(RID)
+    assert current['session_restart']['restart_id'] == original['restart_id']
+    assert current['session_restart']['status'] == 'completed'
+    assert 'deferred' not in current['session_restart']
+    assert repo.input_state(RID, MID)['state'] == 'completed'
+    assert [item['user_message_id'] for item in resident_execution_work.read(current)['queue']] == [
+        'msg_handoff_one', 'msg_handoff_two',
+    ]
+
+
 def test_receipt_save_failure_keeps_exact_intent_for_recovery(resident, monkeypatch):
     store, repo, operations, original, native = resident
     save = resident_record_domain.save_resident_record

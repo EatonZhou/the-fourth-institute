@@ -360,8 +360,10 @@ def restart_resident_session(
             if previous.get("request_id") == request_id or previous.get("status") == "accepted":
                 return previous
         previous_restart = record.get("session_restart") or {}
-        from .deferred_restart import pending as deferred_restart
+        from .deferred_restart import pending as deferred_restart, release_finished
         deferred = deferred_restart(record)
+        if release_finished(record, deferred):
+            deferred = {}
         replayed = _replayed_restart(previous_restart, deferred, request_id, body)
         if replayed is not None:
             return replayed

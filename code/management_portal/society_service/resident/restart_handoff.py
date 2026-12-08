@@ -9,6 +9,7 @@ import copy
 import secrets
 
 from . import execution_work as resident_execution_work
+from .conversation_records import TERMINAL_INPUT_STATES
 from ..domain_ports import execution_port
 
 
@@ -42,11 +43,16 @@ def restore_preparation(record):
     source. The store keeps the input links and schedules old execution release.
     """
     from .execution_storage import queue_input
-    from . import domain_common as resident_domain_common
+    from . import conversation_stream, domain_common as resident_domain_common
 
     deferred = (record.get('session_restart') or {}).get('deferred') or {}
     handoff = deferred.get('handoff') or {}
     if not handoff:
+        return
+    # The worker can finish this input while withdrawal is still being resolved.
+    # Its terminal receipt settles the handoff without reserving another run.
+    original = conversation_stream.get_repository().input_state(record['resident_id'], handoff['message_id'])
+    if original.get('state') in TERMINAL_INPUT_STATES:
         return
     if handoff.get('phase') != 'withdrawn':
         raise ValueError('排队执行交接回执尚未确认')
