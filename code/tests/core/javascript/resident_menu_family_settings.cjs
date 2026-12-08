@@ -40,7 +40,7 @@ test('batch scope resolves nested Family roles once and reports partial updates'
   const dom = new JSDOM('<div id="family"></div><div id="lineage"></div>', {runScripts:'outside-only'});
   const w = dom.window;
   try {
-    const ids = ['facade', 'router', 'steward', 'worker', 'sub', 'subrouter', 'subworker', 'outside'];
+    const ids = ['facade', 'router', 'steward', 'worker', 'sub', 'subrouter', 'subworker', 'outside', 'readonly'];
     const lineage = {
       nodes: ids.map(id => ({id: `resident_${id}`, title: id})),
       function_blocks: [
@@ -64,6 +64,7 @@ test('batch scope resolves nested Family roles once and reports partial updates'
       const id = args.resident_id;
       if (name === 'GetResidentSettings') return {
         runtime_settings_resident_id: id, runtime_settings_revision: `revision:${id}`,
+        allows: {UpdateResidentSettings: id !== 'resident_readonly'},
         settings: {...settings.get(id)},
       };
       assert.equal(name, 'UpdateResidentSettings');
@@ -74,15 +75,21 @@ test('batch scope resolves nested Family roles once and reports partial updates'
       return {};
     }};
     w.eval(nativeScript(staticPath('portal_bulk_account_switch.mjs'), 'mountBulkAccountSwitch'));
-    const apply = async (host, field, value) => {
+    const apply = async (host, field, value, member) => {
       const form = host.querySelector('form');
+      const button = form.querySelector('button');
       await new Promise(resolve => setImmediate(resolve));
-      const all = host.querySelector('[data-all]');
-      all.checked = true;
-      all.dispatchEvent(new w.Event('change', {bubbles:true}));
+      if (member) {
+        const checkbox = host.querySelector(`[data-resident="${member}"] [data-select]`);
+        checkbox.click();
+      } else {
+        assert.ok([...host.querySelectorAll('[data-select]')].every(checkbox => !checkbox.checked));
+      }
       form.elements.namedItem(field).value = value;
       form.elements.namedItem(field).dispatchEvent(new w.Event('change', {bubbles:true}));
-      form.dispatchEvent(new w.Event('submit', {cancelable:true}));
+      assert.equal(button.disabled, false);
+      assert.equal(button.textContent, member ? '应用到所选成员' : '应用到全部可编辑成员');
+      button.click();
       await new Promise(resolve => setImmediate(resolve));
       return host.querySelector('[role=status]').textContent;
     };
@@ -100,5 +107,8 @@ test('batch scope resolves nested Family roles once and reports partial updates'
       'resident_subrouter', 'resident_subworker', 'resident_outside']);
     assert.ok(writes.every(entry => Object.keys(entry.changes).join() === 'emergency_switch_on_quota'
       && entry.changes.emergency_switch_on_quota === false));
+    writes.length = 0;
+    assert.match(await apply(all, 'emergency_switch_on_quota', 'on', 'resident_outside'), /共 1 位，已更新 1 位/);
+    assert.deepEqual(writes, [{id:'resident_outside', changes:{emergency_switch_on_quota:true}}]);
   } finally { w.close(); }
 });

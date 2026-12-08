@@ -48,7 +48,7 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
         <legend data-selection>已选择 0 位</legend>
         ${FIELDS.map(([key, label]) => html`<label class="portalField"><span>${t(label)}</span><select name="${key}">
           <option value="">保持现有设置</option>${options()}</select></label>`).join("")}
-        <button class="portalButton is-compact is-primary" type="submit" disabled>应用到所选成员</button>
+        <button class="portalButton is-compact is-primary" type="submit" disabled>应用到全部可编辑成员</button>
       </fieldset>
     </form>
     <p class="scopeMenuStatus" role="status"></p><ul class="scopeRuntimeFailures" hidden></ul>
@@ -72,6 +72,8 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
     .map(select => [select.name, select.value === "on"]));
   const editable = row => row.current && row.current.allows?.UpdateResidentSettings !== false
     && row.current.runtime_settings_access !== "read_only";
+  const batchTargets = () => [...rows.values()].filter(row =>
+    editable(row) && (!selected.size || selected.has(row.id)));
   const same = (settings, key, value) => (settings[key] === true) === value;
   const rowPatch = row => Object.fromEntries(Object.entries(patch(row.element))
     .filter(([key, value]) => !same(row.current.settings, key, value)));
@@ -81,9 +83,12 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
     selectAll.checked = eligible > 0 && selected.size === eligible;
     selectAll.indeterminate = selected.size > 0 && selected.size < eligible;
     selectAll.disabled = busy || eligible === 0;
-    find("[data-selection]").textContent = text`已选择 ${selected.size} 位，共 ${rows.size} 位`;
+    find("[data-selection]").textContent = selected.size
+      ? text`已选择 ${selected.size} 位，共 ${rows.size} 位`
+      : text`全部可编辑成员（${eligible} 位）`;
     form.querySelector("fieldset").disabled = busy;
-    button.disabled = busy || !selected.size || !Object.keys(patch(form)).length;
+    button.textContent = t(selected.size ? "应用到所选成员" : "应用到全部可编辑成员");
+    button.disabled = busy || !batchTargets().length || !Object.keys(patch(form)).length;
     reload.disabled = busy;
     for (const row of rows.values()) {
       const writable = editable(row);
@@ -261,7 +266,7 @@ export default function mountBulkAccountSwitch(host, {lineageId, familyFacadeId 
     event.preventDefault();
     if (button.disabled) return;
     const changes = patch(form);
-    void save([...selected].map(id => rows.get(id)), () => changes);
+    void save(batchTargets(), () => changes);
   });
   reload.addEventListener("click", () => void load());
   void load();
