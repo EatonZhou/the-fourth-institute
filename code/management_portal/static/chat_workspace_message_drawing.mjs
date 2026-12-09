@@ -316,7 +316,7 @@ export default (() => {
       }
       // The messages shown before are all still there, below older ones loaded above.
       const prependedCount = items.length - previousMessages.length;
-      const prependOnly = prependedCount > 0
+      const prependOnly = previousMessages.length > 0 && prependedCount > 0
         && previousSignatures.every((signature, index) => signature === signatures[index + prependedCount]);
       // Rows already shown may stay when they were drawn in the same context.
       const rowsReusable = !renderOptions.force && !scopeChanged
@@ -362,7 +362,8 @@ export default (() => {
       // host still hears of a whole render, so it redraws what it keeps for
       // the whole conversation, such as a Resident Chat's question cards.
       afterMessagesDrawn(reconciled ? reconciled.changedRoots : [els.messages]);
-      if (followTail && messageViewportMeasurable()) {
+      const openingHistory = items.length > 0 && (scopeChanged || !previousMessages.length);
+      if ((followTail || openingHistory) && messageViewportMeasurable()) {
         els.messages.scrollTop = els.messages.scrollHeight;
       } else if (!scopeChanged && readingPosition?.anchorKey) {
         restoreReadingPosition(readingPosition);

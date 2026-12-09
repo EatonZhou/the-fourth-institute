@@ -131,7 +131,7 @@
       const root = document.createElement("section");
       panes.append(root);
       const panel = window.PortalWorkbench.createPanel("chat", {
-        root, id: `articleChat_${residentId}`, title: residentId, autoLoad: false,
+        root, id: `articleChat_${residentId}`, title: residentId, autoLoad: false, autoFollowTail: false,
         draftOwner: () => $("portalUsername")?.textContent || "anonymous",
         onForkCreated, onError: error => showToast(error.message || error, "error"),
       });
@@ -243,6 +243,7 @@
         root,
         id: "articleWorkspaceChat",
         autoLoad: false,
+        autoFollowTail: false,
         onForkCreated,
         refsScope: "articleWorkspaceChat",
         title: window.PortalI18n.t("Chat Workspace"),

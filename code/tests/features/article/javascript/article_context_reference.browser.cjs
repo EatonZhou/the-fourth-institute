@@ -456,8 +456,14 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
     });
     const messageViewport = page.locator('#articleChatWorkspace .chatRoundViewport > .paneBody');
     await messageViewport.hover();
+    const atBottom = () => {
+      const el = state.chatController.els.messages;
+      return el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    };
+    await page.mouse.wheel(0, 15000);
+    await page.waitForFunction(atBottom);
     await page.mouse.wheel(0, -800);
-    await page.waitForFunction(() => document.querySelector('#articleChatWorkspace .paneBody.is-reading-history'));
+    await page.waitForFunction(() => { const el = state.chatController.els.messages; return el.scrollHeight - el.clientHeight - el.scrollTop > 100; });
     const place = await page.evaluate(async () => {
       const viewport = state.chatController.els.messages;
       const offset = () => viewport.querySelector('[data-message-key="long-reply"]').getBoundingClientRect().top
@@ -470,18 +476,22 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
     assert.ok(place.before < 0 && Math.abs(place.after - place.before) <= 1,
       'extending a reply must preserve its reading offset: ' + JSON.stringify(place));
     await page.mouse.wheel(0, 15000);
-    await page.waitForFunction(() => document.querySelector('#articleChatWorkspace .paneBody.is-following-tail'));
+    await page.waitForFunction(atBottom);
+    const idleTop = await messageViewport.evaluate(el => el.scrollTop);
     await page.evaluate(() => showReply(230));
-    assert.ok(await messageViewport.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1),
-      'a reader who returns to the latest reply continues following it');
-    const tailGap = await page.evaluate(async () => {
-      const chat = state.chatController;
+    const afterSnapshot = await messageViewport.evaluate(el => ({top: el.scrollTop, gap: el.scrollHeight - el.clientHeight - el.scrollTop}));
+    assert.ok(Math.abs(afterSnapshot.top - idleTop) <= 1 && afterSnapshot.gap > 100,
+      'a reader at the bottom stays put as the reply grows');
+    await page.mouse.wheel(0, 15000);
+    await page.waitForFunction(atBottom);
+    const streamTop = await messageViewport.evaluate(el => el.scrollTop);
+    await page.evaluate(async () => {
       const text = Array.from({length: 120}, (_, i) => 'Streaming line ' + i).join('\n');
-      chat.setRuntime([{kind: 'assistant_preview', content: text}], true);
+      state.chatController.setRuntime([{kind: 'assistant_preview', content: text}], true);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return chat.els.messages.scrollHeight - chat.els.messages.clientHeight - chat.els.messages.scrollTop;
     });
-    assert.ok(tailGap <= 1, 'a live preview must keep the latest line visible: ' + tailGap);
+    assert.ok(await messageViewport.evaluate((el, top) => Math.abs(el.scrollTop - top) <= 1 &&
+      el.scrollHeight - el.clientHeight - el.scrollTop > 0, streamTop), 'a live reply must not move an idle reader');
     await page.evaluate(() => layout.setToolVisible(false, 'chat'));
     await page.reload();
     await page.evaluate(setup, { boundChat: true });

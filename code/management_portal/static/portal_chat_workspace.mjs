@@ -679,6 +679,7 @@ export default (function () {
       captureReadingPosition, restoreReadingPosition,
       destroyMessageViewport,
     } = PortalChatWorkspaceMessageViewport.createMessageViewport({
+      autoFollowTail: options.autoFollowTail,
       els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root,
     });
 
@@ -1626,7 +1627,7 @@ export default (function () {
   class ResidentChatPanel {
     constructor(options = {}) {
       const hostOptions = Object.fromEntries([
-        "root", "id", "panelId", "target", "autoLoad", "title", "emptyText", "placeholder",
+        "root", "id", "panelId", "target", "autoLoad", "autoFollowTail", "title", "emptyText", "placeholder",
         "draftOwner", "historyLimit", "residentFeatures", "pendingHistoryScope",
         "resolveResident", "resolveBeforeSend", "resolveBeforeSettings", "resourceProjectContext", "initialContext", "submissionContext", "onDetail", "onAcknowledgement", "emit",
         "onSent", "onRollback", "onError", "onForkCreated", "conversationView", "onDisplayAction", "onWatchboardAction", "onInteractionChange",

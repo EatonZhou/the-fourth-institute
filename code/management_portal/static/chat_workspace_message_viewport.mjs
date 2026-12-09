@@ -12,10 +12,10 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceMessageViewport is missing: ${missing.join(", ")}`);
     const {
-      els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root,
+      els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root, autoFollowTail = true,
     } = dependencies;
 
-    let followingTail = true;
+    let followingTail = autoFollowTail;
     let messageScrollGesturePending = false;
     let messageScrollPointerActive = false;
     let messageScrollTouchActive = false;
@@ -28,7 +28,8 @@ export default (() => {
       els.messages?.classList.toggle("is-following-tail", followingTail);
       els.messages?.classList.toggle("is-reading-history", !followingTail);
     };
-    const setFollowing = value => {
+    const setFollowing = requested => {
+      const value = autoFollowTail && requested;
       followingTail = value;
       if (pendingWorkbenchViewport && pendingWorkbenchViewport.followTail !== value) {
         if (value) pendingWorkbenchViewport.followTail = true;
