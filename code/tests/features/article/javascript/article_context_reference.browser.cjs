@@ -443,6 +443,45 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
     assert.deepEqual(restoredTargets, ['resident_article_fixture', 'resident_article_other', 'resident_article_fixture'],
       'initial selection, switching Articles and returning must resolve their default Residents');
     assert.deepEqual(await page.evaluate(() => writes), [], 'restoring a default discussion only reads its binding');
+    // A background snapshot can extend a reply that already fills the viewport.
+    // The paragraph under the reader's eyes must stay put while its tail grows.
+    await page.evaluate(() => {
+      window.showReply = count => state.chatPanel.applySnapshot({
+        ...state.chatPanel.snapshot(),
+        messages: [{ message_id: 'long-reply', role: 'agent', content_parts: [{
+          type: 'text', text: Array.from({length: count}, (_, i) => 'Paragraph ' + i).join('\n\n'),
+        }] }],
+      });
+      showReply(120);
+    });
+    const messageViewport = page.locator('#articleChatWorkspace .chatRoundViewport > .paneBody');
+    await messageViewport.hover();
+    await page.mouse.wheel(0, -800);
+    await page.waitForFunction(() => document.querySelector('#articleChatWorkspace .paneBody.is-reading-history'));
+    const place = await page.evaluate(async () => {
+      const viewport = state.chatController.els.messages;
+      const offset = () => viewport.querySelector('[data-message-key="long-reply"]').getBoundingClientRect().top
+        - viewport.getBoundingClientRect().top;
+      const before = offset();
+      showReply(200);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {before, after: offset()};
+    });
+    assert.ok(place.before < 0 && Math.abs(place.after - place.before) <= 1,
+      'extending a reply must preserve its reading offset: ' + JSON.stringify(place));
+    await page.mouse.wheel(0, 15000);
+    await page.waitForFunction(() => document.querySelector('#articleChatWorkspace .paneBody.is-following-tail'));
+    await page.evaluate(() => showReply(230));
+    assert.ok(await messageViewport.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1),
+      'a reader who returns to the latest reply continues following it');
+    const tailGap = await page.evaluate(async () => {
+      const chat = state.chatController;
+      const text = Array.from({length: 120}, (_, i) => 'Streaming line ' + i).join('\n');
+      chat.setRuntime([{kind: 'assistant_preview', content: text}], true);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return chat.els.messages.scrollHeight - chat.els.messages.clientHeight - chat.els.messages.scrollTop;
+    });
+    assert.ok(tailGap <= 1, 'a live preview must keep the latest line visible: ' + tailGap);
     await page.evaluate(() => layout.setToolVisible(false, 'chat'));
     await page.reload();
     await page.evaluate(setup, { boundChat: true });

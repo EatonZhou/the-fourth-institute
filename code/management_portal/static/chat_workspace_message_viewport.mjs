@@ -92,7 +92,7 @@ export default (() => {
       els.messages.style.overflowAnchor = pendingWorkbenchViewport.overflowAnchorStyle;
       pendingWorkbenchViewport = null;
     };
-    const captureWorkbenchViewport = () => {
+    const captureReadingPosition = ({ reflow = false } = {}) => {
       if (!messageViewportMeasurable()) return null;
       if (followingTail) {
         workbenchAnchorKey = "";
@@ -101,24 +101,27 @@ export default (() => {
       const viewportBox = els.messages.getBoundingClientRect();
       const rows = [...els.messages.querySelectorAll("[data-message-key]")]
         .filter(row => row.dataset.messageKey !== "__scroll_anchor__");
-      // A partially clipped message can become shorter than its clipped region
-      // after text reflow, so it cannot remain visible while retaining its top
-      // offset. Anchor the first row whose leading edge is visible; fall back to
-      // the intersecting row only when the viewport contains no such row. Until
-      // the user scrolls, later layout changes keep the same row, so opening and
-      // closing a sibling Panel brings the reader back to the same place.
+      const intersectsViewport = row => {
+        const box = row.getBoundingClientRect();
+        return box.height > 0 && box.bottom >= viewportBox.top + 1 && box.top < viewportBox.bottom;
+      };
       const leadingEdgeVisible = row => {
         const box = row.getBoundingClientRect();
-        return box.top >= viewportBox.top + 1 && box.top < viewportBox.bottom;
+        return box.height > 0 && box.top >= viewportBox.top + 1 && box.top < viewportBox.bottom;
       };
-      const anchor = rows.find(row => workbenchAnchorKey && messageNodeKey(row) === workbenchAnchorKey && leadingEdgeVisible(row))
-        || rows.find(leadingEdgeVisible) || rows.find(row => {
-        const box = row.getBoundingClientRect();
-        return box.bottom >= viewportBox.top + 1 && box.top < viewportBox.bottom;
-      });
+      // On a content update, keep the offset into the row the reader sees at
+      // the top. Appending text below it must not move the existing text.
+      let anchor;
+      if (reflow) {
+        // Width changes rewrap text. Prefer a whole leading edge and reuse
+        // it across consecutive layouts so reversing a resize returns to it.
+        anchor = rows.find(row => workbenchAnchorKey && messageNodeKey(row) === workbenchAnchorKey && leadingEdgeVisible(row))
+          || rows.find(leadingEdgeVisible);
+      }
+      anchor ||= rows.find(intersectsViewport);
       const anchorBox = anchor?.getBoundingClientRect();
-      workbenchAnchorKey = messageNodeKey(anchor);
-      const anchorProgress = anchorBox?.top < viewportBox.top && anchorBox.bottom > viewportBox.bottom
+      if (reflow) workbenchAnchorKey = messageNodeKey(anchor);
+      const anchorProgress = reflow && anchorBox?.top < viewportBox.top && anchorBox.bottom > viewportBox.bottom
         ? (viewportBox.top - anchorBox.top) / anchorBox.height
         : null;
       return {
@@ -137,7 +140,7 @@ export default (() => {
       // history-scope change has since changed the authoritative tail-following
       // intent.
       if (pendingWorkbenchViewport) return;
-      const position = captureWorkbenchViewport();
+      const position = captureReadingPosition({ reflow: true });
       // Hidden panels also receive layout events. Tail-following is an intent
       // we can restore later, but a hidden history reader has no measurable offset.
       if (!position && !followingTail) return;
@@ -231,7 +234,7 @@ export default (() => {
 
     return Object.freeze({
       messageViewportMeasurable, isFollowing: () => followingTail, setFollowing, updateFollow, resetMessageScrollGesture,
-      captureReadingPosition: captureWorkbenchViewport,
+      captureReadingPosition,
       restoreReadingPosition: restoreWorkbenchViewport,
       prepareMessageNavigation: () => {
         dropPendingWorkbenchViewport();
