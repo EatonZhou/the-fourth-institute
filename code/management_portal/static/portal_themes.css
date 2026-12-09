@@ -1262,6 +1262,42 @@ html:root[data-portal-theme="liquid-glass"] .portalMenuPanels {
   box-sizing: border-box;
 }
 
+/* The rail and header share one softly tinted shell; the account directory
+   reads as a single page, with separation at provider changes. */
+html:root[data-portal-theme="liquid-glass"] .portalAccountSurface.is-management {
+  --lg-surface-dialog: linear-gradient(135deg, rgb(237 241 246 / .97), rgb(247 248 250 / .94));
+}
+html:root[data-portal-theme="liquid-glass"] .managementStage.portalMenuPanels {
+  background:#fcfcfd;
+  padding:clamp(10px, 2vw, 24px);
+  border-radius:14px;
+}
+html:root[data-portal-theme="liquid-glass"] .managementTabs .nodeSettingsTab[aria-selected="true"] {
+  background:rgb(82 109 146 / .11);
+  color:#28476c;
+}
+html:root[data-portal-theme="liquid-glass"] .backendManagement [data-backend-section="accounts"] {
+  padding:0; border:0;
+}
+html:root[data-portal-theme="liquid-glass"] .backendManagement [data-backend-section="accounts"] > header {
+  align-items:center; margin-bottom:14px;
+}
+html:root[data-portal-theme="liquid-glass"] .backendManagement .backendAddButton {
+  --portal-button-bg:rgb(70 100 144 / .09);
+  --portal-button-color:#304f75;
+  border-radius:8px;
+}
+html:root[data-portal-theme="liquid-glass"] .backendAccountItem > .backendActions > .portalButton {
+  --portal-button-bg:transparent;
+  --portal-button-color:#305782;
+}
+html:root[data-portal-theme="liquid-glass"] .backendAccountItem > .backendActions > .portalButton:hover:enabled {
+  --portal-button-bg:var(--lg-control-hover);
+}
+@media (forced-colors:active) {
+  html:root[data-portal-theme="liquid-glass"] .managementStage.portalMenuPanels { background:Canvas; }
+}
+
 html:root[data-portal-theme="liquid-glass"] .backendManagement td {
   vertical-align: middle;
 }

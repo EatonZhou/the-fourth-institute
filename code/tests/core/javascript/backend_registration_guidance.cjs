@@ -54,7 +54,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   try {
   panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   const addMenu = window.document.querySelector('[data-backend-section="accounts"] > header .backendActionDisclosure');
-  assert.equal(addMenu.firstElementChild.textContent, '添加 AI 后端');
+  assert.equal(addMenu.firstElementChild.getAttribute('aria-label'), '添加 AI 后端');
   assert.deepEqual([...addMenu.querySelectorAll('[popover] button')].map(b => b.textContent), ['接入订阅帐号', '新增模型 API']);
   assert(!addMenu.querySelector('p, .backendChoice'), 'the introduction is a compact action row');
   await flush();
