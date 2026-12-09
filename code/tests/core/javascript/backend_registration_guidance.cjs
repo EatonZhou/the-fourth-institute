@@ -53,10 +53,10 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   let panel, readonly;
   try {
   panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
-  const introduction = window.document.querySelector('.backendIntroduction');
-  assert.equal(introduction.querySelector('h2').textContent, '添加 AI 后端');
-  assert.deepEqual([...introduction.querySelectorAll('button')].map(b => b.textContent), ['接入订阅帐号', '新增模型 API']);
-  assert(!introduction.querySelector('p, .backendChoice'), 'the introduction is a compact action row');
+  const addMenu = window.document.querySelector('[data-backend-section="accounts"] > header .backendActionDisclosure');
+  assert.equal(addMenu.firstElementChild.textContent, '添加 AI 后端');
+  assert.deepEqual([...addMenu.querySelectorAll('[popover] button')].map(b => b.textContent), ['接入订阅帐号', '新增模型 API']);
+  assert(!addMenu.querySelector('p, .backendChoice'), 'the introduction is a compact action row');
   await flush();
   assert(!window.document.querySelector('[data-backend-default-missing]'));
   click('接入订阅帐号');

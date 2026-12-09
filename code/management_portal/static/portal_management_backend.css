@@ -90,10 +90,18 @@
 .backendForm [data-backend-check-log] { box-sizing:border-box; width:100%; min-width:0; resize:vertical; font:12px/1.5 monospace; }
 .backendForm [role=alert] { color:var(--danger, #b3261e); }
 .backendForm [role=alert]:empty { display:none; }
-.backendDelete { max-width:32rem; }
-.backendDelete [role=alert] { color:var(--danger, #b3261e); white-space:normal; overflow-wrap:anywhere; }
-.backendIntroduction { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-.backendIntroduction h2 { margin:0; font-size:16px; }
+.backendManagement td [role=alert] { color:var(--danger); overflow-wrap:anywhere; }
+.backendManagement td .backendActions { align-items:center; flex-wrap:nowrap; }
+.backendManagement .backendRefresh { padding-inline:8px; }
+.backendActionPanel {
+  box-sizing:border-box; margin:0; padding:4px; min-width:9rem; overflow:auto;
+  border:1px solid var(--border); border-radius:10px; color:var(--text);
+  background:var(--modal-card-bg, var(--panel)); box-shadow:var(--portal-shadow-popover);
+}
+.backendActionPanel:popover-open { display:grid; }
+.backendActionPanel .portalButton { justify-content:flex-start; width:100%; }
+.backendActionPanel .backendDelete { border-top:1px solid var(--border); margin-top:3px; padding-top:3px; }
+
 .backendHint { color:var(--muted); font-size:13px; line-height:1.5; }
 .backendAdvanced { border-top:1px solid var(--border); padding-top:10px; }
 .backendAdvanced summary { cursor:pointer; color:var(--muted); }

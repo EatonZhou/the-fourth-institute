@@ -26,6 +26,37 @@ function button(label, action, disabled = false) {
   const el = node("button", t(label), {type: "button", class: "portalButton is-compact", disabled});
   el.addEventListener("click", action); return el;
 }
+// Keep the original action buttons, including their permission and busy states.
+function actionDisclosure(label, controls, {icon = "more-horizontal", iconOnly = true, context = ""} = {}) {
+  const group = node("div", undefined, {class: "backendActionDisclosure"});
+  const name = [t(label), context].filter(Boolean).join(" · ");
+  const trigger = node("button", iconOnly ? undefined : t(label), {
+    type: "button", class: "portalButton is-compact " + (iconOnly ? "is-icon is-quiet" : "is-primary"),
+    "data-portal-icon": icon, "aria-label": name, title: name, "aria-haspopup": "dialog", "aria-expanded": "false",
+  });
+  const panel = node("div", undefined, {class: "backendActionPanel", role: "dialog", "aria-label": name, popover: "manual", hidden: true});
+  panel.append(...controls);
+  let popover;
+  trigger.addEventListener("click", event => {
+    popover ??= window.PortalOverlay.bindPopover({
+      trigger, panel, topLayer: true, ariaHaspopup: "dialog",
+      onOpen: () => (panel.querySelector("button:enabled") || trigger).focus(),
+    });
+    popover.toggle(event);
+  });
+  // Restore the invoker before an action opens its own dialog.
+  panel.addEventListener("click", event => {
+    if (popover?.isOpen() && event.target.closest("button:enabled")) {
+      popover.close();
+      trigger.focus();
+    }
+  }, true);
+  panel.addEventListener("focusout", event => {
+    if (event.relatedTarget && event.relatedTarget !== trigger && !panel.contains(event.relatedTarget)) popover?.close();
+  });
+  group.append(trigger, panel);
+  return group;
+}
 function field(host, label, name, value = "", attrs = {}) {
   const wrapper = node("label", undefined, {class: "portalField"});
   const input = node(attrs.tag || "input", undefined, {name, ...attrs});
@@ -581,10 +612,10 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   function syncAccountButton() {
     addAccount.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.length);
     addSubscription.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.includes("subscription_login"));
+    addMenu.firstElementChild.disabled = addSubscription.disabled && addApi.disabled;
   }
   const notice = node("p", "", {role: "status", "data-backend-notice": ""}); root.append(notice);
-  const introduction = node("section", undefined, {class: "backendIntroduction"});
-  introduction.append(node("h2", t("添加 AI 后端")), addSubscription, addApi); root.append(introduction);
+  const addMenu = actionDisclosure("添加 AI 后端", [addSubscription, addApi], {icon: "plus", iconOnly: false});
   const management = advanced(root);
   const sections = {};
   for (const [key, title] of [["accounts", "已接入的 AI"], ["providers", "Provider"], ["apis", "模型 API"]]) {
@@ -650,7 +681,9 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       }
     }}), disabled);
     if (disabled) remove.title = t(disabledReason);
-    control.append(remove, feedback, recovery); return control;
+    remove.classList.add("is-danger");
+    control.append(remove);
+    return {control, feedback, recovery};
   }
   function newEditor(title, onClose = () => {}) {
     editor?.close();
@@ -1343,18 +1376,25 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       const canWrite = manages(a);
       const readonly = !canWrite || a.kind === "service" || !Number.isInteger(a.registration_version);
       const reload = async () => { await refresh("providers"); await refresh("accounts"); };
+      const setup = button("设置与测试", () => setupEditor(a.account_id), !canWrite);
+      const signIn = a.kind === "subscription_login" && button(a.login_state === "login_expired" ? "重新登录" : "登录", () => {
+        login = openLogin(a.account_id, {onChanged: () => void refresh("accounts")});
+      }, !canWrite);
+      const needsLogin = signIn && ["logged_out", "login_expired"].includes(a.login_state);
+      const secondary = [];
+      if (signIn) secondary.push(needsLogin ? setup : signIn);
+      if (!linked && canWrite && a.aibackend?.aibackend_id) secondary.push(button("使用范围", () => useScopeEditor(a.aibackend, a.account_id)));
+      if (canWrite && accountConfigurationOperation(a)?.schema?.properties?.model_provider) secondary.push(button("原生账号配置", () => accountConfigurationEditor(a)));
+      if (a.provider === "claude" && a.kind === "subscription_login") secondary.push(button("编辑模型目录", () => claudeCatalogEditor(a), readonly));
+      const deletion = deleteControl("删除执行账号？", a.account_id, "DeleteProviderAccount", "account_id", reload, !canWrite || !Number.isInteger(a.registration_version),
+        !Number.isInteger(a.registration_version) ? "Provider 内置身份没有可删除的账号登记。" : "当前身份没有删除权限。");
+      secondary.push(deletion.control);
+      const cell = node("div");
+      cell.append(actions(needsLogin ? signIn : setup, actionDisclosure("更多操作", secondary, {context: a.account_id})), deletion.feedback, deletion.recovery);
       return {id: a.account_id, cells: [linked ? runnerTitle(a.provider) : identity,
         linked ? identity : [t(kinds[a.kind] || a.kind || "—"), runnerTitle(a.provider)].filter(Boolean).join(" · "),
         [t(a.enabled === false ? "已停用" : "已启用"), a.kind === "subscription_login" ? t(loginStates[a.login_state] || a.login_state || "—") : "",
-          linked ? "" : useScopeLabel(a.aibackend)].filter(Boolean).join(" · "),
-        actions(...(a.kind === "subscription_login" ? [button(a.login_state === "login_expired" ? "重新登录" : "登录", () => { login = openLogin(a.account_id, {onChanged: () => void refresh("accounts")}); }, !canWrite)] : []),
-          button("设置与测试", () => setupEditor(a.account_id), !canWrite),
-          ...(!linked && canWrite && a.aibackend?.aibackend_id ? [button("使用范围", () => useScopeEditor(a.aibackend, a.account_id))] : []),
-          ...(canWrite && accountConfigurationOperation(a)?.schema?.properties?.model_provider
-            ? [button("原生账号配置", () => accountConfigurationEditor(a))] : []),
-          ...(a.provider === "claude" && a.kind === "subscription_login" ? [button("编辑模型目录", () => claudeCatalogEditor(a), readonly)] : []),
-          deleteControl("删除执行账号？", a.account_id, "DeleteProviderAccount", "account_id", reload, !canWrite || !Number.isInteger(a.registration_version),
-            !Number.isInteger(a.registration_version) ? "Provider 内置身份没有可删除的账号登记。" : "当前身份没有删除权限。"))]};
+          linked ? "" : useScopeLabel(a.aibackend)].filter(Boolean).join(" · "), cell]};
     });
   }
   function renderAccounts() {
@@ -1409,10 +1449,14 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         catch (_) { result.textContent = t("连接失败，请检查模型与凭据配置。"); }
         finally { test.disabled = false; }
       }, api.enabled === false);
-      return {cells: [api.api_id, api.provider, api.base_url, api.default_model, [t(api.enabled === false ? "已停用" : "已启用"), useScopeLabel(api.aibackend)].filter(Boolean).join(" · "), actions(
-        button("编辑", () => apiEditor(api), !manages(api)), test, result,
-        ...(manages(api) && api.aibackend?.aibackend_id ? [button("使用范围", () => useScopeEditor(api.aibackend, api.api_id))] : []),
-        deleteControl("删除模型 API？", api.api_id, "DeleteModelApi", "api_id", () => refresh("apis"), !manages(api)))]};
+      const deletion = deleteControl("删除模型 API？", api.api_id, "DeleteModelApi", "api_id", () => refresh("apis"), !manages(api));
+      const secondary = [test];
+      if (manages(api) && api.aibackend?.aibackend_id) secondary.push(button("使用范围", () => useScopeEditor(api.aibackend, api.api_id)));
+      secondary.push(deletion.control);
+      const cell = node("div");
+      cell.append(actions(button("编辑", () => apiEditor(api), !manages(api)), actionDisclosure("更多操作", secondary, {context: api.api_id})),
+        result, deletion.feedback, deletion.recovery);
+      return {cells: [api.api_id, api.provider, api.base_url, api.default_model, [t(api.enabled === false ? "已停用" : "已启用"), useScopeLabel(api.aibackend)].filter(Boolean).join(" · "), cell]};
     })),
   };
   const instructions = {providers: "ListProviders", accounts: "ListProviderAccounts", apis: "ListModelApis"};
@@ -1439,7 +1483,15 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   }, !canAdminister);
   sections.providers.actions.append(checkUpdates);
   sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canCreateApi));
-  for (const key of Object.keys(sections)) sections[key].actions.append(button("刷新", () => void refresh(key)));
+  sections.accounts.actions.append(addMenu);
+  for (const key of Object.keys(sections)) {
+    const refreshButton = button("刷新", () => void refresh(key));
+    refreshButton.classList.add("is-quiet", "backendRefresh");
+    refreshButton.dataset.portalIcon = "refresh";
+    refreshButton.setAttribute("aria-label", t("刷新")); refreshButton.title = t("刷新");
+    refreshButton.replaceChildren(node("span", t("刷新"), {hidden: true}));
+    sections[key].actions.append(refreshButton);
+  }
   // Opening registration needs the catalog, not runtime probes or account health.
   const catalogReady = refresh("providers", {include_runtime: false});
   for (const key of ["accounts", "apis"]) void refresh(key);
