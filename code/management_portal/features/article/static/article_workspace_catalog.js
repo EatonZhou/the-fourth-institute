@@ -234,7 +234,6 @@
       state.activeDiagnostic = null;
       state.chatLoadRequest = null;
 
-
       state.chatPanel?.closeSurface?.();
       state.chatPanel?.showEmpty?.({
         emptyText: window.PortalI18n.t("Select an Article project to start a Chat Workspace."),
@@ -280,7 +279,6 @@
       state.selectedId = id;
       dependencies.selectComments();
       dependencies.selectArticleChat();
-      if (state.visibleTools?.has("chat")) loadArticleChat().catch(error => showToast(error.message || error, "warning"));
       scheduleArticleContentRefresh(5000);
       state.buildPreflight = null;
       state.stopRequested = false;
@@ -292,6 +290,7 @@
       persistArticleSelection(id);
       setProjectMenu(false);
       clearSelectedArticle();
+      if (state.visibleTools?.has("chat")) loadArticleChat().catch(error => showToast(error.message || error, "warning"));
       readingPosition.prepare(id);
       renderProjectIdentity();
       if (!id) return true;

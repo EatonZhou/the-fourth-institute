@@ -21,7 +21,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js', 'portal_code_editor.mjs',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), ...portalWorkspaceSurfaceScripts(), 'portal_resident_service.mjs',
   'portal_resident_runtime_controller.js', 'resident_protocol.js', ...chatWorkspaceScripts(),
-  'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_tools.js', 'article_workspace_layout.js', 'article_workspace_chat.js', 'article_workspace_events.js'];
+  'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_tools.js', 'article_workspace_layout.js', 'article_workspace_catalog.js', 'article_workspace_chat.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
   .replace('</body>', () => '<script src="/routes.js"></script>' + articleFixtureScripts(modules) + '</body>');
@@ -67,7 +67,7 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
           writes.push([name, args]);
           throw new Error('Unexpected instruction: ' + name);
         }
-        if (bound) return {resident_id: 'resident_article_fixture'};
+        if (bound) return {resident_id: 'resident_' + args.kb_id};
         const id = args.kb_id;
         return {binding_state: 'unbound', chat_workspace: {schema: 'portal.chat_workspace.v3',
           target: {kind: 'knowledge_item', id}, header: {title: 'Article discussion'}, messages: [],
@@ -414,7 +414,35 @@ const served = new Set(modules.flatMap(name => name.endsWith('.mjs') ? moduleFil
     await page.evaluate(setup, { boundChat: true });
     assert.equal(await page.evaluate(() => state.sideView), 'chat');
     assert.equal(await page.locator('[data-article-panel="chat"]').evaluate(panel => panel.classList.contains('active')), true);
-    assert.equal(await page.evaluate(() => !!state.chatController), true, 'restored Chat loads the existing Resident');
+    // The catalog resets the old document and chat while selecting the Article.
+    // Exercise that lifecycle with the real restored panel, including its asynchronous binding.
+    const restoredTargets = await page.evaluate(async () => {
+      Object.assign(state, {articles: [], compilingArticles: new Set(), filesByPath: new Map()});
+      PortalIdentity.savePreferences = async () => {};
+      window.PortalSite = {setTitle() {}};
+      const noop = () => {};
+      let pending;
+      const catalog = PortalArticleWorkspaceCatalog.createCatalog({
+        ...Object.fromEntries(PortalArticleWorkspaceCatalog.dependencies.map(name => [name, noop])),
+        $: id => document.getElementById(id), state,
+        selectArticleChat: host.selectArticleChat,
+        loadArticleChat: () => (pending = host.loadArticleChat()),
+        readingPosition: {persist: noop, prepare: noop, restoreDocuments: noop},
+        detailResourceGuest: {setResource: noop, ready: noop},
+        loadBuild: async () => {}, loadArticleGit: async () => {},
+      });
+      const targets = [];
+      for (const id of ['article_fixture', 'article_other', 'article_fixture']) {
+        pending = null;
+        await catalog.selectArticle(id, {initial: true, updateHistory: false});
+        await pending;
+        targets.push(state.chatPanel.target().resident_id);
+      }
+      return targets;
+    });
+    assert.deepEqual(restoredTargets, ['resident_article_fixture', 'resident_article_other', 'resident_article_fixture'],
+      'initial selection, switching Articles and returning must resolve their default Residents');
+    assert.deepEqual(await page.evaluate(() => writes), [], 'restoring a default discussion only reads its binding');
     await page.evaluate(() => layout.setToolVisible(false, 'chat'));
     await page.reload();
     await page.evaluate(setup, { boundChat: true });
