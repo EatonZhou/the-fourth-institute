@@ -7,7 +7,7 @@
   // editor, code and visual modes, linked files and resource previews, going
   // to a line, and saving one or every changed document.
   const DEPENDENCIES = Object.freeze([
-    "$", "articleAbsolutePath", "articleModelUri", "closeArticleGitDiff", "compileArticle", "detailResourceGuest",
+    "$", "articleAbsolutePath", "articleModelUri", "activateArticleGitDiff", "hideArticleGitDiff", "closeArticleGitDiff", "compileArticle", "detailResourceGuest",
     "editorView", "editorValue", "isMarkdownPath", "languageForPath", "loadSemanticIndex", "monacoApi",
     "openArticleLinkedReference", "pdfUrl", "registerArticleLinkedFiles", "renderEditorLayers",
     "renderFileTree", "renderSemanticNavigation", "request", "scheduleArticleGitRefresh",
@@ -19,7 +19,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalArticleWorkspaceDocuments is missing: ${missing.join(", ")}`);
     const {
-      $, articleAbsolutePath, articleModelUri, closeArticleGitDiff, compileArticle, detailResourceGuest, editorValue,
+      $, articleAbsolutePath, articleModelUri, activateArticleGitDiff, hideArticleGitDiff, closeArticleGitDiff, compileArticle, detailResourceGuest, editorValue,
       isMarkdownPath, languageForPath, loadSemanticIndex, monacoApi, openArticleLinkedReference, pdfUrl,
       registerArticleLinkedFiles, renderEditorLayers, renderFileTree, renderSemanticNavigation, request,
       scheduleArticleGitRefresh, scheduleTexlabSync, scheduleReadingPosition, showToast, state, syncEditorScroll, updateCursorStatus,
@@ -73,40 +73,36 @@
 
     function renderDocumentTabs() {
       const host = $("articleDocumentTabs");
-      const diffKey = "__article_git_diff__";
       const items = state.openTabs.map(path => {
         const documentState = state.documents.get(path);
         return {
           key: path,
           label: String(documentState?.name || path.split("/").at(-1) || path),
           title: String(documentState?.resourceAddress || path),
-          active: !state.gitDiffPath && path === state.openFile,
+          active: !state.activeGitDiffKey && path === state.openFile,
           dirty: documentIsDirty(documentState),
         };
       });
-      if (state.gitDiffPath) {
-        const currentFile = state.gitDiffFiles[state.gitDiffActiveFile]?.path || state.gitDiffPath.replace(/^commit:/, "");
-        items.push({
-          key: diffKey,
-          label: state.gitDiffPath.startsWith("commit:") ? state.gitDiffTitle : window.PortalI18n.text`${currentFile} · 工作树变更`,
-          title: state.gitDiffTitle || currentFile,
-          active: true,
-          dirty: false,
-        });
+      for (const [key, tab] of state.gitDiffTabs || []) {
+        items.push({ key, label: tab.title, title: tab.title, active: key === state.activeGitDiffKey,
+          dirty: documentIsDirty(state.documents.get(tab.workingPath)) });
       }
       window.PortalWorkspaceSurface.renderDocumentTabs({
         root: host,
         emptyText: window.PortalI18n.t("Open a file from File tree"),
         items,
         onSelect: path => {
-          if (path !== diffKey) activateDocument(path);
+          if (state.gitDiffTabs?.has(path)) activateArticleGitDiff(path);
+          else activateDocument(path);
         },
         onClose: path => {
-          if (path === diffKey) closeArticleGitDiff();
+          if (state.gitDiffTabs?.has(path)) closeArticleGitDiff(path);
           else closeDocument(path);
         },
       });
-      host.querySelector(`[data-portal-document-tab="${diffKey}"]`)?.classList.add("articleGitDocumentTab");
+      for (const key of state.gitDiffTabs?.keys() || []) {
+        host.querySelector(`[data-portal-document-tab="${CSS.escape(key)}"]`)?.classList.add("articleGitDocumentTab");
+      }
     }
 
     function disposeArticleDocumentPreview() {
@@ -206,7 +202,7 @@
     function activateDocument(path, options = {}) {
       const documentState = state.documents.get(path);
       if (!documentState) return;
-      closeArticleGitDiff();
+      hideArticleGitDiff();
       if (options.captureCurrent !== false) captureActiveDocument();
       state.openFile = path;
       const editor = $("articleSourceEditor");
@@ -283,6 +279,7 @@
       const index = state.openTabs.indexOf(path);
       cancelDocumentAutoSave(documentState);
       state.openTabs = state.openTabs.filter(item => item !== path);
+      if (documentState.model && state.gitDiffEditor?.getModel()?.modified === documentState.model) hideArticleGitDiff();
       documentState.model?.dispose?.();
       state.documents.delete(path);
       if (state.openFile === path) {
@@ -341,7 +338,6 @@
     async function openArticleLinkedFile(file) {
       const target = String(file?.path || "").trim();
       if (!target || !window.PortalFileLinks) return null;
-      if (target === state.openFile) return activeDocument();
       if (state.documents.has(target)) {
         activateDocument(target);
         return state.documents.get(target);
@@ -456,6 +452,8 @@
         changed = true;
         const tabs = [...state.openTabs];
         const active = state.openFile === path;
+        const diffKey = state.activeGitDiffKey;
+        if (active && diffKey) hideArticleGitDiff();
         if (active) {
           editorView().getEditor()?.setModel?.(null);
           disposeArticleDocumentPreview();
@@ -479,6 +477,7 @@
           if (next) activateDocument(next, { captureCurrent: false });
           else showEmptyEditor();
         }
+        if (active && diffKey) await activateArticleGitDiff(diffKey);
       }
       if (changed) {
         renderDocumentTabs();
@@ -490,7 +489,11 @@
     async function openArticleFile(path, options = {}) {
       const target = String(path || "");
       if (!target) return;
+      const foreground = options.activate !== false;
+      const navigation = Symbol();
+      if (foreground) state.editorNavigation = navigation;
       if (target === state.openFile) {
+        if (foreground && state.activeGitDiffKey) activateDocument(target);
         if (options.line) goToLine(options.line, options.column || 1);
         return activeDocument();
       }
@@ -501,7 +504,6 @@
       const articleId = state.selectedId;
       // TexLab also reads definitions with activate:false. Those background
       // reads must not replace the active document's saved/dirty status.
-      const foreground = options.activate !== false;
       if (foreground) $("articleEditorState").textContent = `${window.PortalI18n.t("Opening…")} ${target}`;
       try {
         const url = `/api/articles/${encodeURIComponent(articleId)}/file?path=${encodeURIComponent(target)}`;
@@ -512,19 +514,21 @@
           payload = { ...metadata, ...await request(url) };
         }
         if (articleId !== state.selectedId) return;
+        if (foreground && state.editorNavigation !== navigation) return;
         if (state.documents.has(target)) {
-          if (options.activate !== false) activateDocument(target, options);
+          if (foreground) activateDocument(target, options);
           return state.documents.get(target);
         }
         return presentArticleDocument(target, payload, options);
       } catch (error) {
-        if (articleId !== state.selectedId) return;
+        if (articleId !== state.selectedId || (foreground && state.editorNavigation !== navigation)) return;
         if (foreground) $("articleEditorState").textContent = `${window.PortalI18n.t("Unable to open file")}: ${target}`;
         showToast(`${target}: ${error.message || error}`, "error");
       }
     }
 
     function clearEditor() {
+      hideArticleGitDiff();
       for (const documentState of state.documents.values()) {
         cancelDocumentAutoSave(documentState);
         documentState.model?.dispose?.();

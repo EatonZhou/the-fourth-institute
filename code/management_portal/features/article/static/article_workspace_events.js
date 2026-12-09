@@ -169,7 +169,7 @@
         $("articleGitCommitForm").requestSubmit();
       }
     });
-    $("articleGitDiffClose").addEventListener("click", closeArticleGitDiff);
+    $("articleGitDiffClose").addEventListener("click", () => closeArticleGitDiff());
     $("articleGitDiffLayout").addEventListener("click", toggleArticleGitDiffLayout);
     $("articleProjectMenuClose").addEventListener("click", () => setProjectMenu(false));
     $("articleResourceQuery").addEventListener("focus", () => {

@@ -90,12 +90,9 @@
     sideView: "files",
     gitStatus: null,
     gitHistory: [],
-    gitDiffPath: "",
-    gitDiffTitle: "",
+    editorNavigation: null,
+    activeGitDiffKey: "",
     gitDiffEditor: null,
-    gitDiffModels: [],
-    gitDiffFiles: [],
-    gitDiffActiveFile: 0,
     gitDiffSideBySide: true,
     files: [],
     filesByPath: new Map(),
@@ -292,18 +289,18 @@
   });
 
   const {
-    articleGitRefresh, closeArticleGitDiff, commitArticleGit, handleArticleGitAction, initializeArticleGit, loadArticleGit,
+    articleGitRefresh, activateArticleGitDiff, hideArticleGitDiff, closeArticleGitDiff, commitArticleGit, handleArticleGitAction, initializeArticleGit, loadArticleGit,
     openArticleGitCommit, openArticleGitDiff, pullArticleGit, renderArticleGitDiffFile, resetArticleGit,
     scheduleArticleGitRefresh, toggleArticleGitDiffLayout, unregisteringArticles, updateArticleGitStage,
   } = articleModule("PortalArticleWorkspaceGit").createGit({
     $, ARTICLE_GIT_REFRESH_MS, esc, languageForPath, monacoApi,
+    activateDocument: (...args) => activateDocument(...args), saveOpenFile: (...args) => saveOpenFile(...args),
     renderDocumentTabs: (...args) => renderDocumentTabs(...args), request, showToast, state,
     captureActiveDocument: (...args) => captureActiveDocument(...args),
     openArticleFile: (...args) => openArticleFile(...args),
     hasDirtyDocuments: (...args) => hasDirtyDocuments(...args),
     refreshAfterPull: async articleId => {
       if (state.selectedId !== articleId) return;
-      closeArticleGitDiff();
       articleContentRefresh.start();
       await articleContentRefresh.refresh({ force: true });
       if (state.selectedId !== articleId) return;
@@ -382,7 +379,7 @@
     refreshArticleDocuments, saveAllDirtyDocuments, saveOpenFile, scheduleAutoSave, setEditorMode,
   } = articleModule("PortalArticleWorkspaceDocuments").createDocuments({
     editorView,
-    $, articleAbsolutePath, articleModelUri, closeArticleGitDiff, detailResourceGuest, editorValue,
+    $, articleAbsolutePath, articleModelUri, activateArticleGitDiff, hideArticleGitDiff, closeArticleGitDiff, detailResourceGuest, editorValue,
     compileArticle: (...args) => compileArticle(...args),
     isMarkdownPath, languageForPath, loadSemanticIndex: (...args) => loadSemanticIndex(...args), monacoApi,
     openArticleLinkedReference, pdfUrl: (...args) => pdfUrl(...args), registerArticleLinkedFiles,
@@ -558,13 +555,17 @@
     editorOptions: () => editorView().getEditor()?.getRawOptions?.() || {},
     editorLayout: () => editorView().getEditor()?.getLayoutInfo?.() || null,
     editorLineTop: line => editorView().getEditor()?.getTopForLineNumber?.(Number(line)) || 0,
-    gitDiff: () => ({
-      files: state.gitDiffFiles.map(file => file.path),
-      activeFile: state.gitDiffFiles[state.gitDiffActiveFile]?.path || "",
-      original: state.gitDiffModels[0]?.getValue?.() || "",
-      modified: state.gitDiffModels[1]?.getValue?.() || "",
-      sideBySide: state.gitDiffSideBySide,
-    }),
+    gitDiff: () => {
+      const tab = state.gitDiffTabs.get(state.activeGitDiffKey);
+      const models = state.gitDiffEditor?.getModel();
+      return {
+        files: tab?.files.map(file => file.path) || [],
+        activeFile: tab?.files[tab.index]?.path || "",
+        original: models?.original.getValue() || "",
+        modified: models?.modified.getValue() || "",
+        sideBySide: state.gitDiffSideBySide,
+      };
+    },
     refreshGit: () => loadArticleGit({ includeHistory: state.visibleTools.has("git"), silent: true }),
   };
   const articleNavigationReady = loadArticleNavigationPreference();

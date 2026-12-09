@@ -26,7 +26,7 @@
   // changed file or a commit. Refresh stops while an Article is unregistered.
   const DEPENDENCIES = Object.freeze([
     "$", "ARTICLE_GIT_REFRESH_MS", "esc", "languageForPath", "monacoApi", "renderDocumentTabs", "request",
-    "showToast", "state", "captureActiveDocument", "hasDirtyDocuments", "refreshAfterPull", "openArticleFile",
+    "showToast", "state", "captureActiveDocument", "hasDirtyDocuments", "refreshAfterPull", "openArticleFile", "activateDocument", "saveOpenFile",
   ]);
 
   function createGit(dependencies) {
@@ -34,9 +34,11 @@
     if (missing.length) throw new Error(`PortalArticleWorkspaceGit is missing: ${missing.join(", ")}`);
     const {
       $, ARTICLE_GIT_REFRESH_MS, esc, languageForPath, monacoApi, renderDocumentTabs, request, showToast,
-      state, captureActiveDocument, hasDirtyDocuments, refreshAfterPull, openArticleFile,
+      state, captureActiveDocument, hasDirtyDocuments, refreshAfterPull, openArticleFile, activateDocument, saveOpenFile,
     } = dependencies;
     const busyArticles = new Map();
+    state.gitDiffTabs = new Map();
+    let ownedModels = [];
     const collapsedGroups = new Set();
     let historyLimit = 40;
     let historyHasMore = false;
@@ -400,22 +402,34 @@
       state.gitStatus = null;
       state.gitHistory = [];
       renderArticleGitBadge();
-      closeArticleGitDiff();
+      state.gitDiffTabs.clear();
+      hideArticleGitDiff();
+      renderDocumentTabs();
     }
 
-    function closeArticleGitDiff() {
-      state.gitDiffPath = "";
-      state.gitDiffTitle = "";
-      state.gitDiffEditor?.dispose?.();
+    function releaseDiffModels() {
+      state.gitDiffEditor?.setModel(null);
+      for (const model of ownedModels) model.dispose();
+      ownedModels = [];
+    }
+
+    function hideArticleGitDiff() {
+      state.editorNavigation = Symbol();
+      if (!state.activeGitDiffKey) return;
+      const tab = state.gitDiffTabs.get(state.activeGitDiffKey);
+      if (tab && state.gitDiffEditor?.getModel()) tab.viewState = state.gitDiffEditor.saveViewState();
+      state.activeGitDiffKey = "";
+      releaseDiffModels();
+      state.gitDiffEditor?.dispose();
       state.gitDiffEditor = null;
-      state.gitDiffModels.forEach(model => model?.dispose?.());
-      state.gitDiffModels = [];
-      state.gitDiffFiles = [];
-      state.gitDiffActiveFile = 0;
       $("articleGitDiffEditor").replaceChildren();
-      $("articleGitDiffFiles").replaceChildren();
       $("articleGitDiffView").hidden = true;
       $("articleEditorToolbar").hidden = false;
+    }
+
+    function closeArticleGitDiff(key = state.activeGitDiffKey) {
+      if (key === state.activeGitDiffKey) hideArticleGitDiff();
+      state.gitDiffTabs.delete(key);
       renderDocumentTabs();
     }
 
@@ -447,13 +461,16 @@
         const newHeader = lines.find(line => line.startsWith("+++ "))?.slice(4).split("\t")[0] || "";
         const oldPath = cleanGitDiffPath(oldHeader || headerMatch?.[1] || "", scope);
         const newPath = cleanGitDiffPath(newHeader || headerMatch?.[2] || "", scope);
-        const path = cleanGitDiffPath((blocks.length === 1 && fallbackPath) || newPath || oldPath || `变更 ${blockIndex + 1}`, scope);
+        const path = (blocks.length === 1 && fallbackPath) || newPath || oldPath || `变更 ${blockIndex + 1}`;
         const original = [];
         const modified = [];
         let firstOriginalLine = 1;
         let firstModifiedLine = 1;
         let foundHunk = false;
         let inHunk = false;
+        let previousPrefix;
+        let originalTerminated = false;
+        let modifiedTerminated = false;
         for (const line of lines) {
           const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
           if (hunk) {
@@ -469,7 +486,15 @@
             inHunk = true;
             continue;
           }
-          if (!inHunk || line.startsWith("\\ No newline at end of file")) continue;
+          if (!inHunk) continue;
+          if (line.startsWith("\\ No newline at end of file")) {
+            if (previousPrefix !== "+") originalTerminated = false;
+            if (previousPrefix !== "-") modifiedTerminated = false;
+            continue;
+          }
+          previousPrefix = line[0];
+          if ("- ".includes(previousPrefix)) originalTerminated = true;
+          if ("+ ".includes(previousPrefix)) modifiedTerminated = true;
           if (line.startsWith("+")) modified.push(line.slice(1));
           else if (line.startsWith("-")) original.push(line.slice(1));
           else if (line.startsWith(" ")) {
@@ -481,8 +506,9 @@
           path,
           originalPath: oldPath || path,
           modifiedPath: newPath || path,
-          original: original.join("\n"),
-          modified: modified.join("\n"),
+          original: original.join("\n") + (originalTerminated ? "\n" : ""),
+          modified: modified.join("\n") + (modifiedTerminated ? "\n" : ""),
+          deleted: newHeader === "/dev/null",
           firstOriginalLine,
           firstModifiedLine,
           binary: /^(?:Binary files|GIT binary patch)/m.test(block),
@@ -492,21 +518,20 @@
     }
 
     function renderArticleGitDiffFile(index) {
-      const file = state.gitDiffFiles[index];
+      const tab = state.gitDiffTabs.get(state.activeGitDiffKey);
+      const file = tab?.files[index];
       if (!file) return;
-      state.gitDiffActiveFile = index;
+      if (tab.index !== index) tab.viewState = null;
+      tab.index = index;
       document.querySelectorAll("[data-git-diff-file]").forEach(button => {
         const active = Number(button.dataset.gitDiffFile) === index;
         button.classList.toggle("active", active);
         button.setAttribute("aria-selected", String(active));
       });
-      state.gitDiffEditor?.setModel?.(null);
-      state.gitDiffModels.forEach(model => model?.dispose?.());
-      state.gitDiffModels = [];
+      releaseDiffModels();
       const monaco = monacoApi();
       const empty = $("articleGitDiffEmpty");
       if (!monaco || !file.hasChanges) {
-        state.gitDiffEditor?.setModel?.(null);
         empty.textContent = file.binary ? window.PortalI18n.text`${file.path} 是二进制文件，无法显示文本差异。` : window.PortalI18n.text`${file.path} 没有可显示的文本差异。`;
         empty.hidden = false;
         $("articleGitDiffEditor").hidden = true;
@@ -514,10 +539,12 @@
       }
       empty.hidden = true;
       $("articleGitDiffEditor").hidden = false;
+      const documentState = tab.workingPath ? state.documents.get(tab.workingPath) : null;
+      const workingModel = documentState?.editable && documentState.path === state.openFile ? documentState.model : null;
       if (!state.gitDiffEditor) {
         state.gitDiffEditor = monaco.editor.createDiffEditor($("articleGitDiffEditor"), {
           automaticLayout: true,
-          readOnly: true,
+          readOnly: !workingModel,
           originalEditable: false,
           renderSideBySide: state.gitDiffSideBySide,
           useInlineViewWhenSpaceIsLimited: false,
@@ -539,31 +566,53 @@
       const revision = `${Date.now()}-${index}`;
       const language = languageForPath(file.modifiedPath || file.originalPath || file.path);
       const originalModel = monaco.editor.createModel(file.original, language, monaco.Uri.parse(`article-diff://old/${revision}/${file.originalPath}`));
-      const modifiedModel = monaco.editor.createModel(file.modified, language, monaco.Uri.parse(`article-diff://new/${revision}/${file.modifiedPath}`));
-      state.gitDiffModels = [originalModel, modifiedModel];
+      const modifiedModel = workingModel || monaco.editor.createModel(file.modified, language, monaco.Uri.parse(`article-diff://new/${revision}/${file.modifiedPath}`));
+      ownedModels = workingModel ? [originalModel] : [originalModel, modifiedModel];
       state.gitDiffEditor.setModel({ original: originalModel, modified: modifiedModel });
-      window.requestAnimationFrame(() => {
-        state.gitDiffEditor?.layout?.();
-        state.gitDiffEditor?.getModifiedEditor?.().revealLineInCenter(file.firstModifiedLine);
+      const editor = state.gitDiffEditor;
+      if (workingModel) editor.getModifiedEditor().addAction({
+        id: "article.diff.save", label: "保存", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
+        run: () => saveOpenFile(),
       });
+      if (tab.viewState) editor.restoreViewState(tab.viewState);
+      else editor.getModifiedEditor().revealLineInCenter(file.firstModifiedLine);
+      editor.layout();
     }
 
-    function renderArticleGitDiff(title, diff, emptyMessage, options = {}) {
-      if (options.truncated) title += window.PortalI18n.t(" · 差异过大，仅显示部分内容");
-      state.gitDiffTitle = title;
-      $("articleGitDiffTitle").textContent = title;
-      $("articleGitDiff").textContent = diff;
-      state.gitDiffFiles = parseGitPatch(diff, options);
+    async function activateArticleGitDiff(key) {
+      const tab = state.gitDiffTabs.get(key);
+      if (!tab) return;
+      const navigation = Symbol();
+      state.editorNavigation = navigation;
+      if (tab.workingPath) {
+        const doc = await openArticleFile(tab.workingPath, { activate: false });
+        if (navigation !== state.editorNavigation || state.gitDiffTabs.get(key) !== tab) return;
+        if (doc?.editable) activateDocument(doc.path);
+      }
+      hideArticleGitDiff();
+      state.activeGitDiffKey = key;
+      $("articleGitDiffTitle").textContent = tab.title;
+      $("articleGitDiff").textContent = tab.diff;
       const filesHost = $("articleGitDiffFiles");
-      filesHost.innerHTML = state.gitDiffFiles.map((file, index) => window.PortalI18n.html`<button class="articleGitDiffFile${index === 0 ? " active" : ""}" type="button" role="tab" aria-selected="${index === 0 ? "true" : "false"}" data-git-diff-file="${index}" title="${esc(file.path)}"><span>${esc(file.path)}</span><small>${file.binary ? "BIN" : "M"}</small></button>`).join("");
-      filesHost.hidden = state.gitDiffFiles.length <= 1;
-      $("articleGitDiffEmpty").textContent = emptyMessage;
-      $("articleGitDiffEmpty").hidden = state.gitDiffFiles.length > 0;
-      $("articleGitDiffEditor").hidden = state.gitDiffFiles.length === 0;
+      filesHost.innerHTML = tab.files.map((file, index) => window.PortalI18n.html`<button class="articleGitDiffFile" type="button" role="tab" data-git-diff-file="${index}" title="${esc(file.path)}"><span>${esc(file.path)}</span><small>${file.binary ? "BIN" : "M"}</small></button>`).join("");
+      filesHost.hidden = tab.files.length <= 1;
+      $("articleGitDiffEmpty").textContent = tab.emptyMessage;
+      $("articleGitDiffEmpty").hidden = tab.files.length > 0;
+      $("articleGitDiffEditor").hidden = tab.files.length === 0;
       $("articleGitDiffView").hidden = false;
       $("articleEditorToolbar").hidden = true;
       renderDocumentTabs();
-      if (state.gitDiffFiles.length) renderArticleGitDiffFile(0);
+      renderArticleGitDiffFile(tab.index);
+    }
+
+    function openComparison(key, title, payload, emptyMessage, workingPath) {
+      if (payload.truncated) title += window.PortalI18n.t(" · 差异过大，仅显示部分内容");
+      const diff = String(payload.diff || "");
+      const files = parseGitPatch(diff, { fallbackPath: workingPath, scope: payload.scope });
+      const editable = !payload.truncated && files.length === 1 && files[0].hasChanges && !files[0].deleted && !files[0].binary;
+      if (key === state.activeGitDiffKey) hideArticleGitDiff();
+      state.gitDiffTabs.set(key, { title, diff, files, emptyMessage, index: 0, workingPath: editable ? workingPath : "" });
+      return activateArticleGitDiff(key);
     }
 
     function toggleArticleGitDiffLayout() {
@@ -578,25 +627,30 @@
 
     async function openArticleGitDiff(path, staged = false) {
       const articleId = state.selectedId;
+      const navigation = Symbol();
+      state.editorNavigation = navigation;
       const payload = await request(`/api/articles/${encodeURIComponent(articleId)}/git/diff?path=${encodeURIComponent(path)}&staged=${staged}`);
-      if (state.selectedId !== articleId) return;
-      state.gitDiffPath = path;
-      renderArticleGitDiff(`${path} · ${staged ? "已暂存的更改" : "未暂存的更改"}`, String(payload.diff || ""), payload.truncated ? "差异过大，已截断。" : "该文件当前没有可显示的差异。", { fallbackPath: path, scope: payload.scope || "", truncated: payload.truncated });
+      if (state.selectedId !== articleId || navigation !== state.editorNavigation) return;
+      const key = JSON.stringify([staged ? "index" : "working", path]);
+      return openComparison(key, `${path} · ${staged ? "已暂存的更改" : "未暂存的更改"}`, payload,
+        "该文件当前没有可显示的差异。", staged ? "" : path);
     }
 
     async function openArticleGitCommit(commitSha, shortSha, subject) {
       const articleId = state.selectedId;
+      const navigation = Symbol();
+      state.editorNavigation = navigation;
       const payload = await request(`/api/articles/${encodeURIComponent(articleId)}/git/diff?commit=${encodeURIComponent(commitSha)}`);
-      if (state.selectedId !== articleId) return;
+      if (state.selectedId !== articleId || navigation !== state.editorNavigation) return;
       const commit = payload.commit || {};
       const label = commit.short_sha || shortSha || commitSha.slice(0, 7);
       const message = commit.subject || subject || window.PortalI18n.t("(无提交信息)");
-      state.gitDiffPath = `commit:${commit.sha || commitSha}`;
-      renderArticleGitDiff(`${label} · ${message}`, String(payload.diff || ""), "该提交在当前 Article 目录中没有可显示的更改。", { scope: payload.scope || "", truncated: payload.truncated });
+      return openComparison(JSON.stringify(["commit", commit.sha || commitSha]), `${label} · ${message}`, payload,
+        "该提交在当前 Article 目录中没有可显示的更改。", "");
     }
 
     return Object.freeze({
-      articleGitRefresh, closeArticleGitDiff, commitArticleGit, handleArticleGitAction, initializeArticleGit, loadArticleGit,
+      articleGitRefresh, activateArticleGitDiff, hideArticleGitDiff, closeArticleGitDiff, commitArticleGit, handleArticleGitAction, initializeArticleGit, loadArticleGit,
       openArticleGitCommit, openArticleGitDiff, pullArticleGit, renderArticleGitDiffFile, resetArticleGit,
       scheduleArticleGitRefresh, toggleArticleGitDiffLayout, unregisteringArticles, updateArticleGitStage,
     });
