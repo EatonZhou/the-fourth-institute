@@ -818,6 +818,11 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
         accounts = [item for item in accounts if str(item.get("account_id") or item.get("id") or "") == account_id]
         if not accounts:
             raise not_found(f"执行账号不存在：{account_id}")
+        if inv.argument("refresh") and accounts[0].get("provider") == "antigravity":
+            if _SERVER is not None:
+                _SERVER.quota_monitor.request_account_quota(account_id)
+            else:
+                _client().request_account_quota(account_id)
     for item in accounts:
         if isinstance(item.get("rate_limits"), list):
             item["rate_limits"] = [

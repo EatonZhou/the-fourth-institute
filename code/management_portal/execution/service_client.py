@@ -182,6 +182,9 @@ class ExecutionService:
             params["include_read_facts"] = True
         return self.client.request("accounts.list", params)
 
+    def request_account_quota(self, account_id: str):
+        self.client.request("accounts.list", {"quota_account_id": account_id})
+
     def resolve_account(self, provider: str, backend_route_id: str = "", *, runtime_options=None,
                         allow_unassigned: bool = False) -> dict[str, Any]:
         return self.client.request("accounts.resolve", {"provider": provider, "backend_route_id": backend_route_id,

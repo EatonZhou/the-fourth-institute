@@ -370,3 +370,18 @@ def test_async_result_is_collected_during_read_cooldown(monkeypatch):
     monitor.refresh_account(account)
     accounts.observe.assert_called_with(account, force=False, passive=True)
     assert monitor._last_read_attempt[account.account_id] == 1000
+
+
+def test_selected_antigravity_account_can_get_first_read(monkeypatch):
+    from copy import copy
+    monitor, account, accounts, _ = make_monitor()
+    account.provider = "antigravity"
+    other = copy(account)
+    other.account_id = "other"
+    accounts.accounts.return_value = [account, other]
+    refresh = Mock()
+    monkeypatch.setattr(monitor, "refresh_account", refresh)
+    monkeypatch.setattr(monitor.wakeup, "wait", lambda timeout: monitor.stopped.set())
+    monitor.request_account_quota(account.account_id)
+    monitor._run()
+    refresh.assert_called_once_with(account, force=True, passive=False)

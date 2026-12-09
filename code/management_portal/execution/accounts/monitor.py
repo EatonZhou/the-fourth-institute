@@ -68,6 +68,7 @@ class AccountMonitor:
                 self._usage[account.account_id] = self._stored_usage(account)
         self._last_refresh_request = 0.0
         self._manual_quota_requested = False
+        self._requested_quota_accounts = set()
         self._refresh_refused = False
         self._refreshing = False
         self._inflight = {}
@@ -347,6 +348,12 @@ class AccountMonitor:
             self._refresh_refused = False
             self.wakeup.set()
 
+    def request_account_quota(self, account_id):
+        with self._lock:
+            self._requested_quota_accounts.add(account_id)
+            self._refresh_refused = False
+            self.wakeup.set()
+
     @staticmethod
     def _observed_resets(sample, observed_at):
         from ..quota_reset_time import reset_epoch_seconds
@@ -395,6 +402,7 @@ class AccountMonitor:
                 while not self.stopped.is_set():
                     with self._lock:
                         force = self.wakeup.is_set()
+                        requested_accounts, self._requested_quota_accounts = self._requested_quota_accounts, set()
                         manual_quota = self._manual_quota_requested
                         self._manual_quota_requested = False
                         self.wakeup.clear()
@@ -418,7 +426,8 @@ class AccountMonitor:
                         for account in accounts:
                             if self.stopped.is_set():
                                 break
-                            requested = manual_quota if account.provider == "antigravity" else force
+                            requested = (manual_quota or account.account_id in requested_accounts
+                                         if account.provider == "antigravity" else force)
                             real = self._real_read_due(account, now, requested=requested)
                             # Between real reads, a Provider whose turns already
                             # report quota is read from that cache only.

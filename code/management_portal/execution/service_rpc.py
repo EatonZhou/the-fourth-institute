@@ -209,6 +209,8 @@ def account_usage(server: Any, params: dict[str, Any]) -> Any:
 
 
 def list_accounts(server: Any, params: dict[str, Any]) -> Any:
+    if params.get("quota_account_id"):
+        server.quota_monitor.request_account_quota(params["quota_account_id"])
     if params.get("force_refresh"):
         server.quota_monitor.request_refresh(manual_quota=params.get("manual_quota") is True)
     if params.get("include_read_facts"):
