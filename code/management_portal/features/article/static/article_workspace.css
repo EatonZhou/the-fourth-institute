@@ -1980,37 +1980,6 @@ body.articleOutlineResizing { cursor: row-resize; user-select: none; }
 
 .articlePdfView.articlePdfCompiling { visibility: hidden; }
 
-.articlePdfTranslation {
-  position: absolute;
-  inset: auto 0 0 auto;
-  width: min(320px, 55%);
-  max-height: 85%;
-  z-index: 3;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding: 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.articlePdfTranslation header { display: flex; align-items: center; justify-content: space-between; }
-.articlePdfTranslation p { white-space: pre-wrap; }
-.articlePdfTranslation .paperTranslationSource {
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-.articlePdfTranslation .paperTranslationSource summary { cursor: pointer; }
-.articlePdfTranslation .paperTranslationSource p { margin: 4px 0 8px; }
-.articlePdfTranslation .paperTranslationActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 8px;
-}
-.articlePdfView:not(.active) ~ .articlePdfTranslation { display: none; }
-
 .articlePdfCompileStatus {
   position: absolute;
   left: 50%;

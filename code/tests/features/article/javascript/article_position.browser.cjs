@@ -375,7 +375,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     const full = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const fullErrors = [];
     const fullRequests = [];
-    full.on('request', request => { if (request.url().includes('/api/')) fullRequests.push(request.postDataJSON()?.instruction || new URL(request.url()).pathname); });
+    full.on('request', request => { if (request.url().includes('/api/')) fullRequests.push(request.postDataJSON()?.instruction || request.postDataJSON()?.operation || new URL(request.url()).pathname); });
     full.on('pageerror', error => fullErrors.push(error.message));
     await full.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     await full.route('**/api/instructions/execute', async route => {
@@ -395,18 +395,6 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
       if (!reads[instruction]) return route.fallback();
       return route.fulfill({json: {status: 'committed', result: reads[instruction]}});
     });
-    const requests = [];
-    let finishFirst;
-    const firstResponse = new Promise(resolve => { finishFirst = resolve; });
-    await full.route('**/api/tools/execute', async route => {
-      const call = route.request().postDataJSON();
-      if (call.operation !== 'RequestPaperReaderTranslation') return route.fallback();
-      const req = call.arguments.request;
-      requests.push(req);
-      if (req.text === 'Pa') await firstResponse;
-      return route.fulfill({json: {status: 'committed', result: {task_id: 'task-' + requests.length,
-        status: 'succeeded', provider: 'google', text: '译文 ' + req.text}}});
-    });
     await full.goto(origin + '/full?item=article_000000000001');
     await full.waitForFunction(() => document.querySelectorAll('#articlePdfDocument [data-pdf-page]').length === 5, null, { timeout: 10000 }).catch(async error => {
       throw new Error(JSON.stringify({ error: error.message, fullErrors, fullRequests, state: await full.evaluate(() => ({
@@ -414,51 +402,31 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         notices: Array.from(document.querySelectorAll('[role="alert"],[data-portal-toast-stack]')).map(n => n.textContent),
       })) }));
     });
-    const selectText = async length => {
-      const span = full.locator('#articlePdfDocument .articlePdfText span').first();
-      await span.waitFor();
-      await span.evaluate((node, length) => {
-        const range = document.createRange();
-        range.setStart(node.firstChild, 0);
-        range.setEnd(node.firstChild, length);
-        getSelection().removeAllRanges(); getSelection().addRange(range);
-        node.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
-      }, length);
-    };
-    await Promise.all([full.waitForRequest(req => req.url().endsWith('/api/tools/execute') &&
-      req.postDataJSON().arguments?.request?.text === 'Pa'), selectText(2)]);
-    await selectText(4);
-    await full.getByText('译文 Page', {exact:true}).waitFor({timeout:5000});
-    finishFirst();
-    const translationPanel = full.locator('#articlePdfTranslation');
-    const original = translationPanel.locator('.paperTranslationSource');
-    assert.equal(await original.evaluate(node => node.open), false);
-    await original.locator('summary').click();
-    assert.equal(await original.locator('p').innerText(), 'Page');
-    const fontSize = locator => locator.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
-    assert.ok(await fontSize(original.locator('p')) < await fontSize(translationPanel.locator('.paperTranslationText')));
-    await original.locator('summary').click();
-    const actionButtons = translationPanel.locator('.paperTranslationActions button');
-    assert.deepEqual(await actionButtons.allTextContents(), ['复制', '重试翻译']);
-    const [copy, retry] = await actionButtons.evaluateAll(nodes => nodes.map(node => ({
-      rect: node.getBoundingClientRect().toJSON(), rowRight: node.parentElement.getBoundingClientRect().right
-    })));
-    assert.equal(copy.rect.top, retry.rect.top);
-    assert.equal(copy.rect.height, retry.rect.height);
-    assert.ok(copy.rect.right <= retry.rect.left && Math.abs(retry.rect.right - retry.rowRight) < 1);
-    assert.deepEqual(requests.map(r => [r.text, r.target_language, r.document]), ['Pa','Page'].map(text =>
-      [text, 'zh-CN', {article_id:'article_000000000001', pdf_version:'full-initial'}]));
-    await full.locator('#articlePdfDocument .articlePdfText').first().evaluate(layer => {
-      const spans = [...layer.querySelectorAll('span')];
-      const first = spans[0].firstChild;
-      const last = spans.find(s => s.textContent === 'Next paragraph.').firstChild;
+    const firstRun = full.locator('#articlePdfDocument .articlePdfText span').first();
+    await firstRun.scrollIntoViewIfNeeded();
+    const word = await firstRun.evaluate(span => {
       const range = document.createRange();
-      range.setStart(first, 2); range.setEnd(last, 4);
-      getSelection().removeAllRanges(); getSelection().addRange(range);
-      layer.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+      range.setStart(span.firstChild, 0);
+      range.setEnd(span.firstChild, 4);
+      return range.getBoundingClientRect().toJSON();
     });
-    await full.getByText('译文 ge 1 continues across lines. Next', {exact:true}).waitFor({timeout:5000});
-    assert.equal(requests.at(-1).text, 'ge 1 continues across lines.\n\nNext');
+    const y = word.top + word.height / 2;
+    await full.mouse.move(word.left + 1, y);
+    await full.mouse.down();
+    await full.mouse.move(word.right - 1, y, {steps: 8});
+    await full.mouse.up();
+    assert.equal(await full.evaluate(() => getSelection().toString()), 'Page');
+    assert.equal(await full.locator('#articlePdfTranslation').isVisible(), false, 'selection leaves the PDF unobstructed');
+    await full.keyboard.press('ControlOrMeta+c');
+    await full.evaluate(() => {
+      const input = document.createElement('textarea');
+      input.id = 'paste-check';
+      document.body.append(input);
+      input.focus();
+    });
+    await full.keyboard.press('ControlOrMeta+v');
+    assert.equal(await full.locator('#paste-check').inputValue(), 'Page');
+    await full.locator('#paste-check').evaluate(input => input.remove());
     await full.evaluate(async () => {
       await window.ArticleWorkspaceReady;
       const host = document.getElementById('articlePdfView');
@@ -475,8 +443,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         const pages = Array.from(host.querySelectorAll('[data-pdf-page]')).filter(p => {
           const bounds = p.getBoundingClientRect(); return bounds.bottom > rect.top && bounds.top < rect.bottom;
         });
-        pdfFrameSamples.push({ translationClosed: document.getElementById('articlePdfTranslation').hidden,
-          top: host.scrollTop, old: pdfOldDocument === document.getElementById('articlePdfDocument'),
+        pdfFrameSamples.push({ top: host.scrollTop, old: pdfOldDocument === document.getElementById('articlePdfDocument'),
           busy, hidden: getComputedStyle(host).visibility === 'hidden',
           statusVisible: busy && status.getBoundingClientRect().width > 0,
           ready: pages.length > 0 && pages.every(p => p.dataset.pdfRenderState === 'done' && p.querySelector('canvas')) });
@@ -490,8 +457,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await full.waitForFunction(() => pdfOldDocument !== document.getElementById('articlePdfDocument') && !document.querySelector('[data-article-pdf-staging]'));
     await full.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const fullResult = await full.evaluate(() => { pdfSampling = false; return { frames: pdfFrameSamples, top: pdfTargetTop }; });
-    assert.ok(fullResult.frames.filter(frame => frame.busy || !frame.old).every(frame => frame.translationClosed),
-      'old translation is cleared during compilation and after the PDF swap');
+    assert.ok(!fullRequests.includes('RequestPaperReaderTranslation'), 'selecting PDF text must not request a translation');
     assert.ok(fullResult.frames.every(frame => Math.abs(frame.top - fullResult.top) < 2), JSON.stringify(fullResult));
     assert.ok(fullResult.frames.some(frame => frame.busy && frame.old), 'the actual compile button immediately shows status');
     assert.ok(fullResult.frames.filter(frame => frame.busy).every(frame => frame.hidden && frame.statusVisible),
