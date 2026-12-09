@@ -196,7 +196,9 @@ class AcpClient:
                         if reason and (not self.login_failure or self.login_failure == "onboarding_failed"):
                             self.login_failure = reason
                     # Native error bodies can include sensitive auth/transport data.
-                    if error.get("code") == -32000:
+                    if (error.get("code") == -32000
+                            or (method == "authenticate" and error.get("code") == -32603
+                                and "Run `agy acp --login`" in str(error.get("message", "")))):
                         raise AuthenticationRequired()
                     raise AcpError(error.get("code"), f"Antigravity ACP {method} failed (code {error.get('code')})")
                 if cancellation_sent:

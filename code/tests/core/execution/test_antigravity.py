@@ -582,8 +582,9 @@ def test_execution_control_errors_cross_acp_reader_unchanged(agent, error_name):
             client.call("session/new", {})
 
 
-def test_ordinary_request_never_waits_for_interactive_login(agent):
-    with AcpClient([sys.executable, str(FAKE)], env={"GEMINI_HOME": str(agent), "FAKE_LOGIN": "1"}) as client:
+@pytest.mark.parametrize("login_mode", ["1", "terminal"])
+def test_ordinary_request_never_waits_for_interactive_login(agent, login_mode):
+    with AcpClient([sys.executable, str(FAKE)], env={"GEMINI_HOME": str(agent), "FAKE_LOGIN": login_mode}) as client:
         client.initialize()
         with pytest.raises(AuthenticationRequired):
             client.call("authenticate", {"methodId": "oauth-personal"})

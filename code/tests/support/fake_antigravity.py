@@ -150,6 +150,9 @@ for line in sys.stdin:
             result["agentCapabilities"]["sessionCapabilities"]["additionalDirectories"] = {}
         result["agentCapabilities"]["_meta"] = {"antigravity": {"systemPrompt": {"append": True}}}
     elif method == "authenticate":
+        if os.environ.get("FAKE_LOGIN") == "terminal":
+            send({"id": message["id"], "error": {"code": -32603, "message": "Run `agy acp --login` in a terminal"}})
+            continue
         if os.environ.get("FAKE_LOGIN"):
             print("https://accounts.google.com/o/oauth2/auth?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A12345%2F", file=sys.stderr, flush=True)
             time.sleep(10)

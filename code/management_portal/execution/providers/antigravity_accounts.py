@@ -3,6 +3,7 @@ from __future__ import annotations
 from management_common.clock import utc_now
 
 import json
+import os
 import queue
 import re
 import subprocess
@@ -375,6 +376,16 @@ def complete_loopback_login(auth_url, callback):
 
 def main():
     """LoginManager subprocess. Only the browser authorization URL reaches stdout."""
+    from management_common.portal.network import host_routed_environment
+
+    env = host_routed_environment(dict(os.environ))
+    args = command(env)
+    # Newer agy releases require terminal auth on headless hosts. The native
+    # command prints a browser URL and accepts the returned address on stdin.
+    help_result = subprocess.run([args[0], "acp", "--help"], env=env, capture_output=True, timeout=10)
+    if re.search(rb"(?m)^\s*--login(?:\s|$)", help_result.stdout + help_result.stderr):
+        return subprocess.run([*args, "--login"], env=env).returncode
+
     auth_urls = queue.Queue()
     def got_url(url):
         auth_urls.put(url)
@@ -393,8 +404,7 @@ def main():
     client = None
     try:
         # LoginManager already supplied the isolated account and approved network route.
-        import os
-        with AcpClient(command(os.environ), env=dict(os.environ), on_login_url=got_url) as client:
+        with AcpClient(args, env=dict(os.environ), on_login_url=got_url) as client:
             client.initialize()
             client.call("authenticate", {"methodId": "oauth-personal"}, timeout=900)
     except Exception:
