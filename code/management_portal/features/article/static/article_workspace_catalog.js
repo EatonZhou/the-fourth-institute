@@ -8,7 +8,7 @@
   // the remembered selection, and selecting an Article with everything it
   // loads.
   const DEPENDENCIES = Object.freeze([
-    "$", "activeDocument", "articleProjects", "articleRoot", "articleStateHtml", "cancelPdf", "clearEditor", "selectComments",
+    "$", "activeDocument", "articleProjects", "articleRoot", "articleStateHtml", "cancelPdf", "clearEditor", "selectComments", "selectArticleChat",
     "detailHistory", "detailResourceGuest", "documentIsDirty", "esc", "hasDirtyDocuments", "loadArticleChat",
     "loadArticleGit", "loadBuild", "loadFiles", "loadSemanticIndex", "loadSettings", "openArticleFile",
     "queryState", "renderBuildSummary", "renderCompileMenu", "renderFileTree", "renderPdf",
@@ -279,6 +279,8 @@
       readingPosition.persist();
       state.selectedId = id;
       dependencies.selectComments();
+      dependencies.selectArticleChat();
+      if (state.visibleTools?.has("chat")) loadArticleChat().catch(error => showToast(error.message || error, "warning"));
       scheduleArticleContentRefresh(5000);
       state.buildPreflight = null;
       state.stopRequested = false;
@@ -312,7 +314,7 @@
         await readingPosition.restoreDocuments(id, primary);
         if (id !== state.selectedId) return false;
         scheduleArticleContentRefresh(5000);
-        if (state.visibleTools?.has("chat")) loadArticleChat().catch(error => showToast(error.message || error, "warning"));
+
         detailResourceGuest.setResource({ resourceId: id });
         detailResourceGuest.ready();
       } catch (error) {

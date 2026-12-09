@@ -87,7 +87,7 @@ export default (() => {
 
     async function openResidentForwardDialog(items = [], options = {}) {
       const messages = Array.isArray(items) ? items.filter(item => String(item?.content || "").trim()) : [];
-      if (!messages.length) {
+      if (!messages.length && !options.selectTargetOnly) {
         window.PortalUI?.toast?.("请先选择至少一条消息。", "warning");
         return false;
       }

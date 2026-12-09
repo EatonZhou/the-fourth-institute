@@ -2297,7 +2297,7 @@ export default (function () {
         });
         const residentId = String(result?.resident_id || "");
         if (this.options.onForkCreated) {
-          await this.options.onForkCreated({ lineageId, residentId, lineage: result?.lineage, result }, this);
+          await this.options.onForkCreated({ lineageId, residentId, source, lineage: result?.lineage, result }, this);
         } else if (!residentId || result?.lineage?.lineage_id !== lineageId) {
           window.PortalUI?.toast?.("分支已创建，但返回结果不完整；请刷新 Lineage 后定位新 Resident。", "warning");
         } else {

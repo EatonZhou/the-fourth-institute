@@ -976,9 +976,33 @@ body.articleWorkbenchShell {
   color: inherit;
 }
 
-.articleChatPanel.portalChatWorkspaceRoot {
-  flex-direction: column;
+.articleChatPanel { container-type: inline-size; }
+.articleChatPanes {
+  display: grid;
+  grid-auto-rows: minmax(min(260px, 100%), 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
   min-height: 0;
+  overflow: auto;
+  gap: 1px;
+  background: var(--border);
+}
+.articleChatPanes > .portalChatWorkspaceRoot {
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+}
+.articleChatPanes:has(> :nth-child(2)) > .is-selected .chatHead {
+  box-shadow: inset 3px 0 var(--accent);
+}
+@container (min-width: 720px) {
+  .articleChatPanes {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: minmax(350px, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
 }
 
 .articleSettingsPanel {

@@ -327,7 +327,7 @@
       const prompt = `请分析并修复这个 LaTeX 编译问题：\n${item.message || "LaTeX diagnostic"}\n位置：${path || "unknown"}:${Number(item.line || 1)}`;
       const existing = String(controller?.draftText?.() || "").trim();
       controller?.setDraftText?.(existing ? `${existing}\n\n${prompt}` : prompt);
-      addArticleChatReference();
+      addArticleChatReference(undefined, undefined, controller);
 
     }
 

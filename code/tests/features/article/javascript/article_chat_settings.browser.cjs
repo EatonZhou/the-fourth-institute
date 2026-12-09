@@ -46,7 +46,7 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
       window.bindings = {}; window.model = 'fixture-model'; window.failPrepare = false; window.holdPrepare = false;
       window.prepareFault = ''; window.loadFailures = 0; window.holdConfirmation = false;
       window.snapshot = { messages: [], controls: { can_send: true }, queue: { items: [] } };
-      window.detail = id => ({ resident: { resident_id: id, backend: 'codex' },
+      window.detail = id => ({ resident: { resident_id: id, lineage_id: 'lineage_fixture', backend: 'codex' },
         backend_capabilities: { runtime_capabilities: { settings: ['model'] } },
         allows: { UpdateResidentSettings: true }, runtime_settings: { model },
         chat_workspace: { schema: 'portal.chat_workspace.v3', messages: [],
@@ -243,6 +243,69 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
     assert.equal(await page.evaluate(() => menus.includes('resident_article_stale')), false);
     assert.equal(await page.evaluate(() => panel.target().resident_id || ''), '');
     assert.equal(await page.evaluate(() => panel.workspace.draftText()), 'current article');
+    // Open the returned child through the ordinary message-fork action.
+    await page.evaluate(async () => {
+      state.selectedId = 'article_d'; await host.loadArticleChat();
+      panel.workspace.setDraftText('parent draft');
+      window.PortalSocietyService = { createClient: () => ({
+        loadLineage: async () => ({nodes: [{id: panel.target().resident_id}]}),
+        branchNode: async body => { window.forkRequest = body; return {resident_id: 'resident_child'}; },
+      }) };
+      panel.workspace.setMessages([{id:'cutoff',role:'human',content:'fork here'}]);
+      await panel.messageAction('fork-current', 'cutoff');
+    });
+    const paneRoots = page.locator('#articleChatWorkspace .portalChatWorkspaceRoot');
+    assert.equal(await paneRoots.count(), 2);
+    await page.addStyleTag({path: path.join(repo, 'management_portal/features/article/static/article_workspace.css')});
+    await page.evaluate(() => {
+      const root = document.getElementById('articleChatWorkspace');
+      root.className = 'articleChatPanel';
+      root.style.cssText = 'width:860px;height:700px';
+    });
+    const boxes = () => paneRoots.evaluateAll(roots => roots.map(node => node.getBoundingClientRect().toJSON()));
+    let [first, second] = await boxes();
+    assert.ok(second.left >= first.right && first.height > 250, 'wide chat shows both panels side by side');
+    await page.locator('#articleChatWorkspace').evaluate(root => root.style.width = '480px');
+    [first, second] = await boxes();
+    assert.ok(second.top >= first.bottom && first.height > 250, 'narrow chat keeps both panels stacked');
+    assert.equal(await page.evaluate(() => forkRequest.message.message_id), 'cutoff');
+    await page.evaluate(async () => {
+      const child = await host.loadArticleChat();
+      child.setDraftText('child draft');
+      host.addArticleChatReference({article_id:'article_d',file:{path:'main.tex'}});
+      if (child.target().resident_id !== 'resident_child' || !child.attachments().length || panel.workspace.attachments().length)
+        throw Error('Reference did not stay in the active branch');
+      child.element('send').click();
+    });
+    await page.waitForFunction(() => sent.at(-1)?.resident_id === 'resident_child');
+    assert.equal(await page.evaluate(() => panel.workspace.draftText()), 'parent draft');
+    await page.evaluate(async () => {
+      panel.workspace.focusComposer();
+      if ((await host.loadArticleChat()).target().resident_id !== panel.target().resident_id)
+        throw Error('Parent focus did not select its own workspace');
+      await panel.send();
+    });
+    assert.equal(await page.evaluate(() => sent.at(-1).resident_id), 'resident_article_d');
+    await page.evaluate(async () => {
+      state.selectedId = 'article_a'; await host.loadArticleChat();
+    });
+    assert.equal(await paneRoots.count(), 1);
+    await page.evaluate(async () => { state.selectedId = 'article_d'; await host.loadArticleChat(); });
+    await page.waitForFunction(() => document.querySelectorAll('.articleChatPanes > section').length === 2);
+    await page.getByRole('button', {name:'关闭此对话面板'}).click();
+    assert.equal(await paneRoots.count(), 1);
+    // Choosing an existing Resident must only open it, without a fork or a send.
+    await page.evaluate(() => {
+      window.PortalResidentService = {...PortalResidentService, forwardTargets: async query =>
+        query.lineageId ? {targets:[{resident_id:'resident_child',title:'Child'}]}
+        : query.scopeId ? {lineages:[{id:'lineage_fixture'}]} : {scopes:[{id:'project'}]}};
+      window.sentBeforePicker = sent.length;
+    });
+    await page.getByRole('button', {name:'打开 Resident 对话'}).click();
+    await page.locator('[data-resident-forward-submit]').click();
+    await page.waitForFunction(() => !document.querySelector('.residentForwardOverlay:not([hidden])'));
+    assert.equal(await paneRoots.count(), 2);
+    assert.equal(await page.evaluate(() => sent.length === sentBeforePicker), true);
     assert.deepEqual(errors, []);
     console.log('PASS: Article settings, lost-response reconciliation, bounded load recovery, draft/context preservation, refusal and navigation');
   } finally {

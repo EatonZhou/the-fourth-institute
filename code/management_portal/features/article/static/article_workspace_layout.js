@@ -5,7 +5,7 @@
 
   // Compose Article tool packages, source and output in the shared Workbench.
   const DEPENDENCIES = Object.freeze([
-    "$", "applyEditorPreferences", "applyWordWrap", "articleLayoutStore", "EDITOR_PREFERENCE_KEY",
+    "$", "applyEditorPreferences", "applyWordWrap", "articleLayoutStore", "destroyArticleChat", "EDITOR_PREFERENCE_KEY",
     "loadArticleChat", "loadArticleGit", "normalizedEditorPreferences", "panelOptions",
     "setSettingsSection", "showToast", "state", "WORD_WRAP_STORAGE_KEY",
   ]);
@@ -171,7 +171,7 @@
                   else state.visibleTools.delete(tool.id);
                   syncActivityRail();
                 },
-                destroy: () => { if (tool.id === "chat") state.chatPanel?.destroy?.(); },
+                destroy: () => { if (tool.id === "chat") dependencies.destroyArticleChat(); },
                 onError: error => showToast(error.message || error, "error"),
               },
             },

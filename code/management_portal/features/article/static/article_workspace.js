@@ -337,7 +337,7 @@
     scheduleArticleContentRefresh: (...args) => scheduleArticleContentRefresh(...args),
     selectedArticle, setArticleResourceSearchOpen, setOutputView: (...args) => setOutputView(...args),
     setProjectMenu, setTexlabStatus, showPdfError: (...args) => showPdfError(...args), showToast, state,
-    updateSemanticUrl, updateUrl, readingPosition, selectComments: (...args) => comments.selectArticle(...args),
+    updateSemanticUrl, updateUrl, readingPosition, selectArticleChat: () => selectArticleChat(), selectComments: (...args) => comments.selectArticle(...args),
   });
 
   const {
@@ -355,6 +355,7 @@
   } = articleModule("PortalArticleWorkspaceLayout").createLayout({
     $, applyEditorPreferences: (...args) => applyEditorPreferences(...args),
     applyWordWrap: (...args) => applyWordWrap(...args), articleLayoutStore, EDITOR_PREFERENCE_KEY,
+    destroyArticleChat: () => destroyArticleChat(),
     loadArticleChat: (...args) => loadArticleChat(...args), loadArticleGit,
     normalizedEditorPreferences: (...args) => normalizedEditorPreferences(...args),
     panelOptions: () => ({ editor: editorOptions, output: outputOptions }),
@@ -473,7 +474,7 @@
   };
 
   const {
-    addArticleChatReference, bringCurrentFileToChat, bringSelectionToChat, loadArticleChat,
+    addArticleChatReference, bringCurrentFileToChat, bringSelectionToChat, loadArticleChat, selectArticleChat, destroyArticleChat,
   } = articleModule("PortalArticleWorkspaceChat").createChat({
     outputView, $, activeDocument, articleProjects, articleRoot, documentIsDirty, editorPosition, editorSelectionContext, editorValue,
     languageForPath, selectedArticle, setSideView, showToast, state,
