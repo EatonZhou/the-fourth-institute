@@ -459,7 +459,7 @@ class AntigravityCliBackend:
             tail = _native_tail(turn.env, turn.sid)
             if baseline is not None and tail is not None and tail[0] > baseline[0] and tail[1]:
                 turn.accept()
-                raise RuntimeError("Antigravity terminated the turn with a native error report")
+                raise RuntimeError(tail[1])
             if turn.request.operation == "turn" and (turn.after_tool or not "".join(turn.text_parts).strip()):
                 turn.accept()
                 raise ProviderTurnEnded("missing_final_response", input_received=True)

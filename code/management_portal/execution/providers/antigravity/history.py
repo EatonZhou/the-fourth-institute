@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 import sqlite3
 
 from ...native.session_compaction import NativeCompaction, summary_history
@@ -93,6 +94,19 @@ def _read_steps(env, sid, after_idx=-1):
     return int(rows[-1][0]), steps
 
 
+def _native_error_message(payload):
+    def field(data, number):
+        return next((v for k, w, v in _pb_fields(data) if k == number and w == 2), b"")
+
+    # Cortex error report -> public diagnostic -> provider status text.
+    diagnostic = field(field(field(payload or b"", 24), 3), 2)
+    if diagnostic.startswith(b"RESOURCE_EXHAUSTED (code 429): Individual quota reached"):
+        message = "Antigravity account quota exhausted (HTTP 429)"
+        reset = re.search(rb"Resets in ([0-9hms]{1,20})\.", diagnostic)
+        return message + (f". Resets in {reset[1].decode('ascii')}." if reset else "")
+    return "Antigravity terminated the turn with a native error report"
+
+
 def _native_tail(env, sid):
     """Return (index, committed error) from the native step stream for this session."""
     home = env.get("GEMINI_HOME")
@@ -103,11 +117,13 @@ def _native_tail(env, sid):
         return (-1, False)
     try:
         with closing(sqlite3.connect(db.absolute().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
-            row = conn.execute("SELECT idx, step_type, status FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
+            row = conn.execute("SELECT idx, step_type, status, CASE WHEN step_type=17 AND status=3 THEN step_payload END FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
     except sqlite3.Error:
         return None
     # Cortex error-report step (17), committed (3).
-    return (row[0], row[1:] == (17, 3)) if row else (-1, False)
+    if not row:
+        return (-1, None)
+    return row[0], _native_error_message(row[3]) if row[1:3] == (17, 3) else None
 
 
 def _latest_checkpoint(env, sid):

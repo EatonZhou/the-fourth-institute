@@ -1015,22 +1015,26 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
     store.mkdir(parents=True)
     sid = "google-session-1"
     with sqlite3.connect(store / f"{sid}.db") as db:
-        db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER)")
-        db.execute("INSERT INTO steps VALUES (4, 17, 3)")
+        db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
+        db.execute("INSERT INTO steps VALUES (4, 17, 3, NULL)")
     original = AcpClient.call
 
     def call(client, method, params, **kwargs):
         result = original(client, method, params, **kwargs)
         if method == "session/prompt" and new_error:
             with sqlite3.connect(store / f"{sid}.db") as db:
-                db.execute("INSERT INTO steps VALUES (5, 17, 3)")
+                detail = b"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 85h35m0s."
+                public = bytes([18, len(detail)]) + detail
+                report = bytes([26, len(public)]) + public
+                payload = bytes([194, 1, len(report)]) + report
+                db.execute("INSERT INTO steps VALUES (5, 17, 3, ?)", (payload,))
         return result
 
     monkeypatch.setattr(AcpClient, "call", call)
     warning = "⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument."
     backend = AntigravityBackend()
     if new_error:
-        with pytest.raises(RuntimeError, match="native error report"):
+        with pytest.raises(RuntimeError, match=r"account quota exhausted .*429.*85h35m0s"):
             backend.execute(invocation(agent, warning, sid=sid), context()[0])
     else:
         result = backend.execute(invocation(agent, warning, sid=sid), context()[0])
