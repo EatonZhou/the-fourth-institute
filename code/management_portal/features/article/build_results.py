@@ -3,6 +3,7 @@ diagnostics and the stored build report.
 """
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -35,12 +36,16 @@ def article_build_pdf_path(
 def article_build_cache_path(
     article_id: str,
     *,
+    primary_file: str | None = None,
     build_root: str | Path | None = None,
 ) -> Path:
     if not get_resource_service().is_valid_id(article_id, "article"):
         raise ValueError(f"invalid article id: {article_id}")
     root = Path(build_root or DEFAULT_BUILD_ROOT).expanduser().resolve(strict=False)
-    return root / "cache" / article_id
+    cache = root / "cache" / article_id
+    if primary_file is not None:
+        cache /= sha256(primary_file.encode("utf-8")).hexdigest()
+    return cache
 
 
 def compiled_article_pdf(
@@ -114,6 +119,18 @@ def _save_article_build_report(
         **report,
         "counts": counts,
     }
-    article_build_pdf_path(article_id, build_root=build_root)
+    output = article_build_pdf_path(article_id, build_root=build_root)
+    if report.get("status") in {"success", "warning"}:
+        payload["pdf_build"] = {
+            "primary_file": report["primary_file"], "compile_mode": report["compile_mode"],
+            "version": pdf_version(output.stat()),
+        }
+    elif output.is_file():
+        previous = article_build_store.report(article_id) or {}
+        if "pdf_build" in previous:
+            payload["pdf_build"] = previous["pdf_build"]
+        elif previous.get("status") in {"success", "warning"} and previous.get("primary_file"):
+            # Preserve SyncTeX for a published PDF from the previous cache layout.
+            payload["pdf_build"] = {key: previous.get(key) for key in ("primary_file", "compile_mode")}
     article_build_store.save_report(article_id, payload)
     return load_article_build_report(article_id, build_root=build_root)

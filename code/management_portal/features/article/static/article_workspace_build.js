@@ -47,7 +47,7 @@
         button.setAttribute("aria-checked", selected ? "true" : "false");
       });
       $("articleStopCompile").disabled = !state.compilingArticles.has(state.selectedId) || state.stopRequested;
-      $("articleRecompileScratch").disabled = !state.selectedId || state.buildPreflight?.status === "blocked" || state.compilingArticles.has(state.selectedId);
+      $("articleRecompileScratch").disabled = !state.selectedId || state.compilingArticles.has(state.selectedId);
       $("articleCompileSettings").disabled = !state.selectedId;
     }
 
@@ -88,12 +88,6 @@
       }
       host.dataset.status = preflight.status || "idle";
       const issues = Array.isArray(preflight.issues) ? preflight.issues : [];
-      const blocked = preflight.status === "blocked";
-      $("articleCompile").disabled = !state.selectedId || blocked || state.compilingArticles.has(state.selectedId);
-      $("articleRecompileScratch").disabled = !state.selectedId || blocked || state.compilingArticles.has(state.selectedId);
-      const reason = blocked ? issues.filter(issue => issue.severity === "error").map(issue => issue.message).join("；") : "";
-      $("articleCompile").title = reason;
-      $("articleRecompileScratch").title = reason;
       if (!issues.length) {
         host.innerHTML = window.PortalI18n.html`<strong>构建预检通过</strong><span>${(preflight.dependencies || []).length} 项依赖可解析</span>`;
       } else {
@@ -205,14 +199,14 @@
       const counts = buildCounts();
       const status = build.status || "idle";
       const mode = build.compile_mode === "draft" ? window.PortalI18n.t("快速草稿 · 图片以空框显示") : "";
-      const summary = status !== "running" && state.buildPreflight?.status === "blocked"
+      const summary = status === "idle" && state.buildPreflight?.status === "blocked"
         ? window.PortalI18n.t("构建条件不完整")
         : status === "idle"
         ? window.PortalI18n.t("尚未编译")
         : status === "running"
           ? (build.compile_mode === "draft" ? window.PortalI18n.t("正在编译快速草稿…") : window.PortalI18n.t("编译中…"))
           : `${build.compiler_label || build.compiler || "LaTeX"}${mode ? ` · ${mode}` : ""} · ${formatDate(build.compiled_at)}${counts.all ? ` · ${counts.all} diagnostics` : ""}`;
-      $("articleBuildSummary").textContent = summary;
+      $("articleBuildSummary").textContent = build.primary_file && status !== "running" ? `${build.primary_file} · ${summary}` : summary;
       $("articleLogBadge").hidden = counts.all === 0;
       $("articleLogBadge").textContent = counts.all > 99 ? "99+" : String(counts.all);
       $("articlePdfDownload").hidden = !build.pdf_available;
@@ -274,7 +268,7 @@
             <strong>${esc(item.message || window.PortalI18n.t("LaTeX diagnostic"))}</strong>
             <small>${esc(item.file || "")}${item.line ? `:${Number(item.line)}` : ""}</small>
           </button>
-          ${item.file || item.line ? window.PortalI18n.html`<div class="articleDiagnosticMeta">${esc(item.file || state.settings?.primary_file || "")}${item.line ? ` · line ${Number(item.line)}` : ""}</div>` : ""}
+          ${item.file || item.line ? window.PortalI18n.html`<div class="articleDiagnosticMeta">${esc(item.file || state.build?.primary_file || state.settings?.primary_file || "")}${item.line ? ` · line ${Number(item.line)}` : ""}</div>` : ""}
           <div class="articleDiagnosticActions">
             <button type="button" data-open-build-diagnostic="${item.buildIndex}">在编辑器中打开</button>
             <button type="button" data-ask-build-diagnostic="${item.buildIndex}">询问 Agent</button>
@@ -301,7 +295,7 @@
     async function openBuildDiagnostic(index) {
       const item = buildDiagnostic(index);
       if (!item) return;
-      const path = normalizedDiagnosticPath(item.file || state.settings?.primary_file || "");
+      const path = normalizedDiagnosticPath(item.file || state.build?.primary_file || state.settings?.primary_file || "");
       state.activeDiagnostic = {
         severity: item.severity || "info",
         message: item.message || window.PortalI18n.t("LaTeX diagnostic"),
@@ -328,7 +322,7 @@
       if (articleId !== state.selectedId) return;
       const controller = await setSideView("chat");
       if (!controller || articleId !== state.selectedId) return;
-      const path = normalizedDiagnosticPath(item.file || state.settings?.primary_file || "");
+      const path = normalizedDiagnosticPath(item.file || state.build?.primary_file || state.settings?.primary_file || "");
 
       const prompt = `请分析并修复这个 LaTeX 编译问题：\n${item.message || "LaTeX diagnostic"}\n位置：${path || "unknown"}:${Number(item.line || 1)}`;
       const existing = String(controller?.draftText?.() || "").trim();
@@ -342,9 +336,10 @@
       state.autoCompileTimer = 0;
       if (!compileSettingValue("auto_compile") || !state.selectedId || !state.openFile) return;
       const articleId = state.selectedId;
+      const activeFile = state.openFile;
       state.autoCompileTimer = window.setTimeout(() => {
         state.autoCompileTimer = 0;
-        if (articleId === state.selectedId) compileArticle({ trigger: "edit" });
+        if (articleId === state.selectedId) compileArticle({ trigger: "edit", activeFile });
       }, Math.max(150, Number(delay) || 2500));
     }
 
@@ -424,14 +419,10 @@
       }
     }
 
-    async function compileArticle({ fromScratch = false, trigger = "manual" } = {}) {
+    async function compileArticle({ fromScratch = false, trigger = "manual", activeFile = state.openFile } = {}) {
       if (!state.selectedId) return;
       if (state.installingArticles?.has(state.selectedId)) return;
       const automatic = trigger === "edit";
-      if (state.buildPreflight?.status === "blocked") {
-        if (!automatic) showToast(window.PortalI18n.t("构建条件不完整，请查看编译设置中的预检提示。"), "warning");
-        return;
-      }
       const articleId = state.selectedId;
       window.clearTimeout(state.autoCompileTimer);
       state.autoCompileTimer = 0;
@@ -439,10 +430,11 @@
         if (trigger !== "manual" && !state.stopRequested) {
           // Explicit saves remain queued even when compile-on-edit is disabled.
           const saved = state.queuedCompile?.articleId === articleId && state.queuedCompile.trigger === "save";
-          state.queuedCompile = { articleId, trigger: saved ? "save" : trigger };
+          state.queuedCompile = { articleId, activeFile, trigger: saved ? "save" : trigger };
         }
         return;
       }
+      const target = /\.tex$/i.test(activeFile) && !state.documents.get(activeFile)?.linked ? activeFile : null;
       setCompileMenu(false);
       state.compilingArticles.add(articleId);
       state.stopRequested = false;
@@ -454,8 +446,8 @@
           return;
         }
         if (articleId !== state.selectedId) return;
-        // Requests received while saving are included in this build's snapshot.
-        state.queuedCompile = null;
+        // Saves for this target are included in the snapshot we just captured.
+        if (state.queuedCompile?.activeFile === activeFile) state.queuedCompile = null;
         compileButtons.forEach(button => {
           button.disabled = true;
           button.dataset.previousLabel = button.textContent;
@@ -472,6 +464,7 @@
         renderCompileMenu();
         const { build: result } = await writeInstruction("CompileArticle", {
           article_id: articleId, from_scratch: Boolean(fromScratch),
+          ...(target ? { active_file: target } : {}),
         }, { timeoutMs: 540000 });
         if (articleId !== state.selectedId) return;
         state.build = { ...result, pdf_available: true, pdf_url: result.pdf_url };
@@ -518,7 +511,7 @@
         const queued = state.queuedCompile;
         state.queuedCompile = null;
         if (queued?.articleId === articleId) {
-          void compileArticle({ trigger: queued.trigger });
+          void compileArticle({ trigger: queued.trigger, activeFile: queued.activeFile });
         }
       }
     }

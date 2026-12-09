@@ -43,8 +43,8 @@ def build_action(article_id, actor, action, payload):
     from_scratch = payload.get("from_scratch", False)
     if not isinstance(from_scratch, bool):
         raise ValueError("from_scratch must be a boolean")
-    result = build.compile_article_pdf(article_id, from_scratch=from_scratch)
-    result["pdf_url"] = f"/api/articles/{article_id}/pdf?v={int(time.time())}"
+    result = build.compile_article_pdf(article_id, from_scratch=from_scratch, active_file=payload.get("active_file"))
+    result["pdf_url"] = f"/api/articles/{article_id}/pdf?v={result.get('pdf_version') or time.time_ns()}"
     return result
 
 

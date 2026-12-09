@@ -39,9 +39,10 @@ def compile_article_pdf(
     build_root: str | Path | None = None,
     timeout_seconds: int = 360,
     from_scratch: bool = False,
+    active_file: str | None = None,
 ) -> dict[str, Any]:
-    """Compile the registered canonical TeX manuscript into a cached PDF."""
-    build = _ArticleBuild(article_id, build_root=build_root, from_scratch=from_scratch)
+    """Build the open standalone manuscript, or the configured main document for chapters."""
+    build = _ArticleBuild(article_id, build_root=build_root, from_scratch=from_scratch, active_file=active_file)
     build.check_preflight()
     return build.run(timeout_seconds)
 
@@ -50,14 +51,24 @@ class _ArticleBuild(latex_build.LatexBuild):
 
     toolchain = article_toolchain
 
-    def __init__(self, article_id: str, *, build_root: str | Path | None, from_scratch: bool) -> None:
+    def __init__(self, article_id: str, *, build_root: str | Path | None, from_scratch: bool, active_file: str | None = None) -> None:
         self.article_id = article_id
         _record, _root_item, source_root = article_registry._article_source_context(article_id)
+        settings = article_settings.load_article_settings(article_id, build_root=build_root)
+        if active_file is not None:
+            root, source = article_registry._article_target_path(article_id, active_file)
+            if not source.is_file():
+                raise FileNotFoundError(source)
+            if source.suffix.lower() != ".tex":
+                raise ValueError("active_file must be a TeX file")
+            relative = source.relative_to(root).as_posix()
+            if relative in settings["primary_candidates"]:
+                settings = {**settings, "primary_file": relative}
         super().__init__(
             runtime=_RUNTIME, build_id=article_id, source_root=source_root,
-            settings=article_settings.load_article_settings(article_id, build_root=build_root),
+            settings=settings,
             output=article_build_results.article_build_pdf_path(article_id, build_root=build_root),
-            cache_root=article_build_results.article_build_cache_path(article_id, build_root=build_root),
+            cache_root=article_build_results.article_build_cache_path(article_id, build_root=build_root, primary_file=settings["primary_file"]),
             from_scratch=from_scratch,
             load_report=lambda: article_build_results.load_article_build_report(article_id, build_root=build_root),
             save_report=lambda report: article_build_results._save_article_build_report(article_id, report, build_root=build_root),

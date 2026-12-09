@@ -514,7 +514,7 @@ class ArticleIdentityBackendTests(unittest.TestCase):
         )
 
         self.assertEqual(draft["compile_mode"], "draft")
-        cache_root = article_build_results.article_build_cache_path(record["id"], build_root=build_root)
+        cache_root = article_build_results.article_build_cache_path(record["id"], build_root=build_root, primary_file="main.tex")
         wrapper = cache_root / "draft" / "portal-draft.tex"
         self.assertIn("PassOptionsToPackage{draft}{graphicx}", wrapper.read_text())
         draft_text = subprocess.run(

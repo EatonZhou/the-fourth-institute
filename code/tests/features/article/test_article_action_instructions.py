@@ -3,13 +3,14 @@
 :module: workflow.article
 """
 import json
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
-from management_portal.features.article import actions, build, build_results, build_profile, comments, dependencies, toolchain
+from management_portal.features.article import actions, build, build_results, build_profile, comments, dependencies, synctex, toolchain
 from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionContext, ERROR_STATUS
 from tests.features.article.test_article_read_instructions import article, http_reader
@@ -112,6 +113,30 @@ print('Output written')
     monkeypatch.setattr(toolchain,'latex_environment',lambda:{'version':'fixture','latexmk':str(executable),'profile_id':'fixture','policy':'fixture','available_compilers':['pdflatex']})
     monkeypatch.setattr(build_profile,'inspect_article_build_profile',lambda *a,**kw:{'status':'ready','issues':[],'dependencies':[]})
     return identifier,root,permission,tmp_path,out
+
+
+def test_compile_open_document_and_chapter_fallback(article, tmp_path, monkeypatch):
+    identifier, root, _ = grant(article)
+    monkeypatch.setattr(build_results, "DEFAULT_BUILD_ROOT", tmp_path / "pdfs")
+    supplement = root / "supplement/main.tex"
+    supplement.parent.mkdir()
+    supplement.write_text((root / "main.tex").read_text().replace("Needle", "Supplement"))
+    for path, entry, text in [
+        ("supplement/main.tex", "supplement/main.tex", "Supplement"),
+        ("other.tex", "main.tex", "Needle"),
+    ]:
+        result = success(call("CompileArticle", identifier, active_file=path))["build"]
+        assert result["primary_file"] == entry
+        pdf = subprocess.check_output(["pdftotext", result["pdf_path"], "-"], text=True)
+        assert text in pdf
+        _, cached, sync, actual = synctex._article_synctex_artifacts(identifier)
+        assert actual == entry and sync.is_file()
+        assert cached.read_bytes() == Path(result["pdf_path"]).read_bytes()
+    assert success(call("GetArticleBuildSettings", identifier))["settings"]["primary_file"] == "main.tex"
+    assert call("CompileArticle", identifier, active_file="../outside.tex").status == "failed"
+    supplement.write_text(r"\documentclass{article}\usepackage{portal-missing-test-package}")
+    assert call("CompileArticle", identifier, active_file="supplement/main.tex").status == "failed"
+    assert synctex._article_synctex_artifacts(identifier)[3] == "main.tex"
 
 
 def test_build_state_settings_notifications_http_and_permissions(controlled_build,monkeypatch):

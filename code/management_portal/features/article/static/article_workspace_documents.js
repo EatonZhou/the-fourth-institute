@@ -661,7 +661,7 @@
             window.PortalUI.toast(`${path}: ${documentState.saveError}`, "error", {
               retry: async () => {
                 const saved = await saveDocument(articleId, path, documentState, { automatic: false, silent });
-                if (saved && isCurrent()) void compileArticle({ trigger: "save" });
+                if (saved && isCurrent()) void compileArticle({ trigger: "save", activeFile: path });
                 return saved;
               },
             });
@@ -684,8 +684,9 @@
     async function saveOpenFile({ silent = false } = {}) {
       if (!state.selectedId || !state.openFile) return false;
       const articleId = state.selectedId;
-      const saved = await saveDocument(articleId, state.openFile, activeDocument(), { silent });
-      if (saved && articleId === state.selectedId) void compileArticle({ trigger: "save" });
+      const activeFile = state.openFile;
+      const saved = await saveDocument(articleId, activeFile, activeDocument(), { silent });
+      if (saved && articleId === state.selectedId) void compileArticle({ trigger: "save", activeFile });
       return saved;
     }
 

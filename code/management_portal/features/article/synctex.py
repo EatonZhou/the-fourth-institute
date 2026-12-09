@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.text_values import stripped_text
-from management_portal.features.article import build_results as article_build_results, registry as article_registry, settings as article_settings, tex as article_tex, toolchain as article_toolchain
+from management_portal.features.article import build_results as article_build_results, registry as article_registry, tex as article_tex, toolchain as article_toolchain
 
 
 def _article_synctex_artifacts(
@@ -18,13 +18,17 @@ def _article_synctex_artifacts(
     _record, _root_item, article_root = article_registry._article_source_context(
         article_id
     )
-    settings = article_settings.load_article_settings(
+    report = article_build_results.load_article_build_report(
         article_id, build_root=build_root
     )
-    primary_file = article_tex._safe_relative_path(stripped_text(settings.get("primary_file")))
-    mode = stripped_text(settings.get("compile_mode")).casefold() or "normal"
+    published = report.get("pdf_build") or report
+    version = published.get("version")
+    if not report.get("pdf_available") or (version and version != report["pdf_version"]):
+        raise FileNotFoundError("SyncTeX data is unavailable for the current PDF")
+    primary_file = article_tex._safe_relative_path(stripped_text(published.get("primary_file")))
+    mode = stripped_text(published.get("compile_mode")).casefold() or "normal"
     compile_root = article_build_results.article_build_cache_path(
-        article_id, build_root=build_root
+        article_id, build_root=build_root, primary_file=primary_file if version else None
     ) / mode
     stem = Path(primary_file).stem
     pdf = compile_root / f"{stem}.pdf"

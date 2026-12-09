@@ -172,8 +172,9 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
       pdf = window.pdfOwner = layout.currentArticleWorkbench().getPanel('output');
       window.completedPdfRenders = 0;
       window.buildOwner = PortalArticleWorkspaceBuild.createBuild({ ...deps(PortalArticleWorkspaceBuild), $, state,
-        writeInstruction: async name => {
+        writeInstruction: async (name, args) => {
           if (name !== 'CompileArticle') throw new Error(name);
+          window.compileArguments = args;
           return {build: await new Promise((resolve, reject) => { window.finishCompile = resolve; window.failCompile = reject; })};
         },
         readInstruction: async () => ({build: {status: 'failed', diagnostics: []}, preflight: {issues: []}}),
@@ -256,6 +257,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         frames: await page.evaluate(() => window.swapFrames) };
     };
     const rebuilt = await rebuildAt({ scrollTop: 2750 });
+    assert.equal(await page.evaluate(() => compileArguments.active_file), 'intro.tex');
     assert.equal(rebuilt.after.position.page, rebuilt.before.position.page);
     assert.ok(Math.abs(rebuilt.after.position.yRatio - rebuilt.before.position.yRatio) < .01);
     assert.ok(Math.abs(rebuilt.after.position.xRatio - rebuilt.before.position.xRatio) < .01);
