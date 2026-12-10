@@ -327,52 +327,6 @@ export default (() => {
     };
   }
 
-  function createRuntimeSettingsDialog(options = {}) {
-    const id = String(options.id || `portalRuntimeSettings_${Math.random().toString(16).slice(2)}`);
-    const overlay = document.createElement("div");
-    overlay.className = "portalDetailOverlay portalRuntimeSettingsOverlay";
-    overlay.hidden = true;
-    overlay.dataset.portalDetailOverlay = "1";
-    overlay.innerHTML = window.PortalI18n.html`<div class="portalDetailSurface portalRuntimeSettingsSurface" data-portal-detail-surface role="dialog" aria-modal="true" aria-labelledby="${escapeHtml(id)}Title">
-      <div class="portalDetailHeader" data-portal-detail-header><div class="portalRuntimeSettingsTitle" id="${escapeHtml(id)}Title">运行设置</div><button class="portalDetailClose" data-portal-icon="close" data-runtime-settings-close type="button" aria-label="关闭运行设置"></button></div>
-      <form class="portalDetailForm portalRuntimeSettingsForm" data-runtime-settings-form>
-        <div data-resident-backend-notices role="status" hidden></div>
-        <div class="portalDetailFooter" data-portal-detail-footer><button class="portalButton" data-runtime-settings-close type="button">取消</button><button class="portalButton is-primary" data-runtime-settings-submit type="submit">保存</button></div>
-      </form></div>`;
-    document.body.append(overlay);
-    const editor = createRuntimeSettingsEditor();
-    const form = overlay.querySelector("form"), submit = overlay.querySelector("[data-runtime-settings-submit]");
-    form.querySelector(".portalDetailFooter").before(editor.element);
-    let save, destroyed = false, generation = 0;
-    const dialog = window.PortalUI.createDialogController({modal: overlay, manageHidden: true, escapeClose: true, backdropClose: true,
-      initialFocus: () => editor.model, onClose: context => { generation++; options.onClose?.(context); }});
-    const close = context => dialog?.close?.(context);
-    overlay.querySelectorAll("[data-runtime-settings-close]").forEach(button => button.addEventListener("click", () => close({source: "button"})));
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      if (destroyed || !save || submit.disabled) return;
-      const request = generation;
-      const current = () => !destroyed && request === generation;
-      submit.disabled = true;
-      try { const selected = editor.read(); editor.element.disabled = true; await save(selected); if (current()) close({accepted: true}); }
-      catch (error) { if (current()) window.PortalUI.toast(window.PortalUI.errorMessage("保存运行参数", error), "error"); }
-      finally { if (current()) { submit.disabled = false; editor.element.disabled = false; } }
-    });
-    return {
-      open(settings = {}, onSave = null, dialogOptions = {}) {
-        if (destroyed) return;
-        generation++;
-        submit.disabled = false;
-        editor.element.disabled = false;
-        save = onSave; editor.open(settings, dialogOptions);
-        overlay.querySelector(".portalRuntimeSettingsTitle").textContent = dialogOptions.title || window.PortalI18n.t("运行设置");
-        void showResidentBackendNotices(overlay.querySelector("[data-resident-backend-notices]"), dialogOptions.residentId, {accountId: dialogOptions.accountId});
-        dialog.open({focusTarget: editor.model});
-      }, close,
-      destroy() { destroyed = true; generation++; save = null; dialog.destroy(); overlay.remove(); },
-    };
-  }
-
   // Page-wide acknowledgement, keyed by reader and Resident. Timers and DOM
   // listeners still belong to each progress instance and are destroyed there.
   const acknowledgedSessionRestarts = new Map();
@@ -904,7 +858,7 @@ export default (() => {
 
   return Object.freeze({
     residentRuntimeSettingRows, residentRuntimeStatusText, residentRuntimeMetaHtml,
-    notifyRuntimeSettingsSaved, showResidentBackendNotices, createRuntimeSettingsDialog, createRuntimeSettingsEditor,
+    notifyRuntimeSettingsSaved, showResidentBackendNotices, createRuntimeSettingsEditor,
     sessionRestartActive, createSessionRestartProgress, createRuntimePanel, createSessionRestartDialog,
   });
 })();

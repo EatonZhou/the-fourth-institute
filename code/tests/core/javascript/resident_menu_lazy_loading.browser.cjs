@@ -57,6 +57,53 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     }));
     await page.addScriptTag({url: '/static/portal_nav.js'});
     await page.waitForFunction(() => window.alertsMounted);
+    if (process.env.MENU_RUNTIME_ENTRY_ONLY) {
+      const modal = page.locator('#nodeSettingsModal');
+      await page.evaluate(async () => {
+        await import('/static/portal_ui.js');
+        await import('/static/portal_instruction_client.js');
+        await import('/static/portal_model_api_settings.js');
+        PortalUI.toast = message => { window.lastToast = message; };
+        const id = 'resident_111111111111';
+        const node = {resident_id: id, title: 'Runtime target', lineage_id: 'fixture', backend: 'codex'};
+        const detail = {resident: node, allows: {RestartSession: false}, chat_workspace: {actions: {runtime_settings: true}}};
+        PortalResidentProjection.peek = target => target === id ? detail : null;
+        PortalResidentProjection.load = async () => detail;
+        window.PortalInstructionClient = {...PortalInstructionClient,
+          execute: async name => name === 'GetLineage' ? {lineage: {lineage_id: 'fixture', nodes: [node]}} : {}};
+        window.PortalResidentService = {
+          projection: async () => detail,
+          observeSessionRestart: () => () => {},
+          runtimeSettings: async () => ({runtime_settings_access: 'available',
+            runtime_settings_resident_id: id, runtime_settings_revision: 'one', settings: {model: 'fixture-model'}}),
+          runtimeCatalog: async () => ({models: ['fixture-model'], runtime_capabilities: {settings: ['model']}}),
+        };
+        await import('/static/portal_resident_runtime_controller.js');
+        const {default: runtime} = await import('/static/chat_workspace_runtime_controls.mjs');
+        const composer = document.createElement('div');
+        composer.innerHTML = '<button data-workspace-runtime-settings-open>Runtime settings</button>';
+        document.body.append(composer);
+        window.controls = runtime.createRuntimeControls({contractResidentId: () => id, contract: () => ({}), els: {composer}});
+        controls.bindRuntimeButton();
+      });
+      await page.locator('[data-workspace-runtime-settings-open]').click({timeout: 5000});
+      const model = modal.locator('#nodeMenuRuntime [data-runtime-setting="model"]:visible');
+      await model.waitFor({state: 'visible', timeout: 5000})
+        .catch(async error => {
+          const state = await page.evaluate(() => ({toast: window.lastToast, tab: document.querySelector('[data-resident-tab][aria-selected="true"]')?.dataset.residentTab,
+            panel: document.querySelector('#nodeMenuRuntime')?.innerText}));
+          throw new Error(JSON.stringify(state), {cause: error});
+        });
+      assert.equal(await modal.locator('#nodeMenuName').textContent(), 'Runtime target');
+      assert.equal(await model.inputValue(), 'fixture-model');
+      assert.equal(await page.locator('.portalRuntimeSettingsOverlay:visible').count(), 0);
+      await modal.locator('[data-portal-detail-close]').click();
+      await modal.waitFor({state: 'hidden'});
+      await page.evaluate(() => controls.destroyRuntimeControls());
+      assert.deepEqual(errors, []);
+      console.log('Composer opens the selected Resident Menu runtime tab');
+      return;
+    }
     let releaseHost;
     const delayedHost = new Promise(resolve => { releaseHost = resolve; });
     await page.route('**/portal_resident_menu_host.mjs', async route => {

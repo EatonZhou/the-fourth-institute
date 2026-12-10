@@ -142,7 +142,7 @@ export default (function () {
 
   const {
     residentRuntimeSettingRows, residentRuntimeStatusText, residentRuntimeMetaHtml, notifyRuntimeSettingsSaved,
-    showResidentBackendNotices, createRuntimeSettingsDialog, sessionRestartActive,
+    showResidentBackendNotices, sessionRestartActive,
     createSessionRestartProgress, createRuntimePanel, createSessionRestartDialog,
   } = PortalChatWorkspaceRuntimeSettings;
 
@@ -3393,7 +3393,6 @@ export default (function () {
     residentRuntimeStatusText,
     residentRuntimeSettingRows,
     showResidentBackendNotices,
-    createRuntimeSettingsDialog,
     notifyRuntimeSettingsSaved,
     createRuntimePanel,
     createSessionRestartDialog,

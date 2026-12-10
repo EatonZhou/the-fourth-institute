@@ -6,7 +6,7 @@ vm.runInNewContext(fs.readFileSync(src,'utf8'),{window,console,JSON,Map,Set,Prom
 const calls=[],settings={a:{model:'m',prompt_context:{history:{enabled:true}}},b:{model:'m'}},permissions={a:{edit:true,restart:true},b:{edit:true,restart:true}},watch={};let pending,hold;let runtime,restart;
 const detail=id=>({resident:{resident_id:id,backend:'codex'},allows:{RestartSession:permissions[id].restart},execution_account:{account_id:'acct'},chat_workspace:{actions:permissions[id].edit?{runtime_settings:{instruction:'UpdateResidentSettings'}}:{}}});
 const service={projection:async({residentId:id})=>{calls.push(['projection',id]);if(hold)await hold;return detail(id)},runtimeSettings:async id=>{calls.push(['read',id]);return {settings:settings[id],runtime_settings_access:"available",runtime_settings_resident_id:id,runtime_settings_revision:"rev-1"}},runtimeCatalog:async()=>({models:['m'],default_model:'m'}),updateRuntimeSettings:async(id,changes)=>{calls.push(['save',id,changes]);settings[id]={...settings[id],...changes};return {settings:settings[id],runtime_settings_access:"available",runtime_settings_resident_id:id,runtime_settings_revision:"rev-1"}},sessionRestartOptions:async id=>({resident_id:id,accounts:{},source:{provider:'codex'}}),observeSessionRestart:(id,fn)=>{watch[id]=fn;return()=>delete watch[id]},restartSession:async values=>{calls.push(['restart',values]);return {status:'accepted'}},cancelSessionRestart:async values=>calls.push(['cancel',values])};
-const dialogs={settings:options=>({open:(...a)=>runtime={args:a,options},close:()=>options.onClose(),destroy(){}}),restart:options=>({open:(...a)=>{restart={args:a,options};runtime={args:[a[0].runtime_settings,a[0].onSave,{residentId:a[0].resident_id}],options};},close:()=>options.onClose(),destroy(){}})};
+const dialogs={inline:options=>({open:config=>runtime={args:[config.runtime_settings,config.onSave,{residentId:config.resident_id}],options},close:()=>options.onClose(),destroy(){}}),restart:options=>({open:(...a)=>{restart={args:a,options};runtime={args:[a[0].runtime_settings,a[0].onSave,{residentId:a[0].resident_id}],options};},close:()=>options.onClose(),destroy(){}})};
 const ctrl=window.PortalResidentRuntimeController.create({service,dialogs});
 async function runtimeSubmissionRegressions() {
   const cases = [
@@ -59,10 +59,10 @@ async function runtimeSubmissionRegressions() {
       dialogOptions = options;
       return {open: (config, submit) => {callback = scenario.kind === "settings" ? config.onSave : submit;}, close: () => options.onClose(), destroy() {}};
     };
-    const testController = testWindow.PortalResidentRuntimeController.create({service: testService, dialogs: {settings: dialog, restart: dialog}});
+    const testController = testWindow.PortalResidentRuntimeController.create({service: testService, dialogs: {inline: dialog, restart: dialog}});
     const handle = testController.bind('a');
     try {
-      await (scenario.kind === 'settings' ? handle.openSettings() : handle.openRestart());
+      await (scenario.kind === 'settings' ? handle.mount({}) : handle.openRestart());
       scenario.change?.(current);
       if (scenario.event) {emit('portal:change', scenario.event); await handle.load();}
       if (scenario.identityChanged) emit('portal:identity-changed');
@@ -149,7 +149,7 @@ async function migrationProgressRegressions() {
       open: (...values) => {opened++; args = values;}, close: () => value.onClose(), destroy() {},
     };};
     const testController = testWindow.PortalResidentRuntimeController.create({
-      service: testService, dialogs: {settings: dialog, restart: dialog},
+      service: testService, dialogs: {inline: dialog, restart: dialog},
     });
     const handle = testController.bind('a');
     try {
@@ -164,7 +164,7 @@ async function migrationProgressRegressions() {
       if (at === 'before open') update();
       else hook = {at, run: update};
       if (scenario.denied) current.allows.RestartSession = false;
-      const open = () => scenario.settings ? handle.openSettings() : handle.openRestart();
+      const open = () => scenario.settings ? handle.mount({}) : handle.openRestart();
       if (scenario.denied) await assert.rejects(open, /无权限/);
       else {
         const first = open();
@@ -209,7 +209,7 @@ if (process.argv.includes('--progress')) {
     settings[id] = {...settings[id], ...changes};
     return {settings: settings[id]};
   };
-  await a.openSettings();
+  await a.mount({});
   await assert.rejects(() => runtime.args[1]({model: 'm2'}));
   await assert.rejects(() => runtime.args[1]({model: 'm3'}), /变更/);
   assert.equal(updates.length, 1, 'unknown result cannot be replaced by a different mutation');
@@ -218,21 +218,21 @@ if (process.argv.includes('--progress')) {
   assert.equal(updates.length, 2);
   assert.equal(updates[0].key, updates[1].key);
   assert.equal(updates[0].id, updates[1].id);
-  await a.openSettings();
+  await a.mount({});
   service.updateRuntimeSettings = async (id, changes, key) => {
     updates.push({id, changes, key}); settings[id] = {...settings[id], ...changes};
     throw new TypeError('committed but receipt lost');
   };
   await assert.rejects(() => runtime.args[1]({model: 'm3'}));
   ctrl.invalidate('a'); await a.load();
-  await a.openSettings();
+  await a.mount({});
   service.updateRuntimeSettings = async (id, changes, key) => {
     updates.push({id, changes, key}); settings[id] = {...settings[id], ...changes};
     return {settings: settings[id]};
   };
   await runtime.args[1]({model: 'm4'});
   assert.notEqual(updates.at(-1).key, updates.at(-2).key, 'readback confirms commit and releases old identity');
-  await a.openSettings();
+  await a.mount({});
   const staleSave = runtime.args[1];
   service.projection = async () => ({...detail('a'), execution_account: {account_id: 'different'}});
   const before = updates.length;
@@ -274,13 +274,13 @@ if (process.argv.includes('--progress')) {
 (async()=>{
 let viewA,viewB;const a=ctrl.bind('a',{onState:s=>viewA=s}),b=ctrl.bind('a',{onState:s=>viewB=s});
 await Promise.all([a.load(),b.load()]);assert.equal(calls.filter(c=>c[0]==='read').length,1);
-await a.openSettings();await runtime.args[1]({model:'m',prompt_context:{history:{enabled:false}}});assert.equal(calls.filter(c=>c[0]==='save').length,1);assert(!calls.find(c=>c[0]==='save')[2].model);assert.equal(viewB.settings.prompt_context.history.enabled,false);
-await b.openSettings();const old=runtime.args[1];b.destroy();await assert.rejects(()=>old({model:'m2'}));
-permissions.b={edit:false,restart:true};const c=ctrl.bind('b');await c.openSettings();assert(restart);assert.equal(restart.args[0].choose_runtime_settings,true);assert(!calls.some(c=>c[0]==='read'&&c[1]==='b'));
-permissions.b.restart=false;ctrl.invalidate('b');await c.load();assert.equal(c.state().canRestart,false);await assert.rejects(()=>c.openSettings());
-await a.openSettings();const save=runtime.args[1];watch.a({restart:{status:'accepted'}});await assert.rejects(()=>save({model:'m2'}));watch.a({restart:{status:'completed'}});
-await a.load();await a.openSettings();const stale=runtime.args[1];listeners['portal:identity-changed']();await assert.rejects(()=>stale({model:'m2'}));
-const d=ctrl.bind('a');hold=new Promise(r=>pending=r);const opening=d.openSettings();d.destroy();pending();hold=null;await opening;assert(!runtime || runtime.args[2].residentId==='a');
+await a.mount({});await runtime.args[1]({model:'m',prompt_context:{history:{enabled:false}}});assert.equal(calls.filter(c=>c[0]==='save').length,1);assert(!calls.find(c=>c[0]==='save')[2].model);assert.equal(viewB.settings.prompt_context.history.enabled,false);
+await b.mount({});const old=runtime.args[1];b.destroy();await assert.rejects(()=>old({model:'m2'}));
+permissions.b={edit:false,restart:true};const c=ctrl.bind('b');await c.openRestart();assert(restart);assert.equal(restart.args[0].choose_runtime_settings,true);assert(!calls.some(c=>c[0]==='read'&&c[1]==='b'));
+permissions.b.restart=false;ctrl.invalidate('b');await c.load();assert.equal(c.state().canRestart,false);await assert.rejects(()=>c.openRestart());
+await a.mount({});const save=runtime.args[1];watch.a({restart:{status:'accepted'}});await assert.rejects(()=>save({model:'m2'}));watch.a({restart:{status:'completed'}});
+await a.load();await a.mount({});const stale=runtime.args[1];listeners['portal:identity-changed']();await assert.rejects(()=>stale({model:'m2'}));
+const d=ctrl.bind('a');hold=new Promise(r=>pending=r);const opening=d.mount({});d.destroy();pending();hold=null;await opening;assert(!runtime || runtime.args[2].residentId==='a');
 a.destroy();c.destroy();console.log('shared cache/delta/object settings/cross-entry/permission/restart-only/migration/stale close passed');
 await runtimeSubmissionRegressions();
 await migrationProgressRegressions();
@@ -312,10 +312,10 @@ async function splitSettingsTargetRegressions() {
   };
   let save;
   const controller = w.PortalResidentRuntimeController.create({service, dialogs: {
-    settings: () => ({open(_initial, submit) {save = submit;}, destroy() {}}),
+    inline: () => ({open(config) {save = config.onSave;}, destroy() {}}),
   }});
   const facade = controller.bind('resident_facade');
-  await facade.openSettings();
+  await facade.mount({});
   assert.equal(facade.state().canEdit, true);
   await save({model: 'm2'});
   assert.deepEqual(calls[0], ['catalog', 'resident_router']);
@@ -325,7 +325,8 @@ async function splitSettingsTargetRegressions() {
   assert.equal(calls.filter(([kind]) => kind === 'write').length, 1);
   await facade.load();
   readOnly = true;
-  await assert.rejects(() => facade.openSettings(), /无权限/);
+  await facade.mount({});
+  assert.equal(save, null, 'read-only panel offers no save callback');
   facade.destroy();
   console.log('PASS explicit Router target, independent runtime CAS, changed target and revoked Router permission');
 }

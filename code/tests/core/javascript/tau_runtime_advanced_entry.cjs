@@ -50,7 +50,7 @@ const {chromium}=require(path.resolve(__dirname, "../../../management_portal/fea
     if(!row)throw new Error('Native advanced row absent');
     await PortalResidentMenu.open({lineage:{lineage_id:'lineage_fixture'},group:{active:'fixture',tabs:[{key:'fixture',label:'Local runtime entry'}],render:(_key,panel)=>{
      const button=document.createElement('button');button.setAttribute('data-fixture-runtime-entry','');button.textContent=PortalI18n.t(row[0])+' '+row[1];
-     button.onclick=()=>{window.opening=binding.openSettings(()=>button);};panel.append(button);
+     button.onclick=()=>{const host=document.createElement('div');host.dataset.fixtureRuntimePanel='';panel.append(host);window.opening=binding.mount(host);};panel.append(button);
     }}});
    },restart);
    const menu=p.getByRole('dialog',{name:'Menu',exact:true});
@@ -60,7 +60,7 @@ const {chromium}=require(path.resolve(__dirname, "../../../management_portal/fea
    try{await menu.getByRole('textbox').filter({visible:true}).waitFor({state:'visible',timeout:150});}
    catch(error){oldError={name:error.name,message:error.message,stack:error.stack};}
    assert.equal(oldError?.name,'TimeoutError','Original Menu-local textbox predicate remains false');
-   const surface=p.locator(restart?'.portalSessionRestartOverlay [role="dialog"]':'.portalRuntimeSettingsOverlay:not(.portalSessionRestartOverlay) [role="dialog"]');
+   const surface=menu.locator('[data-fixture-runtime-panel]');
    // The Session card keeps the hidden switch-account target editor in the same dialog; only the shown form counts.
    const timeout=surface.locator('input[data-api-timeout]').filter({visible:true}),retries=surface.locator('input[data-api-retries]').filter({visible:true});
    await timeout.waitFor({state:'visible',timeout:1000});

@@ -23,7 +23,7 @@ def catalog(entry):
 
 
 def test_default_only_api_can_replace_saved_foreign_model_in_real_dialog():
-    """默认模型目录经真实弹窗选择与保存，空值和显式模型都可替换旧 GPT 模型。"""
+    """默认模型目录经 Menu 内嵌运行面板选择与保存，空值和显式模型都可替换旧 GPT 模型。"""
     entry = {"id": "only-deepseek", "kind": "openai_compatible_chat",
              "default_model": "deepseek-v4-flash", "models": []}
     result = catalog(entry)

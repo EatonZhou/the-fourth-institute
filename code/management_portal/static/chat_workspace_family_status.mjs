@@ -466,11 +466,6 @@ export default (() => {
                     row.settingsLoading = view.loading || view.busy;
                     row.restart = view.restart; scheduleRender();
                   },
-                  onOpen: () => { popoverOptions.closeOnOutside = false; },
-                  onClose: () => {
-                    popoverOptions.closeOnOutside = true;
-                    if (!disposed) root.querySelector(`[data-family-status-settings="${CSS.escape(node.resident_id)}"]`)?.focus();
-                  },
                 });
                 row.stops.push(() => row.runtime.destroy());
               }
@@ -538,7 +533,11 @@ export default (() => {
           if (settingsButton) {
             const row = rows.get(settingsButton.dataset.familyStatusSettings);
             if (!row || settingsButton.disabled) return;
-            await row.runtime.openSettings(() => root.querySelector(`[data-family-status-settings="${CSS.escape(row.resident_id)}"]`));
+            if (popover) {
+              popover.close();
+              anchor.focus();
+            }
+            await window.PortalNav.openResidentMenu({residentId: row.resident_id, tab: "display"});
             return;
           }
         } catch (error) { window.PortalUI?.toast?.(error.message, "error"); }
@@ -562,7 +561,7 @@ export default (() => {
           if (loading) reloadRequested = true;
           else void load(true);
         },
-        close() { rows.forEach(row => row.runtime?.close()); if (container) root.hidden = true; else popover.close(); }, isOpen, destroy: cleanup };
+        close() { if (container) root.hidden = true; else popover.close(); }, isOpen, destroy: cleanup };
     }
 
     function mountFamilyStatus(residentId, container) {

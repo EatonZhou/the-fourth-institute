@@ -25,7 +25,6 @@
     let identityRevision = 0;
     const service = () => suppliedService || window.PortalResidentService;
     const dialogs = suppliedDialogs || {
-      settings: options => window.PortalChatWorkspace.createRuntimeSettingsDialog(options),
       restart: options => window.PortalChatWorkspace.createSessionRestartDialog(options),
       // The same runtime panel, mounted in place (the Resident menu).
       inline: options => {
@@ -189,40 +188,30 @@
         };
         b.dialog = dialogs[kind]({ onClose, container });
         if (kind !== "inline") { e.presentation = b; adapters.onOpen?.(); }
-        if (kind === "settings") {
-          const initial = clone(e.settings);
-          b.dialog.open(initial, selected => save(selected, initial, token, identity, version), {
-            catalog: e.catalog, residentId: version.residentId, residentSettings: initial, application: e.application,
-            accountId: e.runtimeDetail?.execution_account?.account_id,
-            title: window.PortalI18n.t("运行设置"),
-            hint: window.PortalI18n.t("保存不会重启 Session，设置从下一轮生效。"),
-          });
-        } else {
-          let submission = null;
-          const initial = clone(e.settings);
-          b.dialog.open({ ...config, runtime_settings: initial, runtime_catalog: e.catalog,
-            settings_revision: e.settingsRevision, application: e.application,
-            resident_id: id, choose_runtime_settings: true, read_only_settings: kind === "inline" && !canEditSettings(e),
-            onSave: canEditSettings(e) ? async selected => {
-              const result = await save(selected, initial, token, identity, version);
-              Object.assign(initial, result?.settings || selected);
-              return result;
-            } : null,
-          }, values => {
-            if (submission) return submission;
-            submission = (async () => {
-              await freshDetail(token, identity, route, "restart");
-              const result = await service().restartSession({ ...values, resident_id: id });
-              if (!["accepted", "completed"].includes(result?.status)) throw new Error(window.PortalI18n.t("Session 切换结果尚未确认，请刷新查看状态"));
-              if (result.status === "completed") { invalidate(id); changed(e, result); }
-              return result;
-            })();
-            return submission.finally(() => { submission = null; });
-          }, () => { invalidate(id); return load(e); }, async values => {
-            await freshDetail(token, identity, route, "cancel");
-            return service().cancelSessionRestart({ resident_id: id, restart_id: values.restart_id });
-          });
-        }
+        let submission = null;
+        const initial = clone(e.settings);
+        b.dialog.open({ ...config, runtime_settings: initial, runtime_catalog: e.catalog,
+          settings_revision: e.settingsRevision, application: e.application,
+          resident_id: id, choose_runtime_settings: true, read_only_settings: kind === "inline" && !canEditSettings(e),
+          onSave: canEditSettings(e) ? async selected => {
+            const result = await save(selected, initial, token, identity, version);
+            Object.assign(initial, result?.settings || selected);
+            return result;
+          } : null,
+        }, values => {
+          if (submission) return submission;
+          submission = (async () => {
+            await freshDetail(token, identity, route, "restart");
+            const result = await service().restartSession({ ...values, resident_id: id });
+            if (!["accepted", "completed"].includes(result?.status)) throw new Error(window.PortalI18n.t("Session 切换结果尚未确认，请刷新查看状态"));
+            if (result.status === "completed") { invalidate(id); changed(e, result); }
+            return result;
+          })();
+          return submission.finally(() => { submission = null; });
+        }, () => { invalidate(id); return load(e); }, async values => {
+          await freshDetail(token, identity, route, "cancel");
+          return service().cancelSessionRestart({ resident_id: id, restart_id: values.restart_id });
+        });
       }
       async function open(kind, focusTarget, container = null, initialAccountSelection = "") {
         // Progress remains readable during migration; settings and conflicting
@@ -249,13 +238,9 @@
             present("inline", token, null, config, container);
             return;
           }
-          if (kind === "restart" && e.detail?.allows?.RestartSession !== true) throw denied();
-          const initialView = kind === "settings" ? "parameters" : "switch_account";
-          kind = e.detail?.allows?.RestartSession === true ? "restart" : "settings";
-          if (kind === "settings" && !canEditSettings(e)) throw denied();
-          if (kind === "restart" && e.detail?.allows?.RestartSession !== true) throw denied();
-          const config = kind === "restart" ? {...await service().sessionRestartOptions(id), initial_view: initialView,
-            initial_account_selection: initialAccountSelection} : null;
+          if (e.detail?.allows?.RestartSession !== true) throw denied();
+          const config = {...await service().sessionRestartOptions(id), initial_view: "switch_account",
+            initial_account_selection: initialAccountSelection};
           if (!live(token) || identity !== identityRevision) return;
           present(kind, token, focusTarget, config);
         })();
@@ -273,7 +258,6 @@
         }
         return load(e, adapters.readProjection);
       }, state: () => state(e),
-        openSettings: focusTarget => open("settings", focusTarget),
         openRestart: (focusTarget, initialAccountSelection) => open("restart", focusTarget, null, initialAccountSelection),
         mount: container => open("inline", null, container),
         async saveSettings(changes) {

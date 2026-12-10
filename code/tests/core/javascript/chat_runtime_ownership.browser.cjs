@@ -83,39 +83,15 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     assert.equal(await feature('b').isChecked(), true, 'another mount keeps its settings');
     await page.evaluate(() => {panels.overlap.destroy();});
 
-    // Reopen the same runtime dialog while an older save is still pending.
-    await page.evaluate(() => {
-      window.firstSave = deferred(); window.dialogWrites = []; window.runtimeCloseEvents = [];
-      window.catalog = {models:['small','large'],default_model:'small',runtime_capabilities:{settings:['model']}};
-      window.dialog = runtime.createRuntimeSettingsDialog({onClose: context=>runtimeCloseEvents.push(context)});
-      dialog.open({model:'small'}, value=>{dialogWrites.push(value);return firstSave.promise;}, {catalog});
-    });
-    const model = page.locator('.portalRuntimeSettingsOverlay [data-runtime-setting="model"]');
-    await model.selectOption('large');
-    await page.locator('[data-runtime-settings-submit]').click();
-    await page.waitForFunction(() => dialogWrites.length === 1);
-    await page.evaluate(() => dialog.open({model:'small'}, value=>dialogWrites.push(value), {catalog}));
-    assert.equal(await model.isEnabled(), true, 'a new dialog edit is not locked by an old save');
-    await page.evaluate(() => firstSave.reject(new Error('old save failure')));
-    assert.equal(await page.locator('.portalRuntimeSettingsOverlay').isVisible(), true);
-    await model.selectOption('large'); await page.locator('[data-runtime-settings-submit]').click();
-    await page.waitForFunction(() => dialogWrites.length === 2);
-    assert.equal(await page.locator('.portalRuntimeSettingsOverlay').isVisible(), false);
-    assert.equal(await page.evaluate(() => runtimeCloseEvents.length), 1, 'only the live submission closes');
-    await page.evaluate(() => {
-      window.destroyedSave = deferred(); dialog.open({model:'small'},()=>destroyedSave.promise,{catalog});
-    });
-    await page.locator('[data-runtime-settings-submit]').click();
-    await page.evaluate(() => {dialog.destroy(); destroyedSave.reject(new Error('destroyed save failure'));});
-
     // Two runtime controls own separate listener bindings and restart subscriptions.
     await page.evaluate(() => {
       window.bindings = []; window.restartListeners = []; window.refreshes = []; window.opens = [];
       window.PortalResidentRuntimeController = {bind:(id,callbacks)=>{
         const state = {settings:{model:id},catalog:{},canEdit:true,canRestart:true};
-        const binding = {id,callbacks,disposed:false,state:()=>state,load:async()=>state,openSettings:async()=>opens.push(id),destroy:()=>binding.disposed=true};
+        const binding = {id,callbacks,disposed:false,state:()=>state,load:async()=>state,destroy:()=>binding.disposed=true};
         bindings.push(binding); return binding;
       }};
+      window.PortalNav = {openResidentMenu: async options => opens.push(options)};
       window.PortalResidentService = {observeSessionRestart:(id,callback)=>{const sub={id,callback,disposed:false};restartListeners.push(sub);return()=>sub.disposed=true;}};
       window.instances = ['a','b'].map(id=>{
         const el=document.createElement('section');el.innerHTML='<div class="chatTitleLine"><span data-status></span></div><button data-refresh>刷新</button><div data-composer><button data-workspace-runtime-settings-open><span class="composerRuntimeLabel"></span></button></div>';document.body.append(el);
@@ -129,7 +105,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     assert.deepEqual(await page.evaluate(() => refreshes), ['b']);
     assert.deepEqual(await page.evaluate(() => opens), []);
     await page.locator('section').filter({has:page.locator('[data-composer]')}).nth(1).locator('[data-workspace-runtime-settings-open]').click();
-    assert.deepEqual(await page.evaluate(() => opens), ['b']);
+    assert.deepEqual(await page.evaluate(() => opens), [{residentId: 'b', tab: 'display'}]);
     await page.evaluate(() => instances[1].controls.releaseRuntimeTarget());
     assert.deepEqual(await page.evaluate(() => restartListeners.map(x=>x.disposed)), [true,true]);
     assert.deepEqual(await page.evaluate(() => bindings.map(x=>x.disposed)), [true,true]);

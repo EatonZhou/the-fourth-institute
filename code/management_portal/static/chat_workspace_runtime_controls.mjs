@@ -4,7 +4,7 @@ export default (() => {
   // (contractResidentId). PortalResidentRuntimeController holds the Resident's
   // settings, catalog and dialogs; this part binds one for the contract's
   // Resident and follows the contract to another Resident. The composer's
-  // runtime button shows the settings and opens the runtime dialog; the header
+  // runtime button shows the settings and opens the Resident Menu; the header
   // button opens the Session restart when the contract offers one and
   // refreshes the Chat otherwise; the header shows a restart in progress. The
   // Chat refreshes when the controller reports a change: a saved setting or a
@@ -52,11 +52,11 @@ export default (() => {
       }
       return residentRuntime;
     };
-    const openResidentDialog = async (kind, initialAccountSelection) => {
+    const openResidentRestart = async (initialAccountSelection) => {
       const runtime = residentRuntimeController();
       if (!runtime) return;
       try {
-        await (kind === "restart" ? runtime.openRestart(runtimeButton, initialAccountSelection) : runtime.openSettings(runtimeButton));
+        await runtime.openRestart(runtimeButton, initialAccountSelection);
       } catch (error) {
         if (!destroyed && runtime === residentRuntime) window.PortalUI.toast(error.message, "error");
       }
@@ -82,7 +82,7 @@ export default (() => {
       || (value?.state === "disabled" && value.reason === "auto_switch_disabled");
     const chooseQuotaTarget = async row => {
       if (!row.allowed || runtimeTargetPending || quotaRows.get(row.id) !== row) return;
-      if (!row.family) { await openResidentDialog("restart", "fixed"); return; }
+      if (!row.family) { await openResidentRestart("fixed"); return; }
       const scope = quotaScope;
       // Keep this binding separate from the facade's own settings/header.
       row.binding ||= window.PortalResidentRuntimeController.bind(row.id, {
@@ -186,7 +186,7 @@ export default (() => {
       compact: true,
       headerIcon: true,
       owner: draftOwner,
-      onOpen: () => openResidentDialog("restart"),
+      onOpen: () => openResidentRestart(),
       onDismiss: () => els.refresh?.focus(),
     });
     els.status?.closest(".chatTitleLine")?.append(restartProgress.element);
@@ -207,7 +207,7 @@ export default (() => {
 
     const handleRefreshClick = event => {
       event.preventDefault();
-      if (sessionRestartAvailable()) void openResidentDialog("restart");
+      if (sessionRestartAvailable()) void openResidentRestart();
       else if (!destroyed) onRefresh?.();
     };
     els.refresh?.addEventListener("click", handleRefreshClick);
@@ -215,7 +215,10 @@ export default (() => {
     // Every composer draw brings a new runtime button. Its label needs the
     // Resident's catalog, so the Resident's controller paints it at once and
     // keeps it current.
-    const openSettings = () => openResidentDialog("settings");
+    const openSettings = () => {
+      if (destroyed || runtimeTargetPending || !runtimeResidentId || runtimeResidentId !== contractResidentId()) return;
+      return window.PortalNav.openResidentMenu({residentId: runtimeResidentId, tab: "display"});
+    };
     const bindRuntimeButton = () => {
       if (destroyed) return;
       const button = runtimeButton();

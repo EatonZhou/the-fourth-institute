@@ -80,6 +80,8 @@ const snapshots = {
 
 const calls = [];
 const runtimes = new Map();
+const menuOpens = [];
+w.PortalNav = { openResidentMenu: async options => menuOpens.push({...options}) };
 let quotaFailure = null;
 let family = { title: 'Build Family', lineage_id: 'lineage_sample', nodes };
 w.PortalResidentService = {
@@ -106,7 +108,6 @@ w.PortalResidentRuntimeController = {
         settings: residentId === 'res_run' ? { model: 'model-x', reasoning_effort: 'high' }
           : residentId === 'res_stop' ? { model: 'detail-model', reasoning_effort: 'medium' } : {},
       }),
-      openSettings: async focus => { runtime.opened.push(focus()); },
       close: () => { runtime.closed += 1; },
       destroy: () => { runtime.destroyed += 1; },
     };
@@ -241,9 +242,6 @@ async function membersQuotaAndSummary() {
     });
     assert.match(text(settings('res_lead').querySelector('.familyStatusRuntime')), /claude-model/, 'a changed backend/model replaces the prior catalog model');
     assert.doesNotMatch(text(settings('res_lead').querySelector('.familyStatusRuntime')), /catalog-model/);
-    settings('res_run').click();
-    await settle();
-    assert.deepEqual(runtimes.get('res_run').opened, [settings('res_run')], 'settings open for the member with its button to return to');
 
     row(root(), 'res_run').querySelector('[data-family-status-detail]').click();
     const details = row(root(), 'res_run').nextElementSibling.querySelector('dl');
@@ -275,7 +273,7 @@ async function membersQuotaAndSummary() {
 
     view.close();
     assert.equal(view.isOpen(), false);
-    assert.ok([...runtimes.values()].every(runtime => runtime.closed >= 1), 'closing closes each member’s runtime dialogs');
+
   } finally {
     view.destroy();
   }
@@ -302,6 +300,10 @@ async function openedAndMounted() {
     assert.equal(row(root, 'res_run').querySelector('.familyStatusName').getAttribute('href'),
       '/lineage?resident=res_run&lineage=lineage_sample&open_chat=1');
     assert.equal(text(root.querySelector('.familyStatusIntakeNote')), '关闭接单只暂停后续任务，当前工作继续');
+    root.querySelector('[data-family-status-settings="res_run"]').click();
+    await settle();
+    assert.deepEqual(menuOpens, [{residentId: 'res_run', tab: 'display'}]);
+    assert.equal(popover.isOpen(), false, 'the popover gives way to the member Menu');
   } finally {
     popover.destroy();
   }

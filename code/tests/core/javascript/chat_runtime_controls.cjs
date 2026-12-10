@@ -101,7 +101,8 @@ const service = {
 };
 const emit = (id, view) => [...(listeners.get(id) || [])].forEach(listener => listener(view));
 const observing = id => listeners.get(id)?.size || 0;
-const opened = [];
+const opened = [], menus = [];
+w.PortalNav = {async openResidentMenu(options) { menus.push({...options}); }};
 const dialog = (kind, { onClose }) => {
   const record = { kind, onClose, open(...args) { record.args = args; opened.push(record); }, close() {}, destroy() {} };
   return record;
@@ -155,11 +156,10 @@ const workspaces = [];
     assert.equal(refreshButton().getAttribute('aria-label'), 'Session 操作', 'the header button offers the Session restart');
 
     await click(runtimeButton());
-    assert.deepEqual([opened.length, opened.at(-1).args[0].resident_id], [1, A], 'the runtime button opens the Resident\'s runtime dialog');
-    opened.at(-1).onClose();
-    assert.equal(w.document.activeElement, runtimeButton(), 'closing the dialog returns to the runtime button');
+    assert.deepEqual(menus, [{residentId: A, tab: 'display'}]);
+    assert.equal(opened.length, 0, 'editing opens the Resident Menu only');
     await click(refreshButton());
-    assert.deepEqual([opened.length, opened.at(-1).kind], [2, 'restart'], 'the header button opens the Session restart');
+    assert.deepEqual([opened.length, opened.at(-1).kind], [1, 'restart'], 'the header button opens the Session restart');
     assert.deepEqual(refreshes, [], 'instead of refreshing');
 
     const restart = (status, restartId = 'r1') => ({
@@ -176,7 +176,7 @@ const workspaces = [];
     assert.equal(progress().hidden, false, 'a new contract for the same Resident keeps the restart in the header');
     assert.equal(runtimeButton().disabled, true, 'and the runtime button locked');
     await click(progress().querySelector('[data-session-restart-progress-open]'));
-    assert.deepEqual([opened.length, opened.at(-1).kind], [3, 'restart'], 'the progress opens the Session restart');
+    assert.deepEqual([opened.length, opened.at(-1).kind], [2, 'restart'], 'the progress opens the Session restart');
     emit(A, restart('completed'));
     await settle();
     assert.equal(progress().hidden, true, 'a finished restart leaves the header');
@@ -228,7 +228,7 @@ const workspaces = [];
     assert.equal(runtimeButton().disabled, true, 'a runtime button drawn meanwhile waits too');
     await click(refreshButton());
     assert.deepEqual(take(refreshes), ['refresh'], 'the header button refreshes meanwhile');
-    assert.equal(opened.length, 3, 'and opens nothing');
+    assert.equal(opened.length, 2, 'and opens nothing');
 
     workspace.applyContract(contractFor(B));
     await settle();
@@ -239,16 +239,17 @@ const workspaces = [];
     assert.deepEqual(take(refreshes), ['refresh'], 'which refreshes the Chat');
 
     await click(runtimeButton());
-    assert.deepEqual([opened.length, opened.at(-1).kind, opened.at(-1).args[2].residentId], [4, 'settings', B],
-      'the runtime button opens that Resident\'s settings');
+    assert.deepEqual(menus.at(-1), {residentId: B, tab: 'display'});
+    const menu = w.PortalResidentRuntimeController.bind(B);
     take(toasts);
     heldSave = deferred();
-    const saved = opened.at(-1).args[1]({ model: 'gpt-z', reasoning_effort: 'low' });
+    const saved = menu.saveSettings({ model: 'gpt-z', reasoning_effort: 'low' });
     await settle();
     assert.equal(runtimeButton().disabled, true, 'the runtime button waits while a setting is saved');
     heldSave.resolve();
     heldSave = null;
     await saved;
+    menu.destroy();
     await settle();
     assert.equal(runtimeLabel(), 'gpt-z · low', 'a saved setting shows on the button');
     assert.equal(runtimeButton().disabled, false);

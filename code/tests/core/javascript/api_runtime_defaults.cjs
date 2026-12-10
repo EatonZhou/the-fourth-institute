@@ -22,18 +22,19 @@ for (const file of ['portal_ui_primitives.js', 'portal_model_api_settings.js']) 
 window.eval(chatWorkspaceScript() + `\n//# sourceURL=${ENTRY}`);
 const flush = async () => {for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve));};
 (async () => {
-  const dialog = window.PortalChatWorkspace.createRuntimeSettingsDialog();
+  const panel = window.PortalChatWorkspace.createRuntimePanel({inline: true});
+  window.document.body.append(panel.element);
   for (const selection of ['', 'deepseek-v4-flash']) {
-    dialog.open({model: 'gpt-6-luna'}, value => saved.push(value), {catalog});
+    panel.open({runtime_settings: {model: 'gpt-6-luna'}, runtime_catalog: catalog,
+      onSave: async value => {saved.push(value); return {settings: value};}});
     const model = window.document.querySelector('[data-runtime-setting=model]');
     assert.equal(model.value, 'gpt-6-luna', 'saved values remain visible until explicitly changed');
     assert.equal(model.options[0].textContent, 'deepseek-v4-flash (default)');
-    model.value = selection; model.dispatchEvent(new window.Event('change'));
-    window.document.querySelector('form').dispatchEvent(new window.Event('submit', {cancelable: true}));
+    model.value = selection; model.dispatchEvent(new window.Event('change', {bubbles: true}));
     await flush();
     assert.deepEqual(errors, [], 'the offered default must pass the real form validation');
     assert.equal(saved.at(-1).model, selection);
   }
   assert.equal(saved.length, 2);
-  dialog.destroy(); close();
+  panel.destroy(); close();
 })().catch(error => {console.error(error); close(); process.exitCode = 1;});
