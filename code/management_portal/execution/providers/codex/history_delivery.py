@@ -22,7 +22,7 @@ def effective_segments(segments):
 
 def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0, compact=None):
     """Size the wire history before recording an irreversible append intent."""
-    limit = min(window * 9 // 10, window - input_tokens)
+    limit = window * 9 // 10 - input_tokens
     budget = limit - previous_tokens
     tokens = approximate_value_tokens(items)
     if not window or tokens <= budget:

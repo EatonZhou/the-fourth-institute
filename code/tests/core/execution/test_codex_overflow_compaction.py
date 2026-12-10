@@ -112,3 +112,32 @@ def test_automatic_import_compacts_prefix_only_and_archives_scratch():
     inject, archive = client.request.call_args_list
     assert inject.args == ("thread/inject_items", {"threadId": "scratch", "items": items[:1]})
     assert archive.args == ("thread/archive", {"threadId": "scratch"})
+
+
+def test_long_imported_turn_splits_between_tool_batches():
+    from management_portal.execution.providers.codex.overflow_compaction import _compaction_windows
+
+    def exchange(call_id):
+        return [{"type": "function_call", "call_id": call_id},
+                {"type": "function_call_output", "call_id": call_id, "output": "ok"}]
+
+    first, second = exchange("a"), exchange("b")
+    items = [first[0], second[0], first[1], second[1]]
+    last = exchange("c")
+    assert list(_compaction_windows(items + last, target_tokens=1)) == [items, last]
+
+
+def test_automatic_import_reserves_room_after_counting_current_input():
+    from management_portal.execution.providers.codex.history_delivery import fit_import
+
+    history = [{"type": "message", "role": "user", "content": "x" * 2800}]
+    checkpoint = [{"type": "compaction", "encrypted_content": "summary"}]
+    def compact(items, budget):
+        assert items == history
+        assert budget == 650
+        return checkpoint
+
+    items, _, projection = fit_import(history, 1000, automatic=True, previous_tokens=50,
+                                      input_tokens=200, compact=compact)
+    assert items == checkpoint
+    assert projection == "native_compaction"

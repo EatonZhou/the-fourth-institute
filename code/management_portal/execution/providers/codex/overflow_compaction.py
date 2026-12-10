@@ -164,13 +164,17 @@ def matches_carry(compaction, proof):
 
 
 def _compaction_windows(items, *, target_tokens=192 * 1024):
-    """Feed the native compactor incrementally, splitting only before a user message."""
+    """Compact complete exchanges even when a long turn has no further user message."""
     window = []
     size = 0
     pending = set()
     for item in items:
         kind = item.get("type")
-        if size >= target_tokens and not pending and kind == "message" and item.get("role") == "user":
+        # A single imported turn can contain many tool exchanges. A completed
+        # exchange is also a safe boundary, including between parallel batches.
+        new_user_turn = kind == "message" and item.get("role") == "user"
+        after_tool_result = window and window[-1].get("type") in {"function_call_output", "custom_tool_call_output"}
+        if size >= target_tokens and not pending and (new_user_turn or after_tool_result):
             yield window
             window = []
             size = 0
