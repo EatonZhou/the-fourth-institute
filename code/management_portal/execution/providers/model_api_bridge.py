@@ -44,10 +44,7 @@ def open_upstream(entry, protocol, payload):
     headers = AIProviderRegistry.headers(str(entry.get("provider") or ""), key, entry)
     if protocol == wire.MESSAGES:
         path = "/v1/messages"
-        headers["anthropic-version"] = "2023-06-01"
-        if auth == "x-api-key" and key:
-            headers.pop("Authorization", None)
-            headers["x-api-key"] = key
+        headers = AIProviderRegistry.messages_headers(headers, key, auth)
     else:
         path = "/responses" if protocol == wire.RESPONSES else "/chat/completions"
     headers.update({"Content-Type": "application/json", "Accept": "text/event-stream"})

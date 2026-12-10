@@ -117,9 +117,8 @@ class ChatProtocol:
     timeout_max = 259200
     parameters = frozenset({"temperature", "top_p", "max_tokens", "max_completion_tokens",
         "stop", "frequency_penalty", "presence_penalty", "seed", "response_format", "thinking", "reasoning_effort"})
-    # Only protocol-common controls are inferred. Provider extensions require
-    # explicit model metadata in the registry.
-    default_controls = ("temperature", "top_p", "max_tokens")
+    # A wire protocol does not establish which optional controls this model accepts.
+    default_controls = ()
 
     def validate(self, parameters, *, require_questions=False):
         if "questions" in parameters:
@@ -201,7 +200,12 @@ class ResponsesProtocol(ChatProtocol):
         if fmt:
             canonical["format"] = ({"type": "json_schema", **fmt["json_schema"]}
                                    if fmt.get("type") == "json_schema" else fmt)
-        payload = {**encode(canonical, self.wire_protocol), "stream": False}
+        if self.wire_protocol == "anthropic_messages" and canonical["max_tokens"] is None:
+            declared = AIProviderRegistry.model_entry(item, model).get("max_output_tokens")
+            if declared:
+                canonical["max_tokens"] = min(16384, int(declared))
+        payload = encode(canonical, self.wire_protocol)
+        del payload["stream"]  # The direct API call uses the protocol's non-streaming default.
         if self.wire_protocol == "anthropic_messages":
             payload.update(_anthropic_messages(messages))
         else:

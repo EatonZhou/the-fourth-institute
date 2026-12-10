@@ -47,7 +47,7 @@ def test_direct_calls_use_the_registered_primary_protocol(kind, endpoint):
             {'max_tokens': 123, 'reasoning_effort': 'high'}, 10, 0, lambda: False, lambda report: None, lambda fn: fn())
     assert adapter.execute(*args).content == 'answer'
     path, payload, options = calls[0]
-    assert path == endpoint and options['protocol'] == kind and payload['stream'] is False
+    assert path == endpoint and options['protocol'] == kind and 'stream' not in payload
     assert payload.get('max_tokens', payload.get('max_output_tokens')) == 123
     assert 'rules' in str(payload)
 

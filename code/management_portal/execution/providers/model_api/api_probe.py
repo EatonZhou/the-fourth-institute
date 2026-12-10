@@ -15,7 +15,6 @@ from typing import Any, Callable
 from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
 
 PROMPT = "Reply with OK."
-ANTHROPIC_VERSION = "2023-06-01"
 TIMEOUT_SECONDS = 30
 MESSAGE_LIMIT = 300
 
@@ -86,35 +85,29 @@ def probe(entry: dict[str, Any], secret: str, *, anthropic_base_url: str = "") -
     model = str(entry.get("default_model") or "")
     base = AIProviderRegistry.base_url(entry)
     headers = AIProviderRegistry.headers(str(entry.get("provider") or "").lower(), secret, entry)
-    if not secret:
-        headers.pop("Authorization")
     results = {
         "openai_chat": _attempt(f"{base}/chat/completions", headers, {
-            "model": model, "messages": [{"role": "user", "content": PROMPT}], "max_tokens": 16, "stream": False},
+            "model": model, "messages": [{"role": "user", "content": PROMPT}]},
             _chat, secret),
         "openai_responses": _attempt(f"{base}/responses", headers, {
-            "model": model, "input": PROMPT, "max_output_tokens": 16, "store": False}, _responses, secret),
+            "model": model, "input": PROMPT, "store": False}, _responses, secret),
     }
     # Use the harness address, including the legacy DeepSeek /anthropic route.
     # Undeclared protocols can still be probed at their conventional address.
     anthropic_base = str(anthropic_base_url).strip().rstrip("/")
-    if not anthropic_base:
-        if "anthropic_messages" in AIProviderRegistry.harness_protocols(entry):
-            anthropic_base, _ = AIProviderRegistry.harness_endpoint(entry, "anthropic_messages")
-        else:
-            anthropic_base = base.removesuffix("/v1")
-    anthropic = anthropic_base + "/v1/messages"
+    preferred = "bearer"
+    if "anthropic_messages" in AIProviderRegistry.harness_protocols(entry):
+        registered_base, preferred = AIProviderRegistry.harness_endpoint(entry, "anthropic_messages")
+        anthropic_base = anthropic_base or registered_base
+    anthropic = (anthropic_base or base.removesuffix("/v1")) + "/v1/messages"
     payload = {"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": PROMPT}]}
     attempts = {}
-    for auth in ("bearer", "x-api-key"):
-        auth_headers = {**headers, "anthropic-version": ANTHROPIC_VERSION}
-        if auth == "x-api-key":
-            auth_headers.pop("Authorization", None)
-            auth_headers["x-api-key"] = secret
+    for auth in (preferred, "bearer" if preferred == "x-api-key" else "x-api-key"):
+        auth_headers = AIProviderRegistry.messages_headers(headers, secret, auth)
         attempts[auth] = _attempt(anthropic, auth_headers, payload, _messages, secret)
         if attempts[auth]["status"] != "auth_failed" or not secret:
             break
     auth, outcome = next(((name, result) for name, result in attempts.items() if result["status"] != "auth_failed"),
-                         ("bearer", attempts["bearer"]))
+                         (preferred, attempts[preferred]))
     results["anthropic_messages"] = {**outcome, "auth": auth} if outcome["status"] == "supported" else outcome
     return results

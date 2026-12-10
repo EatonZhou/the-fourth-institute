@@ -293,19 +293,41 @@ def test_create_with_provider_catalog(monkeypatch, ids, declared, expected):
     import json
     from management_portal.execution.providers.model_api import api_catalog
 
+    models = [{"id": i} for i in ids]
+    models[0].update(context_window=10000, max_output_tokens=500, supported_parameters=["top_p"])
+
     def read_catalog(request, *, timeout, follow_redirects):
         assert request.get_method() == "GET"
         assert request.full_url == "https://openai.invalid/v1/models"
         assert request.get_header("Authorization") == "Bearer sample"
         assert not follow_redirects
-        return io.BytesIO(json.dumps({"data": [{"id": i} for i in ids], "default_model": declared}).encode())
+        return io.BytesIO(json.dumps({"data": models, "default_model": declared}).encode())
 
     monkeypatch.setattr(api_catalog, "urlopen", read_catalog)
     result = _call(execution_isa.create_model_api, api_id="discovered", base_url="https://openai.invalid/v1",
                    secret="sample", provider="openai")
     assert result["api"]["default_model"] == expected
-    assert result["api"]["models"] == [{"id": i} for i in ids]
+    assert result["api"]["models"] == models
+    assert result["api"]["protocols"]["openai_chat"]["supports_prompt_cache_key"] is False
     assert any(row["provider"] == "opencode" for row in result["accounts"])
+
+
+def test_anthropic_discovery_uses_registered_endpoint_auth_and_version(monkeypatch):
+    """目录发现使用运行时登记的 Messages 地址、认证方式和版本头。"""
+    import io
+    from management_portal.execution.providers.model_api import api_catalog
+
+    def read_catalog(request, **options):
+        assert request.full_url == "https://example.invalid/messages-api/v1/models"
+        assert request.get_header("Authorization") == "Bearer test"
+        assert request.get_header("Anthropic-version") == "custom-version"
+        return io.BytesIO(b'{"data":[{"id":"m"}]}')
+
+    monkeypatch.setattr(api_catalog, "urlopen", read_catalog)
+    entry = {"kind": "anthropic_messages", "base_url": "https://example.invalid",
+             "default_headers": {"Anthropic-Version": "custom-version"},
+             "protocols": {"anthropic_messages": {"auth": "bearer", "base_url": "https://example.invalid/messages-api"}}}
+    assert api_catalog.discover_catalog(entry, "test")["default_model"] == "m"
 
 
 def test_discovery_denied_does_not_register(monkeypatch):

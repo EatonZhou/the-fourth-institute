@@ -15,18 +15,17 @@ class CatalogUnavailable(ValueError):
 
 def discover_catalog(entry, key):
     base = AIProviderRegistry.base_url(entry)
+    anthropic = entry.get("kind") == "anthropic_messages"
+    if anthropic:
+        base, auth = AIProviderRegistry.harness_endpoint(entry, "anthropic_messages")
+        base += "/v1"
     parsed = urlsplit(base)
     if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username
             or parsed.password or parsed.query or parsed.fragment):
         raise CatalogUnavailable("invalid_url")
-    anthropic = entry.get("kind") == "anthropic_messages"
     headers = AIProviderRegistry.headers(entry.get("provider", ""), key, entry)
     if anthropic:
-        base = base.removesuffix("/v1") + "/v1"
-        headers["anthropic-version"] = "2023-06-01"
-        headers.pop("Authorization", None)
-        if key:
-            headers["x-api-key"] = key
+        headers = AIProviderRegistry.messages_headers(headers, key, auth)
     endpoint = base + "/models"
     url = endpoint
     ids = {}
@@ -48,7 +47,16 @@ def discover_catalog(entry, key):
             raise CatalogUnavailable("invalid_catalog")
         for model in page["data"]:
             if isinstance(model, dict) and isinstance(model.get("id"), str) and model["id"].strip():
-                ids[model["id"].strip()] = None
+                model_id = model["id"].strip()
+                metadata = ids.setdefault(model_id, {"id": model_id})
+                for field in ("context_window", "max_output_tokens"):
+                    value = model.get(field)
+                    if type(value) is int and value > 0:
+                        metadata[field] = value
+                for field in ("supported_parameters", "reasoning_efforts"):
+                    value = model.get(field)
+                    if isinstance(value, list) and all(isinstance(s, str) and s.strip() for s in value):
+                        metadata[field] = value
         if isinstance(page.get("default_model"), str):
             default = page["default_model"]
         if not page.get("has_more"):
@@ -56,7 +64,7 @@ def discover_catalog(entry, key):
                 raise CatalogUnavailable("empty_catalog")
             if default not in ids:
                 default = next(iter(ids)) if len(ids) == 1 else ""
-            return {"models": [{"id": model} for model in ids], "default_model": default}
+            return {"models": list(ids.values()), "default_model": default}
         cursor = page.get("last_id")
         if not isinstance(cursor, str) or not cursor or cursor in cursors:
             break

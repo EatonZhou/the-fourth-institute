@@ -1174,13 +1174,13 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     anthropic.checked = offered.has("anthropic_messages");
     const cacheHint = field(options, "Chat接口支持缓存路由提示（prompt_cache_key）", "supports_prompt_cache_key", "", {type: "checkbox"});
     cacheHint.checked = api?.protocols?.openai_chat?.supports_prompt_cache_key
-      ?? api?.harness_parameter_contracts?.openai_chat?.supports_prompt_cache_key ?? true;
+      ?? api?.harness_parameter_contracts?.openai_chat?.supports_prompt_cache_key ?? false;
     hint(cacheHint, "接口不支持时，Portal仅省略此缓存路由提示；消息、工具、生成参数及扩展字段原样保留。");
     hint(anthropic, "只勾选接口实际提供的附加协议；Portal 会优先直连，并在需要时为 Claude Code 和 Codex 转换协议。");
     const anthropicUrl = field(options, "Anthropic 接口地址（可选）", "anthropic_base_url", anthropicOptions.base_url || "",
       {type: "url", placeholder: t("留空使用去掉 /v1 的接口基础地址")});
     const anthropicAuth = select(options, "Anthropic 认证方式", "anthropic_auth",
-      [["bearer", "Authorization: Bearer"], ["x-api-key", "x-api-key"]], anthropicOptions.auth || "bearer");
+      [["bearer", "Authorization: Bearer"], ["x-api-key", "x-api-key"]], anthropicOptions.auth || (api.kind === "anthropic_messages" ? "x-api-key" : "bearer"));
     const google = field(options, "提供 Google 原生接口（Kimi / OpenCode）", "protocol_google_genai", "", {type: "checkbox"});
     google.checked = Boolean(api?.protocols?.google_genai) || offered.has("google_genai");
     const googleUrl = field(options, "Google SDK 根地址（不含 /v1beta）", "google_base_url", api?.protocols?.google_genai?.base_url || "",
@@ -1397,7 +1397,14 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       const result = node("span", "", {role: "status"});
       const test = button("测试连接", async () => {
         test.disabled = true; result.textContent = t("正在测试…");
-        try { await execute("CompleteChat", {api_id: api.api_id, model: api.default_model, messages: [{role: "user", content: "Reply OK."}], options: {max_tokens: 8}}); result.textContent = t("连接成功"); }
+        try {
+          const request = {api_id: api.api_id, model: api.default_model, messages: [{role: "user", content: "Reply OK."}]};
+          if (api.kind === "typesafe_system_one") {
+            request.options = {questions: {ok: {type: "noul", instructions: "Does the message request OK?"}}};
+          }
+          await execute("CompleteChat", request);
+          result.textContent = t("连接成功");
+        }
         catch (_) { result.textContent = t("连接失败，请检查模型与凭据配置。"); }
         finally { test.disabled = false; }
       }, api.enabled === false);

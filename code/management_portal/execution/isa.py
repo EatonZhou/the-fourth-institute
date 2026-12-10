@@ -263,6 +263,15 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
         item.setdefault("provider", providers.get(host, host))
         if endpoint == "https://api.openai.com/v1" and item["kind"] in {"openai_compatible_chat", "openai_responses"}:
             item.setdefault("protocols", {"openai_chat": {}, "openai_responses": {}})
+        elif item["kind"] == "openai_compatible_chat":
+            from .providers.ai_provider_registry import AIProviderRegistry
+            protocols = AIProviderRegistry.harness_protocols(item)
+            if "anthropic_messages" in protocols and not AIProviderRegistry.declares_protocols(item):
+                # Preserve DeepSeek's implicit /anthropic endpoint when materializing the declaration.
+                base, auth = AIProviderRegistry.harness_endpoint(item, "anthropic_messages")
+                protocols["anthropic_messages"] = {"base_url": base, "auth": auth}
+            protocols["openai_chat"].setdefault("supports_prompt_cache_key", False)
+            item["protocols"] = protocols
         registry = _registry()
         key = inv.argument("secret")
         try:

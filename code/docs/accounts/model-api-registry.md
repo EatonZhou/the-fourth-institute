@@ -102,7 +102,7 @@ Model API Resident 的调用行为统一放在 **Menu → Settings**。API 账�
 
 协议适配器分别拥有参数兼容性、请求编码、响应解码和可配置能力。Chat Completion 适配器生成文本，Jev 适配器执行结构化判定；两者都属于 `provider_api`，不新增 Agent loop。Execution 继续负责调度、取消等待、最终输出、用量与传输诊断。
 
-运行目录返回 `api_protocol`、当前协议的 `api_settings` 和可选择的 `api_routes`。Settings 按当前账号及模型的声明展示控件：Chat Completion 默认提供通用的 temperature、top_p 和 max_tokens；模型显式声明 `supported_parameters` 时按声明限制参数；推理强度只有模型声明 `reasoning_efforts` 时才提供选项。Jev 隐藏聊天生成参数，展示问题列表：问题 ID、Choice／Score／Noul 类型、文本或 JSON 判定指令、对应类型的标准。界面保留结构化指令，服务端复用 Jev Provider 校验，不从自然语言猜测问题。
+运行目录返回 `api_protocol`、当前协议的 `api_settings` 和可选择的 `api_routes`。Settings 按当前账号及模型的声明展示控件：没有模型能力声明时，界面不预设采样或输出长度控件；模型显式声明 `supported_parameters` 时按声明限制参数；推理强度只有模型声明 `reasoning_efforts` 时才提供选项。Jev 隐藏聊天生成参数，展示问题列表：问题 ID、Choice／Score／Noul 类型、文本或 JSON 判定指令、对应类型的标准。界面保留结构化指令，服务端复用 Jev Provider 校验，不从自然语言猜测问题。
 
 API 账号身份只存放在 Resident 的 `backend_route_id`。`UpdateResidentSettings` 可以将 `changes.backend_route_id` 与模型、上下文、协议参数一起提交：先校验目标账号、模型及参数的兼容性，再在同一事务中保存账号和运行设置。校验或保存失败不产生部分更新；进行中的请求保留已构造的配置，新设置从下一轮生效。原生后端的账号切换继续使用 Session 迁移流程。
 
@@ -197,8 +197,10 @@ CreateModelApi、UpdateModelApi 在保存已启用接口后，由 Execution 按�
 
 ## Harness 参数支持合同
 
-模型 API 的协议登记拥有上游字段支持事实。openai_chat 可显式登记布尔选项 supports_prompt_cache_key；未登记时 Google/Gemini 上游默认不支持该缓存路由提示，其他上游默认支持。管理界面展示这一有效值，公开登记回读以 harness_parameter_contracts 同时给出有效支持值和明确的 omitted_advisory_fields。修改这一字段不改变 API 身份、协议种类或执行账号登记。
+模型 API 的协议登记拥有上游字段支持事实。openai_chat 可显式登记布尔选项 supports_prompt_cache_key；从目录注册新接口时仅对 OpenAI 官方 API 默认启用此提示；既有登记沿用原来的支持设置。管理界面展示这一有效值，公开登记回读以 harness_parameter_contracts 同时给出有效支持值和明确的 omitted_advisory_fields。修改这一字段不改变 API 身份、协议种类或执行账号登记。
 
 prompt_cache_key 只承担缓存路由提示，不承担消息或工具业务语义。原生 Harness 发出该提示且登记合同不支持时，现有模型协议桥按合同投影这一字段；其余消息、工具定义、工具选择、生成参数、扩展字段、响应正文及 SSE 字节保持原样。错误类型的提示值失败，不提供任意字段删除配置，不通过丢弃业务字段伪装兼容。桥仅在实际应用投影时提供固定的省略字段响应头。原生 Chat 请求不需要跨协议转换时不经过 Messages/Responses 编解码。
 
 参数投影复用现有模型协议桥及其账号绑定、秘密读取、无重定向、并发和断连取消边界。桥由原生账号宿主拥有并随宿主退出；Worker 交接不使其失效。相同协议且无需字段投影仍直接连接登记上游，不创建独立长期代理，不修改第三方发行包。
+
+注册仅查询模型目录，并保留服务商明确声明的上下文、输出上限和生成选项。协议探测和连接测试使用最小请求；Responses 保留关闭存储的设置，Anthropic Messages 保留必填输出预算。自定义 OpenCode API 路线的单次请求默认交由服务商决定采样、输出长度和推理强度，模型能力上限用于上下文规划。

@@ -36,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        request = {"path": self.path, "model": body.get("model"), "authorization": self.headers.get("Authorization"),
+        request = {"body": body, "path": self.path, "model": body.get("model"), "authorization": self.headers.get("Authorization"),
                    "x_api_key": self.headers.get("x-api-key"), "version": self.headers.get("anthropic-version"),
                    "team": self.headers.get("X-Team")}
         self.server.requests.append(request)
@@ -98,6 +98,10 @@ def test_a_probe_finds_the_protocols_a_gateway_serves_and_its_anthropic_auth(gat
         ("/v1/messages", f"Bearer {KEY}", None), ("/v1/messages", None, KEY)]
     assert {r["team"] for r in server.requests} == {"lab"} and {r["model"] for r in server.requests} == {"gpt-test"}
     assert {r["version"] for r in server.requests if r["path"] == "/v1/messages"} == {"2023-06-01"}
+    for request in server.requests:
+        allowed = {"/v1/chat/completions": {"model", "messages"}, "/v1/responses": {"model", "input", "store"},
+                   "/v1/messages": {"model", "messages", "max_tokens"}}
+        assert set(request["body"]) == allowed[request["path"]]
     assert KEY not in json.dumps(result)
     assert _call(isa.list_model_apis)["apis"][0]["version"] == created["api"]["version"]
 
@@ -176,3 +180,10 @@ def test_messages_probe_uses_the_harness_endpoint_or_explicit_override(
         base_path + "/responses", expected_path]
     assert {request["model"] for request in server.requests} == {"deepseek-v4-flash"}
     assert _call(isa.list_model_apis) == before
+
+def test_keyless_endpoint_probe_keeps_authentication_absent(gateway):
+    """无密钥注册探测不附加认证头。"""
+    server = gateway(lambda request: (200, "application/json", {"choices": []}))
+    result = _call(isa.probe_model_api, base_url=f"http://127.0.0.1:{server.server_port}/v1", default_model="m")
+    assert result["results"]["openai_chat"]["status"] == "supported"
+    assert all(r["authorization"] is None and r["x_api_key"] is None for r in server.requests)

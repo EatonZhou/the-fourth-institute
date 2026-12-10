@@ -237,6 +237,16 @@ class AIProviderRegistry:
             headers.setdefault("X-OpenRouter-Title", "TFI Portal")
         return headers
 
+    @staticmethod
+    def messages_headers(headers: dict[str, str], key: str, auth: str) -> dict[str, str]:
+        result = dict(headers)
+        if not any(name.lower() == "anthropic-version" for name in result):
+            result["anthropic-version"] = "2023-06-01"
+        if auth == "x-api-key" and key:
+            result.pop("Authorization", None)
+            result["x-api-key"] = key
+        return result
+
     def request(
         self,
         provider_id: str,
@@ -260,10 +270,7 @@ class AIProviderRegistry:
         secret = self.configured_secret(item)
         headers = self.headers(provider, secret, item)
         if protocol == "anthropic_messages":
-            headers["anthropic-version"] = "2023-06-01"
-            if auth == "x-api-key" and secret:
-                headers.pop("Authorization", None)
-                headers["x-api-key"] = secret
+            headers = self.messages_headers(headers, secret, auth)
         headers["Content-Type"] = "application/json"
         request = urllib.request.Request(
             f"{base_url}/{endpoint.lstrip('/')}",

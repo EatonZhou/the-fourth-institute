@@ -118,9 +118,13 @@ class OpenCodeServer:
         provider = config.get("provider") or {}
         if provider:
             # A custom route's Model API is the session's only provider, titles included.
+            settings.setdefault("plugin", []).append(
+                (Path(__file__).resolve().parents[2] / "opencode_api_defaults.mjs").as_uri()
+            )
             service = str(config["service"])
-            settings.update(provider=provider, enabled_providers=[service],
-                            small_model=f"{service}/{next(iter(provider[service]['models']))}")
+            settings.update(provider=provider, enabled_providers=[service])
+            if config.get("small_model"):
+                settings["small_model"] = f"{service}/{config['small_model']}"
         state = Path(config["state_dir"])
         # The client started the bridge with the Resident's environment; OpenCode's
         # tools inherit OpenCode's, so the key stays out of it.

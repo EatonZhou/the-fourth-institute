@@ -232,7 +232,7 @@ def encode(value, protocol):
     tools = value["tools"]
     choice = value.get("tool_choice")
     if protocol == MESSAGES:
-        payload.update(messages=[], max_tokens=value.get("max_tokens") or 16384)
+        payload.update(messages=[], max_tokens=16384 if value.get("max_tokens") is None else value["max_tokens"])
         system = []
         for message in value["messages"]:
             role = message["role"]

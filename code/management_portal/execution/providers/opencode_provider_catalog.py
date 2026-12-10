@@ -47,8 +47,6 @@ class Service(NamedTuple):
 SERVICES = {"openrouter": Service("openrouter", "OpenRouter", "OPENROUTER_API_KEY")}
 # OpenCode's name for a custom route's provider is this prefix and the route.
 CUSTOM_PREFIX = "portal-"
-# The output budget of a declared model that names only its context window.
-CUSTOM_OUTPUT_TOKENS = 32768
 
 
 def binary() -> Path:
@@ -159,9 +157,13 @@ def provider_config(route: str) -> dict:
                if str(value or "").strip()}
     if headers:
         options["headers"] = headers
-    models = {model: {"name": model, **({"limit": {"context": window, "output": min(window, CUSTOM_OUTPUT_TOKENS)}}
-                                         if window else {})}
-              for model, window in _declared_models(entry).items()}
+    models = {}
+    for model, window in _declared_models(entry).items():
+        output = int(AIProviderRegistry.model_entry(entry, model).get("max_output_tokens") or 0)
+        models[model] = {"name": model}
+        if window or output:
+            # OpenCode requires both limit fields. Zero denotes an unknown model capability.
+            models[model]["limit"] = {"context": window, "output": output}
     return {service(route): {"npm": package, "name": str(entry.get("label") or entry["id"]),
                              "options": options, "models": models}}
 
@@ -174,7 +176,7 @@ def catalog(route: str = ROUTE) -> dict:
         if not windows:
             raise ValueError(f"OpenCode route {route} has no declared model")
         order = list(windows)
-        default = str(entry.get("default_model") or "") if entry.get("default_model") in windows else order[0]
+        default = str(entry.get("default_model") or "") if entry.get("default_model") in windows else (order[0] if len(order) == 1 else "")
         return _catalog(route, str(entry.get("label") or entry["id"]), entry["id"], "model_api", order, default,
                         {model: [] for model in order}, windows)
     staged = _staged()

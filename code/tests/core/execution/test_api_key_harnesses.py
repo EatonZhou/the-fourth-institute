@@ -291,7 +291,7 @@ def test_an_opencode_api_account_becomes_a_provider_of_its_own(gateway):
     assert provider == {"portal-gateway-opencode": {
         "npm": "@ai-sdk/openai-compatible", "name": "gateway",
         "options": {"baseURL": "https://gateway.invalid/v1", "headers": {"X-Team": "lab"}},
-        "models": {"gpt-test": {"name": "gpt-test", "limit": {"context": 200000, "output": 32768}},
+        "models": {"gpt-test": {"name": "gpt-test", "limit": {"context": 200000, "output": 0}},
                    "gpt-mini": {"name": "gpt-mini"}}}}
     assert KEY not in json.dumps(provider)
     catalog = opencode_provider_catalog.catalog(route)

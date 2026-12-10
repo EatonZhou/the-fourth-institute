@@ -188,13 +188,15 @@ class OpenCodeClient:
                 # The Resident alone: Workspace bindings may change between turns.
                 "resident_fingerprint": canonical_json_digest(resident_identity_only(identity)),
             }
+            if config["provider"]:
+                config["small_model"] = opencode_provider_catalog.catalog(route)["default_model"]
             # Existing session databases stay at their original location. New native
             # sessions share storage only within the account and inherited shell authority.
             scope = account_scope(route, resident_identity_only(identity), config["inherit_portal_database"])
             # A changed environment (new Workspace variables) is a new generation:
             # an idle bridge is relaunched so its shells see the current values.
             generation = digest(canonical_json([scope, config["binary"], config["version"], config["provider"],
-                                            digest(key or ""), BRIDGE.stat().st_mtime_ns,
+                                            config.get("small_model", ""), digest(key or ""), BRIDGE.stat().st_mtime_ns,
                                             config["identity_fingerprint"]], ensure_ascii=True, compact=False))
             # OpenCode registers MCP servers per host/directory. Concurrent sessions
             # in the same workspace must never replace or invoke each other's servers.

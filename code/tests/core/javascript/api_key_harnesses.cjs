@@ -89,7 +89,7 @@ const last = name => calls.filter(c => c.name === name).at(-1).args;
   form.elements.anthropic_auth.value = 'x-api-key';
   submit(form); await flush();
   assert.deepEqual(last('UpdateModelApi').changes.protocols,
-    {openai_chat: {supports_prompt_cache_key: true}, anthropic_messages: {auth: 'x-api-key'}});
+    {openai_chat: {supports_prompt_cache_key: false}, anthropic_messages: {auth: 'x-api-key'}});
 
   // A harness account lists only the APIs that speak its protocol.
   click('新增执行账号'); form = window.document.querySelector('dialog form');

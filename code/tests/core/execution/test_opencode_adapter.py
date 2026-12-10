@@ -386,7 +386,7 @@ def test_an_api_key_route_runs_on_its_own_openai_compatible_provider(opencode, t
     assert server["config"] == {
         "provider": {"portal-gateway-opencode": {
             "npm": package, "name": "gateway", "options": {"baseURL": base_url},
-            "models": {"gpt-test": {"name": "gpt-test", "limit": {"context": 128000, "output": 32768}}}}},
+            "models": {"gpt-test": {"name": "gpt-test", "limit": {"context": 128000, "output": 0}}}}},
         "enabled_providers": ["portal-gateway-opencode"], "small_model": "portal-gateway-opencode/gpt-test"}
     assert server["OPENCODE_DISABLE_MODELS_FETCH"] == "1" and server["PORTAL_OPENCODE_API_KEY"] is None
     assert "sk-gateway" not in (opencode.state / result.session_id / "launch.json").read_text()
