@@ -210,7 +210,7 @@ export default (function () {
         path: source,
         preview_url: String(part?.preview_url || (kind === "image" ? options.previewUrlForPath?.(source) || "" : "")),
         content_type: String(part?.mime_type || part?.content_type || ""),
-        size_bytes: Number(part?.size_bytes || part?.size || 0),
+        size_bytes: part?.size_bytes ?? part?.size,
       });
     }).filter(Boolean);
   }

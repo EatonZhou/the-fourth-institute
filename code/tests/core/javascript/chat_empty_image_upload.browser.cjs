@@ -130,6 +130,12 @@ const server = http.createServer(async (request, response) => {
     // Stored URL renders the same image after the local blob preview is gone.
     await page.evaluate(items => workspace.setAttachments(items.map(item => ({ ...item, preview_url: '', data_url: '' }))), attachment);
     await page.waitForFunction(() => document.querySelector('.composerImageTray img')?.naturalWidth === 7);
+    // A history reference or older draft may carry no byte count, or a placeholder zero.
+    await page.evaluate(items => workspace.setAttachments(items.map(item => ({
+      ...item, size_bytes: 0, size: 0,
+    }))), attachment);
+    await page.waitForFunction(bytes => workspace.attachments()[0]?.size_bytes === bytes, expected.length);
+    assert.equal(await page.locator('.composerImageTray .composerImagePath').innerText(), 'PNG · ' + expected.length + ' B');
     const text = await page.evaluate(() => PortalInstructionClient.upload(new File([], 'empty.txt', { type: 'text/plain' }), { purpose: 'conversation_attachment' }));
     assert.equal(text.size, 0);
     assert.deepEqual(errors, []);

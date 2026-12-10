@@ -24,6 +24,11 @@ export default (() => {
     const previewUrl = String(item.preview_url || dataUrl || item.url || "").trim();
     const contentType = String(item.content_type || item.mime || "").trim();
     const kind = String(item.kind || (contentType && !contentType.toLowerCase().startsWith("image/") ? "file" : "image")).toLowerCase() === "file" ? "file" : "image";
+    const rawSize = item.size_bytes ?? item.size ?? item.file?.size;
+    const bytes = rawSize == null || rawSize === "" ? NaN : Number(rawSize);
+    // Older drafts stored 0 for missing metadata. Uploaded images cannot be empty.
+    const size = Number.isSafeInteger(bytes) && bytes >= 0 && !(kind === "image" && bytes === 0)
+      ? bytes : null;
     const id = String(item.id || fileId || path || previewUrl || `attachment-${index}`).trim();
     if (!id) return null;
     return {
@@ -38,8 +43,8 @@ export default (() => {
       data_url: dataUrl,
       mime: String(item.mime || contentType),
       content_type: contentType,
-      size: Number(item.size || item.size_bytes || 0),
-      size_bytes: Number(item.size_bytes || item.size || 0),
+      size,
+      size_bytes: size,
       uploading: !!item.uploading,
       progress: Math.max(0, Math.min(100, Number(item.progress || 0))),
       error: String(item.error || ""),

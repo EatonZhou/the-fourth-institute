@@ -306,8 +306,8 @@ export default (() => {
           : "")),
         mime: String(item.mime || item.content_type || ""),
         content_type: String(item.content_type || item.mime || ""),
-        size: Number(item.size || item.size_bytes || 0),
-        size_bytes: Number(item.size_bytes || item.size || 0),
+        size: item.size,
+        size_bytes: item.size_bytes,
         reference_text: String(item.reference_text || ""),
         preview_selection: item.preview_selection && typeof item.preview_selection === "object"
           ? { ...item.preview_selection }

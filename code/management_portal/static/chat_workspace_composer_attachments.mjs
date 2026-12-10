@@ -127,16 +127,43 @@ export default (() => {
         }
       }, 0);
     };
+    const sizeLookups = new Map();
+    const renderTray = () => {
+      renderComposerAttachmentTray(els.tray, state.attachments, attachmentPreviewOptions());
+      const missing = new Set(state.attachments.filter(item =>
+        item.upload_id && !item.uploading && !item.error && item.size_bytes == null
+      ).map(item => item.upload_id));
+      for (const id of sizeLookups.keys()) {
+        if (!missing.has(id)) sizeLookups.delete(id);
+      }
+      for (const id of missing) {
+        if (sizeLookups.has(id) || !window.PortalInstructionClient?.execute) continue;
+        const lookup = window.PortalInstructionClient.execute("ReadResource", {
+          address: {upload_id: id}, meta_only: true,
+        });
+        sizeLookups.set(id, lookup);
+        lookup.then(metadata => {
+          if (sizeLookups.get(id) !== lookup || !Number.isSafeInteger(metadata?.size) || metadata.size < 0) return;
+          for (const item of state.attachments) {
+            if (item.upload_id === id && item.size_bytes == null && (item.kind !== "image" || metadata.size > 0)) {
+              item.size = item.size_bytes = metadata.size;
+            }
+          }
+          renderComposerAttachmentTray(els.tray, state.attachments, attachmentPreviewOptions());
+          saveActiveDraft();
+        }, () => {}); // The file type remains visible when metadata is unavailable.
+      }
+    };
     const renderAttachments = (renderOptions = {}) => {
       state.attachments = normalizeComposerAttachments(state.attachments);
-      renderComposerAttachmentTray(els.tray, state.attachments, attachmentPreviewOptions());
+      renderTray();
       syncAttachmentRefs();
       updateControls();
       if (renderOptions.notify) notifyAttachmentsChange();
     };
     const renderAttachmentTrayOnly = (renderOptions = {}) => {
       state.attachments = normalizeComposerAttachments(state.attachments);
-      renderComposerAttachmentTray(els.tray, state.attachments, attachmentPreviewOptions());
+      renderTray();
       updateControls();
       if (renderOptions.notify) notifyAttachmentsChange();
     };
@@ -352,7 +379,7 @@ export default (() => {
         path: String(raw.path || ""),
         preview_url: String(raw.preview_url || raw.data_url || ""),
         content_type: String(raw.content_type || raw.mime || ""),
-        size: Number(raw.size || raw.size_bytes || 0),
+        size: raw.size_bytes ?? raw.size,
       };
     };
     const replaceEditedAttachment = async (context, file, previewUrl) => {
@@ -437,6 +464,7 @@ export default (() => {
     };
 
     const destroyComposerAttachments = () => {
+      sizeLookups.clear();
       clearTimeout(compositionEndTimer);
       ownedAttachmentPreviews.forEach(releaseAttachmentPreview);
     };
