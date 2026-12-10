@@ -203,11 +203,14 @@ def _migrate_closed(catalog, record, settings, account, accounts):
     return bool(receipt) and receipt.get("status") not in {"failed", "cancelled", "superseded"}
 
 
-def recheck_quota_closed_intake(record):
+def recheck_quota_closed_intake(record, *, account_switched=False):
     """Let waiting work recheck an automatic close without waiting for a catalog sweep."""
-    if not _needs_change(record, "open"):
-        return
     try:
+        if account_switched and str(record.get("intake_transition_id") or "").startswith("quota:rejected:"):
+            from .resident.quota_rejection import recheck_after_switch
+            return recheck_after_switch(record)
+        if not _needs_change(record, "open"):
+            return
         accounts = execution_port.service().accounts()["accounts"]
         binding = resident_backend.session_record(record)
         resolve = _resident_quota_account_resolver(accounts)

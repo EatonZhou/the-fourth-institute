@@ -189,7 +189,7 @@ def verify_native_codex_services(names):
                 if component.startswith('codex-app-server@')}
     if set(names) - set(accounts):
         raise ValueError('Provider service is not a registered account host of this instance')
-    verify_definitions(instance, selected_components=tuple(accounts[name] for name in names))
+    verify_definitions(instance, selected_components=tuple(accounts[name] for name in names), provider_network_dropins=True)
 
 
 def start_codex_instance(account_id: str) -> dict[str, Any]:
@@ -203,7 +203,7 @@ def start_codex_instance(account_id: str) -> dict[str, Any]:
     with (lock_root / f"{component}.lock").open("a+b") as stream, lock_stream(stream):
         created = _define(component)
         instance = _instance()
-        verify_definitions(instance, selected_components=(component,))
+        verify_definitions(instance, selected_components=(component,), provider_network_dropins=True)
         name = _codex_unit(account_id)
         if sys.platform in {"win32", "darwin"}:
             try:
@@ -228,7 +228,7 @@ def stop_codex_instance(account_id: str) -> dict[str, Any]:
     # its app-server has ever been defined. There is no owned service to stop yet.
     if component not in instance.document['services']['components']:
         return codex_instance_state(account_id)
-    verify_definitions(instance, exact=False, selected_components=(component,))
+    verify_definitions(instance, exact=False, selected_components=(component,), provider_network_dropins=True)
     if sys.platform in {"win32", "darwin"}:
         _native_codex_controller().stop(_codex_unit(account_id))
         return _native_codex_state(account_id)
@@ -243,7 +243,7 @@ def remove_codex_instance(account_id: str) -> None:
     component = _codex_component(account_id)
     if component not in instance.document['services']['components']:
         return
-    verify_definitions(instance, exact=False, selected_components=(component,))
+    verify_definitions(instance, exact=False, selected_components=(component,), provider_network_dropins=True)
     controller(instance).stop(_codex_unit(account_id))
     _undefine(component)
     codex_socket_path(account_id).unlink(missing_ok=True)

@@ -102,7 +102,22 @@ def queue_failed_inputs(record, message_ids):
             logging.getLogger(__name__).info("Quota recovery skipped %s/%s: %s", rid, mid, error)
 
 
+def recheck_after_switch(record):
+    """Use the original rejection evidence before the new route is reported to the caller."""
+    with get_lineage_data_store().database.read() as c:
+        row = c.execute(f"""SELECT payload FROM {tasks.table()}
+            WHERE kind=%s AND subject=%s AND payload->>'transition'=%s
+            ORDER BY created_at DESC,task_id DESC LIMIT 1""",
+                        (tasks.QUOTA_REJECTION, record["resident_id"], record["intake_transition_id"])).fetchone()
+    if row:
+        _recover(row["payload"], release_only=True)
+
+
 def recover(task_id, payload):
+    return _recover(payload, release_only=False)
+
+
+def _recover(payload, *, release_only):
     from .. import resident_quota_intake as observer
     from ..lifecycle import wake_execution_binding
     from . import catalog
@@ -115,7 +130,8 @@ def recover(task_id, payload):
         return
     accounts = execution_port.service().accounts()["accounts"]
     binding = backend.session_record(current)
-    account_id = _resident_quota_account_resolver(accounts)(current, binding)
+    resolve = _resident_quota_account_resolver(accounts)
+    account_id = resolve(current, binding)
     account = next((row for row in accounts if row["account_id"] == account_id), {})
     quota = account.get("quota_reserve") or {}
     now = time.time()
@@ -130,9 +146,15 @@ def recover(task_id, payload):
             any(value and rejected and rejected < value <= now for value in resets)):
         with record_domain.state_lock(rid):
             record = record_domain.find_resident(rid)
-            if record and record.get("intake_transition_id") == payload["transition"] and backend.session_record(record) == binding:
-                input_queue_domain.commit_resident_intake_state(record, "open")
+            if not record or record.get("intake_transition_id") != payload["transition"]:
+                return
+            latest_binding = backend.session_record(record)
+            if latest_binding != binding or resolve(record, latest_binding) != account_id:
+                return 1  # Retry the still-owned rejection against the new route.
+            input_queue_domain.commit_resident_intake_state(record, "open")
         wake_execution_binding(rid)
+        return
+    if release_only:
         return
     from .intake_reason import should_switch_closed_account
     if account and should_switch_closed_account(current):

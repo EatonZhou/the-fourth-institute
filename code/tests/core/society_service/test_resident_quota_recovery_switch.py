@@ -39,6 +39,35 @@ def test_rejected_input_stays_queued_and_switches_on_its_closed_intake(rejected)
     assert recovery.latest_failed_input(_record(f.rid)) == {}
 
 
+@pytest.mark.parametrize("used_up", [True, False])
+def test_manual_switch_rechecks_original_rejection_before_observer(rejected, used_up):
+    from management_portal.society_service import resident_quota_intake as observer
+    f = rejected
+    record = _record(f.rid)
+    record["backend_route_id"] = "two"
+    records.save_resident_record(record, commit_configuration=True)
+    f.accounts[1]["quota_reserve"]["used_up"] = used_up
+    observer.recheck_quota_closed_intake(_record(f.rid), account_switched=True)
+    assert _record(f.rid)["intake_open"] is (not used_up)
+    assert f.calls == []
+
+
+def test_concurrent_unbound_route_change_retries_original_rejection(rejected, monkeypatch):
+    f = rejected
+    record = _record(f.rid)
+    record["backend_route_id"] = "two"
+    records.save_resident_record(record, commit_configuration=True)
+    original_lock = records.state_lock
+    def change_before_lock(rid):
+        record = _record(rid)
+        record["backend_route_id"] = "one"
+        records.save_resident_record(record, commit_configuration=True)
+        return original_lock(rid)
+    monkeypatch.setattr(records, "state_lock", change_before_lock)
+    assert recover(f) == 1
+    assert _record(f.rid)["intake_open"] is False
+
+
 def test_disabled_switch_waits_for_quota_without_migrating(rejected):
     f = rejected
     record = _record(f.rid)

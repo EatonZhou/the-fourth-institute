@@ -236,7 +236,7 @@ def _provider_network_dropins(instance, component, directory, properties, *, pro
             [*egress, 'UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy'],
     }
     if provider and (component in {'claude-code', 'kimi-code'} or component.startswith((
-            'claude-account@', 'kimi-account@', 'antigravity-account@'))):
+            'claude-account@', 'kimi-account@', 'antigravity-account@', 'codex-app-server@'))):
         allowed[directory / (unit_name(instance, component) + '.d') / '50-provider-egress.conf'] = egress
     for filename in shlex.split(properties['DropInPaths']):
         path = Path(filename)

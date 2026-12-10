@@ -272,8 +272,8 @@ def test_claude_update_with_host_routing_overrides(control):
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="systemd service contract")
-@pytest.mark.parametrize("component", ["kimi-code", "kimi-account@fixture"])
-def test_kimi_update_accepts_exact_host_routing_override(control, component):
+@pytest.mark.parametrize("component", ["kimi-code", "kimi-account@fixture", "codex-app-server@fixture"])
+def test_provider_accepts_exact_host_routing_override(control, component):
     from management_common import instance_services
     instance, _ = instance_services.register_component(units._instance().root, component, listener_bind="127.0.0.1")
     target = units._definition_path(instance, component)
@@ -285,6 +285,8 @@ def test_kimi_update_accepts_exact_host_routing_override(control, component):
     def inspect():
         if component == "kimi-code":
             units.provider_runtime_services("portal-kimi-code.service")
+        elif component == "codex-app-server@fixture":
+            units.verify_native_codex_services([target.name])
         else:
             units.kimi_account_service("fixture", action="start")
     inspect()

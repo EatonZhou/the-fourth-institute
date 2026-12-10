@@ -169,6 +169,20 @@ def test_account_selection_without_session_saves_only_configuration(monkeypatch,
                 assert len(saved) == 1
 
 
+def test_switch_rechecks_quota_after_saving_target(monkeypatch, isolated_portal_case):
+    from management_portal.society_service import resident_quota_intake
+    with isolated_portal_case():
+        record, _, saved = _restart_domain(monkeypatch, with_history=False)
+        record["intake_transition_id"] = "quota:rejected:fixture"
+        checks = []
+        def recheck(current, *, account_switched):
+            checks.append((current["intake_transition_id"], saved[-1]["backend_route_id"], account_switched))
+        monkeypatch.setattr(resident_quota_intake, "recheck_quota_closed_intake", recheck)
+        result = resident_domain.restart_resident_session(record["resident_id"], "alice", {"target_account": "one"})
+        assert result["configuration_only"]
+        assert checks == [("quota:rejected:fixture", "one", True)]
+
+
 def test_account_switch_before_first_input(monkeypatch, isolated_portal_case):
     with isolated_portal_case():
         record, operations, saved = _restart_domain(monkeypatch, with_history=False)
