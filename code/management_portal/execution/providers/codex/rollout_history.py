@@ -275,6 +275,36 @@ def read_codex_turn_input_recorded(path: Path | str | None, turn_id: str, *, exp
     return None
 
 
+def read_completed_answer(path: Path, turn_id: str) -> str | None:
+    """Recover a final answer only from a matching, committed native task."""
+    answer = None
+    try:
+        for line in _reverse_lines(path, complete_lines_only=True):
+            entry = json.loads(line)
+            if not isinstance(entry, dict) or entry.get("type") != "event_msg":
+                continue
+            event = entry.get("payload")
+            if not isinstance(event, dict):
+                continue
+            if _is_rollback_event(event):
+                return None
+            if event.get("type") == "task_started":
+                if event.get("turn_id") == turn_id:
+                    return answer
+                answer = None
+            elif event.get("turn_id") == turn_id:
+                if event.get("type") == "turn_aborted":
+                    return None
+                if event.get("type") == "task_complete":
+                    value = event.get("last_agent_message")
+                    if event.get("error") or not isinstance(value, str) or not value.strip():
+                        return None
+                    answer = value
+    except (OSError, UnicodeError, json.JSONDecodeError, _ActiveHistoryScanLimit):
+        pass
+    return None
+
+
 def read_codex_turn_error(path: Path | str, turn_id: str) -> dict[str, Any] | None:
     """Read a terminal provider error bounded by the exact native task."""
     if not turn_id:

@@ -201,13 +201,13 @@ class ClaudeOptions(NativeOptions):
 
 class CodexOptions(NativeOptions):
     def continuation_process_ready(self, route):
-        from management_common.local_ipc import connect_local
+        from ..providers.codex_app_server_host import connect_transport
         from ..accounts.adapters import CodexRoutes
         routes = CodexRoutes()
         account = routes.get(route) if route else routes.default_for_new_session()
         try:
-            with connect_local(account.socket_path, timeout=2):
-                return True
+            connect_transport(account.socket_path, timeout=2).close()
+            return True
         except (ConnectionError, FileNotFoundError, TimeoutError):
             return False
 

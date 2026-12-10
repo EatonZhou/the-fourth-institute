@@ -488,3 +488,41 @@ def test_worker_requeue_budget(tmp_path: Path, failure_kind: str, progress_call:
         assert max(observed_budgets) == 3
         assert scheduler.snapshot(request.execution_id)["status"] == "failed"
         assert scheduler.claim(worker_id="dev:budget-test", capabilities=["agent_session:codex"])["claimed"] is False
+
+
+def test_unexplained_interruption_after_native_answer(tmp_path, monkeypatch):
+    """A committed answer on the exact interrupted turn finishes the same execution."""
+    invocation = _invocation()
+    client = mock.Mock()
+    tid = invocation.session.backend_session_id
+    client.run_turn.side_effect = CodexTurnInterrupted(tid, "selected")
+    backend = CodexBackend(client_factory=lambda _: client)
+    path = tmp_path / "rollout.jsonl"
+    path.write_text("".join(json.dumps({"type": "event_msg", "payload": p}) + "\n" for p in [
+        {"type": "task_started", "turn_id": "selected"},
+        {"type": "task_complete", "turn_id": "selected", "last_agent_message": "original answer"},
+        {"type": "task_started", "turn_id": "other"},
+        {"type": "task_complete", "turn_id": "other", "last_agent_message": "other answer"},
+    ]))
+    monkeypatch.setattr(backend.account_registry, "find_thread_rollout", lambda *a, **kw: path)
+    result = backend.execute(invocation, BackendContext(
+        emit_event=lambda *_: None, cancellation_requested=lambda: False, set_interrupt_target=lambda *_: None,
+    ))
+    assert result.output["message"] == "original answer"
+    assert result.output["turn_id"] == "selected"
+    client.run_turn.assert_called_once()
+    client.resume_turn.assert_not_called()
+
+
+@pytest.mark.parametrize("last", [
+    {"type": "turn_aborted", "turn_id": "selected"},
+    {"type": "task_complete", "turn_id": "selected", "last_agent_message": "partial", "error": {"message": "failed"}},
+    {"type": "task_complete", "turn_id": "other", "last_agent_message": "other"},
+])
+def test_interruption_without_exact_success_keeps_recovery(tmp_path, last):
+    from management_portal.execution.providers.codex.rollout_history import read_completed_answer
+
+    path = tmp_path / "rollout.jsonl"
+    events = [{"type": "task_started", "turn_id": "selected"}, last]
+    path.write_text("".join(json.dumps({"type": "event_msg", "payload": p}) + "\n" for p in events))
+    assert read_completed_answer(path, "selected") is None

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, NoReturn
 from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.providers import codex_subagent_cards
 from management_portal.execution.providers.codex_app_server_client import codex_token_usage_delta
-from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable, CodexCompactionInProgress, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
+from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable, CodexCompactionInProgress, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, CodexTurnResult, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
 from management_portal.execution.providers.codex_app_server_threads import codex_thread_execution_lock
 
 from ...accounts.adapters import CodexAccountRoute
@@ -24,7 +24,7 @@ from ...backend_contracts import BackendContext, BackendInvocation, BackendResul
 from .history_delivery import CodexHistoryDelivery
 from ...context.seed import seed_reached_provider
 from .recovery import CodexRecoveryBudget
-from .rollout_history import CodexCompaction, read_codex_turn_error, read_codex_turn_input_recorded
+from .rollout_history import CodexCompaction, read_completed_answer, read_codex_turn_error, read_codex_turn_input_recorded
 from ...contracts import ExecutionRecoveryDeferred, ExecutionRequest
 from ...transport import ExecutionClaimOwnershipLost
 from ...control_messages import report_harness_control
@@ -711,6 +711,25 @@ class CodexTurnRun:
         session.client.unload_for_compaction_config(session.thread_id, session.provider_cancelled)
         raise ProviderTurnEnded(failure.reason, input_received=received) from failure
 
+    def _interrupted_result_or_raise(self, failure):
+        session = self.session
+        if (isinstance(failure, CodexTurnInterrupted) and not failure.provider_reason
+                and failure.thread_id == session.thread_id and failure.turn_id
+                and failure.turn_id != self.cancelled_approval_turn
+                and not self.goal_command and not session.provider_cancelled()):
+            path = self.backend.account_registry.find_thread_rollout(
+                session.route.account_id, session.thread_id, include_archived=True,
+            )
+            if isinstance(path, (str, Path)):
+                answer = read_completed_answer(Path(path), failure.turn_id)
+                if answer:
+                    usage = dict(self.latest_token_usage)
+                    self.persist_recovery_state({"kind": "completed_turn", "turn_id": failure.turn_id,
+                                                 "response": answer, "usage": usage})
+                    return CodexTurnResult(session.thread_id, failure.turn_id, answer,
+                                           {"id": failure.turn_id, "status": "completed"}, usage)
+        raise self.recover_provider_failure(failure) from failure
+
     def recover_provider_failure(
         self,
         failure: CodexTurnInterrupted | CodexTurnRetryableFailure,
@@ -758,7 +777,7 @@ class CodexTurnRun:
         if terminal.get("kind") == "terminal_turn" and terminal.get("turn_id") == current_turn_id:
             failure = terminal_turn_error(session.thread_id, terminal["turn"])
             if isinstance(failure, (CodexTurnInterrupted, CodexTurnRetryableFailure)):
-                raise self.recover_provider_failure(failure) from failure
+                return self._interrupted_result_or_raise(failure)
             raise failure
         if session.provider_cancelled():
             raise InterruptedError(
@@ -790,7 +809,7 @@ class CodexTurnRun:
             self.reserve_recovery_attempt(exc)
             raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=30) from exc
         except (CodexTurnInterrupted, CodexTurnRetryableFailure) as exc:
-            raise self.recover_provider_failure(exc) from exc
+            return self._interrupted_result_or_raise(exc)
         except (CodexTurnConnectionLost, CodexAppServerUnavailable, TimeoutError) as exc:
             self.reserve_recovery_attempt(exc)
             raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=5) from exc
@@ -845,7 +864,7 @@ class CodexTurnRun:
             self.reserve_recovery_attempt(exc)
             return self.resume_accepted_turn(exc.turn_id)
         except (CodexTurnInterrupted, CodexTurnRetryableFailure) as exc:
-            raise self.recover_provider_failure(exc) from exc
+            return self._interrupted_result_or_raise(exc)
 
     def _run_goal(self, recovery_turn_id: str) -> Any:
         goal_command = self.goal_command
