@@ -282,3 +282,41 @@ def test_model_api_install_preserves_existing_protocols_contract():
             "SELECT atttypid::regtype::text FROM pg_attribute "
             "WHERE attrelid='apis'::regclass AND attname='protocols' AND NOT attisdropped"
         ).fetchone()[0] == "jsonb"
+
+
+@pytest.mark.parametrize("ids,declared,expected", [
+    (["a", "b"], None, ""), (["a", "b"], "b", "b"), (["a"], None, "a"),
+])
+def test_create_with_provider_catalog(monkeypatch, ids, declared, expected):
+    """登记使用只读目录，区分服务商默认值与未选择。"""
+    import io
+    import json
+    from management_portal.execution.providers.model_api import api_catalog
+
+    def read_catalog(request, *, timeout, follow_redirects):
+        assert request.get_method() == "GET"
+        assert request.full_url == "https://openai.invalid/v1/models"
+        assert request.get_header("Authorization") == "Bearer sample"
+        assert not follow_redirects
+        return io.BytesIO(json.dumps({"data": [{"id": i} for i in ids], "default_model": declared}).encode())
+
+    monkeypatch.setattr(api_catalog, "urlopen", read_catalog)
+    result = _call(execution_isa.create_model_api, api_id="discovered", base_url="https://openai.invalid/v1",
+                   secret="sample", provider="openai")
+    assert result["api"]["default_model"] == expected
+    assert result["api"]["models"] == [{"id": i} for i in ids]
+    assert any(row["provider"] == "opencode" for row in result["accounts"])
+
+
+def test_discovery_denied_does_not_register(monkeypatch):
+    from urllib.error import HTTPError
+    from management_portal.execution.providers.model_api import api_catalog
+
+    def denied(request, **options):
+        raise HTTPError(request.full_url, 403, "Forbidden", {}, None)
+
+    monkeypatch.setattr(api_catalog, "urlopen", denied)
+    with pytest.raises(InstructionError) as error:
+        _call(execution_isa.create_model_api, api_id="denied", base_url="https://openai.invalid/v1", secret="sample")
+    assert error.value.details["category"] == "auth_failed"
+    assert not _call(execution_isa.list_model_apis)["apis"]

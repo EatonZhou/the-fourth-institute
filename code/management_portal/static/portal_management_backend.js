@@ -56,7 +56,8 @@ function modelCatalog(host, api) {
   let sequence = 0, selected;
   const rows = [];
   const syncDefault = () => {
-    if (!rows.includes(selected) || !selected.enabled.checked) selected = rows.find(row => row.enabled.checked);
+    if (selected && (!rows.includes(selected) || !selected.enabled.checked)) selected = rows.find(row => row.enabled.checked);
+    if (!selected && api?.default_model) selected = rows.find(row => row.enabled.checked);
     for (const row of rows) {
       const name = row.id.value.trim() || t("未命名模型");
       row.defaultChoice.checked = row === selected;
@@ -151,7 +152,7 @@ function modelCatalog(host, api) {
       if ("enabled" in row.entry || !row.enabled.checked) model.enabled = row.enabled.checked;
       return model;
     });
-    if (validate && !selected) throw new Error(t("请至少启用一个模型，并选择默认模型。"));
+    if (validate && !rows.some(row => row.enabled.checked)) throw new Error(t("请至少启用一个模型，并选择默认模型。"));
     return {models, default_model: selected?.id.value.trim() || ""};
   };
   return {el, read};
@@ -172,6 +173,10 @@ function secretSubmissionError(error) {
   // Never display an arbitrary exception from a request containing credentials.
   const code = String(error.code || "");
   if (error.details?.reason === "model_api.routes_incomplete") return errorText(error);
+  if (error.details?.reason === "model_api.catalog_unavailable") {
+    if (error.details.category === "auth_failed") return t("服务商拒绝读取模型目录。请检查 API Key 的权限。");
+    return t("未能读取服务商模型目录。请检查接口地址和协议后重试。");
+  }
   if (error.details?.reason === "model_api.secret_write_failed") return t("Portal 服务器无法保存密钥。请管理员检查密钥存储目录的写入权限和磁盘空间，再重新提交；这不表示 API Key 无效。");
   if (code === "instruction.conflict") return t("连接名称已存在。请在高级设置中换一个名称，或编辑已有连接；这不表示 API Key 无效。");
   if (/permission|forbidden|unauthorized|access_denied/.test(code) || [401, 403].includes(error.status)) return t("当前登录身份没有添加或修改 AI 连接的权限。请重新登录或联系管理员。");
@@ -567,7 +572,6 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   // Each account and model API is an AI backend: its row says whether the caller manages it.
   // Registering one is open to everyone; choosing a host directory and site-wide settings are not.
   const canCreateApi = me.access?.allows?.CreateModelApi === true;
-  const canProbeApi = me.access?.allows?.CheckModelApi === true;
   const canRegister = me.access?.allows?.RegisterProviderAccount === true;
   const canAdminister = me.access?.user_category === "portal_admin";
   const canChooseDirectory = me.access?.allows?.BrowseProviderAccountDirectories === true;
@@ -756,10 +760,15 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     const capabilities = node("p", "");
     const loginHint = node("p", "", {class: "backendHint", "data-backend-login-hint": "", hidden: true});
     form.append(loginHint);
-    const model = field(form, "模型（可选）", "model", "", {autocomplete: "off", placeholder: t("自动使用账号默认模型")});
-    hint(model, "无需手动填写；授权完成后自动读取默认模型，也可选择其他模型。");
+    const apiCatalog = state.apis.find(api => api.api_id === state.accounts.find(a => a.account_id === accountId)?.config?.api_id);
+    const model = apiCatalog ? select(form, "模型", "model", [
+      ["", t("请选择模型")], ...(apiCatalog.models || []).filter(m => m.enabled !== false).map(m => [m.id, m.id]),
+      ...(apiCatalog.default_model && !apiCatalog.models?.some(m => m.id === apiCatalog.default_model) ? [[apiCatalog.default_model, apiCatalog.default_model]] : []),
+    ], apiCatalog.default_model || "") : field(form, "模型（可选）", "model", "", {autocomplete: "off", placeholder: t("自动使用账号默认模型")});
+    if (!apiCatalog) hint(model, "无需手动填写；授权完成后自动读取默认模型，也可选择其他模型。");
     const choices = node("datalist", undefined, {id: "backend-setup-models"});
-    model.setAttribute("list", choices.id); form.append(choices);
+    if (!apiCatalog) { model.setAttribute("list", choices.id); form.append(choices); }
+    model.addEventListener("change", () => setButtons());
 
     const authorize = button("登录", () => {
       login = openLogin(accountId, {onChanged: () => { login?.close(); void perform(reload); }});
@@ -793,7 +802,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       authorize.hidden = !setup || ["logged_in", "succeeded", "not_applicable"].includes(setup.login_state);
       const canWrite = manages(state.accounts.find(account => account.account_id === accountId));
       authorize.disabled = !canWrite || !setup?.runtime_ready || working || checking;
-      test.disabled = !canWrite || !setup?.enabled || !setup?.runtime_ready || setupFailed ||
+      test.disabled = (apiCatalog && !model.value) || !canWrite || !setup?.enabled || !setup?.runtime_ready || setupFailed ||
         ["logged_out", "login_expired", "pending", "awaiting_user"].includes(setup?.login_state) || working || checking;
       retry.hidden = !setupFailed;
       retry.disabled = working || checking;
@@ -886,7 +895,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       }
       if (setup.provider === "antigravity") {
         model.placeholder = setup.default_model || t("自动使用账号默认模型");
-      } else if (!model.value) {
+      } else if (!apiCatalog && !model.value) {
         model.value = setup.default_model || "";
       }
       const needsLogin = !["logged_in", "succeeded", "not_applicable"].includes(setup.login_state);
@@ -1098,7 +1107,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   }
   function apiEditor(api = null, {accountId: setupAccountId = "", newProvider = "provider_api"} = {}) {
     const {view, form} = newEditor(api ? "编辑模型 API" : "新增模型 API");
-    form.append(node("p", t(api ? "修改连接信息。API Key 留空时保留当前密钥。" : "填写接口地址、API Key 和模型列表。连接名称和账号关联会自动完成。"), {class: "backendHint"}));
+    form.append(node("p", t(api ? "修改连接信息。API Key 留空时保留当前密钥。" : "填写接口地址和 API Key。保存时会读取服务商的模型目录。"), {class: "backendHint"}));
     const url = field(form, "接口基础地址（Base URL）", "base_url", api?.base_url || "", {type: "url", required: true, placeholder: "https://api.example.com/v1"});
     hint(url, "复制服务商提供的 API 基础地址，不是官网或聊天网页；不要附加 /chat/completions。");
     const secret = field(form, "API Key（密钥）", "secret", "", {type: "password", autocomplete: "new-password"});
@@ -1107,12 +1116,49 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       ["openai_responses", "OpenAI Responses"], ["anthropic_messages", "Anthropic Messages"],
       ...(api?.kind === "typesafe_system_one" ? [["typesafe_system_one", "Jev"]] : [])], api?.kind || "openai_compatible_chat");
     hint(primary, "选择服务商实际支持的协议。Claude Code 和 Codex 可自动转换使用，无需接口同时支持两家的协议。");
+    if (!api) {
+      const apiId = "api-" + [...window.crypto.getRandomValues(new Uint8Array(12))].map(n => n.toString(16).padStart(2, "0")).join("");
+      const harness = canRegister ? select(form, "Agent 运行器", "harness", []) : null;
+      const sync = () => {
+        if (!harness) return;
+        const wire = primary.value === "openai_compatible_chat" ? "openai_chat" : primary.value;
+        const previous = harness.value || newProvider;
+        const compatible = state.providers.filter(p => p.kinds.includes("api_profile") && p.api_protocol);
+        harness.replaceChildren(node("option", t("直连模型（只对话，不执行工具）"), {value: "provider_api"}),
+          ...compatible.map(p => node("option", p.title || p.provider, {value: p.provider,
+            disabled: !(p.api_upstream_protocols || [p.api_protocol]).includes(wire)})));
+        harness.value = [...harness.options].some(opt => opt.value === previous && !opt.disabled) ? previous : "";
+        harness.required = true;
+      };
+      sync(); primary.addEventListener("change", sync);
+      let saved = false;
+      saveButton(form); form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (busy) return;
+        void run(async () => {
+          let result;
+          try {
+            result = saved ? await execute("UpdateModelApi", {api_id: apiId, changes: {}})
+              : await execute("CreateModelApi", {api_id: apiId, base_url: url.value.trim(), kind: primary.value,
+                ...(secret.value ? {secret: secret.value} : {})});
+          } catch (error) {
+            if (error.details?.reason === "model_api.routes_incomplete") {
+              saved = true; secret.value = ""; url.disabled = secret.disabled = primary.disabled = true;
+            }
+            throw error;
+          }
+          secret.value = "";
+          const account = result.accounts?.find(a => a.provider === harness?.value);
+          view.close(); await Promise.all([refresh("apis"), refresh("accounts")]);
+          if (account && !destroyed) setupEditor(account.account_id);
+        }, true);
+      });
+      return;
+    }
     const models = modelCatalog(form, api);
     const declaredModels = JSON.stringify(models.read(false).models);
     const options = advanced(form);
-    const generatedId = "api-" + [...window.crypto.getRandomValues(new Uint8Array(12))].map(n => n.toString(16).padStart(2, "0")).join("");
-    const id = field(options, "连接名称（可选）", "api_id", api?.api_id || "", {readOnly: Boolean(api), placeholder: t("留空自动生成，无需从服务商获取"), ...(!api ? {pattern: "[a-z][a-z0-9_\\-]{0,127}"} : {})});
-    hint(id, "仅用于在 Portal 中区分连接，留空即可。自定义时以小写字母开头，只用小写字母、数字、下划线或短横线，最多 128 字符。");
+    field(options, "连接名称", "api_id", api.api_id, {readOnly: true});
     const provider = field(options, "服务商名称（可选）", "provider", api?.provider || "", {placeholder: "example-provider"});
     hint(provider, "仅用于标记接口来源，不是登录账号；填写服务商名称即可。");
     const path = field(options, "服务器上的密钥文件路径（可选）", "secret_file", api?.secret_file || "");
@@ -1156,7 +1202,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     const probe = button("检测接口协议", () => void (async () => {
       probe.disabled = true; probeResults.replaceChildren(node("li", t("正在检测…")));
       try {
-        const args = {...(api ? {api_id: api.api_id} : {}), base_url: url.value.trim(), default_model: models.read().default_model,
+        const args = {api_id: api.api_id, base_url: url.value.trim(), default_model: models.read().default_model,
           ...(secret.value ? {secret: secret.value} : {}), ...(path.value.trim() ? {secret_file: path.value.trim()} : {}),
           ...(anthropicUrl.value.trim() ? {anthropic_base_url: anthropicUrl.value.trim()} : {})};
         const {results} = await execute("CheckModelApi", args);
@@ -1176,62 +1222,30 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
           if (supported) primary.value = supported === "openai_chat" ? "openai_compatible_chat" : supported;
         }
         if (results.anthropic_messages?.auth) anthropicAuth.value = results.anthropic_messages.auth;
-        showAnthropic(); renderHarnesses();
+        showAnthropic();
       } catch (error) { probeResults.replaceChildren(node("li", errorText(error), {role: "alert"})); }
-      finally { probe.disabled = api ? !manages(api) : !canProbeApi; }
-    })(), api ? !manages(api) : !canProbeApi);
+      finally { probe.disabled = !manages(api); }
+    })(), !manages(api));
     probe.name = "probe_protocols"; options.append(probe);
     hint(probe, "向三种协议各发一次很短的请求并按结果勾选上面的协议，可再修改；会调用模型，可能产生少量费用。");
     options.append(probeResults);
     const enabled = field(options, "启用此接口", "enabled", "", {type: "checkbox"}); enabled.checked = api?.enabled !== false;
-    const everyone = api ? null : field(options, "所有人可用", "use_scope_everyone", "", {type: "checkbox"});
-    if (everyone) { everyone.checked = canAdminister; hint(everyone, "勾选后全系统的 User 和 Resident 都可以使用这个接入；不勾选时只有你和管理员可用，之后可在“使用范围”中调整。"); }
-    const register = !api && canRegister ? field(options, "保存后继续接入与测试", "register_account", "", {type: "checkbox"}) : null;
-    if (register) { register.checked = true; hint(register, "保存后自动提供所有协议兼容的运行器，创建 Resident 时均可选择。这里选择一个继续测试；测试会发起模型调用，可能产生费用。"); }
-    const harness = register ? select(form, "Agent 运行器", "harness", []) : null;
-    if (harness) hint(harness, "Claude Code 和 Codex 可通过 Portal 转换 OpenAI 与 Anthropic 协议，工具仍由所选运行器执行。");
-    const renderHarnesses = () => {
-      if (!harness) return;
-      const protocols = new Set([primaryWire(), ...(chat.checked && !chat.parentElement.hidden ? ["openai_chat"] : []), ...(responses.checked && !responses.parentElement.hidden ? ["openai_responses"] : []),
-        ...(anthropic.checked && !anthropic.parentElement.hidden ? ["anthropic_messages"] : [])]);
-      const previous = harness.value || newProvider;
-      harness.replaceChildren(node("option", t("直连模型（只对话，不执行工具）"), {value: "provider_api"}),
-        ...state.providers.filter(p => p.api_protocol && p.kinds.includes("api_profile"))
-          .map(p => {
-            const supported = (p.api_upstream_protocols || [p.api_protocol]).some(protocol => protocols.has(protocol));
-            const protocol = {openai_chat: "Chat Completions", openai_responses: "OpenAI Responses", anthropic_messages: "Anthropic Messages"}[p.api_protocol] || p.api_protocol;
-            return node("option", (p.title || p.provider) + (supported ? "" : ` — ${t("需要协议")} ${protocol}`),
-              {value: p.provider, disabled: !supported});
-          }));
-      const available = [...harness.options].some(option => option.value === previous && !option.disabled);
-      if (!available && newProvider !== "provider_api") {
-        harness.prepend(node("option", t("请确认接口协议，再选择运行器"), {value: ""}));
-        harness.value = ""; harness.required = true;
-      } else harness.value = available ? previous : "provider_api";
-    };
-    renderHarnesses();
-    if (harness && [...harness.options].some(option => option.value === newProvider && !option.disabled)) harness.value = newProvider;
-    responses.addEventListener("change", renderHarnesses);
-    chat.addEventListener("change", renderHarnesses);
     let previousPrimary = primaryWire();
     primary.addEventListener("change", () => {
       const previous = {openai_chat: chat, openai_responses: responses, anthropic_messages: anthropic}[previousPrimary];
       if (previous) previous.checked = false;
       previousPrimary = primaryWire();
-      if (!api && primary.value === "anthropic_messages") anthropicAuth.value = "x-api-key";
-      showAnthropic(); renderHarnesses();
+      showAnthropic();
     });
-    anthropic.addEventListener("change", () => { showAnthropic(); renderHarnesses(); });
-    let createdId = "", provisionedAccounts = [], retryApiRoutes = false;
+    anthropic.addEventListener("change", showAnthropic);
     saveButton(form); form.addEventListener("submit", event => {
       event.preventDefault(); if (busy) return;
-      const apiId = id.value.trim() || generatedId;
       let catalog;
       try { catalog = models.read(); }
       catch (error) { form.querySelector('[role="alert"]').textContent = errorText(error); return; }
       const changes = {provider: provider.value.trim(), base_url: url.value.trim(), default_model: catalog.default_model, enabled: enabled.checked};
-      if (!api || primary.value !== api.kind) changes.kind = primary.value;
-      if (!api || JSON.stringify(catalog.models) !== declaredModels) changes.models = catalog.models;
+      if (primary.value !== api.kind) changes.kind = primary.value;
+      if (JSON.stringify(catalog.models) !== declaredModels) changes.models = catalog.models;
       if (protocolState() !== declaredProtocols) {
         changes.protocols = {};
         if ((chat.checked && !chat.parentElement.hidden) || primaryWire() === 'openai_chat') {
@@ -1245,33 +1259,11 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       if (path.value.trim()) changes.secret_file = path.value.trim();
       if (secret.value) changes.secret = secret.value; secret.value = "";
       void run(async () => {
-        try {
-          if (!createdId || retryApiRoutes) {
-            const saved = await execute(api || retryApiRoutes ? "UpdateModelApi" : "CreateModelApi", api || retryApiRoutes ? {api_id: api?.api_id || createdId, changes} : {api_id: apiId, ...changes, ...(everyone?.checked ? {use_scope: ["*"]} : {})});
-            retryApiRoutes = false;
-            provisionedAccounts = saved.accounts || [];
-            if (!api) { createdId = apiId; id.value = apiId; }
-          }
-        }
-        catch (error) {
-          if (!api && error.details?.reason === "model_api.routes_incomplete") {
-            createdId = error.details.api_id; id.value = createdId; id.disabled = true; retryApiRoutes = true;
-          }
-          throw error;
-        }
+        try { await execute("UpdateModelApi", {api_id: api.api_id, changes}); }
         finally { delete changes.secret; }
-        if (register?.checked) {
-          const backend = harness?.value || "provider_api";
-          const existing = provisionedAccounts.find(row => row.provider === backend || (backend === "provider_api" && row.account_id === createdId));
-          if (!existing) {
-            retryApiRoutes = true;
-            throw Object.assign(new Error(), {details: {reason: "model_api.routes_incomplete"}});
-          }
-          view.close(); await Promise.all([refresh("apis"), refresh("accounts")]); setupEditor(existing.account_id); return;
-        }
         view.close(); await Promise.all([refresh("apis"), refresh("accounts")]);
         if (setupAccountId) setupEditor(setupAccountId);
-      }, Boolean(changes.secret), {success: register?.checked ? "接口已保存，请点击“测试并完成”启用 AI。" : "已保存"});
+      }, Boolean(changes.secret));
     });
   }
   const runnerTitle = provider => provider === "provider_api" ? t("直连模型（只对话，不执行工具）")
@@ -1456,6 +1448,6 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     }
   }
   focusAccount(accountId);
-  return {focusAccount, openAccountEditor: accountEditor, isBusy: () => busy, hasUnsavedChanges: () => Boolean(editor),
+  return {focusAccount, openApiEditor: () => { if (canCreateApi && !busy && !editor) apiEditor(); }, openAccountEditor: accountEditor, isBusy: () => busy, hasUnsavedChanges: () => Boolean(editor),
     destroy() { destroyed = true; abort.abort(); editor?.close(); login?.close(); root.replaceChildren(); }};
 }

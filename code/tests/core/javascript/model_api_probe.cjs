@@ -47,27 +47,17 @@ const status = id => row(id).children[2].textContent;
   const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   await flush();
 
-  // A new API is probed with the form's values; the result ticks the protocols and the harnesses follow.
-  click('新增模型 API');
-  let form = window.document.querySelector('dialog form');
-  assert.equal(form.elements.protocol_google_genai.checked, false);
-  assert.equal(form.elements.google_base_url.value, '', 'never guess a native endpoint from a Chat URL');
-  assert(form.elements.google_base_url.parentElement.hidden);
-  form.elements.protocol_google_genai.click();
-  assert(!form.elements.google_base_url.parentElement.hidden);
-  assert(form.elements.google_base_url.required);
-  form.elements.protocol_google_genai.click();
+  click('编辑'); let form = window.document.querySelector('dialog form');
   form.elements.base_url.value = 'https://new.invalid/v1'; form.querySelector('[data-backend-model-id]').value = 'gpt-new';
   form.elements.secret.value = 'sk-draft';
   probe = {openai_chat: {status: 'supported', http_status: 200}, openai_responses: {status: 'supported', http_status: 200},
            anthropic_messages: {status: 'supported', http_status: 200, auth: 'x-api-key'}};
   click('检测接口协议', form); await flush();
-  assert.deepEqual(last('CheckModelApi').args, {base_url: 'https://new.invalid/v1', default_model: 'gpt-new', secret: 'sk-draft'});
+  assert.deepEqual(last('CheckModelApi').args, {api_id:'gateway', base_url: 'https://new.invalid/v1', default_model: 'gpt-new', secret: 'sk-draft'});
   assert.equal(form.elements.protocol_openai_responses.checked, true);
   assert.equal(form.elements.protocol_anthropic_messages.checked, true);
   assert.equal(form.elements.anthropic_auth.value, 'x-api-key');
   assert(!form.elements.anthropic_base_url.parentElement.hidden);
-  assert.deepEqual(choices(form.elements.harness), ['provider_api', 'codex', 'claude', 'opencode']);
   assert.deepEqual([...form.querySelectorAll('.backendProbe li')].map(li => li.dataset.status),
                    ['supported', 'supported', 'supported']);
   // A protocol the endpoint does not serve is unticked; an uncertain outcome leaves the box as it was.
@@ -76,7 +66,6 @@ const status = id => row(id).children[2].textContent;
   click('检测接口协议', form); await flush();
   assert.equal(form.elements.protocol_openai_responses.checked, false);
   assert.equal(form.elements.protocol_anthropic_messages.checked, true);
-  assert.deepEqual(choices(form.elements.harness), ['provider_api', 'codex', 'claude', 'opencode']);
   assert.match(form.querySelector('[data-protocol="openai_responses"]').textContent, /不支持（HTTP 404 · Not Found）/);
   click('关闭');
 

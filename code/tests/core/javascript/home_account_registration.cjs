@@ -36,6 +36,7 @@ w.PortalInstructionClient = {execute: async (name, args) => {
 const me = {username: 'new-user', access: {user_category: 'portal_admin', allows: {CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true, ListProviders: true, RegisterProviderAccount: true}}};
 w.canRegisterAccount = true;
 w.canSetScheduler = false;
+w.currentCanCreateModelApi = () => w.canCreateModelApi;
 w.currentCanRegisterAccount = () => w.canRegisterAccount;
 w.currentCanSetScheduler = () => w.canSetScheduler;
 w.accountRegistrationPending = false;
@@ -114,7 +115,9 @@ const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => 
   assert.equal(opened[0].view, 'backend'); assert.equal(opened[0].accountId, '');
   w.document.querySelector('[data-account-register]').click(); await flush();
   assert.equal(opened[1].createAccount, true);
-  w.canRegisterAccount = false; w.canSetScheduler = true;
+  w.canCreateModelApi = true; w.canRegisterAccount = false; mountHome(existing);
+  w.document.querySelector('[data-api-register]').click(); await flush(); assert.equal(opened.at(-1).createApi, true);
+  w.canCreateModelApi = false; w.canSetScheduler = true;
   assert.equal(mountHome(existing), null); assert(w.document.querySelector('[data-account-manage]'));
   w.canSetScheduler = false; mountHome(existing);
   assert(!w.document.querySelector('[data-account-manage]'));

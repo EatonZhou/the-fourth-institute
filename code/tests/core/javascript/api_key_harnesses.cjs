@@ -30,7 +30,7 @@ window.PortalInstructionClient = {execute: async (name, args) => {
     case 'ListProviderAccounts': return {accounts: []};
     case 'ListModelApis': return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'CreateModelApi': {
-      apis = [{...args, harness_protocols: offered(args.protocols, args.kind), version: 1}];
+      apis = [{...args, models:[{id:'gpt-test'}], default_model:'gpt-test', harness_protocols: offered(args.protocols, args.kind), version: 1}];
       if (failRoutes) throw Object.assign(new Error('routes unavailable'), {details: {reason: 'model_api.routes_incomplete', api_id: args.api_id}});
       return {api: apis[0], accounts: routes(apis[0])};
     }
@@ -60,37 +60,23 @@ const last = name => calls.filter(c => c.name === name).at(-1).args;
   const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   click('新增模型 API');
   let form = window.document.querySelector('dialog form');
-  form.elements.api_id.value = 'gateway'; form.elements.base_url.value = 'https://gateway.invalid/v1';
-  form.querySelector('[data-backend-model-id]').value = 'gpt-test';
-  // Unsupported runners stay visible with the missing protocol explained.
+  form.elements.base_url.value = 'https://gateway.invalid/v1';
+  assert(!form.querySelector('details, [data-backend-model-id]'));
   assert.deepEqual(enabledChoices(form.elements.harness), ['provider_api', 'codex', 'claude', 'opencode', 'kimi']);
-  assert.match([...form.elements.harness.options].find(x => x.value === 'dsh').textContent, /Anthropic Messages/);
-  assert.equal(form.elements.harness.value, 'provider_api', 'direct calls stay the default');
-  assert(form.elements.anthropic_base_url.parentElement.hidden);
-  toggle(form.elements.protocol_openai_responses);
-  assert.deepEqual(enabledChoices(form.elements.harness), ['provider_api', 'codex', 'claude', 'opencode', 'kimi']);
-  toggle(form.elements.protocol_anthropic_messages);
-  assert.deepEqual(enabledChoices(form.elements.harness), ['provider_api', 'codex', 'claude', 'opencode', 'kimi', 'dsh']);
-  form.elements.harness.value = 'dsh';
-  toggle(form.elements.protocol_anthropic_messages);
-  assert.equal(form.elements.harness.value, 'provider_api', 'removing a protocol clears the incompatible selection');
   form.elements.harness.value = 'codex';
   submit(form); await flush();
-  assert.deepEqual(last('CreateModelApi').protocols, {openai_chat: {supports_prompt_cache_key: true}, openai_responses: {}});
+  const gateway = last('CreateModelApi').api_id;
   assert.match(form.querySelector('[role=alert]').textContent, /接口已保存.*重试保存/);
-  assert(!form.elements.account_id, 'the server owns the API account identities');
-  assert(form.elements.api_id.disabled, 'a route retry keeps the saved connection identity');
-  assert(!form.elements.protocol_openai_responses.disabled, 'route errors do not freeze editable connection settings');
   failRoutes = false;
   submit(form); await flush();
   assert.equal(calls.filter(call => call.name === 'CreateModelApi').length, 1, 'retry reuses the saved API');
-  assert.equal(last('UpdateModelApi').api_id, 'gateway', 'retry provisions routes through the API owner');
-  assert.equal(last('GetProviderAccountSetup').account_id, 'gateway-codex');
+  assert.equal(last('UpdateModelApi').api_id, gateway, 'retry provisions routes through the API owner');
+  assert.equal(last('GetProviderAccountSetup').account_id, gateway+'-codex');
   assert(!calls.some(call => call.name === 'RegisterProviderAccount'), 'saving a Model API never registers a second account');
   click('关闭');
 
   click('编辑'); form = window.document.querySelector('dialog form');
-  assert.equal(form.elements.protocol_openai_responses.checked, true);
+  assert.equal(form.elements.protocol_openai_responses.checked, false);
   assert.equal(form.elements.protocol_anthropic_messages.checked, false);
   assert(!form.elements.harness, 'editing an API registers no account');
   submit(form); await flush();
@@ -103,33 +89,32 @@ const last = name => calls.filter(c => c.name === name).at(-1).args;
   form.elements.anthropic_auth.value = 'x-api-key';
   submit(form); await flush();
   assert.deepEqual(last('UpdateModelApi').changes.protocols,
-    {openai_chat: {supports_prompt_cache_key: true}, openai_responses: {}, anthropic_messages: {auth: 'x-api-key'}});
+    {openai_chat: {supports_prompt_cache_key: true}, anthropic_messages: {auth: 'x-api-key'}});
 
   // A harness account lists only the APIs that speak its protocol.
   click('新增执行账号'); form = window.document.querySelector('dialog form');
   form.elements.provider.value = 'codex'; form.elements.provider.dispatchEvent(new window.Event('change'));
   form.elements.kind.value = 'api_profile'; form.elements.kind.dispatchEvent(new window.Event('change'));
   const listed = choices(form.elements.api_id).filter(Boolean);
-  assert(listed.includes('gateway') && listed.includes('chat_only'), listed.join());
+  assert(listed.includes(gateway) && listed.includes('chat_only'), listed.join());
   assert.match(form.textContent, /转换/);
-  form.elements.account_id.value = 'second-codex'; form.elements.api_id.value = 'gateway';
+  form.elements.account_id.value = 'second-codex'; form.elements.api_id.value = gateway;
   // The default route is set from the account list, not while registering.
   assert(!form.elements.is_default, 'registration offers no default-route switch');
   submit(form); await flush();
-  assert.deepEqual(last('RegisterProviderAccount').config, {api_id: 'gateway'});
+  assert.deepEqual(last('RegisterProviderAccount').config, {api_id: gateway});
 
   click('新增模型 API'); form = window.document.querySelector('dialog form');
   form.elements.api_kind.value = 'openai_responses';
   form.elements.api_kind.dispatchEvent(new window.Event('change'));
   assert.deepEqual(enabledChoices(form.elements.harness), ['provider_api', 'codex', 'claude']);
-  assert.equal(form.elements.protocol_openai_chat.checked, false, 'switching primary protocol does not claim native Chat support');
   form.elements.api_kind.value = 'openai_compatible_chat';
   form.elements.api_kind.dispatchEvent(new window.Event('change'));
-  form.elements.api_id.value = 'automatic'; form.elements.base_url.value = 'https://example.invalid';
-  form.querySelector('[data-backend-model-id]').value = 'chat'; form.elements.harness.value = 'kimi';
+  form.elements.base_url.value = 'https://example.invalid';
+  form.elements.harness.value = 'kimi';
   const registeredBefore = calls.filter(call => call.name === 'RegisterProviderAccount').length;
   submit(form); await flush();
   assert.equal(calls.filter(call => call.name === 'RegisterProviderAccount').length, registeredBefore);
-  assert.equal(last('GetProviderAccountSetup').account_id,'automatic-kimi');
+  assert.equal(last('GetProviderAccountSetup').account_id,last('CreateModelApi').api_id+'-kimi');
   panel.destroy(); dom.window.close(); console.log('API key harness choices passed');
 })().catch(error => {console.error(error); dom.window.close(); process.exitCode = 1;});

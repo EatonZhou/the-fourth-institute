@@ -831,9 +831,9 @@
     return backpack.mount({ container, principalId, mode: "management", managementView: view });
   }
 
-  async function openPermissionManagement({ principalId, view = "entries", accountId, createAccount = false } = {}) {
+  async function openPermissionManagement({ principalId, view = "entries", accountId, createAccount = false, createApi = false } = {}) {
     backpackOpenSequence += 1;
-    return openAccountPanel("management", document.querySelector("[data-portal-user-menu]"), { principalId, view, accountId, createAccount });
+    return openAccountPanel("management", document.querySelector("[data-portal-user-menu]"), { principalId, view, accountId, createAccount, createApi });
   }
 
   async function removeFamily(options = {}) {

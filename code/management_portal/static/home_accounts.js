@@ -4,7 +4,7 @@
   // The execution accounts on Home: quota windows, balance and credits, the
   // Resident details popover and registering an account.
   const DEPENDENCIES = Object.freeze([
-    "currentActiveAgentStatusRefresh", "currentAgentStatusData", "currentCanRegisterAccount",
+    "currentActiveAgentStatusRefresh", "currentAgentStatusData", "currentCanRegisterAccount", "currentCanCreateModelApi",
     "currentCanSetScheduler", "esc", "formatDateTime", "homeApi", "loadAgentStatus",
     "renderAgentStatus",
   ]);
@@ -13,7 +13,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHomeAccounts is missing: ${missing.join(", ")}`);
     const {
-      currentActiveAgentStatusRefresh, currentAgentStatusData, currentCanRegisterAccount,
+      currentActiveAgentStatusRefresh, currentAgentStatusData, currentCanRegisterAccount, currentCanCreateModelApi,
       currentCanSetScheduler, esc, formatDateTime, homeApi, loadAgentStatus, renderAgentStatus,
     } = dependencies;
 
@@ -523,6 +523,7 @@
     function accountManagementActions(hasAccounts) {
       return window.PortalI18n.html`
     ${currentCanSetScheduler() || currentCanRegisterAccount() ? window.PortalI18n.html`<button class="portalButton" type="button" data-account-manage="">管理 AI 连接</button>` : ""}
+    ${currentCanCreateModelApi() ? window.PortalI18n.html`<button class="portalButton" type="button" data-api-register>添加 API Key</button>` : ""}
     ${hasAccounts && currentCanRegisterAccount() ? window.PortalI18n.html`<button class="portalButton is-primary" type="button" data-account-register ${accountRegistrationPending ? "disabled" : ""}>新增 AI 账号</button>` : ""}`;
     }
 
@@ -537,20 +538,22 @@
     }
 
     async function openAccountRegistration(button) {
-      if (!currentCanRegisterAccount() || accountRegistrationPending) return;
+      const api = button.hasAttribute("data-api-register");
+      if (!(api ? currentCanCreateModelApi() : currentCanRegisterAccount()) || accountRegistrationPending) return;
       accountRegistrationPending = true;
       button.disabled = true;
       try {
-        await window.PortalNav.openPermissionManagement({view: "backend", createAccount: true});
+        await window.PortalNav.openPermissionManagement({view: "backend", ...(api ? {createApi: true} : {createAccount: true})});
       } catch (error) { window.PortalUI.toast(error.message, "error"); }
       finally {
         accountRegistrationPending = false;
+        button.disabled = false;
         document.querySelectorAll("[data-account-register]").forEach(el => { el.disabled = !currentCanRegisterAccount(); });
       }
     }
 
     function syncAccountDetailsButtons() {
-      for (const button of document.querySelectorAll("[data-account-register]:not([data-backend-bound])")) {
+      for (const button of document.querySelectorAll("[data-account-register]:not([data-backend-bound]),[data-api-register]:not([data-backend-bound])")) {
         button.dataset.backendBound = "true";
         button.addEventListener("click", () => void openAccountRegistration(button));
       }

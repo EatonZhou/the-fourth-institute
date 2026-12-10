@@ -1,4 +1,8 @@
 {
+  "未能读取服务商模型目录。请检查接口地址和协议后重试。": {"en": "Could not read the provider’s model catalog. Check the API URL and protocol, then retry.", "zh-CN": "未能读取服务商模型目录。请检查接口地址和协议后重试。"},
+  "服务商拒绝读取模型目录。请检查 API Key 的权限。": {"en": "The provider denied catalog access. Check the API key permissions.", "zh-CN": "服务商拒绝读取模型目录。请检查 API Key 的权限。"},
+  "填写接口地址和 API Key。保存时会读取服务商的模型目录。": {"en": "Enter the API URL and key. Saving retrieves the provider’s model catalog.", "zh-CN": "填写接口地址和 API Key。保存时会读取服务商的模型目录。"},
+  "添加 API Key": {"en": "Add API key", "zh-CN": "添加 API Key"},
   "额度暂停时，仅有正在运行的任务也准备换号。已有排队或额度失败的请求由自动账号切换总开关控制。": {"en": "When quota pauses intake, also prepare a switch if an input is already running. Queued inputs and quota failures follow the automatic account switching policy.", "zh-CN": "额度暂停时，仅有正在运行的任务也准备换号。已有排队或额度失败的请求由自动账号切换总开关控制。"},
   "等待复核": {"en": "Waiting for review", "zh-CN": "等待复核"},
   "Solo 请求暂未转交，等待 Steward 复核": {"en": "Solo request not yet delivered. Waiting for Steward review.", "zh-CN": "Solo 请求暂未转交，等待 Steward 复核"},

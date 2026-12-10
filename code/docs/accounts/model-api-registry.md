@@ -52,7 +52,7 @@ Jev 每次判定只读取一次条目，以该条目校验模型并发送请求�
 
 - **登记的读取和修改使用 HATG ISA 指令。** `ListModelApis`、`CreateModelApi`、`UpdateModelApi`、`DeleteModelApi` 由 ExecutionService 执行（decision_4527448ad07f）。
   - `CreateModelApi` 新建条目缺省写入 `enabled: true`，主要协议 kind 缺省为 `openai_compatible_chat`，也可显式选择 `openai_responses`、`anthropic_messages` 或 `typesafe_system_one`；条目 ID 已存在时返回冲突。
-  - 创建参数为 `api_id`、`base_url`、`default_model`、`secret_file`，以及可选的 `kind`、`protocols`、 `provider`、`routes`、`default_parameters`、`timeout_seconds`、`retries`、`headers`、`enabled`。`routes` 是服务路线绑定数组，每项包含 `backend` 和 `route_id`；更新指令的 `changes` 提交 `routes` 时整体替换该条目的绑定，未提交时保留原有绑定，并按修改后的条目重新检查这些绑定是否仍然成立。`provider` 供 Relay 等入口选择服务商。`secret_file` 写入 `api_key_file`，`timeout_seconds` 写入 `timeout_s`，`retries` 写入 `max_retries`，`headers` 写入 `default_headers`。更新指令的 `changes` 还可修改 `label`、`kind` 和 `models`；未知字段拒绝。
+  - 创建时提供 `api_id`、`base_url`；同时省略 `default_model` 与 `models` 时，Execution 以登记凭据读取服务商模型目录。目录不可用时返回可重试的原因。服务商声明的默认模型须在目录中，只有一个模型时可直接使用，多项且无声明时接口默认值为空。可显式提供模型目录与默认模型、`secret_file`，以及可选的 `kind`、`protocols`、 `provider`、`routes`、`default_parameters`、`timeout_seconds`、`retries`、`headers`、`enabled`。`routes` 是服务路线绑定数组，每项包含 `backend` 和 `route_id`；更新指令的 `changes` 提交 `routes` 时整体替换该条目的绑定，未提交时保留原有绑定，并按修改后的条目重新检查这些绑定是否仍然成立。`provider` 供 Relay 等入口选择服务商。`secret_file` 写入 `api_key_file`，`timeout_seconds` 写入 `timeout_s`，`retries` 写入 `max_retries`，`headers` 写入 `default_headers`。更新指令的 `changes` 还可修改 `label`、`kind` 和 `models`；未知字段拒绝。
   - `secret_file` 必须是绝对路径；`headers` 必须是映射，并且不能包含名字里带 `authorization` 的请求头。
   - `UpdateModelApi` 每次成功后把条目的 `version` 加一。调用方可以对 `UpdateModelApi` 和 `DeleteModelApi` 提交 `expected_version`，内核按 `api_id` 取该条目的当前版本比较，不一致时返回冲突、不写入。
   - 每次修改在一个数据库事务中只改动目标行，并在该行记录 `updated_at` 与 `updated_by`（执行修改的调用者）。

@@ -30,7 +30,7 @@ window.PortalInstructionClient = {execute: async (name, args, options = {}) => {
     case 'ListModelApis': return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'CreateModelApi': {
       if (createFailure) throw createFailure;
-      apis.push({...args});
+      apis.push({...args, default_model: "example-model", models: [{id:"example-model", context_window: 16384}]});
       if (failRoutes) throw Object.assign(new Error('route preparation failed'), {details: {reason: 'model_api.routes_incomplete', api_id: args.api_id}});
       return provision(apis.at(-1));
     }
@@ -80,26 +80,16 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   form = window.document.querySelector('dialog form');
   assert.match(form.textContent, /API Key/);
   assert(!form.elements.account_id, 'API creation uses server-provisioned identities');
-  assert.match(form.textContent, /连接名称/);
-  assert(form.elements.api_id.closest('details'), 'internal connection name is optional advanced configuration');
-  assert(form.elements.register_account.closest('details'), 'users do not need to understand account linkage');
-  assert.deepEqual([...form.elements].filter(e => e.tagName === 'INPUT' && !e.closest('details')).map(e => e.name),
-    ['base_url', 'secret', 'model_default', 'model_id_1']);
-  assert(!form.elements.secret_file.closest('details').open);
-  form.elements.api_id.value = 'Invalid.Name';
-  assert(!form.elements.api_id.checkValidity(), 'names follow the registration contract');
-  form.elements.api_id.value = 'example-api';
-  form.elements.provider.value = 'example';
   form.elements.base_url.value = 'https://api.example.com/v1';
-  form.querySelector('[data-backend-model-id]').value = 'example-model';
-  form.elements.model_context_window_1.value = '16384';
   form.elements.secret.value = 'fixture-key';
   const submit = () => form.dispatchEvent(new window.Event('submit', {bubbles: true, cancelable: true}));
   submit(); await flush();
   assert.equal(form.elements.secret.value, '');
+  const apiId = apis[0].api_id;
+  assert(!form.querySelector('details, [data-backend-model-id]'));
+  assert(!('models' in calls.find(c => c.name === 'CreateModelApi').args));
   assert.match(form.querySelector('[role=alert]').textContent, /接口已保存.*重试保存/);
   assert.equal(calls.filter(c => c.name === 'CreateModelApi').length, 1);
-  assert.equal(calls.find(c => c.name === 'CreateModelApi').args.models[0].context_window, 16384);
   failRoutes = false; submit(); await flush();
   assert.equal(calls.filter(c => c.name === 'CreateModelApi').length, 1, 'retry must reuse the saved API');
   assert(!calls.some(c => c.name === 'RegisterProviderAccount'), 'route retry creates no duplicate account');
@@ -111,7 +101,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   const repairButton = [...window.document.querySelectorAll('dialog button')].find(b => b.textContent === '编辑连接');
   assert(repairButton && !repairButton.hidden && !repairButton.disabled); repairButton.click();
   form = window.document.querySelector('dialog form');
-  assert.equal(form.elements.api_id.value, 'example-api');
+  assert.equal(form.elements.api_id.value, apiId);
   assert.equal(form.elements.model_context_window_1.value, '16384');
   assert.equal(form.elements.secret.value, '');
   form.elements.secret.value = 'replacement-fixture-key'; submit(); await flush();
@@ -123,7 +113,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   click('测试并完成'); await flush(); assert(!window.document.querySelector('dialog'));
   assert(!calls.some(c => c.name === 'UpdateBackendRole'));
   assert(!window.document.querySelector('[data-backend-account-selection]'));
-  const retest = [...window.document.querySelector('[data-backend-account="example-api"]').querySelectorAll('button')]
+  const retest = [...window.document.querySelector('[data-backend-account="' + apiId + '"]').querySelectorAll('button')]
     .find(b => b.textContent === '设置与测试');
   retest.click(); await flush();
   assert(!window.document.querySelector('[name=use_default]'));
@@ -131,32 +121,14 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   assert(!calls.some(c => c.name === 'UpdateBackendRole'));
   const tableEdit = [...window.document.querySelectorAll('[data-backend-api-connection] > header button')].find(b => b.textContent === '编辑连接');
   assert(tableEdit && !tableEdit.disabled); tableEdit.click();
-  form = window.document.querySelector('dialog form'); assert.equal(form.elements.api_id.value, 'example-api');
-  click('关闭'); click('新增模型 API');
-  form = window.document.querySelector('dialog form');
-  form.elements.api_id.value = 'api-only'; form.elements.base_url.value = 'https://api.example.com/v1';
-  form.querySelector('[data-backend-model-id]').value = 'example-model'; form.elements.register_account.checked = false;
-  const before = calls.filter(c => c.name === 'RegisterProviderAccount').length;
-  form.dispatchEvent(new window.Event('submit', {bubbles: true, cancelable: true})); await flush();
-  assert.equal(calls.filter(c => c.name === 'RegisterProviderAccount').length, before);
-  const savedOnly = window.document.querySelector('[data-backend-account="api-only"]');
-  assert(savedOnly, 'saving without continuing setup still refreshes the server-provisioned accounts');
-  assert(![...savedOnly.querySelectorAll('button')].some(b => b.textContent === '设为默认 AI'), 'retired per-route default action stays absent');
-  const makeDefault = [...savedOnly.querySelectorAll('button')].find(b => b.textContent === '设置与测试');
-  assert(makeDefault && !makeDefault.disabled);
-  const defaultUpdates = calls.filter(c => c.name === 'UpdateBackendRole').length;
-  makeDefault.click(); await flush();
-  assert(!window.document.querySelector('[name=use_default]'));
-  assert.equal(calls.filter(c => c.name === 'UpdateBackendRole').length, defaultUpdates);
-  click('关闭');
-  click('编辑'); form = window.document.querySelector('dialog form');
+  form = window.document.querySelector('dialog form'); assert.equal(form.elements.api_id.value, apiId);
+  click('关闭'); click('编辑'); form = window.document.querySelector('dialog form');
   assert.equal(form.elements.api_id.readOnly, true);
   assert.equal(form.elements.secret.value, '');
   assert(!form.elements.register_account, 'editing an API must not register another account');
   click('关闭'); click('新增模型 API');
   form = window.document.querySelector('dialog form');
   form.elements.base_url.value = 'https://api.example.com/v1';
-  form.querySelector('[data-backend-model-id]').value = 'example-model';
   for (const [error, expected] of [
     [{code: 'instruction.conflict'}, /名称.*已存在/],
     [{code: 'permission.denied'}, /权限/],
@@ -173,7 +145,6 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
     assert(!message.includes('fixture-key'));
   }
   createFailure = null;
-  form.elements.api_id.value = ''; // users need only the three provider-supplied values
   form.elements.secret.value = 'fixture-key';
   submit(); await flush();
   const generated = calls.filter(c => c.name === 'CreateModelApi').at(-1).args;

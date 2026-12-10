@@ -253,6 +253,24 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
     _require_host_fields_allowed(inv.caller, values)
     item = {"id": api_id, "kind": "openai_compatible_chat", "enabled": True, **_stored_fields(values)}
     _check_api_kind(item)
+    if "default_model" not in values and "models" not in values:
+        from .providers.model_api.api_catalog import CatalogUnavailable, discover_catalog
+        from urllib.parse import urlsplit
+        endpoint = str(item.get("base_url") or "").rstrip("/")
+        host = urlsplit(endpoint).hostname or ""
+        providers = {"api.openai.com": "openai", "api.anthropic.com": "anthropic", "openrouter.ai": "openrouter",
+                     "api.deepseek.com": "deepseek", "generativelanguage.googleapis.com": "google"}
+        item.setdefault("provider", providers.get(host, host))
+        if endpoint == "https://api.openai.com/v1" and item["kind"] in {"openai_compatible_chat", "openai_responses"}:
+            item.setdefault("protocols", {"openai_chat": {}, "openai_responses": {}})
+        registry = _registry()
+        key = inv.argument("secret")
+        try:
+            item.update(discover_catalog(item, key if key is not None else registry.configured_secret(item)))
+        except (OSError, ValueError) as exc:
+            category = str(exc) if isinstance(exc, CatalogUnavailable) else "unavailable"
+            raise InstructionError("instruction.invalid_arguments", "无法读取服务商模型目录",
+                                   details={"reason": "model_api.catalog_unavailable", "category": category}) from None
     use_scope = _use_scope(inv)
     try:
         from .providers.model_api.api_accounts import check_identity, ensure_routes

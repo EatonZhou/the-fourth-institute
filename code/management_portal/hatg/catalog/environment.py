@@ -80,7 +80,7 @@ DECLARATIONS = (
         R("api_id", description="新模型接口的 ID"),
         R("base_url", description="接口基础地址；OpenAI 通常包含 /v1，Anthropic 使用不含 /v1 的基础地址"),
         P("kind", description="主要协议：openai_compatible_chat（默认）、openai_responses、anthropic_messages 或 typesafe_system_one"),
-        R("default_model", description="调用时未指定 model 所用的模型"), P("secret_file", description="密钥文件路径"),
+        P("default_model", description="默认模型。与 models 同时省略时从服务商读取模型目录"), P("secret_file", description="密钥文件路径"),
         P("secret", description="一次性密钥，只写入站点密钥文件，不回显"),
         P("provider", description="服务商名称"),
         P("routes", "array", "明确绑定的服务路线；每项包含 backend 和 route_id", items={"type": "object"}),

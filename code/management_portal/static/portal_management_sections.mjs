@@ -80,7 +80,7 @@ export default (function () {
         if (entry && view !== "users") entry.invalidation = {principalId, reason};
       }
     };
-    const openSection = async ({view = "users", principalId, accountId, createAccount = false} = {}) => {
+    const openSection = async ({view = "users", principalId, accountId, createAccount = false, createApi = false} = {}) => {
       if (!entries.has(view)) throw new Error("Unknown Portal Management view.");
       if (["network", "instances"].includes(view) && !portalAdmin) return false;
       if (view === "execution" && root.querySelector('[data-management-tab="execution"]').hidden) return false;
@@ -113,7 +113,8 @@ export default (function () {
       if (view === "schemes" && alreadyMounted) await instance.refreshSystem?.();
       if (view === "backend") {
         instance.focusAccount?.(accountId);
-        if (createAccount) instance.openAccountEditor?.();
+        if (createApi) instance.openApiEditor?.();
+        else if (createAccount) instance.openAccountEditor?.();
       }
       if (principalView && targetPrincipal !== (instance.getPrincipalId?.() ?? entry.target)) {
         if (entry.syncing || instance.isBusy?.() || !instance.setPrincipalId) return false;

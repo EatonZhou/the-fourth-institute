@@ -48,7 +48,7 @@ async function main() {
     activeAgentStatus: {}, agentStatusSummaryLoaded: true, agentStatusRunboardHtml: '',
     canRegisterAccount: false, canSetScheduler: false, accountRegistrationPending: false,
     currentScheduledTriggeredStatus: () => context.scheduledTriggeredStatusData,
-    currentCanRegisterAccount: () => context.canRegisterAccount, currentCanSetScheduler: () => context.canSetScheduler,
+    currentCanCreateModelApi: () => false, currentCanRegisterAccount: () => context.canRegisterAccount, currentCanSetScheduler: () => context.canSetScheduler,
     esc: value => {const node = dom.window.document.createElement('span'); node.textContent = value; return node.innerHTML;},
     executionAccounts: () => [], agentStatusRunboard: () => '', focusedResidentIcon: () => null,
     gpuResourceHtml: () => '', diskResourceHtml: () => '', gpuDetailsHtml: () => '', diskDetailsHtml: () => '',

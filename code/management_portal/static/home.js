@@ -6,6 +6,7 @@ const ACTIVE_AGENT_STATUS_RETRY_MAX_MS = 30000;
 let portalUsername = "anonymous";
 // Scheduler settings belong to each AI backend: a row says whether the reader manages it.
 let canRegisterAccount = false;
+let canCreateModelApi = false;
 let agentStatusData = null;
 function canSetScheduler(accountId) {
   // Without an account: whether the reader manages any backend shown here.
@@ -48,7 +49,7 @@ const {
   accountManagementActions, accountEmptyState, syncAccountDetailsButtons, destroyAccountDetails,
 } = window.PortalHomeAccounts.createAccounts({
   currentActiveAgentStatusRefresh: () => activeAgentStatusRefresh,
-  currentAgentStatusData: () => agentStatusData, currentCanRegisterAccount: () => canRegisterAccount,
+  currentAgentStatusData: () => agentStatusData, currentCanRegisterAccount: () => canRegisterAccount, currentCanCreateModelApi: () => canCreateModelApi,
   currentCanSetScheduler: canSetScheduler, esc, formatDateTime, homeApi, loadAgentStatus,
   renderAgentStatus,
 });
@@ -368,6 +369,7 @@ function connectHomeShell({ context, signal }) {
   context.currentUserReady = window.PortalUI.loadCurrentUser()
     .then(({ username, data }) => {
       portalUsername = username || "anonymous";
+      canCreateModelApi = data?.access?.allows?.CreateModelApi === true;
       canRegisterAccount = data?.access?.allows?.RegisterProviderAccount === true;
       if (data && !signal.aborted) capacity.start();
       return { username: portalUsername, data };

@@ -3,7 +3,7 @@ const fs = require('node:fs'), vm = require('node:vm');
 const {JSDOM} = require('jsdom');
 const dom = new JSDOM('<main></main>', {url: 'http://portal.invalid/'});
 const {window} = dom, calls = [];
-let apis = [];
+let apis = [{api_id:'example-api',base_url:'https://api.example.com/v1',default_model:'example-model', version:1}];
 window.PortalI18n = {t: (text, values = {}) => text.replace(/\{(p\d+)\}/g, (_, key) => values[key])};
 window.PortalUI = {createDialogController: ({modal, onClose}) => ({
   open: () => modal.setAttribute('open', ''), close: onClose, destroy() {},
@@ -48,18 +48,7 @@ const edit = () => {click('编辑'); return window.document.querySelector('dialo
 const refresh = async () => {click('刷新', window.document.querySelector('[data-backend-section=apis]')); await flush();};
 (async () => {
   const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
-  click('新增模型 API');
-  let form = window.document.querySelector('dialog form');
-  assert(!form.querySelector('textarea'), 'models are edited with ordinary controls');
-  assert(!form.querySelector('[data-backend-model-catalog]').closest('details'), 'models are a primary setting');
-  assert.equal(rows().length, 1);
-  assert(defaultChoice(rows()[0]).checked);
-  assert(rows()[0].querySelector('button').disabled, 'at least one model row remains');
-  form.elements.api_id.value = 'example-api'; form.elements.base_url.value = 'https://api.example.com/v1';
-  form.elements.register_account.checked = false;
-  submit(form); await flush();
-  assert.match(form.querySelector('[role=alert]').textContent, /请填写每个模型的标识/);
-  assert.equal(count('CreateModelApi'), 0);
+  let form = edit();
   setModel(rows()[0], '  example-model  ');
   chooseEffort(rows()[0], 'low'); chooseEffort(rows()[0], 'high');
   customEffort(rows()[0]).value = 'ultra';
@@ -82,8 +71,8 @@ const refresh = async () => {click('刷新', window.document.querySelector('[dat
   assert(!defaultChoice(rows()[0]).checked);
   submit(form); await flush();
   const catalog = [{id: 'example-model', reasoning_efforts: ['low', 'high', 'ultra']}, {id: 'example-mini'}];
-  assert.deepEqual(last('CreateModelApi').models, catalog);
-  assert.equal(last('CreateModelApi').default_model, 'example-mini');
+  assert.deepEqual(last('UpdateModelApi').changes.models, catalog);
+  assert.equal(last('UpdateModelApi').changes.default_model, 'example-mini');
 
   form = edit();
   assert.deepEqual(rows().map(row => modelId(row).value), ['example-model', 'example-mini']);

@@ -447,7 +447,7 @@ export default (function () {
     panelState.currentPrincipalId = state.selectedUsername;
     showView();
     const initialView = allows.CreateUser === true ? "users" : allows.ListResourceTypes === true ? "resource-types" : (allows.ListProviders === true || allows.RegisterProviderAccount === true) ? "backend" : canOpenExecution ? "execution" : "network";
-    await openInitialSection({view: options.view || initialView, principalId: options.principalId, accountId: options.accountId, createAccount: options.createAccount});
+    await openInitialSection({view: options.view || initialView, principalId: options.principalId, accountId: options.accountId, createAccount: options.createAccount, createApi: options.createApi});
     return { username: String(me.username || ""), openSection, invalidate, isBusy, hasUnsavedChanges,
       destroy() {
         panelState.destroyed = true; disposePermission();
