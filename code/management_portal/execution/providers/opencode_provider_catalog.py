@@ -149,6 +149,11 @@ def provider_config(route: str) -> dict:
     base_url, _auth = AIProviderRegistry.harness_endpoint(entry, "google_genai" if native_google else "openai_chat")
     if native_google:
         base_url += "/v1beta"
+        package = "@ai-sdk/google"
+    elif base_url.rstrip("/") == "https://api.openai.com/v1":
+        package = "@ai-sdk/openai"
+    else:
+        package = "@ai-sdk/openai-compatible"
     options: dict = {"baseURL": base_url}
     headers = {str(name): str(value).strip() for name, value in (entry.get("default_headers") or {}).items()
                if str(value or "").strip()}
@@ -157,7 +162,7 @@ def provider_config(route: str) -> dict:
     models = {model: {"name": model, **({"limit": {"context": window, "output": min(window, CUSTOM_OUTPUT_TOKENS)}}
                                          if window else {})}
               for model, window in _declared_models(entry).items()}
-    return {service(route): {"npm": "@ai-sdk/google" if native_google else "@ai-sdk/openai-compatible", "name": str(entry.get("label") or entry["id"]),
+    return {service(route): {"npm": package, "name": str(entry.get("label") or entry["id"]),
                              "options": options, "models": models}}
 
 

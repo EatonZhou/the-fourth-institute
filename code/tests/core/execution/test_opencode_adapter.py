@@ -360,7 +360,11 @@ def test_an_openrouter_route_reaches_the_service_with_the_registrys_key_kept_out
         _run_turn(opencode, "turn-unknown", "plain", provider_profile="openrouter", model="free-model")
 
 
-def test_an_api_key_route_runs_on_its_own_openai_compatible_provider(opencode, tmp_path):
+@pytest.mark.parametrize(("base_url", "package"), [
+    ("https://gateway.invalid/v1", "@ai-sdk/openai-compatible"),
+    ("https://api.openai.com/v1", "@ai-sdk/openai"),
+])
+def test_an_api_key_route_runs_on_its_own_openai_compatible_provider(opencode, tmp_path, base_url, package):
     """opencode 的自定义 API 路线以模型 API 作为唯一的 OpenAI 兼容 Provider 运行，密钥不进入工具环境也不落盘
 
     :module: platform.core"""
@@ -369,7 +373,7 @@ def test_an_api_key_route_runs_on_its_own_openai_compatible_provider(opencode, t
     key_file = tmp_path / "gateway.key"
     key_file.write_text("sk-gateway\n")
     register_apis({"id": "gateway", "kind": "openai_compatible_chat", "provider": "example",
-                   "base_url": "https://gateway.invalid/v1", "default_model": "gpt-test", "api_key_file": str(key_file),
+                   "base_url": base_url, "default_model": "gpt-test", "api_key_file": str(key_file),
                    "models": [{"id": "gpt-test", "context_window": 128000}]})
     account_registrations.create_registration({"account_id": "gateway-opencode", "provider": "opencode",
                                                "kind": "api_profile", "config": {"api_id": "gateway"}}, "test")
@@ -381,7 +385,7 @@ def test_an_api_key_route_runs_on_its_own_openai_compatible_provider(opencode, t
     (server,) = opencode.servers()
     assert server["config"] == {
         "provider": {"portal-gateway-opencode": {
-            "npm": "@ai-sdk/openai-compatible", "name": "gateway", "options": {"baseURL": "https://gateway.invalid/v1"},
+            "npm": package, "name": "gateway", "options": {"baseURL": base_url},
             "models": {"gpt-test": {"name": "gpt-test", "limit": {"context": 128000, "output": 32768}}}}},
         "enabled_providers": ["portal-gateway-opencode"], "small_model": "portal-gateway-opencode/gpt-test"}
     assert server["OPENCODE_DISABLE_MODELS_FETCH"] == "1" and server["PORTAL_OPENCODE_API_KEY"] is None

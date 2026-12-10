@@ -19,6 +19,7 @@ Resident 的每一轮工作通过一个 AI Backend 执行：某个 Provider（Co
 
 - **执行账号的登记保存在 PostgreSQL schema `execution_accounts`。** 表 `registrations` 记录 `account_id`、`provider`、`kind`、`route_id`、Provider 专有配置（JSONB：Claude 的模型目录；`api_profile` 的 `api_id`）、初始并发上限、`enabled`、版本和修改审计。账号适配器从登记读取配置。
 - **模型 API 条目只保存可直接调用的 HTTP 接口。** 订阅登录账号一律使用 `subscription_login` 执行账号登记，不在模型 API 表中保存订阅 profile。新建 API 执行账号以 config.api_id 显式绑定条目；DSH 与 OpenCode 的既有服务路线保留原有身份及显式绑定。
+- OpenCode 连接 OpenAI 官方 API（`https://api.openai.com/v1`）时使用 OpenAI 原生 SDK，以模型支持的参数发送请求。第三方 OpenAI 兼容网关继续使用兼容 SDK。
 - **订阅账号目录由系统生成并显示，用户可修改。** 新增页面按当前主机服务进程用户的主目录 `.<provider>-accounts/<account_id>` 显示默认绝对路径；该目录属于主机，位于实例可退役数据区域之外。无需先创建目录或登录，用户填写账号名称即可继续，也可修改路径以复用已有登录。`ListProviders` 仅向可以选择主机目录的调用者提供 `account_directory_prefix`，前端据此展示，不硬编码主机目录。`RegisterProviderAccount` 在 `config.account_dir` 省略或留空时使用同一默认规则，保存前解析并校验，持久登记始终保存实际规范绝对路径；目录不能是软链接。登记保存时创建缺失目录，随后自动进入环境准备、辅助登录与连接测试。自定义目录和现有凭据按原规则就地复用，删除登记或退役实例都不删除主机账号目录。App Server 的 socket 留在实例 `runtime/` 下。
 - **Provider 的账号服务由登记驱动。** 需要常驻进程的账号（Codex App Server）使用 systemd 模板单元 `<服务前缀>-codex-app-server@.service`（服务前缀是实例的服务名前缀，现在记在 `config/target.json` 的 `service_prefix`；源码模板为 `config/systemd/portal-codex-app-server@.service.in`），实例名就是 `account_id`：登记启用的账号时准备并启动实例，启动受账号认证文件条件约束；停用只停止新工作派发，保留进程以承接既有运行；满足空闲条件后删除登记时移除实例。服务操作经服务控制面执行（decision_850e6248d680）。重新启用账号使用同一个模板实例控制入口。账号目录不接受软链接。
 - **登记存储与部署变更保留账号身份。** 账号 ID、路由 ID 和容量键保持稳定，已保存的调度设置、额度状态和会话归属继续有效。
