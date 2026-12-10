@@ -136,7 +136,10 @@ def advance(record):
     if needs_handoff:
         from .restart_handoff import advance as handoff_unstarted_input
         if not handoff_unstarted_input(current):
-            return False  # claimed/running work still finishes on its original route
+            # A completed Execution can outlive its Society completion waiter.
+            # Reattach through the normal recovery path while the restart waits.
+            resident_domain_port.resume_resident_execution(rid)
+            return False
     try:
         if state.get("operation") == "clear_context":
             return resident_domain_port.apply_deferred_context_clear(rid, deferred["request_id"])

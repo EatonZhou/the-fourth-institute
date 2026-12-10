@@ -525,7 +525,7 @@ def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob
         if _stopped_before_dispatch(job):
             raise resident_domain_common.ResidentTurnCancelled("Resident stopped before dispatch")
         try:
-            if not job.get("execution_continuation"):
+            if not job.get("execution_continuation") and not resident_execution_work.submitted_execution_id(job):
                 bind_before_execution(record, str(job.get("actor") or ""))
         except AccountChoiceRequired:
             raise  # The ordinary failure finalizer releases this input and its reservation.
@@ -1099,7 +1099,7 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
         # The terminal fact and continuation are already bound. Retrying
         # finalization must not repeat account binding or preparation writes.
         return resident_id, str(job["continuation_id"])
-    if not _stopped_before_dispatch(job):
+    if not _stopped_before_dispatch(job) and not resident_execution_work.submitted_execution_id(job):
         try:
             bind_before_execution(record, str(job.get("actor") or ""))
         except AccountChoiceRequired:

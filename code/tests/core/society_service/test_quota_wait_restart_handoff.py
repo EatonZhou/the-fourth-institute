@@ -230,3 +230,16 @@ def test_internal_handoff_terminal_does_not_project_user_cancellation(execution,
             SimpleNamespace(wait=lambda *a, **kw: snapshot), execution_id=request.execution_id,
             actor='alice', resident_id=RID, user_message_id=MID,
         )
+
+
+def test_deferred_restart_reattaches_waiter_after_worker_claim(resident, execution, monkeypatch):
+    store, _, _, _, _ = resident
+    scheduler, _, request, _ = execution
+    with scheduler.changes.connect() as connection:
+        connection.execute("UPDATE executions SET attempts=1 WHERE execution_id=%s", (request.execution_id,))
+        connection.commit()
+    resumed = []
+    monkeypatch.setattr(resident_deferred_restart.resident_domain_port, "resume_resident_execution", resumed.append)
+    assert resident_deferred_restart.advance(store.resident_record(RID)) is False
+    assert resumed == [RID]
+    assert resident_execution_work.read(store.resident_record(RID))["execution_id"] == request.execution_id
