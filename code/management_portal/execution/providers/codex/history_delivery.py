@@ -29,11 +29,15 @@ def fit_import(items, window, *, automatic=False, previous_tokens=0, input_token
         return items, tokens, ""
     if not automatic:
         raise CodexHistoryBudgetExceeded(previous_tokens + tokens, max(0, limit))
-    from .overflow_compaction import archived_tool_outputs
+    from .overflow_compaction import archived_tool_outputs, project_append_edits
     items = archived_tool_outputs(items)
     tokens = approximate_value_tokens(items)
     if tokens <= budget:
         return items, tokens, "archived_tool_outputs"
+    items = project_append_edits(items)
+    tokens = approximate_value_tokens(items)
+    if tokens <= budget:
+        return items, tokens, "archived_outputs_and_append_edits"
     if budget <= 0 or compact is None:
         raise RuntimeError("Codex has no capacity for automatic history compaction")
     items = compact(items, budget)

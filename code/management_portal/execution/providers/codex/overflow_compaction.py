@@ -63,6 +63,31 @@ def archived_tool_outputs(items):
     return items
 
 
+def project_append_edits(items):
+    """Keep the complete appended text without importing two copies of the old file."""
+    projected = list(items)
+    for index, item in enumerate(items):
+        if item.get("type") != "function_call" or item.get("name") not in {"edit", "Edit"}:
+            continue
+        raw = item.get("arguments")
+        if not isinstance(raw, str) or len(raw) < 8192:
+            continue
+        try:
+            args = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(args, dict):
+            continue
+        old, new = args.get("old_string"), args.get("new_string")
+        if not isinstance(old, str) or len(old) < 4096 or not isinstance(new, str) or not new.startswith(old):
+            continue
+        digest = hashlib.sha256(old.encode("utf-8", "surrogatepass")).hexdigest()
+        prefix = f"[Archived unchanged edit prefix: {len(old)} characters, sha256 {digest}]"
+        args.update(old_string=prefix, new_string=prefix + new[len(old):])
+        projected[index] = {**item, "arguments": json.dumps(args, ensure_ascii=False, separators=(",", ":"))}
+    return projected
+
+
 def _body(item):
     return canonical_json(item.get("content"))
 

@@ -609,3 +609,31 @@ def test_automatic_import_starts_at_latest_compaction():
     delivery.initialize("fresh")
     assert len(sent) == 2 and sent[0] == checkpoint
     assert sent[1]["content"][0]["text"] == "current question"
+
+
+def test_automatic_import_of_full_file_append_needs_no_remote_compaction():
+    import json
+    from management_portal.society_service.resident.context_evidence import project_context_evidence
+
+    store = AgentDataStore()
+    old = "previous line\n" * 20000
+    args = {"file_path": "notes", "old_string": old, "new_string": old + "new line\n"}
+    content = {"tool_name": "edit", "call_id": "append", "input": args, "result": "ok"}
+    sid = store.put_segment(segment_type="tool", content=content, content_type="application/json")
+    store.append_agent_segments("child", [sid], actor_ref="owner")
+    refs = [{"segment_id": sid}]
+    sent = []
+    delivery = CodexHistoryDelivery(references=refs, route_id="route", agent_id="child",
+        actor="owner", execution_id="first", context_window_tokens=2000, automatic=True,
+        send=lambda _, items: sent.append(items), store=store)
+    delivery.initialize("thread")
+    delivery.initialize("thread")
+    (call, output), = sent
+    projected = json.loads(call["arguments"])
+    assert projected["file_path"] == "notes"
+    assert projected["new_string"] == projected["old_string"] + "new line\n"
+    assert "sha256" in projected["old_string"]
+    assert call["call_id"] == output["call_id"] == "append"
+    assert store.fork_context_segments(refs)[0]["content"] == content
+    evidence = project_context_evidence(store.context_evidence_snapshot("child"))
+    assert evidence["fork_deliveries"] and all(row["matches_recorded_digest"] for row in evidence["fork_deliveries"])
