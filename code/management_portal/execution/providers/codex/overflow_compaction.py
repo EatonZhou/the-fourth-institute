@@ -5,6 +5,7 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from ...harness.history import approximate_value_tokens
@@ -63,7 +64,7 @@ def archived_tool_outputs(items):
     return items
 
 
-def project_append_edits(items):
+def project_append_edits(items, *, include_replacements=False):
     """Keep the complete appended text without importing two copies of the old file."""
     projected = list(items)
     for index, item in enumerate(items):
@@ -79,11 +80,28 @@ def project_append_edits(items):
         if not isinstance(args, dict):
             continue
         old, new = args.get("old_string"), args.get("new_string")
-        if not isinstance(old, str) or len(old) < 4096 or not isinstance(new, str) or not new.startswith(old):
+        if not isinstance(old, str) or len(old) < 4096 or not isinstance(new, str):
             continue
-        digest = hashlib.sha256(old.encode("utf-8", "surrogatepass")).hexdigest()
-        prefix = f"[Archived unchanged edit prefix: {len(old)} characters, sha256 {digest}]"
-        args.update(old_string=prefix, new_string=prefix + new[len(old):])
+        if new.startswith(old):
+            digest = hashlib.sha256(old.encode("utf-8", "surrogatepass")).hexdigest()
+            prefix = f"[Archived unchanged edit prefix: {len(old)} characters, sha256 {digest}]"
+            args.update(old_string=prefix, new_string=prefix + new[len(old):])
+        elif include_replacements:
+            prefix = os.path.commonprefix((old, new))
+            old_tail, new_tail = old[len(prefix):], new[len(prefix):]
+            suffix = os.path.commonprefix((old_tail[::-1], new_tail[::-1]))[::-1]
+            if max(len(prefix), len(suffix)) < 4096:
+                continue
+            def shared(text):
+                if len(text) < 4096:
+                    return text
+                digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+                return f"{text[:128]}[Archived unchanged edit text: {len(text)} characters, sha256 {digest}]{text[-128:]}"
+            left, right = shared(prefix), shared(suffix)
+            args.update(old_string=left + old_tail[:len(old_tail)-len(suffix)] + right,
+                        new_string=left + new_tail[:len(new_tail)-len(suffix)] + right)
+        else:
+            continue
         projected[index] = {**item, "arguments": json.dumps(args, ensure_ascii=False, separators=(",", ":"))}
     return projected
 
@@ -243,7 +261,7 @@ def compact_import(session, backend, items, budget):
         raise RuntimeError("Provider did not create an independent compaction thread")
     try:
         carry = _compact_windows(client, backend, session.route, scratch, source, cancel,
-                                 target_tokens=max(1, min(192 * 1024, budget)))
+                                 target_tokens=max(1, min(192 * 1024, budget // 2)))
         result = carry + items[split:]
         if approximate_value_tokens(result) > budget:
             # Native compaction also echoes older user messages. The checkpoint

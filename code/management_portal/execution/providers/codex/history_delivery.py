@@ -34,10 +34,10 @@ def fit_import(items, window, *, automatic=False, previous_tokens=0, input_token
     tokens = approximate_value_tokens(items)
     if tokens <= budget:
         return items, tokens, "archived_tool_outputs"
-    items = project_append_edits(items)
+    items = project_append_edits(items, include_replacements=True)
     tokens = approximate_value_tokens(items)
     if tokens <= budget:
-        return items, tokens, "archived_outputs_and_append_edits"
+        return items, tokens, "archived_outputs_and_edits_v2"
     if budget <= 0 or compact is None:
         raise RuntimeError("Codex has no capacity for automatic history compaction")
     items = compact(items, budget)

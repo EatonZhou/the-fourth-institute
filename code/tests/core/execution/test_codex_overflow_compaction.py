@@ -141,3 +141,16 @@ def test_automatic_import_reserves_room_after_counting_current_input():
                                       input_tokens=200, compact=compact)
     assert items == checkpoint
     assert projection == "native_compaction"
+
+
+def test_historical_replace_projects_only_shared_prefix_and_suffix():
+    from management_portal.execution.providers.codex.overflow_compaction import project_append_edits
+    prefix, suffix = "a" * 5000, "z" * 6000
+    args = {"old_string": prefix + "removed" + suffix, "new_string": prefix + "inserted" + suffix}
+    call = {"type": "function_call", "name": "edit", "arguments": json.dumps(args)}
+    assert project_append_edits([call]) == [call]  # Earlier import receipts use the append-only projection.
+    reduced, = project_append_edits([call], include_replacements=True)
+    pair = json.loads(reduced["arguments"])
+    assert len(reduced["arguments"]) < 2000
+    assert "removed" in pair["old_string"]
+    assert pair["old_string"].replace("removed", "inserted") == pair["new_string"]

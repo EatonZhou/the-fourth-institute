@@ -199,11 +199,11 @@ def project_context_evidence(snapshot: dict[str, Any], *, resident_id: str = "")
                 history = item["checkpoint"][content["checkpoint_item_offset"]:]
             else:
                 history = response_items(references) if response_items and references is not None else None
-            if history is not None and projection in {"archived_tool_outputs", "archived_outputs_and_append_edits"}:
+            if history is not None and projection in {"archived_tool_outputs", "archived_outputs_and_append_edits", "archived_outputs_and_edits_v2"}:
                 from management_portal.execution.providers.codex.overflow_compaction import archived_tool_outputs, project_append_edits
                 history = archived_tool_outputs(history)
-                if projection == "archived_outputs_and_append_edits":
-                    history = project_append_edits(history)
+                if projection != "archived_tool_outputs":
+                    history = project_append_edits(history, include_replacements=projection == "archived_outputs_and_edits_v2")
             summaries[key] = _native_summary(history) if history is not None else None
         summary = summaries[key]
         imports.append({"operation_id": item["operation_id"], "state": content["state"],
