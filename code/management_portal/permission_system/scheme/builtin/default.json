@@ -1379,6 +1379,9 @@
     "UpdateProviderAccountRegistration": {
       "a": "@admin"
     },
+    "GetProviderAccountDeletionPlan": {
+      "a": "@admin"
+    },
     "DeleteProviderAccount": {
       "a": "@admin"
     },

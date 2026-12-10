@@ -196,7 +196,10 @@ DECLARATIONS = (
         R("changes", "object", "要修改的登记字段：config、route_id、enabled、"
           f"max_concurrency（{MIN_ACCOUNT_CONCURRENCY}–{MAX_ACCOUNT_CONCURRENCY}）"),
     ), (R("registration", "object", "修改后的" + REGISTRATION),), mutates=True, target="account_id", owner="execution"),
-    _d("DeleteProviderAccount", ACCOUNT, "取消该账号尚未认领的接入测试，再删除空闲账号登记及其服务实例，保留主机账号目录。", (R("account_id", description="执行账号 ID"),),
+    _d("GetProviderAccountDeletionPlan", ACCOUNT, "查看删除前的 Resident、会话及执行引用，只列出可迁移的 Resident ID。", (
+        R("account_id", description="执行账号 ID"),), (R("plan", "object", "迁移范围与阻塞项"),), target="account_id", owner="execution"),
+    _d("DeleteProviderAccount", ACCOUNT, "取消该账号尚未认领的接入测试，再删除空闲账号登记及其服务实例，保留主机账号目录。", (R("account_id", description="执行账号 ID"),
+        P("registration_version", "integer", "确认删除时看到的登记版本"),),
        (R("account_id", description="被删除的执行账号"),), mutates=True, target="account_id", owner="execution"),
     _d("GetProviderUsageEvents", ACCOUNT, "分页读取声明了用量事件能力的账号的脱敏记录；不返回消息正文或凭证。", (
         R("account_id", description="执行账号 ID"), R("since", description="含时区的 ISO 时间，包含起点"),

@@ -537,6 +537,10 @@ def restart_session(inv: Invocation) -> dict[str, Any]:
         if body:
             raise ValueError("自动迁移不能同时指定目标账号或运行设置")
         body["auto_recover_account"] = True
+    if inv.argument("retiring_account_id"):
+        if not body.get("auto_recover_account"):
+            raise ValueError("删除前迁移必须使用自动选号")
+        body["retiring_account_id"] = inv.argument("retiring_account_id")
     if {"target_provider", "target_account", "account_selection", "auto_recover_account"} & body.keys():
         body["operation"] = "switch_account"
     if inv.idempotency_key:

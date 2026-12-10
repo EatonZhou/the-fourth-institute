@@ -80,7 +80,7 @@ def exercise_withdrawal_claim_race(execution):
 @pytest.fixture
 def resident(monkeypatch, execution, request):
     mode = getattr(request, 'param', 'quota_switch')
-    automatic = mode == 'auto_recover_account'
+    automatic = mode in {'auto_recover_account', 'retire_account'}
     portal_reason = '' if automatic else mode
     scheduler, service, request, args = execution
     store = LineageDataStore()
@@ -145,13 +145,17 @@ def resident(monkeypatch, execution, request):
     if automatic:
         from management_portal.society_service.family import low_quota
 
-        source = {'provider': 'claude', 'backend_route_id': 'deepseek_primary', 'enabled': False}
+        source = {'provider': 'claude', 'backend_route_id': 'deepseek_primary', 'account_id': 'claude_test', 'enabled': mode == 'retire_account'}
         native.accounts = lambda: {'accounts': [source]}
         monkeypatch.setattr(low_quota, 'preferred_account', lambda *a, **kw: {
             'provider': 'codex', 'backend_route_id': 'one', 'migration_model': 'gpt-6-astra',
         })
         payload = {'operation': 'switch_account', 'auto_recover_account': True,
                    'idempotency_key': 'original-migration'}
+        if mode == 'retire_account':
+            with pytest.raises(ValueError, match='使用的账号已更改'):
+                resident_restart_domain.restart_resident_session(RID, 'alice', {**payload, 'retiring_account_id': 'other'})
+            payload['retiring_account_id'] = 'claude_test'
     receipt = resident_restart_domain.restart_resident_session(RID, 'alice', payload, portal_reason=portal_reason)
     if automatic:
         assert resident_restart_domain.restart_resident_session(RID, 'alice', payload) == receipt

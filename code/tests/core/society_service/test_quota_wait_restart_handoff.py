@@ -51,7 +51,7 @@ def test_original_deferred_request_advances_and_preserves_original_input(residen
 
 
 
-@pytest.mark.parametrize('resident', ['', 'auto_recover_account'], indirect=True, ids=['manual-fixed-account', 'automatic-account'])
+@pytest.mark.parametrize('resident', ['', 'auto_recover_account', 'retire_account'], indirect=True, ids=['manual-fixed-account', 'automatic-account', 'retiring-healthy-account'])
 def test_requested_deferred_switch_preserves_original_input_without_preparation(resident, execution):
     store, repo, operations, original, _ = resident
     scheduler, _, request, _ = execution

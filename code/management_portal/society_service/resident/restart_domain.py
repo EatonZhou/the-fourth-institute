@@ -378,7 +378,10 @@ def restart_resident_session(
         accounts = execution_port.service().accounts()["accounts"]
         source_account = resident_account(record, accounts)
         quota_closed = record.get("intake_open") is False and str(record.get("intake_transition_id") or "").startswith("quota:")
-        if not source_account or (
+        retiring = body.get("retiring_account_id")
+        if retiring and source_account.get("account_id") != retiring:
+            raise ValueError("Resident 使用的账号已更改，请刷新删除计划")
+        if not source_account or (not retiring and
             source_account.get("enabled") is not False
             and source_account.get("login_state") not in {"login_expired", "logged_out"}
             and not quota_closed

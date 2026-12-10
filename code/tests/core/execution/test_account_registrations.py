@@ -266,6 +266,10 @@ def test_delete_checks_real_session_bindings_and_scheduler_work(tmp_path):
     row = {"account_id": "codex_one", "provider": "codex", "route_id": "one", "config": {}}
     assert isa.account_busy_counts(row) == {"session_count": 1, "execution_count": 1}
     assert isa.account_busy_counts({**row, "route_id": "two"}) == {"session_count": 0, "execution_count": 0}
+    from management_portal.execution.accounts.busy import deletion_plan
+    plan = deletion_plan({**row, "version": 1}, "alice")
+    assert plan == {"resident_ids": [], "resident_count": 0, "unmanaged_count": 0, "other_sessions": 1,
+                    "execution_count": 1, "version": 1}
     # Callers see the vocabulary code; the Backend page reads the reason and the counts from details.
     from types import SimpleNamespace
     from management_portal.hatg.contracts import normalize_error

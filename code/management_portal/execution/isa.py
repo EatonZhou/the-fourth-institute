@@ -724,6 +724,12 @@ def update_provider_account_registration(inv):
     return {"registration": _registration_public(row, inv.caller)}
 
 
+def get_provider_account_deletion_plan(inv):
+    from .accounts.busy import deletion_plan
+    row = _registered_account(inv.argument("account_id"))
+    return {"plan": deletion_plan(row, inv.caller)}
+
+
 def delete_provider_account(inv):
     from .accounts import registrations as store
     from .accounts import hosting as host
@@ -736,11 +742,16 @@ def delete_provider_account(inv):
         from management_common.portal.database import portal_database
         from .scheduler.changes import SchedulerChanges
         recovery = LeaseRecovery(SchedulerChanges(portal_database(schema="execution_runtime")))
+    if inv.argument("registration_version") is not None and inv.argument("registration_version") != row["version"]:
+        raise InstructionError("instruction.conflict", "账号登记已更改，请重新查看删除计划")
     recovery.cancel_unclaimed_account_checks(row["account_id"], actor=inv.caller)
     busy = account_busy_counts(row)
     if any(busy.values()):
         raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行",
                                details={"reason": "account.busy", **busy})
+    from .accounts.busy import configured_residents
+    if configured_residents(row):
+        raise InstructionError("instruction.conflict", "仍有 Resident 配置使用这个账号，请刷新删除计划")
     if row["provider"] == "codex":
         host.remove_codex_instance(row["account_id"])
     if row["provider"] == "kimi":
@@ -1094,6 +1105,7 @@ HANDLERS = {
     "ListProviders": list_providers,
     "RegisterProviderAccount": register_provider_account,
     "UpdateProviderAccountRegistration": update_provider_account_registration,
+    "GetProviderAccountDeletionPlan": get_provider_account_deletion_plan,
     "DeleteProviderAccount": delete_provider_account,
     "GetExecutionSettings": get_execution_settings,
     "GetProviderUsageEvents": get_provider_usage_events,

@@ -15,9 +15,18 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     let accounts = [{aibackend: {manage: true}, account_id: 'my-ai', provider: 'provider_api', kind: 'api_profile', enabled: true,
       registration_version: 1, config: {api_id: 'my-api'}, registration: {version: 1, enabled: true, config: {api_id: 'my-api'}}}];
     let apis = [{aibackend: {manage: true}, api_id: 'my-api', provider: 'deepseek', default_model: 'test-model', enabled: true}];
-    let rejection = null, finishDelete;
+    let rejection = null, finishDelete, residents = [], migrationError = false;
+    const plan = () => ({resident_ids: residents, resident_count: residents.length, unmanaged_count: 0,
+      execution_count: 0, other_sessions: 0, version: 1});
     w.PortalInstructionClient = {execute: async (name, args) => {
       calls.push({name, args});
+      if (name === 'GetProviderAccountDeletionPlan') return {plan: plan()};
+      if (name === 'RestartSession') {
+        assert.equal(args.auto_recover_account, true);
+        assert.equal(args.retiring_account_id, 'my-ai');
+        if (migrationError) throw Error('没有可用账号');
+        return {restart_id: 'new', status: 'completed'};
+      }
       if (name === 'ListProviders') return {providers: [{provider: 'provider_api', kinds: ['api_profile']}]};
       if (name === 'ListProviderAccounts') return {accounts};
       if (name === 'ListModelApis') return {apis};
@@ -48,13 +57,10 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
 
     rejection = {reason: 'account.busy', session_count: 2, execution_count: 1};
     deleteButton('accounts').click(); await flush(); await choose(true);
-    let alert = section('accounts').querySelector('[role=alert]:not([hidden])');
-    assert(alert, 'deletion errors stay beside the account, not only above the scrolled table');
+    let alert = d.querySelector('dialog[open] [role=status]');
     assert.match(alert.textContent, /2/); assert.match(alert.textContent, /1/);
-    assert.equal(d.activeElement, alert, 'a failed deletion focuses its visible explanation');
     assert.equal(accounts.length, 1);
-    await flush();
-    assert(alert.isConnected && !alert.hidden, 'refusal and recovery stay visible after background work settles');
+    d.querySelector('dialog[open] header button').click();
     assert(!section('roles'));
     assert(!calls.some(c => c.name === 'ListBackendRoles'));
 
@@ -68,6 +74,18 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     assert([...section('apis').querySelectorAll('button')].some(b => b.textContent === '查看已接入的 AI'));
 
     rejection = null;
+    residents = ['resident_000000000001'];
+    deleteButton('accounts').click(); await flush();
+    assert.match(d.querySelector('[data-portal-confirmation]').textContent, /自动迁移并删除/);
+    await choose(false);
+    assert(!calls.some(c => c.name === 'RestartSession'));
+    const before = calls.filter(c => c.name === 'DeleteProviderAccount').length;
+    migrationError = true;
+    deleteButton('accounts').click(); await flush(); await choose(true);
+    assert.match(d.querySelector('dialog[open] [role=status]').textContent, /没有可用账号/);
+    assert.equal(calls.filter(c => c.name === 'DeleteProviderAccount').length, before);
+    d.querySelector('dialog[open] header button').click();
+    migrationError = false;
     deleteButton('accounts').click(); await flush(); await choose(true);
     const pending = calls.filter(c => c.name === 'DeleteProviderAccount').length;
     deleteButton('accounts').click(); await flush();

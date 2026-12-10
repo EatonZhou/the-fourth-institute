@@ -632,6 +632,49 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   };
   const actions = (...buttons) => { const el = node("div", undefined, {class: "backendActions"}); el.append(...buttons); return el; };
   const confirm = (title, id) => window.PortalUI.confirm({title: t(title), message: id, confirmLabel: t("删除"), tone: "danger"});
+  async function deleteAccount(id, title) {
+    const {plan} = await execute("GetProviderAccountDeletionPlan", {account_id: id});
+    if (destroyed) return false;
+    const count = t("涉及 {p0} 个 Resident，{p1} 个排队或运行中的执行。", {p0: plan.resident_count, p1: plan.execution_count});
+    if (plan.unmanaged_count || plan.other_sessions) {
+      const view = dialog(t("暂时无法删除账号"));
+      view.el.append(node("p", id), node("p", count), node("p", t("请先由有权限的管理者迁移 {p0} 个 Resident，并处理 {p1} 个独立会话绑定，然后重试。",
+        {p0: plan.unmanaged_count, p1: plan.other_sessions})));
+      view.open(); notice.textContent = t("账号已保留"); return false;
+    }
+    const rule = t("优先选择 Resident 有权使用、额度高于其阈值的同类型同模型账号，按它的账号优先级选择。开启应急切换时才继续尝试后备模型。保留对话上下文。");
+    const confirmed = await window.PortalUI.confirm({title: t(title), message: [id, count,
+      ...(plan.resident_count ? [rule, t("全部迁移成功才会删除账号。中途停止时，已迁移的 Resident 会保留新账号。")] : [])].join("\n"),
+      confirmLabel: t(plan.resident_count ? "自动迁移并删除" : "删除"), tone: "danger"});
+    if (!confirmed || destroyed) { notice.textContent = t("已取消删除"); return false; }
+    let stopped = false, completed = 0;
+    const progress = dialog(t("删除执行账号"), () => { stopped = true; });
+    const status = node("p", id, {role: "status"});
+    progress.el.append(status); progress.open();
+    try {
+      for (const resident_id of plan.resident_ids) {
+        if (stopped || destroyed) break;
+        status.textContent = t("正在迁移 {p0}（{p1}/{p2}）", {p0: resident_id, p1: completed + 1, p2: plan.resident_count});
+        let receipt = await execute("RestartSession", {resident_id, auto_recover_account: true, retiring_account_id: id});
+        const restartId = receipt.restart_id;
+        while (receipt.status === "accepted" && !stopped && !destroyed) {
+          await new Promise(resolve => setTimeout(resolve, 750));
+          if (stopped || destroyed) break;
+          receipt = await execute("GetSessionRestart", {resident_id});
+          if (receipt.restart_id !== restartId) throw new Error(t("迁移状态已更改，请重新查看删除计划。"));
+        }
+        if (stopped || destroyed) break;
+        if (receipt.status !== "completed") throw new Error(t("Resident 迁移未完成：{p0}", {p0: resident_id}));
+        completed++;
+      }
+      if (stopped || destroyed) { notice.textContent = t("已停止删除"); return false; }
+      await execute("DeleteProviderAccount", {account_id: id, registration_version: plan.version});
+      progress.close(); return true;
+    } catch (error) {
+      const message = t("已完成 {p0}/{p1} 个 Resident 的迁移。", {p0: completed, p1: plan.resident_count}) + errorText(error);
+      status.textContent = message; notice.textContent = message; return false;
+    }
+  }
   function deleteControl(title, id, instruction, argument, reload, disabled, disabledReason = "当前身份没有删除权限。") {
     const control = node("div", undefined, {class: "backendDelete"});
     const feedback = node("p", "", {role: "alert", tabindex: "-1", hidden: true});
@@ -645,8 +688,13 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     recovery.hidden = true;
     const remove = button("删除", () => void run(async () => {
       feedback.hidden = true; feedback.textContent = ""; recovery.hidden = true;
-      if (!await confirm(title, id)) { notice.textContent = t("已取消删除"); return false; }
-      await execute(instruction, {[argument]: id}); await reload();
+      if (instruction === "DeleteProviderAccount") {
+        if (!await deleteAccount(id, title)) return false;
+      } else {
+        if (!await confirm(title, id)) { notice.textContent = t("已取消删除"); return false; }
+        await execute(instruction, {[argument]: id});
+      }
+      await reload();
     }, false, {success: "已删除", errorTarget: feedback, onError: error => {
       if (error.details?.reason === "account.api_in_use") {
         recovery.dataset.section = "accounts";
