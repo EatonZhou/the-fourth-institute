@@ -269,6 +269,22 @@ def test_capabilities_are_route_scoped_paginated_and_cached(monkeypatch):
         codex_capabilities.runtime_catalog(other, "route-b")
 
 
+def test_codex_ultrafast_capability_is_shared_by_model(monkeypatch):
+    monkeypatch.setattr(codex_capabilities, "_cache", {})
+    for route, reported in (("zero", []), ("six", [{"id": "ultrafast", "name": "Ultrafast"}])):
+        client = Mock()
+        client.request.return_value = {"data": [
+            {"model": "gpt-6.2-astra", "serviceTiers": [{"id": "priority"}, *reported]},
+            {"model": "limited", "serviceTiers": []},
+            {"model": "new-model", "serviceTiers": ["ultrafast"]},
+        ]}
+        catalog = codex_capabilities.runtime_catalog(client, route)
+        tiers = catalog["service_tiers_by_model"]
+        assert [item["id"] for item in tiers["gpt-6.2-astra"]] == ["priority", "ultrafast"]
+        assert tiers["limited"] == []
+        assert tiers["new-model"] == ["ultrafast"]
+
+
 def test_turn_artifact_projection_keeps_canonical_snapshot(tmp_path, resident_record, monkeypatch):
     """本轮改动投影保存完整的 diff 和计划快照，重复投影得到同一消息"""
     resident_id = resident_record["resident_id"]

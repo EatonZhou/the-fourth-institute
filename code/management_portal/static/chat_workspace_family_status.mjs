@@ -315,7 +315,7 @@ export default (() => {
         return [settings.model || catalog?.default_model || window.PortalI18n.t("Provider default"),
           settings.reasoning_effort || window.PortalI18n.t("默认强度"),
           fields.includes("service_tier") ? catalog && !(catalog.service_tiers_by_model?.[settings.model || catalog.default_model] || []).length
-            ? window.PortalI18n.t("Fast 不支持") : settings.service_tier === "priority" ? window.PortalI18n.t("Fast 开") : window.PortalI18n.t("Fast 关") : ""].filter(Boolean).join(" · ");
+            ? window.PortalI18n.t("Fast 不支持") : settings.service_tier === "ultrafast" ? "Ultra-fast" : settings.service_tier === "priority" ? window.PortalI18n.t("Fast 开") : window.PortalI18n.t("Fast 关") : ""].filter(Boolean).join(" · ");
       };
       // A status notification may arrive between pointerdown and click. Keep
       // the table, member rows and controls connected so native link activation

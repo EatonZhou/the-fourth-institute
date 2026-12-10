@@ -11,6 +11,19 @@ _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _refreshes: dict[str, threading.Event] = {}
 
 
+# Shared model capabilities for subscription app-servers. Account model/list
+# responses can omit tiers, even for the same model and client version.
+ULTRAFAST_MODELS = frozenset({"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra"})
+
+
+def _service_tiers(model: dict[str, Any]) -> list:
+    tiers = list(model.get("serviceTiers") or [])
+    declared = {item.get("id") if isinstance(item, dict) else item for item in tiers}
+    if model["model"] in ULTRAFAST_MODELS and "ultrafast" not in declared:
+        tiers.append({"id": "ultrafast", "name": "Ultra-fast"})
+    return tiers
+
+
 def runtime_catalog(client: Any, account_id: str) -> dict[str, Any]:
     while True:
         with _lock:
@@ -59,6 +72,6 @@ def _read_catalog(client: Any, account_id: str) -> dict[str, Any]:
         "default_model": defaults["model"], "default_reasoning_effort": defaults.get("defaultReasoningEffort", ""),
         "efforts_by_model": {model["model"]: [option["reasoningEffort"] for option in model.get("supportedReasoningEfforts", [])] for model in models},
         "default_efforts_by_model": {model["model"]: model.get("defaultReasoningEffort", "") for model in models},
-        "service_tiers_by_model": {model["model"]: model.get("serviceTiers", []) for model in models},
+        "service_tiers_by_model": {model["model"]: _service_tiers(model) for model in models},
         "input_modalities_by_model": {model["model"]: model.get("inputModalities", []) for model in models},
     }
