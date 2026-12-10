@@ -65,6 +65,43 @@ def wake_on_observation(database, record):
     database.write(wake)
 
 
+def failed_checkpoints(record):
+    """Return checkpointed inputs whose current failure is a usage limit."""
+    from management_portal.execution.providers.failures import is_usage_limit_failure
+    from . import recovery_status
+
+    rid = record["resident_id"]
+    checkpoints = [entry["message_id"] for entry in input_checkpoints.checkpoints(record)
+                   if entry.get("message_id") and isinstance(entry.get("item"), dict)]
+    if not checkpoints:
+        return []
+    states = conversation_stream.get_repository().input_statuses_by_id([(rid, mid) for mid in checkpoints])
+    result = []
+    for mid in checkpoints:
+        state = states.get((rid, mid), {})
+        if state.get("state") != "failed" or not is_usage_limit_failure(state.get("error") or {}):
+            continue
+        recovery = recovery_status.recovery_entry(record, mid)
+        if not recovery.get("disabled") and int(recovery.get("attempts") or 0) < recovery_status.MAX_RECOVERY_ATTEMPTS:
+            result.append(mid)
+    return result
+
+
+def queue_failed_inputs(record, message_ids):
+    """Use the normal requeue owner while intake is still closed."""
+    import logging
+    from ..domain_ports import resident_domain_port
+    from .mailbox import MailboxConflict
+
+    rid = record["resident_id"]
+    # Requeue prepends each restored item, so visit newest to oldest.
+    for mid in reversed(message_ids):
+        try:
+            resident_domain_port.requeue(rid, rid, mid, portal_reason="quota_switch", automatic=True)
+        except (MailboxConflict, KeyError) as error:
+            logging.getLogger(__name__).info("Quota recovery skipped %s/%s: %s", rid, mid, error)
+
+
 def recover(task_id, payload):
     from .. import resident_quota_intake as observer
     from ..lifecycle import wake_execution_binding

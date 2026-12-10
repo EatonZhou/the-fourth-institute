@@ -10,14 +10,21 @@ from ..resident.account_policy import fallback_account
 from . import maintenance, storage
 
 
-def has_work(connection, rid):
+def has_work(connection, rid, *, include_active=True):
     queued = connection.execute(
         "SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1", (rid,)
     ).fetchone()
     if queued:
         return True
     _, turn = execution_storage.read(connection, [rid], content=False).get(rid, (0, {}))
-    return execution_work.is_active(turn) and not turn.get("stop_requested_at")
+    if not execution_work.is_active(turn) or turn.get("stop_requested_at"):
+        return False
+    if include_active:
+        return True
+    return bool(connection.execute(
+        "SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s AND state='queued'",
+        (rid, turn.get("user_message_id")),
+    ).fetchone())
 
 
 def preferred_account(settings, account, accounts, *, principal=""):

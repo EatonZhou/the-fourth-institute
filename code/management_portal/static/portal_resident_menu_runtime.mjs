@@ -173,7 +173,7 @@ export default (() => {
       switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
       if (!settings.auto_switch_on_quota) return;
       switchRow("switch_on_quota_close", "因额度不足暂停接单时自动换号",
-        "当前账号剩余额度低于接单阈值，且有任务正在执行或排队时，按候选顺序换号。", "menuQuotaCloseSwitch");
+        "额度暂停时，仅有正在运行的任务也准备换号。已有排队或额度失败的请求由自动账号切换总开关控制。", "menuQuotaCloseSwitch");
       function percent(key, description, fallback) {
         const row = document.createElement("label");
         row.className = "residentQuotaPercent";

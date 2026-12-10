@@ -1,4 +1,5 @@
 {
+  "额度暂停时，仅有正在运行的任务也准备换号。已有排队或额度失败的请求由自动账号切换总开关控制。": {"en": "When quota pauses intake, also prepare a switch if an input is already running. Queued inputs and quota failures follow the automatic account switching policy.", "zh-CN": "额度暂停时，仅有正在运行的任务也准备换号。已有排队或额度失败的请求由自动账号切换总开关控制。"},
   "等待复核": {"en": "Waiting for review", "zh-CN": "等待复核"},
   "Solo 请求暂未转交，等待 Steward 复核": {"en": "Solo request not yet delivered. Waiting for Steward review.", "zh-CN": "Solo 请求暂未转交，等待 Steward 复核"},
   "等待 Steward 复核转交": {"en": "Waiting for the Steward to review the transfer", "zh-CN": "等待 Steward 复核转交"},

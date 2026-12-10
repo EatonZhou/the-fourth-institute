@@ -11,8 +11,4 @@ def should_switch_closed_account(record):
     transition = str(record.get("intake_transition_id") or "")
     if record.get("intake_open") is not False or not transition.startswith("quota:"):
         return False
-    return settings.get("auto_switch_on_quota") is True and (
-        transition.startswith("quota:rejected:")
-        or (record.get("family") or {}).get("role") == "steward"
-        or settings.get("switch_on_quota_close") is True
-    )
+    return settings.get("auto_switch_on_quota") is True

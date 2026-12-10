@@ -297,7 +297,7 @@ def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
     rid, = populate(1, routes=[("codex", "one")])
     store = resident_catalog.get_catalog().state_store
     record = store.resident_record(rid)
-    record["execution_settings"] = {"auto_switch_on_quota": True, "switch_on_quota_close": True}
+    record["execution_settings"] = {"auto_switch_on_quota": False, "switch_on_quota_close": False}
     store.put_resident_record(rid, record, commit_configuration=True)
     source = {**_account("one", 1), **observation()}
     peer = _account("two", 15)
@@ -313,6 +313,9 @@ def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
     assert not calls
     peer.update(_account("two", 80))
     observer.reconcile_quota_intake()
+    assert not calls
+    store.write_resident_execution_settings(rid, {"auto_switch_on_quota": True, "switch_on_quota_close": False})
+    observer.reconcile_quota_intake(resident_ids=[rid])
     (args, kwargs), = calls
     assert args[2]["target_account"] == "two"
     assert kwargs["intake_transition_id"] == store.resident_record(rid)["intake_transition_id"]

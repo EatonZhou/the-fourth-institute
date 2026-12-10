@@ -49,6 +49,39 @@ def test_disabled_switch_waits_for_quota_without_migrating(rejected):
     assert _record(f.rid)["intake_open"] is False
 
 
+def test_enabling_switch_recovers_a_checkpointed_quota_failure(team, monkeypatch):
+    from management_portal.society_service import resident_quota_intake as observer
+    from management_portal.society_service.resident import catalog, conversation_stream, input_recovery
+    from management_portal.society_service.domain_ports import resident_domain_port
+
+    rid, mid = _failed(team, monkeypatch, error="usage limit")
+    repo = conversation_stream.get_repository()
+    repo.set_input_state(rid, mid, "failed", error={"code": "provider_usage_limit"})
+    record = _record(rid)
+    record["backend_route_id"] = "one"
+    record["execution_settings"]["auto_switch_on_quota"] = False
+    records.save_resident_record(record, commit_configuration=True)
+    input_queue_domain.commit_resident_intake_state(_record(rid), "closed", quota_close=True)
+    monkeypatch.setattr(resident_domain_port, "requeue", input_recovery.requeue)
+    calls = []
+    def switch(*args, **kwargs):
+        assert repo.input_state(rid, mid)["state"] == "queued"
+        assert _record(rid)["intake_open"] is False
+        calls.append((args, kwargs))
+        return {"status": "accepted"}
+    monkeypatch.setattr(restart, "restart_resident_session", switch)
+    source = _account("codex", "one", 0)
+    accounts = [source, _account("codex", "two", 85)]
+    record = _record(rid)
+    record["execution_settings"]["auto_switch_on_quota"] = True
+    records.save_resident_record(record, commit_configuration=True)
+    record = _record(rid)
+    assert observer._migrate_closed(catalog.get_catalog(), record, record["execution_settings"], source, accounts)
+    assert len(calls) == 1
+    assert calls[0][0][2]["target_account"] == "two"
+    assert recovery.recovery_entry(_record(rid), mid)["attempts"] == 1
+
+
 def test_no_candidate_keeps_the_binding(rejected):
     f = rejected
     f.accounts[1]["enabled"] = False

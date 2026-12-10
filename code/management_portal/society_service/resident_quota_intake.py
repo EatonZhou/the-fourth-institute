@@ -172,12 +172,9 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
 
 
 def _migrate_closed(catalog, record, settings, account, accounts):
-    from .resident import account_policy, restart_domain
+    from .resident import account_policy, quota_rejection, restart_domain
 
     rid = record["resident_id"]
-    with catalog.state_store.database.read() as connection:
-        if (record.get("family") or {}).get("role") != "steward" and not low_quota.has_work(connection, rid):
-            return
     candidate = low_quota.preferred_account(settings, account, accounts, principal=rid)
     if not candidate:
         return False
@@ -191,6 +188,15 @@ def _migrate_closed(catalog, record, settings, account, accounts):
                 or current.get("execution_settings") != settings
                 or current.get("backend_route_id") != record.get("backend_route_id")):
             return False
+        # New Provider rejections already wait in the queue. Older failures
+        # retain their checkpoint and may now join the same migration.
+        failed = quota_rejection.failed_checkpoints(current)
+        if failed:
+            quota_rejection.queue_failed_inputs(current, failed)
+        with catalog.state_store.database.read() as connection:
+            if (current.get("family") or {}).get("role") != "steward" and not low_quota.has_work(
+                    connection, rid, include_active=settings.get("switch_on_quota_close") is True):
+                return False
     receipt = restart_domain.restart_resident_session(rid, rid, {
         **options, "operation": "switch_account", "idempotency_key": "switch:" + transition,
     }, portal_reason="quota_switch", intake_transition_id=transition)

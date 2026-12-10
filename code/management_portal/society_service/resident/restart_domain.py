@@ -1058,7 +1058,9 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
             if clear_policy:
                 current.pop("credits_preparation_policy")
             resident_record_domain.save_resident_record(current, commit_configuration=clear_policy or (not failure and not cancel_requested))
-            if step["intake_transition_id"] and current.get("intake_transition_id") == step["intake_transition_id"]:
+            transition = step["intake_transition_id"]
+            transition_released = not str(transition).startswith("quota:") or not (failure or cancel_requested)
+            if transition and transition_released and current.get("intake_transition_id") == transition:
                 resident_input_queue_domain.commit_resident_intake_state(current, resident_state.INTAKE_OPEN)
             if not failure and not cancel_requested:
                 from .work_recovery import resume_after_restart, set_recovery_entry

@@ -56,7 +56,7 @@ def test_model_api_restart_defaults_to_current_api_profile(monkeypatch):
 
 @pytest.mark.parametrize(("role", "transition", "automatic", "on_close", "admitted"), [
     ("steward", "quota:sample", True, False, True),
-    ("member", "quota:sample", True, False, False),
+    ("member", "quota:sample", True, False, True),
     ("member", "quota:sample", True, True, True),
     ("member", "quota:rejected:input", True, False, True),
     ("steward", "quota:rejected:input", False, True, False),
