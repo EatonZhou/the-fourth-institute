@@ -183,6 +183,16 @@ def _service_started(title: str) -> Callable[[dict[str, Any], EventContext, Runt
     return project
 
 
+def _history_compaction(event: dict[str, Any], context: EventContext, details: RuntimeDetails) -> None:
+    progress = mapping(event.get("details"))
+    batch, total = nonnegative_int(progress.get("batch")), nonnegative_int(progress.get("total"))
+    status = progress.get("status")
+    if 0 < batch <= total and status in {"running", "completed", "failed"}:
+        details.add_update(context.detail(kind="compaction", title="Codex 压缩历史上下文",
+                                          content=f"第 {batch} / {total} 批", status=status),
+                           "history-compaction")
+
+
 def _service_completed(event: dict[str, Any], context: EventContext, details: RuntimeDetails) -> None:
     details.add(context.detail(kind="completed", title="Completed", status="completed"))
 
@@ -197,6 +207,7 @@ def _harness_completed(event: dict[str, Any], context: EventContext, details: Ru
 # Provider event as it stands.
 _EXECUTION_EVENTS = {
     "runtime_activity": _stored_activity,
+    "history_compaction": _history_compaction,
     RECOVERY_INPUT_EVENT: _harness_input,
     "provider_event": _provider_event,
     "provider_output": _provider_output,

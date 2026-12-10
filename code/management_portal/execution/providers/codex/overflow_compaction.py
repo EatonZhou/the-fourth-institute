@@ -231,18 +231,34 @@ def _compaction_windows(items, *, target_tokens=192 * 1024):
         yield window
 
 
-def _compact_windows(client, backend, route, scratch, source, cancel, *, target_tokens=192 * 1024):
+def _compact_windows(session, backend, scratch, source, *, target_tokens=192 * 1024):
+    client, cancel = session.client, session.provider_cancelled
     options = backend._compaction_wait_options()
-    for window in _compaction_windows(source, target_tokens=target_tokens):
-        for offset in range(0, len(window), 16):
-            client.request("thread/inject_items", {"threadId": scratch, "items": window[offset:offset + 16]},
-                           cancellation_requested=cancel)
-        client.compact_thread(scratch, cancellation_requested=cancel, **options)
-    client.unload_for_compaction_config(scratch, cancel)
-    compact = backend._latest_compaction(route, scratch)
-    if not compact:
-        raise RuntimeError("Provider did not persist the staged compaction")
-    return _carry_items(source, compact.replacement_history)
+    windows = list(_compaction_windows(source, target_tokens=target_tokens))
+
+    def progress(batch, status):
+        session.context.emit("history_compaction", {"batch": batch, "total": len(windows), "status": status})
+
+    batch = 0
+    try:
+        for batch, window in enumerate(windows, start=1):
+            progress(batch, "running")
+            for offset in range(0, len(window), 16):
+                client.request("thread/inject_items", {"threadId": scratch, "items": window[offset:offset + 16]},
+                               cancellation_requested=cancel)
+            client.compact_thread(scratch, cancellation_requested=cancel, **options)
+        client.unload_for_compaction_config(scratch, cancel)
+        compact = backend._latest_compaction(session.route, scratch)
+        if not compact:
+            raise RuntimeError("Provider did not persist the staged compaction")
+        carry = _carry_items(source, compact.replacement_history)
+    except Exception:
+        if batch:
+            progress(batch, "failed")
+        raise
+    if batch:
+        progress(batch, "completed")
+    return carry
 
 
 def compact_import(session, backend, items, budget):
@@ -260,7 +276,7 @@ def compact_import(session, backend, items, budget):
     if not scratch or scratch == session.thread_id:
         raise RuntimeError("Provider did not create an independent compaction thread")
     try:
-        carry = _compact_windows(client, backend, session.route, scratch, source, cancel,
+        carry = _compact_windows(session, backend, scratch, source,
                                  target_tokens=max(1, min(192 * 1024, budget // 2)))
         result = carry + items[split:]
         if approximate_value_tokens(result) > budget:
@@ -308,7 +324,7 @@ def staged_compaction(run):
             raise RuntimeError("Native window did not retain the complete staged compaction")
 
     try:
-        carry = _compact_windows(client, backend, route, scratch, source, cancel)
+        carry = _compact_windows(session, backend, scratch, source)
         install(scratch, carry)  # Exercise the native retention budget before touching the live window.
     finally:
         client.request("thread/archive", {"threadId": scratch})

@@ -93,7 +93,7 @@ def test_compaction_waiter_receives_its_failed_terminal_turn():
     assert waiter.error.turn_id == "compact"
 
 
-def test_automatic_import_compacts_prefix_only_and_archives_scratch():
+def test_automatic_import_compacts_prefix_only_and_archives_scratch(tmp_path):
     from types import SimpleNamespace
     from unittest.mock import Mock
     from management_portal.execution.providers.codex.overflow_compaction import compact_import
@@ -105,13 +105,30 @@ def test_automatic_import_compacts_prefix_only_and_archives_scratch():
     backend._latest_compaction.return_value = SimpleNamespace(replacement_history=[checkpoint])
     session = SimpleNamespace(client=client, thread_id="live", route="route", provider_cancelled=lambda: False,
                               request=SimpleNamespace(runtime_options={}, cwd="/tmp"))
+    from management_portal.execution.event_projection import append_execution_activity, execution_projection_from_path
+    path = tmp_path / "activity.jsonl"
+    updates = []
+    def emit(event_type, details):
+        append_execution_activity(path, [{"type": event_type, "details": details, "sequence": len(updates) + 1,
+                                         "created_at": f"2026-12-10T01:02:0{len(updates)}Z"}])
+        view = execution_projection_from_path(path)
+        assert view["outputs"] == []
+        [activity] = view["runtime_details"]
+        updates.append((activity["content"], activity["status"]))
+    session.context = SimpleNamespace(emit=emit)
     def user(text):
         return {"role": "user", "type": "message", "content": [{"type": "input_text", "text": text}]}
     items = [user("old history " * 5000), user("recent one"), user("recent two")]
     assert compact_import(session, backend, items, 512) == [checkpoint, *items[1:]]
+    assert updates == [("第 1 / 1 批", "running"), ("第 1 / 1 批", "completed")]
     inject, archive = client.request.call_args_list
     assert inject.args == ("thread/inject_items", {"threadId": "scratch", "items": items[:1]})
     assert archive.args == ("thread/archive", {"threadId": "scratch"})
+
+    backend._latest_compaction.return_value = None
+    with pytest.raises(RuntimeError, match="did not persist"):
+        compact_import(session, backend, items, 512)
+    assert updates[-1] == ("第 1 / 1 批", "failed")
 
 
 def test_long_imported_turn_splits_between_tool_batches():
