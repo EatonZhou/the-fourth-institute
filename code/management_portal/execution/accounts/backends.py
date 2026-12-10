@@ -8,6 +8,7 @@ module is the only place that says which key an account or API has.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable, Mapping
 
 from management_portal.resources import aibackend_store
@@ -137,6 +138,22 @@ def home_rows(actor: str, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, A
             shown.append(row)
         elif found["use"] or found["manage"]:
             shown.append({**row, "aibackend": found})
+    api_rows = [row for row in shown if row.get("details_scope") == "model_api"]
+    metadata = model_api_store.home_metadata([row["billing_account_id"] for row in api_rows])
+    for row in api_rows:
+        api_id = row["billing_account_id"]
+        api = metadata.get(api_id, {})
+        official_openai = (api.get("base_url") or "").rstrip("/") == "https://api.openai.com/v1"
+        name = (api.get("label") or "").strip()
+        if not name and re.fullmatch(r"api-[0-9a-f]{24}", api_id):
+            provider = "OpenAI" if official_openai else api.get("provider")
+            if provider:
+                name = f"{provider} · {api_id[-6:]}"
+        row["label"] = name or api_id
+        if official_openai:
+            row["balance"] = {**(row.get("balance") or {}),
+                              "billing_url": "https://platform.openai.com/settings/organization/billing/credit-grants"}
+            row["organization_credits"] = True
     return shown
 
 

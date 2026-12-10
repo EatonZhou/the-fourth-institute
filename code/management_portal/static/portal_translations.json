@@ -1,4 +1,5 @@
 {
+  "查看 OpenAI 剩余赠额": {"en": "View remaining OpenAI credits", "zh-CN": "查看 OpenAI 剩余赠额"},
   "未能读取服务商模型目录。请检查接口地址和协议后重试。": {"en": "Could not read the provider’s model catalog. Check the API URL and protocol, then retry.", "zh-CN": "未能读取服务商模型目录。请检查接口地址和协议后重试。"},
   "服务商拒绝读取模型目录。请检查 API Key 的权限。": {"en": "The provider denied catalog access. Check the API key permissions.", "zh-CN": "服务商拒绝读取模型目录。请检查 API Key 的权限。"},
   "填写接口地址和 API Key。保存时会读取服务商的模型目录。": {"en": "Enter the API URL and key. Saving retrieves the provider’s model catalog.", "zh-CN": "填写接口地址和 API Key。保存时会读取服务商的模型目录。"},

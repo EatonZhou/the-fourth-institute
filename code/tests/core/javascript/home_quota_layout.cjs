@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const functions = ['executionAccounts','accountQuotaWindowIsStale','accountQuotaWindows',
   'accountSummaryQuotaWindows','accountQuotaWarning','accountLimitStatus','refreshAccountQuotaWindows','accountQuotaWindow','accountLimitContent','accountLimitRow',
-  'accountRows','accountApiRow','accountBalanceHtml','accountSubscriptionHtml','accountCreditsHtml','accountConcurrencyRows','accountConcurrencyHtml','accountIntervalHtml','accountSettingsPending','accountThresholdHtml','loadAccountThresholds','saveAccountThreshold','renderAccountDetails'];
+  'accountRows','accountApiRow','accountBalanceHtml','accountSubscriptionHtml','accountCreditsHtml','accountBillingUrl', 'accountConcurrencyRows','accountConcurrencyHtml','accountIntervalHtml','accountSettingsPending','accountThresholdHtml','loadAccountThresholds','saveAccountThreshold','renderAccountDetails'];
 const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclaration' && functions.includes(n.id.name)).map(s=>s.source).join('\n');
 (async()=>{
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -41,6 +41,8 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
         api('stale', {status:'unavailable',display:'52.12 USD',stale:true}),
         api('unknown', {status:'not_supported'}),
         api('large', {status:'ok',display:'100000 CNY',currency:'CNY',comparison_amount:100000,comparison_currency:'CNY'}),
+        {...api('openai-grant', {billing_url:'https://platform.openai.com/settings/organization/billing/credit-grants'}),
+         label:'My OpenAI API', organization_credits:true},
         api('availability', {status:'ok',metric_kind:'availability'}),
         {account_id:'codex_one',provider:'codex',kind:'subscription_login',rate_limits:[quota('primary','5 小时',100,'codex'),quota('secondary','每周',0,'codex')]}]};
       document.querySelector('main > div').innerHTML=accountRows(data.accounts);
@@ -50,6 +52,9 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
       assert.deepEqual(await row.locator('.agent-status-window-name').allTextContents(),id==='antigravity_one'?['5 小时','每周','其他 · 5 小时','其他 · 每周','Argon']:['5 小时','每周']);
     }
     assert.deepEqual(await page.locator('[data-account-api] .agent-status-balance-value').allTextContents(),['123.45 CNY','0 USD','52.12 USD*','—','100000 CNY','—']);
+    const grant = page.locator('[data-account-api=openai-grant]');
+    assert.equal(await grant.locator('.agent-status-account-name').textContent(), 'My OpenAI API');
+    assert.match(await grant.locator('[data-account-credit-grants]').getAttribute('href'), /billing\/credit-grants$/);
     assert.equal(await page.locator('[data-account-api=deepseek] .agent-status-balance-coins i').count(),12);
     assert.equal(await page.locator('[data-account-api=large] .agent-status-balance-coins i').count(),24);
     assert.equal(await page.locator('[data-account-api="a_very_long_api_account_name"] [data-account-details]').count(),0);

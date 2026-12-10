@@ -269,11 +269,20 @@
       return subscriptions.map(accountLimitRow).join("") + (apis.length ? window.PortalI18n.html`<div class="agent-status-api-list">${apis.map(accountApiRow).join("")}</div>` : "");
     }
 
+    function accountBillingUrl(account) {
+      try {
+        const url = new URL(account?.balance?.billing_url || "");
+        return ["https:", "http:"].includes(url.protocol) ? url.href : "";
+      } catch (_) { return ""; }
+    }
+
     function accountApiRow(account) {
       const id = String(account.account_id || "");
       return window.PortalI18n.html`<div class="agent-status-account-limit agent-status-api-account" data-account-api="${esc(id)}">
-        <span class="agent-status-account-name" title="${esc(id)}">${esc(id)}</span>
-        <div class="agent-status-account-windows">${accountBalanceHtml(account) || window.PortalI18n.html`<span class="agent-status-muted" title="${window.PortalI18n.t("余额暂不可用")}">—</span>`}
+        <span class="agent-status-account-name" title="${esc(id)}">${esc(account.label || id)}</span>
+        <div class="agent-status-account-windows">${account.organization_credits && !account.balance?.display
+          ? window.PortalI18n.html`<a data-account-credit-grants href="${esc(accountBillingUrl(account))}" target="_blank" rel="noopener noreferrer">查看 OpenAI 剩余赠额</a>`
+          : accountBalanceHtml(account) || window.PortalI18n.html`<span class="agent-status-muted" title="${window.PortalI18n.t("余额暂不可用")}">—</span>`}
         ${account.capabilities?.resident_details === false ? "" : window.PortalI18n.html`<button class="portalButton is-compact agent-status-account-details" type="button" data-account-details="${esc(id)}" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-details">详情</button>`}
         </div>
       </div>`;
@@ -687,11 +696,7 @@
       </details></section>`;
       }
       const account = executionAccounts(currentAgentStatusData()).find(item => item.account_id === details.accountId);
-      let billingUrl = "";
-      try {
-        const url = new URL(account?.balance?.billing_url || "");
-        if (["https:", "http:"].includes(url.protocol)) billingUrl = url.href;
-      } catch (_) { /* Unknown billing destinations do not get a link. */ }
+      const billingUrl = accountBillingUrl(account);
       const focusedElement = details.panel.contains(document.activeElement) ? document.activeElement : null;
       const focused = focusedElement?.dataset.accountAction;
       const focusedRoute = focusedElement?.closest("[data-account-concurrency]")?.dataset.accountConcurrency;
@@ -701,7 +706,7 @@
       const focusedName = focusedElement?.name;
       if (focusedThreshold) details.thresholdFocus = {id: focusedThreshold, name: focusedName, tag: focusedControl};
       else if (focusedElement && focusedElement !== document.body) details.thresholdFocus = null;
-      details.panel.innerHTML = window.PortalI18n.html`<header><div class="account-details-title"><span>${window.PortalI18n.t("账号详情")}</span><strong id="account-details-title">${esc(details.accountId)}</strong></div><button class="portalButton is-compact" type="button" data-account-action="close" aria-label="关闭账号详情">×</button></header>
+      details.panel.innerHTML = window.PortalI18n.html`<header><div class="account-details-title"><span>${window.PortalI18n.t("账号详情")}</span><strong id="account-details-title">${esc(account?.label || details.accountId)}</strong></div><button class="portalButton is-compact" type="button" data-account-action="close" aria-label="关闭账号详情">×</button></header>
     <div class="account-details-body">${accountQuotaWarning(account, true)}<div class="account-details-overview">${accountSubscriptionHtml(account)}${accountCreditsHtml(account)}</div>${accountConcurrencyHtml(account)}${accountThresholdHtml(account)}${accountIntervalHtml(account)}${body}${details.error ? window.PortalI18n.html`<p role="alert">${esc(details.error)}</p>` : ""}${details.result ? window.PortalI18n.html`<p role="status" data-account-result>${esc(details.result)}</p>` : ""}</div>
     <footer><div class="account-details-actions"><button class="portalButton is-compact" type="button" data-account-action="refresh" ${details.loading || busy ? "disabled" : ""}>刷新</button>
       ${billingUrl ? window.PortalI18n.html`<a class="portalButton is-compact" data-account-action="billing" href="${esc(billingUrl)}" title="${esc(billingUrl)}" target="_blank" rel="noopener noreferrer">充值 / 账单</a>` : ""}

@@ -86,6 +86,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   submit(); await flush();
   assert.equal(form.elements.secret.value, '');
   const apiId = apis[0].api_id;
+  assert.equal(calls.find(c => c.name === 'CreateModelApi').args.label, 'example-api');
   assert(!form.querySelector('details, [data-backend-model-id]'));
   assert(!('models' in calls.find(c => c.name === 'CreateModelApi').args));
   assert.match(form.querySelector('[role=alert]').textContent, /接口已保存.*重试保存/);

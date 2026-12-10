@@ -77,7 +77,7 @@ DECLARATIONS = (
           "harness_protocols（上游原生协议）、compatible_harness_protocols（含本机转换的 Harness 协议）…；不含密钥"),),
        owner="execution"),
     _d("CreateModelApi", FIXED, "登记模型接口并自动登记协议兼容的执行路线；不启动模型调用。", (
-        R("api_id", description="新模型接口的 ID"),
+        R("api_id", description="新模型接口的 ID"), P("label", description="连接显示名称"),
         R("base_url", description="接口基础地址；OpenAI 通常包含 /v1，Anthropic 使用不含 /v1 的基础地址"),
         P("kind", description="主要协议：openai_compatible_chat（默认）、openai_responses、anthropic_messages 或 typesafe_system_one"),
         P("default_model", description="默认模型。与 models 同时省略时从服务商读取模型目录"), P("secret_file", description="密钥文件路径"),

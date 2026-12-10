@@ -1055,10 +1055,10 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         const compatible = state.apis.filter(item => !backend.api_protocol || (backend.api_upstream_protocols || [backend.api_protocol]).some(protocol => (item.harness_protocols || []).includes(protocol)));
         extra.append(button("新建模型 API 并接入", () => {
           if (id.value && !id.reportValidity()) return;
-          apiEditor(null, {newProvider: provider.value});
+          apiEditor(null, {newProvider: provider.value, initialLabel: id.value.trim()});
         }, !canCreateApi));
         if (compatible.length) {
-          const api = select(extra, "使用已有模型 API", "api_id", compatible.map(api => [api.api_id, `${api.api_id} · ${api.default_model}`]));
+          const api = select(extra, "使用已有模型 API", "api_id", compatible.map(api => [api.api_id, [api.label || api.api_id, api.default_model].filter(Boolean).join(" · ")]));
           api.required = true;
         } else {
           extra.append(node("p", t("还没有可用的模型 API。点击上方按钮，填写接口地址、API Key 和模型即可继续。"), {class: "backendHint"}));
@@ -1105,9 +1105,10 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       });
     });
   }
-  function apiEditor(api = null, {accountId: setupAccountId = "", newProvider = "provider_api"} = {}) {
+  function apiEditor(api = null, {accountId: setupAccountId = "", newProvider = "provider_api", initialLabel = ""} = {}) {
     const {view, form} = newEditor(api ? "编辑模型 API" : "新增模型 API");
     form.append(node("p", t(api ? "修改连接信息。API Key 留空时保留当前密钥。" : "填写接口地址和 API Key。保存时会读取服务商的模型目录。"), {class: "backendHint"}));
+    const label = field(form, "连接名称", "label", api?.label || initialLabel);
     const url = field(form, "接口基础地址（Base URL）", "base_url", api?.base_url || "", {type: "url", required: true, placeholder: "https://api.example.com/v1"});
     hint(url, "复制服务商提供的 API 基础地址，不是官网或聊天网页；不要附加 /chat/completions。");
     const secret = field(form, "API Key（密钥）", "secret", "", {type: "password", autocomplete: "new-password"});
@@ -1140,10 +1141,11 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
           try {
             result = saved ? await execute("UpdateModelApi", {api_id: apiId, changes: {}})
               : await execute("CreateModelApi", {api_id: apiId, base_url: url.value.trim(), kind: primary.value,
+                ...(label.value.trim() ? {label: label.value.trim()} : {}),
                 ...(secret.value ? {secret: secret.value} : {})});
           } catch (error) {
             if (error.details?.reason === "model_api.routes_incomplete") {
-              saved = true; secret.value = ""; url.disabled = secret.disabled = primary.disabled = true;
+              saved = true; secret.value = ""; label.disabled = url.disabled = secret.disabled = primary.disabled = true;
             }
             throw error;
           }
@@ -1158,7 +1160,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     const models = modelCatalog(form, api);
     const declaredModels = JSON.stringify(models.read(false).models);
     const options = advanced(form);
-    field(options, "连接名称", "api_id", api.api_id, {readOnly: true});
+    field(options, "API ID", "api_id", api.api_id, {readOnly: true});
     const provider = field(options, "服务商名称（可选）", "provider", api?.provider || "", {placeholder: "example-provider"});
     hint(provider, "仅用于标记接口来源，不是登录账号；填写服务商名称即可。");
     const path = field(options, "服务器上的密钥文件路径（可选）", "secret_file", api?.secret_file || "");
@@ -1244,6 +1246,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       try { catalog = models.read(); }
       catch (error) { form.querySelector('[role="alert"]').textContent = errorText(error); return; }
       const changes = {provider: provider.value.trim(), base_url: url.value.trim(), default_model: catalog.default_model, enabled: enabled.checked};
+      if (label.value.trim() !== (api.label || "")) changes.label = label.value.trim();
       if (primary.value !== api.kind) changes.kind = primary.value;
       if (JSON.stringify(catalog.models) !== declaredModels) changes.models = catalog.models;
       if (protocolState() !== declaredProtocols) {
@@ -1371,7 +1374,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       const header = node("header"), identity = node("div", undefined, {class: "backendApiIdentity"});
       identity.append(node("h3", api?.default_model || apiId));
       if (api?.base_url) identity.append(node("p", api.base_url, {class: "backendHint"}));
-      identity.append(node("small", t("连接名称：{p0}", {p0: apiId})));
+      identity.append(node("small", t("连接名称：{p0}", {p0: api?.label || apiId})));
       const otherModels = (api?.models || []).filter(model => model.enabled !== false && model.id !== api.default_model).map(model => model.id);
       if (otherModels.length) identity.append(node("small", t("其他模型：{p0}", {p0: otherModels.join("、")})));
       const controls = actions();
@@ -1408,7 +1411,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         catch (_) { result.textContent = t("连接失败，请检查模型与凭据配置。"); }
         finally { test.disabled = false; }
       }, api.enabled === false);
-      return {cells: [api.api_id, api.provider, api.base_url, api.default_model, [t(api.enabled === false ? "已停用" : "已启用"), useScopeLabel(api.aibackend)].filter(Boolean).join(" · "), actions(
+      return {cells: [api.label || api.api_id, api.provider, api.base_url, api.default_model, [t(api.enabled === false ? "已停用" : "已启用"), useScopeLabel(api.aibackend)].filter(Boolean).join(" · "), actions(
         button("编辑", () => apiEditor(api), !manages(api)), test, result,
         ...(manages(api) && api.aibackend?.aibackend_id ? [button("使用范围", () => useScopeEditor(api.aibackend, api.api_id))] : []),
         deleteControl("删除模型 API？", api.api_id, "DeleteModelApi", "api_id", () => refresh("apis"), !manages(api)))]};

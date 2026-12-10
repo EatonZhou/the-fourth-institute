@@ -82,6 +82,15 @@ def apis():
                 for row in connection.execute("SELECT * FROM apis ORDER BY position,api_id")]
 
 
+def home_metadata(api_ids):
+    """Read only display fields for API connections already visible on Home."""
+    if not api_ids:
+        return {}
+    with database().read() as connection:
+        rows = connection.execute("SELECT api_id,label,provider,base_url FROM apis WHERE api_id=ANY(%s)", (api_ids,))
+        return {row["api_id"]: dict(row) for row in rows}
+
+
 def route_bindings(api_id):
     return route_bindings_many([api_id])[api_id]
 
