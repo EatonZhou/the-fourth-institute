@@ -31,3 +31,65 @@ def test_refresh_cache_without_registration_database(monkeypatch, tmp_path):
     assert result['errors']==[]
     assert result['paper_count']==1
     assert json.loads(cache.read_text())['papers'][0]['title']=='Fixture'
+
+
+def test_progress_report_recovers_after_directory_lock_timeout(monkeypatch, tmp_path):
+    import psycopg
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+
+    path = tmp_path / 'ccf' / 'refresh.json'
+    venue = {'dblp_conf_key': 'fixture', 'rank': 'A'}
+    fetches = []
+
+    def papers(params):
+        if params.get('refresh'):
+            fetches.append(params['year'])
+        return {'count': 7}
+
+    queue = get_directory_cleanup_store()
+    write_cache = paper_ccf._write_cache
+    lock = queue.lock
+    timeouts = []
+
+    def contended_write(target, report):
+        if report['paper_count'] == 7 and not timeouts:
+            with psycopg.connect(queue.database.dsn) as blocker:
+                lock(blocker)
+                def short_wait(connection):
+                    connection.execute("SET LOCAL lock_timeout = '100ms'")
+                    lock(connection)
+                with monkeypatch.context() as patch:
+                    patch.setattr(queue, 'lock', short_wait)
+                    try:
+                        write_cache(target, report)
+                    except psycopg.errors.LockNotAvailable as exc:
+                        timeouts.append(exc.sqlstate)
+                        raise
+        else:
+            write_cache(target, report)
+
+    monkeypatch.setattr(paper_ccf, 'CCF_REFRESH_REPORT_PATH', path)
+    monkeypatch.setattr(paper_ccf, '_ccf_catalog', lambda **kwargs: [venue])
+    monkeypatch.setattr(paper_ccf, '_dblp_entries_for_venue', lambda *a, **kw: [{'year': 2025}])
+    monkeypatch.setattr(paper_ccf, 'ccf_papers_cache', papers)
+    monkeypatch.setattr(paper_ccf, '_write_cache', contended_write)
+    result = paper_ccf.refresh_ccf_cache()
+    assert timeouts == ['55P03']
+    assert fetches == ['2025']
+    assert result['finished_at'] and result['paper_count'] == 7 and result['errors'] == []
+    assert json.loads(path.read_text()) == result
+
+
+def test_refresh_report_propagates_persistent_lock_timeout(monkeypatch):
+    import pytest
+    from psycopg.errors import LockNotAvailable
+
+    def locked(path, report):
+        raise LockNotAvailable("busy")
+
+    delays = []
+    monkeypatch.setattr(paper_ccf, '_write_cache', locked)
+    monkeypatch.setattr(paper_ccf.time, 'sleep', delays.append)
+    with pytest.raises(LockNotAvailable):
+        paper_ccf._write_refresh_report({})
+    assert delays == [1, 2]

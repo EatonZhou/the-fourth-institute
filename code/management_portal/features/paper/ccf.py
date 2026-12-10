@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime
 import html as html_lib
+import logging
 import os
 from pathlib import Path
 import re
 import time
+
+from psycopg.errors import LockNotAvailable
 
 from management_common.limit_contract import normalize_optional_limit
 from management_portal.features.paper import state_store as paper_state_store
@@ -453,6 +456,23 @@ def register_ccf_dblp_paper(payload: dict, actor: str) -> dict:
     }, actor)
 
 
+def _write_refresh_report(report: dict) -> None:
+    # Retention may time out on the directory cleanup lock at lease entry or
+    # exit. Replacing the same report is idempotent, even after the file write.
+    for attempt in range(3):
+        try:
+            _write_cache(CCF_REFRESH_REPORT_PATH, report)
+            return
+        except LockNotAvailable:
+            if attempt == 2:
+                raise
+            delay = 2 ** attempt
+            logging.getLogger(__name__).warning(
+                "CCF refresh report lock timed out; retrying in %s s", delay
+            )
+            time.sleep(delay)
+
+
 def refresh_ccf_cache(
     *,
     latest_years: int | None = 2,
@@ -501,8 +521,7 @@ def refresh_ccf_cache(
         "skipped_before_min_year": 0,
         "errors": [],
     }
-    CCF_REFRESH_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _write_cache(CCF_REFRESH_REPORT_PATH, report)
+    _write_refresh_report(report)
     for venue in venues:
         conf_key = str(venue.get("dblp_conf_key") or "").strip()
         if not conf_key:
@@ -519,8 +538,7 @@ def refresh_ccf_cache(
         venue_rank = str(venue.get("rank") or "").strip().upper()
         if auto_paper_ranks and venue_rank not in auto_paper_ranks:
             report["skipped_by_rank"] += len(selected_entries)
-            CCF_REFRESH_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _write_cache(CCF_REFRESH_REPORT_PATH, report)
+            _write_refresh_report(report)
             continue
         for year_entry in selected_entries:
             entry_id = str(year_entry.get("entry_id") or year_entry.get("year") or year_entry.get("issue") or "").strip()
@@ -545,11 +563,8 @@ def refresh_ccf_cache(
                 report["errors"].append({"venue": conf_key, "entry_id": entry_id, "stage": "papers", "error": str(exc)})
             if delay_seconds:
                 time.sleep(delay_seconds)
-            CCF_REFRESH_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _write_cache(CCF_REFRESH_REPORT_PATH, report)
-        CCF_REFRESH_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _write_cache(CCF_REFRESH_REPORT_PATH, report)
+            _write_refresh_report(report)
+        _write_refresh_report(report)
     report["finished_at"] = _now()
-    CCF_REFRESH_REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _write_cache(CCF_REFRESH_REPORT_PATH, report)
+    _write_refresh_report(report)
     return report
