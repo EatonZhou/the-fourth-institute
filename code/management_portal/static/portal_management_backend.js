@@ -636,16 +636,20 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     const {plan} = await execute("GetProviderAccountDeletionPlan", {account_id: id});
     if (destroyed) return false;
     const count = t("涉及 {p0} 个 Resident，{p1} 个排队或运行中的执行。", {p0: plan.resident_count, p1: plan.execution_count});
-    if (plan.unmanaged_count || plan.other_sessions) {
+    const keepAccount = Boolean(plan.unmanaged_count || plan.other_sessions);
+    const blockers = t("仍有 {p0} 个 Resident 需要其他管理者迁移，{p1} 个独立会话需要单独处理。", {p0: plan.unmanaged_count, p1: plan.other_sessions});
+    if (keepAccount && !plan.resident_ids.length) {
       const view = dialog(t("暂时无法删除账号"));
-      view.el.append(node("p", id), node("p", count), node("p", t("请先由有权限的管理者迁移 {p0} 个 Resident，并处理 {p1} 个独立会话绑定，然后重试。",
-        {p0: plan.unmanaged_count, p1: plan.other_sessions})));
+      view.el.append(node("p", id), node("p", count), node("p", blockers));
       view.open(); notice.textContent = t("账号已保留"); return false;
     }
     const rule = t("优先选择 Resident 有权使用、额度高于其阈值的同类型同模型账号，按它的账号优先级选择。开启应急切换时才继续尝试后备模型。保留对话上下文。");
+    const moveLabel = keepAccount ? "迁移可管理的 Resident" : "自动迁移并删除";
     const confirmed = await window.PortalUI.confirm({title: t(title), message: [id, count,
-      ...(plan.resident_count ? [rule, t("全部迁移成功才会删除账号。中途停止时，已迁移的 Resident 会保留新账号。")] : [])].join("\n"),
-      confirmLabel: t(plan.resident_count ? "自动迁移并删除" : "删除"), tone: "danger"});
+      ...(keepAccount ? [blockers, t("此次只迁移可管理的 Resident，账号会保留。")] : []),
+      ...(plan.resident_count ? [rule] : []),
+      ...(!keepAccount && plan.resident_count ? [t("全部迁移成功才会删除账号。中途停止时，已迁移的 Resident 会保留新账号。")] : [])].join("\n"),
+      confirmLabel: t(plan.resident_count ? moveLabel : "删除"), tone: "danger"});
     if (!confirmed || destroyed) { notice.textContent = t("已取消删除"); return false; }
     let stopped = false, completed = 0;
     const progress = dialog(t("删除执行账号"), () => { stopped = true; });
@@ -654,7 +658,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     try {
       for (const resident_id of plan.resident_ids) {
         if (stopped || destroyed) break;
-        status.textContent = t("正在迁移 {p0}（{p1}/{p2}）", {p0: resident_id, p1: completed + 1, p2: plan.resident_count});
+        status.textContent = t("正在迁移 {p0}（{p1}/{p2}）", {p0: resident_id, p1: completed + 1, p2: plan.resident_ids.length});
         let receipt = await execute("RestartSession", {resident_id, auto_recover_account: true, retiring_account_id: id});
         const restartId = receipt.restart_id;
         while (receipt.status === "accepted" && !stopped && !destroyed) {
@@ -668,10 +672,14 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         completed++;
       }
       if (stopped || destroyed) { notice.textContent = t("已停止删除"); return false; }
+      if (keepAccount) {
+        const message = t("已迁移 {p0} 个 Resident。账号已保留。", {p0: completed}) + blockers;
+        status.textContent = message; notice.textContent = message; return false;
+      }
       await execute("DeleteProviderAccount", {account_id: id, registration_version: plan.version});
       progress.close(); return true;
     } catch (error) {
-      const message = t("已完成 {p0}/{p1} 个 Resident 的迁移。", {p0: completed, p1: plan.resident_count}) + errorText(error);
+      const message = t("已完成 {p0}/{p1} 个 Resident 的迁移。", {p0: completed, p1: plan.resident_ids.length}) + errorText(error);
       status.textContent = message; notice.textContent = message; return false;
     }
   }

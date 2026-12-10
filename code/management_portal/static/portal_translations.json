@@ -1,7 +1,10 @@
 {
+  "仍有 {p0} 个 Resident 需要其他管理者迁移，{p1} 个独立会话需要单独处理。": {"en": "{p0} Residents need another manager. {p1} independent sessions must be handled separately.", "zh-CN": "仍有 {p0} 个 Resident 需要其他管理者迁移，{p1} 个独立会话需要单独处理。"},
+  "此次只迁移可管理的 Resident，账号会保留。": {"en": "This moves the Residents you manage and keeps the account.", "zh-CN": "此次只迁移可管理的 Resident，账号会保留。"},
+  "迁移可管理的 Resident": {"en": "Migrate managed Residents", "zh-CN": "迁移可管理的 Resident"},
+  "已迁移 {p0} 个 Resident。账号已保留。": {"en": "Moved {p0} Residents. The account has been retained.", "zh-CN": "已迁移 {p0} 个 Resident。账号已保留。"},
   "涉及 {p0} 个 Resident，{p1} 个排队或运行中的执行。": {"en": "{p0} Residents affected. {p1} executions queued or running.", "zh-CN": "涉及 {p0} 个 Resident，{p1} 个排队或运行中的执行。"},
   "暂时无法删除账号": {"en": "Account deletion is blocked", "zh-CN": "暂时无法删除账号"},
-  "请先由有权限的管理者迁移 {p0} 个 Resident，并处理 {p1} 个独立会话绑定，然后重试。": {"en": "{p0} Residents require another manager. {p1} independent sessions need to be moved separately. Retry after these references are cleared.", "zh-CN": "请先由有权限的管理者迁移 {p0} 个 Resident，并处理 {p1} 个独立会话绑定，然后重试。"},
   "账号已保留": {"en": "Account retained", "zh-CN": "账号已保留"},
   "优先选择 Resident 有权使用、额度高于其阈值的同类型同模型账号，按它的账号优先级选择。开启应急切换时才继续尝试后备模型。保留对话上下文。": {"en": "Each Resident keeps its context. Eligible accounts must allow the Resident and exceed its quota threshold. Its account order applies within the same account type and model. Fallback models are used only when emergency switching is enabled.", "zh-CN": "优先选择 Resident 有权使用、额度高于其阈值的同类型同模型账号，按它的账号优先级选择。开启应急切换时才继续尝试后备模型。保留对话上下文。"},
   "全部迁移成功才会删除账号。中途停止时，已迁移的 Resident 会保留新账号。": {"en": "The account is deleted after all moves succeed. If the process stops, completed moves are kept.", "zh-CN": "全部迁移成功才会删除账号。中途停止时，已迁移的 Resident 会保留新账号。"},

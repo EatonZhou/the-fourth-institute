@@ -15,9 +15,9 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     let accounts = [{aibackend: {manage: true}, account_id: 'my-ai', provider: 'provider_api', kind: 'api_profile', enabled: true,
       registration_version: 1, config: {api_id: 'my-api'}, registration: {version: 1, enabled: true, config: {api_id: 'my-api'}}}];
     let apis = [{aibackend: {manage: true}, api_id: 'my-api', provider: 'deepseek', default_model: 'test-model', enabled: true}];
-    let rejection = null, finishDelete, residents = [], migrationError = false;
+    let rejection = null, finishDelete, residents = [], migrationError = false, otherSessions = 0;
     const plan = () => ({resident_ids: residents, resident_count: residents.length, unmanaged_count: 0,
-      execution_count: 0, other_sessions: 0, version: 1});
+      execution_count: 0, other_sessions: otherSessions, version: 1});
     w.PortalInstructionClient = {execute: async (name, args) => {
       calls.push({name, args});
       if (name === 'GetProviderAccountDeletionPlan') return {plan: plan()};
@@ -86,6 +86,14 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     assert.equal(calls.filter(c => c.name === 'DeleteProviderAccount').length, before);
     d.querySelector('dialog[open] header button').click();
     migrationError = false;
+    otherSessions = 1;
+    deleteButton('accounts').click(); await flush();
+    assert.match(d.querySelector('[data-portal-confirmation]').textContent, /迁移可管理的 Resident/);
+    await choose(true);
+    assert.match(d.querySelector('dialog[open] [role=status]').textContent, /已迁移 1 个 Resident。账号已保留/);
+    assert.equal(calls.filter(c => c.name === 'DeleteProviderAccount').length, before);
+    d.querySelector('dialog[open] header button').click();
+    otherSessions = 0;
     deleteButton('accounts').click(); await flush(); await choose(true);
     const pending = calls.filter(c => c.name === 'DeleteProviderAccount').length;
     deleteButton('accounts').click(); await flush();
