@@ -11,7 +11,7 @@ def index(inv):
     result = resource_views.knowledge_index(
         active_only=inv.argument("active_only", True), semantic_search_id=inv.argument("semantic", ""),
         offset=args.get("offset", 0), limit=inv.argument("limit"), refresh=inv.argument("refresh", False),
-        wait_seconds=inv.argument("wait", 0), excluded_resource_types=("skill", "experiment") if inv.argument("exclude_specialized") else (),
+        excluded_resource_types=("skill", "experiment") if inv.argument("exclude_specialized") else (),
         actor=inv.caller, service=get_resource_service())
     page = result["page"]
     if page["has_more"]:

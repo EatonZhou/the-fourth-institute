@@ -49,17 +49,11 @@ def signature(row):
 
 
 def get_setup(inv):
-    from .login import get_login_state, login_store
+    from .login import observed_login_state
     row = account(inv.argument("account_id"))
-    preparation = provider_updates.preparation_status(row["provider"])
+    preparation = provider_updates.observed_preparation(row["provider"])
     runtime_ready = preparation["status"] == "ready"
-    if not runtime_ready and row["kind"] == "subscription_login":
-        login = login_store().login_state(row["account_id"], default="unavailable")
-    else:
-        try:
-            login = get_login_state(row)
-        except InstructionError:
-            login = "unavailable"
+    login = observed_login_state(row)
     definition = AGENT_PROVIDERS.get(row["provider"])
     result = {"account_id": row["account_id"], "provider": row["provider"], "enabled": row["enabled"],
               "runtime_ready": runtime_ready, "preparation": preparation,
@@ -67,7 +61,13 @@ def get_setup(inv):
               "operations": sorted(definition.operations) if definition else [],
               "models": [], "default_model": "", "catalog_error": ""}
     try:
-        info = catalog(row)
+        if row["kind"] == "subscription_login" and row["provider"] in {"codex", "kimi"}:
+            from ..isa import observed_account_catalog
+            info = observed_account_catalog(row["account_id"]) if runtime_ready else {}
+            if not info.get("models"):
+                result["catalog_error"] = "尚无模型目录观察。"
+        else:
+            info = catalog(row)
         result.update(models=info.get("models", []), default_model=info.get("default_model", ""))
     except Exception as exc:
         # Expected before the runtime is prepared; afterwards it needs a look.

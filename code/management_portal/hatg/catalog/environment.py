@@ -140,17 +140,17 @@ DECLARATIONS = (
         R("quota_model_defaults", "array", description="现有目录中的备用组合、默认顺序及勾选状态"),
         R("default_routes", "object", description="Provider 到默认执行路由 ID 的映射")), owner="execution"),
     _d("ListProviders", FIXED, "列出 Provider、账号种类、能力与运行时状态。", (
-        P("refresh", "boolean", "检查可用版本并保存观察；不安装或激活运行时"),
+        P("refresh", "boolean", "请求后台检查可用版本，本次返回已发布的版本观察"),
         P("include_runtime", "boolean", "默认 true；false 只读接入目录，不探测版本或准备状态，并忽略 refresh"),
-    ), (R("providers", "array", "Provider：provider、title、kinds（当前主机可新增的账号种类）、capabilities、runtime（已装与可用版本）、"
+    ), (R("providers", "array", "Provider：provider、title、kinds（当前主机可新增的账号种类）、capabilities、runtime（已发布的已装与可用版本，refreshing 为 true 时可再次读取）、"
           "default_route_id、account_count；capabilities.account 列出按账号类型声明的操作和字段 schema；允许新增账号时附订阅账号的 account_directory_prefix（含末尾路径分隔符）"),), owner="execution"),
     _d("GetProviderAccountSetup", ACCOUNT, "读取账号的运行环境、授权、模型与声明能力。", (
         R("account_id", description="执行账号 ID"),
-    ), (R("setup", "object", "运行环境、准备进度、授权状态、模型目录与工具能力；尚未执行测试"),), owner="execution"),
+    ), (R("setup", "object", "运行环境、准备进度、授权状态、模型目录与工具能力；preparation.status 为 checking 时稍后重读"),), owner="execution"),
     _d("GetProviderAccountConfiguration", ACCOUNT, "读取 Provider 声明的原生账号配置摘要与版本；跳过密钥和完整配置。", (
         R("account_id", description="已登记且支持原生配置的账号"),
         P("include_provider_references", "boolean", "在能力支持时检查相关原生持久会话引用。默认不查"),
-    ), (R("configuration", "object", "账号标识、配置版本与 Provider 声明的可公开字段"),), owner="execution"),
+    ), (R("configuration", "object", "当前配置快照含账号标识、配置版本与可公开字段；status 为 loading 或 unavailable 时可稍后重读"),), owner="execution"),
     _d("UpdateProviderAccountConfiguration", ACCOUNT, "按调用信封 expected_version 条件更新 Provider 声明的原生账号配置。版本取配置读取结果。", (
         R("account_id", description="已登记且支持原生配置的账号"),
         R("changes", "object", "仅包含 Provider 声明的可写字段，按账号原生配置 schema 进行验证"),
@@ -172,7 +172,7 @@ DECLARATIONS = (
     ), (R("session", "object", "提交授权材料后的" + LOGIN_SESSION),), mutates=True, target="account_id", owner="execution"),
     _d("GetProviderAccountLogin", ACCOUNT, "读取登录会话和账号认证状态。", (R("account_id", description="执行账号 ID"),),
        (R("session", "any", "登录会话；尚未开始时为 null"),
-        R("login_state", description="账号认证状态：logged_in、login_expired 或 logged_out"),
+        R("login_state", description="账号认证观察：logged_in、login_expired、logged_out 或 unavailable（尚无观察）"),
         P("login_options", "object", "Provider 声明的封闭 JSON Schema（schema）及当前选项（values）")),
        owner="execution"),
     _d("CancelProviderAccountLogin", ACCOUNT, "取消订阅账号登录并结束登录进程。", (R("account_id", description="执行账号 ID"),),

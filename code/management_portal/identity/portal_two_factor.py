@@ -162,8 +162,7 @@ class PortalTwoFactorStore:
         return hmac.new(key, b"recovery\0" + normalized.encode("ascii"), hashlib.sha256).hexdigest()
 
     def status(self, username: str) -> dict:
-        with self._locked():
-            record = self._load()["users"].get(str(username or "").strip())
+        record = self._load()["users"].get(str(username or "").strip())
         if not isinstance(record, dict):
             return {"enabled": False, "enabled_at": None, "recovery_codes_remaining": 0}
         return {

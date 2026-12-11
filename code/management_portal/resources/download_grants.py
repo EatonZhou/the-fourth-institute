@@ -35,7 +35,7 @@ def _register(path, token, record):
 def write(root, token, record):
     path = _path(root, token)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _register(path, token, record)
+    _expiry(record)
     atomic_json(path, record)
 
 
@@ -54,7 +54,7 @@ def read(root, token, caller, now):
 
 
 def reconcile(root):
-    """Adopt pre-registration grant files into the same expiry owner.
+    """Register published grants for expiry during directory maintenance.
 
     Existing records remain valid until their original deadline; retries never
     extend it. This is also safe after a writer stops before publishing its file.

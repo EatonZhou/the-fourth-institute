@@ -5,7 +5,9 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json, canonical_json_digest
 import hashlib
 from dataclasses import dataclass
-import threading
+import os
+from _thread import start_new_thread
+from queue import Empty, SimpleQueue
 import time
 import weakref
 from management_common.memory_observation import json_footprint
@@ -52,111 +54,113 @@ def definition_refresh_signature(lineage: dict[str, Any]) -> str:
 
 class LineageReadCache:
     def __init__(self, *, ttl_seconds: float = 5.0, max_entries: int = 128) -> None:
-        self._lock = threading.RLock()
         self._ttl_seconds = ttl_seconds
         self._max_entries = max_entries
-        self._build_locks = weakref.WeakValueDictionary()
-        self._expiry_timer: threading.Timer | None = None
-        self._expiry_token: object | None = None
+        self._workers: dict[int, SimpleQueue] = {}
         self._records: dict[str, dict[CacheKey, dict[str, Any]]] = {
             "state": {}, "view": {}, "message_counts": {},
         }
 
-    def build_lock(self, kind: str, key: CacheKey) -> threading.RLock:
-        # Only equal reads share a calculation lock. The cache-wide lock never
-        # covers storage/RPC work; unused calculation locks leave no entries.
-        with self._lock:
-            lock = self._build_locks.get((kind, key))
-            if lock is None:
-                lock = threading.RLock()
-                self._build_locks[(kind, key)] = lock
-            return lock
+    def _start_expiry(self) -> None:
+        pid = os.getpid()
+        if pid in self._workers:
+            return
+        wakeup = SimpleQueue()
+        if self._workers.setdefault(pid, wakeup) is wakeup:
+            # A cache publisher does not join a Thread.start() startup handshake.
+            owner = weakref.ref(self, lambda _: wakeup.put(None))
+            try:
+                start_new_thread(self._expire, (owner, pid, wakeup))
+            except RuntimeError:
+                self._workers.pop(pid, None)
+                raise
+
+    def _purge_expired(self) -> float | None:
+        deadline = None
+        now = time.monotonic()
+        for records in self._records.values():
+            for key, slot in records.copy().items():
+                if "payload" not in slot:
+                    continue
+                expires = slot["expires_at"]
+                if expires <= now:
+                    if records.get(key) is slot:
+                        records.pop(key, None)
+                elif deadline is None or expires < deadline:
+                    deadline = expires
+        return deadline
 
     @staticmethod
-    def _expire(owner: weakref.ReferenceType[LineageReadCache], token: object) -> None:
-        cache = owner()
-        if cache is None:
-            return
-        with cache._lock:
-            if cache._expiry_token is not token:
+    def _expire(owner: weakref.ReferenceType[LineageReadCache], pid: int, wakeup: SimpleQueue) -> None:
+        while (cache := owner()) is not None:
+            deadline = cache._purge_expired()
+            if deadline is None:
+                cache._workers.pop(pid, None)
+                if any("payload" in slot for records in cache._records.values()
+                       for slot in records.copy().values()):
+                    cache._start_expiry()
                 return
-            cache._expiry_timer = None
-            cache._expiry_token = None
-            cache._purge_expired(time.monotonic())
-            cache._schedule_expiry()
-
-    def _purge_expired(self, now: float) -> None:
-        for cache in self._records.values():
-            for key in [key for key, record in cache.items() if record['expires_at'] <= now]:
-                del cache[key]
-
-    def _schedule_expiry(self) -> None:
-        # At most one timer per cache, holding only a weak owner reference.
-        # Expiration must also release projections when a worker goes idle.
-        if self._expiry_timer is not None:
-            return
-        deadline = min((record['expires_at'] for cache in self._records.values()
-                        for record in cache.values()), default=None)
-        if deadline is not None:
-            token = object()
-            timer = threading.Timer(max(0.001, deadline - time.monotonic()),
-                                    self._expire, args=(weakref.ref(self), token))
-            timer.name = 'lineage-read-cache-expiry'
-            timer.daemon = True
-            self._expiry_timer = timer
-            self._expiry_token = token
-            timer.start()
-
-    def _cancel_if_empty(self) -> None:
-        if not any(self._records.values()) and self._expiry_timer is not None:
-            self._expiry_timer.cancel()
-            self._expiry_timer = None
-            self._expiry_token = None
+            del cache
+            try:
+                wakeup.get(timeout=max(0, deadline - time.monotonic()))
+            except Empty:
+                pass
 
     def get(self, kind: str, key: CacheKey, fingerprint: object) -> dict[str, Any] | None:
-        with self._lock:
-            record = self._records[kind].get(key)
-            if record and record['expires_at'] <= time.monotonic():
-                del self._records[kind][key]
-                self._cancel_if_empty()
-                return None
-            if not record or record.get("fingerprint") != fingerprint:
-                return None
-            return record
+        slot = self._records[kind].get(key)
+        if slot and slot["expires_at"] > time.monotonic() and slot.get("fingerprint") == fingerprint:
+            return slot.get("payload")
+        return None
 
-    def put(self, kind: str, key: CacheKey, value: dict[str, Any]) -> None:
-        with self._lock:
-            self._purge_expired(time.monotonic())
-            cache = self._records[kind]
-            if key not in cache and len(cache) >= self._max_entries:
-                oldest = sorted(cache, key=lambda item: float(cache[item].get("expires_at") or 0))[
-                    : max(1, self._max_entries // 4)
-                ]
-                for item in oldest:
-                    cache.pop(item, None)
-            cache[key] = {**value, "expires_at": time.monotonic() + self._ttl_seconds}
-            self._schedule_expiry()
+    def _reserve(self, kind: str, key: CacheKey) -> dict[str, Any]:
+        records = self._records[kind]
+        slot = {"expires_at": time.monotonic() + self._ttl_seconds}
+        records[key] = slot
+        if len(records) > self._max_entries:
+            oldest = sorted(records.copy().items(), key=lambda item: item[1]["expires_at"])
+            for victim, previous in oldest[:max(1, self._max_entries // 4)]:
+                if records.get(victim) is previous:
+                    records.pop(victim, None)
+        return slot
+
+    def load(self, kind: str, key: CacheKey, fingerprint: object,
+             build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        payload = self.get(kind, key, fingerprint)
+        if payload is not None:
+            return payload
+        # Each miss owns a slot. A later miss or invalidation detaches it.
+        slot = self._reserve(kind, key)
+        try:
+            payload = build()
+        except BaseException:
+            if self._records[kind].get(key) is slot:
+                self._records[kind].pop(key, None)
+            raise
+        slot.update(payload=payload, fingerprint=fingerprint, expires_at=time.monotonic() + self._ttl_seconds)
+        self._start_expiry()
+        return payload
 
     def invalidate(self, lineage_id: str) -> None:
-        with self._lock:
-            for cache in self._records.values():
-                for key in [key for key in cache if key[1] == lineage_id]:
-                    cache.pop(key, None)
-            self._cancel_if_empty()
+        for records in self._records.values():
+            for key in records.copy():
+                if key[1] == lineage_id:
+                    records.pop(key, None)
 
     def clear(self, kind: str) -> None:
-        with self._lock:
-            self._records[kind].clear()
-            self._cancel_if_empty()
+        self._records[kind].clear()
+        worker = self._workers.get(os.getpid())
+        if worker is not None:
+            worker.put(None)
 
     def diagnostics(self) -> dict:
         """Inspect only this owner's completed cache records, within a budget."""
         now = time.monotonic()
-        with self._lock:
-            records = [record for cache in self._records.values() for record in cache.values()]
-            kinds = {kind: {'entries': len(cache),
-                           'expired': sum(record['expires_at'] <= now for record in cache.values())}
-                     for kind, cache in self._records.items()}
+        records = []
+        kinds = {}
+        for kind, cache in self._records.items():
+            slots = [slot for slot in cache.copy().values() if "payload" in slot]
+            kinds[kind] = {"entries": len(slots), "expired": sum(s["expires_at"] <= now for s in slots)}
+            records.extend(slots)
         return {'kinds': kinds, 'max_entries_per_kind': self._max_entries,
                 'ttl_seconds': self._ttl_seconds, **json_footprint(records)}
 
@@ -249,17 +253,13 @@ def current_lineage_view_for_read(
     lineage = ports.snapshot_for_read(lineage_id, actor_id)
     cache_key = ports.cache_key(lineage_id, actor_id)
     fingerprint = ports.fingerprint(lineage)
-    cached = ports.cache.get("state", cache_key, fingerprint)
-    if cached:
-        lineage = ports.clone_json(cached["lineage"])
-    else:
+
+    def project_state():
         ports.project_titles(lineage)
-        ports.cache.put("state", cache_key, {
-            "fingerprint": fingerprint, "lineage": ports.clone_json(lineage),
-        })
-    cached = ports.cache.get("view", cache_key, fingerprint)
-    if cached:
-        return lineage, ports.clone_json(cached["view"])
-    view = ports.verified_view(lineage, actor_id)
-    ports.cache.put("view", cache_key, {"fingerprint": fingerprint, "view": ports.clone_json(view)})
-    return lineage, view
+        return lineage
+
+    state = ports.cache.load("state", cache_key, fingerprint, project_state)
+    view = ports.cache.load(
+        "view", cache_key, fingerprint, lambda: ports.verified_view(ports.clone_json(state), actor_id),
+    )
+    return ports.clone_json(state), ports.clone_json(view)

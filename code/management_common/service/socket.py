@@ -8,6 +8,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from management_common.backoff import next_delay
+from management_common.postgres.admission import read_checkout
 from management_common.service.endpoint import ServiceEndpoint, service_endpoint
 from management_common.local_ipc import connect_local
 
@@ -53,6 +54,8 @@ def connect_service(
     candidates = [item if isinstance(item, ServiceEndpoint) else service_endpoint(item) for item in inputs]
     if not candidates:
         raise FileNotFoundError("no service socket to connect to")
+    if read_checkout.get():
+        restart_wait = 0
     deadline = time.monotonic() + max(0.0, float(restart_wait))
     delays = retry_delays()
     while True:

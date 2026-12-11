@@ -26,6 +26,7 @@ def install_resolver(service: "ResourceService", *, resource_types=None) -> None
             )
         ),
         read_content=indexed_content.read_resolved_resource_content,
+        read_content_range=indexed_content.read_knowledge_range,
     )
 
 

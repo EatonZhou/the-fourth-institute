@@ -68,6 +68,24 @@ def test_service_auth_rejects_unsigned_tampered_expired_and_replayed_calls(tmp_p
     assert receiver.authenticate("instruction.execute", params, fresh) == "alice"
 
 
+def test_simultaneous_verifiers_admit_the_signed_nonce_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    receiver = RpcAuthenticator(tmp_path / "service.sock")
+    signed = sign_rpc_auth(receiver.key, "health", {}, actor="alice")
+    start = Barrier(8)
+    def verify(_):
+        start.wait(timeout=3)
+        try:
+            return receiver.authenticate("health", {}, signed)
+        except PermissionError:
+            return None
+
+    with ThreadPoolExecutor(8) as workers:
+        assert list(workers.map(verify, range(8))).count("alice") == 1
+
+
 @pytest.mark.parametrize("owner", ["lineage", "execution", "web", "resource"])
 def test_instruction_clients_sign_for_each_owner_socket(tmp_path, monkeypatch, owner):
     """ISA 客户端用每个 owner socket 自己的密钥签名"""

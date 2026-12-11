@@ -91,14 +91,17 @@ class NoticeState:
         return database().transaction('notice')
 
     def read(self,default=None):
+        with database().database.snapshot() as connection:
+            return self.read_snapshot(connection)
+
+    def read_snapshot(self, c):
         from .backend import NOTICE_BOARD_SCHEMA
-        with database().read() as c:
-            if self.kind=='posts':
-                posts = {r['post_id']: {**r,'replies':[]} for r in read_rows(c,'posts')}
-                for r in sorted(read_rows(c,'replies'),key=lambda r:r['position']):
-                    posts[r['post_id']]['replies'].append({k:v for k,v in r.items() if k not in {'post_id','position'}})
-                return {'schema':NOTICE_BOARD_SCHEMA,'posts':list(posts.values())}
-            raise ValueError('Unknown notice store')
+        if self.kind=='posts':
+            posts = {r['post_id']: {**r,'replies':[]} for r in read_rows(c,'posts')}
+            for r in sorted(read_rows(c,'replies'),key=lambda r:r['position']):
+                posts[r['post_id']]['replies'].append({k:v for k,v in r.items() if k not in {'post_id','position'}})
+            return {'schema':NOTICE_BOARD_SCHEMA,'posts':list(posts.values())}
+        raise ValueError('Unknown notice store')
 
     def replace(self,value):
         with self.transaction() as c:

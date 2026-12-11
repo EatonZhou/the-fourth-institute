@@ -796,13 +796,10 @@ def _empty_status_store() -> dict[str, Any]:
 
 
 def _read_status_store(status_path: str | Path | None = None) -> dict[str, Any]:
-    from management_common.file.retention import cache_file
-    from management_common.directory.cleanup_store import DirectoryPendingCleanup
     path = Path(status_path or DEFAULT_STATUS_PATH).expanduser()
     try:
-        with cache_file(path, group='devices'):
-            payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, DirectoryPendingCleanup):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
         return _empty_status_store()
     if not isinstance(payload, dict):
         return _empty_status_store()
@@ -823,8 +820,7 @@ def cached_gpu_server_status(
 ) -> dict[str, Any] | None:
     clean_id = stripped_text(device_id)
     _RESOURCE_SERVICE.validate_id(clean_id, "device")
-    with _STATUS_LOCK:
-        store = _read_status_store(status_path)
+    store = _read_status_store(status_path)
     entry = store["servers"].get(clean_id)
     if not isinstance(entry, dict) or not isinstance(entry.get("payload"), dict):
         return None
@@ -867,8 +863,7 @@ def store_gpu_server_status(
 def load_device_observations(
     status_path: str | Path | None = None,
 ) -> dict[str, dict[str, Any]]:
-    with _STATUS_LOCK:
-        store = _read_status_store(status_path)
+    store = _read_status_store(status_path)
     observations: dict[str, dict[str, Any]] = {}
     for server_id, entry in store["servers"].items():
         if not isinstance(entry, dict) or not isinstance(entry.get("payload"), dict):

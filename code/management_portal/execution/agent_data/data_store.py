@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from management_common.canonical_json import canonical_json as canonical_json
-import threading
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -842,13 +841,13 @@ class AgentDataStore:
 
 
 _STORE: AgentDataStore | None = None
-_STORE_LOCK = threading.Lock()
 
 
 def get_agent_data_store() -> AgentDataStore:
     global _STORE
     identity = portal_database(schema="agent").identity
-    with _STORE_LOCK:
-        if _STORE is None or _STORE.database_identity != identity:
-            _STORE = AgentDataStore()
-        return _STORE
+    store = _STORE
+    if store is None or store.database_identity != identity:
+        store = AgentDataStore()
+        _STORE = store
+    return store

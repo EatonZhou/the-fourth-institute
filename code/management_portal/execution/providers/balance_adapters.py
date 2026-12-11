@@ -219,7 +219,6 @@ class BillingObservations:
         self._samples = {}
         self._locks = {}
         self._exchange_rates = {}
-        self._rates_lock = threading.Lock()
         self._rates_collect_lock = threading.Lock()
 
     def observe(self, account_id):
@@ -248,12 +247,10 @@ class BillingObservations:
             from ..accounts.exchange_rates import collect
             with self._rates_collect_lock:
                 rates = collect({sample.get("currency")}, self.exchange_rates_snapshot())
-                with self._rates_lock:
-                    self._exchange_rates = rates
+                self._exchange_rates = rates
             self._samples[account_id] = (sample, time.monotonic())
             return dict(sample)
 
     def exchange_rates_snapshot(self):
         from copy import deepcopy
-        with self._rates_lock:
-            return deepcopy(self._exchange_rates)
+        return deepcopy(self._exchange_rates)

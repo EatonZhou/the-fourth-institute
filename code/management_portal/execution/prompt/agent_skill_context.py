@@ -2,7 +2,6 @@ from __future__ import annotations
 
 
 import hashlib
-import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -39,7 +38,6 @@ class _CachedSkillFile:
     source: MaterializedSkillSource
 
 
-_cache_lock = threading.RLock()
 _file_cache: dict[str, _CachedSkillFile] = {}
 _last_good_by_role: dict[tuple[str, str], MaterializedPortalSkills] = {}
 
@@ -47,26 +45,24 @@ _last_good_by_role: dict[tuple[str, str], MaterializedPortalSkills] = {}
 def _read_hashed_source(path: Path) -> MaterializedSkillSource:
     clean_path = str(path)
     stat = path.stat()
-    with _cache_lock:
-        cached = _file_cache.get(clean_path)
-        if (
-            cached is not None
-            and cached.mtime_ns == stat.st_mtime_ns
-            and cached.size == stat.st_size
-        ):
-            return cached.source
+    cached = _file_cache.get(clean_path)
+    if (
+        cached is not None
+        and cached.mtime_ns == stat.st_mtime_ns
+        and cached.size == stat.st_size
+    ):
+        return cached.source
     content = path.read_text(encoding="utf-8")
     source = MaterializedSkillSource(
         path=clean_path,
         sha256=hashlib.sha256(content.encode("utf-8")).hexdigest(),
         content=content,
     )
-    with _cache_lock:
-        _file_cache[clean_path] = _CachedSkillFile(
-            mtime_ns=stat.st_mtime_ns,
-            size=stat.st_size,
-            source=source,
-        )
+    _file_cache[clean_path] = _CachedSkillFile(
+        mtime_ns=stat.st_mtime_ns,
+        size=stat.st_size,
+        source=source,
+    )
     return source
 
 
@@ -165,8 +161,7 @@ def materialize_portal_skills(
             _read_hashed_source(path) for path in paths
         ))
     except (OSError, UnicodeError):
-        with _cache_lock:
-            stale = _last_good_by_role.get(cache_key)
+        stale = _last_good_by_role.get(cache_key)
         if stale is not None:
             reason = "source_temporarily_unavailable"
             return _cached_materialization(
@@ -183,8 +178,7 @@ def materialize_portal_skills(
         reason="",
     )
     if len(provisional) > max(1, int(char_budget)):
-        with _cache_lock:
-            stale = _last_good_by_role.get(cache_key)
+        stale = _last_good_by_role.get(cache_key)
         if stale is not None:
             return _cached_materialization(
                 stale,
@@ -200,6 +194,5 @@ def materialize_portal_skills(
         status="fresh",
         reason="",
     )
-    with _cache_lock:
-        _last_good_by_role[cache_key] = result
+    _last_good_by_role[cache_key] = result
     return result

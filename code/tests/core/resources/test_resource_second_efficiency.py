@@ -103,10 +103,14 @@ def test_declaration_refresh_is_single_flight(monkeypatch):
         return original()
     monkeypatch.setattr(registry, '_signature', signature)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(registry.parse, 'workspace_000000000001') for _ in range(8)]
-        assert entered.wait(5)
-        proceed.set()
-        assert all(f.result().resource_type == 'workspace' for f in futures)
+        refresh = pool.submit(registry.parse, 'workspace_000000000001')
+        try:
+            assert entered.wait(5)
+            futures = [pool.submit(registry.parse, 'workspace_000000000001') for _ in range(7)]
+            assert all(f.result(timeout=1).resource_type == 'workspace' for f in futures)
+        finally:
+            proceed.set()
+        assert refresh.result().resource_type == 'workspace'
     assert len(calls) == 1
 
 

@@ -885,6 +885,36 @@ def test_equal_programs_share_one_compiled_plan_until_their_content_changes(monk
     assert plan == unchanged
 
 
+def test_plan_reads_and_diagnostics_continue_while_another_plan_compiles(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    compilation = lineage_program_compilation
+    monkeypatch.setattr(compilation, "_COMPILED_PLANS", OrderedDict())
+    monkeypatch.setattr(compilation, "_COMPILED_PLAN_LIMIT", 2)
+    entered, release = Event(), Event()
+
+    def compile_plan(program, nodes):
+        if program["name"] == "slow":
+            entered.set()
+            assert release.wait(5)
+        return dict(program)
+
+    monkeypatch.setattr(compilation, "_compile_program", compile_plan)
+    first = compilation.compile_program({"name": "first"}, [])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(compilation.compile_program, {"name": "slow"}, [])
+        try:
+            assert entered.wait(3)
+            assert compilation.compile_program({"name": "first"}, []) is first
+            assert compilation.compile_program({"name": "third"}, []) == {"name": "third"}
+            assert compilation.plan_cache_diagnostics()["entries"] == 2
+        finally:
+            release.set()
+        assert pending.result(timeout=3) == {"name": "slow"}
+    assert compilation.plan_cache_diagnostics()["entries"] == 2
+
+
 def test_target_can_bind_any_reference_but_instruction_checks_resource_kind() -> None:
     """目标连线可绑定任意引用并由指令检查资源类型"""
     program = lineage_program.normalize_program(

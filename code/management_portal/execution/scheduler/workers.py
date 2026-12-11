@@ -387,5 +387,4 @@ class WorkerRegistry:
 
     def maintenance_result(self) -> dict[str, int]:
         """What the last ``maintain`` recovered and removed."""
-        with self.changes.lock:
-            return dict(self._last_maintenance_result)
+        return dict(self._last_maintenance_result)

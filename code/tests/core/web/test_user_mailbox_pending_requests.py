@@ -6,9 +6,9 @@
 """
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
-from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
-from threading import Barrier, Event
+from threading import get_ident
 
 import pytest
 
@@ -81,19 +81,19 @@ def test_failed_question_read_is_not_reported_as_an_empty_pending_list(mailbox, 
         mailbox[2]()
 
 
-def test_independent_reads_overlap_without_mixing_users_or_request_context(mailbox, monkeypatch):
+def test_owner_reads_preserve_users_and_run_in_the_request_context(mailbox, monkeypatch):
     context = ContextVar("mailbox-test-user")
-    both_reads = {user: Barrier(2) for user in ("CASE-A", "CASE-B")}
+    request_threads = {}
 
     def items(actor, related):
         assert context.get() == actor
-        both_reads[actor].wait(timeout=5)
+        assert get_ident() == request_threads[actor]
         return [{"key": f"chatroom:{actor}", "kind": "chatroom", "title": actor,
                  "section": "conversation", "unread": True}]
 
     def pending(actor):
         assert context.get() == actor
-        both_reads[actor].wait(timeout=5)
+        assert get_ident() == request_threads[actor]
         return {"requests": [{**request(), "key": actor}]}
 
     monkeypatch.setattr(web_isa, "_inbox_entries", items)
@@ -101,6 +101,7 @@ def test_independent_reads_overlap_without_mixing_users_or_request_context(mailb
         resident=SimpleNamespace(list_user_pending_requests=pending)))
 
     def read(actor):
+        request_threads[actor] = get_ident()
         token = context.set(actor)
         timings = {}
         try:
@@ -113,56 +114,16 @@ def test_independent_reads_overlap_without_mixing_users_or_request_context(mailb
             context.reset(token)
 
     with ThreadPoolExecutor(max_workers=2) as callers:
-        futures = [callers.submit(read, actor) for actor in both_reads]
+        futures = [callers.submit(read, actor) for actor in ("CASE-A", "CASE-B")]
         for future in futures:
             future.result(timeout=10)
 
 
-def test_item_failure_joins_started_question_read_without_returning_partial_mailbox(mailbox, monkeypatch):
-    started, release, finished, items_failed = Event(), Event(), Event(), Event()
-
-    def pending(actor):
-        started.set()
-        assert release.wait(timeout=5)
-        finished.set()
-        return {"requests": [request()]}
-
-    def unavailable(*_):
-        assert started.wait(timeout=5)
-        items_failed.set()
-        raise RuntimeError("Items unavailable")
-
-    monkeypatch.setattr(web_isa, "_inbox_entries", unavailable)
-    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(
-        resident=SimpleNamespace(list_user_pending_requests=pending)))
-    with ThreadPoolExecutor(max_workers=1) as caller:
-        value = caller.submit(mailbox[2])
-        try:
-            assert items_failed.wait(timeout=5)
-            with pytest.raises(TimeoutError):
-                value.result(timeout=0.05)
-        finally:
-            release.set()
-        with pytest.raises(RuntimeError, match="Items unavailable"):
-            value.result(timeout=5)
-    assert finished.is_set()
-
-
-def test_item_failure_cancels_queued_question_read_without_waiting_for_other_requests(mailbox, monkeypatch):
-    release = Event()
-
+def test_item_failure_stops_before_question_lookup(mailbox, monkeypatch):
     def unavailable(*_):
         raise RuntimeError("Items unavailable")
 
     monkeypatch.setattr(web_isa, "_inbox_entries", unavailable)
-    with ThreadPoolExecutor(max_workers=1) as questions, ThreadPoolExecutor(max_workers=1) as caller:
-        blocker = questions.submit(release.wait, 5)
-        monkeypatch.setattr(web_isa, "_MAILBOX_QUESTION_READS", questions)
-        value = caller.submit(mailbox[2])
-        try:
-            with pytest.raises(RuntimeError, match="Items unavailable"):
-                value.result(timeout=1)
-        finally:
-            release.set()
-        blocker.result(timeout=5)
+    with pytest.raises(RuntimeError, match="Items unavailable"):
+        mailbox[2]()
     assert mailbox[1] == []

@@ -943,8 +943,13 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
         try:
             with pytest.raises(ResourceServiceUnavailable, match='resource projection unavailable: paper'):
                 runtime.query(resource_types=['paper'])
+            runtime.adapter_layer.wait(timeout=5)
             failed_scan_count = adapter.scan_count
             adapter.error = None
+            with pytest.raises(ResourceServiceUnavailable):
+                runtime.query(resource_types=['paper'])
+            assert adapter.scan_count == failed_scan_count
+            runtime.adapter_layer.refresh_now('paper')
             assert runtime.query(resource_types=['paper'])['resources'] == []
             assert adapter.scan_count == failed_scan_count + 1
             assert store.adapter_has_snapshot('paper') is True
@@ -961,6 +966,7 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
             runtime = backend.ResourceIndexRuntime(store=store, adapters=[paper, skill, project], adapter_layer_factory=resource_index_refresh.AdapterLayer)
         try:
             assert runtime.status()['resource_types'] == ['paper', 'project', 'skill']
+            runtime.adapter_layer.wait(timeout=5)
             result = runtime.query(resource_types=['skill'], actor='test-actor')
             assert [item['resource_id'] for item in result['resources']] == [skill_id]
             suggestions = runtime.suggest(q=skill_id, resource_type='skill', actor='test-actor')

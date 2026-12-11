@@ -249,7 +249,7 @@ def test_selective_loader_failure_is_not_cached(admission):
     with pytest.raises(ValueError, match='requires a mutation contract'):
         service._ensure_mutation_providers('report')
     assert service._mutation_providers.registered_types() == frozenset()
-    assert not service._loaded_provider_types['mutation']
+    assert not service._mutation_providers.loaded('report')
     loader.fail = False
     service._ensure_mutation_providers('report')
     assert loader.calls == ['report', 'report']

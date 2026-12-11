@@ -1,4 +1,4 @@
-"""Concurrent readers share the existing dynamic catalog refresh.
+"""Concurrent readers can independently read a changed dynamic catalog.
 
 :module: execution.providers
 """
@@ -21,48 +21,35 @@ def generation(monkeypatch):
     return state
 
 
-def test_changed_catalog_is_rebuilt_once_for_concurrent_readers(monkeypatch, record_property, generation):
+def test_reader_does_not_join_blocked_catalog_load(monkeypatch, generation):
     catalog = accounts.ExecutionAccounts((), provider_registry=object(), dynamic=True)
-    ready, release, duplicate = threading.Event(), threading.Event(), threading.Event()
-    start = threading.Barrier(9)
+    started, release = threading.Event(), threading.Event()
+    fresh = SimpleNamespace(account_id="fixture", aliases=())
     calls = []
-    fresh = SimpleNamespace(account_id='fixture', aliases=())
 
     def load(**kwargs):
         calls.append(kwargs)
-        if len(calls) > 1:
-            duplicate.set()
-        ready.set()
-        assert release.wait(3)
-        return SimpleNamespace(adapters={}, _accounts={'fixture': fresh})
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(5)
+        return SimpleNamespace(adapters={}, _accounts={"fixture": fresh})
 
-    def read(index):
-        start.wait(3)
-        return catalog.get('fixture') if index % 2 else catalog.accounts()[0]
-
-    monkeypatch.setattr(accounts, 'default_execution_accounts', load)
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = [executor.submit(read, index) for index in range(8)]
+    monkeypatch.setattr(accounts, "default_execution_accounts", load)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(catalog.accounts)
         try:
-            start.wait(3)
-            assert ready.wait(3)
-            duplicate.wait(.1)
+            assert started.wait(3)
+            assert executor.submit(catalog.get, "fixture").result(3) is fresh
         finally:
             release.set()
-        assert all(future.result(3) is fresh for future in futures)
-    record_property('concurrent_readers', 8)
-    record_property('catalog_rebuilds', len(calls))
-    assert len(calls) == 1
-    assert catalog.accounts() == (fresh,)
-    assert len(calls) == 1
-    generation.number += 1
+        assert first.result() == (fresh,)
     assert catalog.accounts() == (fresh,)
     assert len(calls) == 2
 
 
-def test_failed_refresh_releases_lock_and_does_not_advance_freshness(monkeypatch, generation):
+def test_failed_refresh_does_not_advance_freshness(monkeypatch, generation):
     catalog = accounts.ExecutionAccounts((), provider_registry=object(), dynamic=True)
-    previous = catalog._catalog_token
+    previous = catalog._catalog
     fresh = SimpleNamespace(account_id='fixture')
     calls = []
 
@@ -75,6 +62,6 @@ def test_failed_refresh_releases_lock_and_does_not_advance_freshness(monkeypatch
     monkeypatch.setattr(accounts, 'default_execution_accounts', load)
     with pytest.raises(OSError, match='fixture source unavailable'):
         catalog.accounts()
-    assert catalog._catalog_token == previous
+    assert catalog._catalog == previous
     assert catalog.accounts() == (fresh,)
     assert len(calls) == 2

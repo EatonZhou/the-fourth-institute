@@ -71,7 +71,9 @@ def test_current_text_snapshot_uses_actual_assembly_and_invalidates(resident_rec
     record = resident_record
     rid = record['resident_id']
     monkeypatch.setattr(domain, '_lineage_delivery_profile', lambda j: {'isolated': True})
-    first = domain.text_only_input_snapshot(rid, 'CASE-A', text='explicit text')
+    with monkeypatch.context() as reads:
+        reads.setattr(domain.resident_record_domain, 'state_lock', lambda *a, **kw: pytest.fail('snapshot took writer lock'))
+        first = domain.text_only_input_snapshot(rid, 'CASE-A', text='explicit text')
     second = domain.text_only_input_snapshot(rid, 'CASE-A', text='explicit text')
     assert first == second
     job = {'actor': 'CASE-A', 'user_message_id': 'msg_real_snapshot', 'raw_message': 'explicit text',

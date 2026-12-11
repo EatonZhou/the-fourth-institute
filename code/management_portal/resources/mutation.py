@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass, replace as replace_provider
 from copy import deepcopy
-from typing import Any, Iterator
+from typing import Any
+
+from .provider_registry import ProviderRegistry
 
 
 RegisterHandler = Callable[..., dict[str, Any]]
@@ -37,12 +37,8 @@ def _copy_contracts(provider):
                             update_contract=deepcopy(provider.update_contract))
 
 
-class MutationProviderRegistry:
+class MutationProviderRegistry(ProviderRegistry):
     """Thread-safe resource-type to mutation-provider registry."""
-
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._providers: dict[str, ResourceMutationProvider] = {}
 
     def register(
         self,
@@ -85,41 +81,15 @@ class MutationProviderRegistry:
                 contract = prepare_mutation_contract(contract)
             contracts[operation + "_contract"] = contract
         provider = replace_provider(provider, **contracts)
-        with self._lock:
-            conflicts = [
-                value for value in clean_types if value in self._providers
-            ]
-            if conflicts and not replace:
-                raise ValueError(
-                    "resource mutation provider already registered: "
-                    + ", ".join(conflicts)
-                )
-            for resource_type in clean_types:
-                self._providers[resource_type] = provider
+        self._register(clean_types, provider, replace, "resource mutation provider")
 
     def provider_for(self, resource_type: str) -> ResourceMutationProvider:
-        with self._lock:
-            provider = self._providers.get(str(resource_type or "").strip())
+        provider = self._entries().get(str(resource_type or "").strip())
         if provider is None:
             raise ValueError(
                 f"no mutation provider registered for {resource_type}"
             )
         return _copy_contracts(provider)
-
-    def registered_types(self) -> frozenset[str]:
-        with self._lock:
-            return frozenset(self._providers)
-
-    @contextmanager
-    def transaction(self) -> Iterator[None]:
-        """Roll back every registration made by a failed loader."""
-        with self._lock:
-            previous = dict(self._providers)
-            try:
-                yield
-            except Exception:
-                self._providers = previous
-                raise
 
 
 def mutation_payload(value: Mapping[str, Any]) -> dict[str, Any]:

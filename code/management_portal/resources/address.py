@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator
+from typing import Any, Callable, Iterable
 from urllib.parse import unquote
+
+from .provider_registry import ProviderRegistry
 
 from management_common.resource.identity import ParsedResourceId, ResourceTypeRegistry, get_resource_type_registry
 
@@ -101,12 +102,8 @@ class ResourceResolver:
     list_files: QueryHandler | None = None
 
 
-class ResolverRegistry:
+class ResolverRegistry(ProviderRegistry):
     """Thread-safe type-to-resolver registry."""
-
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._resolvers: dict[str, ResourceResolver] = {}
 
     def register(
         self,
@@ -119,33 +116,22 @@ class ResolverRegistry:
         clean_types = tuple(dict.fromkeys(str(value or "").strip() for value in values))
         if not clean_types or any(not value for value in clean_types):
             raise ValueError("at least one resource type is required")
-        with self._lock:
-            conflicts = [value for value in clean_types if value in self._resolvers]
-            if conflicts and not replace:
-                raise ValueError(
-                    f"resource resolver already registered: {', '.join(conflicts)}"
-                )
-            for resource_type in clean_types:
-                self._resolvers[resource_type] = resolver
+        self._register(clean_types, resolver, replace, "resource resolver")
 
     def resolver_for(self, resource_type: str) -> ResourceResolver:
-        with self._lock:
-            resolver = self._resolvers.get(resource_type)
+        pinned = getattr(self._local, "reading", {})
+        resolver = pinned.get(resource_type) or self._entries().get(resource_type)
         if resolver is None:
             raise ValueError(f"no address resolver registered for {resource_type}")
         return resolver
 
-    def registered_types(self) -> frozenset[str]:
-        with self._lock:
-            return frozenset(self._resolvers)
-
     @contextmanager
-    def transaction(self) -> Iterator[None]:
-        """Roll back every registration made by a failed loader."""
-        with self._lock:
-            previous = dict(self._resolvers)
-            try:
-                yield
-            except Exception:
-                self._resolvers = previous
-                raise
+    def reading(self, resource_type):
+        """Use the resolver that authorized this address for its subsequent byte read."""
+        resolver = self.resolver_for(resource_type)
+        previous = getattr(self._local, "reading", {})
+        self._local.reading = {**previous, resource_type: resolver}
+        try:
+            yield resolver
+        finally:
+            self._local.reading = previous

@@ -1,7 +1,12 @@
 """Physical PostgreSQL sessions, including sessions owned by psycopg_pool."""
+from contextlib import contextmanager
 import traceback
 
 import psycopg
+from psycopg_pool import ConnectionPool
+from psycopg_pool.pool import ReturnConnection
+
+from .admission import read_capacity_error
 
 
 def _release_failed_attempt(error):
@@ -32,3 +37,41 @@ class PhysicalConnection(psycopg.Connection):
         except BaseException as error:
             _release_failed_attempt(error)
             raise
+
+class PortalConnectionPool(ConnectionPool):
+    """Immediate checkout for ordinary reads on the shared psycopg pool."""
+
+    def prime_read_capacity(self):
+        with self._lock:
+            if not self.closed and not self._pool and not self._nconns:
+                self._maybe_grow_pool()
+
+    @contextmanager
+    def ready_connection(self):
+        # psycopg getconn(timeout=0) rejects even a ready connection. Use its
+        # ready deque and growth machinery without registering a WaitingClient.
+        if not self._lock.acquire(blocking=False):
+            raise read_capacity_error()
+        try:
+            if self.closed:
+                raise read_capacity_error()
+            connection = self._get_ready_connection(None)
+            if connection is None:
+                self._maybe_grow_pool()
+                raise read_capacity_error()
+            connection._pool = self
+            self._stats[self._REQUESTS_NUM] += 1
+        finally:
+            self._lock.release()
+        try:
+            with connection:
+                yield connection
+        finally:
+            # psycopg uses a reentrant lock to put idle connections back.
+            if self._lock.acquire(blocking=False):
+                try:
+                    self.putconn(connection)
+                finally:
+                    self._lock.release()
+            else:
+                self.run_task(ReturnConnection(self, connection, from_getconn=False))

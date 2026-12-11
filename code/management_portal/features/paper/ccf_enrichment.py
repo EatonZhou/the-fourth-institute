@@ -79,12 +79,7 @@ def _write_ccf_enrichment_state(
 
 def _read_ccf_enrichment(paper: dict) -> dict | None:
     path = _ccf_enrichment_cache_path(paper)
-    from management_common.directory.cleanup_store import DirectoryPendingCleanup
-    try:
-        with cache_file(path, group='paper_ccf'):
-            data = _load_json(path, {})
-    except DirectoryPendingCleanup:
-        return None
+    data = _load_json(path, {})
     return data if isinstance(data, dict) and data else None
 
 

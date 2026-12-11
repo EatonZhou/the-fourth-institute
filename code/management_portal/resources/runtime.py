@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import threading
-
-
 from .config import resource_service_mode
 from .providers import (
     install_mutation_providers,
@@ -13,8 +10,7 @@ from .service import ResourceService
 from .service_ports import service_ports
 
 
-_SERVICE_LOCK = threading.Lock()
-_SERVICE: object | None = None
+_SERVICES: dict[str, object] = {}
 
 
 def create_local_resource_service() -> ResourceService:
@@ -29,22 +25,19 @@ def create_local_resource_service() -> ResourceService:
 
 
 def get_resource_service():
-    global _SERVICE
-    if _SERVICE is None:
-        with _SERVICE_LOCK:
-            if _SERVICE is None:
-                mode = resource_service_mode()
-                if mode == "client":
-                    from .transport import ResourceServiceClient
+    service = _SERVICES.get("process")
+    if service is None:
+        mode = resource_service_mode()
+        if mode == "client":
+            from .transport import ResourceServiceClient
 
-                    _SERVICE = ResourceServiceClient()
-                elif mode == "local":
-                    _SERVICE = create_local_resource_service()
-                else:
-                    raise RuntimeError(
-                        f"unsupported ResourceService mode: {mode}"
-                    )
-    return _SERVICE
+            service = ResourceServiceClient()
+        elif mode == "local":
+            service = create_local_resource_service()
+        else:
+            raise RuntimeError(f"unsupported ResourceService mode: {mode}")
+        service = _SERVICES.setdefault("process", service)
+    return service
 
 
 def _portal_index():

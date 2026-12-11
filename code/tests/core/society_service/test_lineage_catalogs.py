@@ -27,6 +27,51 @@ WORK_TABLES = (
 )
 
 
+@pytest.mark.parametrize("module_name,cache_name,constructor,getter", [
+    ("management_portal.resources.runtime", "_SERVICES", "create_local_resource_service", "get_resource_service"),
+    ("management_portal.resources.registry_store", "_STORES", "RegistryStore", "get_registry_store"),
+    ("management_portal.society_service.state_store", "_STORES", "LineageDataStore", "get_lineage_data_store"),
+    ("management_portal.society_service.resident.catalog", "_CATALOGS", "ResidentCatalog", "get_catalog"),
+    ("management_portal.society_service.lineage.catalog", "_CATALOGS", "LineageCatalog", "get_catalog"),
+    ("management_portal.society_service.resident.conversation_stream", "_REPOSITORIES",
+     "ResidentConversationRepository", "get_repository"),
+    ("management_portal.society_service.workflow.workflow_bindings_store", "_STORES",
+     "WorkflowBindingStore", "get_workflow_binding_store"),
+])
+def test_cold_read_publishes_one_owner_while_another_constructor_is_paused(
+    monkeypatch, module_name, cache_name, constructor, getter,
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from importlib import import_module
+    from threading import Event
+
+    owner = import_module(module_name)
+    monkeypatch.setattr(owner, cache_name, {})
+    if constructor == "create_local_resource_service":
+        monkeypatch.setattr(owner, "resource_service_mode", lambda: "local")
+    if constructor == "ResidentConversationRepository":
+        monkeypatch.setattr(owner, "execution_port", SimpleNamespace(agent_data=object()))
+    read = getattr(owner, getter)
+    entered, release = Event(), Event()
+
+    def construct(*args):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(5)
+        return object()
+
+    monkeypatch.setattr(owner, constructor, construct)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(read)
+        try:
+            assert entered.wait(3)
+            second = pool.submit(read).result(timeout=3)
+            assert read() is second
+        finally:
+            release.set()
+        assert first.result(timeout=3) is second
+
+
 def test_stop_reads_only_access_facts_and_rejects_missing_members(monkeypatch):
     """停止成员执行只读访问信息，非成员、已删除成员或无调用者时拒绝"""
     from management_portal.society_service.lineage import domain as lineage_domain, resident_controls as lineage_resident_controls

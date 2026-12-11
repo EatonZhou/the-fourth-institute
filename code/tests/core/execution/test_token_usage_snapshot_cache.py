@@ -37,8 +37,9 @@ class TokenUsageSnapshotCacheTest(unittest.TestCase):
             source = Path(directory) / "status.json"
             alice, bob = "token_usage:v9:dev:alice", "token_usage:v9:dev:bob"
             snapshots.write(source, alice, {"payload": {"snapshot_version": 1}})
-            self.assertEqual(snapshots.read(source, alice)["payload"]["snapshot_version"], 1)
-            with mock.patch.object(Path, "read_text", side_effect=AssertionError("disk read")):
+            with mock.patch("management_common.file.retention.cache_file", side_effect=AssertionError("read acquired retention lease")):
+                self.assertEqual(snapshots.read(source, alice)["payload"]["snapshot_version"], 1)
+            with mock.patch.object(Path, "open", side_effect=AssertionError("disk read")):
                 self.assertEqual(snapshots.read(source, alice)["payload"]["snapshot_version"], 1)
                 self.assertEqual(snapshots.read(source, bob), {})
                 self.assertEqual(snapshots.read(source, "token_usage:v9:release:alice"), {})

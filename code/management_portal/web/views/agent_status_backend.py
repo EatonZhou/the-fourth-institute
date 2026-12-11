@@ -7,8 +7,10 @@ import os
 import random
 import re
 import subprocess
+from _thread import start_new_thread
 import threading
 import time
+from contextvars import copy_context
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -25,6 +27,7 @@ from ...resources import device_identity_backend
 from . import disk_capacity_report, token_usage_charts
 from .agent_status_values import nonnegative_int as _nonnegative_int
 from ..http_errors import failure_frames
+from ..read_cache import ProjectionCache
 from ...execution.service import ExecutionService
 from ...execution.accounts.backends import home_rows
 from ...execution.accounts.resources import home_account_resources
@@ -53,11 +56,9 @@ DISK_TRIAGE_MAX_LARGE_DIRS = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_MAX_LARGE_D
 RESIDENT_USAGE_REFRESH_SECONDS = int(os.getenv("AGENT_STATUS_RESIDENT_USAGE_REFRESH_SECONDS", "600"))
 MAX_PROVIDER_ERROR_CHARS = 180
 _CACHE_LOCK = threading.RLock()
-_REFRESH_LOCK = threading.RLock()
-_REFRESHING_KEYS: set[str] = set()
+_REFRESHING_KEYS: dict[str, threading.Event] = {}
 _REFRESH_DONE: dict[str, threading.Event] = {}
-_PENDING_MANUAL_REFRESH = {}
-_MANUAL_REFRESH_KEYS = set()
+_MANUAL_REFRESH_KEYS: dict[str, threading.Event] = {}
 
 
 DISK_RESOURCE_POOL: tuple[dict[str, Any], ...] = (
@@ -147,55 +148,48 @@ def _cached_payload_state(key: str) -> tuple[dict[str, Any] | None, bool]:
     return (dict(payload) if payload else None), now >= next_refresh_at
 
 
-def _schedule_background_refresh(key: str, refresh_fn, *, on_done=None, queue_manual=False, opportunistic=False) -> threading.Event | None:
-    """Start ``refresh_fn`` unless one already runs for ``key``; the event is set when it ends."""
-    if not _REFRESH_LOCK.acquire(blocking=not opportunistic):
-        return None
-    try:
-        if key in _REFRESHING_KEYS:
-            if queue_manual and key not in _MANUAL_REFRESH_KEYS:
-                _MANUAL_REFRESH_KEYS.add(key)
-                _PENDING_MANUAL_REFRESH[key] = refresh_fn
-            return _REFRESH_DONE.setdefault(key, threading.Event())
-        if queue_manual:
-            _MANUAL_REFRESH_KEYS.add(key)
-        _REFRESHING_KEYS.add(key)
-        done = _REFRESH_DONE[key] = threading.Event()
-    finally:
-        _REFRESH_LOCK.release()
+def _schedule_background_refresh(key: str, refresh_fn, *, on_done=None, queue_manual=False) -> threading.Event:
+    """Manual collection follows any ordinary collection already admitted for this key."""
+    active = _MANUAL_REFRESH_KEYS if queue_manual else _REFRESHING_KEYS
+    done = threading.Event()
+    existing = active.setdefault(key, done)
+    if existing is not done:
+        return existing
+    preceding = _REFRESHING_KEYS.get(key) if queue_manual else None
+    if not queue_manual:
+        manual = _MANUAL_REFRESH_KEYS.get(key)
+        if manual:
+            active.pop(key, None)
+            done.set()
+            return manual
+    _REFRESH_DONE[key] = done
 
-    def run() -> None:
-        work = refresh_fn
-        while work is not None:
-            try:
-                work()
-            except Exception:
-                logging.getLogger(__name__).exception("Background refresh failed for %s", key)
-            with _REFRESH_LOCK:
-                work = _PENDING_MANUAL_REFRESH.pop(key, None)
-                if work is None:
-                    _MANUAL_REFRESH_KEYS.discard(key)
-                    _REFRESHING_KEYS.discard(key)
-                    done.set()
+    def run():
+        try:
+            if preceding:
+                preceding.wait()
+            refresh_fn()
+        except Exception:
+            logging.getLogger(__name__).exception("Background refresh failed for %s", key)
+        finally:
+            active.pop(key, None)
+            done.set()
         if on_done is not None:
             on_done()
 
     try:
-        threading.Thread(target=run, name=f"agent-status-refresh-{key}", daemon=True).start()
+        start_new_thread(copy_context().run, (run,))
     except RuntimeError:
-        with _REFRESH_LOCK:
-            _REFRESHING_KEYS.discard(key)
-            _MANUAL_REFRESH_KEYS.discard(key)
-            _PENDING_MANUAL_REFRESH.pop(key, None)
-            done.set()
+        active.pop(key, None)
+        done.set()
         logging.getLogger(__name__).exception("Could not start refresh for %s", key)
-        if not opportunistic:
+        if queue_manual:
             raise
     return done
 
 
 def _refresh_in_progress(key: str) -> bool:
-    return key in _REFRESHING_KEYS
+    return key in _REFRESHING_KEYS or key in _MANUAL_REFRESH_KEYS
 
 
 def _store_payload(
@@ -233,8 +227,6 @@ def _store_payload(
         from management_portal.notifications import publish_projection_change
         publish_projection_change("home_status", "accounts", actor=summary_actor, fields=["ready"])
         publish_projection_change("account_quota", "current", actor=summary_actor, fields=["ready"])
-    elif key.startswith("google-device:") and stored != entry.get("payload"):
-        _notify_home_snapshot("drive")
     return stored
 
 
@@ -489,20 +481,25 @@ def _collect_gpu_status(
 ) -> dict[str, Any]:
     server_id = str(server.get("device_id") or "").strip()
     cached_payload = device_identity_backend.cached_gpu_server_status(server_id)
-    if not force:
-        return (
-            _normalize_gpu_observation(cached_payload, server, records=records)
-            if cached_payload is not None
-            else _gpu_status_placeholder(server)
+    snapshot = (_normalize_gpu_observation(cached_payload, server, records=records)
+                if cached_payload is not None else _gpu_status_placeholder(server))
+    if force:
+        _schedule_background_refresh(
+            f"gpu:{server_id}", lambda: _refresh_gpu_status(server, server_id, records, snapshot),
+            on_done=lambda: _notify_home_snapshot("gpu"),
         )
+        return {**snapshot, "refreshing": True}
+    return snapshot
+
+
+def _refresh_gpu_status(server, server_id, records, previous):
     try:
         payload = _read_gpu_status_direct(server, records=records)
     except Exception as exc:
-        if cached_payload is not None:
-            stale = _normalize_gpu_observation(cached_payload, server, records=records)
-            stale["stale"] = True
-            stale["refresh_error"] = _safe_error(exc)
-            return stale
+        if previous.get("status") != "not_checked":
+            device_identity_backend.store_gpu_server_status(
+                server_id, {**previous, "stale": True, "refresh_error": _safe_error(exc)})
+            return
         payload = {
             **_gpu_server_public(server),
             "status": "error",
@@ -516,9 +513,7 @@ def _collect_gpu_status(
             "idle_gpu_count": 0,
             "gpus": [],
         }
-    stored = device_identity_backend.store_gpu_server_status(server_id, payload)
-    _notify_home_snapshot("gpu")
-    return stored
+    device_identity_backend.store_gpu_server_status(server_id, payload)
 
 
 def _disk_resource_by_id(resource_id: str) -> dict[str, Any] | None:
@@ -592,9 +587,7 @@ def _run_disk_script(resource: dict[str, Any], script: str, args: list[str]) -> 
     )
 
 
-def get_physical_disk_capacity(resource_id: str = "", *, ssd_only=False) -> dict[str, Any]:
-    from concurrent.futures import ThreadPoolExecutor
-
+def _probe_physical_capacity(resource):
     # Obtain both reports in the same host namespace. df supplies Home's Use%
     # (lsblk FSUSE% rounds differently); no user-controlled shell arguments.
     script = """set -e
@@ -605,28 +598,52 @@ lsblk -J -p -o NAME,TYPE,ROTA,UUID,WWN,MOUNTPOINT
 echo PORTAL_DF
 df -lPT -B1
 """
-    def collect(resource):
-        result = {"resource_id": resource["resource_id"], "host": resource["display_name"],
-                  "local": resource["kind"] == "local", "filesystems": []}
-        try:
-            proc = _run_disk_script(resource, script, [])
-            if proc.returncode:
-                raise ValueError(proc.stderr.strip() or "Disk capacity probe failed")
-            inventory, report = proc.stdout.split("\nPORTAL_DF\n", 1)
-            host_id, hostname, inventory = inventory.split("\n", 2)
-            result.update(host_id=host_id or hostname, host=hostname)
-            volumes = {}
-            for row in disk_capacity_report.typed_df_rows(inventory, report):
-                if row.get("medium") and (not ssd_only or row["medium"] == "SSD"):
-                    volumes.setdefault(row["key"], row)
-            result.update(status="ok", filesystems=list(volumes.values()))
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
-            result.update(status="unavailable", error=_safe_error(exc))
-        return result
+    result = {"resource_id": resource["resource_id"], "host": resource["display_name"],
+              "local": resource["kind"] == "local", "filesystems": []}
+    try:
+        proc = _run_disk_script(resource, script, [])
+        if proc.returncode:
+            raise ValueError(proc.stderr.strip() or "Disk capacity probe failed")
+        inventory, report = proc.stdout.split("\nPORTAL_DF\n", 1)
+        host_id, hostname, inventory = inventory.split("\n", 2)
+        result.update(host_id=host_id or hostname, host=hostname)
+        volumes = {}
+        for row in disk_capacity_report.typed_df_rows(inventory, report):
+            if row.get("medium"):
+                volumes.setdefault(row["key"], row)
+        result.update(status="ok", filesystems=list(volumes.values()))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        result.update(status="unavailable", error=_safe_error(exc))
+    return result
 
-    targets = [r for r in _disk_resources() if not resource_id or r["resource_id"] == resource_id]
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        return {"devices": list(pool.map(collect, targets)), "observed_at": utc_now_iso()}
+
+def get_physical_disk_capacity(resource_id: str = "", *, ssd_only=False, force_refresh=False) -> dict:
+    devices = []
+    observed = []
+    for resource in _disk_resources():
+        if resource_id and resource["resource_id"] != resource_id:
+            continue
+        key = f"disk_status:physical:{resource['resource_id']}"
+        cached, expired = _cached_payload_state(key)
+        # A changed SSH target must obtain its own first reading.
+        if cached and cached.get("source") != resource:
+            cached = None
+        if expired or force_refresh or not cached:
+            def collect(resource=resource, key=key):
+                report = _probe_physical_capacity(resource)
+                _store_payload(key, {"source": resource, "device": report, "observed_at": utc_now_iso()},
+                               {}, force=force_refresh, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
+
+            _schedule_background_refresh(key, collect, on_done=lambda: _notify_home_snapshot("disk"))
+        if cached:
+            device = cached["device"]
+            observed.append(cached["observed_at"])
+        else:
+            device = {"resource_id": resource["resource_id"], "host": resource["display_name"],
+                      "local": resource["kind"] == "local", "status": "loading", "filesystems": []}
+        volumes = [row for row in device["filesystems"] if not ssd_only or row["medium"] == "SSD"]
+        devices.append({**device, "filesystems": volumes})
+    return {"devices": devices, "observed_at": max(observed, default=utc_now_iso())}
 
 
 def _collect_df_rows(resource: dict[str, Any], paths: list[str]) -> tuple[list[dict[str, Any]], str]:
@@ -1151,7 +1168,11 @@ def _aggregate_disk_resources(resources: list[dict[str, Any]]) -> dict[str, Any]
     }
 
 
-def get_google_device_status(*, force_refresh: bool = False, device_id: str = "") -> list[dict[str, Any]]:
+_CLOUD_STATUS = ProjectionCache(60, on_ready=lambda key: _notify_home_snapshot("drive"))
+
+
+def get_google_device_status(*, force_refresh: bool = False, device_id: str = "",
+                             include_transfers: bool = False) -> list[dict[str, Any]]:
     from management_portal.resources import google_cloud_devices
 
     config = google_cloud_devices.settings()
@@ -1160,19 +1181,25 @@ def get_google_device_status(*, force_refresh: bool = False, device_id: str = ""
         resource_id = config.get(field)
         if not resource_id or (device_id and resource_id != device_id):
             continue
-        key = f"google-device:{resource_id}"
-        cached, expired = _cached_payload_state(key)
-        if cached and not expired and not force_refresh:
-            devices.append(cached)
-            continue
-        try:
+        key = (resource_id, kind, include_transfers)
+
+        def collect(resource_id=resource_id, kind=kind):
             metrics = google_cloud_devices.read_status(config, kind)
             if not metrics:
                 raise ValueError("Cloud status response contained no metrics")
             report = {"device_id": resource_id, "status": "online", "observed_at": utc_now_iso(), **metrics}
-        except (ValueError, OSError, subprocess.SubprocessError):
-            report = {**(cached or {}), "device_id": resource_id, "status": "warning", "stale": True}
-        devices.append(_store_payload(key, report, {}, force=force_refresh, refresh_after_seconds=60))
+            if include_transfers:
+                report["transfers"] = google_cloud_devices.active_drive_transfers() or None
+            return report
+
+        context = copy_context()
+        devices.append(_CLOUD_STATUS.get(
+            key, lambda ctx=context, build=collect: ctx.run(build),
+            refresh=force_refresh,
+            cold_value={"device_id": resource_id, "status": "loading", "refreshing": True},
+            stale_transform=lambda value: {**value, "refreshing": True},
+            stale_error_transform=lambda value, error: {**value, "status": "warning", "stale": True, "refreshing": False},
+        ))
     return devices
 
 
@@ -1563,7 +1590,7 @@ def get_agent_status_summary(actor: str = "", force_refresh: bool = False) -> di
     _schedule_background_refresh(
         cache_key,
         lambda: _refresh_agent_status_summary(normalized_actor, force_refresh=force_refresh),
-        queue_manual=force_refresh, opportunistic=not force_refresh,
+        queue_manual=force_refresh,
     )
     result = dict(payload) if payload is not None else _agent_status_loading_summary(normalized_actor)
     result.setdefault("status", "ok")

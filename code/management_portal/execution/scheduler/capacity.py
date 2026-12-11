@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import random
-import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -163,7 +162,6 @@ class ActiveRequests:
     """Versioned scheduling fields; status is read fresh, never memoized."""
 
     def __init__(self) -> None:
-        self._scheduling_memo_lock = threading.Lock()
         self._scheduling_memo: dict[str, tuple[tuple[str, str, int], dict[str, Any]]] = {}
 
     def scheduling_requests(
@@ -216,8 +214,8 @@ class ActiveRequests:
         headers = connection.execute(sql, tuple(params)).fetchall()
         keys = {str(row["execution_id"]): _scheduling_memo_key(row) for row in headers}
         current_status = {str(row["execution_id"]): str(row["status"]) for row in headers}
-        with self._scheduling_memo_lock:
-            known = {execution_id: self._scheduling_memo.get(execution_id) for execution_id in keys}
+        memo = self._scheduling_memo
+        known = {execution_id: memo.get(execution_id) for execution_id in keys}
         requests = {
             execution_id: entry[1]
             for execution_id, entry in known.items()
@@ -238,13 +236,11 @@ class ActiveRequests:
                 fresh[execution_id] = (_scheduling_memo_key(row), request)
                 requests[execution_id] = request
                 current_status[execution_id] = str(row["status"])
-        with self._scheduling_memo_lock:
-            self._scheduling_memo.update(fresh)
-            if not exclude and not uncancelled:
-                for execution_id in [key for key in self._scheduling_memo if key not in keys]:
-                    del self._scheduling_memo[execution_id]
-            elif len(self._scheduling_memo) > SCHEDULING_MEMO_LIMIT:
-                self._scheduling_memo.clear()
+        if not exclude and not uncancelled:
+            self._scheduling_memo = {**{k: v for k, v in known.items() if v is not None}, **fresh}
+        elif fresh:
+            merged = {**memo, **fresh}
+            self._scheduling_memo = merged if len(merged) <= SCHEDULING_MEMO_LIMIT else {}
         return [(execution_id, current_status[execution_id], requests[execution_id])
                 for execution_id in keys if execution_id in requests]
 

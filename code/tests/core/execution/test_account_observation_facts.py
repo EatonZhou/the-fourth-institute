@@ -29,6 +29,7 @@ def facts_case(monkeypatch):
             return NS(fetchone=lambda: {'state': states[params[0]]} if params[0] in states else None)
         yield NS(execute=execute)
     store.connection = connection
+    store.database = NS(read_current=connection)
     store.observe = lambda account_id, state, **kw: states.update({account_id: state})
     monkeypatch.setattr(login, 'login_store', lambda: store)
     def registrations(provider=None):
@@ -48,7 +49,7 @@ def facts_case(monkeypatch):
     monitor = account_monitor.AccountMonitor.__new__(account_monitor.AccountMonitor)
     monitor.__dict__.update(scheduler=NS(health=lambda: {}), accounts=NS(accounts=lambda: entries),
                             _lock=threading.RLock(), _samples={}, _refreshing=False,
-                            wakeup=threading.Event(), _inflight={}, _refresh_refused=False,
+                            wakeup=threading.Event(), _inflight={}, _observing=set(), _refresh_refused=False,
                             _observation_store=NS(profiles=lambda ids: {}),
                             _login_store=store, billing=NS(exchange_rates_snapshot=lambda: {}))
     monkeypatch.setattr(isa, '_SERVER', NS(quota_monitor=monitor))
@@ -60,13 +61,13 @@ def test_list_reuses_registration_and_batch_login_facts(facts_case):
     case = facts_case
     result = isa.list_provider_accounts(case.invoke)
     states = {r['account_id']: r['login_state'] for r in result['accounts']}
-    assert states == {'known': 'logged_in', 'legacy': 'logged_in', 'unregistered': 'logged_in', 'registered_only': 'login_expired'}
-    assert case.counts == {'registration': 1, 'batch': 1, 'single': 1, 'probe': 1}
+    assert states == {'known': 'logged_in', 'legacy': 'unavailable', 'unregistered': 'logged_in', 'registered_only': 'login_expired'}
+    assert case.counts == {'registration': 1, 'batch': 1, 'single': 0, 'probe': 0}
     assert set(result) == {'accounts', 'default_routes', 'quota_model_defaults'}
     case.states['known'] = 'login_expired'
     second = isa.list_provider_accounts(case.invoke)
     assert next(r for r in second['accounts'] if r['account_id'] == 'known')['login_state'] == 'login_expired'
-    assert case.counts == {'registration': 2, 'batch': 2, 'single': 1, 'probe': 1}
+    assert case.counts == {'registration': 2, 'batch': 2, 'single': 0, 'probe': 0}
 
 
 def test_monitor_is_passive_and_missing_is_not_a_known_logged_out(facts_case):
@@ -78,6 +79,20 @@ def test_monitor_is_passive_and_missing_is_not_a_known_logged_out(facts_case):
     assert 'registered_only' in facts['login_states']
     assert case.counts == {'registration': 1, 'batch': 1, 'single': 0, 'probe': 0}
     assert 'account_facts' not in result
+
+
+def test_setup_reads_published_models_without_entering_native_catalog(facts_case, monkeypatch):
+    from management_portal.execution.accounts import setup
+    case = facts_case
+    row = case.rows[0]
+    expected = {"models": ["model-a"], "default_model": "model-a", "fresh": True}
+    case.monitor._samples[row["account_id"]] = {"selection_catalog": expected}
+    monkeypatch.setattr(setup, "account", lambda _: row)
+    monkeypatch.setattr(setup.provider_updates, "observed_preparation", lambda _: {"status": "ready"})
+    monkeypatch.setattr(setup, "catalog", lambda *_: pytest.fail("live catalog read"))
+    result = setup.get_setup(case.invoke)["setup"]
+    assert result["models"] == ["model-a"] and result["default_model"] == "model-a"
+    assert result["login_state"] == "logged_in"
 
 
 def test_legacy_probe_failure_remains_unavailable(facts_case, monkeypatch):
@@ -114,7 +129,7 @@ def test_client_fallback_reuses_internal_facts_without_public_leak(facts_case, m
     monkeypatch.setattr(isa, '_client', lambda: service)
     result = isa.list_provider_accounts(facts_case.invoke)
     assert set(result) == {'accounts', 'default_routes', 'quota_model_defaults'}
-    assert facts_case.counts == {'registration': 1, 'batch': 1, 'single': 1, 'probe': 1}
+    assert facts_case.counts == {'registration': 1, 'batch': 1, 'single': 0, 'probe': 0}
     ordinary = service.accounts()
     assert 'account_facts' not in ordinary
     assert requests == [('accounts.list', {'force_refresh': False, 'include_read_facts': True}),
@@ -151,4 +166,4 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
                 assert ('socket_path' in item['registration']) == (actor == 'manager')
             assert 'account_facts' not in item
     assert calls == [False, False]
-    assert case.counts == {'registration': 2, 'batch': 2, 'single': 1, 'probe': 1}
+    assert case.counts == {'registration': 2, 'batch': 2, 'single': 0, 'probe': 0}

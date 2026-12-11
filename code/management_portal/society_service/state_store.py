@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from typing import Any
@@ -535,14 +534,12 @@ class LineageDataStore:
         }
 
 
-_STORE: LineageDataStore | None = None
-_STORE_LOCK = threading.Lock()
+_STORES: dict[str, LineageDataStore] = {}
 
 
 def get_lineage_data_store() -> LineageDataStore:
-    global _STORE
-    identity = portal_database(schema="society").identity
-    with _STORE_LOCK:
-        if _STORE is None or _STORE.database_identity != identity:
-            _STORE = LineageDataStore()
-        return _STORE
+    database = portal_database(schema="society")
+    store = _STORES.get(database.identity)
+    if store is None:
+        store = _STORES.setdefault(database.identity, LineageDataStore(database))
+    return store

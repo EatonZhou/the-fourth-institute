@@ -2,13 +2,11 @@ from __future__ import annotations
 from management_common.clock import utc_now
 
 import copy
-import threading
 from typing import Any, Mapping
 
 from . import definition_contract as lineage_definition_contract, state_domains as lineage_state_domains
 from ..state_store import LineageDataStore, get_lineage_data_store
 _CATALOGS: dict[str, "LineageCatalog"] = {}
-_CATALOGS_LOCK = threading.Lock()
 
 
 class LineageCatalog:
@@ -142,11 +140,7 @@ class LineageCatalog:
 
 def get_catalog() -> LineageCatalog:
     state_store = get_lineage_data_store()
-    database = state_store.database_identity
-    key = database
-    with _CATALOGS_LOCK:
-        catalog = _CATALOGS.get(key)
-        if catalog is None:
-            catalog = LineageCatalog(state_store)
-            _CATALOGS[key] = catalog
-        return catalog
+    catalog = _CATALOGS.get(state_store.database_identity)
+    if catalog is None:
+        catalog = _CATALOGS.setdefault(state_store.database_identity, LineageCatalog(state_store))
+    return catalog

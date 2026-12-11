@@ -74,6 +74,17 @@ def test_instruction_transport_distinguishes_unsent_from_unknown_without_retry(m
     assert connection.close.call_count == (0 if stage == "connect" else 1)
 
 
+@pytest.mark.parametrize(("name", "restart_wait"), [("GetLineage", 0), ("ApplyLineageChanges", None)])
+def test_remote_read_skips_restart_wait_and_write_retains_recovery(monkeypatch, name, restart_wait):
+    connect = MagicMock(side_effect=ConnectionRefusedError())
+    monkeypatch.setattr(socket_rpc, "connect_service", connect)
+    result = socket_rpc.call_remote("lineage", InstructionCall(name, {}), InstructionContext("alice", "web"))
+    assert result.error["code"] == "instruction.owner_unavailable"
+    assert result.error["retryable"] and result.error["commit_state"] == "not_committed"
+    assert connect.call_count == 1
+    assert connect.call_args.kwargs.get("restart_wait") == restart_wait
+
+
 @pytest.mark.parametrize("instruction_id", ["inst_lin_" + "a" * 20, "inst_exe_bad", 123, 0, None, []])
 def test_owner_rejects_invalid_transport_execution_id_before_mutation(kernel, fake, instruction_id):
     """内部请求的执行 ID 必须具有该 owner 的规范格式。"""

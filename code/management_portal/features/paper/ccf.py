@@ -24,11 +24,7 @@ from management_common.directory.cleanup_store import DirectoryPendingCleanup
 
 
 def _read_cache(path, default):
-    try:
-        with cache_file(path, group='paper_ccf'):
-            return _load_json(path, default)
-    except DirectoryPendingCleanup:
-        return default
+    return _load_json(path, default)
 
 
 def _write_cache(path, value):

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 
 import copy
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -14,7 +13,6 @@ from ..state_store import FORBIDDEN_FORK_IDENTITY_FIELDS, LineageDataStore, get_
 
 RESIDENT_WORKSPACE_DIR = "workspace"
 _CATALOGS: dict[str, "ResidentCatalog"] = {}
-_CATALOGS_LOCK = threading.Lock()
 
 
 def registration_ready(record: Mapping[str, Any]) -> bool:
@@ -258,12 +256,10 @@ def get_catalog() -> ResidentCatalog:
     state_store = get_lineage_data_store()
     database = state_store.database_identity
     key = f"{root}\0{database}"
-    with _CATALOGS_LOCK:
-        catalog = _CATALOGS.get(key)
-        if catalog is None:
-            catalog = ResidentCatalog(root, state_store)
-            _CATALOGS[key] = catalog
-        return catalog
+    catalog = _CATALOGS.get(key)
+    if catalog is None:
+        catalog = _CATALOGS.setdefault(key, ResidentCatalog(root, state_store))
+    return catalog
 
 
 def ensure_resident_agent(record: Mapping[str, Any], *, actor: str = "") -> dict[str, Any]:

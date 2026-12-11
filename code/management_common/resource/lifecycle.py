@@ -3,7 +3,7 @@
 This association grants no permissions. Callers still use each resource's
 normal deletion entry. Existing IDs (reads, updates and retries) are not owned.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 import hashlib
 import time
@@ -187,7 +187,7 @@ class LifecycleStore:
 
 
 @contextmanager
-def lifecycle_scope(scope_id='', *, actor=''):
+def lifecycle_scope(scope_id='', *, actor='', read_only=False):
     inherited = current_lifecycle()
     if inherited and scope_id and scope_id != inherited:
         raise ValueError("Cannot switch resource lifecycle within a request")
@@ -196,9 +196,9 @@ def lifecycle_scope(scope_id='', *, actor=''):
         yield
         return
     store = LifecycleStore()
-    # Even an explicitly inherited/copied context gets its own actual holder;
-    # a parent can exit while a background thread is still using its files.
-    with store.owner_lease(scope_id):
+    # Readers validate the committed scope. A writer, including an inherited
+    # background operation, needs its own holder until its effects finish.
+    with nullcontext() if read_only else store.owner_lease(scope_id):
         with store.db.read() as db:
             row = db.execute("SELECT actor,state,assigned_residents FROM scopes WHERE id=%s", (scope_id,)).fetchone()
         if not row or row['state'] != 'open':

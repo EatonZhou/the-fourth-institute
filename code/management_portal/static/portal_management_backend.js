@@ -965,6 +965,14 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         t(loginStates[setup.login_state] || setup.login_state), t(setup.preparation?.message || ""), t(setup.catalog_error || "")].filter(Boolean).join(" · ");
       if (status.textContent !== statusText) status.textContent = statusText;
       clearTimeout(timer);
+      if (!setup.runtime_ready && preparation.status === "checking") {
+        status.textContent = t("检查系统依赖");
+        schedulePoll(pollPreparation, 2000);
+        return;
+      }
+      if (!setup.runtime_ready && preparation.status === "unavailable") {
+        throw new Error(preparation.message || t("无法读取运行环境准备状态，请重试。"));
+      }
       if (!setup.runtime_ready && canAdminister) {
         if (["preparing", "pending"].includes(setup.preparation?.status)) {
           preparationRequested = true;
@@ -1333,12 +1341,20 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   }
 
   function accountConfigurationEditor(account) {
-    const {view, form} = newEditor("原生账号配置");
+    let poll;
+    const {view, form} = newEditor("原生账号配置", () => clearTimeout(poll));
     const alert = form.querySelector('[role="alert"]');
-    void run(async () => {
+    const read = async () => {
       const args = {account_id: account.account_id};
       const {configuration} = await execute("GetProviderAccountConfiguration", args);
       if (editor !== view || destroyed) return false;
+      if (configuration.status === "loading") {
+        alert.textContent = t("正在读取…");
+        poll = setTimeout(() => { if (editor === view) void run(read, false, {errorTarget: alert}); }, 750);
+        return false;
+      }
+      if (configuration.status === "unavailable") throw new Error(t("暂时无法读取账号配置，请稍后重试。"));
+      alert.textContent = "";
       const current = configuration.model_provider;
       const choices = [...new Set([current, "openai", ...configuration.model_providers].filter(Boolean))];
       const provider = select(form, "模型 Provider", "model_provider", choices.map(value => [value, value]), current);
@@ -1357,7 +1373,8 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         }, false, {errorTarget: alert});
       });
       return false;
-    }, false, {errorTarget: alert});
+    };
+    void run(read, false, {errorTarget: alert});
   }
 
   // The use scope is shown to those who manage the backend; others only know they may use it.
@@ -1474,13 +1491,20 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     })),
   };
   const instructions = {providers: "ListProviders", accounts: "ListProviderAccounts", apis: "ListModelApis"};
+  let versionPoll;
   async function refresh(key, args = {}) {
     try {
       const result = await execute(instructions[key], args); if (destroyed) return;
       state[key] = key === "accounts" ? (result.accounts || []).map(account => account.registration ? {
         ...account, ...account.registration, registration_version: account.registration.version,
       } : account) : result[key] || [];
-      if (key === "providers") providersReady = true;
+      if (key === "providers") {
+        providersReady = true;
+        clearTimeout(versionPoll);
+        if (state.providers.some(provider => provider.runtime?.refreshing)) {
+          versionPoll = setTimeout(() => { if (!destroyed) void refresh("providers"); }, 2000);
+        }
+      }
       renderers[key]();
       if (key === "apis" || key === "providers") renderers.accounts();
       if (key === "accounts" && pendingAccountId) focusAccount(pendingAccountId);
@@ -1515,5 +1539,5 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   }
   focusAccount(accountId);
   return {focusAccount, openApiEditor: () => { if (canCreateApi && !busy && !editor) apiEditor(); }, openAccountEditor: accountEditor, isBusy: () => busy, hasUnsavedChanges: () => Boolean(editor),
-    destroy() { destroyed = true; abort.abort(); editor?.close(); login?.close(); root.replaceChildren(); }};
+    destroy() { destroyed = true; clearTimeout(versionPoll); abort.abort(); editor?.close(); login?.close(); root.replaceChildren(); }};
 }

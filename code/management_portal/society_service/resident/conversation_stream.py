@@ -1,7 +1,6 @@
 """The Resident Conversation repository: its components composed over one store."""
 from __future__ import annotations
 
-import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -21,7 +20,6 @@ from ..state_store import LineageDataStore, get_lineage_data_store
 _REPOSITORIES: dict[str, "ResidentConversationRepository"] = {}
 
 
-_REPOSITORIES_LOCK = threading.Lock()
 
 
 class ResidentConversationRepository:
@@ -444,9 +442,7 @@ class ResidentConversationRepository:
 def get_repository() -> ResidentConversationRepository:
     state_store = get_lineage_data_store()
     key = state_store.database_identity
-    with _REPOSITORIES_LOCK:
-        repository = _REPOSITORIES.get(key)
-        if repository is None:
-            repository = ResidentConversationRepository(state_store, execution_port.agent_data)
-            _REPOSITORIES[key] = repository
-        return repository
+    repository = _REPOSITORIES.get(key)
+    if repository is None:
+        repository = _REPOSITORIES.setdefault(key, ResidentConversationRepository(state_store, execution_port.agent_data))
+    return repository

@@ -28,7 +28,9 @@ def test_invalid_policy_is_rejected(value):
 
 def test_default_roundtrip_cas_and_no_model_operation(resident_record, monkeypatch):
     rid = resident_record["resident_id"]
-    before = resident_protocol.get_resident_runtime_settings(rid, "CASE-A")
+    with monkeypatch.context() as reads:
+        reads.setattr(reporting.records, "state_lock", lambda *a, **kw: pytest.fail("settings read took writer lock"))
+        before = resident_protocol.get_resident_runtime_settings(rid, "CASE-A")
     assert before["reporting"] == {"initiative": "off", "quality": "medium"}
     assert "reporting" not in before["runtime_settings"]
     assert before["reporting_effective"]["configured"] is False

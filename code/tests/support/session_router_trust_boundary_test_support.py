@@ -17,5 +17,4 @@ def _configure_portal_session(
     monkeypatch.setattr(web_accounts, "_SESSION_SIGNING_KEY_PATH", key_path)
     monkeypatch.setattr(web_accounts, "_PORTAL_ACCESS", access)
     monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY", None)
-    monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY_CONFIG", None)
     return key_path

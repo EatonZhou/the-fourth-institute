@@ -35,11 +35,9 @@ def locked(path: Path):
 
 
 def read(path: Path) -> dict:
-    from management_common.file.retention import cache_file
     try:
-        with cache_file(path, group='status'):
-            entries = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, DirectoryPendingCleanup):
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
     if not isinstance(entries, dict):
         raise ValueError("Invalid status cache")

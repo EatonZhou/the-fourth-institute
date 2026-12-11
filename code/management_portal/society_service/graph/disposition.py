@@ -14,6 +14,12 @@ from ..lineage import effect_script_journal as journal
 from ..state_store import get_lineage_data_store
 
 
+def _activation_key(database, lineage_id, activation_key):
+    return int.from_bytes(hashlib.sha256(
+        f"{database.schema}:effect-activation:{lineage_id}:{activation_key}".encode()
+    ).digest()[:8], "big", signed=True)
+
+
 @contextmanager
 def activation_guard(lineage_id: str, activation_key: str):
     """One activation may execute or be disposed, never both.
@@ -22,9 +28,7 @@ def activation_guard(lineage_id: str, activation_key: str):
     death. No transaction or Lineage definition lock spans external work.
     """
     database = get_lineage_data_store().database
-    key = int.from_bytes(hashlib.sha256(
-        f"{database.schema}:effect-activation:{lineage_id}:{activation_key}".encode()
-    ).digest()[:8], "big", signed=True)
+    key = _activation_key(database, lineage_id, activation_key)
     with database.advisory_lock(key, blocking=False) as acquired:
         yield acquired
 
@@ -37,8 +41,16 @@ def has_unknown_calls(record: dict) -> bool:
 def can_resolve(lineage_id: str, key: str, record: dict) -> bool:
     if not has_unknown_calls(record):
         return False
-    with activation_guard(lineage_id, key) as acquired:
-        return bool(acquired)
+    database = get_lineage_data_store().database
+    lock_id = _activation_key(database, lineage_id, key)
+    # The view is advisory; resolve() still acquires the real execution guard.
+    with database.read() as connection:
+        return connection.execute(
+            "SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_locks WHERE locktype='advisory' "
+            "AND granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) "
+            "AND objsubid=1 AND classid=%s::oid AND objid=%s::oid) AS available",
+            ((lock_id >> 32) & 0xffffffff, lock_id & 0xffffffff),
+        ).fetchone()["available"]
 
 
 def _dispose(lineage_id: str, key: str, existing: dict, disposition: dict) -> None:

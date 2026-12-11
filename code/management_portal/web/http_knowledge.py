@@ -42,11 +42,7 @@ class KnowledgeHttp:
         limit = int(raw_limit) if raw_limit else None
         refresh = str(qs.get('refresh', [''])[0]).strip().lower() in {'1', 'true', 'yes', 'on'}
         try:
-            wait_seconds = float(str(qs.get('wait', ['0'])[0]) or 0)
-        except ValueError:
-            wait_seconds = 0
-        try:
-            index = resource_views.knowledge_index(active_only=active_only, semantic_search_id=semantic_id, offset=offset, limit=limit, refresh=refresh, wait_seconds=wait_seconds, excluded_resource_types=('skill', 'experiment') if resource_surface == 'resource-knowledge' else (), actor=http_auth._get_session_username(request) or '', service=resources.get_resource_service())
+            index = resource_views.knowledge_index(active_only=active_only, semantic_search_id=semantic_id, offset=offset, limit=limit, refresh=refresh, excluded_resource_types=('skill', 'experiment') if resource_surface == 'resource-knowledge' else (), actor=http_auth._get_session_username(request) or '', service=resources.get_resource_service())
         except KeyError:
             return http_responses._serve_json(request, 404, {'error': 'semantic search not found'})
         return http_responses._serve_json(request, 200, index)

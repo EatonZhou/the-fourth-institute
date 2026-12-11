@@ -9,7 +9,6 @@ import time
 import os
 import re
 import subprocess
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,8 +38,7 @@ class CodexRoutes:
     """Codex route projection of registered identities; never reads YAML."""
 
     def __init__(self):
-        self._refresh_lock = threading.Lock()
-        self._load()
+        self._catalog = self._load()
 
     def _load(self):
         from .registrations import registrations
@@ -54,17 +52,18 @@ class CodexRoutes:
             row["route_id"], registered_home(row), codex_socket_path(row["account_id"]),
             row["max_concurrency"], row["account_id"],
             row["kind"], row["config"].get("api_id", "")) for row in rows}
-        self._route_map = accounts, {row["account_id"]: row["route_id"] for row in rows}
-        self._catalog_token = token
+        return token, (accounts, {row["account_id"]: row["route_id"] for row in rows})
 
     def _refresh(self):
         from management_common.state.notifications import generations
         clock = generations()
-        if not clock.current(self._catalog_token):
-            with self._refresh_lock:
-                if not clock.current(self._catalog_token):
-                    self._load()
-        return self._route_map
+        token, routes = self._catalog
+        if clock.current(token):
+            return routes
+        token, routes = self._load()
+        if clock.current(token):
+            self._catalog = token, routes
+        return routes
 
     def get(self, account_id):
         accounts, aliases = self._refresh()

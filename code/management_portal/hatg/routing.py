@@ -13,7 +13,6 @@ tests and one-off scripts use.
 """
 from __future__ import annotations
 import logging
-import threading
 from typing import Any, Iterator, Mapping
 
 from management_common.runtime_configuration import configuration
@@ -36,13 +35,10 @@ from .kernel import (
     local_kernel,
     new_instruction_id,
     owner_of_instruction_id,
-    register_kernel,
+    register_kernel_if_absent,
 )
 
 LOGGER = logging.getLogger(__name__)
-
-_BUILD_LOCK = threading.Lock()
-
 
 def routing_mode() -> str:
     return configuration().isa_routing
@@ -54,12 +50,7 @@ def kernel_for(owner: str, *, required: bool = False) -> InstructionKernel | Non
         return kernel
     if routing_mode() == "socket" and not required:
         return None
-    with _BUILD_LOCK:
-        kernel = local_kernel(owner)
-        if kernel is None:
-            kernel = entry_ports().kernel_builders[owner]()
-            register_kernel(kernel)
-    return kernel
+    return register_kernel_if_absent(entry_ports().kernel_builders[owner]())
 
 
 def _as_call(call: InstructionCall | Mapping[str, Any]) -> InstructionCall:

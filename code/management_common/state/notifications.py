@@ -1,7 +1,7 @@
 """One committed PostgreSQL subscription per database and process."""
 from __future__ import annotations
 
-from collections import OrderedDict, deque
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
@@ -131,14 +131,12 @@ class GenerationCache:
         if max_entries < 1:
             raise ValueError("A cache needs at least one entry")
         self._limit = max_entries
-        self._entries = OrderedDict()
-        self._revision = 0
-        self._lock = threading.Lock()
+        self.clear()
 
     def clear(self):
-        with self._lock:
-            self._entries.clear()
-            self._revision += 1
+        # Each load pins its slots. A clear during that load detaches them,
+        # so the old result cannot repopulate the new generation.
+        self._entries = [None] * self._limit
 
     def read(self, key, dependencies, load, *, clock=None, in_transaction=False):
         dependencies = tuple(dependencies)
@@ -154,23 +152,18 @@ class GenerationCache:
         if in_transaction:
             return load()
         clock = clock or generations()
-        with self._lock:
-            revision = self._revision
-            saved = self._entries.get(key)
-            if saved is not None and clock.current(saved[0]):
-                self._entries.move_to_end(key)
-                return saved[1]
+        slots = self._entries
+        index = hash(key) % self._limit
+        saved = slots[index]
+        if saved is not None and saved[0] == key and clock.current(saved[1]):
+            return saved[2]
         before = clock.snapshot(*guards)
         value = load()
         if before is None:
             return value
         token = clock.snapshot(*dependencies_of(value))
-        with self._lock:
-            if revision == self._revision and token is not None and clock.current(before):
-                self._entries[key] = token, value
-                self._entries.move_to_end(key)
-                if len(self._entries) > self._limit:
-                    self._entries.popitem(last=False)
+        if token is not None and clock.current(before):
+            slots[index] = key, token, value
         return value
 
 
@@ -249,7 +242,7 @@ def _version_reader(table, columns):
 
 
 class _Listener:
-    def __init__(self, dsn):
+    def __init__(self, dsn, *, start=True):
         self.dsn = dsn
         self.clock = GenerationClock()
         self.lock = threading.Lock()
@@ -260,7 +253,8 @@ class _Listener:
         self.stopping = threading.Event()
         self.probe_id = uuid4().hex
         self.thread = threading.Thread(target=self._run, daemon=True, name="postgres-state-listener")
-        self.thread.start()
+        if start:
+            self.thread.start()
 
     @contextmanager
     def subscribe(self, channel, timeout):
@@ -359,13 +353,11 @@ class _Listener:
 
 
 _listeners = {}
-_lock = threading.Lock()
 _read_clock = None
 
 
 def _after_fork():
-    global _lock, _listeners, _read_clock
-    _lock = threading.Lock()
+    global _listeners, _read_clock
     _listeners = {}
     _read_clock = None
 
@@ -380,10 +372,17 @@ def _listener(dsn):
     if dsn is None:
         from management_common.portal.database import portal_database_url
         dsn = portal_database_url()
-    with _lock:
-        if dsn not in _listeners:
-            _listeners[dsn] = _Listener(dsn)
-        return _listeners[dsn]
+    listener = _listeners.get(dsn)
+    if listener is None:
+        candidate = _Listener(dsn, start=False)
+        listener = _listeners.setdefault(dsn, candidate)
+        if listener is candidate:
+            try:
+                listener.thread.start()
+            except BaseException:
+                _listeners.pop(dsn, None)
+                raise
+    return listener
 
 
 def generations(dsn=None):

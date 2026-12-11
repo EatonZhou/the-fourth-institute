@@ -35,7 +35,8 @@ def test_cache_diagnostics_distinguish_expired_owner_records_without_values(monk
     clock = [0.0]
     monkeypatch.setattr(lineage_read_cache.time, 'monotonic', lambda: clock[0])
     cache = lineage_read_cache.LineageReadCache(ttl_seconds=5)
-    cache.put('state', ('root', 'lineage', 'actor'), {'fingerprint': 'x', 'lineage': {'body': 'private-body' * 100}})
+    monkeypatch.setattr(cache, '_start_expiry', lambda: None)
+    cache.load('state', ('root', 'lineage', 'actor'), 'x', lambda: {'body': 'private-body' * 100})
     clock[0] = 10
     result = cache.diagnostics()
     assert result['kinds']['state'] == {'entries': 1, 'expired': 1}

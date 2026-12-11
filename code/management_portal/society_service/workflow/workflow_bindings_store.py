@@ -1,23 +1,20 @@
 from __future__ import annotations
 
 import hashlib
-import threading
 
 from management_common.portal.database import _database_schema, portal_database
 
 
 STEP_COLUMNS = {"event": "event_source_id", "effect": "effect_id",
                 "target": "target_wire_id", "invoke": "event_wire_id"}
-_STORE = None
-_STORES_LOCK = threading.Lock()
+_STORES: dict[str, WorkflowBindingStore] = {}
 
 
 def get_workflow_binding_store():
-    global _STORE
-    with _STORES_LOCK:
-        if _STORE is None:
-            _STORE = WorkflowBindingStore()
-        return _STORE
+    store = _STORES.get("process")
+    if store is None:
+        store = _STORES.setdefault("process", WorkflowBindingStore())
+    return store
 
 
 class WorkflowBindingConflict(RuntimeError):

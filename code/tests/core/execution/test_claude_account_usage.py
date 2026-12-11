@@ -217,7 +217,7 @@ def test_home_builds_execution_accounts_inside_summary_refresh(tmp_path, monkeyp
     """首页状态摘要刷新时读取执行账户额度，摘要快照按调用者隔离"""
     from management_portal.web.views import agent_status_backend as status
     monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status_cache.json")
-    monkeypatch.setattr(status, "_REFRESHING_KEYS", set())
+    monkeypatch.setattr(status, "_REFRESHING_KEYS", {})
     monkeypatch.setattr(status, "get_gpu_device_status", lambda **_kwargs: {"status": "ok"})
     monkeypatch.setattr(status, "get_disk_resource_status", lambda **_kwargs: {"status": "ok"})
     client = mock.Mock()
@@ -254,7 +254,7 @@ def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_re
     """
     from management_portal.web.views import agent_status_backend as status
     monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status_cache.json")
-    monkeypatch.setattr(status, "_REFRESHING_KEYS", set())
+    monkeypatch.setattr(status, "_REFRESHING_KEYS", {})
     monkeypatch.setattr(status, "_REFRESH_DONE", {})
     client = mock.Mock()
     monkeypatch.setattr(status, "ExecutionService", lambda: client)
@@ -295,7 +295,33 @@ def test_home_summary_reads_published_snapshot_while_other_writers_hold_locks(tm
     monkeypatch.setattr(status, "STATUS_CACHE_PATH", path)
     key = status._agent_status_summary_cache_key("alice")
     path.write_text(json.dumps({key: {"payload": {"accounts": [{"account_id": "one"}]}}}))
-    with ThreadPoolExecutor(1) as pool, status._CACHE_LOCK, status._REFRESH_LOCK:
+    monkeypatch.setattr(status, "_refresh_agent_status_summary", lambda *a, **kw: None)
+    with ThreadPoolExecutor(1) as pool, status._CACHE_LOCK:
         snapshot = pool.submit(status.get_agent_status_summary, "alice").result(timeout=1)
         assert snapshot["accounts"] == [{"account_id": "one"}]
         assert pool.submit(status.get_agent_status_summary, "bob").result(timeout=1)["status"] == "loading"
+
+
+def test_home_manual_refresh_returns_before_an_admitted_collection_finishes():
+    from threading import Event
+    from management_portal.web.views import agent_status_backend as status
+
+    key = "test-manual-status-admission"
+    release, started = Event(), Event()
+    order = []
+
+    def collect():
+        started.set()
+        assert release.wait(2)
+        order.append("automatic")
+
+    automatic = status._schedule_background_refresh(key, collect)
+    assert started.wait(1)
+    try:
+        manual = status._schedule_background_refresh(key, lambda: order.append("manual"), queue_manual=True)
+        assert status._schedule_background_refresh(key, lambda: order.append("duplicate"), queue_manual=True) is manual
+        assert not manual.is_set()
+    finally:
+        release.set()
+    assert automatic.wait(1) and manual.wait(1)
+    assert order == ["automatic", "manual"]

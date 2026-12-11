@@ -162,7 +162,7 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
         assert b'/static/portal_identity.js?portal_v=' + version in versioned
         assert b'/static/portal_identity.js?theme=1&portal_v=' + version + b'#part' in versioned
         assert http_static_files._version_static_asset_urls(encoded) == encoded
-    with subtests.test(contract='test_concurrent_static_requests_share_one_compression'), isolated_portal_case() as case_path:
+    with subtests.test(contract='test_concurrent_static_requests_reuse_completed_compression'), isolated_portal_case() as case_path:
         asset = case_path / 'cacheable.js'
         asset.write_bytes(b'const payload = "static-cache";\n' * 200)
         real_compress = http_static_files.gzip.compress
@@ -174,9 +174,7 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
             return real_compress(*args, **kwargs)
 
         monkeypatch.setattr(http_static_files.gzip, 'compress', counted_compress)
-        with http_static_files._STATIC_PAYLOAD_CACHE_LOCK:
-            http_static_files._STATIC_PAYLOAD_CACHE.clear()
-            http_static_files._STATIC_PAYLOAD_BUILD_LOCKS.clear()
+        http_static_files._STATIC_PAYLOAD_CACHE.clear()
 
         def request_static(_index):
             handler = _ResponseHarness()
@@ -191,7 +189,10 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
         with ThreadPoolExecutor(max_workers=12) as executor:
             payloads = list(executor.map(request_static, range(12)))
         assert payloads == [asset.read_bytes()] * 12
-        assert compression_calls == 1
+        builds = compression_calls
+        assert 1 <= builds <= 12
+        assert request_static(12) == payloads[0]
+        assert compression_calls == builds
     with subtests.test(contract='test_large_json_responses_are_compressed_but_remain_no_store'), isolated_portal_case() as case_path:
         handler = _ResponseHarness()
         payload = {'items': [{'id': index, 'text': 'resource payload' * 20} for index in range(40)]}

@@ -4,10 +4,10 @@ from types import SimpleNamespace
 from management_portal.society_service.lineage import domain as lineage_domain, reads as lineage_reads, state as lineage_state
 
 
-def test_slow_message_counts_do_not_block_other_lineages_or_definition_cache(monkeypatch):
+def test_slow_message_counts_do_not_block_same_key_other_lineages_or_definition_cache(monkeypatch):
     """消息计数计算不阻塞其他团队的读取
 
-    验证同范围计算合并、不同团队与定义缓存可独立读取。
+    同一团队、其他团队与定义缓存均可独立读取。
 
     :design-point:
     """
@@ -25,7 +25,7 @@ def test_slow_message_counts_do_not_block_other_lineages_or_definition_cache(mon
 
     def build(lid, actor, lineage):
         reads.append(lid)
-        if lid == "slow":
+        if lid == "slow" and not entered.is_set():
             entered.set()
             assert release.wait(5)
         return {"lineage_id": lid, "sessions": []}
@@ -38,12 +38,13 @@ def test_slow_message_counts_do_not_block_other_lineages_or_definition_cache(mon
             same = pool.submit(lineage_reads.get_node_message_counts, "slow", "viewer")
             unrelated = pool.submit(lineage_reads.get_node_message_counts, "other", "viewer")
             definition = pool.submit(cache.get, "view", ("test", "slow", "viewer"), 1)
+            assert same.result(timeout=1)["lineage_id"] == "slow"
             assert unrelated.result(timeout=1)["lineage_id"] == "other"
             assert definition.result(timeout=1) is None
         finally:
             release.set()
         assert slow.result() == same.result()
-    assert reads.count("slow") == 1
+    assert reads.count("slow") == 2
 
 
 def test_node_message_count_cache_tracks_conversation_cursor(monkeypatch):
@@ -91,3 +92,33 @@ def test_node_message_count_cache_tracks_conversation_cursor(monkeypatch):
     updated = lineage_reads.get_node_message_counts(lineage_id, "sample_admin")
     assert updated["sessions"][0]["user_message_count"] == 1
     assert len(reads) == 2
+
+
+def test_message_counts_check_access_before_cache_lookup_and_isolate_actors(monkeypatch):
+    import pytest
+    from management_portal.society_service.lineage.read_cache import LineageReadCache
+
+    allowed = {"alice", "bob"}
+    builds = []
+
+    def authorized_slice(lid, actor, **kwargs):
+        if actor not in allowed:
+            raise PermissionError(actor)
+        return {"lineage_id": lid, "revision": 1, "nodes": []}
+
+    def build(lid, actor, lineage):
+        builds.append(actor)
+        return {"sessions": [actor]}
+
+    monkeypatch.setattr(lineage_state, "_LINEAGE_READ_CACHE", LineageReadCache())
+    monkeypatch.setattr(lineage_reads, "get_lineage_slice", authorized_slice)
+    monkeypatch.setattr(lineage_reads.conversation_stream, "get_repository", lambda: SimpleNamespace(cursors=lambda ids: {}))
+    monkeypatch.setattr(lineage_reads, "_build_node_message_counts_payload", build)
+    read = lineage_reads.get_node_message_counts
+    read("lineage", "alice")["sessions"].clear()
+    assert read("lineage", "bob")["sessions"] == ["bob"]
+    assert read("lineage", "alice")["sessions"] == ["alice"]
+    allowed.remove("alice")
+    with pytest.raises(PermissionError):
+        read("lineage", "alice")
+    assert builds == ["alice", "bob"]

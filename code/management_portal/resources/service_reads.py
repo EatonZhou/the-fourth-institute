@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from .knowledge_move_locks import content_read_lock
+from management_common.knowledge.resource_types import MUTABLE_RESOURCE_TYPES
+from .errors import ResourceVersionConflict
+from .registry_store import get_registry_store
+from .registry_directory_records import locations
 from .address import ResourceAddress
 from .content_payload import resolved_media_type
 from .contracts import normalize_resolution
@@ -27,6 +31,13 @@ def resolve(
     if upload_files.file_reference(address) is not None:
         return upload_files.resolve(address, actor=actor)
     parsed = service.parse_address(address)
+    if parsed.resource_type in MUTABLE_RESOURCE_TYPES:
+        with _content_resolution(service, parsed, address, actor) as resolved:
+            return resolved
+    return _resolve_parsed(service, parsed, actor)
+
+
+def _resolve_parsed(service, parsed, actor):
     if parsed.resource_type in FILE_REFERENCE_KEYS.values() and parsed.suffix and parsed.suffix[0] == "file":
         return _resolve_file(service, parsed, actor=actor)
     service._ensure_resolvers(parsed.resource_type)
@@ -99,15 +110,41 @@ def list_files(service: "ResourceService", address, *, actor="", cursor=None, li
     for instruction in ('ReadResource', 'ListResourceFiles'):
         if not permission_system.allows(actor, instruction, {'address': parsed.root_id}):
             raise PermissionError(f'{actor} cannot {instruction} {parsed.root_id}')
-    resolved = service.resolve(address, actor=actor)
-    if resolved.get('target_kind') != 'directory':
-        raise ValueError('ListResourceFiles requires a directory address')
-    if resolved.get('file_reference'):
-        return folder_files.list_files(resolved, _file_root(resolved), cursor=cursor, limit=limit)
-    resolver = service._resolvers.resolver_for(parsed.resource_type)
-    if resolver.list_files is None:
-        raise ValueError(f'{parsed.resource_type} resources expose no directory listing')
-    return resolver.list_files(resolved, address=parsed.value, actor=str(actor or ''), cursor=cursor, limit=limit)
+    service._ensure_resolvers(parsed.resource_type)
+    with service._resolvers.reading(parsed.resource_type) as resolver:
+        resolved = service.resolve(address, actor=actor)
+        if resolved.get('target_kind') != 'directory':
+            raise ValueError('ListResourceFiles requires a directory address')
+        if resolved.get('file_reference'):
+            return folder_files.list_files(resolved, _file_root(resolved), cursor=cursor, limit=limit)
+        if resolver.list_files is None:
+            raise ValueError(f'{parsed.resource_type} resources expose no directory listing')
+        return resolver.list_files(resolved, address=parsed.value, actor=str(actor or ''), cursor=cursor, limit=limit)
+
+
+@contextmanager
+def _content_resolution(service, parsed, address, actor):
+    if parsed.resource_type not in MUTABLE_RESOURCE_TYPES:
+        yield service.resolve(address, actor=actor)
+        return
+
+    # Moves prepare new files first and switch registration and ACLs in one commit.
+    # Validate on both sides of the file read, including when the old name is reused.
+    registration = get_registry_store().current_knowledge_registration
+    revision, document = registration(parsed.root_id)
+    resolved = _resolve_parsed(service, parsed, actor)
+    if revision is not None and resolved.get("resolved_path"):
+        path = Path(resolved["resolved_path"]).resolve()
+        if not any(path.is_relative_to(Path(entry["path"]).resolve())
+                   for entry in locations("knowledge", document)):
+            raise ResourceVersionConflict("Knowledge location changed during read")
+    if resolved.get("resolved_path") and resolved.get("exists"):
+        info = Path(resolved["resolved_path"]).stat()
+        resolved.update(content_size=info.st_size, content_mtime_ns=info.st_mtime_ns,
+                        registration_revision=revision)
+    yield resolved
+    if registration(parsed.root_id)[0] != revision:
+        raise ResourceVersionConflict("Knowledge registration changed during read")
 
 
 def read_content(
@@ -120,13 +157,9 @@ def read_content(
     if upload_files.file_reference(address) is not None:
         return upload_files.read_content(address, actor=actor, max_bytes=max_bytes)
     parsed = service.parse_address(address)
-    with content_read_lock(parsed):
-        service._ensure_resolvers(parsed.resource_type)
-        resolver = service._resolvers.resolver_for(parsed.resource_type)
-        resolved = service.resolve(
-            address,
-            actor=actor,
-        )
+    service._ensure_resolvers(parsed.resource_type)
+    with (service._resolvers.reading(parsed.resource_type) as resolver,
+          _content_resolution(service, parsed, address, actor) as resolved):
         if resolved.get("file_reference"):
             return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
         if resolver.read_content is None:
@@ -149,15 +182,17 @@ def open_content(
     if upload_files.file_reference(address) is not None:
         return upload_files.resolve(address, actor=actor)
     parsed = service.parse_address(address)
-    with content_read_lock(parsed):
-        service._ensure_resolvers(parsed.resource_type)
-        resolver = service._resolvers.resolver_for(parsed.resource_type)
-        resolved = service.resolve(address, actor=actor)
+    service._ensure_resolvers(parsed.resource_type)
+    with (service._resolvers.reading(parsed.resource_type) as resolver,
+          _content_resolution(service, parsed, address, actor) as resolved):
         if resolved.get("file_reference"):
             if resolved["target_kind"] == "file":
                 return resolved
             return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
         resolved_path = Path(str(resolved.get("resolved_path") or ""))
+        if parsed.resource_type in MUTABLE_RESOURCE_TYPES and resolved_path.is_file():
+            # The HTTP consumer must resolve and authorize each range itself.
+            return {**resolved, "resolved_path": "", "target_kind": "file"}
         if resolved_path.is_file() or (
             resolved.get("target_kind") == "file"
             and type(resolved.get("content_size")) is int
@@ -190,13 +225,9 @@ def read_content_range(
     if upload_files.file_reference(address) is not None:
         return upload_files.read_content_range(address, actor=actor, start=start, end=end)
     parsed = service.parse_address(address)
-    with content_read_lock(parsed):
-        service._ensure_resolvers(parsed.resource_type)
-        resolver = service._resolvers.resolver_for(parsed.resource_type)
-        resolved = service.resolve(
-            address,
-            actor=actor,
-        )
+    service._ensure_resolvers(parsed.resource_type)
+    with (service._resolvers.reading(parsed.resource_type) as resolver,
+          _content_resolution(service, parsed, address, actor) as resolved):
         if resolved.get("file_reference"):
             return folder_files.read_content_range(resolved, _file_root(resolved), start=start, end=end)
         if resolver.read_content_range is None:

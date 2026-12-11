@@ -1,11 +1,8 @@
 from __future__ import annotations
 from management_common.clock import utc_now
 
-from concurrent.futures import Future, ThreadPoolExecutor
-import contextvars
 import logging
-import threading
-import time
+from ..read_cache import ProjectionCache
 from typing import Any
 
 from management_portal.society_service import get_society_service
@@ -18,10 +15,7 @@ PERSONAL_AMA_UI_NAMESPACE = "lineage-workbench.personal-ama"
 SIDEBAR_SNAPSHOT_CACHE_TTL_SECONDS = 15.0
 logger = logging.getLogger(__name__)
 
-_SNAPSHOT_CACHE_LOCK = threading.Lock()
-_SNAPSHOT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_SNAPSHOT_INFLIGHT: dict[str, Future[dict[str, Any]]] = {}
-_SNAPSHOT_CACHE_GENERATION = 0
+_SNAPSHOT_CACHE = ProjectionCache(SIDEBAR_SNAPSHOT_CACHE_TTL_SECONDS, stale_retention_seconds=0)
 
 
 def _lineage_sidebar_items(payload: object) -> list[dict[str, Any]]:
@@ -103,24 +97,13 @@ def _append_personal_ama_presentation(
     })
 
 
-# The Project and Lineage catalogs are independent reads.
-_DIRECTORY_READS = ThreadPoolExecutor(max_workers=6, thread_name_prefix="sidebar-read")
-
-
-def _read_concurrently(*reads: Any) -> list[Any]:
-    futures = [_DIRECTORY_READS.submit(contextvars.copy_context().run, read) for read in reads]
-    return [future.result() for future in futures]
-
-
 def snapshot(actor: str) -> dict[str, Any]:
     """Build Project and Lineage navigation from their catalog summaries."""
 
     service = get_society_service()
     actor_id = str(actor or "")
-    lineage_rows, principal_hierarchy = _read_concurrently(
-        lambda: service.lineage.list_lineages(actor_id),
-        lambda: service.lineage.list_principal_hierarchy(actor_id),
-    )
+    lineage_rows = service.lineage.list_lineages(actor_id)
+    principal_hierarchy = service.lineage.list_principal_hierarchy(actor_id)
     lineages = _lineage_sidebar_items(lineage_rows)
     # The collapsed Navigation shows one card per Lineage. Its title, leader
     # target and count are already present in the Lineage summary; the member
@@ -182,48 +165,9 @@ def shortcuts(actor: str) -> dict[str, Any]:
 def invalidate_snapshot_cache() -> None:
     """Discard process-local sidebar projections after durable changes."""
 
-    global _SNAPSHOT_CACHE_GENERATION
-    with _SNAPSHOT_CACHE_LOCK:
-        _SNAPSHOT_CACHE_GENERATION += 1
-        _SNAPSHOT_CACHE.clear()
+    _SNAPSHOT_CACHE.invalidate()
 
 
 def cached_snapshot(actor: str) -> dict[str, Any]:
-    """Coalesce concurrent cold sidebar reads without sharing service state."""
-
     actor_id = str(actor or "")
-    now = time.monotonic()
-    owns_refresh = False
-    with _SNAPSHOT_CACHE_LOCK:
-        cached = _SNAPSHOT_CACHE.get(actor_id)
-        if cached and now < cached[0]:
-            return cached[1]
-        refresh = _SNAPSHOT_INFLIGHT.get(actor_id)
-        if refresh is None:
-            refresh = Future()
-            _SNAPSHOT_INFLIGHT[actor_id] = refresh
-            generation = _SNAPSHOT_CACHE_GENERATION
-            owns_refresh = True
-
-    if not owns_refresh:
-        return refresh.result(timeout=90.0)
-
-    try:
-        result = snapshot(actor_id)
-    except BaseException as exc:
-        with _SNAPSHOT_CACHE_LOCK:
-            if _SNAPSHOT_INFLIGHT.get(actor_id) is refresh:
-                _SNAPSHOT_INFLIGHT.pop(actor_id, None)
-        refresh.set_exception(exc)
-        raise
-
-    with _SNAPSHOT_CACHE_LOCK:
-        if _SNAPSHOT_INFLIGHT.get(actor_id) is refresh:
-            _SNAPSHOT_INFLIGHT.pop(actor_id, None)
-            if generation == _SNAPSHOT_CACHE_GENERATION:
-                _SNAPSHOT_CACHE[actor_id] = (
-                    time.monotonic() + SIDEBAR_SNAPSHOT_CACHE_TTL_SECONDS,
-                    result,
-                )
-    refresh.set_result(result)
-    return result
+    return _SNAPSHOT_CACHE.get(actor_id, lambda: snapshot(actor_id), allow_stale=False)

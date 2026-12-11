@@ -187,6 +187,11 @@ def test_a_waiting_request_backs_off_to_one_try_every_two_seconds(tmp_path, monk
     with pytest.raises(FileNotFoundError):
         connect_service(tmp_path / "absent.sock", timeout=1, restart_wait=6)
     assert pauses == [0.25, 0.5, 1.0, 2.0, 2.0, 0.25]
+    from management_common.postgres.admission import checkout_policy
+    pauses.clear()
+    with checkout_policy(read_only=True), pytest.raises(FileNotFoundError):
+        connect_service(tmp_path / "absent.sock", timeout=1)
+    assert pauses == []
 
 
 def test_the_first_accepting_socket_answers_without_waiting(tmp_path):

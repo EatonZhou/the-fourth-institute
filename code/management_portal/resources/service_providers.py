@@ -19,27 +19,23 @@ def ensure_provider(service: "ResourceService", capability: str, resource_type: 
 
 
 def _load_provider(service: "ResourceService", capability: str, resource_type: str | None) -> None:
-    registry, loader, lock, flag = {
-        "resolver": (service._resolvers, service._resolver_loader, service._resolver_lock, "_resolvers_loaded"),
-        "mutation": (service._mutation_providers, service._mutation_provider_loader, service._mutation_provider_lock, "_mutation_providers_loaded"),
+    registry, loader = {
+        "resolver": (service._resolvers, service._resolver_loader),
+        "mutation": (service._mutation_providers, service._mutation_provider_loader),
     }[capability]
-    with lock:
-        loaded = service._loaded_provider_types[capability]
-        if getattr(service, flag) or resource_type in loaded:
+    if registry.loaded(resource_type):
+        return
+    with registry.transaction(requested=resource_type) as stage:
+        if None in stage.loaded or resource_type in stage.loaded:
             return
         selective = getattr(loader, "for_type", None)
-        with registry.transaction():
-            if resource_type is not None and callable(selective):
-                owned_types = selective(service, resource_type)
-            else:
-                if loader is not None:
-                    loader(service)
-                owned_types = None
-        # Failed imports/registrations leave no partial entries or success marker.
-        if owned_types is None:
-            setattr(service, flag, True)
+        if resource_type is not None and callable(selective):
+            owned_types = selective(service, resource_type)
         else:
-            loaded.update(owned_types)
+            if loader is not None:
+                loader(service)
+            owned_types = None
+        stage.loaded.update((None,) if owned_types is None else owned_types)
 
 
 def register_resolver(

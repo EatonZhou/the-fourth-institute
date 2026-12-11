@@ -15,9 +15,7 @@ import re
 import sys
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from contextvars import copy_context
 from pathlib import Path
 from typing import Any
 
@@ -51,9 +49,6 @@ def web(module: str):
 
 
 INBOX_PAGE_SIZE = 100  # the conversation index serves at most 100 entries per page
-# Conversation rows and unanswered questions have independent owners. Bound
-# the extra reads across requests, and keep their authorization context local.
-_MAILBOX_QUESTION_READS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="mailbox-question-read")
 
 
 def _inbox_entries(caller: str, resident_id: str = "") -> list[dict[str, Any]]:
@@ -112,27 +107,14 @@ def get_user_mailbox(inv: Invocation) -> dict[str, Any]:
 
     user_id = _named_user(inv)
     related = inv.argument("related_resident_id") or ""
-    questions = _MAILBOX_QUESTION_READS.submit(
-        copy_context().run, timed_call, "portal_mailbox_pending",
-        get_society_service().resident.list_user_pending_requests, user_id,
-        **({"related_resident_id": related} if related else {}),
-    )
-    # Page one carries every notification and Chatroom; order the pages as one
-    # list so the result does not depend on the page size.
-    try:
-        entries = newest_first([
-            {**entry, **_inbox_message_ids(entry), "version": str(entry.get("read_revision") or 0)}
-            for entry in timed_call("portal_mailbox_items", _inbox_entries, user_id, related)
-        ], pinned_first=True)
-    except BaseException:
-        # Do not leave work using this request's context after an item read
-        # fails. Cancel a queued read, or join an already running one.
-        if not questions.cancel():
-            wait([questions])
-        raise
-    # Questions belong to their Conversation owner. Reading/clearing a Mailbox
-    # is not an answer, so pending requests are independent of its message rows.
-    requests = questions.result()["requests"]
+    entries = newest_first([
+        {**entry, **_inbox_message_ids(entry), "version": str(entry.get("read_revision") or 0)}
+        for entry in timed_call("portal_mailbox_items", _inbox_entries, user_id, related)
+    ], pinned_first=True)
+    requests = timed_call(
+        "portal_mailbox_pending", get_society_service().resident.list_user_pending_requests,
+        user_id, **({"related_resident_id": related} if related else {}),
+    )["requests"]
     fields = ("key", "source_resident_id", "source_message_id", "resident_id", "message_id", "kind", "created_at", "title")
     pending = [
         {**{key: request[key] for key in fields if key in request},
@@ -718,7 +700,8 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
     refresh = bool(inv.argument("refresh"))
     device_id = inv.argument("device_id") or ""
     if inv.argument("kind") in {"ssd_capacity", "physical_disk_capacity"}:
-        return agent_status_backend.get_physical_disk_capacity(device_id, ssd_only=inv.argument("kind") == "ssd_capacity")
+        return agent_status_backend.get_physical_disk_capacity(
+            device_id, ssd_only=inv.argument("kind") == "ssd_capacity", force_refresh=refresh)
     if inv.argument("kind") == "local_disk_capacity":
         return agent_status_backend.get_local_disk_capacity(force_refresh=refresh, resource_id=device_id)
     if inv.argument("kind") == "drive_storage":
@@ -732,10 +715,10 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
         drive_id = config.get("drive_device_id")
         if not drive_id or drive_id not in ResourceAccessPolicy().readable_ids([drive_id], actor=inv.caller):
             return {"devices": []}
-        devices = agent_status_backend.get_google_device_status(force_refresh=refresh, device_id=drive_id)
+        devices = agent_status_backend.get_google_device_status(force_refresh=refresh, device_id=drive_id, include_transfers=True)
         reports = []
         for device in devices:
-            report = {**device, "transfers": google_cloud_devices.active_drive_transfers() or None}
+            report = {"transfers": None, **device}
             if ((device.get("stale") or device.get("status") == "warning")
                     and actor_principal(inv.caller).kind == "user"
                     and permission_system.allows_roles(inv.caller, [("@admin", drive_id)])):

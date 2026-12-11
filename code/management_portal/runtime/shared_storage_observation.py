@@ -1,7 +1,7 @@
 """Refresh the expensive shared storage survey outside an ISA request."""
 import json
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Thread
 import time
 
 from management_common.configuration_files import atomic_json
@@ -10,8 +10,7 @@ from management_common.instance.manifest import AREAS, current_instance
 from management_common.disk_accounting import shared_usage
 
 REFRESH_SECONDS = 3600
-_guard = Lock()
-_running = set()
+_running = {}
 
 
 def _current(path, roots):
@@ -43,8 +42,7 @@ def _refresh(path, lock, roots):
             finally:
                 unlock_descriptor(fd)
     finally:
-        with _guard:
-            _running.discard(path)
+        _running.pop(path, None)
 
 
 def observe_shared_storage():
@@ -54,10 +52,12 @@ def observe_shared_storage():
     report = _current(cache, roots)
     if report is not None:
         return report
-    with _guard:
-        if cache not in _running:
-            _running.add(cache)
-            worker = Thread(target=_refresh, args=(cache, instance.directory('runtime') / 'shared-storage.lock', roots),
-                            name='portal-shared-storage', daemon=True)
-            worker.start()
+    ticket = object()
+    if _running.setdefault(cache, ticket) is ticket:
+        try:
+            Thread(target=_refresh, args=(cache, instance.directory('runtime') / 'shared-storage.lock', roots),
+                   name='portal-shared-storage', daemon=True).start()
+        except RuntimeError:
+            _running.pop(cache, None)
+            return {'status': 'unavailable', 'devices': [], 'errors': []}
     return {'status': 'pending', 'devices': [], 'errors': []}

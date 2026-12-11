@@ -2,7 +2,7 @@
 
 :module: platform.core
 """
-import threading
+from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -73,19 +73,72 @@ def test_legacy_lock_cleanup_is_scoped_and_repeatable(tmp_path):
     assert cutover.clean_lock_files(tmp_path, apply=True) == 0
 
 
-def test_content_readers_share_a_lock_and_fence_moves(relocation):
-    rid = "thinking_0123456789ab"
-    ready = threading.Event()
-    def acquire(shared):
-        ready.set()
-        with knowledge_identity_lock(rid, shared=shared):
-            return True
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        with knowledge_identity_lock(rid, shared=True):
-            assert executor.submit(acquire, True).result(timeout=3)
-            ready.clear()
-            writer = executor.submit(acquire, False)
-            assert ready.wait(3)
-            with pytest.raises(TimeoutError):
-                writer.result(timeout=0.1)
-        assert writer.result(timeout=3)
+def test_knowledge_content_reads_during_move(relocation, monkeypatch):
+    from management_portal.resources import indexed_content, isa
+    from management_portal.resources.service import ResourceService
+    from management_portal.hatg.contracts import InstructionError
+    from management_portal.resources.errors import ResourceVersionConflict
+    from tests.support.knowledge_move_test_support import ACTOR, invoke
+
+    source, payload, *_ = relocation
+    rid = payload["items"][0]["resource_id"]
+    expected = source.read_bytes()
+
+    def authorize(resolved, *, actor):
+        if actor != ACTOR:
+            raise PermissionError(resolved["address"])
+
+    def resolve(address, *, actor):
+        return {"resolved_path": str(source), "target_kind": "knowledge", "filename": source.name,
+                "record": {"resource_id": rid, "resource_type": "thinking"}}
+
+    service = ResourceService(access_policy=SimpleNamespace(authorize_read=authorize))
+
+    def register(read):
+        service.register_resolver("thinking", resolve, read_content=read, replace=True,
+                                  read_content_range=indexed_content.read_knowledge_range)
+
+    register(indexed_content.read_resolved_resource_content)
+    monkeypatch.setattr(isa, "_service", lambda: service)
+    request = SimpleNamespace(argument={"address": rid}.get, caller=ACTOR)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with knowledge_identity_lock(rid):
+            assert pool.submit(isa.read_resource, request).result(timeout=3)["text"] == expected.decode()
+            plan = pool.submit(service.open_content, rid, actor=ACTOR).result(timeout=3)
+            assert plan["resolved_path"] == "" and plan["content_size"] == len(expected)
+            assert pool.submit(service.read_content_range, rid, actor=ACTOR,
+                               start=2, end=4).result(timeout=3)[0] == expected[2:5]
+    with pytest.raises(PermissionError):
+        service.read_content_range(rid, actor="denied", start=0, end=1)
+
+    def move_after_read(*args, **kwargs):
+        contents = indexed_content.read_resolved_resource_content(*args, **kwargs)
+        assert invoke(payload)["status"] == "completed"
+        return contents
+
+    register(move_after_read)
+    with pytest.raises(InstructionError) as conflict:
+        isa.read_resource(request)
+    assert conflict.value.code == "instruction.version_conflict"
+    assert conflict.value.retryable
+    source.write_bytes(b"reused old name")
+    with pytest.raises(ResourceVersionConflict):
+        service.resolve(rid, actor=ACTOR)
+    with pytest.raises(ResourceVersionConflict):
+        service.read_content_range(rid, actor=ACTOR, start=0, end=1)
+
+
+
+def test_download_discards_digest_if_knowledge_moves_between_ranges(monkeypatch):
+    from management_portal.resources import isa
+    from management_portal.resources.errors import ResourceVersionConflict
+
+    before = {"content_size": 4, "content_mtime_ns": 1, "resolved_path": "/old", "registration_revision": 1}
+    after = {**before, "resolved_path": "/new", "registration_revision": 2}
+    service = SimpleNamespace(resolve=lambda *args, **kw: before,
+                              read_content_range=lambda address, start, end, actor: (
+                                  b"ab", "text/plain", before if start == 0 else after))
+    monkeypatch.setattr(isa, "_service", lambda: service)
+    monkeypatch.setattr(isa, "DOWNLOAD_CHUNK_BYTES", 2)
+    with pytest.raises(ResourceVersionConflict):
+        isa._oversized_read("thinking_0123456789ab", "viewer")

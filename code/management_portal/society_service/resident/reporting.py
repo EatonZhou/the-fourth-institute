@@ -51,15 +51,14 @@ def read(resident_id: str, actor: str) -> dict:
     from management_portal import permission_system
     from ..family import facade as family_facade; from . import access as resident_access, catalog as resident_catalog, execution_domain as execution
 
-    with records.state_lock(resident_id):
+    with resident_catalog.get_catalog().state_store.database.snapshot():
         record = _authorized(resident_id, actor)
         reporting = _policy_projection(record)
         target_id = execution.settings_router_id(record) if family_facade.is_facade(record) else resident_id
 
-    result = {"runtime_settings": {}, "application": {}, "settings_revision": "",
-              "runtime_settings_access": "unavailable", "runtime_settings_resident_id": ""}
-    if target_id:
-        with records.state_lock(target_id):
+        result = {"runtime_settings": {}, "application": {}, "settings_revision": "",
+                  "runtime_settings_access": "unavailable", "runtime_settings_resident_id": ""}
+        if target_id:
             target = records.find_resident(target_id)
             if (target
                     and resident_access.resident_visible_to_actor(target, actor)

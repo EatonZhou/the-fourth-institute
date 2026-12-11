@@ -47,7 +47,7 @@ def test_workspace_owner_reads_and_historical_fallback(isolated_portal_case, mon
         store.publish_snapshot('sample', [project, *registered, legacy], {})
         monkeypatch.setattr(isa, '_service', lambda: service)
         monkeypatch.setattr(service, 'projection_state', lambda adapter: {'project_ids': ['Example']})
-        monkeypatch.setattr(isa, '_read_teams', lambda *args: None)
+        monkeypatch.setattr(isa, 'society', lambda: SimpleNamespace(project_teams=lambda ids, actor: {}))
         calls = Counter()
         rows = owner.rows
         def counted(ids, *args, **kwargs):

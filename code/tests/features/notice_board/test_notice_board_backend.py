@@ -42,7 +42,14 @@ def test_posts_are_summarized_and_sorted_by_latest_activity_contracts(monkeypatc
                 "This makes the first post current.",
             )
 
-            listed = backend.list_posts("reader")
+            with monkeypatch.context() as read_only:
+                def forbid_writer(*args, **kwargs):
+                    raise AssertionError("snapshot read entered the serialized writer")
+                read_only.setattr(backend.posts, "transaction", forbid_writer)
+                read_only.setattr(backend, "_thread_lock", None)
+                listed = backend.list_posts("reader")
+                backend.mention_events("reader")
+                detail = backend.get_post("reader", first["post"]["post_id"])
             assert [post["title"] for post in listed["posts"]] == [
                 "First post",
                 "Second post",
@@ -50,7 +57,6 @@ def test_posts_are_summarized_and_sorted_by_latest_activity_contracts(monkeypatc
             assert "content" not in listed["posts"][0]
             assert listed["posts"][0]["reply_count"] == 1
 
-            detail = backend.get_post("reader", first["post"]["post_id"])
             assert detail["post"]["content"] == "First body"
             assert detail["post"]["replies"][0]["floor"] == 1
             assert detail["post"]["replies"][0]["author"] == "charlie"

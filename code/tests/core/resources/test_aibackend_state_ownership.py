@@ -26,7 +26,7 @@ def check_backend_round_trip(configured, source, record_property):
 
     with (
         using_configuration(replace(configured, component="resource")),
-        patch.object(resource_runtime, "_SERVICE", None),
+        patch.object(resource_runtime, "_SERVICES", {}),
     ):
         reset_registry_store()
         try:

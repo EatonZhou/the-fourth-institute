@@ -159,7 +159,7 @@ def isolated_writer_index(monkeypatch):
     # Keep the real service/adapters and writer paths, without a scan worker.
     index = index_backend.ResourceIndexService(start_worker=False)
     monkeypatch.setattr(index_backend, '_SERVICE', index)
-    monkeypatch.setattr(runtime, '_SERVICE', runtime.create_local_resource_service())
+    monkeypatch.setattr(runtime, '_SERVICES', {'process': runtime.create_local_resource_service()})
     try:
         yield index
     finally:

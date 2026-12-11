@@ -95,7 +95,6 @@ def test_passkey_login_issues_portal_session(
     monkeypatch.setattr(web_accounts, "_PORTAL_PASSKEYS", _FakePasskeys())
     monkeypatch.setattr(web_accounts, "_SESSION_SIGNING_KEY_PATH", signing_key_path)
     monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY", None)
-    monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY_CONFIG", None)
     monkeypatch.setattr(web_accounts, "_portal_user_allowed", lambda username: username == "engineer")
 
     with _server(_QuietHandler) as server:

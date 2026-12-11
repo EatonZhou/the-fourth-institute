@@ -9,8 +9,7 @@ import os
 import secrets
 import sys
 import time
-import threading
-from collections import OrderedDict
+from collections import deque
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -186,20 +185,37 @@ class RpcAuthenticator:
     def __init__(self, socket_path: Path, *, key: bytes | None = None):
         self.key = key if key is not None else load_rpc_signing_key(required=True, create=True,
                                         path=rpc_signing_key_file(socket_path=socket_path))
-        self._lock = threading.Lock()
-        self._nonces: OrderedDict[str, int] = OrderedDict()
+        self._nonces = {}
+        self._expirations = deque()
+        self._pruner = deque([None])
+
+    def _expire(self, current):
+        try:
+            expires, _ = self._expirations[0]
+        except IndexError:
+            return
+        if expires >= current:
+            return
+        try:
+            self._pruner.popleft()
+        except IndexError:
+            return  # Another verifier owns expiry. Admission remains independent.
+        try:
+            while self._expirations and self._expirations[0][0] < current:
+                _, nonce = self._expirations.popleft()
+                del self._nonces[nonce]
+        finally:
+            self._pruner.append(None)
 
     def authenticate(self, method: str, params: Mapping[str, Any], auth: object) -> str:
-        actor, nonce, issued_at = verify_rpc_auth(self.key, method, params, auth)
-        with self._lock:
-            current = int(time.time())
-            oldest = current - RPC_AUTH_MAX_AGE_SECONDS
-            while self._nonces:
-                first = next(iter(self._nonces))
-                if self._nonces[first] >= oldest:
-                    break
-                self._nonces.popitem(last=False)
-            if nonce in self._nonces:
-                raise PermissionError("replayed Portal RPC authentication")
-            self._nonces[nonce] = current
+        current = int(time.time())
+        actor, nonce, issued_at = verify_rpc_auth(self.key, method, params, auth, now=current)
+        self._expire(current)
+        ticket = object()
+        if self._nonces.setdefault(nonce, ticket) is not ticket:
+            raise PermissionError("replayed Portal RPC authentication")
+        admitted_at = int(time.time())
+        self._expirations.append((max(admitted_at, issued_at) + RPC_AUTH_MAX_AGE_SECONDS, nonce))
+        if abs(admitted_at - issued_at) > RPC_AUTH_MAX_AGE_SECONDS:
+            raise PermissionError("invalid Portal RPC authentication")
         return actor

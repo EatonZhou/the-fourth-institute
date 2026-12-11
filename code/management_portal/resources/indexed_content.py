@@ -95,3 +95,14 @@ def read_resolved_resource_content(
         return data, content_type, {**resolved, 'filename': path.name,
                                     'content_size': len(data), 'content_mtime_ns': metadata.st_mtime_ns}
     raise ValueError(f"{resolved.get('resource_type') or 'resource'} root has no byte content")
+
+
+
+def read_knowledge_range(resolved, *, start, end, **_context):
+    path = filesystem_path(resolved["resolved_path"])
+    with path.open("rb") as stream:
+        stat = os.fstat(stream.fileno())
+        stream.seek(start)
+        data = stream.read(min(end + 1, stat.st_size) - start) if start < stat.st_size else b""
+    media_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+    return data, media_type, {**resolved, "content_size": stat.st_size, "content_mtime_ns": stat.st_mtime_ns}

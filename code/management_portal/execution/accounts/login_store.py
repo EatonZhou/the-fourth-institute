@@ -46,13 +46,16 @@ class LoginSessionStore:
             yield c
 
     def get(self, account_id):
-        with self.connection() as c:
-            c.execute("UPDATE login_states SET session_state='expired', verification_code='', verification_url='', "
-                      "error='登录已过期，请重新开始', updated_at=%s "
-                      "WHERE account_id=%s AND session_state IN ('pending','awaiting_user') AND expires_at<=%s",
-                      (now(), account_id, now()))
-            row = c.execute("SELECT * FROM login_states WHERE account_id=%s AND session_state IS NOT NULL", (account_id,)).fetchone()
-            return _public(row) if row else None
+        return self.login_snapshot(account_id)["session"]
+
+    def login_snapshot(self, account_id):
+        with self.database.read_current() as c:
+            row = c.execute("SELECT * FROM login_states WHERE account_id=%s", (account_id,)).fetchone()
+        if row and row["session_state"] in ACTIVE and row["expires_at"] <= now():
+            row = {**row, "session_state": "expired", "verification_code": "", "verification_url": "",
+                   "error": "登录已过期，请重新开始", "updated_at": row["expires_at"]}
+        return {"session": _public(row) if row and row["session_state"] else None,
+                "login_state": (row["state"] if row else None) or "unavailable"}
 
     def begin(self, account_id, *, expires_seconds=LOGIN_SECONDS):
         # Caller holds the host-wide account lock for the complete subprocess lifetime.
@@ -72,8 +75,8 @@ class LoginSessionStore:
             code = url = ""
         with self.connection() as c:
             changed = bool(c.execute("UPDATE login_states SET session_state=%s,verification_code=%s,verification_url=%s,error=%s,updated_at=%s "
-                                  "WHERE account_id=%s AND started_at=%s AND session_state IN ('pending','awaiting_user')",
-                                  (state, code, url, error, now(), session["account_id"], session["started_at"])).rowcount)
+                                  "WHERE account_id=%s AND started_at=%s AND session_state IN ('pending','awaiting_user') AND expires_at>%s",
+                                  (state, code, url, error, now(), session["account_id"], session["started_at"], now())).rowcount)
             if changed and state == "succeeded":
                 self._observe(c, session["account_id"], "logged_in", now())
                 if hook_provider:
@@ -84,7 +87,7 @@ class LoginSessionStore:
             return changed
 
     def login_state(self, account_id, *, default="logged_out"):
-        with self.connection() as c:
+        with self.database.read_current() as c:
             row = c.execute("SELECT state FROM login_states WHERE account_id=%s AND state IS NOT NULL", (account_id,)).fetchone()
             return row["state"] if row else default
 
@@ -92,7 +95,7 @@ class LoginSessionStore:
         identifiers = list(dict.fromkeys(account_ids))
         if not identifiers:
             return {}
-        with self.connection() as c:
+        with self.database.read_current() as c:
             return {row["account_id"]: row["state"] for row in c.execute(
                 "SELECT account_id,state FROM login_states WHERE account_id=ANY(%s) AND state IS NOT NULL",
                 (identifiers,),

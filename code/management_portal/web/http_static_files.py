@@ -11,8 +11,6 @@ import json
 from functools import lru_cache
 import mimetypes
 import re
-import threading
-from collections import OrderedDict
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
@@ -30,13 +28,7 @@ ROOT = frontend_assets.ROOT
 _STATIC_CACHE_CONTROL = "public, max-age=0, must-revalidate"
 _STATIC_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _STATIC_PAYLOAD_CACHE_LIMIT = 512
-_STATIC_PAYLOAD_CACHE_LOCK = threading.RLock()
-_STATIC_PAYLOAD_CACHE: OrderedDict[
-    tuple, tuple[bytes, str, str]
-] = OrderedDict()
-_STATIC_PAYLOAD_BUILD_LOCKS: dict[
-    tuple, threading.Lock
-] = {}
+_STATIC_PAYLOAD_CACHE: dict[tuple, tuple[bytes, str, str]] = {}
 
 _STATIC_HTML_REFERENCE_RE = re.compile(
     rb'((?:src|href)=["\'])(/static/[^"\']+)(["\'])'
@@ -271,32 +263,14 @@ def _gzip_static_payload(path: Path, data: bytes, version: str) -> tuple[bytes, 
 
 
 def _static_payload_once(key: tuple, build) -> tuple[bytes, str, str]:
-    """Bound both source and encoded payloads; coalesce concurrent builders."""
-    with _STATIC_PAYLOAD_CACHE_LOCK:
-        cached = _STATIC_PAYLOAD_CACHE.get(key)
-        if cached is not None:
-            _STATIC_PAYLOAD_CACHE.move_to_end(key)
-            return cached
-        build_lock = _STATIC_PAYLOAD_BUILD_LOCKS.setdefault(key, threading.Lock())
-
-    with build_lock:
-        try:
-            with _STATIC_PAYLOAD_CACHE_LOCK:
-                cached = _STATIC_PAYLOAD_CACHE.get(key)
-                if cached is not None:
-                    _STATIC_PAYLOAD_CACHE.move_to_end(key)
-                    return cached
-            payload = build()
-            with _STATIC_PAYLOAD_CACHE_LOCK:
-                _STATIC_PAYLOAD_CACHE[key] = payload
-                _STATIC_PAYLOAD_CACHE.move_to_end(key)
-                while len(_STATIC_PAYLOAD_CACHE) > _STATIC_PAYLOAD_CACHE_LIMIT:
-                    _STATIC_PAYLOAD_CACHE.popitem(last=False)
-            return payload
-        finally:
-            with _STATIC_PAYLOAD_CACHE_LOCK:
-                if _STATIC_PAYLOAD_BUILD_LOCKS.get(key) is build_lock:
-                    _STATIC_PAYLOAD_BUILD_LOCKS.pop(key, None)
+    cached = _STATIC_PAYLOAD_CACHE.get(key)
+    if cached is not None:
+        return cached
+    payload = _STATIC_PAYLOAD_CACHE.setdefault(key, build())
+    while len(_STATIC_PAYLOAD_CACHE) > _STATIC_PAYLOAD_CACHE_LIMIT:
+        oldest = next(iter(_STATIC_PAYLOAD_CACHE), None)
+        _STATIC_PAYLOAD_CACHE.pop(oldest, None)
+    return payload
 
 
 def _static_fallback_file(path: str) -> Path | None:

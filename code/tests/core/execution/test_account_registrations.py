@@ -483,7 +483,7 @@ def test_new_registration_refreshes_scheduler_defaults_without_overwriting_setti
     store.create_registration({"config": {"account_dir": str(tmp_path / "accounts" / "codex_two")}, "account_id": "codex_two", "provider": "codex", "kind": "subscription_login",
                                "route_id": "two", "max_concurrency": 3}, "alice")
     store.update_registration("codex_one", {"max_concurrency": 5}, 1, "alice")
-    accounts._catalog_token = None
+    accounts._catalog = None, accounts._catalog[1]
     with scheduler.changes.connect() as connection:
         assert scheduler.capacity.capacity_limit(connection, "codex:two") == 3
         assert scheduler.capacity.capacity_limit(connection, "codex:one") == 4

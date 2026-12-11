@@ -38,32 +38,47 @@ def test_subagent_commit_and_home_actor(configured):
 
 
 def test_status_file_atomic_replace_invalidates_its_resident(tmp_path, monkeypatch):
-    import threading
-    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
     from management_portal.society_service.resident import watchboard_changes
 
     status = tmp_path / "status.json"
     status.write_text("{}")
-    updated = threading.Event()
+    registering, allow_install, updated = Event(), Event(), Event()
     observed = []
+
     def capture(stream, key):
         observed.append((stream, key))
         updated.set()
 
-    monkeypatch.setattr(watchboard_changes, "_paths", {})
-    monkeypatch.setattr(watchboard_changes, "_watcher", None)
+    add = watchboard_changes.RecursiveFileChangeWatcher.add_directories
+
+    def paused_add(watcher, directories):
+        registering.set()
+        assert allow_install.wait(5)
+        return add(watcher, directories)
+
+    owners = {}
+    monkeypatch.setattr(watchboard_changes, "_by_pid", owners)
     monkeypatch.setattr(watchboard_changes, "record", capture)
-    watchboard_changes.observe("resident_a", status)
-    watcher = watchboard_changes._watcher
-    try:
-        deadline = time.monotonic() + 3
-        while not watcher.status()["ready"]:
-            assert time.monotonic() < deadline
-            time.sleep(.01)
-        replacement = tmp_path / "next"
-        replacement.write_text('{"state":"done"}')
-        replacement.replace(status)
-        assert updated.wait(3)
-        assert set(observed) == {("watchboard", "resident_a")}
-    finally:
-        watcher.stop()
+    monkeypatch.setattr(watchboard_changes.RecursiveFileChangeWatcher, "add_directories", paused_add)
+    with ThreadPoolExecutor() as pool:
+        try:
+            pool.submit(watchboard_changes.observe, "resident_a", status).result(timeout=2)
+            assert registering.wait(2)
+            pool.submit(watchboard_changes.observe, "resident_a", status).result(timeout=1)
+            # A change in the registration gap and a subsequent inotify change
+            # must both invalidate the first reader's status.
+            status.write_text('{"state":"running"}')
+            allow_install.set()
+            assert updated.wait(3)
+            updated.clear()
+            replacement = tmp_path / "next"
+            replacement.write_text('{"state":"done"}')
+            replacement.replace(status)
+            assert updated.wait(3)
+            assert set(observed) == {("watchboard", "resident_a")}
+        finally:
+            allow_install.set()
+            for owner in owners.values():
+                owner.requests.put(None)

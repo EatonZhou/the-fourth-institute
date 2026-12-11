@@ -8,7 +8,6 @@ import logging
 import os
 import re
 import secrets
-import threading
 import time
 from pathlib import Path
 
@@ -94,26 +93,18 @@ class PortalSessionAuthority:
         self.cookie_name = session_cookie_name()
         self.signing_key_path = session_signing_key_path() if signing_key_path is None else Path(signing_key_path)
         self.access_store = access_store or get_portal_access_store()
-        self._lock = threading.RLock()
-        self._credential_revision = -1
-        self._key_signature: tuple[int, int] = (-1, -1)
-        self._signing_key = b""
-        self._users: set[str] = set()
+        self._credential_snapshot: tuple[int, frozenset[str]] | None = None
 
-    def _reload(self) -> None:
+    def _verification_material(self) -> tuple[frozenset[str], bytes]:
         revision = self.credentials.state.revision()
-        if revision != self._credential_revision:
-            self._users = set(self.credentials.load())
-            self._credential_revision = revision
-
-        key_stat = self.signing_key_path.stat()
-        key_signature = (int(key_stat.st_mtime_ns), int(key_stat.st_size))
-        if key_signature != self._key_signature:
-            signing_key = self.signing_key_path.read_bytes()
-            if len(signing_key) < 32:
-                raise ValueError("Portal session signing key must be at least 32 bytes")
-            self._signing_key = signing_key
-            self._key_signature = key_signature
+        snapshot = self._credential_snapshot
+        if snapshot is None or snapshot[0] != revision:
+            snapshot = (revision, frozenset(self.credentials.load()))
+            self._credential_snapshot = snapshot
+        signing_key = self.signing_key_path.read_bytes()
+        if len(signing_key) < 32:
+            raise ValueError("Portal session signing key must be at least 32 bytes")
+        return snapshot[1], signing_key
 
     def issue(
         self,
@@ -124,32 +115,31 @@ class PortalSessionAuthority:
     ) -> str:
         actor = str(username or "").strip()
         issued_at = int(time.time() if now is None else now)
-        with self._lock:
-            self._reload()
-            if (actor not in self._users and not self.access_store.is_configured(actor)) or not self.access_store.is_active(actor):
-                raise PermissionError("Portal user is not active")
-            payload = {
-                "v": SESSION_TOKEN_VERSION,
-                "u": actor,
-                "iat": issued_at,
-                "exp": issued_at + max(60, int(max_age)),
-                "sv": self.access_store.session_version(actor),
-                "nonce": secrets.token_urlsafe(12),
-            }
-            payload_b64 = _b64url_encode(
-                json.dumps(
-                    payload,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ).encode("utf-8")
-            )
-            signature = _b64url_encode(
-                hmac.new(
-                    self._signing_key,
-                    payload_b64.encode("ascii"),
-                    hashlib.sha256,
-                ).digest()
-            )
+        users, signing_key = self._verification_material()
+        if (actor not in users and not self.access_store.is_configured(actor)) or not self.access_store.is_active(actor):
+            raise PermissionError("Portal user is not active")
+        payload = {
+            "v": SESSION_TOKEN_VERSION,
+            "u": actor,
+            "iat": issued_at,
+            "exp": issued_at + max(60, int(max_age)),
+            "sv": self.access_store.session_version(actor),
+            "nonce": secrets.token_urlsafe(12),
+        }
+        payload_b64 = _b64url_encode(
+            json.dumps(
+                payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        signature = _b64url_encode(
+            hmac.new(
+                signing_key,
+                payload_b64.encode("ascii"),
+                hashlib.sha256,
+            ).digest()
+        )
         return f"{payload_b64}.{signature}"
 
     def verify(self, token: str, now: int | None = None) -> str:
@@ -157,16 +147,8 @@ class PortalSessionAuthority:
         if not separator or not payload_b64 or not signature:
             return ""
         try:
-            with self._lock:
-                self._reload()
-                expected = _b64url_encode(
-                    hmac.new(
-                        self._signing_key,
-                        payload_b64.encode("ascii"),
-                        hashlib.sha256,
-                    ).digest()
-                )
-                users = set(self._users)
+            users, signing_key = self._verification_material()
+            expected = _b64url_encode(hmac.new(signing_key, payload_b64.encode("ascii"), hashlib.sha256).digest())
             if not hmac.compare_digest(expected, signature):
                 return ""
             payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))

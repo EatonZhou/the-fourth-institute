@@ -7,6 +7,9 @@ activation waits for the affected provider to drain before replacing its runtime
 """
 
 from __future__ import annotations
+from _thread import start_new_thread
+
+from management_common.background_observation import BackgroundObservation
 from management_common.clock import utc_now
 
 from management_common.canonical_json import canonical_json_digest
@@ -789,12 +792,17 @@ def _snapshot_access():
             yield
 
 
+def _published_state():
+    try:
+        return json.loads((STATE_ROOT / "provider-updates.json").read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
 def _read_state():
+    # Activation consumers synchronize with the wakeup sent before rename.
     with _snapshot_access():
-        try:
-            return json.loads((STATE_ROOT / "provider-updates.json").read_text())
-        except (FileNotFoundError, ValueError):
-            return {}
+        return _published_state()
 
 
 @contextmanager
@@ -830,7 +838,8 @@ def _update_state():
                         # Readers take this lock too. Publish before rename so a
                         # writer crash cannot leave a new candidate without a wakeup.
                         notify_pending_updates(changed)
-                    temporary.replace(path)
+                    from ...runtime.shared_state import _replace_file
+                    _replace_file(temporary, path)
                 saved_pending = dict(pending)
                 saved_failures = failures
                 saved_check = state.get("last_checked_at")
@@ -881,23 +890,50 @@ def _observe_versions(item):
         return provider, {**_version_observation(runtime, installed, ()), "check_error": type(exc).__name__}
 
 
-def provider_runtime_status(*, refresh=False):
-    """Read current versions; an explicit refresh only observes upstream versions.
+_version_refreshes = {}
 
-    The install/update pass shares these observations and the same state lock.
-    This path never stages packages, changes links or activates a service.
-    """
+
+def _refresh_versions():
+    with _update_state() as locked:
+        if locked is None:
+            return
+        state, save = locked
+        declared = runtimes()
+        with ThreadPoolExecutor(max_workers=max(1, min(8, len(declared))), thread_name_prefix="provider-version") as pool:
+            state["observations"] = dict(pool.map(_observe_versions, declared.items()))
+        state["last_checked_at"] = time.time()
+        save()
+
+
+def _request_version_refresh():
+    root = STATE_ROOT
+    ticket = object()
+    if _version_refreshes.setdefault(root, ticket) is not ticket:
+        return
+
+    def run():
+        try:
+            _refresh_versions()
+        except Exception:
+            LOGGER.exception("Provider version observation failed")
+        finally:
+            _version_refreshes.pop(root, None)
+
+    try:
+        start_new_thread(run, ())
+    except RuntimeError:
+        _version_refreshes.pop(root, None)
+        LOGGER.warning("Could not schedule Provider version observation")
+
+
+def provider_runtime_status(*, refresh=False):
+    """Return published observations while an optional background check runs."""
     declared = runtimes()
     if refresh:
-        with _update_state() as locked:
-            if locked is not None:
-                state, save = locked
-                with ThreadPoolExecutor(max_workers=max(1, min(8, len(declared))), thread_name_prefix="provider-version") as pool:
-                    state["observations"] = dict(pool.map(_observe_versions, declared.items()))
-                state["last_checked_at"] = time.time()
-                save()
+        _request_version_refresh()
+    refreshing = STATE_ROOT in _version_refreshes
     try:
-        state = _read_state()
+        state = _published_state()
     except (OSError, ValueError):
         state = {}
     result = {}
@@ -905,12 +941,8 @@ def provider_runtime_status(*, refresh=False):
         observed = (state.get("observations") or {}).get(provider) or {}
         if not isinstance(observed, dict):
             observed = {}
-        try:
-            installed = runtime.version_label(runtime.installed(), installed=True)
-        except Exception:
-            LOGGER.warning("Installed version of %s unreadable; showing the last observation", provider, exc_info=True)
-            installed = observed.get("installed_version", "")
-        result[provider] = {"installed_version": installed,
+        result[provider] = {"installed_version": observed.get("installed_version", ""),
+                            "refreshing": refreshing,
                             "available_version": observed.get("available_version", ""),
                             "checked_at": observed.get("checked_at", ""),
                             "pending_switch": bool((state.get("pending") or {}).get(provider)),
@@ -918,12 +950,23 @@ def provider_runtime_status(*, refresh=False):
     return result
 
 
+_readiness = BackgroundObservation("provider-readiness", ttl=2)
+
+
+def observed_preparation(provider):
+    if provider == "provider_api":
+        return {"status": "ready", "source": "existing"}
+    return _readiness.read((STATE_ROOT, provider), lambda: preparation_status(provider),
+                           cold={"status": "checking"},
+                           failed={"status": "unavailable", "message": "暂时无法检查运行环境。"})
+
+
 def preparation_status(provider: str) -> dict:
     """Observe preparation without waiting for an installation's file lock."""
     from management_common.tasks.business_tasks import is_active
     from management_common.process.observation import process_is_alive, process_identity
     try:
-        state = _read_state()
+        state = _published_state()
     except (OSError, ValueError):
         state = {}
     result = dict(state.get("preparations", {}).get(provider) or {})

@@ -609,16 +609,11 @@ def get_node_message_counts(lineage_id: str, actor: str) -> dict[str, Any]:
         tuple((resident_id, cursors.get(resident_id, 0)) for resident_id in resident_ids),
     )
     cache_key = _lineage_read_cache_key(lineage_id, actor_id)
-    with lineage_state._LINEAGE_READ_CACHE.build_lock("message_counts", cache_key):
-        cached = lineage_state._LINEAGE_READ_CACHE.get("message_counts", cache_key, fingerprint)
-        if cached:
-            return _clone_json(cached["payload"])
-        payload = _build_node_message_counts_payload(lineage_id, actor_id, lineage)
-        lineage_state._LINEAGE_READ_CACHE.put("message_counts", cache_key, {
-            "fingerprint": fingerprint,
-            "payload": _clone_json(payload),
-        })
-        return payload
+    payload = lineage_state._LINEAGE_READ_CACHE.load(
+        "message_counts", cache_key, fingerprint,
+        lambda: _build_node_message_counts_payload(lineage_id, actor_id, lineage),
+    )
+    return _clone_json(payload)
 
 
 def _build_node_message_counts_payload(

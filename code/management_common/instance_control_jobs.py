@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from management_common.background_observation import BackgroundObservation
 from management_common.process.runtime import process_alive
 
 
@@ -38,13 +39,22 @@ def supervisor_environment():
     return env
 
 
+_instances = BackgroundObservation("portal-instance-list", ttl=2)
+
+
 def command(action, *, name=None, current=""):
     args = [sys.executable, str(Path(__file__).resolve().parents[1] / "scripts/tfi_instance_manager.py"), action]
     if name is not None:
         args += ["--name", name]
     if current:
         args += ["--current", current]
-    return _controller_result(args, 'Instance controller returned no valid result', 'Instance operation failed')
+    def execute():
+        return _controller_result(args, 'Instance controller returned no valid result', 'Instance operation failed')
+
+    if action == "list":
+        return _instances.read(current, execute, cold={"status": "loading", "instances": []},
+                               failed={"status": "unavailable", "instances": [], "error": "无法读取实例状态"})
+    return execute()
 
 
 def submit_area_move(name: str, area: str, target: str) -> dict:
@@ -65,11 +75,12 @@ def _controller_result(args, invalid_result, failure):
     return value
 
 
-def control_path(root):
+def control_path(root, *, create=True):
     runtime = root / "runtime"
     if runtime.is_symlink():
         raise ValueError("Instance runtime cannot be a symlink")
-    runtime.mkdir(exist_ok=True, mode=0o700)
+    if create:
+        runtime.mkdir(exist_ok=True, mode=0o700)
     path = runtime / "portal-control.json"
     if path.is_symlink():
         raise ValueError("Invalid instance control record")
@@ -91,11 +102,31 @@ def job_alive(record):
     return process_alive(int(record.get("pid") or 0))
 
 
-def operation(root):
-    path = control_path(root)
-    if not path.exists():
+_liveness = BackgroundObservation("instance-operation-status", ttl=2)
+
+
+def _operation_record(root):
+    try:
+        return read_json(control_path(root, create=False))
+    except FileNotFoundError:
         return None
-    record = read_json(path)
+
+
+def read_operation(root):
+    record = _operation_record(root)
+    if not record or record["status"] not in {"queued", "running"} or time.time() - record["created_at"] <= 30:
+        return record
+    key = (root, record["created_at"], record.get("unit"), record.get("pid"))
+    alive = _liveness.read(key, lambda: job_alive(record), cold=None, failed=None)
+    if alive is False:
+        return {**record, "status": "failed", "error": "Instance control job was interrupted"}
+    return record
+
+
+def operation(root):
+    record = _operation_record(root)
+    if record is None:
+        return None
     if record["status"] in {"queued", "running"}:
         if not job_alive(record) and time.time() - record["created_at"] > 30:
             return {**record, "status": "failed", "error": "Instance control job was interrupted"}

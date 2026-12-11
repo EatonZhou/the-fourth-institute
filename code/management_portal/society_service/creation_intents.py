@@ -1,6 +1,6 @@
 """Society's frozen creation request; filesystem ownership belongs to Creation."""
 from management_common.tasks.schema import OPEN_STATES
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 import hashlib
 import json
@@ -245,8 +245,8 @@ class CreationIntent:
 
 
 @contextmanager
-def resident_creation_intent(resource_id, *, operation_id=None):
-    """Lock the frozen allocation with the same key used by creation/recovery."""
+def resident_creation_intent(resource_id, *, operation_id=None, read_only=False):
+    """Read a frozen allocation; mutations serialize with creation and recovery."""
     from management_common.portal.database import portal_database
     db = portal_database(schema='directory_lifecycle')
     if operation_id is None:
@@ -259,9 +259,12 @@ def resident_creation_intent(resource_id, *, operation_id=None):
     else:
         key = operation_id
     lock = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big', signed=True)
-    with db.advisory_lock(lock):
-        with db.read() as conn:
-            row = read_intent(conn, key)
+    with nullcontext() if read_only else db.advisory_lock(lock):
+        if read_only and operation_id is None:
+            row = rows[0]
+        else:
+            with db.read() as conn:
+                row = read_intent(conn, key)
         if row is None or (row['snapshot'].get('record') or {}).get('resident_id') != resource_id:
             from .resident.lifecycle import LifecyclePermanentFailure
             raise LifecyclePermanentFailure(f'Registration allocation {key} for {resource_id} requires manual review')

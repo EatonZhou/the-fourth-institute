@@ -1,30 +1,26 @@
 """Permission decisions and resource synchronization for the active PAR scheme."""
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from . import administrators, runtime_ports
 
-_LOCK = threading.Lock()
+_defaults: dict[str, Any] = {}
 _IMPLEMENTATION: Any = None
 
 
 def active(*, read_only: bool = False) -> Any:
     """The PAR implementation of this process, loaded on first use."""
-    global _IMPLEMENTATION
-    if read_only:
-        from .par import PARPermissions
-        return PARPermissions(getattr(_IMPLEMENTATION, "store", None), read_only=True)
+    from .par import PARPermissions
+    generation = _defaults
     implementation = _IMPLEMENTATION
     if implementation is None:
-        with _LOCK:
-            if _IMPLEMENTATION is None:
-                from .par import PARPermissions
-
-                _IMPLEMENTATION = PARPermissions()
-            implementation = _IMPLEMENTATION
+        implementation = generation.get("active")
+    if read_only:
+        return PARPermissions(getattr(implementation, "store", None), read_only=True)
+    if implementation is None:
+        implementation = generation.setdefault("active", PARPermissions())
     return implementation
 
 
@@ -94,8 +90,9 @@ def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> di
 
 def forget_implementation() -> None:
     """Load the PAR implementation afresh at the next question (tests, process store resets)."""
-    global _IMPLEMENTATION
+    global _IMPLEMENTATION, _defaults
     _IMPLEMENTATION = None
+    _defaults = {}
 
 
 def _principal(actor: Any):

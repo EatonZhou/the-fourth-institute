@@ -416,6 +416,15 @@ class RegistryStore:
             ).fetchall()
         return {str(row["document_id"]): located_record(row["document_json"]) for row in rows}
 
+    def current_knowledge_registration(self, resource_id):
+        """Committed revision and paths, independent of a caller's older snapshot."""
+        with self.database.readonly_snapshot() as connection:
+            row = connection.execute(
+                f"SELECT revision, document_json FROM {collection_table('knowledge')} "
+                "WHERE collection='knowledge' AND document_id=%s", (resource_id,),
+            ).fetchone()
+        return (int(row["revision"]), located_record(row["document_json"])) if row else (None, {})
+
     def document_revisions(self, collection: str, document_ids: Iterable[str]) -> dict[str, int]:
         """Read small revision keys before fetching changed document bodies."""
         ids = sorted({str(value) for value in document_ids if str(value)})
@@ -559,16 +568,14 @@ class RegistryStore:
             self._revision_cache = GenerationCache(max_entries=256)
 
 
-_STORE: RegistryStore | None = None
-_STORE_LOCK = threading.Lock()
+_STORES: dict[str, RegistryStore] = {}
 
 
 def get_registry_store() -> RegistryStore:
-    global _STORE
-    with _STORE_LOCK:
-        if _STORE is None:
-            _STORE = RegistryStore()
-        return _STORE
+    store = _STORES.get("process")
+    if store is None:
+        store = _STORES.setdefault("process", RegistryStore())
+    return store
 
 
 REGISTRY_CHANGE_PREFIX = "registry:"

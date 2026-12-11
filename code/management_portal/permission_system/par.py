@@ -10,7 +10,6 @@ decision loads that scheme and goes on with the same read.
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
@@ -54,32 +53,33 @@ class PARPermissions:
             self.store = ReadOnlyStore(self.store.database, scheme_id=self.store.scheme_id)
         self.schemes = Schemes(self.store)
         self._read_only = read_only
-        self._lock = threading.Lock()
-        self._loaded: tuple[tuple[str, int], CompiledScheme, Engine, Instance] | None = None
+        self._scheme_cache: dict[str, tuple[tuple[str, int], CompiledScheme, Engine, Instance]] = {}
 
     # -- the active scheme -------------------------------------------------------------
 
     def _load(self, active: tuple[str, int] | None = None, *, connection=None) -> tuple[CompiledScheme, Engine, Instance]:
         """The active scheme, its engine and instance; ``active`` is ``(scheme_id, rules version)`` as a decision read it."""
-        with self._lock:
-            if self._loaded is not None and (active is None or self._loaded[0] == active):
-                return self._loaded[1], self._loaded[2], self._loaded[3]
-            if active is None:
-                scheme_id = self.schemes.active()
-                active = (scheme_id, self.schemes.version(scheme_id))
-            try:
-                scheme = self.schemes.compiled(active[0], connection)
-            except SchemeNotFound:
-                scheme = self.schemes.compiled(DEFAULT_SCHEME, connection)
-            # Rules a release changed keep working on the saved instance until it is generated again.
-            store = self.store.scoped(scheme.scheme_id)
-            represent = represents
-            if self._read_only:
-                from .personal_ama import readonly_owners_of
-                represent = lambda principal: readonly_owners_of([principal]).get(principal, "")
-            engine = Engine(scheme.trees, store, represents=represent)
-            self._loaded = (active, scheme, engine, Instance(scheme, store))
-            return scheme, engine, self._loaded[3]
+        cache = self._scheme_cache
+        loaded = cache.get("current")
+        if loaded is not None and (active is None or loaded[0] == active):
+            return loaded[1:]
+        if active is None:
+            scheme_id = self.schemes.active()
+            active = (scheme_id, self.schemes.version(scheme_id))
+        try:
+            scheme = self.schemes.compiled(active[0], connection)
+        except SchemeNotFound:
+            scheme = self.schemes.compiled(DEFAULT_SCHEME, connection)
+        # Rules a release changed keep working on the saved instance until it is generated again.
+        store = self.store.scoped(scheme.scheme_id)
+        represent = represents
+        if self._read_only:
+            from .personal_ama import readonly_owners_of
+            represent = lambda principal: readonly_owners_of([principal]).get(principal, "")
+        engine = Engine(scheme.trees, store, represents=represent)
+        instance = Instance(scheme, store)
+        cache["current"] = (active, scheme, engine, instance)
+        return scheme, engine, instance
 
     def current(self) -> tuple[CompiledScheme, Engine, Instance]:
         """The active scheme as it is now (one read of which scheme is active)."""
@@ -87,8 +87,7 @@ class PARPermissions:
         return self._load((scheme_id, self.schemes.version(scheme_id)))
 
     def forget(self) -> None:
-        with self._lock:
-            self._loaded = None
+        self._scheme_cache = {}
 
     def _decide(self, principal: str, items: list[tuple[str, str]]):
         """Decisions under the active scheme for fixed ``(action, resource)`` items."""

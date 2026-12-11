@@ -32,9 +32,8 @@ def test_sampler_releases_finished_request_locals_without_gc(monkeypatch):
     deadline = time.monotonic() + 2
     sampled = False
     while time.monotonic() < deadline:
-        with profile._guard:
-            sampled = any(call['thread_id'] == thread.ident and call['samples']
-                          for call in profile._running.values())
+        sampled = any(call['thread_id'] == thread.ident and call['samples']
+                          for call in profile._running.copy().values())
         if sampled:
             break
         time.sleep(.005)

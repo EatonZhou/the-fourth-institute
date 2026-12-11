@@ -69,9 +69,11 @@ class AccountMonitor:
         self._last_refresh_request = 0.0
         self._manual_quota_requested = False
         self._requested_quota_accounts = set()
+        self._refresh_requests = {}
         self._refresh_refused = False
         self._refreshing = False
         self._inflight = {}
+        self._observing = set()
         self._last_read_attempt = {}
         self._last_good_read = {}
         self._antigravity_resets = {}
@@ -329,9 +331,15 @@ class AccountMonitor:
         with self._lock:
             self._usage[account.account_id] = sample
 
+    def observed_catalog(self, account_id):
+        sample = self._samples.get(account_id) or {}
+        catalog = sample.get("selection_catalog") or {}
+        if not catalog.get("fresh") or ("expires_at" in catalog and time.time() >= catalog["expires_at"]):
+            return {}
+        return deepcopy(catalog)
+
     def usage_snapshot(self):
-        with self._lock:
-            samples = deepcopy(self._usage)
+        samples = deepcopy(self._usage.copy())
         items = []
         identities = self.accounts.usage_identities()
         for account in self.accounts.accounts():
@@ -343,10 +351,12 @@ class AccountMonitor:
         return {"schema": "tfi.execution-account-usage", "accounts": items, "catalog": self.accounts.usage_catalog()}
 
     def request_refresh(self, *, manual_quota=False):
-        with self._lock:
-            self._manual_quota_requested |= manual_quota
-            self._refresh_refused = False
-            self.wakeup.set()
+        if manual_quota:
+            with self._lock:
+                self._manual_quota_requested = True
+        self._refresh_refused = False
+        self._refresh_requests["all"] = True
+        self.wakeup.set()
 
     def request_account_quota(self, account_id):
         with self._lock:
@@ -406,6 +416,7 @@ class AccountMonitor:
                         manual_quota = self._manual_quota_requested
                         self._manual_quota_requested = False
                         self.wakeup.clear()
+                        force = self._refresh_requests.pop("all", False) or force
                         self._refreshing = True
                     accounts = ()
                     try:
@@ -413,6 +424,7 @@ class AccountMonitor:
                             if future.done():
                                 with self._lock:
                                     del self._inflight[account_id]
+                                    self._observing.discard(account_id)
                                 try:
                                     future.result()
                                     failed_observations.pop(account_id, None)
@@ -440,6 +452,7 @@ class AccountMonitor:
                                     self._inflight[account.account_id] = pool.submit(
                                         self.refresh_account, account,
                                         force=force and real, passive=not real)
+                                    self._observing.add(account.account_id)
                                     self._inflight[account.account_id].add_done_callback(
                                         partial(self._sample_ready, account.account_id, previous))
                         poll_error = None
@@ -461,10 +474,13 @@ class AccountMonitor:
         finally:
             with self._lock:
                 self._inflight.clear()
+                self._observing.clear()
                 self._refreshing = False
 
     def _sample_ready(self, account_id, previous, future):
         with self._lock:
+            if self._inflight.get(account_id) is future:
+                self._observing.discard(account_id)
             if self.stopped.is_set() or future.cancelled() or self._samples.get(account_id) is previous:
                 return
         from management_portal.notifications import publish_projection_change
@@ -476,10 +492,9 @@ class AccountMonitor:
         from ..providers.catalog import AGENT_PROVIDERS
         health = self.scheduler.health()
         partitions = health.get("capacity_partitions") or {}
-        with self._lock:
-            samples = deepcopy(self._samples)
-            refreshing = self._refreshing or self.wakeup.is_set() or any(not f.done() for f in self._inflight.values())
-            retry_after = max(0, MIN_READ_INTERVAL_SECONDS - (time.time() - self._last_refresh_request)) if self._refresh_refused else 0
+        samples = deepcopy(self._samples.copy())
+        refreshing = self._refreshing or self.wakeup.is_set() or bool(self._observing)
+        retry_after = max(0, MIN_READ_INTERVAL_SECONDS - (time.time() - self._last_refresh_request)) if self._refresh_refused else 0
         from .registrations import registrations
         rows = registrations()
         entries = self.accounts.accounts()

@@ -20,7 +20,7 @@ from management_portal.web import http_auth, http_responses, web_inbox, web_read
 
 @pytest.fixture(autouse=True)
 def isolated_active_agent_cache(monkeypatch):
-    cache = web_read_caches._CoalescingReadCache(5)
+    cache = web_read_caches.ProjectionCache(5)
     monkeypatch.setattr(web_read_caches, '_ACTIVE_AGENTS_CACHE', cache)
     yield
     cache.invalidate()
@@ -48,12 +48,19 @@ class _ResponseHarness:
         return
 
 
+def _await_refresh(cache, actor):
+    _await_slot(cache._slots[actor].current)
+
+
+def _await_slot(slot):
+    deadline = time.monotonic() + 3
+    while slot.building:
+        assert time.monotonic() < deadline
+        time.sleep(.005)
+
+
 def _await_activity(actor):
-    cache = web_read_caches._ACTIVE_AGENTS_CACHE
-    with cache._lock:
-        refresh = cache._inflight.get(actor)
-    if refresh is not None:
-        refresh.result(timeout=3)
+    _await_refresh(web_read_caches._ACTIVE_AGENTS_CACHE, actor)
 
 
 def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_projection(
@@ -63,8 +70,6 @@ def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_project
     calls: list[str] = []
 
     def collect_active_agents(*, actor: str) -> dict[str, object]:
-        assert web_read_caches._ACTIVE_AGENTS_CACHE._lock.acquire(blocking=False)
-        web_read_caches._ACTIVE_AGENTS_CACHE._lock.release()
         calls.append(actor)
         return {"status": "ok", "actor": actor}
 
@@ -72,9 +77,6 @@ def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_project
         projection=SimpleNamespace(collect_active_agents=collect_active_agents),
     )
     monkeypatch.setattr(web_read_caches, "get_society_service", lambda: service)
-    with web_read_caches._ACTIVE_AGENTS_CACHE._lock:
-        web_read_caches._ACTIVE_AGENTS_CACHE._values.clear()
-        web_read_caches._ACTIVE_AGENTS_CACHE._inflight.clear()
 
     first = web_read_caches._cached_active_agents("reader")
     _await_activity("reader")
@@ -85,33 +87,29 @@ def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_project
     assert calls == ["reader"]
 
 
-def test_coalescing_read_cache_builds_one_snapshot_for_a_concurrent_burst() -> None:
-    """合并读缓存在并发请求下只构建一次快照并返回给所有请求"""
-    cache = web_read_caches._CoalescingReadCache(5)
-    started = threading.Event()
-    release = threading.Event()
-    calls = 0
+def test_strict_reader_builds_its_own_result_while_a_refresh_is_blocked():
+    cache = web_read_caches.ProjectionCache(5)
+    started, release = threading.Event(), threading.Event()
 
-    def build() -> dict[str, int]:
-        nonlocal calls
-        calls += 1
+    def blocked():
         started.set()
-        assert release.wait(timeout=2)
-        return {"revision": calls}
+        assert release.wait(2)
+        return 1
 
-    with ThreadPoolExecutor(max_workers=12) as executor:
-        futures = [executor.submit(cache.get, "same", build) for _ in range(12)]
-        assert started.wait(timeout=1)
-        release.set()
-        results = [future.result(timeout=2) for future in futures]
-
-    assert calls == 1
-    assert results == [{"revision": 1}] * 12
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(cache.get, "same", blocked)
+        assert started.wait(1)
+        try:
+            assert pool.submit(cache.get, "same", lambda: 2).result(timeout=1) == 2
+        finally:
+            release.set()
+        assert first.result(timeout=1) == 1
+    assert cache.get("same", lambda: pytest.fail("lost completed snapshot")) == 2
 
 
 def test_coalescing_read_cache_does_not_publish_snapshot_invalidated_mid_build() -> None:
     """合并读缓存不保存构建期间已被失效的快照，下次读取重新构建"""
-    cache = web_read_caches._CoalescingReadCache(5)
+    cache = web_read_caches.ProjectionCache(5)
     started = threading.Event()
     release = threading.Event()
     calls = 0
@@ -138,7 +136,7 @@ def test_coalescing_read_cache_does_not_publish_snapshot_invalidated_mid_build()
 
 def test_coalescing_read_cache_serves_stale_while_refreshing_and_on_error() -> None:
     """合并读缓存刷新期间和刷新失败后都返回旧值"""
-    cache = web_read_caches._CoalescingReadCache(0)
+    cache = web_read_caches.ProjectionCache(0)
     assert cache.get("same", lambda: {"revision": 1}) == {"revision": 1}
     started = threading.Event()
     release = threading.Event()
@@ -152,19 +150,12 @@ def test_coalescing_read_cache_serves_stale_while_refreshing_and_on_error() -> N
     assert started.wait(timeout=1)
     assert cache.get("same", lambda: {"revision": 2}) == {"revision": 1}
     release.set()
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline:
-        with cache._lock:
-            if not cache._inflight:
-                break
-        time.sleep(0.01)
-    with cache._lock:
-        assert not cache._inflight
+    _await_refresh(cache, "same")
 
 
 def test_coalescing_read_cache_preserves_committed_snapshot_during_invalidation() -> None:
     """合并读缓存以保留旧值方式失效时，刷新完成前继续返回已提交的快照"""
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     assert cache.get("same", lambda: {"revision": 1}) == {"revision": 1}
     started = threading.Event()
     release = threading.Event()
@@ -179,12 +170,7 @@ def test_coalescing_read_cache_preserves_committed_snapshot_during_invalidation(
     assert started.wait(timeout=1)
     assert cache.get("same", refresh) == {"revision": 1}
     release.set()
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline:
-        with cache._lock:
-            if not cache._inflight:
-                break
-        time.sleep(0.01)
+    _await_refresh(cache, "same")
     assert cache.get("same", refresh) == {"revision": 2}
 
 
@@ -192,7 +178,7 @@ def test_schedule_cold_build_survives_refresh_and_preserves_viewer_context(monke
     """定时任务状态首次构建不被过期打断，并沿用查看者的上下文变量"""
     from contextvars import ContextVar
 
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     monkeypatch.setattr(web_read_caches, "_SCHEDULED_TRIGGERED_READ_CACHE", cache)
     started, release = threading.Event(), threading.Event()
     viewer = ContextVar("scheduled_viewer", default="missing")
@@ -228,7 +214,7 @@ def test_schedule_post_mutation_http_read_waits_for_new_build(monkeypatch, warm)
     """A committed control cannot read an old cold or stale monitor rebuild."""
     from management_portal.web import http_agent_status, http_responses
 
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     monkeypatch.setattr(web_read_caches, "_SCHEDULED_TRIGGERED_READ_CACHE", cache)
     old = {"loaded": True, "items": [{"paused": False}]}
     new = {"loaded": True, "items": [{"paused": True}]}
@@ -255,7 +241,7 @@ def test_schedule_post_mutation_http_read_waits_for_new_build(monkeypatch, warm)
     try:
         web_read_caches._cached_scheduled_triggered_status("viewer")
         assert started.wait(timeout=1)
-        old_refresh = cache._inflight["viewer"]
+        old_slot = cache._slots["viewer"].current
         # The actual HTTP adapter must propagate fresh mode after SetComponentPaused.
         response = pool.submit(http_agent_status.scheduled_triggered, None,
                                urlparse("/api/agent-status/scheduled-triggered?refresh=1&fresh=1"), "viewer")
@@ -264,7 +250,7 @@ def test_schedule_post_mutation_http_read_waits_for_new_build(monkeypatch, warm)
         fresh_release.set()
         assert response.result(timeout=2) == (200, new)
         release.set()
-        assert old_refresh.result(timeout=2) == old
+        _await_slot(old_slot)
         assert web_read_caches._cached_scheduled_triggered_status("viewer") == new
         assert calls == ["viewer", "viewer"]
     finally:
@@ -275,7 +261,7 @@ def test_schedule_post_mutation_http_read_waits_for_new_build(monkeypatch, warm)
 
 def test_schedule_refresh_does_not_publish_a_pre_mutation_rebuild(monkeypatch) -> None:
     """定时任务状态刷新不发布修改前开始的旧重建结果，以修改后的重建为准"""
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     monkeypatch.setattr(web_read_caches, "_SCHEDULED_TRIGGERED_READ_CACHE", cache)
     old = {"loaded": True, "items": [{"paused": False}]}
     new = {"loaded": True, "items": [{"paused": True}]}
@@ -296,7 +282,7 @@ def test_schedule_refresh_does_not_publish_a_pre_mutation_rebuild(monkeypatch) -
         cache.expire("viewer")
         assert web_read_caches._cached_scheduled_triggered_status("viewer")["refreshing"] is True
         assert started.wait(timeout=1)
-        old_refresh = cache._inflight["viewer"]
+        old_slot = cache._slots["viewer"].current
         cache.expire("viewer")  # The pause commits while an older read is blocked.
         assert web_read_caches._cached_scheduled_triggered_status("viewer")["refreshing"] is True
         deadline = time.monotonic() + 2
@@ -304,7 +290,7 @@ def test_schedule_refresh_does_not_publish_a_pre_mutation_rebuild(monkeypatch) -
             time.sleep(0.01)
         assert web_read_caches._cached_scheduled_triggered_status("viewer") == new
         release.set()
-        assert old_refresh.result(timeout=1) == old
+        _await_slot(old_slot)
         assert web_read_caches._cached_scheduled_triggered_status("viewer") == new
         assert calls == ["viewer", "viewer"]
     finally:
@@ -318,7 +304,7 @@ def test_the_inbox_read_after_opening_a_chat_shows_it_read(monkeypatch) -> None:
     """
     # Opening a Chat records the read, then the browser reads the Resident's
     # Inbox entry again. A copy cached before the read put the unread mark back.
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     monkeypatch.setattr(web_read_caches, "_AGENT_CONVERSATION_READ_CACHE", cache)
     unread = {"sample_admin": True}
     monkeypatch.setattr(web_inbox.conversation_read_state, "set_read", lambda actor, *_args, **_kwargs: unread.update(
@@ -334,8 +320,7 @@ def test_the_inbox_read_after_opening_a_chat_shows_it_read(monkeypatch) -> None:
         assert release.wait(timeout=2)
         return {"unread": True}
 
-    with cache._lock:  # a rebuild that began before the read
-        cache._values[mine] = (0.0, {"unread": True})
+    cache.expire(mine)  # a rebuild that began before the read
     threading.Thread(target=cache.get, args=(mine, slow_build), daemon=True).start()
     assert started.wait(timeout=1)
 
@@ -348,7 +333,7 @@ def test_the_inbox_read_after_opening_a_chat_shows_it_read(monkeypatch) -> None:
 
 def test_coalescing_read_cache_returns_cold_value_while_first_build_runs() -> None:
     """合并读缓存首次构建期间返回冷启动占位值，构建完成后返回结果"""
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     started = threading.Event()
     release = threading.Event()
     calls = 0
@@ -366,12 +351,7 @@ def test_coalescing_read_cache_returns_cold_value_while_first_build_runs() -> No
     assert cache.get("same", build, cold_value=cold) is cold
     assert calls == 1
     release.set()
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline:
-        with cache._lock:
-            if not cache._inflight:
-                break
-        time.sleep(0.01)
+    _await_refresh(cache, "same")
     assert cache.get("same", build, cold_value=cold) == {
         "loaded": True,
         "items": ["ready"],
@@ -400,9 +380,6 @@ def test_active_agent_cache_serves_expired_snapshot_while_one_refreshes(
     )
     monkeypatch.setattr(web_read_caches, "get_society_service", lambda: service)
     monkeypatch.setattr(web_read_caches._ACTIVE_AGENTS_CACHE, "ttl_seconds", 0.0)
-    with web_read_caches._ACTIVE_AGENTS_CACHE._lock:
-        web_read_caches._ACTIVE_AGENTS_CACHE._values.clear()
-        web_read_caches._ACTIVE_AGENTS_CACHE._inflight.clear()
 
     assert web_read_caches._cached_active_agents("reader")["status"] == "loading"
     _await_activity("reader")
@@ -410,14 +387,8 @@ def test_active_agent_cache_serves_expired_snapshot_while_one_refreshes(
     assert started.wait(timeout=1)
     assert web_read_caches._cached_active_agents("reader")["revision"] == 1
     release.set()
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline:
-        with web_read_caches._ACTIVE_AGENTS_CACHE._lock:
-            if not web_read_caches._ACTIVE_AGENTS_CACHE._inflight:
-                break
-        time.sleep(0.01)
-    with web_read_caches._ACTIVE_AGENTS_CACHE._lock:
-        assert web_read_caches._ACTIVE_AGENTS_CACHE._values["reader"][1]["revision"] == 2
+    _await_activity("reader")
+    assert web_read_caches._ACTIVE_AGENTS_CACHE._slots["reader"].current.snapshot.value["revision"] == 2
 
 
 def test_active_agent_change_detaches_stale_refresh_before_home_rereads(
@@ -443,9 +414,6 @@ def test_active_agent_change_detaches_stale_refresh_before_home_rereads(
         projection=SimpleNamespace(collect_active_agents=collect_active_agents),
     )
     monkeypatch.setattr(web_read_caches, "get_society_service", lambda: service)
-    with web_read_caches._ACTIVE_AGENTS_CACHE._lock:
-        web_read_caches._ACTIVE_AGENTS_CACHE._values.clear()
-        web_read_caches._ACTIVE_AGENTS_CACHE._inflight.clear()
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         stale_refresh = pool.submit(web_read_caches._cached_active_agents, "reader")
@@ -517,7 +485,7 @@ def test_active_agent_failed_refresh_returns_stale_rows_with_error(monkeypatch):
     monkeypatch.setattr(web_read_caches, 'get_society_service', lambda: SimpleNamespace(projection=SimpleNamespace(collect_active_agents=fail)))
     web_read_caches._ACTIVE_AGENTS_CACHE.get('failed-reader', lambda: {'revision': 1})
     web_read_caches._ACTIVE_AGENTS_CACHE.expire('failed-reader')
-    original_thread = web_read_caches.threading.Thread
+    original_thread = threading.Thread
     def thread(*args, **kwargs):
         target = kwargs['target']
         def wrapped(*args, **kwargs):
@@ -526,7 +494,7 @@ def test_active_agent_failed_refresh_returns_stale_rows_with_error(monkeypatch):
             finally:
                 done.set()
         return original_thread(*args, **{**kwargs, 'target': wrapped})
-    monkeypatch.setattr(web_read_caches.threading, 'Thread', thread)
+    monkeypatch.setattr(threading, 'Thread', thread)
     assert web_read_caches._cached_active_agents('failed-reader')['refreshing']
     assert done.wait(2)
     snapshot = web_read_caches._cached_active_agents('failed-reader')

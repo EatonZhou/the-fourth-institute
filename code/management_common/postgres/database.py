@@ -1,6 +1,7 @@
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
 
+import _thread
 import os
 import logging
 import re
@@ -16,6 +17,7 @@ from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from management_common.backoff import next_delay
+from .admission import permit, read_capacity_error, read_checkout
 from .commit_observation import observe_autocommit, transaction_exit
 from .advisory_sessions import AdvisorySessions, clear_idle_sessions
 
@@ -28,10 +30,11 @@ _IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
 
 class _SharedPool:
-    __slots__ = ("pool", "references", "limits", "minimums")
+    __slots__ = ("pool", "references", "limits", "minimums", "capacity")
 
     def __init__(self, pool: Any, minimum: int) -> None:
         self.pool = pool
+        self.capacity = threading.Semaphore(pool.max_size)
         self.references = 1
         self.minimums = Counter([minimum])
         self.limits = weakref.WeakValueDictionary()
@@ -162,12 +165,12 @@ def _display_dsn(dsn: str) -> str:
 def _postgres_modules():
     try:
         import psycopg
-        from psycopg_pool import ConnectionPool
+        from .connections import PortalConnectionPool
     except ImportError as exc:  # pragma: no cover - exercised by deployment checks
         raise RuntimeError(
             "PostgreSQL Lineage storage requires psycopg[binary,pool]"
         ) from exc
-    return psycopg, _portal_row_factory, ConnectionPool
+    return psycopg, _portal_row_factory, PortalConnectionPool
 
 
 @contextmanager
@@ -407,13 +410,14 @@ class _PoolOwner:
         self._pool: Any = None
         self._pool_pid = 0
         self._pool_finalizer = None
-        self._checkout_limit = None
+        self._checkout_resources = None
+        self._read_start = None
 
     @property
     def _pool_lock(self):
         pid = os.getpid()
         if self._owner_lock[0] != pid:
-            with _POOL_REGISTRY_LOCK:
+            with permit(_POOL_REGISTRY_LOCK):
                 if self._owner_lock[0] != pid:
                     self._owner_lock = (pid, threading.RLock())
         return self._owner_lock[1]
@@ -423,24 +427,56 @@ class _PoolOwner:
         role = "read" if self._read_worker else "pool"
         return f"tfi:{self._instance}:{role}:{os.getpid()}"[:63]
 
-    def _connection_pool(self) -> Any:
+    def _start_read_pool(self):
+        # Called under this owner's try-acquired lock. close() invalidates an
+        # outstanding start before it can publish a pool for a retired owner.
+        pid = os.getpid()
+        if self._read_start is not None and self._read_start[0] == pid:
+            return
+        ticket = self._read_start = (pid, object())
+
+        def initialize():
+            try:
+                with self._pool_lock:
+                    if self._read_start is ticket:
+                        self._connection_pool(wait_for_minimum=False).prime_read_capacity()
+            except Exception:
+                logging.getLogger(__name__).exception("Could not initialize read pool")
+            finally:
+                with self._pool_lock:
+                    if self._read_start is ticket:
+                        self._read_start = None
+
+        try:
+            _thread.start_new_thread(initialize, ())
+        except RuntimeError:
+            self._read_start = None
+            raise read_capacity_error() from None
+
+    def _connection_pool(self, *, wait_for_minimum=True) -> Any:
         process_id = os.getpid()
-        with self._pool_lock:
+        with permit(self._pool_lock):
             if self._pool is not None:
                 if self._pool_pid == process_id and not self._pool.closed:
                     return self._pool
                 self._pool_finalizer()
                 self._pool = None
             key = (process_id, self.dsn)
-            with _POOL_CREATION_LOCK:
-                with _POOL_REGISTRY_LOCK:
+            with permit(_POOL_CREATION_LOCK):
+                with permit(_POOL_REGISTRY_LOCK):
                     shared = _POOL_REGISTRY.get(key)
                     if shared is not None:
                         if self._min_size > shared.pool.min_size:
-                            shared.pool.resize(self._min_size, max(shared.pool.max_size, self._min_size))
+                            old_max = shared.pool.max_size
+                            shared.pool.resize(self._min_size, max(old_max, self._min_size))
+                            if shared.pool.max_size > old_max:
+                                shared.capacity.release(shared.pool.max_size - old_max)
                         shared.minimums[self._min_size] += 1
                         shared.references += 1
                 if shared is None:
+                    if read_checkout.get():
+                        self._start_read_pool()
+                        raise read_capacity_error()
                     from .connections import PhysicalConnection
                     _psycopg, row_factory, ConnectionPool = _postgres_modules()
                     pool = ConnectionPool(
@@ -459,15 +495,20 @@ class _PoolOwner:
                         name=f"portal-{process_id}",
                     )
                     try:
-                        pool.wait(timeout=45.0)
+                        if wait_for_minimum:
+                            pool.wait(timeout=45.0)
                     except BaseException:
                         # A failed acquisition must not leave an unregistered
                         # pool's workers and connections alive.
                         pool.close()
                         raise
                     shared = _SharedPool(pool, self._min_size)
-                    with _POOL_REGISTRY_LOCK:
-                        _POOL_REGISTRY[key] = shared
+                    try:
+                        with permit(_POOL_REGISTRY_LOCK):
+                            _POOL_REGISTRY[key] = shared
+                    except BaseException:
+                        pool.close()
+                        raise
                 # Identically configured owners of one schema retain their bound.
                 # A weak value disappears with the last domain owner.
                 limit_key = (self._scope, self._max_size)
@@ -475,26 +516,28 @@ class _PoolOwner:
                 if limit is None:
                     limit = threading.BoundedSemaphore(self._max_size)
                     shared.limits[limit_key] = limit
-                self._checkout_limit = limit
+
             self._pool = shared.pool
             self._pool_pid = process_id
             self._pool_finalizer = weakref.finalize(self, _release_pool, key, shared.pool, self._min_size)
             self._pool_finalizer.atexit = False
+            self._checkout_resources = process_id, shared.pool, limit, shared.capacity
             return self._pool
 
     @contextmanager
     def _checkout(self, *, autocommit=False, timeout=None, row_factory, schema, domain_settings):
-        from psycopg_pool import PoolTimeout
-
-        with self._pool_lock:
-            pool = self._connection_pool()
-            limit = self._checkout_limit
+        resources = self._checkout_resources
+        if resources is None or resources[0] != os.getpid() or resources[1].closed:
+            with permit(self._pool_lock):
+                self._connection_pool()
+                resources = self._checkout_resources
+        _, pool, limit, capacity = resources
         timeout = pool.timeout if timeout is None else timeout
         deadline = time.monotonic() + timeout
-        if not limit.acquire(timeout=timeout):
-            raise PoolTimeout("Timed out waiting for a domain checkout")
-        try:
-            with pool.connection(timeout=max(0, deadline - time.monotonic())) as raw:
+        with permit(limit, timeout=timeout), permit(capacity, timeout=max(0, deadline - time.monotonic())):
+            checkout = (pool.ready_connection() if read_checkout.get()
+                        else pool.connection(timeout=max(0, deadline - time.monotonic())))
+            with checkout as raw:
                 _select_session(raw, schema,
                                 domain_settings, row_factory, autocommit)
                 try:
@@ -503,16 +546,15 @@ class _PoolOwner:
                     if not domain_settings:
                         # Independent raw callers can change session settings.
                         raw._portal_profile = None
-        finally:
-            limit.release()
 
     def close(self):
         with self._pool_lock:
+            self._read_start = None
             if self._pool_finalizer is not None:
                 self._pool_finalizer()
                 self._pool_finalizer = None
             self._pool = None
-            self._checkout_limit = None
+            self._checkout_resources = None
 
 
 class PostgresDatabase(_PoolOwner):

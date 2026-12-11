@@ -42,7 +42,7 @@ def read_resident_runtime_settings(
 ) -> dict[str, Any]:
     from . import access as resident_access
     from management_portal.execution.resident.capability_settings import settings_application
-    with resident_record_domain.state_lock(resident_id), resident_lineage.access_snapshot_scope():
+    with resident_catalog.get_catalog().state_store.database.snapshot(), resident_lineage.access_snapshot_scope():
         target = resident_record_domain.resolve_resident_runtime_target(
             resident_id,
             actor,
@@ -1295,8 +1295,8 @@ def text_only_input_snapshot(resident_id, actor, *, text):
     This is input/configuration evidence, never effective tool confirmation.
     """
     from management_portal.execution.prompt.agent_prompt_context import system_parts_revision
-    current = read_resident_runtime_settings(resident_id, actor)
-    with resident_record_domain.state_lock(resident_id, transactional=False):
+    with resident_catalog.get_catalog().state_store.database.snapshot():
+        current = read_resident_runtime_settings(resident_id, actor)
         record = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True).record
         settings = resident_runtime_domain.read_resident_runtime_settings(record)
         if resident_runtime_domain.resident_settings_revision(record, settings) != current['settings_revision']:

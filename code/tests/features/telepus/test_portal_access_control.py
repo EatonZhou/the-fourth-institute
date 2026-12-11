@@ -349,7 +349,6 @@ def test_user_can_change_own_password_and_revoke_existing_sessions(
     signing_key_path.write_bytes(b"test-portal-session-signing-key-32-bytes")
     monkeypatch.setattr(web_accounts, "_SESSION_SIGNING_KEY_PATH", signing_key_path)
     monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY", None)
-    monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY_CONFIG", None)
     original_token = web_accounts._issue_session_token("engineer")
 
     with pytest.raises(PermissionError, match="Current password"):

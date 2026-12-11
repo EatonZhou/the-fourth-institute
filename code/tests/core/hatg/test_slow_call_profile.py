@@ -17,6 +17,17 @@ def _wait_for_storage(seconds: float) -> None:
     time.sleep(seconds)
 
 
+def _lines(capsys, count):
+    deadline = time.monotonic() + 2
+    lines = []
+    while len(lines) < count and time.monotonic() < deadline:
+        lines.extend(line for line in capsys.readouterr().err.splitlines()
+                     if line.startswith("HATG slow instruction profile: "))
+        if len(lines) < count:
+            time.sleep(.005)
+    return lines
+
+
 def test_slow_handler_logs_where_its_time_went(monkeypatch, capsys):
     """超过阈值的慢指令记录采样调用栈，快指令不记录"""
     monkeypatch.setattr(slow_call_profile, "SAMPLE_AFTER", 0.05)
@@ -25,7 +36,7 @@ def test_slow_handler_logs_where_its_time_went(monkeypatch, capsys):
         _wait_for_storage(0.5)
     with slow_call_profile.track("lineage", "GetResident"):
         _wait_for_storage(0.01)
-    lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith("HATG slow instruction profile: ")]
+    lines = _lines(capsys, 1)
     assert len(lines) == 1
     profile = json.loads(lines[0].split(": ", 1)[1])
     assert (profile["owner"], profile["instruction"]) == ("lineage", "DeliverMessage")
@@ -75,7 +86,7 @@ def test_concurrent_slow_instructions_share_detail_but_each_logs_elapsed(monkeyp
         assert deliver.result() in sampled_threads
     assert len(sampled_threads & read_threads) == 1
     rows = [json.loads(line.removeprefix("HATG slow instruction profile: "))
-            for line in capsys.readouterr().err.splitlines()]
+            for line in _lines(capsys, 4)]
     assert len(rows) == 4
     assert all(row["owner"] == "lineage" and row["scope"] == "instruction"
                and row["seconds"] >= 0 for row in rows)
@@ -121,7 +132,7 @@ def test_cooldown_expires_and_unsampled_failures_still_log(monkeypatch, capsys):
     now[0] += 60
     tracked(True)
     rows = [json.loads(line.removeprefix("HATG slow instruction profile: "))
-            for line in capsys.readouterr().err.splitlines()]
+            for line in _lines(capsys, 3)]
     assert len(rows) == 3
     assert [bool(row["frames"]) for row in rows] == [True, False, True]
     assert all(row["seconds"] == 3 for row in rows)
@@ -160,8 +171,42 @@ def test_kernel_receipts_and_authorization_during_profile_cooldown(kernel, fake,
     assert refused.error["code"] == "instruction.forbidden"
     assert len(fake.calls) == 1
     rows = [json.loads(line.removeprefix("HATG slow instruction profile: "))
-            for line in capsys.readouterr().err.splitlines()
-            if line.startswith("HATG slow instruction profile: ")]
+            for line in _lines(capsys, 3)]
     assert [(row["owner"], row["instruction"], row["scope"]) for row in rows] == [
         ("execution", "UpdateProviderAccount", "instruction")] * 3
     assert [bool(row["samples"]) for row in rows] == [True, False, False]
+
+def test_reader_finishes_while_sampler_and_cold_kernel_builder_are_busy(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+    from management_portal.hatg import kernel as kernel_module, routing
+
+    sampling, building, release = Event(), Event(), Event()
+
+    def sample(_calls):
+        sampling.set()
+        assert release.wait(5)
+
+    def build():
+        if not building.is_set():
+            building.set()
+            assert release.wait(5)
+        return SimpleNamespace(owner="lineage")
+
+    def read():
+        with slow_call_profile.track("lineage", "GetLineageDiagnostics", scope="instruction"):
+            return routing.kernel_for("lineage", required=True)
+
+    monkeypatch.setattr(slow_call_profile, "SAMPLE_AFTER", 0)
+    monkeypatch.setattr(slow_call_profile, "_sample_calls", sample)
+    monkeypatch.setattr(kernel_module, "_KERNELS", {})
+    monkeypatch.setattr(routing, "entry_ports", lambda: SimpleNamespace(kernel_builders={"lineage": build}))
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(read)
+        try:
+            assert building.wait(2) and sampling.wait(2)
+            published = pool.submit(read).result(timeout=1)
+        finally:
+            release.set()
+        assert first.result() is published

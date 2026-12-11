@@ -26,7 +26,7 @@ def test_unconfigured_process_is_a_client_of_its_instance_service(monkeypatch, t
     """
     configure_service_mode('resource', 'client')
     configure_socket('resource', str(tmp_path / 'resource-service.sock'))
-    monkeypatch.setattr(runtime, "_SERVICE", None)
+    monkeypatch.setattr(runtime, "_SERVICES", {})
     assert resource_service_mode() == "client"
     service = runtime.get_resource_service()
     assert isinstance(service, ResourceServiceClient)

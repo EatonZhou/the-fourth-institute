@@ -93,8 +93,8 @@ class NoticeBoardBackend:
 
     def list_posts(self, actor: str) -> dict[str, Any]:
         clean_actor = self._require_actor(actor)
-        with self._thread_lock, self.posts.transaction() as connection:
-            record = self._load_record()
+        with database().database.snapshot() as connection:
+            record = self._load_record(connection)
             positions = read_positions(connection, clean_actor)
         posts = []
         for post in record["posts"]:
@@ -125,8 +125,7 @@ class NoticeBoardBackend:
     def get_post(self, actor: str, post_id: str) -> dict[str, Any]:
         self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)
-        with self._thread_lock, self.posts.transaction() as connection:
-            post = self._find_post(self._load_record(), clean_post_id)
+        post = self._find_post(self._load_record(), clean_post_id)
         return {
             "post": self._public_post(
                 post,
@@ -137,8 +136,7 @@ class NoticeBoardBackend:
     def mention_events(self, actor: str) -> list[dict[str, Any]]:
         clean_actor = self._require_actor(actor)
         actor_key = clean_actor.casefold()
-        with self._thread_lock, self.posts.transaction() as connection:
-            record = self._load_record()
+        record = self._load_record()
         events: list[dict[str, Any]] = []
         for post in record["posts"]:
             candidates: list[dict[str, Any]] = []
@@ -523,8 +521,8 @@ class NoticeBoardBackend:
             details={"source": "notice-board"}, actors=sorted(actors),
         ))
 
-    def _load_record(self) -> dict[str, Any]:
-        payload = self.posts.read({"schema": NOTICE_BOARD_SCHEMA, "posts": []})
+    def _load_record(self, connection=None) -> dict[str, Any]:
+        payload = self.posts.read_snapshot(connection) if connection is not None else self.posts.read()
         if not isinstance(payload, dict):
             raise RuntimeError("notice board storage must contain a JSON object")
         posts = payload.get("posts")

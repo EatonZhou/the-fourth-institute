@@ -78,5 +78,4 @@ def start(
 
 
 def is_active(task_id: str) -> bool:
-    with _LOCK:
-        return str(task_id or "").strip() in _ACTIVE
+    return str(task_id or "").strip() in _ACTIVE

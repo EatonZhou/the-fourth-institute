@@ -3,15 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import threading
-from collections import OrderedDict
+import os
 from pathlib import Path
 
 from ...runtime import status_cache_store as shared; from . import usage_snapshot_codec as codec
 from ...runtime.shared_state import atomic_replace_json
 
-_entries: OrderedDict = OrderedDict()
-_lock = threading.Lock()
+_entries: dict = {}
 
 
 def _path(source: Path, key: str) -> Path:
@@ -20,28 +18,27 @@ def _path(source: Path, key: str) -> Path:
 
 
 def _load(path: Path) -> tuple[str, dict]:
-    from management_common.file.retention import cache_file
-    with cache_file(path, group='usage'):
-        return _load_file(path)
-
-
-def _load_file(path: Path) -> tuple[str, dict]:
+    global _entries
     stat = path.stat()
     signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
-    with _lock:
-        cached = _entries.get(path)
-        if cached and cached[0] == signature:
-            _entries.move_to_end(path)
-            return cached[1]
-    document = json.loads(path.read_text(encoding="utf-8"))
+    cached = _entries.get(path)
+    if cached and cached[0] == signature:
+        return cached[1]
+    with path.open(encoding="utf-8") as handle:
+        stat = os.fstat(handle.fileno())
+        signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        document = json.load(handle)
     if not isinstance(document, dict):
         raise ValueError("Invalid usage snapshot")
     result = (document["key"], codec.decode(document))
-    with _lock:
-        _entries[path] = (signature, result)
-        _entries.move_to_end(path)
-        while len(_entries) > 16:
-            _entries.popitem(last=False)
+    # Publish an immutable cache generation. Concurrent misses may replace
+    # each other's memoized entries; the file signature validates every hit.
+    entries = _entries.copy()
+    entries.pop(path, None)
+    if len(entries) >= 16:
+        del entries[next(iter(entries))]
+    entries[path] = (signature, result)
+    _entries = entries
     return result
 
 

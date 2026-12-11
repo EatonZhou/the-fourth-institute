@@ -8,7 +8,6 @@ from management_common.canonical_json import canonical_json
 import copy
 import hashlib
 import re
-import threading
 from contextlib import contextmanager
 from typing import Any, Iterator, Mapping
 
@@ -222,15 +221,12 @@ class PortalUIStateStore:
 
 
 _STORE: PortalUIStateStore | None = None
-_STORE_LOCK = threading.Lock()
 
 
 def get_portal_ui_state_store() -> PortalUIStateStore:
     global _STORE
     if _STORE is None:
-        with _STORE_LOCK:
-            if _STORE is None:
-                _STORE = PortalUIStateStore()
+        _STORE = PortalUIStateStore()
     return _STORE
 
 

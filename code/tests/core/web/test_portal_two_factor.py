@@ -116,7 +116,6 @@ def test_enrolled_login_requires_second_factor_before_session(
     monkeypatch.setattr(web_accounts, "_PORTAL_TWO_FACTOR", factor_store)
     monkeypatch.setattr(web_accounts, "_SESSION_SIGNING_KEY_PATH", signing_key_path)
     monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY", None)
-    monkeypatch.setattr(web_accounts, "_SESSION_AUTHORITY_CONFIG", None)
     monkeypatch.setattr(web_accounts, "_verify_credentials", lambda *_args: True)
     monkeypatch.setattr(web_accounts, "_portal_user_allowed", lambda *_args: True)
     monkeypatch.setattr(web_accounts, "_load_users", lambda: {"engineer": "hash"})

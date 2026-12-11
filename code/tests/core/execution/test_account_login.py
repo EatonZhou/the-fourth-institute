@@ -140,7 +140,8 @@ def test_login_store_expiration_and_late_observations(isolated_login, monkeypatc
     store.observe("login_expiry", "login_expired", observed_at=stamp - timedelta(seconds=1))
     assert store.login_state("login_expiry") == "logged_in"
     stamp += timedelta(seconds=901)
-    expired = store.get("login_expiry")
+    with store.database.snapshot():
+        expired = store.get("login_expiry")
     assert expired["state"] == "expired" and not expired["verification_code"] and not expired["verification_url"]
     assert not store.transition(session, "succeeded")
     replaced = store.begin("login_expiry")
@@ -258,7 +259,7 @@ def test_kimi_missing_runtime_keeps_registration_and_onboarding_readable(tmp_pat
     monkeypatch.setattr(permission_system, "allows", lambda *_: False)
     assert isa._registration_public(registration, "alice")["login_state"] == "unavailable"
     monkeypatch.setattr(account_setup, "account", lambda _: registration)
-    monkeypatch.setattr(account_setup.provider_updates, "preparation_status", lambda _: {"status": "missing"})
+    monkeypatch.setattr(account_setup.provider_updates, "observed_preparation", lambda _: {"status": "missing"})
     monkeypatch.setattr(account_setup, "catalog", Mock(side_effect=KimiCodeUnavailable("runtime missing")))
     observation = account_setup.get_setup(SimpleNamespace(argument=lambda _: "fresh_kimi"))["setup"]
     assert observation["runtime_ready"] is False

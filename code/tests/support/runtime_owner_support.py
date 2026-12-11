@@ -16,26 +16,22 @@ from management_portal.society_service.resident import conversation_stream
 
 def reset_agent_data_store() -> None:
     """Forget the process AgentData store; the next read builds one for the current database."""
-    with agent_data_store._STORE_LOCK:
-        agent_data_store._STORE = None
+    agent_data_store._STORE = None
 
 
 def reset_registry_store() -> None:
-    """Forget the process registry store; the next read builds and installs a fresh one."""
-    with registry_store._STORE_LOCK:
-        registry_store._STORE = None
+    """Forget the process registry store; the next read builds a fresh handle."""
+    registry_store._STORES.clear()
 
 
 def reset_lineage_data_store() -> None:
     """Forget the process Lineage data store."""
-    with lineage_data_store._STORE_LOCK:
-        lineage_data_store._STORE = None
+    lineage_data_store._STORES.clear()
 
 
 def reset_conversation_repositories() -> None:
     """Forget the per-database Resident conversation repositories."""
-    with conversation_stream._REPOSITORIES_LOCK:
-        conversation_stream._REPOSITORIES.clear()
+    conversation_stream._REPOSITORIES.clear()
 
 
 def reset_process_owners() -> None:

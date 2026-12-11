@@ -66,24 +66,16 @@ class ResourceIndexRuntime:
     def _require_ready(
         self,
         adapters: Iterable[str],
-        *,
-        timeout: float = 90.0,
     ) -> None:
         missing = [
             name
             for name in adapters
             if not self.store.adapter_has_snapshot(name)
         ]
-        if not missing:
-            return
-        self.adapter_layer.request_refresh(missing)
-        self.adapter_layer.wait(missing, timeout=timeout)
-        unavailable = [
-            name for name in missing if not self.store.adapter_has_snapshot(name)
-        ]
-        if unavailable:
+        if missing:
             raise ResourceServiceUnavailable(
-                "resource projection unavailable: " + ", ".join(unavailable)
+                "resource projection unavailable: " + ", ".join(missing),
+                retryable=True, commit_state="not_committed",
             )
 
     def query(self, **kwargs: Any) -> dict[str, Any]:

@@ -1180,7 +1180,7 @@
     "tests/core/execution/test_dsh_bridge_handover.py::test_a_turn_that_stopped_is_continued_instead_of_asked_again": "test_a3f11b6c3a8b",
     "tests/core/execution/test_dsh_bridge_handover.py::test_one_subagent_stops_as_its_parent_would_stop_it_while_the_turn_goes_on": "test_f62eec147585",
     "tests/core/execution/test_dsh_bridge_handover.py::test_the_whole_output_is_the_last_commands_and_only_once_it_ended": "test_fb12eae0e3e2",
-    "tests/core/execution/test_execution_account_refresh_concurrency.py::test_failed_refresh_releases_lock_and_does_not_advance_freshness": "test_ffaa2215cc1c",
+    "tests/core/execution/test_execution_account_refresh_concurrency.py::test_failed_refresh_does_not_advance_freshness": "test_ffaa2215cc1c",
     "tests/core/execution/test_execution_accounts.py::test_a_dsh_route_runs_as_many_turns_at_once_as_claude_code_and_kimi_code": "test_d2c63574b5c2",
     "tests/core/execution/test_execution_accounts.py::test_account_monitor_publishes_model_compatibility_and_rejects_failed_catalog": "test_13020e9e3f16",
     "tests/core/execution/test_execution_accounts.py::test_account_refresh_tracks_inflight_reads_without_a_second_request_timer": "test_c308c11be0d0",

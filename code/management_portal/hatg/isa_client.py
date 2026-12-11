@@ -46,4 +46,6 @@ def call(
         except InstructionError as error:
             if not key or error.code != "instruction.projection_pending" or delay is None:
                 raise
+            if not routing.declaration_for(instruction).mutates:
+                raise
             time.sleep(delay)

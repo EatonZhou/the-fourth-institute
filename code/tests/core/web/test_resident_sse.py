@@ -37,7 +37,7 @@ def _unavailable(instruction, parameter, identifiers, *, actor, **kwargs):
 class PortalSseTest(unittest.TestCase):
     def test_inbox_change_discards_only_the_notified_viewers_cached_index(self) -> None:
         """收件箱变更通知只清除被通知用户的会话索引缓存"""
-        cache = web_read_caches._CoalescingReadCache(60)
+        cache = web_read_caches.ProjectionCache(60)
         current = {"unread_count": 0}
         with mock.patch.object(web_read_caches, "_AGENT_CONVERSATION_READ_CACHE", cache), mock.patch.object(
             web_inbox, "_agent_conversation_payload", side_effect=lambda *args, **kwargs: dict(current),

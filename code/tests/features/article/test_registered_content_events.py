@@ -41,7 +41,7 @@ def test_direct_worktree_and_shared_git_refs(configured, tmp_path, events, monke
     from management_portal.workbench.integration.resource_index_registries import ResourceRegistryAdapter
 
     store = registry_store.RegistryStore()
-    monkeypatch.setattr(registry_store, "_STORE", store)
+    monkeypatch.setattr(registry_store, "_STORES", {"process": store})
     store.install()
     from management_portal.resources.tool_storage import install_tool_storage
     from management_portal.resources.resource_types import ResourceTypeStateStore

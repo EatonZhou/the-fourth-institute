@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import urlsplit
 
+from management_common.background_observation import BackgroundObservation
 from management_common.file.lock import try_lock_descriptor
 from management_portal.hatg.contracts import InstructionError
 from management_portal.execution.providers.kimi_account_runtime import client_for_route
@@ -37,14 +38,16 @@ def _flow_region(flow):
             "www.kimi.ai": "global", "kimi.ai": "global"}.get(host)
 
 
-def login(row, action, *, region=None):
+def login(row, action, *, region=None, started_at=None):
     if region is not None and region not in {item["id"] for item in REGIONS}:
         raise InstructionError("instruction.invalid_arguments", "不支持的 Kimi 登录区域")
     account_id = row["account_id"]
     with _lock(account_id):
-        client = client_for_route(row["route_id"])
         store = login_store()
         session = store.get(account_id)
+        if started_at is not None and (not session or session["started_at"] != started_at or session["state"] not in ACTIVE):
+            return
+        client = client_for_route(row["route_id"])
         flow = client._request("GET", "oauth/login") or {}
         if action == "cancel":
             client._request("DELETE", "oauth/login")
@@ -84,7 +87,24 @@ def login(row, action, *, region=None):
                                   "region": _flow_region(flow) or _flow_region(session or {}) or "mainland-cn"}}
 
 
+_observations = BackgroundObservation("kimi-login-observation", ttl=1)
+
+
+def _observe(row, started_at):
+    login(row, "get", started_at=started_at)
+    # Verification codes and links belong only to the current login store row.
+
+
 def account_login(row, action, *, options=None):
+    if action == "get":
+        account_id = row["account_id"]
+        snapshot = login_store().login_snapshot(account_id)
+        session = snapshot["session"]
+        if session and session["state"] in ACTIVE:
+            started = session["started_at"]
+            _observations.read((account_id, started), lambda: _observe(row, started),
+                               cold=None, failed=None)
+        return {**snapshot, "option_values": {"region": _flow_region(session or {}) or "mainland-cn"}}
     result = login(row, action, region=(options or {}).get("region"))
     values = result.pop("login_options")
     return {**result, "option_values": {"region": values["region"]}}

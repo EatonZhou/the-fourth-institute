@@ -30,23 +30,18 @@ class VersionReader:
         self.database = database
         self.key = f"{database.schema}:{domain}:*"
         self.read = read
-        self.lock = Lock()
         self.local = _local_version(database.dsn, self.key)
-        self.generation = -1
-        self.token = None
-        self.value = None
+        self._entry = None
 
     def get(self):
         if self.database._current_connection() is not None:
             return self.read()
         clock = generations(self.database.dsn)
-        with self.lock:
-            generation = self.local.generation
-            if self.generation == generation and clock.current(self.token):
-                return self.value
-            token = clock.snapshot(self.key)
-            value = self.read()
-            self.generation = generation
-            self.token = token
-            self.value = value
-            return value
+        generation = self.local.generation
+        entry = self._entry
+        if entry is not None and entry[0] == generation and clock.current(entry[1]):
+            return entry[2]
+        token = clock.snapshot(self.key)
+        value = self.read()
+        self._entry = (generation, token, value)
+        return value

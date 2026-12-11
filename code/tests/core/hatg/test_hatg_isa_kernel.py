@@ -100,6 +100,41 @@ def test_expected_version_is_optional_and_compared_when_given(kernel, fake):
     assert len(fake.calls) == 3
 
 
+def test_read_reports_capacity_contention_during_authorization(kernel, monkeypatch):
+    from management_common.postgres.admission import permit
+    class Occupied:
+        def acquire(self, *, blocking):
+            assert not blocking
+            return False
+    def authorize(*args):
+        with permit(Occupied()):
+            pytest.fail("saturated authorization read was admitted")
+    monkeypatch.setattr(kernel, "_authorize", authorize)
+    call = InstructionCall.from_payload({"instruction": "GetUsage",
+                                         "arguments": {"period": "today", "group_by": "resident"}})
+    result = kernel.execute(call, CONTEXT)
+    assert result.error["code"] == "instruction.owner_unavailable"
+    assert result.error["retryable"] and result.error["commit_state"] == "not_committed"
+
+
+def test_scoped_read_validates_access_without_acquiring_a_lifecycle_lease(kernel, monkeypatch):
+    from dataclasses import replace
+    from management_common.resource.lifecycle import LifecycleStore
+
+    store = LifecycleStore()
+    store.install()
+    scope = store.open("read-scope", actor=CONTEXT.caller, run_id="test-run", case_id="read-scope")
+    monkeypatch.setattr(LifecycleStore, "owner_lease",
+                        lambda *args: pytest.fail("read requested an owner lease"))
+    call = InstructionCall.from_payload({"instruction": "GetUsage",
+                                         "arguments": {"period": "today", "group_by": "resident"}})
+    context = replace(CONTEXT, resource_lifecycle_id=scope)
+    assert kernel.execute(call, context).status == "committed"
+    assert kernel.execute(call, replace(context, caller="foreign")).status == "failed"
+    store.request_close(scope)
+    assert kernel.execute(call, context).status == "failed"
+
+
 def test_reads_run_without_execution_records(kernel, fake):
     """读指令不记录执行，带 idempotency_key 也每次重新执行"""
     result = kernel.execute(InstructionCall.from_payload({

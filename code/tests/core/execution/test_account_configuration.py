@@ -5,6 +5,8 @@ from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
+import time
+
 import pytest
 
 from management_portal.execution.accounts import configuration as owner
@@ -52,6 +54,7 @@ def invocation(version='native-v1', provider='openai'):
 
 @pytest.fixture
 def native(monkeypatch):
+    monkeypatch.setattr(owner, "_observations", owner._new_observations())
     rpc = NativeConfig()
     monkeypatch.setattr(native_owner, '_connection', lambda _: (rpc, rpc.path))
     monkeypatch.setattr(account_registrations, 'registration', lambda account_id: {
@@ -60,8 +63,19 @@ def native(monkeypatch):
     return rpc
 
 
+def observed(inv):
+    assert owner.get_configuration(inv)["configuration"] == {"status": "loading"}
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        result = owner.get_configuration(inv)
+        if result["configuration"].get("status") != "loading":
+            return result
+        time.sleep(0.01)
+    pytest.fail("configuration observation was not published")
+
+
 def test_native_read_is_bounded_and_does_not_expose_config(native):
-    result = owner.get_configuration(invocation())['configuration']
+    result = observed(invocation())['configuration']
     assert result == {'account_id': 'codex_test', 'model_provider': 'openai_http',
                       'effective_model_provider': 'openai_http',
                       'model_providers': ['openai_http'], 'version': 'native-v1'}
@@ -78,7 +92,7 @@ def test_reference_check_is_opt_in_bounded_and_never_returns_conversation(native
         return {'data': [{'id': 'private-thread', 'preview': 'private-conversation'}]}
     native.request = request
     args = {'account_id': 'codex_test', 'include_provider_references': True}
-    result = owner.get_configuration(SimpleNamespace(argument=args.get))
+    result = observed(SimpleNamespace(argument=args.get))
     assert result['configuration']['provider_references'] == {
         'openai_http': {'persisted_reference_found': True}}
     assert len(calls) == 1

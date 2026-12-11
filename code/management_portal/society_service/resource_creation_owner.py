@@ -16,7 +16,7 @@ def resource_creation(lineage_id, resource_id, actor, *, cancel=False):
         raise PermissionError('Parent Lineage permission required')
     if not resource_id.startswith('resident_'):
         raise ValueError('This owner supports Resident creation allocations')
-    with resident_creation_intent(resource_id) as intent:
+    with resident_creation_intent(resource_id, read_only=not cancel) as intent:
         if intent.request.get('payload', {}).get('lineage_id') != lineage_id:
             raise PermissionError('Creation does not belong to the authorized parent Lineage')
         def validate(row, connection):

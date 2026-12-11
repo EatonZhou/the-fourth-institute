@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ipaddress
 import re
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -129,14 +128,8 @@ class PortalDeploymentRegistry:
         path: Path = INSTANCE_MANIFEST_PATH,
     ):
         self.path = Path(path)
-        self._lock = threading.RLock()
-        self._deployments = self._read()
         stat = self.path.stat()
-        self._signature: tuple[int, int] | None = (
-            int(stat.st_mtime_ns),
-            int(stat.st_size),
-        )
-        self._last_error = ""
+        self._snapshot = ((stat.st_ino, stat.st_mtime_ns, stat.st_size), self._read(), "")
 
     @staticmethod
     def _validate(items: tuple[PortalDeployment, ...]) -> tuple[PortalDeployment, ...]:
@@ -152,32 +145,29 @@ class PortalDeploymentRegistry:
     def _read(self) -> tuple[PortalDeployment, ...]:
         return load_portal_deployments(self.path)
 
-    def deployments(self) -> tuple[PortalDeployment, ...]:
-        with self._lock:
+    def _current(self):
+        previous = self._snapshot
+        try:
+            stat = self.path.stat()
+            signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        except FileNotFoundError as exc:
+            snapshot = (None, previous[1], str(exc))
+        else:
+            if signature == previous[0]:
+                return previous
             try:
-                stat = self.path.stat()
-            except FileNotFoundError as exc:
-                self._signature = None
-                self._last_error = str(exc)
-                return self._deployments
-            signature = (int(stat.st_mtime_ns), int(stat.st_size))
-            if signature == self._signature:
-                return self._deployments
-            try:
-                deployments = self._read()
+                snapshot = (signature, self._read(), "")
             except Exception as exc:
-                self._last_error = str(exc)
-                self._signature = signature
-                return self._deployments
-            self._deployments = deployments
-            self._signature = signature
-            self._last_error = ""
-            return deployments
+                snapshot = (signature, previous[1], str(exc))
+        if self._snapshot is previous:
+            self._snapshot = snapshot
+        return snapshot
+
+    def deployments(self) -> tuple[PortalDeployment, ...]:
+        return self._current()[1]
 
     def public_deployments(self) -> list[dict]:
         return [item.public_payload() for item in self.deployments()]
 
     def error(self) -> str:
-        self.deployments()
-        with self._lock:
-            return self._last_error
+        return self._current()[2]

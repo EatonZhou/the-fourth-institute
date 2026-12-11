@@ -105,43 +105,36 @@ def test_recommendation_binding_failure_is_not_automatically_a_permission_lock(m
     assert result["recommendation_status"] == status
 
 
-def test_cached_sidebar_snapshot_coalesces_concurrent_cold_reads(monkeypatch):
-    """缓存为空时并发读取侧栏快照只构建一次"""
+def test_sidebar_reader_can_finish_while_another_cold_read_is_blocked(monkeypatch):
     resident_sidebar_backend.invalidate_snapshot_cache()
-    started = threading.Event()
-    release = threading.Event()
-    calls = 0
+    started, release = threading.Event(), threading.Event()
 
     def build(actor):
-        nonlocal calls
-        calls += 1
-        started.set()
-        assert release.wait(timeout=2)
-        return {"actor": actor, "calls": calls}
+        if not started.is_set():
+            started.set()
+            assert release.wait(3)
+            return {"actor": actor, "revision": 1}
+        return {"actor": actor, "revision": 2}
 
     monkeypatch.setattr(resident_sidebar_backend, "snapshot", build)
-    with ThreadPoolExecutor(max_workers=12) as executor:
-        futures = [
-            executor.submit(resident_sidebar_backend.cached_snapshot, "CASE-A")
-            for _ in range(12)
-        ]
-        assert started.wait(timeout=1)
-        time.sleep(0.02)
-        release.set()
-        results = [future.result(timeout=2) for future in futures]
-
-    assert calls == 1
-    assert results == [{"actor": "CASE-A", "calls": 1}] * 12
-    resident_sidebar_backend.invalidate_snapshot_cache()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        old = pool.submit(resident_sidebar_backend.cached_snapshot, "CASE-A")
+        assert started.wait(1)
+        try:
+            resident_sidebar_backend.invalidate_snapshot_cache()
+            read = pool.submit(resident_sidebar_backend.cached_snapshot, "CASE-A")
+            assert read.result(timeout=1)["revision"] == 2
+        finally:
+            release.set()
+        assert old.result(timeout=1)["revision"] == 1
+    assert resident_sidebar_backend.cached_snapshot("CASE-A")["revision"] == 2
 
 
-def test_sidebar_snapshot_reads_its_two_directories_side_by_side(monkeypatch):
-    """侧栏快照并行读取 Lineage 列表和主体层级两个目录"""
-    together = threading.Barrier(2, timeout=5)
-
+def test_sidebar_snapshot_reads_both_catalogs_in_request_context(monkeypatch):
+    request_thread = threading.get_ident()
     def read(value):
-        def call(*_args, **_kwargs):
-            together.wait()
+        def call(actor):
+            assert actor == "CASE-A" and threading.get_ident() == request_thread
             return value
         return call
 

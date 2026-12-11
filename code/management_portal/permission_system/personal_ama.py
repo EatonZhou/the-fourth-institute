@@ -15,14 +15,12 @@ permission system judges the Resident as the owner (decision_b820faf42218 §5.5)
 """
 from __future__ import annotations
 
-import threading
 from collections.abc import Iterable, Mapping
 from .runtime_ports import ResidentDescriptors, resource_facts
 
-_LOCK = threading.Lock()
 _DESCRIPTORS: ResidentDescriptors | None = None
 # A Resident's owner is fixed when it is registered, so a registered Resident's answer is kept.
-_OWNERS: dict[str, str] = {}
+_OWNERS: dict[int, tuple[str, str]] = {}
 _KEPT = 20000
 
 
@@ -33,47 +31,52 @@ class NotFound(KeyError):
         super().__init__(f"{str(resource_id or '').strip()} not found")
 
 
+def _descriptors():
+    global _DESCRIPTORS
+    if _DESCRIPTORS is None:
+        _DESCRIPTORS = resource_facts().descriptors()
+    return _DESCRIPTORS
+
+
 def owner_of(principal_id: object) -> str:
     """The User a personal AMA Resident belongs to (its registered ``personal_owner_id``), or ""."""
-    global _DESCRIPTORS
     principal = str(principal_id or "").strip()
     if not principal.startswith("resident_"):
         return ""
-    with _LOCK:
-        if principal in _OWNERS:
-            return _OWNERS[principal]
-        if _DESCRIPTORS is None:
-            _DESCRIPTORS = resource_facts().descriptors()
+    owners = _OWNERS
+    slot = hash(principal) % _KEPT
+    entry = owners.get(slot)
+    if entry and entry[0] == principal:
+        return entry[1]
     try:
-        record = _DESCRIPTORS.get(principal)
+        record = _descriptors().get(principal)
     except (KeyError, ValueError):
         return ""
     owner = str((record.get("attributes") or {}).get("personal_owner_id") or "").strip()
-    with _LOCK:
-        if len(_OWNERS) >= _KEPT:
-            _OWNERS.clear()
-        _OWNERS[principal] = owner
+    owners[slot] = (principal, owner)
     return owner
 
 
 def owners_of(principals: Iterable[object]) -> dict[str, str]:
     """``{principal: owner}`` for the personal AMA Residents among ``principals``, read together (``owner_of`` for many)."""
-    global _DESCRIPTORS
-    wanted = list(dict.fromkeys(str(item or "").strip() for item in principals))
-    wanted = [item for item in wanted if item.startswith("resident_")]
-    with _LOCK:
-        known = {item: _OWNERS[item] for item in wanted if item in _OWNERS}
-        if _DESCRIPTORS is None:
-            _DESCRIPTORS = resource_facts().descriptors()
-    missing = [item for item in wanted if item not in known]
+    owners = _OWNERS
+    wanted = {str(item or "").strip() for item in principals}
+    known = {}
+    missing = []
+    for item in wanted:
+        if item.startswith("resident_"):
+            entry = owners.get(hash(item) % _KEPT)
+            if entry and entry[0] == item:
+                known[item] = entry[1]
+            else:
+                missing.append(item)
     if missing:
-        attributes = _DESCRIPTORS.attributes_for_records(
+        attributes = _descriptors().attributes_for_records(
             {"resource_type": "resident", "resource_id": item} for item in missing)
-        with _LOCK:
-            if len(_OWNERS) + len(attributes) >= _KEPT:
-                _OWNERS.clear()
-            for item, found in attributes.items():
-                known[item] = _OWNERS[item] = str(found.get("personal_owner_id") or "").strip()
+        for item, found in attributes.items():
+            owner = str(found.get("personal_owner_id") or "").strip()
+            known[item] = owner
+            owners[hash(item) % _KEPT] = (item, owner)
     return {item: owner for item, owner in known.items() if owner}
 
 
@@ -95,8 +98,8 @@ def readonly_owners_of(principals: Iterable[object]) -> dict[str, str]:
 
 def forget() -> None:
     """Drop the owners kept (tests that reuse Resident IDs)."""
-    with _LOCK:
-        _OWNERS.clear()
+    global _OWNERS
+    _OWNERS = {}
 
 
 def party(principal_id: object) -> str:

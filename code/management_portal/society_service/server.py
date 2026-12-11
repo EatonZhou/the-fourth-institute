@@ -11,6 +11,7 @@ import argparse
 import concurrent.futures
 import inspect
 import json
+import logging
 import multiprocessing
 import os
 import socket
@@ -37,6 +38,7 @@ from management_portal.society_service.runtime.contracts import (
     ResidentWakeRequest,
 )
 
+from .errors import SocietyServiceUnavailable
 from .config import society_service_socket
 from .state_store import get_lineage_data_store
 from .resident.conversation_stream import get_repository as get_resident_conversation_stream
@@ -166,6 +168,8 @@ class LineageReadProcessPool:
 
     def __init__(self, workers: int, *, role: str = 'read') -> None:
         self.workers = max(0, int(workers))
+        self._slots = threading.BoundedSemaphore(self.workers)
+        self._restart = threading.Lock()
         self._role = role
         self._lock = threading.Lock()
         self._executor: concurrent.futures.ProcessPoolExecutor | None = None
@@ -216,21 +220,41 @@ class LineageReadProcessPool:
             failed.shutdown(wait=False, cancel_futures=True)
             self._start()
 
+    def _schedule_replacement(self, failed):
+        if not self._restart.acquire(blocking=False):
+            return
+
+        def replace():
+            try:
+                self._replace(failed)
+            except Exception:
+                logging.getLogger(__name__).exception("Could not restart Society read workers")
+            finally:
+                self._restart.release()
+
+        try:
+            threading.Thread(target=replace, name="society-read-restart", daemon=True).start()
+        except BaseException:
+            self._restart.release()
+            raise
+
     def _submit(self, function, *args) -> Any:
-        if self._closed:
+        if self._closed or self._stopping.is_set():
             raise RuntimeError("Lineage read pool is stopping")
         executor = self._executor
         if executor is None:
             return function(*args)
-        else:
-            try:
-                return executor.submit(function, *args).result()
-            except BrokenProcessPool:
-                self._replace(executor)
-                replacement = self._executor
-                if replacement is None:
-                    raise
-                return replacement.submit(function, *args).result()
+        if not self._slots.acquire(blocking=False):
+            raise SocietyServiceUnavailable("Lineage read workers are busy", retryable=True,
+                                           commit_state="not_committed")
+        try:
+            return executor.submit(function, *args).result()
+        except BrokenProcessPool as exc:
+            self._schedule_replacement(executor)
+            raise SocietyServiceUnavailable("Lineage read workers are restarting", retryable=True,
+                                           commit_state="not_committed") from exc
+        finally:
+            self._slots.release()
 
     def call_instruction(self, params: dict[str, Any], request_id: str, verified_caller: str) -> dict[str, Any]:
         return self._submit(_read_instruction_response, params, request_id, verified_caller)
@@ -628,7 +652,12 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
 
         if self.read_pool.workers and _is_read_instruction(params):
             try:
-                write_line(self.read_pool.call_instruction(params, request_id, verified_caller))
+                try:
+                    result = self.read_pool.call_instruction(params, request_id, verified_caller)
+                except SocietyServiceUnavailable as exc:
+                    from management_portal.hatg.contracts import normalize_error
+                    result = {"id": request_id, "ok": False, "error": normalize_error(exc).to_dict()}
+                write_line(result)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return

@@ -60,12 +60,10 @@ class ExecutionAccounts:
 
         self.provider_registry = provider_registry or shared_ai_provider_registry
         self.dynamic = dynamic
-        self._catalog_token = None
-        self._refresh_lock = threading.Lock()
         adapter_map = {adapter.provider: adapter for adapter in adapters}
         entries = tuple(account for adapter in adapters for account in adapter.accounts())
         accounts = {account.account_id: account for account in entries}
-        self._maps = (adapter_map, accounts)
+        self._catalog = None, (adapter_map, accounts)
         if len(accounts) != len(entries):
             raise ValueError("Execution account IDs must be globally unique")
 
@@ -77,7 +75,7 @@ class ExecutionAccounts:
 
     def _catalog_maps(self):
         if not self.dynamic:
-            return self._maps
+            return self._catalog[1]
         def load():
             current = default_execution_accounts(provider_registry=self.provider_registry, tolerate_unavailable=True)
             return current.adapters, current._accounts
@@ -85,12 +83,14 @@ class ExecutionAccounts:
             return load()
         from management_common.state.notifications import generations
         clock = generations()
-        with self._refresh_lock:
-            if not clock.current(self._catalog_token):
-                token = self._catalog_snapshot(clock)
-                self._maps = load()
-                self._catalog_token = token
-            return self._maps
+        token, maps = self._catalog
+        if clock.current(token):
+            return maps
+        token = self._catalog_snapshot(clock)
+        maps = load()
+        if clock.current(token):
+            self._catalog = token, maps
+        return maps
 
     def refresh(self):
         self._catalog_maps()
@@ -369,7 +369,7 @@ def _build_accounts(account_registry, provider_registry, tolerate_unavailable, *
     profiles = tuple(account_adapters.ApiProfileAccounts(entries.get(row["config"]["api_id"], {"id": row["config"]["api_id"]}), row)
                      for row in rows if row["account_id"] not in existing)
     catalog = ExecutionAccounts((*adapters, *profiles), provider_registry=provider_registry, dynamic=dynamic)
-    catalog._catalog_token = token
+    catalog._catalog = token, catalog._catalog[1]
     return catalog
 
 

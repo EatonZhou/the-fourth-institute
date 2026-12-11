@@ -104,9 +104,9 @@ def test_queued_work_waits_only_during_switch_and_does_not_prevent_activation():
 def test_runtime_status_reports_real_pending_work_without_permanent_blockers(monkeypatch, tmp_path, pending):
     monkeypatch.setattr(updates.CodexRuntime, "installed", lambda _: ("0.167.2",))
     monkeypatch.setattr(updates, "runtimes", lambda: {"codex": updates.CodexRuntime()})
-    monkeypatch.setattr(updates, "_read_state", lambda: {
+    monkeypatch.setattr(updates, "_published_state", lambda: {
         "pending": {"codex": str(tmp_path)} if pending else {},
-        "observations": {"codex": {"available_version": "0.169.0"}}})
+        "observations": {"codex": {"available_version": "0.169.0", "installed_version": "0.167.2"}}})
     result = updates.provider_runtime_status()["codex"]
     assert result["pending_switch"] is pending
     assert result["installed_version"] == "0.167.2"

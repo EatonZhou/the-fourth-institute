@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -59,11 +58,6 @@ class ResourceService(SocietyFacts):
             collaboration_store = CollaborationDescriptorStore()
         self._collaboration = collaboration_store
         self._registrations = registration_store or ResourceRegistrationStore()
-        self._loaded_provider_types: dict[str, set[str]] = {"resolver": set(), "mutation": set()}
-        self._resolvers_loaded = False
-        self._resolver_lock = threading.RLock()
-        self._mutation_providers_loaded = False
-        self._mutation_provider_lock = threading.RLock()
         self._changes = ResourceChangeDispatcher(self._route_change, self._enqueue_change)
 
     def personal_entry_candidates(self, resident_ids):

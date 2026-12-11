@@ -183,6 +183,83 @@ def test_shared_read_pool_preserves_transactions_and_schema_isolation(monkeypatc
         b.close()
 
 
+def test_query_admission_returns_busy_while_the_last_checkout_is_held(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from psycopg.conninfo import make_conninfo
+    from management_common.operation.errors import OperationError
+    from management_common.postgres.admission import checkout_policy
+
+    configure_runtime(postgres_pool_size=1)
+    dsn = make_conninfo(portal_database_url(), application_name="read_admission")
+    held = PostgresDatabase(dsn, schema="pool_admission", max_size=1)
+    other = PostgresDatabase(dsn, schema="pool_other", max_size=1)
+    def read(owner):
+        with checkout_policy(read_only=True), owner.read() as connection:
+            return connection.execute("SELECT 1").fetchone()[0]
+    try:
+        with ThreadPoolExecutor(1) as executor:
+            with held.read():
+                for owner in (held, other):
+                    with pytest.raises(OperationError) as error:
+                        executor.submit(read, owner).result(timeout=2)
+                    assert error.value.retryable and error.value.http_status == 503
+            assert executor.submit(read, other).result(timeout=2) == 1
+    finally:
+        held.close()
+        other.close()
+
+
+@pytest.mark.parametrize("minimum", [0, 1])
+def test_read_cold_pool_grows_in_background_and_never_joins_driver_queue(monkeypatch, minimum):
+    import threading
+    import time
+    from psycopg.conninfo import make_conninfo
+    from management_common.operation.errors import OperationError
+    from management_common.postgres.admission import checkout_policy
+    from management_common.postgres.connections import PhysicalConnection, PortalConnectionPool
+
+    configure_runtime(postgres_pool_size=1)
+    dsn = make_conninfo(portal_database_url(), application_name=f"cold_read_{minimum}")
+    db = PostgresDatabase(dsn, schema="cold_read", min_size=minimum, max_size=1)
+    entered, release = threading.Event(), threading.Event()
+    connect = PhysicalConnection.connect
+
+    def gated_connect(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return connect(*args, **kwargs)
+
+    def read():
+        with checkout_policy(read_only=True), db.read() as conn:
+            return conn.execute("SELECT 1").fetchone()[0]
+
+    monkeypatch.setattr(PhysicalConnection, "connect", staticmethod(gated_connect))
+    monkeypatch.setattr(PortalConnectionPool, "wait",
+                        lambda *a, **kw: pytest.fail("cold read joined minimum-size warmup"))
+    try:
+        with pytest.raises(OperationError) as error:
+            read()
+        assert error.value.retryable and error.value.http_status == 503
+        assert entered.wait(2)
+        with pytest.raises(OperationError):
+            read()
+        release.set()
+        deadline = time.monotonic() + 5
+        while not db._pool.get_stats()["pool_available"] and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert read() == 1
+        # Occupy a physical connection outside the owner's admission counters.
+        with db._pool.connection():
+            with pytest.raises(OperationError) as error:
+                read()
+            assert error.value.commit_state == "not_committed"
+        assert db._pool.get_stats().get("requests_queued", 0) == 0
+        assert read() == 1
+    finally:
+        release.set()
+        db.close()
+
+
 def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(monkeypatch):
     """默认连接池允许 8 个并发连接，突发结束后回收空闲连接"""
     import threading

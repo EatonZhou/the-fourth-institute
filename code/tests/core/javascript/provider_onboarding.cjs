@@ -8,6 +8,7 @@ let missing = false, fail = false, finishCheck, holdCheck = false;
 let queued = false, loginError = false, loginCancelled = false;
 let holdDefault = false, finishDefault;
 let preparation = 'missing', prepareResult = 'ready', loginState = 'logged_in', setupError = false;
+let configLoading = false;
 let holdPrepare = false, finishPrepare;
 let provider = 'claude', emptyCatalog = false, holdSetup = false, finishSetup, loginSession;
 let kimiRegion, holdLoginPoll = false, finishLoginPoll, failLoginStart = false;
@@ -61,6 +62,7 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
     case 'GetProviderAccountConfiguration':
       assert.equal(args.account_id, 'codex');
       assert(!('include_provider_references' in args));
+      if (configLoading) return {configuration: {status: 'loading'}};
       return {configuration: {model_provider: 'openai', model_providers: ['team'], version: 'native-v1'}};
     case 'UpdateProviderAccountConfiguration':
       assert.equal(args.account_id, 'codex');
@@ -247,6 +249,13 @@ const openSetup = async () => {
   assert.deepEqual(setupActions().map(el => el.textContent), ['测试并完成']);
   click('关闭');
   // Observe an existing preparation, without submitting another one, and stop polling on close.
+  missing = true; preparation = 'checking'; calls.length = 0;
+  await openSetup();
+  assert(!calls.some(call => call.name === 'RunScript'));
+  assert.equal(timers.size, 1);
+  missing = false; tick(); await flush();
+  assert(!calls.some(call => call.name === 'RunScript'));
+  click('关闭');
   missing = true; preparation = 'pending'; calls.length = 0;
   await openSetup();
   assert(!calls.some(call => call.name === 'RunScript'));
@@ -413,7 +422,10 @@ const openSetup = async () => {
   assert(![...window.document.querySelectorAll('button')].some(el => el.textContent === '新会话默认后端'));
   assert(!calls.some(call => call.name === 'ListBackendRoles'));
   const change = (input, value) => { input.value = value; input.dispatchEvent(new window.Event('change')); };
+  configLoading = true;
   click('原生账号配置'); await flush();
+  assert(!window.document.querySelector('dialog form').elements.model_provider);
+  configLoading = false; tick(); await flush();
   const form = window.document.querySelector('dialog form');
   assert.equal(form.elements.model_provider.value, 'openai');
   change(form.elements.model_provider, 'team');

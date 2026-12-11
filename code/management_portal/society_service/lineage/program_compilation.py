@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from management_common.canonical_json import canonical_json_digest
-import threading
 from collections import OrderedDict
 from copy import deepcopy
 from typing import Any, Iterable
@@ -98,7 +97,6 @@ def event_source_id_for_wire(
 # leaves room for each Lineage's previous and current version.
 _COMPILED_PLANS: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _COMPILED_PLAN_LIMIT = 512
-_COMPILED_PLANS_LOCK = threading.Lock()
 # All a plan reads from a node. Status, timestamps and the last execution
 # change on every member run and must not make the plan miss.
 _COMPILED_NODE_FIELDS = ("id",)
@@ -106,8 +104,7 @@ _COMPILED_NODE_FIELDS = ("id",)
 
 def plan_cache_diagnostics() -> dict:
     from management_common.memory_observation import json_footprint
-    with _COMPILED_PLANS_LOCK:
-        plans = list(_COMPILED_PLANS.values())
+    plans = list(_COMPILED_PLANS.values())
     return {'entries': len(plans), 'max_entries': _COMPILED_PLAN_LIMIT,
             **json_footprint(plans)}
 
@@ -117,21 +114,22 @@ def compile_program(
     nodes: Iterable[dict[str, Any]],
 ) -> dict[str, Any]:
     """The read-only execution plan of a program and its Lineage nodes."""
+    global _COMPILED_PLANS
     node_list = [
         {field: node[field] for field in _COMPILED_NODE_FIELDS if field in node}
         for node in nodes if isinstance(node, dict)
     ]
     key = canonical_json_digest([program, node_list], ensure_ascii=True, default=str)
-    with _COMPILED_PLANS_LOCK:
-        plan = _COMPILED_PLANS.get(key)
-        if plan is not None:
-            _COMPILED_PLANS.move_to_end(key)
-            return plan
+    plan = _COMPILED_PLANS.get(key)
+    if plan is not None:
+        return plan
     plan = _compile_program(deepcopy(program), deepcopy(node_list))
-    with _COMPILED_PLANS_LOCK:
-        _COMPILED_PLANS[key] = plan
-        while len(_COMPILED_PLANS) > _COMPILED_PLAN_LIMIT:
-            _COMPILED_PLANS.popitem(last=False)
+    # Publish a complete bounded cache. Concurrent misses may compile again.
+    updated = _COMPILED_PLANS.copy()
+    updated[key] = plan
+    if len(updated) > _COMPILED_PLAN_LIMIT:
+        updated.popitem(last=False)
+    _COMPILED_PLANS = updated
     return plan
 
 

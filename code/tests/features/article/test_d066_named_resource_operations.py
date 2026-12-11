@@ -120,7 +120,7 @@ def test_capabilities_do_not_install_or_expose_action_providers():
     capabilities = service.capabilities('device')
     assert 'actions' not in capabilities
     assert capabilities['resolvable'] and capabilities['updatable']
-    assert set(service._loaded_provider_types) == {'resolver', 'mutation'}
+    assert service._resolvers.loaded('device') and service._mutation_providers.loaded('device')
 
 
 @pytest.fixture

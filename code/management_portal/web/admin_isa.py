@@ -115,7 +115,7 @@ def move_area(inv):
 
 @_result(unavailable=True)
 def instance_operation(inv):
-    return {"operation": instance_control_jobs.operation(manifest.load().root)}
+    return {"operation": instance_control_jobs.read_operation(manifest.load().root)}
 
 
 def _scheduling(name):

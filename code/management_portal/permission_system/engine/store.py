@@ -45,7 +45,6 @@ from functools import lru_cache
 from copy import deepcopy
 import json
 import secrets
-import threading
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -249,9 +248,8 @@ class _Shared:
     """What every Store of one database shares: the connection pool and owner DDL."""
 
     def __init__(self, database, extra: tuple[tuple[str, str], ...]) -> None:
-        self.database = database
+        self.connections = {} if database is None else {SCHEMA: database}
         self.extra = extra
-        self.lock = threading.Lock()
 
 
 class Store:
@@ -274,14 +272,12 @@ class Store:
 
     @property
     def database(self):
-        shared = self._shared
-        if shared.database is None:
-            with shared.lock:
-                if shared.database is None:
-                    from management_common.portal.database import portal_database
-
-                    shared.database = portal_database(schema=SCHEMA)
-        return shared.database
+        connections = self._shared.connections
+        database = connections.get(SCHEMA)
+        if database is None:
+            from management_common.portal.database import portal_database
+            database = connections.setdefault(SCHEMA, portal_database(schema=SCHEMA))
+        return database
 
     @property
     def schema(self) -> str:

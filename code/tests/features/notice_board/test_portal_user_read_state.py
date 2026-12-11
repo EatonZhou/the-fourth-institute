@@ -41,7 +41,7 @@ def test_read_notification_reaches_local_and_other_portal_instances(monkeypatch)
 
 def test_inbox_reconciliation_waits_for_fresh_snapshot_instead_of_serving_stale(monkeypatch):
     """收件箱对账在缓存失效后等待新快照，不返回过期数据"""
-    cache = web_read_caches._CoalescingReadCache(30)
+    cache = web_read_caches.ProjectionCache(30)
     monkeypatch.setattr(web_read_caches, "_AGENT_CONVERSATION_READ_CACHE", cache)
     current = {"unread_count": 1}
     monkeypatch.setattr(web_inbox, "_agent_conversation_payload", lambda *a, **k: dict(current))

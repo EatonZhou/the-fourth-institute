@@ -1,11 +1,8 @@
 """Bounded, actor-scoped resolution of heterogeneous resource addresses."""
 import logging
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
 from contextlib import ExitStack
 
 MAX_ADDRESSES = 100
-_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="resource-reference")
 
 
 def validate(addresses):
@@ -44,6 +41,6 @@ def resolve(service, addresses, actor):
                 logging.getLogger(__name__).warning("resolve failed (%s)", type(error).__name__)
                 # Keep ordinary per-item permission checks if bulk evaluation is unavailable.
                 pass
-        reads = {a: _workers.submit(copy_context().run, read, a) for a in unique}
-        return {"items": [reads[a].result() if isinstance(a, str) and a in reads else {"status": "missing"}
+        reads = {a: read(a) for a in unique}
+        return {"items": [reads[a] if isinstance(a, str) and a in reads else {"status": "missing"}
                           for a in addresses]}

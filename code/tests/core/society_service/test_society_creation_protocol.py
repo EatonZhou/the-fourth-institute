@@ -261,7 +261,7 @@ def test_resident_recovers_published_files_after_transaction_failure(future_crea
         assert scope_store.pending(scope) == []
         assert resident_record_domain.find_resident(attempted['resident_id']) is None
         # Reconstruct the owner and intent stores, retaining only PostgreSQL/files.
-        monkeypatch.setattr(state_store, '_STORE', state_store.LineageDataStore())
+        monkeypatch.setattr(state_store, '_STORES', {})
         monkeypatch.setattr(resident_catalog, '_CATALOGS', {})
         recovered = create()
         assert recovered['resident_id'] == attempted['resident_id']

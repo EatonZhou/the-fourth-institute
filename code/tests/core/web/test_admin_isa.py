@@ -110,7 +110,7 @@ def test_instance_and_area_calls_use_the_existing_job_owner(portal, monkeypatch)
 
     monkeypatch.setattr(admin_isa.instance_control_jobs, "command", command)
     monkeypatch.setattr(admin_isa.instance_control_jobs, "submit_area_move", move)
-    monkeypatch.setattr(admin_isa.instance_control_jobs, "operation", lambda path: {"root": str(path)})
+    monkeypatch.setattr(admin_isa.instance_control_jobs, "read_operation", lambda path: {"root": str(path)})
     assert output(browser("ListPortalInstances")) == {"instances": []}
     for _ in range(2):
         assert output(browser("SubmitPortalInstanceAction", {"name": "test", "action": "start"})) == job

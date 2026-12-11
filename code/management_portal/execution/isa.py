@@ -521,15 +521,18 @@ def probe_model_api(inv: Invocation) -> dict[str, Any]:
 
 
 def _registration_public(row, actor, *, login_states=None, can_update=None):
-    from .accounts.login import get_login_state
+    from .accounts.login import get_login_state, observed_login_state
     from .accounts.hosting import account_home, codex_socket_path
     from management_portal import permission_system
-    try:
-        login_state = get_login_state(row, states=login_states)
-    except InstructionError as exc:
-        if exc.details.get("reason") != "account.login_unavailable":
-            raise
-        login_state = "unavailable"
+    if login_states is not None:
+        login_state = observed_login_state(row, states=login_states)
+    else:
+        try:
+            login_state = get_login_state(row)
+        except InstructionError as exc:
+            if exc.details.get("reason") != "account.login_unavailable":
+                raise
+            login_state = "unavailable"
     result = {**row, "login_state": login_state}
     if (row["kind"] == "subscription_login" or row["provider"] == "codex") and (
             can_update if can_update is not None else permission_system.allows(
@@ -572,10 +575,10 @@ def list_providers(inv):
             from management_common.provider.account_paths import default_account_directory_prefix
             item['account_directory_prefix'] = default_account_directory_prefix(provider)
         if include_runtime:
-            from .providers.updates import preparation_status
+            from .providers.updates import observed_preparation
             item["runtime"] = runtime_status.get(provider, {"installed_version": "", "available_version": "",
                                                            "pending_switch": False, "checked_at": "", "check_error": ""})
-            item["preparation"] = preparation_status(provider)
+            item["preparation"] = observed_preparation(provider)
         providers.append(item)
     return {"providers": providers}
 
@@ -786,6 +789,16 @@ def _accounts_snapshot(refresh: bool, *, account_facts=None) -> dict[str, Any]:
         account_facts.update(snapshot.pop("account_facts", {}))
         return snapshot
     return _client().accounts(force_refresh=refresh)
+
+
+def observed_account_catalog(account_id):
+    if _SERVER is not None:
+        return _SERVER.quota_monitor.observed_catalog(account_id)
+    for account in _accounts_snapshot(False).get("accounts", ()):
+        if account.get("account_id") == account_id:
+            catalog = account.get("selection_catalog") or {}
+            return catalog if catalog.get("fresh") else {}
+    return {}
 
 
 def _public_observation_time(sample: dict[str, Any]) -> dict[str, Any]:

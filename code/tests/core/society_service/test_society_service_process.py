@@ -57,6 +57,15 @@ def test_read_instructions_use_process_pool_without_routing_mutations_or_streams
     server.serve_instruction(params, "read-1", responses.append, verified_caller="CASE-A")
     assert routed == [(params, "read-1", "CASE-A")]
     assert responses == [{"id": "read-1", "ok": True}]
+
+    def busy(*args):
+        raise SocietyServiceUnavailable("pool busy", retryable=True, commit_state="not_committed")
+
+    server.read_pool.call_instruction = busy
+    server.serve_instruction(params, "read-2", responses.append, verified_caller="CASE-A")
+    error = responses[-1]["error"]
+    assert error["code"] == "instruction.owner_unavailable"
+    assert error["retryable"] and error["commit_state"] == "not_committed"
     for name in ("CancelInput", "DeleteResident", "WatchLineage", "UnknownInstruction"):
         server.serve_instruction({**params, "call": {"instruction": name}}, name, responses.append, verified_caller="CASE-A")
     for malformed in (None, {}, {"recovery_release": {}, **params}):

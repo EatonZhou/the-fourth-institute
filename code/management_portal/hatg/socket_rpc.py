@@ -44,8 +44,7 @@ class StreamCancellation:
 
     @property
     def cancelled(self) -> bool:
-        with self._lock:
-            return self._cancelled
+        return self._cancelled
 
     def bind(self, connection: socket.socket) -> None:
         with self._lock:
@@ -117,13 +116,12 @@ def _signed(owner: str, params: dict[str, Any], context: InstructionContext) -> 
     return {"auth": request_auth(METHOD, params, socket_path=owner_socket(owner), actor=context.caller)}
 
 
-def _open(owner: str, payload: dict[str, Any], timeout: float, context: InstructionContext, *, deadline: float | None = None) -> tuple[socket.socket, Any]:
+def _open(owner: str, payload: dict[str, Any], timeout: float, context: InstructionContext, *, deadline: float | None = None, read_only: bool = False) -> tuple[socket.socket, Any]:
     connection: socket.socket | None = None
     sending = False
     try:
-        # An owner that is restarting gets waited for, as a request to it has
-        # not been sent yet.
-        connection, _path = connect_service(owner_socket(owner), timeout=timeout, **({"restart_wait": 0} if deadline is not None else {}))
+        # Only writes/streams without a caller deadline may wait for a restart.
+        connection, _path = connect_service(owner_socket(owner), timeout=timeout, **({"restart_wait": 0} if deadline is not None or read_only else {}))
         payload = {**payload, **_signed(owner, payload["params"], context)}
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
         if deadline is not None:
@@ -211,8 +209,11 @@ def call_remote(
     owner: str, call: InstructionCall, context: InstructionContext, *, timeout: float | None = None,
     instruction_id: str = "", scope: str = "instruction",
 ) -> InstructionResult:
+    from .catalog import declaration
     from .kernel import new_instruction_id
 
+    spec = declaration(call.instruction, scope=scope)
+    read_only = not spec.mutates and not spec.streaming
     deadline = None
     if timeout is not None:
         if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
@@ -229,7 +230,7 @@ def call_remote(
         params["scope"] = scope
     payload = {"id": request_id, "method": METHOD, "params": params}
     try:
-        connection, stream = _open(owner, payload, budget, context, **({"deadline": deadline} if deadline is not None else {}))
+        connection, stream = _open(owner, payload, budget, context, deadline=deadline, read_only=read_only)
         try:
             try:
                 if deadline is None:
@@ -259,7 +260,10 @@ def call_remote(
             raise _unavailable(owner, f"{owner} 返回的结果格式无效")
         return InstructionResult.from_payload(result)
     except InstructionError as exc:
-        _forbid_blind_retry(call, exc)
+        if read_only and exc.code == "instruction.owner_unavailable":
+            exc.commit_state = "not_committed"
+        else:
+            _forbid_blind_retry(call, exc)
         return failed_result(instruction_id, call.instruction, exc)
 
 

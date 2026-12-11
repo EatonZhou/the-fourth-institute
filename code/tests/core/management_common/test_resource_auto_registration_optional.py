@@ -61,7 +61,7 @@ index.project_registered.side_effect = project_registered
 index.change_targets.return_value = ["resource_registry"]
 index.queue_change.return_value = ["resource_registry"]
 service = ResourceService(index_provider=index, mutation_provider_loader=install_mutation_providers)
-runtime._SERVICE = service
+runtime._SERVICES["process"] = service
 
 project = root / "OptionalProject"
 project.mkdir()

@@ -8,14 +8,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-import contextvars
 import hashlib
 import json
 import os
 import secrets
 import stat
 from functools import wraps
-from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,6 +28,7 @@ from management_portal.hatg.declarations import cursor_offset, offset_cursor, pa
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
 from management_portal.hatg.maintenance import recover_projections
 
+from .errors import ResourceVersionConflict
 from .society_ports import society
 from . import task_reads, upload_records
 from .upload_records import read_upload, upload_directory as _upload_dir, upload_root
@@ -104,6 +103,8 @@ def _file_read_errors(handler):
     def wrapped(inv):
         try:
             return handler(inv)
+        except ResourceVersionConflict as exc:
+            raise InstructionError("instruction.version_conflict", str(exc), retryable=True, details=exc.as_dict()) from exc
         except FileNotFoundError as exc:
             raise not_found(str(exc), reason="file_not_found") from exc
         except KeyError as exc:
@@ -461,14 +462,19 @@ def _content_size(address: str, caller: str, resolved: dict[str, Any]) -> int:
     raise invalid(f"{address} 的内容超过 max_bytes，且不支持分段读取")
 
 
-def iter_content(address: str, caller: str, size: int, start: int = 0, end: int | None = None) -> Iterator[bytes]:
+def iter_content(address: str, caller: str, size: int, start: int = 0, end: int | None = None,
+                 *, resolution=None) -> Iterator[bytes]:
     """Read ``[start, end]`` in chunks; every chunk passes the resource's permission check again."""
 
     last = size - 1 if end is None else min(end, size - 1)
     position = start
     while position <= last:
         chunk_end = min(position + DOWNLOAD_CHUNK_BYTES - 1, last)
-        data, _content_type, _resolved = _service().read_content_range(address, start=position, end=chunk_end, actor=caller)
+        data, _content_type, current = _service().read_content_range(address, start=position, end=chunk_end, actor=caller)
+        if resolution is not None and "registration_revision" in resolution:
+            if any(current.get(field) != resolution.get(field) for field in
+                   ("registration_revision", "resolved_path", "content_size", "content_mtime_ns")):
+                raise ResourceVersionConflict("Knowledge changed during download")
         if not data:
             return
         yield bytes(data)
@@ -481,7 +487,7 @@ def _oversized_read(address: str, caller: str) -> dict[str, Any]:
     resolved = _service().resolve(address, actor=caller)
     size = _content_size(address, caller, resolved)
     digest = hashlib.sha256()
-    for chunk in iter_content(address, caller, size):
+    for chunk in iter_content(address, caller, size, resolution=resolved):
         digest.update(chunk)
     token = secrets.token_urlsafe(24)
     expires = _now() + timedelta(seconds=DOWNLOAD_TTL_SECONDS)
@@ -848,15 +854,6 @@ def update_workspace_file(inv: Invocation) -> dict[str, Any]:
 # changes list the rest (decision_46c37026e8ea).
 TEAM_RESOURCE_TYPES = frozenset({"lineage", "resident", "workspace", "family"})
 RECENT_PROJECT_CHANGES = 20
-# Team summaries come from SocietyService and resource reads from the index;
-# a Project read runs them side by side.
-_TEAM_READS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="project-team-read")
-
-
-def _read_teams(project_ids: list[str], actor: str) -> Future:
-
-    teams = society().project_teams
-    return _TEAM_READS.submit(contextvars.copy_context().run, teams, project_ids, actor)
 
 
 def _resources(actor: str, **query: Any) -> Iterator[dict[str, Any]]:
@@ -915,9 +912,8 @@ def list_projects(inv: Invocation) -> dict[str, Any]:
     records = sorted(_resources(inv.caller, resource_types=["project"]), key=lambda item: (
         order.get(str(item.get("resource_id") or ""), len(order)), str(item.get("resource_id") or "").casefold()))
     ids = [str(record.get("resource_id") or "") for record in records]
-    reading = _read_teams(ids, inv.caller) if ids else None
+    teams = society().project_teams(ids, inv.caller) if ids else {}
     changed = _service().project_changes(ids, actor=inv.caller) if ids else {}
-    teams = reading.result() if reading else {}
     projects = []
     for record in records:
         fields = _project_fields(record)
@@ -956,7 +952,7 @@ def get_project(inv: Invocation) -> dict[str, Any]:
     project_id = inv.argument("project_id")
     record = _project_record(project_id, inv.caller)
     resource_id = str(record.get("resource_id") or project_id)
-    reading = _read_teams([resource_id], inv.caller)
+    team = society().project_teams([resource_id], inv.caller)[resource_id]
     try:
         summary = project_summary(resource_id)
     except (FileNotFoundError, KeyError):
@@ -973,7 +969,6 @@ def get_project(inv: Invocation) -> dict[str, Any]:
                         "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
                         "modified_at": _modified_at(item)})
     changes.sort(key=lambda item: item["modified_at"], reverse=True)
-    team = reading.result()[resource_id]
     fields = _project_fields(record)
     del fields["project_id"]
     return {"project": {**record, **fields}, "summary": summary, "team": team,

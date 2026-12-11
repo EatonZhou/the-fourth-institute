@@ -1351,8 +1351,7 @@ def start(
 
 
 def thread(record: Mapping[str, object]) -> threading.Thread | None:
-    with _THREADS_LOCK:
-        return _THREADS.get(key(record))
+    return _THREADS.get(key(record))
 
 
 def finish_current_thread(

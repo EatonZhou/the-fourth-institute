@@ -13,7 +13,6 @@ from management_common.runtime_configuration import configuration
 import os
 import shutil
 import sys
-import threading
 
 from management_common.portal.paths import path as portal_path
 from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.identity import presentation_store
@@ -42,8 +41,6 @@ _PORTAL_UPLOADS_ROOT = portal_path("uploads")
 _SESSION_MAX_AGE = int(os.getenv("MANAGEMENT_PORTAL_SESSION_MAX_AGE", str(30 * 24 * 3600)))
 
 _SESSION_AUTHORITY: PortalSessionAuthority | None = None
-_SESSION_AUTHORITY_CONFIG: tuple[str, int] | None = None
-_SESSION_AUTHORITY_LOCK = threading.RLock()
 
 _PORTAL_ACCESS = get_portal_access_store()
 _PORTAL_CREDENTIALS = PortalCredentialStore()
@@ -143,22 +140,20 @@ def _ensure_session_signing_key() -> None:
 
 
 def _session_authority() -> PortalSessionAuthority:
-    global _SESSION_AUTHORITY, _SESSION_AUTHORITY_CONFIG
-    config = (str(_SESSION_SIGNING_KEY_PATH), id(_PORTAL_ACCESS))
-    with _SESSION_AUTHORITY_LOCK:
-        if _SESSION_AUTHORITY is None or _SESSION_AUTHORITY_CONFIG != config:
-            _ensure_session_signing_key()
-            _SESSION_AUTHORITY = PortalSessionAuthority(
-                _SESSION_SIGNING_KEY_PATH,
-                access_store=_PORTAL_ACCESS,
-            )
-            _SESSION_AUTHORITY_CONFIG = config
-        return _SESSION_AUTHORITY
+    global _SESSION_AUTHORITY
+    authority = _SESSION_AUTHORITY
+    if (authority is None or authority.signing_key_path != _SESSION_SIGNING_KEY_PATH
+            or authority.access_store is not _PORTAL_ACCESS):
+        authority = PortalSessionAuthority(_SESSION_SIGNING_KEY_PATH, access_store=_PORTAL_ACCESS)
+        _SESSION_AUTHORITY = authority
+    return authority
 
 
 def _issue_session_token(username: str) -> str:
     from management_portal.web.personal_ama import provision_account
 
+    if not _SESSION_SIGNING_KEY_PATH.is_file():
+        _ensure_session_signing_key()
     token = _session_authority().issue(username, max_age=_SESSION_MAX_AGE)
     provision_account(username)
     return token

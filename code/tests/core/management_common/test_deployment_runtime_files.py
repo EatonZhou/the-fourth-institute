@@ -95,6 +95,47 @@ def test_status_reports_deployments(paired):
     assert "instances" not in result and result["ok"] is False
 
 
+def test_state_reads_use_completed_health_and_instance_probes(paired, monkeypatch):
+    from types import SimpleNamespace
+    from management_common import paired_services, instance_control_jobs
+
+    jobs = []
+    def worker(*, target, args, **options):
+        return SimpleNamespace(start=lambda: jobs.append(lambda: target(*args)))
+    monkeypatch.setattr("management_common.background_observation.Thread", worker)
+    monkeypatch.setattr(paired_services, "configured_root", lambda: paired.root)
+    monkeypatch.setattr(paired_services, "status", lambda root, deployment: {"ok": True})
+    monkeypatch.setattr(instance_control_jobs, "_controller_result", lambda *args: {"instances": [{"name": "fixture"}]})
+    def instances():
+        return instance_control_jobs.command("list", current=str(paired.root))
+    assert paired_services.deployment_status("dev")["status"] == "loading"
+    assert instances()["status"] == "loading"
+    assert instances()["status"] == "loading"
+    assert len(jobs) == 2
+    for run in jobs:
+        run()
+    assert paired_services.deployment_status("dev") == {"ok": True}
+    assert instances() == {"instances": [{"name": "fixture"}]}
+
+
+def test_instance_operation_reads_the_record_without_waiting_for_its_service(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from management_common import instance_control_jobs as control
+
+    assert control.read_operation(tmp_path) is None
+    assert not (tmp_path / "runtime").exists()
+    record = {"status": "running", "created_at": 1, "unit": "test"}
+    control.control_path(tmp_path).write_text(json.dumps(record))
+    jobs = []
+    monkeypatch.setattr("management_common.background_observation.Thread",
+                        lambda *, target, args, **_: SimpleNamespace(start=lambda: jobs.append(lambda: target(*args))))
+    monkeypatch.setattr(control, "job_alive", lambda _: False)
+    assert control.read_operation(tmp_path) == record
+    jobs.pop()()
+    assert control.read_operation(tmp_path)["status"] == "failed"
+
+
 def test_the_deployment_menu_and_identity_use_deployment_names(paired, monkeypatch):
     """/api/me 与路由偏好接口返回 portal_deployment 与 deployments，不再有 instance 字段"""
     from management_portal.web.http_portal_session import PortalSessionHttp

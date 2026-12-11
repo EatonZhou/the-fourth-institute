@@ -4,17 +4,13 @@ It knows trees, entries and stored element positions, nothing about the
 Portal.  A decision costs one database statement — the instance version
 number, the principal's position and the requested resources' paths — and
 then hash lookups in the principal's cached ``Grants``.  The cache holds the
-rows that apply to each principal; when the version number differs from the
-one the cache was built at, the whole cache is dropped and rebuilt on
-demand.  Resource paths are never cached, so a resource that moves needs no
+rows that apply to each principal; each hit must match the version, principal and path observed by the reader.  Resource paths are never cached, so a resource that moves needs no
 new version.  Every entry is a stored row, the rows the rules generated and
 the rows added by hand alike.
 """
 from __future__ import annotations
 
-import threading
 import time
-from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from .decision import Grants
@@ -34,10 +30,8 @@ class Engine:
         self.store = store
         self.clock = clock
         self.represents = represents
-        self._cache: OrderedDict[str, tuple[tuple[str, ...], Grants]] = OrderedDict()
-        self._cache_size = cache_size
-        self._version: int | None = None
-        self._lock = threading.Lock()
+        self._cache_size = max(0, cache_size)
+        self._cache = {}
 
     # -- positions -------------------------------------------------------------------
 
@@ -57,22 +51,15 @@ class Engine:
         # The transaction reads its own grants without publishing them to readers.
         if self.store.database._current_connection() is not None:
             return Grants(self.store.entries_for(list(path)), self.a_path)
-        with self._lock:
-            if version != self._version:
-                # Something a cache could hold changed somewhere: start again.
-                self._cache.clear()
-                self._version = version
-            cached = self._cache.get(principal)
-            if cached is not None and cached[0] == path:
-                self._cache.move_to_end(principal)
-                return cached[1]
+        cache = self._cache
+        slot = hash(principal) % max(1, self._cache_size)
+        key = (version, principal, path)
+        cached = cache.get(slot)
+        if cached is not None and cached[0] == key:
+            return cached[1]
         grants = Grants(self.store.entries_for(list(path)), self.a_path)
-        with self._lock:
-            if version == self._version:
-                self._cache[principal] = (path, grants)
-                self._cache.move_to_end(principal)
-                while len(self._cache) > self._cache_size:
-                    self._cache.popitem(last=False)
+        if self._cache_size:
+            cache[slot] = (key, grants)
         return grants
 
     def snapshot(self, principal: str, resources: Iterable[str] = ()) -> Snapshot:
@@ -100,9 +87,7 @@ class Engine:
         return path, grants, {item: self.path("R", item, snapshot.resources.get(item)) for item in resources}
 
     def forget(self) -> None:
-        with self._lock:
-            self._cache.clear()
-            self._version = None
+        self._cache = {}
 
     # -- questions -------------------------------------------------------------------
 

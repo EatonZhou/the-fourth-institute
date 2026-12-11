@@ -62,15 +62,15 @@ def status(reads):
     return monitor.get_scheduled_triggered_status("sample_admin", read=reads)
 
 
-def test_independent_lineage_reads_overlap_and_keep_viewer_context(monkeypatch, reads):
-    """定时与自动触发面板并行读取各 Lineage，并保持查看者身份和上下文
+def test_independent_lineage_reads_use_request_thread_and_viewer_context(monkeypatch, reads):
+    """定时与自动触发面板在请求线程中读取各 Lineage，保留查看者身份和上下文
 
     :design-point:"""
     from contextvars import ContextVar
-    from threading import Barrier
+    from threading import current_thread
 
     viewer = ContextVar("monitor_test_viewer", default="missing")
-    barrier = Barrier(2, timeout=5)
+    request_thread = current_thread()
     ids = [LINEAGE, "lineage_bbbbbbbbbbbb"]
     listing = SimpleNamespace(
         list_lineages=lambda actor: {"lineages": [{"lineage_id": lid} for lid in ids]},
@@ -81,7 +81,7 @@ def test_independent_lineage_reads_overlap_and_keep_viewer_context(monkeypatch, 
     observed = []
     def collect(definition, reader, now):
         observed.append((definition["lineage_id"], reader.actor, viewer.get()))
-        barrier.wait()
+        assert current_thread() is request_thread
         return []
     monkeypatch.setattr(monitor, "_lineage_rows", collect)
     token = viewer.set("current-execution-subject")

@@ -30,6 +30,15 @@ from .login_store import ACTIVE, LOGIN_SECONDS as LOGIN_SECONDS, LoginSessionSto
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
+def observed_login_state(registration, *, states=None):
+    if registration.get("kind") != "subscription_login":
+        return "not_applicable"
+    key = registration["account_id"]
+    if states is not None:
+        return states.get(key, "unavailable")
+    return login_store().login_state(key, default="unavailable")
+
+
 def get_login_state(registration, *, states=None):
     from management_portal.execution.native.transport import NativeAgentUnavailable
     if registration.get("kind") != "subscription_login":
@@ -388,7 +397,7 @@ def native_login(registration, action, *, options=None, authorization_code=None)
     account_id = registration["account_id"]
     if action == "cancel":
         return {"session": LoginManager().cancel(account_id)}
-    return {"session": login_store().get(account_id), "login_state": get_login_state(registration)}
+    return login_store().login_snapshot(account_id)
 
 
 def _provider_login(inv, action):

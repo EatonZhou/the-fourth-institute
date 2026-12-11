@@ -41,7 +41,7 @@ def test_a_keyed_call_repeats_a_pending_projection_with_the_same_key(calls):
     """Portal 服务端带幂等键的指令遇到 projection_pending 时以同一键重试补齐投影"""
     recorded = calls(_pending(), _pending(), {"component_id": "event_source_a"})
 
-    result = isa_client.call("alice", "CreateComponent", {"lineage_id": "lineage_aaaaaaaaaaaa"}, key="install:a")
+    result = isa_client.call("alice", "ApplyLineageChanges", {"lineage_id": "lineage_aaaaaaaaaaaa"}, key="install:a")
 
     assert result == {"component_id": "event_source_a"}
     assert [call["idempotency_key"] for call in recorded] == ["install:a"] * 3
@@ -52,7 +52,7 @@ def test_an_unkeyed_call_is_never_repeated(calls):
     recorded = calls(_pending())
 
     with pytest.raises(InstructionError) as error:
-        isa_client.call("alice", "CreateComponent", {"lineage_id": "lineage_aaaaaaaaaaaa"})
+        isa_client.call("alice", "ApplyLineageChanges", {"lineage_id": "lineage_aaaaaaaaaaaa"})
 
     assert error.value.code == "instruction.projection_pending"
     assert len(recorded) == 1
@@ -64,7 +64,7 @@ def test_other_errors_and_running_calls_are_returned_to_the_caller(calls):
     for code in ("instruction.in_progress", "instruction.conflict"):
         recorded = calls(InstructionError(code, code))
         with pytest.raises(InstructionError) as error:
-            isa_client.call("alice", "CreateComponent", {}, key="install:b")
+            isa_client.call("alice", "ApplyLineageChanges", {}, key="install:b")
         assert error.value.code == code
         assert len(recorded) == 1
         recorded.clear()
@@ -75,7 +75,13 @@ def test_a_projection_that_stays_pending_is_reported_after_the_bounded_retries(c
     recorded = calls(*([_pending()] * (len(isa_client.PROJECTION_RETRY_DELAYS) + 1)))
 
     with pytest.raises(InstructionError) as error:
-        isa_client.call("alice", "CreateComponent", {}, key="install:c")
+        isa_client.call("alice", "ApplyLineageChanges", {}, key="install:c")
 
     assert error.value.code == "instruction.projection_pending"
     assert len(recorded) == len(isa_client.PROJECTION_RETRY_DELAYS) + 1
+
+def test_keyed_read_does_not_wait_for_projection_recovery(calls):
+    recorded = calls(_pending())
+    with pytest.raises(InstructionError, match="投影"):
+        isa_client.call("alice", "GetLineage", {}, key="lookup")
+    assert len(recorded) == 1

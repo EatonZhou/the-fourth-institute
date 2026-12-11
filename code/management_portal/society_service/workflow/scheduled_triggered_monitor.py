@@ -14,8 +14,6 @@ the matching instruction to the instruction address directly.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
 from typing import Any, Callable
 
 from management_common.clock import utc_now as _now
@@ -390,17 +388,11 @@ def get_scheduled_triggered_status(actor: str, *, read: Callable[..., dict[str, 
         except Exception as exc:  # noqa: BLE001 - one unreadable Lineage affects only itself
             return [], {"lineage_id": lineage_id, "title": stripped_text(summary.get("title")), "error": str(exc)}
 
-    # Each Lineage has independent read-only facts. Serial ISA round trips
-    # across every schedule made even a healthy panel exceed the HTTP timeout.
-    # Each bounded worker keeps the caller's context (its operation identity).
-    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="scheduled-monitor") as pool:
-        pending = [pool.submit(copy_context().run, collect, summary, error)
-                   for summary, error in zip(summaries, authorization_errors)]
-        for future in pending:
-            rows, error = future.result()
-            items.extend(rows)
-            if error is not None:
-                errors.append(error)
+    for summary, authorization_error in zip(summaries, authorization_errors):
+        rows, error = collect(summary, authorization_error)
+        items.extend(rows)
+        if error is not None:
+            errors.append(error)
     items.sort(key=lambda item: (
         (item.get("lineage_title") or item["lineage_id"]).casefold(), item["lineage_id"],
         (item.get("title") or item.get("effect_id") or item.get("resident_id", "")).casefold(),

@@ -16,7 +16,6 @@ from management_common.canonical_json import canonical_json_digest
 import copy
 import json
 import logging
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -157,7 +156,6 @@ class Schemes:
         self.store = store or Store()
         self._publication = None
         self._compiled: dict[tuple[str, str], CompiledScheme] = {}
-        self._lock = threading.Lock()
 
     def _published(self):
         # A process keeps one publication snapshot, as it used to keep its code
@@ -210,12 +208,10 @@ class Schemes:
 
     def _compiled_for(self, document: dict[str, Any], version: Any) -> CompiledScheme:
         key = (document["scheme_id"], str(version))
-        with self._lock:
-            compiled = self._compiled.get(key)
+        compiled = self._compiled.get(key)
         if compiled is None:
             compiled = self.compile(document, saved=True)
-            with self._lock:
-                self._compiled[key] = compiled
+            self._compiled[key] = compiled
         return compiled
 
     def get(self, scheme_id: str, connection=None) -> dict[str, Any]:

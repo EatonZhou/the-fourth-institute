@@ -21,6 +21,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, ContextManager, Iterator, Mapping, Protocol
 
+from management_common.postgres.admission import checkout_policy
 from management_common.clock import utc_now_iso_millis as now_iso
 from management_common.feature_contributions import contributions
 from management_common.operation.identity import operation_identity_scope
@@ -287,7 +288,7 @@ class InstructionKernel:
 
     @staticmethod
     @contextmanager
-    def _identity_scope(context: InstructionContext) -> Iterator[None]:
+    def _identity_scope(context: InstructionContext, *, read_only: bool = False) -> Iterator[None]:
         from management_common.execution.association import execution_scope
         from management_common.resource.lifecycle import lifecycle_scope
 
@@ -296,7 +297,7 @@ class InstructionKernel:
         except (ValueError, TypeError):
             identity_scope = nullcontext()
         with identity_scope, (execution_scope(context.execution_id) if context.execution_id else nullcontext()), lifecycle_scope(
-            context.resource_lifecycle_id, actor=context.caller,
+            context.resource_lifecycle_id, actor=context.caller, read_only=read_only,
         ):
             yield
 
@@ -352,7 +353,9 @@ class InstructionKernel:
         # Observe the whole owning-service call, including permission checks,
         # serialization, record I/O and replay. Handler-only timing hides
         # precisely those shared costs that can make a fast handler slow.
-        with slow_call_profile.track(self.owner, call.instruction, scope="instruction"):
+        declaration = self._catalog.get(call.instruction)
+        with slow_call_profile.track(self.owner, call.instruction, scope="instruction"), checkout_policy(
+                read_only=declaration is not None and not declaration.mutates):
             return self._execute(call, context, instruction_id=instruction_id)
 
     def _execute(
@@ -381,7 +384,7 @@ class InstructionKernel:
             return failed_result(instruction_id, call.instruction, error)
         if not declaration.mutates or (self.binding.reads_only is not None and self.binding.reads_only(invocation)):
             try:
-                with self._identity_scope(context), observe() as evidence:
+                with checkout_policy(read_only=True), self._identity_scope(context, read_only=True), observe() as evidence:
                     try:
                         result = self.binding.handler(declaration.name)(invocation)
                     except Exception as exc:
@@ -796,9 +799,12 @@ def register_kernel(kernel: InstructionKernel) -> None:
         _KERNELS[kernel.owner] = kernel
 
 
+def register_kernel_if_absent(kernel: InstructionKernel) -> InstructionKernel:
+    return _KERNELS.setdefault(kernel.owner, kernel)
+
+
 def local_kernel(owner: str) -> InstructionKernel | None:
-    with _KERNELS_LOCK:
-        return _KERNELS.get(owner)
+    return _KERNELS.get(owner)
 
 
 # The receipt GetInstructionExecution has already read, while the scheme judges it.

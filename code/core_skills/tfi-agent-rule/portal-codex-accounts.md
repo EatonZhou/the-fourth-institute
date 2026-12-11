@@ -4,7 +4,7 @@
 
 账号登记、授权状态、程序可用性和 Backend 分配是不同状态。完成登记后回读相应状态，必要时用一次真实请求验证；账号已登记、已登录与 Resident 能执行是三个状态，以真实请求结果为准。
 
-登记与管理使用 `RegisterProviderAccount`、`UpdateProviderAccountRegistration`、`DeleteProviderAccount`。订阅登录先从 `GetProviderAccountLogin` 读取 Provider 声明的 `login_options.schema` 和 `login_options.values`，用 `CreateProviderAccountLogin` 的 `options` 传入所需选项，需要时用 `UpdateProviderAccountLogin` 的 `authorization_code` 提交该登录流程要求的授权材料。取消使用 `CancelProviderAccountLogin`。原生账号配置先读 `GetProviderAccountConfiguration`，再以返回版本作为 `expected_version` 调用 `UpdateProviderAccountConfiguration`，只在 `changes` 中提交适配器声明的字段。`GetProviderUsageEvents` 只适用于声明用量事件能力的账号，按该适配器的事件投影读取。模型 API 使用 `CreateModelApi`、`UpdateModelApi`。不要从历史文件名或账号目录猜测当前登记清单。
+登记与管理使用 `RegisterProviderAccount`、`UpdateProviderAccountRegistration`、`DeleteProviderAccount`。订阅登录先从 `GetProviderAccountLogin` 读取 Provider 声明的 `login_options.schema` 和 `login_options.values`，用 `CreateProviderAccountLogin` 的 `options` 传入所需选项，需要时用 `UpdateProviderAccountLogin` 的 `authorization_code` 提交该登录流程要求的授权材料。取消使用 `CancelProviderAccountLogin`。原生账号配置先读 `GetProviderAccountConfiguration`，遇到 loading 或 unavailable 时稍后重读，取得配置后以返回版本作为 `expected_version` 调用 `UpdateProviderAccountConfiguration`，只在 `changes` 中提交适配器声明的字段。`GetProviderUsageEvents` 只适用于声明用量事件能力的账号，按该适配器的事件投影读取。模型 API 使用 `CreateModelApi`、`UpdateModelApi`。不要从历史文件名或账号目录猜测当前登记清单。
 
 - CLI Provider 可复用当前机器已有的可执行程序和已授权账号；Portal 管理的独立运行时也是可用选择，不强制用户重装或重新登录。
 - Model API 路线按模型 API 登记和探测流程处理，不套用 CLI 安装、CODEX_HOME 或 systemd 要求。

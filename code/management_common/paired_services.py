@@ -4,6 +4,7 @@ from typing import Any
 from pathlib import Path
 import urllib.request
 import uuid
+from management_common.background_observation import BackgroundObservation
 from management_common import instance_services
 from management_common.code_environment import runtime_python
 from management_common.instance.manifest import load
@@ -64,8 +65,13 @@ def request_restart(root, deployment, components=None):
             "request": {"request_id": request_id, "components": list(components or ())}}
 
 
+_health = BackgroundObservation("deployment-health", ttl=2)
+
+
 def deployment_status(deployment: str='all') -> dict[str, Any]:
     root = configured_root()
     if root:
-        return status(root, deployment)
+        return _health.read((root, deployment), lambda: status(root, deployment),
+                            cold={"status": "loading", "ok": None},
+                            failed={"status": "unavailable", "ok": False, "error": "无法读取部署状态"})
     return {'ok': False, 'supported': False, 'reason': 'Standalone TFI instances use install_tfi_release status/cleanup; source Dev/Release service management is unavailable'}

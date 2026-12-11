@@ -9,13 +9,11 @@ import hashlib
 import copy
 import json
 import shutil
-import threading
 import yaml
 
 from ..domain_ports import resident_lineage_host_port
 from . import domain_common as resident_domain_common
 
-_WATCHBOARD_YAML_CACHE_LOCK = threading.RLock()
 _WATCHBOARD_YAML_CACHE: dict[str, dict[str, Any]] = {}
 _WATCHBOARD_YAML_CACHE_MAX_ENTRIES = 64
 
@@ -189,18 +187,17 @@ def _yaml_file_signature(path: Path) -> tuple[int, int, int, int] | None:
 
 
 def _read_watchboard_yaml_cached(path: Path) -> tuple[Any, str]:
+    global _WATCHBOARD_YAML_CACHE
     cache_key = str(path)
     for attempt in range(2):
         signature = _yaml_file_signature(path)
         if signature is None:
-            with _WATCHBOARD_YAML_CACHE_LOCK:
-                _WATCHBOARD_YAML_CACHE.pop(cache_key, None)
+            _WATCHBOARD_YAML_CACHE.pop(cache_key, None)
             return {}, ""
 
-        with _WATCHBOARD_YAML_CACHE_LOCK:
-            cached = _WATCHBOARD_YAML_CACHE.get(cache_key)
-            if cached and cached.get("signature") == signature:
-                return copy.deepcopy(cached.get("payload")), str(cached.get("error") or "")
+        cached = _WATCHBOARD_YAML_CACHE.get(cache_key)
+        if cached and cached["signature"] == signature:
+            return copy.deepcopy(cached["payload"]), cached["error"]
 
         try:
             payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -211,22 +208,18 @@ def _read_watchboard_yaml_cached(path: Path) -> tuple[Any, str]:
 
         refreshed_signature = _yaml_file_signature(path)
         if refreshed_signature is None:
-            with _WATCHBOARD_YAML_CACHE_LOCK:
-                _WATCHBOARD_YAML_CACHE.pop(cache_key, None)
+            _WATCHBOARD_YAML_CACHE.pop(cache_key, None)
             return {}, ""
         if refreshed_signature != signature and attempt == 0:
             continue
         if refreshed_signature != signature:
             return payload, error
 
-        with _WATCHBOARD_YAML_CACHE_LOCK:
-            _WATCHBOARD_YAML_CACHE[cache_key] = {
-                "signature": signature,
-                "payload": copy.deepcopy(payload),
-                "error": error,
-            }
-            if len(_WATCHBOARD_YAML_CACHE) > _WATCHBOARD_YAML_CACHE_MAX_ENTRIES:
-                _WATCHBOARD_YAML_CACHE.pop(next(iter(_WATCHBOARD_YAML_CACHE)))
+        snapshot = _WATCHBOARD_YAML_CACHE.copy()
+        snapshot[cache_key] = {"signature": signature, "payload": copy.deepcopy(payload), "error": error}
+        if len(snapshot) > _WATCHBOARD_YAML_CACHE_MAX_ENTRIES:
+            del snapshot[next(iter(snapshot))]
+        _WATCHBOARD_YAML_CACHE = snapshot
         return payload, error
     return {}, ""
 

@@ -142,6 +142,48 @@ def test_activation_rollback_keeps_original_dynamic_service_snapshot(monkeypatch
     assert calls == [("systemctl", "--user", "restart", "registered.service")] * 2
 
 
+def test_management_reads_published_state_while_refresh_and_preparation_are_busy(monkeypatch, tmp_path):
+    from threading import Event
+    from concurrent.futures import ThreadPoolExecutor
+
+    _isolated(monkeypatch, tmp_path)
+    started, release, finished = Event(), Event(), Event()
+    observed = []
+    def refresh():
+        observed.append(True)
+        started.set()
+        assert release.wait(3)
+        finished.set()
+
+    monkeypatch.setattr(updates, "_refresh_versions", refresh)
+    monkeypatch.setattr(updates, "_snapshot_access", lambda: pytest.fail("snapshot reader took the publication lock"))
+    monkeypatch.setattr(updates.CodexRuntime, "installed", lambda _: pytest.fail("foreground native probe"))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            result = pool.submit(updates.provider_runtime_status, refresh=True).result(2)
+            assert started.wait(2)
+            assert result["codex"]["refreshing"] is True
+            assert updates.provider_runtime_status(refresh=True)["codex"]["refreshing"] is True
+            assert observed == [True]
+        finally:
+            release.set()
+        assert finished.wait(2)
+
+
+def test_onboarding_polls_the_published_readiness_observation(monkeypatch, tmp_path):
+    pending = []
+    monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)
+    monkeypatch.setattr("management_common.background_observation.start_new_thread",
+                        lambda target, args: pending.append(lambda: target(*args)))
+    monkeypatch.setattr(updates, "preparation_status", lambda _: {"status": "ready"})
+    assert updates.observed_preparation("codex") == {"status": "checking"}
+    assert updates.observed_preparation("codex") == {"status": "checking"}
+    assert len(pending) == 1
+    pending.pop()()
+    assert updates.observed_preparation("codex") == {"status": "ready"}
+    assert pending == []
+
+
 def test_management_version_refresh_only_observes_and_preserves_pending(monkeypatch, tmp_path):
     """管理页只查版本并保存观察，保留待切换版本且不安装、不激活
 
@@ -158,7 +200,8 @@ def test_management_version_refresh_only_observes_and_preserves_pending(monkeypa
     for runtime in INSTALLED:
         monkeypatch.setattr(runtime, "stage", stage)
     monkeypatch.setattr(updates, "_activate", activate)
-    checked = updates.provider_runtime_status(refresh=True)
+    updates._refresh_versions()
+    checked = updates.provider_runtime_status()
     assert checked["kimi"]["available_version"] == "2.2.0"
     assert checked["codex"]["pending_switch"] is True
     assert checked["codex"]["checked_at"].endswith("+00:00")
@@ -195,7 +238,8 @@ def test_management_version_check_failure_is_isolated_and_safe(monkeypatch, tmp_
     """
     _isolated(monkeypatch, tmp_path)
     monkeypatch.setattr(updates.CodexRuntime, "available", lambda _: (_ for _ in ()).throw(OSError("private upstream detail")))
-    checked = updates.provider_runtime_status(refresh=True)
+    updates._refresh_versions()
+    checked = updates.provider_runtime_status()
     assert checked["codex"]["check_error"] == "OSError"
     assert checked["codex"]["available_version"] == ""
     assert checked["kimi"]["available_version"] == "2.2.0"

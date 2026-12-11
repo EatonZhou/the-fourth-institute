@@ -111,8 +111,8 @@ def test_home_drive_login_uses_live_permission_and_status(monkeypatch, tmp_path,
     monkeypatch.setattr(permission_system, "allows_roles", lambda caller, roles: admin and roles == [("@admin", "drive")])
     monkeypatch.setattr(drive, "active_drive_transfers", lambda: None)
 
-    def collect(*, force_refresh, device_id):
-        assert force_refresh and device_id == "drive"
+    def collect(*, force_refresh, device_id, include_transfers):
+        assert force_refresh and include_transfers and device_id == "drive"
         return [{"device_id": device_id, "stale": stale, "status": "warning" if stale else "online"}]
 
     monkeypatch.setattr(status, "get_google_device_status", collect)
@@ -155,3 +155,89 @@ def test_drive_transfer_rows_keep_only_reported_progress(monkeypatch):
                b'{"name":"other","percentage":42}]}'))
     assert drive.active_drive_transfers() == [
         {"name": "part", "bytes": 0, "speed": 0}, {"name": "other", "percentage": 42}]
+
+
+def test_blocked_cloud_collection_returns_loading_and_keeps_transfer_details_scoped(monkeypatch):
+    from threading import Event
+    from management_portal.resources import google_cloud_devices
+
+    started, release, ready = Event(), Event(), Event()
+    calls = []
+
+    def collect(config, kind):
+        calls.append(kind)
+        started.set()
+        assert release.wait(2)
+        return {"storage_free_bytes": 123}
+
+    cache = status.ProjectionCache(60, on_ready=lambda key: ready.set())
+    monkeypatch.setattr(status, "_CLOUD_STATUS", cache)
+    monkeypatch.setattr(google_cloud_devices, "settings", lambda: {"drive_device_id": "drive"})
+    monkeypatch.setattr(google_cloud_devices, "read_status", collect)
+    monkeypatch.setattr(google_cloud_devices, "active_drive_transfers", lambda: [{"name": "private"}])
+    try:
+        assert status.get_google_device_status(include_transfers=True)[0]["status"] == "loading"
+        assert started.wait(1)
+        assert status.get_google_device_status(include_transfers=True, force_refresh=True)[0]["refreshing"]
+    finally:
+        release.set()
+    assert ready.wait(1)
+    assert status.get_google_device_status(include_transfers=True)[0]["transfers"] == [{"name": "private"}]
+    assert calls == ["google_drive"]
+    ready.clear()
+    assert "transfers" not in status.get_google_device_status()[0]
+    assert ready.wait(1)
+    assert "transfers" not in status.get_google_device_status()[0]
+
+
+def test_gpu_refresh_returns_published_status_before_probe_finishes(monkeypatch):
+    from threading import Event
+
+    release, published = Event(), Event()
+    server = {"device_id": "server"}
+    old = {"status": "ok", "available_gpu_count": 1}
+    new = {"status": "ok", "available_gpu_count": 2}
+
+    def probe(*args, **kwargs):
+        assert release.wait(2)
+        return new
+
+    stored = []
+    monkeypatch.setattr(status.device_identity_backend, "cached_gpu_server_status", lambda key: old)
+    monkeypatch.setattr(status.device_identity_backend, "store_gpu_server_status", lambda key, data: stored.append(data))
+    monkeypatch.setattr(status, "_normalize_gpu_observation", lambda payload, *a, **kw: payload)
+    monkeypatch.setattr(status, "_read_gpu_status_direct", probe)
+    monkeypatch.setattr(status, "_notify_home_snapshot", lambda kind: published.set())
+    try:
+        assert status._collect_gpu_status(server, force=True, records=[]) == {**old, "refreshing": True}
+        assert status._collect_gpu_status(server, records=[]) == old
+    finally:
+        release.set()
+    assert published.wait(1)
+    assert stored == [new]
+
+
+def test_physical_disk_capacity_returns_loading_then_filters_published_host_sample(monkeypatch, tmp_path):
+    from threading import Event
+    release, published = Event(), Event()
+    target = {"resource_id": "nas", "display_name": "NAS", "kind": "ssh"}
+    calls = []
+
+    def probe(resource):
+        calls.append(resource)
+        assert release.wait(3)
+        return {"resource_id": "nas", "status": "ok", "filesystems": [{"medium": "SSD"}, {"medium": "HDD"}]}
+
+    monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status.json")
+    monkeypatch.setattr(status, "_disk_resources", lambda: [target])
+    monkeypatch.setattr(status, "_probe_physical_capacity", probe)
+    monkeypatch.setattr(status, "_notify_home_snapshot", lambda kind: published.set())
+    try:
+        assert status.get_physical_disk_capacity()["devices"][0]["status"] == "loading"
+        assert status.get_physical_disk_capacity(ssd_only=True)["devices"][0]["filesystems"] == []
+    finally:
+        release.set()
+    assert published.wait(3)
+    assert status.get_physical_disk_capacity(ssd_only=True)["devices"][0]["filesystems"] == [{"medium": "SSD"}]
+    assert len(status.get_physical_disk_capacity()["devices"][0]["filesystems"]) == 2
+    assert calls == [target]

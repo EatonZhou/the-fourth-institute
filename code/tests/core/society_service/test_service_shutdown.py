@@ -228,10 +228,16 @@ def test_read_pool_stopping_during_restart_ends_the_new_workers(tmp_path):
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(.01)
         assert marker.exists(), "child must be executing before the stop"
+        from management_portal.society_service.errors import SocietyServiceUnavailable
+        with pytest.raises(SocietyServiceUnavailable, match="busy") as busy:
+            pool.call({})
+        assert busy.value.retryable and busy.value.commit_state == "not_committed"
         # systemd's stop signal reaches the read workers along with the service.
         for process in original:
             process.kill()
         _wait_for(restarted)
+        caller.join(2)
+        assert not caller.is_alive() and isinstance(errors[0], SocietyServiceUnavailable)
         closer = threading.Thread(target=pool.close, daemon=True)
         closer.start()
         closer.join(5)

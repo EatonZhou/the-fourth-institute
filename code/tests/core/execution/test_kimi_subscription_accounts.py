@@ -210,6 +210,19 @@ def test_login_region_replaces_foreign_flow_but_reuses_same_region(monkeypatch):
     assert login.login(row, "get")["login_options"]["region"] == "global"
 
 
+def test_status_poll_returns_current_device_session_before_native_observation(monkeypatch):
+    session = {"state": "awaiting_user", "started_at": "2026-01-01T12:00:00+00:00",
+               "verification_url": "https://www.kimi.ai/device", "verification_code": "fixture"}
+    monkeypatch.setattr(login, "login_store", lambda: SimpleNamespace(
+        login_snapshot=lambda key: {"session": session, "login_state": "logged_out"}))
+    calls = []
+    monkeypatch.setattr(login._observations, "read", lambda key, probe, **opts: calls.append(key))
+    monkeypatch.setattr(login, "_lock", lambda *_: pytest.fail("status poll took the login lock"))
+    result = login.account_login({"account_id": "fixture"}, "get")
+    assert result == {"session": session, "login_state": "logged_out", "option_values": {"region": "global"}}
+    assert calls == [("fixture", session["started_at"])]
+
+
 def test_login_region_contract_and_dispatch(monkeypatch):
     from management_portal.execution.accounts import login as account_login, registrations as account_registrations
     from management_portal.hatg.catalog import declaration

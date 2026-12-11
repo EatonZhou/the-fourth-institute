@@ -11,7 +11,6 @@ import hashlib
 import hmac
 import os
 import re
-import threading
 from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
@@ -91,9 +90,7 @@ class PortalAccessStore:
 
     def __init__(self) -> None:
         self.state = IdentityState("access")
-        self._lock = threading.RLock()
-        self._cached: dict[str, Any] | None = None
-        self._signature = -1
+        self._cached: tuple[int, dict[str, Any]] | None = None
 
 
 
@@ -109,8 +106,7 @@ class PortalAccessStore:
             with self._transaction() as connection:
                 yield connection
         except BaseException:
-            with self._lock:
-                self._cached = None
+            self._cached = None
             raise
 
     def _revision(self) -> int:
@@ -161,14 +157,12 @@ class PortalAccessStore:
         if self.state.in_transaction():
             return self._read_uncached()
         signature = self._revision()
-        with self._lock:
-            if self._cached is not None and signature == self._signature:
-                return self._cached
+        cached = self._cached
+        if cached is not None and signature == cached[0]:
+            return cached[1]
         payload = self._read_uncached()
-        with self._lock:
-            self._cached = payload
-            self._signature = signature
-            return payload
+        self._cached = (signature, payload)
+        return payload
 
     def snapshot(self, *, read_only: bool = False) -> dict[str, Any]:
         if read_only:
@@ -262,8 +256,7 @@ class PortalAccessStore:
         normalized = self._normalize(payload)
         normalized["updated_at"] = _now_iso()
         self.state.replace(normalized)
-        with self._lock:
-            self._cached = None
+        self._cached = None
 
     def upsert_user(
         self,

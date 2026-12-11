@@ -68,7 +68,9 @@ class ProviderLoader:
             plugin.install(self.capability, service)
             return plugin.ownership[self.capability]
         if self.capability == "resolver":
+            before = service._resolvers.registered_types()
             ProviderPlugin(f"{__name__}.indexed", {"resolver": frozenset()}).install(self.capability, service)
+            return (service._resolvers.registered_types() - before) | {resource_type}
         return frozenset({resource_type})
 
     def __call__(self, service: "ResourceService") -> None:
