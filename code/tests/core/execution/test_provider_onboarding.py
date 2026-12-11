@@ -331,6 +331,18 @@ def test_check_failure_explains_recorded_transport_without_exposing_secrets(chec
     assert "private" not in json.dumps(result)
 
 
+def test_claude_verification_check_requires_account_holder(check_snapshot):
+    snapshot, account = check_snapshot
+    account.update(provider="claude", kind="subscription_login")
+    snapshot.update(status="failed", result={"error": "Claude Code turn failed: API Error: Your account can't receive replies from Claude right now. "
+                    "You can find the next step in the Anthropic Verification Portal: https://portal.anthropic.com/verify?org=private-org"})
+    check = setup.check_result(invoke(account_id="existing", execution_id="execution_test"))["check"]
+    assert not check["passed"]
+    assert check["diagnostic"]["reason"] == "verification_required"
+    assert "账号持有人" in check["next_step"]
+    assert "private-org" not in json.dumps(check)
+
+
 @pytest.mark.parametrize("status,output,error,reason", [
     ("completed", {}, "", "empty_reply"),
     ("cancelled", {}, "private cancellation detail", "cancelled"),

@@ -19,7 +19,7 @@ from ..client import ExecutionClient
 from ..contracts import ExecutionRequest, SessionOptions
 from ..providers.catalog import AGENT_PROVIDERS
 from ..activity_redaction import redact_sensitive_mapping
-from ..providers.failures import failure_code, is_egress_block_failure, is_network_failure, is_usage_limit_failure
+from ..providers.failures import failure_code, failure_message, is_egress_block_failure, is_network_failure, is_usage_limit_failure
 from ..scheduler.rows import ACCOUNT_CHECK_DEADLINE_CODE
 from management_portal.execution.providers.provider_transport_diagnostics import sanitize_transport_observation
 
@@ -252,6 +252,7 @@ def check_result(inv):
 
 
 _CHECK_FAILURES = {
+    "verification_required": ("测试未通过：Anthropic 要求验证此账号。", "请由账号持有人登录 Anthropic，按验证门户的提示完成操作后，再测试连接。"),
     "authentication": ("测试未通过：服务商拒绝了身份认证。", "请编辑已登记的模型 API，核对 API Key 与 Base URL 是否属于同一服务商，再重新测试；无需重新注册。"),
     "login": ("测试未通过：服务商拒绝了账号授权。", "请重新登录该订阅账号，再测试连接。"),
     "access_denied": ("测试未通过：服务商拒绝访问。", "请在服务商控制台检查模型权限和访问限制；此结果不能单独判定 API Key 无效。"),
@@ -281,12 +282,16 @@ def _check_failure(snapshot, row):
     kind = transport.get("error_kind")
     code = failure_code(result)
     status = snapshot.get("status")
+    message = failure_message(result).casefold().replace("’", "'")
     if code == ACCOUNT_CHECK_DEADLINE_CODE:
         reason = "check_deadline"
     elif status == "cancelled" or result.get("status") == "cancelled":
         reason = "cancelled"
     elif status == "completed" and not (result.get("error") or result.get("error_code")) and result.get("status") != "failed":
         reason = "empty_reply"
+    elif (row.get("provider") == "claude" and "your account can't receive replies from claude" in message
+          and "anthropic verification portal" in message):
+        reason = "verification_required"
     elif is_usage_limit_failure(result):
         reason = "quota"
     elif http_status == 401 or code in {"invalid_api_key", "authentication_error", "unauthorized"}:
