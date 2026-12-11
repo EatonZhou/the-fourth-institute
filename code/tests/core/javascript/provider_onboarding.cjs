@@ -9,7 +9,7 @@ let missing = false, fail = false, finishCheck, holdCheck = false;
 let queued = false, loginError = false, loginCancelled = false;
 let holdDefault = false, finishDefault;
 let preparation = 'missing', prepareResult = 'ready', loginState = 'logged_in', setupError = false;
-let configLoading = false;
+let configLoading = false, holdConfig = false, releaseConfig;
 let holdPrepare = false, finishPrepare;
 let provider = 'claude', emptyCatalog = false, holdSetup = false, finishSetup, loginSession;
 let kimiRegion, holdLoginPoll = false, finishLoginPoll, failLoginStart = false;
@@ -63,6 +63,7 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
     case 'GetProviderAccountConfiguration':
       assert.equal(args.account_id, 'codex');
       assert(!('include_provider_references' in args));
+      if (holdConfig) await new Promise(resolve => { releaseConfig = resolve; });
       if (configLoading) return {configuration: {status: 'loading'}};
       return {configuration: {model_provider: 'openai', model_providers: ['team'], version: 'native-v1'}};
     case 'UpdateProviderAccountConfiguration':
@@ -433,6 +434,11 @@ const openSetup = async () => {
   assert(![...window.document.querySelectorAll('button')].some(el => el.textContent === '新会话默认后端'));
   assert(!calls.some(call => call.name === 'ListBackendRoles'));
   const change = (input, value) => { input.value = value; input.dispatchEvent(new window.Event('change')); };
+  holdConfig = true;
+  click('原生账号配置'); await flush();
+  click('关闭');
+  releaseConfig(); await flush(); holdConfig = false;
+  assert.equal(timers.size, 0);
   configLoading = true;
   click('原生账号配置'); await flush();
   assert(!window.document.querySelector('dialog form').elements.model_provider);

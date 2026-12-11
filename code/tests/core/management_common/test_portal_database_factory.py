@@ -261,6 +261,53 @@ def test_read_cold_pool_claims_free_capacity_without_joining_driver_queue(monkey
         db.close()
 
 
+def test_failed_read_connection_wakes_an_already_queued_checkout(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    import psycopg
+    from management_common.postgres.admission import checkout_policy
+    from management_common.postgres.connections import PortalConnectionPool
+
+    with PortalConnectionPool(portal_database_url(), min_size=0, max_size=1) as pool:
+        started, release, queued = Event(), Event(), Event()
+        connect = pool._connect
+
+        def fail_first(timeout=None):
+            if not started.is_set():
+                started.set()
+                assert release.wait(2)
+                raise psycopg.OperationalError("first connection failed")
+            return connect(timeout)
+
+        grow = pool._maybe_grow_pool
+        def observe_growth():
+            if pool._waiting:
+                queued.set()
+            return grow()
+
+        def read():
+            with checkout_policy(read_only=True), pool.ready_connection():
+                pytest.fail("first connection should fail")
+
+        def queued_checkout():
+            with pool.connection(timeout=2) as conn:
+                return conn.execute("SELECT 1").fetchone()[0]
+
+        monkeypatch.setattr(pool, "_connect", fail_first)
+        monkeypatch.setattr(pool, "_maybe_grow_pool", observe_growth)
+        with ThreadPoolExecutor(2) as workers:
+            first = workers.submit(read)
+            assert started.wait(2)
+            waiting = workers.submit(queued_checkout)
+            try:
+                assert queued.wait(2)
+            finally:
+                release.set()
+            with pytest.raises(psycopg.OperationalError, match="first connection failed"):
+                first.result()
+            assert waiting.result() == 1
+
+
 def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(monkeypatch):
     """默认连接池允许 8 个并发连接，突发结束后回收空闲连接"""
     import threading

@@ -13,30 +13,31 @@ class BackgroundObservation:
     def __init__(self, name, *, ttl):
         self.name = name
         self.ttl = ttl
-        self._samples = [None] * 128
+        self._samples = {}
         self._pending = {}
 
     def read(self, key, probe, *, cold, failed):
-        index = hash(key) % len(self._samples)
-        slot = self._samples[index]
-        saved = slot[1] if slot is not None and slot[0] == key else None
+        saved = self._samples.get(key)
         if saved is None or monotonic() >= saved[0]:
             ticket = object()
             if self._pending.setdefault(key, ticket) is ticket:
                 try:
-                    start_new_thread(self._collect, (index, key, probe, failed))
+                    start_new_thread(self._collect, (key, probe, failed))
                 except RuntimeError:
                     self._pending.pop(key, None)
                     return deepcopy(saved[1] if saved else failed)
         return deepcopy(saved[1] if saved else cold)
 
-    def _collect(self, index, key, probe, failed):
+    def _collect(self, key, probe, failed):
         try:
             try:
                 result = probe()
             except Exception as exc:
                 logging.getLogger(__name__).warning("%s failed (%s)", self.name, type(exc).__name__)
                 result = failed
-            self._samples[index] = key, (monotonic() + self.ttl, result)
+            self._samples[key] = (monotonic() + self.ttl, result)
+            if len(self._samples) > 128:
+                oldest = next(iter(self._samples.copy()))
+                self._samples.pop(oldest, None)
         finally:
             self._pending.pop(key, None)

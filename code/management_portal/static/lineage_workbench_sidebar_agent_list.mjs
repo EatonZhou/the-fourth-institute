@@ -147,7 +147,7 @@ export default (() => {
         pauseWhenHidden: true,
         fetch: () => window.PortalResidentService.activeAgents(),
         apply: activity => { if (activity?.ready !== false) applyRunningLineages(activity); },
-        nextDelay: activity => activity?.ready === false ? 1000 : null,
+        nextDelay: activity => (activity?.ready === false || activity?.refreshing) ? 1000 : null,
         subscribe: window.PortalResidentService.activeAgentsSubscription(),
       });
       runningRefresh.start();

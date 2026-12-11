@@ -96,13 +96,12 @@ def test_status_reports_deployments(paired):
 
 
 def test_state_reads_use_completed_health_and_instance_probes(paired, monkeypatch):
-    from types import SimpleNamespace
     from management_common import paired_services, instance_control_jobs
 
     jobs = []
-    def worker(*, target, args, **options):
-        return SimpleNamespace(start=lambda: jobs.append(lambda: target(*args)))
-    monkeypatch.setattr("management_common.background_observation.Thread", worker)
+    def worker(target, args):
+        jobs.append(lambda: target(*args))
+    monkeypatch.setattr("management_common.background_observation.start_new_thread", worker)
     monkeypatch.setattr(paired_services, "configured_root", lambda: paired.root)
     monkeypatch.setattr(paired_services, "status", lambda root, deployment: {"ok": True})
     monkeypatch.setattr(instance_control_jobs, "_controller_result", lambda *args: {"instances": [{"name": "fixture"}]})
@@ -120,7 +119,6 @@ def test_state_reads_use_completed_health_and_instance_probes(paired, monkeypatc
 
 def test_instance_operation_reads_the_record_without_waiting_for_its_service(tmp_path, monkeypatch):
     import json
-    from types import SimpleNamespace
     from management_common import instance_control_jobs as control
 
     assert control.read_operation(tmp_path) is None
@@ -128,8 +126,8 @@ def test_instance_operation_reads_the_record_without_waiting_for_its_service(tmp
     record = {"status": "running", "created_at": 1, "unit": "test"}
     control.control_path(tmp_path).write_text(json.dumps(record))
     jobs = []
-    monkeypatch.setattr("management_common.background_observation.Thread",
-                        lambda *, target, args, **_: SimpleNamespace(start=lambda: jobs.append(lambda: target(*args))))
+    monkeypatch.setattr("management_common.background_observation.start_new_thread",
+                        lambda target, args: jobs.append(lambda: target(*args)))
     monkeypatch.setattr(control, "job_alive", lambda _: False)
     assert control.read_operation(tmp_path) == record
     jobs.pop()()

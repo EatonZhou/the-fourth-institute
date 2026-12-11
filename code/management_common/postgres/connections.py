@@ -73,6 +73,8 @@ class PortalConnectionPool(ConnectionPool):
             except BaseException:
                 with self._lock:
                     self._nconns -= 1
+                    if not self.closed and (self._waiting or self._nconns < self.min_size):
+                        self._maybe_grow_pool()
                 raise
             with self._lock:
                 if self._nconns < self.min_size and not self.closed:

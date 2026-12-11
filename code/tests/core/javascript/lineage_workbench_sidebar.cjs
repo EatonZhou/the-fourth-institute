@@ -82,7 +82,13 @@ test('a Project row keeps only its star and menu; opening and adding a Lineage l
     title: `Project ${digit}`, lineages: [], ...fields });
   const CHILD = { lineage_id: 'lineage_777777777777', project_id: 'project_333333333333', title: 'Child', resident_id: 'resident_777777777777',
     leader_resident_id: 'resident_777777777777', lineage_node_ids: ['resident_777777777777'] };
-  const page = await startWorkbenchPage({ instructions: {GetActiveAgentOverview: () => ({ running_runs: [{lineage_id: CHILD.lineage_id, status:'running'}],account_groups:[] }), GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [CHILD], principal_hierarchy: { user_residents: [], projects: [
+  let overviewReads = 0;
+  const page = await startWorkbenchPage({ instructions: {
+    GetActiveAgentOverview: () => {
+      if (++overviewReads === 1) return { ready: true, refreshing: true, running_runs: [], account_groups: [] };
+      return { ready: true, refreshing: false, running_runs: [{lineage_id: CHILD.lineage_id, status: 'running'}], account_groups: [] };
+    },
+    GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [CHILD], principal_hierarchy: { user_residents: [], projects: [
       project('3', { accessible: true, resident_id: 'resident_555555555555', lineages: [CHILD] }),
     ] } })}, answers: {
     '/api/me': { username: 'fixture' },

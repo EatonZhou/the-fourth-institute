@@ -10,6 +10,7 @@ from management_portal.notifications import close_notifications
 from management_portal.permission_system import forget_implementation
 from management_portal.workbench.integration import resource_index_backend
 from management_portal.resources import registry_store
+from management_portal.resources.workspace import store as workspace_store
 from management_portal.society_service import state_store as lineage_data_store
 from management_portal.society_service.resident import conversation_stream
 
@@ -47,6 +48,7 @@ def reset_process_owners() -> None:
         agent_token_auth._STORE = None
     # Fixture TRUNCATE skips the row notifications used by catalog readers.
     registration_store._registrations_cache.clear()
+    workspace_store._store.cache_clear()
     accounts._DEFAULT_CATALOGS.clear()
     reset_agent_data_store()
     reset_lineage_data_store()

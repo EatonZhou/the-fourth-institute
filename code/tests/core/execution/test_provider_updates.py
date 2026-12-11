@@ -170,6 +170,25 @@ def test_management_reads_published_state_while_refresh_and_preparation_are_busy
         assert finished.wait(2)
 
 
+def test_observations_keep_each_accounts_result_on_hash_collision(monkeypatch):
+    from management_common import background_observation as observation
+
+    class Account(str):
+        def __hash__(self):
+            return 1
+
+    pending = []
+    monkeypatch.setattr(observation, "start_new_thread", lambda target, args: pending.append(lambda: target(*args)))
+    cache = observation.BackgroundObservation("readiness", ttl=60)
+    accounts = [Account("first"), Account("second")]
+    for account in accounts:
+        assert cache.read(account, lambda a=account: str(a), cold=None, failed=None) is None
+    for collect in pending:
+        collect()
+    for account in accounts:
+        assert cache.read(account, lambda: pytest.fail("unexpected probe"), cold=None, failed=None) == account
+
+
 def test_onboarding_polls_the_published_readiness_observation(monkeypatch, tmp_path):
     pending = []
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)

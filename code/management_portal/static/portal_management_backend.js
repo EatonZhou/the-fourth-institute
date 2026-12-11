@@ -1342,18 +1342,31 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
 
   function accountConfigurationEditor(account) {
     let poll;
-    const {view, form} = newEditor("原生账号配置", () => clearTimeout(poll));
+    const controller = new AbortController();
+    const {view, form} = newEditor("原生账号配置", () => {
+      clearTimeout(poll);
+      controller.abort();
+    });
     const alert = form.querySelector('[role="alert"]');
-    const read = async () => {
-      const args = {account_id: account.account_id};
-      const {configuration} = await execute("GetProviderAccountConfiguration", args);
+    const args = {account_id: account.account_id};
+    async function read() {
+      let configuration;
+      try {
+        ({configuration} = await call("GetProviderAccountConfiguration", args, {signal: controller.signal}));
+      } catch (error) {
+        if (!controller.signal.aborted) alert.textContent = errorText(error);
+        return;
+      }
       if (editor !== view || destroyed) return false;
       if (configuration.status === "loading") {
         alert.textContent = t("正在读取…");
-        poll = setTimeout(() => { if (editor === view) void run(read, false, {errorTarget: alert}); }, 750);
+        poll = setTimeout(read, 750);
         return false;
       }
-      if (configuration.status === "unavailable") throw new Error(t("暂时无法读取账号配置，请稍后重试。"));
+      if (configuration.status === "unavailable") {
+        alert.textContent = t("暂时无法读取账号配置，请稍后重试。");
+        return;
+      }
       alert.textContent = "";
       const current = configuration.model_provider;
       const choices = [...new Set([current, "openai", ...configuration.model_providers].filter(Boolean))];
@@ -1372,9 +1385,8 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
           if (editor === view) view.close();
         }, false, {errorTarget: alert});
       });
-      return false;
-    };
-    void run(read, false, {errorTarget: alert});
+    }
+    void read();
   }
 
   // The use scope is shown to those who manage the backend; others only know they may use it.
