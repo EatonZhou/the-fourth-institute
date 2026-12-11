@@ -11,7 +11,6 @@ from . import maintenance_store as storage
 from ..state_store import get_lineage_data_store
 from ..resident import conversation_stream, held_infos
 from ..resident.handoff import deliver_resident_message
-from ..lineage.human_notifications import create_notification
 
 
 def context(c, item):
@@ -424,34 +423,22 @@ def run(task_id, payload):
     try:
         result = process(database, item)
     except OperationError as exc:
-        # Only a domain failure ends the duty and tells its owner. A code error
+        # Only a terminal domain failure ends the duty here. A code error
         # (ValueError, AttributeError, ...) propagates: the task scanner logs it
         # and retries with backoff, and the deadline's expiry releases the slot.
         from management_common.tasks.attempts import TaskFailure, TaskRetry
-        from .owners import recovery_contact
 
         reason = f"{exc.code}: {exc}"
         if exc.failure_payload()["retryable"]:
             return TaskRetry(min(300, 2 ** min(job["attempts"], 9)), reason)
         logging.getLogger(__name__).warning("Family duty %s failed: %s", task_id, reason)
 
-        def report_failure(c):
-            if not owns(c, item):
-                return
-            family = context(c, item)
-            if family:
-                owner = recovery_contact(family, {"created_by": family["lineage_creator"]})
-                if owner:
-                    create_notification(
-                        family["lineage_id"], title="Family 值守任务失败",
-                        message=f"{item['family_id']} 的 {item['kind']} 任务 {task_id} 失败。{reason}",
-                        recipients=[owner], severity="error", created_by=family["facade"],
-                        notification_id=identity(item, "terminal-failure"),
-                    )
-            if item["kind"] == "recovery":
-                storage.release_slot(c, key, progressing=False)
+        if item["kind"] == "recovery":
+            def release_failed_recovery(c):
+                if owns(c, item):
+                    storage.release_slot(c, key, progressing=False)
 
-        database.write(report_failure)
+            database.write(release_failed_recovery)
         return TaskFailure(reason)
 
     def settle(c):

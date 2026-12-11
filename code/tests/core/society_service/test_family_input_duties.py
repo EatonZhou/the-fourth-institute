@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from management_portal.society_service.family import maintenance_store as store
 from management_portal.society_service.templates.family_duty_sources import emit
 from management_portal.society_service import background_tasks as jobs
+from management_portal.society_service.lineage import human_notifications
 from management_portal.society_service.publication_tasks import run_inline
 
 
@@ -155,7 +156,7 @@ def test_receipt_events_stop_without_human_alert(configured_family, monkeypatch,
 
     alerts = []
     monkeypatch.setattr(maintenance, "send", deliver)
-    monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
+    monkeypatch.setattr(human_notifications, "_notification_transaction", lambda lid: alerts.append(lid))
     for attempt in range(1, 4):
         advance_duty(database, block["id"], rid, mid)
         assert len(sent) == attempt and not alerts
@@ -170,6 +171,40 @@ def test_receipt_events_stop_without_human_alert(configured_family, monkeypatch,
         assert not jobs.current(c, jobs.NOTICE, (block["id"],))
 
 
+def test_terminal_recovery_failure_is_logged_without_human_alert(configured_family, monkeypatch, caplog):
+    from management_common.operation.errors import OperationError
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    lineage_body, block = configured_family
+    fid, family = block["id"], block["family"]
+    rid, mid = family["members"][0], "msg_" + "2" * 32
+    key = (fid, rid, mid, "recovery")
+    database = get_lineage_data_store().database
+
+    def prepare(c):
+        store.enqueue(c, *key)
+        store.reserve(c, fid, rid, mid, "review", family["steward"], 1, "")
+        return jobs.current(c, jobs.DUTY, key)["task_id"]
+
+    def fail_recovery(*args):
+        raise OperationError("Conflicting delivery", code="instruction.idempotency_conflict")
+
+    task_id = database.write(prepare)
+    monkeypatch.setattr(maintenance, "process", fail_recovery)
+    assert run_inline(jobs.DUTY, task_id, maintenance.run)
+    with database.read() as c:
+        row = c.execute(
+            f"SELECT state FROM {jobs.table()} WHERE kind=%s AND task_id=%s",
+            (jobs.DUTY, task_id),
+        ).fetchone()
+        assert row["state"] == "failed"
+        assert not jobs.current(c, jobs.NOTICE, (fid,))
+    assert "instruction.idempotency_conflict" in caplog.text
+    notices = get_lineage_data_store().human_notification_records([lineage_body["lineage_id"]])
+    assert not notices
+
+
 def test_queued_steward_input_waits_without_recovery_alert(monkeypatch):
     from types import SimpleNamespace
 
@@ -178,7 +213,7 @@ def test_queued_steward_input_waits_without_recovery_alert(monkeypatch):
     def unexpected_alert(*args, **kwargs):
         pytest.fail("A waiting input must not notify the user")
 
-    monkeypatch.setattr(maintenance, "create_notification", unexpected_alert)
+    monkeypatch.setattr(human_notifications, "_notification_transaction", unexpected_alert)
     repo = SimpleNamespace(input_statuses_by_id=lambda keys: {keys[0]: {"state": "queued"}})
     item = {"resident_id": "steward", "message_id": "input"}
     family = {"steward": "steward", "facade": "facade"}
@@ -383,7 +418,7 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
         repo.set_input_state(target, notice_ids[-1], "queued")
     alerts = []
     monkeypatch.setattr(maintenance, "send", send)
-    monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
+    monkeypatch.setattr(human_notifications, "_notification_transaction", lambda lid: alerts.append(lid))
     advance_duty(db, block["id"], rid, mid)
     notice_id, = notice_ids
     steward = family["steward"]
@@ -481,7 +516,7 @@ def test_steward_inputs_do_not_wait_behind_unrelated_recovery(configured_family,
     repo.set_input_state(steward, mid, "failed")
     monkeypatch.setattr(repo, "state_snapshots", lambda ids: {k: {"state": {"intake_state": "open"}} for k in ids})
     alerts = []
-    monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
+    monkeypatch.setattr(human_notifications, "_notification_transaction", lambda lid: alerts.append(lid))
     advance_duty(db, block["id"], steward, mid)
     assert not alerts
     assert repo.input_state(steward, mid)["state"] == "failed"
