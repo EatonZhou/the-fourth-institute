@@ -285,6 +285,7 @@ class LineageDataStore:
         with self.database.install_schema() as connection:
             self._initialize(connection)
             install_receipts(connection)
+            program_work_storage.release_held_relay_reads(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             from .lineage import snapshot_cache
             snapshot_cache.install(connection, self.database.schema)

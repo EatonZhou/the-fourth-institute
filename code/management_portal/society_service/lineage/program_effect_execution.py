@@ -631,8 +631,9 @@ class _EffectRun:
         query_needs_review = (not declaration(request.instruction, scope="script").mutates
                               and (entry.get("error") or {}).get("details", {}).get("requires_resolution"))
         if attempt.final_receipt or query_needs_review:
+            reason = "重试只会读回已保存的回执" if attempt.final_receipt else "无法确认调用是否产生了副作用"
             raise lineage_effect_script_journal.ResolutionRequired(
-                f"{request.instruction} 的结果未知，重试只会读回执行方保存的同一张回执，等待人工处置",
+                f"{request.instruction} 的结果未知，{reason}，等待人工处置",
                 details={
                     "activation_key": self.activation_key, "effect_id": self.effect_id,
                     "trigger_path_id": str(self.journal.get("trigger_path_id") or ""),

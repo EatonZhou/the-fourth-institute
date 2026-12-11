@@ -128,3 +128,22 @@ def test_select_writing_function_observed(kernel):
             conn.execute("SELECT pg_temp.record_query()")
         assert evidence.committed
         assert conn.execute("SELECT count(*) FROM query_effect").fetchone()[0] == 1
+
+
+def test_repeatable_context_query_retries_read_admission_after_io(kernel):
+    from dataclasses import replace
+    from management_common.postgres.admission import read_capacity_error
+
+    call = scheduler_call()
+    kernel._catalog = {**kernel._catalog, call.instruction: replace(kernel._catalog[call.instruction], mutates=False)}
+    kernel.binding.repeatable_capacity_reads = frozenset({call.instruction})
+    def read(inv):
+        external_effect_possible()
+        raise read_capacity_error()
+    kernel.binding.handlers[call.instruction] = read
+    first = kernel.execute(call, CONTEXT)
+    assert first.error["commit_state"] == "not_committed"
+    assert first.error["retryable"]
+    assert kernel.store.get(first.instruction_id) is None
+    kernel.binding.handlers[call.instruction] = lambda inv: {"read": True}
+    assert kernel.execute(call, CONTEXT, instruction_id=first.instruction_id).result == {"read": True}

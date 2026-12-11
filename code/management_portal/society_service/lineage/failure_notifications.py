@@ -74,13 +74,13 @@ def ask_resolution(lineage_id: str, wire_id: str, hold: dict) -> None:
     title = "Effect 结果未知，等待处置"
     instruction = hold.get("instruction") or "调用"
     message = (
-        f"Effect {effect_id} 的一次 {instruction} 调用结果未知。重试只会读回执行方保存的同一张回执，"
+        f"Effect {effect_id} 的一次 {instruction} 调用结果未知，"
         f"已经停止重试。这次 Event 留在连线 {wire_id} 上等待处置，连线后面的 Event 照常投递。\n\n"
-        f"请先核对 {instruction} 要改的对象是否已经改变，再在运行面板打开 Trigger Path "
+        f"请先核对 {instruction} 的执行记录和实际结果，再在运行面板打开 Trigger Path "
         f"{hold.get('trigger_path_id') or '（未记录）'}，在这个 Effect 步骤上选“标记成功”或“标记失败”；"
         f"也可以调用 ResolveEffectActivation（lineage_id={lineage_id}，activation_key={key}）。"
         f"处置后这次激活结束，不再执行剩下的调用，也不产生结果 Event。\n\n"
-        f"执行方回执：{hold.get('receipt') or hold.get('error') or '未记录'}\n"
+        f"执行方报告：{hold.get('receipt') or hold.get('error') or '未记录'}\n"
         f"指令 ID：{hold.get('instruction_id') or '未记录'}"
     )[:4000]
     subject = f"effect-resolution:{key}"

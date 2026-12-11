@@ -12,6 +12,8 @@ state.  A failure only affects the failing instruction.
 """
 from __future__ import annotations
 
+from management_common.operation.errors import OperationError
+
 import copy
 import logging
 import secrets
@@ -158,6 +160,9 @@ class OwnerBinding:
 
     # Owners with fully instrumented I/O can also disprove ambiguous I/O failures.
     observed_outcomes: frozenset[str] = frozenset()
+    # Owner-audited lookups whose domain operation is safe to repeat after
+    # database read admission fails, including when their helpers did incidental IO.
+    repeatable_capacity_reads: frozenset[str] = frozenset()
 
     verify_owner_result: dict[str, Callable[[Mapping[str, Any]], bool]] = field(default_factory=dict)
 
@@ -388,6 +393,11 @@ class InstructionKernel:
                     try:
                         result = self.binding.handler(declaration.name)(invocation)
                     except Exception as exc:
+                        if (not declaration.mutates and declaration.name in self.binding.repeatable_capacity_reads
+                                and isinstance(exc, OperationError) and exc.code == "database.busy"
+                                and exc.failure_payload()["commit_state"] == "not_committed" and exc.retryable
+                                and not evidence.committed and not evidence.commit_unconfirmed):
+                            return failed_result(instruction_id, call.instruction, normalize_error(exc))
                         error = _owner_failure(exc, evidence, observed_outcome=declaration.name in self.binding.observed_outcomes)
                         if self.store is not None and error.failure_payload()["commit_state"] == "unknown":
                             try:

@@ -205,3 +205,23 @@ def test_a_resolution_request_without_effect_recipients_asks_the_lineage_admins(
     else:
         assert written == [] and [item["recipients"] for item in notices] == [["CASE-A", "bob"]] * 2
         assert {item["notification_id"] for item in notices} == {"effect-resolution:" + HOLD["activation_key"]}
+
+
+def test_recover_first_relay_read_after_database_busy(primitive_store, monkeypatch):
+    from management_portal.society_service.program_work_storage import release_held_relay_reads
+
+    busy = _Outcome("failed", instruction_id="inst_legacy_read", error={
+        "code": "instruction.owner_unavailable", "message": "busy", "retryable": True,
+        "commit_state": "unknown", "details": {"reason": "database.busy", "requires_resolution": True,
+                                               "receipt_unavailable": True},
+    })
+    lineage_id, calls = _setup(monkeypatch, [lambda: busy, lambda: _Outcome("committed", {})],
+                               script='GetRelayContext resident_id="${event.payload.resident_id}" message_id="fixture"')
+    emitted = lineage_domain.emit_program_manual_event(lineage_id, {"event_source_id": SOURCE, "payload": {"resident_id": "resident_aaaaaaaaaaaa"}}, ACTOR)
+    assert _pending(lineage_id), str(emitted.get("results"))
+    assert _pending(lineage_id)[0]["recovery_blocked"]
+    get_lineage_data_store().database.write(release_held_relay_reads)
+    assert not _pending(lineage_id)[0].get("recovery_blocked")
+    _drain(lineage_id)
+    assert calls == ["GetRelayContext", "GetRelayContext"]
+    assert not _pending(lineage_id)

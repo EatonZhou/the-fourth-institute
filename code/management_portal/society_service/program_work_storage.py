@@ -33,6 +33,31 @@ ITEM_FIELDS = ("event_sources", "event_wires", "component_states", "delivery_pro
 LOGGER = logging.getLogger(__name__)
 
 
+def release_held_relay_reads(connection):
+    """Repair old holds where the first and only call was a busy request lookup.
+
+    Keep the occurrence, call journal, instruction ID, and original caller.
+    The dispatcher reclaims the same delivery using the normal recovery policy.
+    """
+    connection.execute("""
+        UPDATE lineage_program_work w SET payload = w.payload - 'recovery_blocked'
+          FROM effect_work e
+         WHERE w.collection='event_wires'
+           AND w.payload->'recovery_blocked'->>'instruction'='GetRelayContext'
+           AND e.lineage_id=w.lineage_id
+           AND e.activation_key=w.payload->'recovery_blocked'->>'activation_key'
+           AND e.checkpoint_json->>'status'='running'
+           AND e.checkpoint_json->>'source_wire_id'=w.key
+           AND e.checkpoint_json->>'event_id'=w.payload->'event'->>'id'
+           AND (e.checkpoint_json->'calls') - 'c1'='{}'::jsonb
+           AND e.checkpoint_json->'calls'->'c1'->>'instruction_id'
+               =w.payload->'recovery_blocked'->>'instruction_id'
+           AND e.checkpoint_json->'calls'->'c1' @> '{"instruction":"GetRelayContext","status":"unresolved",
+                 "error":{"code":"instruction.owner_unavailable","commit_state":"unknown","retryable":true,
+                          "details":{"reason":"database.busy","receipt_unavailable":true}}}'::jsonb
+    """)
+
+
 def recovery_lineage_ids(connection: Any) -> set[str]:
     """Discover pending Program deliveries without opening idle definitions."""
     return {row["lineage_id"] for row in connection.execute("""
