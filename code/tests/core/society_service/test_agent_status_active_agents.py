@@ -728,8 +728,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
         with (
             mock.patch.object(resident_catalog, "get_catalog", return_value=catalog),
             mock.patch.object(
-                active_agent_projection.resident_protocol,
-                "read_resident_activity",
+                active_agent_projection.conversation_stream.get_repository().projection,
+                "runboard_activity",
                 side_effect=lambda resident_ids: {
                     resident_id: activities[resident_id]
                     for resident_id in resident_ids
@@ -835,8 +835,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 return_value=catalog,
             ),
             mock.patch.object(
-                active_agent_projection.resident_protocol,
-                "read_resident_activity",
+                active_agent_projection.conversation_stream.get_repository().projection,
+                "runboard_activity",
                 side_effect=lambda resident_ids: {
                     resident_id: activities[resident_id]
                     for resident_id in resident_ids
@@ -900,7 +900,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         waiting_id = records[-1]["resident_id"]
         with (
             mock.patch.object(resident_catalog, "get_catalog", return_value=catalog),
-            mock.patch.object(active_agent_projection.resident_protocol, "read_resident_activity", return_value=activities),
+            mock.patch.object(active_agent_projection.conversation_stream.get_repository().projection, "runboard_activity", return_value=activities),
             mock.patch.object(active_agent_projection, "_resident_account_id", return_value="zero"),
             mock.patch.object(active_agent_projection, "_capacity_snapshot", return_value=(50, {"zero": 50})),
             mock.patch.object(active_agent_projection, "get_avatar", return_value=None),
@@ -953,8 +953,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 return_value=catalog,
             ),
             mock.patch.object(
-                active_agent_projection.resident_protocol,
-                "read_resident_activity",
+                active_agent_projection.conversation_stream.get_repository().projection,
+                "runboard_activity",
                 side_effect=lambda _resident_ids: current,
             ),
             mock.patch.object(
@@ -1298,3 +1298,31 @@ class ActiveAgentStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_runboard_reads_message_ids_without_hydrating_chat(tmp_path, monkeypatch):
+    """A large waiting message and its group members count as one run on Home."""
+    from psycopg.types.json import Jsonb
+    from tests.support.conversation_projection_authority_test_support import RESIDENT, _message, _repository
+
+    repository = _repository(tmp_path)
+    payload = _message("waiting", "x" * 1_000_000, "2026-08-23T00:00:00Z")
+    with repository.state_store.database.transaction() as connection:
+        connection.execute("INSERT INTO conversation_states (resident_id,state_json) VALUES (%s,%s)",
+                           (RESIDENT, Jsonb({"work_state": "queued", "work_phase": "starting_session",
+                                             "active_message_id": "starting"})))
+        for position, (message_id, place) in enumerate([("waiting", "queue"), ("member", "group"), ("later", "queue")]):
+            connection.execute(
+                "INSERT INTO resident_mailbox(resident_id,message_id,place,position,group_id,accepted_at,"
+                "updated_at,message_json,item_json) VALUES (%s,%s,%s,%s,%s,now(),now(),%s,%s)",
+                (RESIDENT, message_id, place, position, "waiting" if place == "group" else "",
+                 Jsonb({**payload, "message_id": message_id}),
+                 Jsonb({"user_message_id": message_id, "input_message": {**payload, "message_id": message_id}})),
+            )
+    def unexpected(*args):
+        raise AssertionError("Home opened a chat projection or message")
+    monkeypatch.setattr(repository, "current_projections", unexpected)
+    monkeypatch.setattr(repository, "public_message", unexpected)
+    activity = repository.projection.runboard_activity([RESIDENT])[RESIDENT]
+    assert activity == {"status": "queued", "work_phase": "starting_session", "message_id": "starting",
+                        "queued_messages": [{"message_id": "waiting"}, {"message_id": "later"}]}

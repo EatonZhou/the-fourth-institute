@@ -92,7 +92,7 @@ def test_home_and_backpack_share_avatar_after_authorization_across_viewers(monke
     catalog.state_store.resident_work_ids.return_value = [RESIDENT]
     monkeypatch.setattr(active_agent_projection.resident_catalog, "get_catalog", lambda: catalog)
     message = {"message_id": "initial", "author_id": "alice"}
-    monkeypatch.setattr(active_agent_projection.resident_protocol, "read_resident_activity", lambda _: {RESIDENT: {"status": "running", "active_message": dict(message), "queued_messages": [{"message_id": "queued"}]}})
+    monkeypatch.setattr(active_agent_projection.conversation_stream.get_repository().projection, "runboard_activity", lambda _: {RESIDENT: {"status": "running", "active_message": dict(message), "queued_messages": [{"message_id": "queued"}]}})
     monkeypatch.setattr(active_agent_projection, "_capacity_snapshot", lambda: (4, {}))
     monkeypatch.setattr(active_agent_projection, "_resident_account_id", lambda _: "zero")
     from management_portal import permission_system

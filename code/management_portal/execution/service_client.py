@@ -171,6 +171,9 @@ class ExecutionService:
         result = self.client.request("runtime.catalog", {"account_id": account_id, "backend": backend, "include_backends": include_backends})
         return result if isinstance(result, dict) else {}
 
+    def account_capacities(self) -> dict[str, Any]:
+        return self.client.request("accounts.list", {"capacity_only": True})
+
     def account_usage(self) -> dict[str, Any]:
         return self.client.request("accounts.usage", {})
 

@@ -196,6 +196,8 @@
     };
     const invalidate = ({ delay = 0 } = {}) => {
       if (stopped) return;
+      // Activity streams may change faster than their debounce interval.
+      if (options.keepInvalidationDeadline && pendingInvalidation && timer !== null) return;
       pendingInvalidation = true;
       pendingInvalidationDelay = Math.max(
         pendingInvalidationDelay,

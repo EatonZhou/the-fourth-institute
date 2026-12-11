@@ -209,6 +209,12 @@ def account_usage(server: Any, params: dict[str, Any]) -> Any:
 
 
 def list_accounts(server: Any, params: dict[str, Any]) -> Any:
+    if params.get("capacity_only"):
+        with server.scheduler.database.read() as connection:
+            configuration = server.scheduler.capacity.configuration(connection)
+        return {"accounts": [{"account_id": account.account_id,
+                              "max_concurrency": configuration.limit(account.capacity_key)}
+                             for account in server.accounts.accounts()]}
     if params.get("quota_account_id"):
         server.quota_monitor.request_account_quota(params["quota_account_id"])
     if params.get("force_refresh"):

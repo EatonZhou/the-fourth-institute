@@ -10,7 +10,7 @@ from management_portal.execution.accounts.accounts import shared_account_configu
 from management_portal.notifications.subjects import business_projection_subject
 from management_portal.society_service.resident.avatar import get_avatar, projection_fields, SPRITE_RARITIES
 
-from . import execution_client; from .resident import backend as resident_backend, catalog as resident_catalog, protocol as resident_protocol
+from . import execution_client; from .resident import backend as resident_backend, catalog as resident_catalog, conversation_stream
 from management_common.clock import utc_now_iso
 
 LOGGER = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ def _run_sort_key(run: dict[str, Any]) -> tuple[str, int, str, str, str]:
 
 def _capacity_snapshot() -> tuple[int, dict[str, int]]:
     try:
-        accounts = execution_client.service().accounts().get("accounts", [])
+        accounts = execution_client.service().account_capacities().get("accounts", [])
         account_limits = {item["account_id"]: max(1, int(item.get("max_concurrency") or 1)) for item in accounts}
         return max(1, sum(account_limits.values())), account_limits
     except Exception:
@@ -148,7 +148,7 @@ def collect(*, actor: str = "") -> dict[str, Any]:
     records = catalog.get_identity_records(catalog.state_store.resident_work_ids())
     errors: list[str] = []
     try:
-        activity = resident_protocol.read_resident_activity(
+        activity = conversation_stream.get_repository().projection.runboard_activity(
             str(record.get("resident_id") or "")
             for record in records
             if str(record.get("resident_id") or "")

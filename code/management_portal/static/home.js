@@ -27,6 +27,7 @@ let activeResidentStateSignature = "";
 let activeResidentStateFrame = 0;
 let activeAgentStatusRefresh = null;
 let activeAgentStatusRetryAttempt = 0;
+let awaitingFirstActivitySnapshot = false;
 let agentStatusRunboardHtml = "";
 const homeRoute = window.PortalHomeComponents.resolveRoute(window.location.search);
 
@@ -193,6 +194,9 @@ function activeAgentStatusNextDelay(_data, error) {
     return delay;
   }
   activeAgentStatusRetryAttempt = 0;
+  const firstColdRead = !awaitingFirstActivitySnapshot && _data?.ready === false;
+  awaitingFirstActivitySnapshot = _data?.ready === false;
+  if (firstColdRead) return 150;
   return activeAgentStatusNeedsRetry() ? ACTIVE_AGENT_STATUS_LOADING_RETRY_MS : null;
 }
 
@@ -283,6 +287,7 @@ function ensureAgentStatusRefresh() {
 function ensureActiveAgentStatusRefresh() {
   if (activeAgentStatusRefresh) return activeAgentStatusRefresh;
   activeAgentStatusRefresh = window.PortalRefreshCoordinator.create({
+    keepInvalidationDeadline: true,
     key: () => `home-active-agents:${portalUsername || "anonymous"}`,
     interval: 300000,
     pauseWhenHidden: true,
@@ -417,6 +422,7 @@ function connectAgentStatus({ context, signal }) {
     activeAgentStatusRefresh?.destroy?.();
     agentStatusRefresh = null;
     activeAgentStatus = null;
+    awaitingFirstActivitySnapshot = false;
     agentStatusData = null;
     agentStatusSummaryLoaded = false;
     activeAgentStatusRefresh = null;

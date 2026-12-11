@@ -167,3 +167,16 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
             assert 'account_facts' not in item
     assert calls == [False, False]
     assert case.counts == {'registration': 2, 'batch': 2, 'single': 0, 'probe': 0}
+
+
+def test_capacity_only_reads_scheduler_limits_without_monitor():
+    from contextlib import nullcontext
+    from management_portal.execution import service_rpc
+    from management_portal.execution.service import ExecutionService
+
+    account = NS(account_id="fixture", capacity_key="partition")
+    scheduler = NS(database=NS(read=nullcontext), capacity=NS(
+        configuration=lambda connection: NS(limit={"partition": 7}.__getitem__)))
+    server = NS(scheduler=scheduler, accounts=NS(accounts=lambda: [account]))
+    service = ExecutionService(client=NS(request=lambda method, params: service_rpc.list_accounts(server, params)))
+    assert service.account_capacities() == {"accounts": [{"account_id": "fixture", "max_concurrency": 7}]}

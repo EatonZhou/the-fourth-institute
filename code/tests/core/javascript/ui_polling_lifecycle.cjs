@@ -109,4 +109,24 @@ async function todos() {
     assert.equal(h.intervals.size, 0);
   } finally { view.destroy(); h.dom.window.close(); }
 }
-(async () => { await instances(); await todos(); console.log('PASS instance/Todo network polling lifecycle'); })().catch(error => { console.error(error); process.exitCode = 1; });
+async function activityDeadline() {
+  const h = fixture();
+  h.load('portal_refresh_coordinator.js');
+  let reads = 0;
+  const owner = h.w.PortalRefreshCoordinator.create({
+    keepInvalidationDeadline: true,
+    fetch: () => ({ready: ++reads > 1}),
+    nextDelay: data => data.ready ? null : 150,
+  });
+  try {
+    owner.start();
+    await owner.refresh();
+    const firstRetry = [...h.timers.keys()];
+    assert.equal(firstRetry.length, 1);
+    for (let event = 0; event < 10; event++) owner.invalidate({delay: 1500});
+    assert.deepEqual([...h.timers.keys()], firstRetry, 'resident events preserve the cold read deadline');
+    await h.tick();
+    assert.equal(reads, 2);
+  } finally { owner.destroy(); h.dom.window.close(); }
+}
+(async () => { await activityDeadline(); await instances(); await todos(); console.log('PASS instance/Todo network polling lifecycle'); })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -609,7 +609,7 @@ def test_active_projection_skips_idle_bindings_and_rechecks_state_and_permission
         permission_reads.append((list(ids), actor))
         return set(ids) & permitted
 
-    monkeypatch.setattr(active_agent_projection.resident_protocol, "read_resident_activity", read_activity)
+    monkeypatch.setattr(active_agent_projection.conversation_stream.get_repository().projection, "runboard_activity", read_activity)
     monkeypatch.setattr(active_agent_projection, "_resident_account_id", read_account)
     from management_portal import permission_system
     monkeypatch.setattr(permission_system, 'readable_ids', readable)

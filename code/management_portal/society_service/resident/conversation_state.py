@@ -270,6 +270,31 @@ class ConversationProjection:
             for resident_id in queues
         }
 
+    def runboard_activity(self, resident_ids):
+        """Read the published work state and waiting IDs without opening any message."""
+        selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
+        if not selected:
+            return {}
+        with self.state_store.database.read() as connection:
+            rows = connection.execute(
+                "SELECT c.resident_id, c.state_json, m.message_id FROM conversation_states c "
+                "JOIN residents r USING (resident_id) "
+                "LEFT JOIN resident_mailbox m ON m.resident_id=c.resident_id AND m.place='queue' "
+                "WHERE c.resident_id=ANY(%s) ORDER BY c.resident_id,m.position",
+                (selected,),
+            ).fetchall()
+        activities = {}
+        for row in rows:
+            rid = row["resident_id"]
+            if rid not in activities:
+                state = normalized_state(row["state_json"] or {}, strict=False)
+                activities[rid] = {"status": state["work_state"], "work_phase": state.get("work_phase", ""),
+                                   "message_id": state["active_message_id"], "queued_messages": []}
+            activity = activities[rid]
+            if row["message_id"] and activity["status"] in {"queued", "running", "stopping"}:
+                activity["queued_messages"].append({"message_id": row["message_id"]})
+        return activities
+
     def states(self, resident_ids):
         """Derive work from the active turn/queue and intake from the Resident."""
         from . import execution_storage as resident_execution_storage
