@@ -47,7 +47,7 @@ def persist_provider_compaction(
     segment_id = stable_segment_id(
         "provider-compaction",
         operation_id,
-        canonical_json_digest(canonical_content, compact=False),
+        provider_compaction_ref or canonical_json_digest(canonical_content, compact=False),
     )
     if segment_id in skip_segment_ids:
         return segment_id, False

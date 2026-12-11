@@ -21,6 +21,8 @@ from .codex.app_server_mcp import echoes_mcp_credential
 from .codex_app_server_protocol import (
     CodexAppServerError,
     CodexAppServerUnavailable,
+    CodexRequestContextOverflow,
+    CodexRemoteCompactOverflow,
     CodexRequestTimeouts,
     CodexThreadNotFound,
     CodexThreadWriterBusy,
@@ -182,7 +184,7 @@ class CodexRpcConnection:
                 cancellation_requested=cancellation_requested,
             )
         request_id = self._next_request_id()
-        pending = PendingRequest()
+        pending = PendingRequest(method=method)
         with self._state_lock:
             self._pending[request_id] = pending
         try:
@@ -284,13 +286,13 @@ class CodexRpcConnection:
         if not pending:
             return
         if isinstance(message.get("error"), dict):
-            pending.error = self._response_error(message["error"])
+            pending.error = self._response_error(message["error"], method=pending.method)
         else:
             pending.result = message.get("result") if isinstance(message.get("result"), dict) else {}
         pending.event.set()
 
     @staticmethod
-    def _response_error(error: dict[str, Any]) -> BaseException:
+    def _response_error(error: dict[str, Any], *, method: str = "") -> BaseException:
         provider_error = terminal_turn_error("", {
             "status": "failed", "error": error,
         })
@@ -298,10 +300,18 @@ class CodexRpcConnection:
             "Codex app-server request failed: "
             f"{error.get('message') or error}"
         )
+        if getattr(provider_error, "error_details", {}).get("retryable") is False:
+            return provider_error
+        if method in {"turn/start", "thread/inject_items"}:
+            detail = error.get("data")
+            if isinstance(detail, dict) and not isinstance(provider_error, CodexRemoteCompactOverflow):
+                provider_error_detail = terminal_turn_error("", {"status": "failed", "error": detail})
+            else:
+                provider_error_detail = provider_error
+            if isinstance(provider_error_detail, CodexRemoteCompactOverflow):
+                return CodexRequestContextOverflow(f"{error_message}: {provider_error_detail}")
         return (
-            provider_error
-            if getattr(provider_error, "error_details", {}).get("retryable") is False
-            else CodexThreadWriterBusy(error_message)
+            CodexThreadWriterBusy(error_message)
             if is_loaded_thread_writer_conflict(error_message)
             else CodexAppServerError(error_message)
         )

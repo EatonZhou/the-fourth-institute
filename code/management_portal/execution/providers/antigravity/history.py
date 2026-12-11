@@ -126,18 +126,9 @@ def _native_tail(env, sid):
     return row[0], _native_error_message(row[3]) if row[1:3] == (17, 3) else None
 
 
-def _latest_checkpoint(env, sid):
-    """Read the committed Cortex checkpoint, never a model reply or a usage estimate."""
-    if not sid or Path(sid).name != sid:
-        raise ValueError("Invalid Antigravity session ID")
-    db = Path(env["GEMINI_HOME"]) / "antigravity-acp" / "conversations" / f"{sid}.db"
-    with closing(sqlite3.connect(db.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)) as conn:
-        row = conn.execute("SELECT idx, step_payload FROM steps WHERE step_type=23 AND status=3 "
-                           "ORDER BY idx DESC LIMIT 1").fetchone()
-    if not row:
-        return None
+def _checkpoint(sid, idx, payload):
     # CortexStep.checkpoint (30), checkpoint summary (5) and metadata.created_at (5/1).
-    fields = {k: v for k, wire, v in _pb_fields(row[1]) if wire == 2}
+    fields = {k: v for k, wire, v in _pb_fields(payload) if wire == 2}
     checkpoint = dict((k, v) for k, wire, v in _pb_fields(fields[30]) if wire == 2)
     summary = checkpoint[5].decode("utf-8").strip()
     metadata = {k: v for k, wire, v in _pb_fields(fields[5]) if wire == 2}
@@ -145,4 +136,28 @@ def _latest_checkpoint(env, sid):
     created = datetime.fromtimestamp(timestamp[1] + timestamp.get(2, 0) / 1e9, timezone.utc).isoformat()
     if not summary:
         raise ValueError("Empty Antigravity checkpoint summary")
-    return NativeCompaction(f"{sid}:checkpoint:{row[0]}", created, created, summary_history(summary))
+    return NativeCompaction(f"{sid}:checkpoint:{idx}", created, created, summary_history(summary))
+
+
+def _checkpoint_rows(env, sid, after_idx, *, latest=False):
+    if not sid or Path(sid).name != sid:
+        raise ValueError("Invalid Antigravity session ID")
+    db = Path(env["GEMINI_HOME"]) / "antigravity-acp" / "conversations" / f"{sid}.db"
+    if not db.is_file():
+        return []
+    order = "DESC LIMIT 1" if latest else "ASC"
+    with closing(sqlite3.connect(db.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)) as conn:
+        return conn.execute(
+            "SELECT idx, step_payload FROM steps WHERE idx > ? AND step_type=23 AND status=3 "
+            f"ORDER BY idx {order}", (after_idx,),
+        ).fetchall()
+
+
+def _committed_checkpoints(env, sid, after_idx):
+    for idx, payload in _checkpoint_rows(env, sid, after_idx):
+        yield idx, _checkpoint(sid, idx, payload)
+
+
+def _latest_checkpoint(env, sid):
+    rows = _checkpoint_rows(env, sid, -1, latest=True)
+    return _checkpoint(sid, *rows[0]) if rows else None

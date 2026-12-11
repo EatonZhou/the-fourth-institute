@@ -9,7 +9,6 @@ from management_common.canonical_json import canonical_json_digest
 import hashlib
 from typing import Any, Callable, Mapping, Sequence
 
-from ...agent_data_contract import CodexHistoryBudgetExceeded
 from ...agent_data.data_store import AgentDataStore, get_agent_data_store, stable_segment_id
 from .history import response_items_from_segments
 from ...harness.history import approximate_value_tokens
@@ -20,31 +19,26 @@ def effective_segments(segments):
     return segments[start:]
 
 
-def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0, compact=None):
-    """Size the wire history before recording an irreversible append intent."""
-    limit = window * 9 // 10 - input_tokens
-    budget = limit - previous_tokens
-    tokens = approximate_value_tokens(items)
-    if not window or tokens <= budget:
-        return items, tokens, ""
-    if not automatic:
-        raise CodexHistoryBudgetExceeded(previous_tokens + tokens, max(0, limit))
-    from .overflow_compaction import archived_tool_outputs, project_append_edits
-    items = archived_tool_outputs(items)
-    tokens = approximate_value_tokens(items)
-    if tokens <= budget:
-        return items, tokens, "archived_tool_outputs"
-    items = project_append_edits(items, include_replacements=True)
-    tokens = approximate_value_tokens(items)
-    if tokens <= budget:
-        return items, tokens, "archived_outputs_and_edits_v2"
-    if budget <= 0 or compact is None:
-        raise RuntimeError("Codex has no capacity for automatic history compaction")
-    items = compact(items, budget)
-    tokens = approximate_value_tokens(items)
-    if tokens > budget:
-        raise RuntimeError("Native compaction did not fit the automatic import window")
-    return items, tokens, "native_compaction"
+def _prefix(segments, budget):
+    """Choose a whole-segment prefix, keeping tool requests with their results."""
+    length = 0
+    end = 0
+    calls = set()
+    for index, segment in enumerate(segments, 1):
+        items = response_items_from_segments([segment])
+        length += approximate_value_tokens(items)
+        for item in items:
+            if item["type"] in {"function_call", "custom_tool_call"}:
+                calls.add(item["call_id"])
+            elif item["type"] in {"function_call_output", "custom_tool_call_output"}:
+                calls.discard(item["call_id"])
+        if end and length > budget:
+            break
+        if not calls:
+            end = index
+    if not end:
+        raise ValueError("Cannot compact an incomplete tool exchange")
+    return segments[:end]
 
 
 class CodexHistoryDelivery:
@@ -53,13 +47,13 @@ class CodexHistoryDelivery:
         agent_id: str, actor: str, execution_id: str,
         send: Callable[[str, list[dict[str, Any]]], None],
         store: AgentDataStore | None = None,
-        context_window_tokens: int = 0, automatic: bool = False, input_tokens: int = 0, compact=None,
+        context_window_tokens: int = 0, automatic: bool = False, input_tokens: int = 0,
     ) -> None:
         self.automatic = automatic
         self.input_tokens = input_tokens
-        self.compact = compact
         self.store = store or get_agent_data_store()
         self.references = list(references)
+        self.remaining_references = list(references)
         self.route_id = route_id
         self.agent_id = agent_id
         self.actor = actor
@@ -80,8 +74,6 @@ class CodexHistoryDelivery:
         # batches have consecutive slots under the same thread execution lock.
         key = hashlib.sha256(f"codex\0{self.route_id}\0{thread_id}".encode()).hexdigest()[:32]
         delivered = []
-        previous_tokens = 0
-        unmeasured = []
         batch = 0
         while True:
             slot = key if batch == 0 else f"{key}_{batch}"
@@ -94,10 +86,6 @@ class CodexHistoryDelivery:
             delivered.extend(content["segments"])
             if content.get("checkpoint_segment_id"):
                 delivered.append({"segment_id": content["checkpoint_segment_id"]})
-            if "estimated_tokens" in content:
-                previous_tokens += content["estimated_tokens"]
-            else:
-                unmeasured.extend(content["segments"])
             batch += 1
         intent = self._read(intent_id)
         if intent and intent["content"].get("state") == "resolution_required":
@@ -120,27 +108,17 @@ class CodexHistoryDelivery:
         if not pending:
             return
         segments = self.store.fork_context_segments(pending)
-        if self.automatic:
-            segments = effective_segments(segments)
+        segments = effective_segments(segments)
         start = len(pending) - len(segments)
         items = response_items_from_segments(segments)
         if not items:
             return  # No provider append or acknowledgement is needed for display-only history.
-        if unmeasured and self.context_window_tokens:
-            previous_tokens += approximate_value_tokens(response_items_from_segments(
-                self.store.fork_context_segments(unmeasured)))
-        items, tokens, projection = fit_import(
-            items, self.context_window_tokens, automatic=self.automatic,
-            previous_tokens=previous_tokens, input_tokens=self.input_tokens,
-            compact=self.compact,
-        )
         digest = canonical_json_digest(items)
         evidence = {
             "provider": "codex", "backend_route_id": self.route_id,
             "backend_session_id": thread_id, "history_sha256": digest,
-            "segments": pending, "estimated_tokens": tokens,
+            "segments": pending, "estimated_tokens": approximate_value_tokens(items),
             "window_start_segment_id": pending[start]["segment_id"],
-            **({"projection": projection} if projection else {}),
         }
 
         def record(identity: str, state: str) -> None:
@@ -152,18 +130,55 @@ class CodexHistoryDelivery:
                 execution_id=self.execution_id,
             )
 
-        if projection == "native_compaction":
-            checkpoint = stable_segment_id("codex-import-compaction", intent_id,
-                                           canonical_json_digest(pending[start:]), digest)
-            with self.store.database.transaction():
-                offset = self.store.contexts.insert_import_checkpoint(
-                    self.agent_id, source_ids=[ref["segment_id"] for ref in pending[start:]],
-                    segment_id=checkpoint, items=items, serialize=response_items_from_segments,
-                    actor=self.actor, execution_id=self.execution_id,
-                )
-                evidence.update(checkpoint_segment_id=checkpoint, checkpoint_item_offset=offset)
-                record(intent_id, "requested")
-        else:
-            record(intent_id, "requested")
+        record(intent_id, "requested")
         self.send(thread_id, items)
         record(receipt_id, "acknowledged")
+
+    def source_model(self):
+        ids = [ref["segment_id"] for ref in self.references]
+        return self.store.contexts.source_model(ids)
+
+    def compact_prefix(self, window_tokens, compact, *, attempt_id):
+        """After a confirmed overflow, replace one prefix of the frozen source window."""
+        if not attempt_id or window_tokens <= 0:
+            raise ValueError("Missing native overflow identity or model window")
+        refs = self.references
+        key = stable_segment_id("codex-prefix", self.execution_id, canonical_json_digest(refs))
+        generation = 0
+        while True:
+            identity = f"{key}_{generation}"
+            receipt = self._read(identity)
+            if not receipt:
+                break
+            entry = receipt["content"]
+            refs = entry["remaining"]
+            if entry["attempt_id"] == attempt_id:
+                self.remaining_references = refs
+                return response_items_from_segments(self.store.fork_context_segments(refs))
+            generation += 1
+        segments = effective_segments(self.store.fork_context_segments(refs))
+        if not segments or len(segments) == 1 and segments[0]["segment_type"] == "compaction":
+            raise ValueError("Codex rejected a window containing only the latest checkpoint")
+        prefix = _prefix(segments, max(1, window_tokens * 9 // 10 - self.input_tokens))
+        if len(prefix) == 1 and prefix[0]["segment_type"] == "compaction":
+            raise ValueError("Codex overflow recovery cannot advance beyond the latest checkpoint")
+        items = response_items_from_segments(prefix)
+        replacement = compact(items)
+        if not replacement or not any(item.get("type") == "compaction" for item in replacement):
+            raise ValueError("Native compaction did not return a checkpoint")
+        if replacement == items:
+            raise ValueError("Native compaction returned the rejected prefix unchanged")
+        checkpoint = stable_segment_id("codex-prefix-checkpoint", identity)
+        tail_start = len(refs) - len(segments) + len(prefix)
+        remaining = [{"segment_id": checkpoint}, *refs[tail_start:]]
+        with self.store.database.transaction():
+            self.store.contexts.insert_import_checkpoint(
+                self.agent_id, source_ids=[s["segment_id"] for s in prefix], segment_id=checkpoint,
+                items=replacement, serialize=response_items_from_segments, actor=self.actor,
+                execution_id=self.execution_id)
+            self.store.put_operation_record(segment_id=identity, segment_type="harness",
+                content={"attempt_id": attempt_id, "remaining": remaining}, content_type="application/json",
+                metadata={"kind": "codex_prefix_recovery"}, created_by_actor_ref=self.actor,
+                created_by_agent_id=self.agent_id, execution_id=self.execution_id)
+        self.remaining_references = remaining
+        return response_items_from_segments(self.store.fork_context_segments(remaining))

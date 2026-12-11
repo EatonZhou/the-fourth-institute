@@ -61,7 +61,7 @@ Resident Menu、Chat 运行摘要和 Family 成员共用运行设置面板。只
 
 preserve 继承 canonical trace 的完整有效窗口，遵守已有压缩与清空边界，保留工具调用和结果。上下文校验、Segment 引用及首次输入种子复用原 Fork，不另建有界摘要实现。新迁移拒绝 native、local、smart、compact、visible、fresh；清空和压缩继续使用各自入口。Fork 的选择与交付合同见 [Resident Fork 的上下文继承与 Provider 选择](../providers/resident-fork.md)。
 
-Codex 分批压缩导入历史时，原输入的执行活动显示当前批次、总批数及压缩状态，随后继续处理原输入。
+Codex 在新会话先投递冻结的有效窗口（最近压缩点及其后的片段）。首次导入保留原工具输入、输出和顺序。只有目标原生会话报告上下文超限才核对来源模型。同模型超限记录为迁移异常；异模型按目标窗口估算一个完整前缀，使用原生压缩生成检查点，在原 trace 中紧接该前缀插入，再用新检查点与原尾段重试。再次真实超限时才继续压缩；单独一个检查点仍放不下时返回诊断。
 
 Fork 和账号切换都注入目标自己的 Portal 核心规则、身份及既有配置。切换不重投失败或结果不明的旧输入，不重新执行历史工具。已提交的旧初始化和 compact/visible 材料继续按既有恢复协议处理；尚未送达的 native/local 记录使用完整 canonical 窗口。
 

@@ -20,7 +20,7 @@ from . import cli as antigravity_cli
 from ...backend_contracts import BackendResult
 from ...context.seed import context_seed, quote_context_seed, seed_reached_provider
 from ...native.harness_tools import prepare_tools
-from .history import _read_steps, _latest_checkpoint, _native_tail
+from .history import _read_steps, _committed_checkpoints, _native_tail
 from ..turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
 from ...resident.capability_assembly import require_offered_tools
 from ...native.socket_backend import _report_tool_events, _observe_tool_edit_artifacts, record_native_compaction
@@ -118,6 +118,9 @@ class _CliTurn:
         self.context_usage = {}
         self.context_window = 0
         self.start_idx = -1
+        self.checkpoint_cursor = None
+        self.checkpoint_recorded = False
+        self.checkpoint_lock = threading.Lock()
         self.command_list_received = threading.Event()
         self.compact_offered = False
 
@@ -195,6 +198,7 @@ class _CliTurn:
             if merged.get("status") == "completed":
                 self.complete_tool(tool_id, merged)
         elif kind == "usage_update":
+            self.record_checkpoints()
             _, steps = _read_steps(self.env, self.sid, self.start_idx)
             used = int(item.get("used", 0))
             step_usage = steps[-1] if steps and not self.compact else ({"input_tokens": used} if used > 0 else {})
@@ -205,6 +209,16 @@ class _CliTurn:
                     "context": {_CAMEL_KEYS[k]: v for k, v in step_usage.items() if k in _CAMEL_KEYS and v > 0},
                     "modelContextWindow": self.context_window,
                 })
+
+    def record_checkpoints(self):
+        with self.checkpoint_lock:
+            if self.checkpoint_cursor is None:
+                return
+            for idx, checkpoint in _committed_checkpoints(self.env, self.sid, self.checkpoint_cursor):
+                record_native_compaction(self.context, provider=self.provider_id, backend_session_id=self.sid,
+                                         backend_route_id=self.route, compaction=checkpoint)
+                self.checkpoint_cursor = idx
+                self.checkpoint_recorded = True
 
     def finish(self, result, model, catalog):
         self.accept()
@@ -403,7 +417,6 @@ class AntigravityCliBackend:
             if compact:
                 if not turn.command_list_received.wait(8) or not turn.compact_offered:
                     raise ValueError("This Antigravity session did not advertise /compact")
-                previous_checkpoint = _latest_checkpoint(env, turn.sid)
                 prompt = [{"type": "text", "text": "/compact"}]
             turn.start_idx, _ = _read_steps(env, turn.sid)
             turn.portal_only = portal_only
@@ -411,20 +424,15 @@ class AntigravityCliBackend:
             if compact:
                 if response.get("stopReason") != "end_turn":
                     raise RuntimeError("Antigravity compaction did not finish")
-                checkpoint = _latest_checkpoint(env, turn.sid)
-                if not checkpoint or (previous_checkpoint and previous_checkpoint.ref == checkpoint.ref):
+                if not turn.checkpoint_recorded:
                     raise RuntimeError("Antigravity did not commit a new context checkpoint")
-                record_native_compaction(context, provider=self.provider_id, backend_session_id=turn.sid,
-                                         backend_route_id=route, compaction=checkpoint)
             return turn.finish(response, model, catalog)
 
     def prompt(self, client, turn, content):
         key = turn.route, turn.sid, turn.turn_id
-        turn.context.set_provider_recovery_state({"phase": "prompt_sent", "turn_id": turn.turn_id, "session_id": turn.sid})
         turn.context.set_interrupt_target(turn.sid, turn.turn_id, turn.route)
         with self._lock:
             self._active[key] = client
-        turn.active_turn = True
         try:
             def steer(turn_id, items, control_id):
                 if turn_id != turn.turn_id:
@@ -452,12 +460,27 @@ class AntigravityCliBackend:
                     turn.input_pump = stack.enter_context(TurnInputPump(context=turn.context,
                         event_processor=getattr(turn.invocation, "provider_event_processor", None), deliver=steer, settle_inflight=True))
                 baseline = _native_tail(turn.env, turn.sid)
-                result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": content},
-                                     timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
+                if baseline is None:
+                    raise RuntimeError("Antigravity native step boundary unavailable before prompt")
+                turn.checkpoint_cursor = baseline[0]
+                turn.context.set_provider_recovery_state({
+                    "phase": "prompt_sent", "turn_id": turn.turn_id, "session_id": turn.sid,
+                })
+                turn.active_turn = True
+                try:
+                    result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": content},
+                                         timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
+                except Exception as exc:
+                    try:
+                        turn.record_checkpoints()
+                    except Exception as checkpoint_error:
+                        exc.add_note(f"Antigravity checkpoint capture also failed: {checkpoint_error}")
+                    raise
+                turn.record_checkpoints()
             if canonical_status_spelling(str(result.get("stopReason") or "")) == "cancelled" or turn.context.is_cancelled():
                 raise InterruptedError("Antigravity turn cancelled")
             tail = _native_tail(turn.env, turn.sid)
-            if baseline is not None and tail is not None and tail[0] > baseline[0] and tail[1]:
+            if tail is not None and tail[0] > baseline[0] and tail[1]:
                 turn.accept()
                 raise RuntimeError(tail[1])
             if turn.request.operation == "turn" and (turn.after_tool or not "".join(turn.text_parts).strip()):

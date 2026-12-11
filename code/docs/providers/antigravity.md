@@ -6,6 +6,8 @@ Antigravity 是独立的 Agent Backend，使用 Google 官方 Antigravity ACP �
 
 Provider 按统一能力协议声明 create、turn、compact、release、模型选择、权限预设、Portal 工具、原生工具事件及上下文用量。compact 向已有会话发送原生 `/compact`，只有该会话宣告了这条命令、且原生会话记录里出现新的上下文检查点时才算完成，并经 `record_native_compaction` 记录。支持经 Portal 接收并暂存的图片；未验证的 fork、运行中追加输入、原生子代理、音频与视频入口不对外声明。模型目录从当前账号的原生会话响应发现并短时缓存，不维护模型名称白名单；模型变体使用原生 ID，不虚构独立推理 effort。
 
+普通轮次与手动压缩共用原生检查点读取路径。发送 prompt 前记录本会话的最后一步索引；收到用量更新和 prompt 结束（包括中断）时，按索引取得新增且已提交的 Cortex checkpoint。每条原生摘要按其时间写入 Agent trace，之后的片段保留在摘要之后。会话 ID 和步骤索引共同标识检查点，同一轮内摘要文字相同的两次压缩仍各有一条记录。
+
 ## 官方运行时与账号
 
 运行时安装复用统一 Provider 更新入口，从 ACP registry 读取版本与分平台清单，只下载 Google 发布主机的二进制归档，核验 SHA-256，并拒绝归档路径越界与符号链接。暂支持 Linux、Windows 的 x86_64 与 ARM64；macOS 的原生凭据隔离尚未确认，不开放安装。隔离环境中的 ACP initialize 握手成功后才标记可激活版本。运行时安装和握手不调用模型。

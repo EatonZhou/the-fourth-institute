@@ -416,6 +416,17 @@ class AgentContexts:
                 mailbox_pending=mailbox_pending,
             )
 
+    def source_model(self, segment_ids):
+        """Identify the execution that supplied the newest model turn in the frozen history."""
+        with self.database.read() as connection:
+            row = connection.execute(
+                "SELECT e.provider,e.model FROM unnest(%s::text[]) WITH ORDINALITY AS r(id,pos) "
+                "JOIN segments s ON s.segment_id=r.id JOIN executions e ON e.execution_id=s.execution_id "
+                "WHERE s.segment_type IN ('model','compaction','tool') ORDER BY r.pos DESC LIMIT 1",
+                (segment_ids,),
+            ).fetchone()
+        return (row["provider"], row["model"] or "") if row else ("", "")
+
     def insert_import_checkpoint(self, agent_id, *, source_ids, segment_id, items, serialize,
                                  actor, execution_id):
         """Place the frozen replacement immediately after its last source.

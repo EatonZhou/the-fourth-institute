@@ -96,7 +96,7 @@ def test_compaction_waiter_receives_its_failed_terminal_turn():
 def test_automatic_import_compacts_prefix_only_and_archives_scratch(tmp_path):
     from types import SimpleNamespace
     from unittest.mock import Mock
-    from management_portal.execution.providers.codex.overflow_compaction import compact_import
+    from management_portal.execution.providers.codex.overflow_compaction import compact_import_prefix
     client = Mock()
     client.start_thread.return_value = {"thread": {"id": "scratch"}}
     backend = Mock()
@@ -119,15 +119,16 @@ def test_automatic_import_compacts_prefix_only_and_archives_scratch(tmp_path):
     def user(text):
         return {"role": "user", "type": "message", "content": [{"type": "input_text", "text": text}]}
     items = [user("old history " * 5000), user("recent one"), user("recent two")]
-    assert compact_import(session, backend, items, 512) == [checkpoint, *items[1:]]
+    assert compact_import_prefix(session, backend, items) == [checkpoint]
+    client.compact_thread.assert_called_once_with("scratch", cancellation_requested=session.provider_cancelled)
     assert updates == [("第 1 / 1 批", "running"), ("第 1 / 1 批", "completed")]
     inject, archive = client.request.call_args_list
-    assert inject.args == ("thread/inject_items", {"threadId": "scratch", "items": items[:1]})
+    assert inject.args == ("thread/inject_items", {"threadId": "scratch", "items": items})
     assert archive.args == ("thread/archive", {"threadId": "scratch"})
 
     backend._latest_compaction.return_value = None
     with pytest.raises(RuntimeError, match="did not persist"):
-        compact_import(session, backend, items, 512)
+        compact_import_prefix(session, backend, items)
     assert updates[-1] == ("第 1 / 1 批", "failed")
 
 
@@ -144,20 +145,82 @@ def test_long_imported_turn_splits_between_tool_batches():
     assert list(_compaction_windows(items + last, target_tokens=1)) == [items, last]
 
 
-def test_automatic_import_reserves_room_after_counting_current_input():
-    from management_portal.execution.providers.codex.history_delivery import fit_import
+@pytest.mark.parametrize("case", ["cross_model", "same_model", "unknown_model", "tool", "checkpoint", "second", "rpc", "partial"])
+def test_rejected_import_retries_in_fresh_thread_only_before_model_work(case, monkeypatch):
+    from dataclasses import replace
+    from unittest.mock import Mock
+    from management_portal.execution.backend_contracts import BackendContext
+    from management_portal.execution.continuation_policy import successor_request
+    from management_portal.execution.contracts import InputMedia
+    from management_portal.execution.providers.codex.backend import CodexBackend
+    from management_portal.execution.providers.codex.turn_run import CodexSession
+    from management_portal.execution.providers.codex_app_server_protocol import CodexRemoteCompactOverflow
+    from management_portal.execution.turn_continuation import ProviderTurnEnded
+    from tests.support.codex_recovery_budget_test_support import _invocation
 
-    history = [{"type": "message", "role": "user", "content": "x" * 2800}]
-    checkpoint = [{"type": "compaction", "encrypted_content": "summary"}]
-    def compact(items, budget):
-        assert items == history
-        assert budget == 650
-        return checkpoint
-
-    items, _, projection = fit_import(history, 1000, automatic=True, previous_tokens=50,
-                                      input_tokens=200, compact=compact)
-    assert items == checkpoint
-    assert projection == "native_compaction"
+    invocation = _invocation()
+    prefix = [{"segment_id": "cp2"}, {"segment_id": "s5"}, {"segment_id": "s6"}]
+    remaining = [{"segment_id": "cp3"}, prefix[-1]]
+    previous = {"reason": "import_context_overflow", "import_source": ["antigravity", "old"]}
+    request = replace(invocation.request, metadata={"business_type": "resident", "fork_context_input": {"segments": prefix}},
+                      input_media=(InputMedia("image", "local_path", "/tmp/image.png"),),
+                      runtime_options={"model": "target", **({"execution_continuation": previous} if case == "second" else {})})
+    thread = invocation.session.backend_session_id
+    invocation = replace(invocation, request=request, recovery_checkpoint={"turn_id": "failed", "backend_session_id": thread})
+    if case == "rpc":
+        invocation = replace(invocation, recovery_checkpoint={})
+    delivery = Mock(automatic=True, remaining_references=remaining)
+    delivery.source_model.return_value = ("codex", {"same_model": "target", "unknown_model": ""}.get(case, "old"))
+    if case == "checkpoint":
+        delivery.compact_prefix.side_effect = ValueError("only the latest checkpoint")
+    client = Mock()
+    client.active_turn_id.return_value = ""
+    items = [{"type": "userMessage"}]
+    if case == "tool":
+        items.append({"type": "commandExecution"})
+    client.reads.iter_turns.return_value = iter([{"id": "failed", "status": "failed", "items": items,
+                                                "itemsView": "summary" if case == "partial" else "full"}])
+    if case == "rpc":
+        from management_portal.execution.providers.codex_app_server_rpc import CodexRpcConnection
+        client.run_turn.side_effect = CodexRpcConnection._response_error(
+            {"message": "native overflow detail", "data": {"codexErrorInfo": "contextWindowExceeded"}}, method="turn/start")
+    client.resume_turn.side_effect = CodexRemoteCompactOverflow(thread, "failed", "native overflow detail")
+    backend = CodexBackend(account_registry=Mock())
+    backend.observe_context_window = Mock(return_value=SimpleNamespace(tokens=1000))
+    backend._resolve_client = Mock(return_value=(Mock(account_id="one"), client, thread, False))
+    monkeypatch.setattr(CodexSession, "history_delivery", lambda *_a, **_k: delivery)
+    monkeypatch.setattr("management_portal.execution.providers.codex.turn_run.read_codex_turn_input_recorded",
+                        lambda *_a, **_k: True)
+    context = BackendContext(emit_event=lambda *_: None, cancellation_requested=lambda: False,
+                             set_interrupt_target=lambda *_: None)
+    if case in {"same_model", "unknown_model", "tool", "partial", "checkpoint"}:
+        with pytest.raises(RuntimeError, match="native overflow detail") as error:
+            backend.execute(invocation, context)
+        if case == "checkpoint":
+            assert "only the latest checkpoint" in str(error.value)
+        else:
+            delivery.compact_prefix.assert_not_called()
+    else:
+        with pytest.raises(ProviderTurnEnded) as ended:
+            backend.execute(invocation, context)
+        facts = ended.value.error_details
+        assert facts["input_received"] == (case != "rpc")
+        assert "native overflow detail" in facts["provider_reason"]
+        retry = successor_request(request, facts)
+        assert retry.metadata["codex_history_reset"] == {"session_id": thread, "route": "one"}
+        assert retry.metadata["fork_context_input"]["segments"] == remaining
+        assert retry.prompt == request.prompt and retry.input_media == request.input_media
+        from management_portal.execution.session.manager import SessionManager
+        sessions = SessionManager(agent_data=Mock())
+        sessions.agent_data.provider_binding.return_value = {"backend_session_id": thread, "provider": "codex",
+                                                            "backend_route_id": "one"}
+        prepared = sessions.prepare(retry)
+        assert prepared.is_new_backend_session and not prepared.backend_session_id
+        assert delivery.compact_prefix.call_args.kwargs == {"attempt_id": request.execution_id if case == "rpc" else "failed"}
+        if case == "second":
+            delivery.source_model.assert_not_called()
+    assert client.run_turn.call_count == int(case == "rpc")
+    client.compact_thread.assert_not_called()
 
 
 def test_historical_replace_projects_only_shared_prefix_and_suffix():

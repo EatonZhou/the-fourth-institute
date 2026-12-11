@@ -158,81 +158,63 @@ def _delivery(store, refs, send, execution='execution-one'):
     )
 
 
-@pytest.mark.parametrize("already_imported", [False, True])
-def test_oversized_history_stops_before_import_intent(already_imported):
-    class History:
-        def fork_context_segments(self, refs):
-            size = 2000 if already_imported else 5000
-            return [{"segment_type": "input", "content": "x" * size} for _ in refs]
+def test_import_source_model_comes_from_last_producing_execution():
+    from management_portal.execution.agent_data.data_executions import record_execution_submission_in
 
-        def operation_record(self, identity):
-            if already_imported and identity.startswith("segment_fork_import_ack_") and not identity.endswith("_1"):
-                return {"content": {"segments": [{"segment_id": "earlier"}]}}
-            raise KeyError(identity)
-
-        def put_operation_record(self, **record):
-            pytest.fail("oversized history must not record an import intent")
-
-    references = [{"segment_id": "earlier"}] if already_imported else []
-    delivery = CodexHistoryDelivery(
-        references=[*references, {"segment_id": "history"}], route_id="route", agent_id="agent",
-        actor="owner", execution_id="execution", context_window_tokens=1000,
-        send=lambda *_: pytest.fail("oversized history must not reach Codex"), store=History(),
-    )
-    from management_portal.execution.worker import _failed_result
-    with pytest.raises(ValueError, match="exceeds the import budget") as rejected:
-        delivery.initialize("target")
-    result = _failed_result("execution", rejected.value)
-    assert result.error_code == "history_import_budget"
-    assert result.error_details["available_tokens"] == 900
-    assert result.error_details["estimated_tokens"] > 900
-    assert result.error_details["retryable"] is False
-
-
-def test_automatic_start_replays_archived_output_once_and_keeps_original():
     store = AgentDataStore()
-    result = "retained evidence" * 2000
-    content = {"tool_name": "inspect", "call_id": "call-1", "input": {"path": "a"}, "result": result}
-    tool = store.put_segment(segment_type="tool", content=content, content_type="application/json")
-    question = store.put_segment(segment_type="input", content="original question")
-    refs = [{"segment_id": question}, {"segment_id": tool}]
+    refs = []
+    for model in ("original", "later"):
+        request = replace(_turn_request("parent"), runtime_options={"model": model})
+        store.begin_execution(execution_id=request.execution_id, agent_id=request.agent_id,
+            actor_ref=request.actor, provider=request.provider, started_at="2026-01-01T00:00:00Z")
+        with store.database.transaction() as connection:
+            record_execution_submission_in(connection, request, request_digest="0" * 64,
+                                           submitted_at="2026-01-01T00:00:00Z")
+        refs.append(store.put_segment(segment_type="model", content=model, execution_id=request.execution_id))
+    refs.append(store.put_segment(segment_type="input", content="next question"))
+    assert store.contexts.source_model(refs) == ("codex", "later")
+    assert store.contexts.source_model(refs[:1]) == ("codex", "original")
+
+
+def test_full_window_first_then_one_prefix_per_native_overflow():
+    store = AgentDataStore()
+    source = [store.put_segment(segment_type="input", content=f"turn-{i} " * 1000) for i in range(5)]
+    tail = store.put_segment(segment_type="input", content="new question")
+    store.append_agent_segments("child", [*source, tail], actor_ref="owner")
     sent = []
+    refs = [{"segment_id": sid} for sid in source]
     delivery = CodexHistoryDelivery(references=refs, route_id="route", agent_id="child",
-        actor="owner", execution_id="first", context_window_tokens=2000, automatic=True,
+        actor="owner", execution_id="first", context_window_tokens=16, automatic=True,
         send=lambda _, items: sent.append(items), store=store)
     delivery.initialize("thread")
     delivery.initialize("thread")
-    assert len(sent) == 1
-    message, call, output = sent[0]
-    assert message["content"][0]["text"] == "original question"
-    assert call["call_id"] == output["call_id"] == "call-1"
-    assert "Archived tool output" in output["output"]
-    assert store.fork_context_segments(refs)[1]["content"] == content
-
-    delivery.context_window_tokens = 100
-    checkpoint = [{"type": "compaction", "encrypted_content": "compact"}]
-    delivery.compact = lambda items, budget: checkpoint
-    store.append_agent_segments("child", [question, tool], actor_ref="owner")
-    later = store.put_segment(segment_type="input", content="next user input")
-    store.append_agent_segments("child", [later], actor_ref="owner")
-    assert len(sent) == 1
-    delivery.initialize("too-small")
-    delivery.initialize("too-small")
-    assert sent[1:] == [checkpoint]
-    snapshot = store.agent_context_snapshot("child")["segments"]
-    assert [s["segment_type"] for s in snapshot] == ["compaction", "input"]
-    assert snapshot[-1]["segment_id"] == later
-    from management_portal.society_service.resident.context_evidence import project_context_evidence
-    evidence = project_context_evidence(store.context_evidence_snapshot("child"))
-    assert all(row["matches_recorded_digest"] for row in evidence["fork_deliveries"])
-    delivery.references = [{"segment_id": snapshot[0]["segment_id"]}]
-    delivery.initialize("too-small")
-    delivery.initialize("new-thread")
-    assert sent[1:] == [checkpoint, checkpoint]
-    delivery.references = refs
-    delivery.automatic = False
-    with pytest.raises(ValueError, match="exceeds the import budget"):
-        delivery.initialize("explicit")
+    assert sent == [response_items_from_segments(store.fork_context_segments(refs))]
+    checkpoints = []
+    def compact(items):
+        checkpoints.append(items)
+        return [{"type":"compaction","encrypted_content":f"new-{len(checkpoints)}"}]
+    result = delivery.compact_prefix(4600, compact, attempt_id="turn-1")
+    assert len(checkpoints) == 1
+    assert result == [{"type":"compaction","encrypted_content":"new-1"}, *sent[0][len(checkpoints[0]):]]
+    remaining = delivery.remaining_references
+    assert response_items_from_segments(store.fork_context_segments(remaining)) == result
+    delivery.remaining_references = []
+    assert result == delivery.compact_prefix(4600, compact, attempt_id="turn-1")
+    assert delivery.remaining_references == remaining
+    assert len(checkpoints) == 1
+    successor = CodexHistoryDelivery(references=remaining, route_id="route", agent_id="child",
+        actor="owner", execution_id="successor", automatic=True, send=lambda *_: None, store=store)
+    result = successor.compact_prefix(4600, compact, attempt_id="turn-2")
+    assert checkpoints[1][0]["encrypted_content"] == "new-1"
+    assert result[0]["encrypted_content"] == "new-2"
+    current = store.agent_context_snapshot("child")["segments"]
+    assert response_items_from_segments(current[:-1]) == result
+    assert current[-1]["segment_id"] == tail
+    retry = CodexHistoryDelivery(references=successor.remaining_references, route_id="route", agent_id="child",
+        actor="owner", execution_id="retry", automatic=True, send=lambda *_: None, store=store)
+    with pytest.raises(ValueError, match="cannot advance"):
+        retry.compact_prefix(1, compact, attempt_id="turn-4")
+    assert len(checkpoints) == 2
 
 
 def test_automatic_window_evidence_starts_at_last_compaction():
@@ -631,8 +613,7 @@ def test_automatic_import_of_full_file_append_needs_no_remote_compaction():
     (call, output), = sent
     projected = json.loads(call["arguments"])
     assert projected["file_path"] == "notes"
-    assert projected["new_string"] == projected["old_string"] + "new line\n"
-    assert "sha256" in projected["old_string"]
+    assert projected == args
     assert call["call_id"] == output["call_id"] == "append"
     assert store.fork_context_segments(refs)[0]["content"] == content
     evidence = project_context_evidence(store.context_evidence_snapshot("child"))

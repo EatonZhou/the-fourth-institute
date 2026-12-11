@@ -25,7 +25,11 @@ def successor_request(request, facts):
     previous = request.runtime_options.get("execution_continuation") or {}
     counts = dict(previous.get("counts") or {})
     successor = facts.get("successor_turn_id") or ""
-    if successor:
+    import_retry = reason == "import_context_overflow"
+    if import_retry:
+        if request.provider != "codex" or successor or not facts.get("import_segments") or not facts.get("rejected_session"):
+            return None
+    elif successor:
         if not definition.provider_starts_successor or successor == previous.get("successor_turn_id"):
             return None
     else:
@@ -55,7 +59,16 @@ def successor_request(request, facts):
     metadata = {**request.metadata, "execution_id": identity, "execution_continuation": continuation}
     metadata.pop(definition.session_reset_key, None)
     received = facts["input_received"]
-    if received or successor:
+    if import_retry:
+        # Keep the (possibly large) frozen reference list only in the seed.
+        continuation.pop("import_segments")
+        metadata[definition.session_reset_key] = facts["rejected_session"]
+        metadata["fork_context_input"] = {**(metadata.get("fork_context_input") or {}),
+                                          "segments": facts["import_segments"]}
+        # The rejected thread can have recorded the input. The successor is a
+        # fresh thread whose seed ends before that input.
+        received = False
+    elif received or successor:
         for name in ("input_variants", "fork_context_input", "resident_carried_infos"):
             metadata.pop(name, None)
     return replace(request, execution_id=identity, correlation_id=identity, runtime_options=options,

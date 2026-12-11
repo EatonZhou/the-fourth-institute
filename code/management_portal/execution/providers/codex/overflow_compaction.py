@@ -5,6 +5,7 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -261,12 +262,8 @@ def _compact_windows(session, backend, scratch, source, *, target_tokens=192 * 1
     return carry
 
 
-def compact_import(session, backend, items, budget):
-    """Compact older turns on a scratch thread before the first live append."""
-    boundaries = [i for i, item in enumerate(items) if item.get("type") == "message"
-                  and item.get("role") == "user" and i]
-    split = next((i for i in boundaries[-2:] if approximate_value_tokens(items[i:]) < budget // 2), len(items))
-    source = items[:split]
+def compact_import_prefix(session, backend, items):
+    """Send the selected prefix to one native compaction on an independent thread."""
     client, cancel = session.client, session.provider_cancelled
     model = session.request.runtime_options.get("model")
     scratch = client.start_thread({
@@ -275,17 +272,30 @@ def compact_import(session, backend, items, budget):
     }, cancellation_requested=cancel)["thread"]["id"]
     if not scratch or scratch == session.thread_id:
         raise RuntimeError("Provider did not create an independent compaction thread")
+
+    def progress(status):
+        session.context.emit("history_compaction", {"batch": 1, "total": 1, "status": status})
+
     try:
-        carry = _compact_windows(session, backend, scratch, source,
-                                 target_tokens=max(1, min(192 * 1024, budget // 2)))
-        result = carry + items[split:]
-        if approximate_value_tokens(result) > budget:
-            # Native compaction also echoes older user messages. The checkpoint
-            # summarizes the prefix; spend remaining space on the newest turns.
-            result = [item for item in carry if item.get("type") == "compaction"] + items[split:]
-        return result
+        progress("running")
+        for offset in range(0, len(items), 16):
+            client.request("thread/inject_items", {"threadId": scratch, "items": items[offset:offset + 16]},
+                           cancellation_requested=cancel)
+        client.compact_thread(scratch, cancellation_requested=cancel, **backend._compaction_wait_options())
+        client.unload_for_compaction_config(scratch, cancel)
+        compact = backend._latest_compaction(session.route, scratch)
+        if not compact or not compact.replacement_history:
+            raise RuntimeError("Provider did not persist the prefix compaction")
+        progress("completed")
+        return list(compact.replacement_history)
+    except Exception:
+        progress("failed")
+        raise
     finally:
-        client.request("thread/archive", {"threadId": scratch})
+        try:
+            client.request("thread/archive", {"threadId": scratch})
+        except Exception:
+            logging.getLogger(__name__).exception("Could not archive Codex prefix compaction thread %s", scratch)
 
 
 def staged_compaction(run):

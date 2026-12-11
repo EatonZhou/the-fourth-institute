@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import threading
@@ -821,13 +822,13 @@ def _step_blob(*, uncached, cached, output, thinking, response):
 
 
 def test_multi_step_turn_separates_turn_sum_from_context_window_usage(agent):
-    import sqlite3
     from management_portal.society_service.resident.domain_common import execution_token_usage_contract
 
     conv_dir = agent / "antigravity-acp" / "conversations"
     conv_dir.mkdir(parents=True, exist_ok=True)
     db_path = conv_dir / "google-session-1.db"
     with sqlite3.connect(db_path) as conn:
+        conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
         conn.execute("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER)")
         # Prior turn step (idx=0) must not be summed into the new turn.
         conn.execute("INSERT INTO gen_metadata VALUES (0, ?, 0)",
@@ -903,18 +904,44 @@ def test_cli_1518_session_uses_cached_login_and_advertised_options(agent, monkey
     assert rows[2]["params"] == {"sessionId": result.backend_session_id, "configId": "model", "value": "other-model"}
 
 
+def _checkpoint_database(root, sid):
+    directory = root / "antigravity-acp" / "conversations"
+    directory.mkdir(parents=True)
+    path = directory / f"{sid}.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
+    return path
+
+
+def _checkpoint_payload(seconds, summary):
+    def field(number, data):
+        return _varint(number * 8 + 2) + _varint(len(data)) + data
+
+    timestamp = b"\x08" + _varint(seconds)
+    return field(5, field(1, timestamp)) + field(30, field(5, summary.encode()))
+
+
+def _append_native_rows(path, rows):
+    with sqlite3.connect(path) as db:
+        db.executemany("INSERT INTO steps VALUES (?,?,?,?)", rows)
+
+
 @pytest.mark.parametrize("advertised,new_checkpoint", [(False, False), (True, False), (True, True)])
 def test_compact_requires_advertisement_and_new_native_summary(agent, monkeypatch, advertised, new_checkpoint):
-    from management_portal.execution.providers.antigravity import cli_backend as backend
-    from management_portal.execution.native.session_compaction import NativeCompaction, summary_history
-
     if advertised:
         monkeypatch.setattr(accounts, "environment", lambda account: {"GEMINI_HOME": str(agent), "FAKE_COMPACT": "1"})
     sid = "compact-session"
-    previous = NativeCompaction(sid + ":checkpoint:2", "", "", summary_history("before"))
-    current = NativeCompaction(sid + ":checkpoint:5", "", "", summary_history("after"))
-    checkpoints = mock.Mock(side_effect=[previous, current if new_checkpoint else previous])
-    monkeypatch.setattr(backend, "_latest_checkpoint", checkpoints)
+    path = _checkpoint_database(agent, sid)
+    _append_native_rows(path, [(2, 23, 3, _checkpoint_payload(100, "before"))])
+    original = AcpClient.call
+
+    def call(client, method, params, **kwargs):
+        result = original(client, method, params, **kwargs)
+        if method == "session/prompt" and new_checkpoint:
+            _append_native_rows(path, [(5, 23, 3, _checkpoint_payload(120, "after"))])
+        return result
+
+    monkeypatch.setattr(AcpClient, "call", call)
     request = invocation(agent, "ordinary prompt", sid=sid)
     request.request.operation = "compact"
     ctx, _, state = context()
@@ -923,7 +950,7 @@ def test_compact_requires_advertisement_and_new_native_summary(agent, monkeypatc
     if advertised and new_checkpoint:
         result = AntigravityBackend().execute(request, ctx)
         assert result.output["compacted"] and result.backend_session_id == sid
-        assert recorder.call_args.kwargs["provider_compaction_ref"] == current.ref
+        assert recorder.call_args.kwargs["provider_compaction_ref"] == sid + ":checkpoint:5"
         assert state["phase"] == "completed"
     else:
         with pytest.raises((ValueError, RuntimeError), match="did not advertise|did not commit"):
@@ -931,6 +958,82 @@ def test_compact_requires_advertisement_and_new_native_summary(agent, monkeypatc
         recorder.assert_not_called()
     prompts = [req["params"]["prompt"] for req in requests(agent) if req["method"] == "session/prompt"]
     assert prompts == ([[{"type": "text", "text": "/compact"}]] if advertised else [])
+
+
+def test_unreadable_checkpoint_boundary_precedes_prompt_delivery(agent):
+    path = _checkpoint_database(agent, "unreadable-session")
+    path.write_bytes(b"invalid SQLite database")
+    ctx, _, state = context()
+    with pytest.raises(RuntimeError, match="step boundary unavailable"):
+        AntigravityBackend().execute(invocation(agent, sid="unreadable-session"), ctx)
+    assert "phase" not in state
+    assert "session/prompt" not in [item["method"] for item in requests(agent)]
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_turn_records_committed_checkpoints_in_trace_order(agent, monkeypatch, disconnect):
+    from datetime import datetime, timezone
+
+    from management_portal.execution.agent_data.data_session_capture import persist_provider_compaction
+    from management_portal.execution.agent_data.data_store import AgentDataStore
+    from management_portal.execution.providers.antigravity_client import AcpTransportError
+
+    sid = "automatic-checkpoint"
+    path = _checkpoint_database(agent, sid)
+    _append_native_rows(path, [(3, 23, 3, _checkpoint_payload(90, "previous turn"))])
+    agent_id = "resident_antigravity_checkpoint"
+    store = AgentDataStore()
+    request = invocation(agent, sid=sid)
+    execution_id = request.request.execution_id
+    session = store.ensure_provider_session(provider="antigravity", backend_route_id="one",
+                                           backend_session_id=sid, agent_id=agent_id, actor_ref="portal")
+    session_ref = session["provider_session_ref"]
+    store.begin_execution(execution_id=execution_id, agent_id=agent_id, actor_ref="portal",
+                          provider="antigravity", started_at="1970-01-01T00:01:40Z")
+    store.bind_execution_provider_session(execution_id, provider_session_ref=session_ref)
+    original_segments = ["before", "between", "after"]
+    for segment, seconds in zip(original_segments, (100, 200, 300)):
+        time = datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+        store.put_segment(segment_id=segment, segment_type="model", content=segment, started_at=time,
+                          finished_at=time, created_by_agent_id=agent_id, execution_id=execution_id)
+    store.append_agent_segments(agent_id, original_segments, actor_ref="portal")
+
+    ctx = context()[0]
+    recorded = []
+
+    def record(provider, observed_sid, route, content, created_at, **kwargs):
+        assert (observed_sid, route) == (sid, "one")
+        identity, created = persist_provider_compaction(
+            store, provider_session_ref=session_ref, agent_id=agent_id, operation_id=execution_id,
+            actor_ref="portal", provider=provider, content=content, created_at=created_at, **kwargs)
+        assert created
+        recorded.append((kwargs["provider_compaction_ref"], identity))
+
+    ctx._compaction_observer = record
+    original = AcpClient.call
+
+    def call(client, method, params, **kwargs):
+        if method == "session/prompt":
+            # The usage update observes the first summary. Settlement must
+            # collect the second one even if the transport subsequently fails.
+            _append_native_rows(path, [(4, 23, 5, b""), (5, 23, 3, _checkpoint_payload(150, "summary"))])
+        result = original(client, method, params, **kwargs)
+        if method == "session/prompt":
+            _append_native_rows(path, [(6, 23, 3, _checkpoint_payload(250, "summary"))])
+            if disconnect:
+                raise AcpTransportError(-1, "disconnected")
+        return result
+
+    monkeypatch.setattr(AcpClient, "call", call)
+    if disconnect:
+        with pytest.raises(ProviderOutcomeUnknown):
+            AntigravityBackend().execute(request, ctx)
+    else:
+        AntigravityBackend().execute(request, ctx)
+    assert [ref for ref, _ in recorded] == [sid + ":checkpoint:5", sid + ":checkpoint:6"]
+    first, second = (identity for _, identity in recorded)
+    assert store.sequence_segment_ids(store.trace_sequence_id(agent_id)) == ["before", first, "between", second, "after"]
+    assert store.session_context_ids(session_ref, agent_id=agent_id) == [second, "after"]
 
 
 def test_unbound_session_cannot_compact(agent):
@@ -1010,7 +1113,6 @@ def test_missing_reply_ends_execution_before_same_session_continuation(agent, mo
 
 @pytest.mark.parametrize("new_error", [True, False])
 def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_error):
-    import sqlite3
 
     store = agent / "antigravity-acp" / "conversations"
     store.mkdir(parents=True)

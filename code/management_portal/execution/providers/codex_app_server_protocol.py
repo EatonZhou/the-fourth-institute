@@ -196,6 +196,10 @@ class CodexTurnContinuationRequired(CodexAppServerError):
         )
 
 
+class CodexRequestContextOverflow(CodexAppServerError):
+    """A definitive rejection of turn/start or history injection before a turn started."""
+
+
 class CodexRemoteCompactOverflow(CodexTurnContinuationRequired):
     """The provider turn or its remote compaction exhausted the context window."""
 
@@ -290,6 +294,7 @@ class CodexGoalResult:
 
 @dataclass
 class PendingRequest:
+    method: str = ""
     event: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] | None = None
     error: BaseException | None = None

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, NoReturn
 from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.providers import codex_subagent_cards
 from management_portal.execution.providers.codex_app_server_client import codex_token_usage_delta
-from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable, CodexCompactionInProgress, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, CodexTurnResult, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
+from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable, CodexCompactionInProgress, CodexRequestContextOverflow, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, CodexTurnResult, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
 from management_portal.execution.providers.codex_app_server_threads import codex_thread_execution_lock
 
 from ...accounts.adapters import CodexAccountRoute
@@ -25,7 +25,7 @@ from .history_delivery import CodexHistoryDelivery
 from ...context.seed import seed_reached_provider
 from .recovery import CodexRecoveryBudget
 from .rollout_history import CodexCompaction, read_completed_answer, read_codex_turn_error, read_codex_turn_input_recorded
-from ...contracts import ExecutionRecoveryDeferred, ExecutionRequest
+from ...contracts import ExecutionControlSignal, ExecutionRecoveryDeferred, ExecutionRequest
 from ...transport import ExecutionClaimOwnershipLost
 from ...control_messages import report_harness_control
 
@@ -92,14 +92,12 @@ class CodexSession:
     ) -> CodexHistoryDelivery:
         request = self.request
         from ...harness.history import approximate_value_tokens
-        from .overflow_compaction import compact_import
         return CodexHistoryDelivery(
             references=references, route_id=self.route.account_id,
             agent_id=agent_id or request.agent_id, actor=request.actor,
             execution_id=request.execution_id, store=store,
-            context_window_tokens=self.context_window_tokens(), automatic=automatic,
+            automatic=automatic,
             input_tokens=approximate_value_tokens(self.invocation.user_prompt) if automatic else 0,
-            compact=lambda items, budget: compact_import(self, self.backend, items, budget),
             send=lambda target, items: self.client.request(
                 "thread/inject_items", {"threadId": target, "items": items},
                 cancellation_requested=self.provider_cancelled,
@@ -235,7 +233,8 @@ class CodexTurnRun:
         self.turn_options["detach_requested"] = self.context.is_handover
         self.previous_compaction = self.backend._latest_compaction(session.route, session.thread_id)
         fork_history = self.request.metadata.get("fork_context_input") or {}
-        if fork_history.get("segments") and not seed_reached_provider(self.invocation):
+        if fork_history.get("segments"):
+            seed_reached_provider(self.invocation)  # Validate the session of a recovered turn.
             self.history_delivery = session.history_delivery(
                 fork_history["segments"], automatic=self.request.metadata.get("business_type") == "resident",
             )
@@ -652,10 +651,12 @@ class CodexTurnRun:
         if (not failure.turn_id or failure.thread_id != session.thread_id
                 or self.options.get("review_target") or self.context.is_cancelled()):
             raise failure
-        received = self.input_received(failure.turn_id)
         if session.client.active_turn_id(session.thread_id):
             self.reserve_recovery_attempt(failure)
             raise ExecutionRecoveryDeferred("Codex compact recovery waiting for an idle thread", retry_after_seconds=5)
+        if self.history_delivery and self.history_delivery.automatic and not self.overflow_attempt:
+            self.recover_import_overflow(failure, turn_id=failure.turn_id)
+        received = self.input_received(failure.turn_id)
         if self.overflow_attempt:
             baseline = self.overflow_attempt["baseline"]
         else:
@@ -710,6 +711,50 @@ class CodexTurnRun:
         self.previous_compaction = replacement
         session.client.unload_for_compaction_config(session.thread_id, session.provider_cancelled)
         raise ProviderTurnEnded(failure.reason, input_received=received) from failure
+
+    def recover_import_overflow(self, failure, *, turn_id: str) -> NoReturn:
+        from .overflow_compaction import compact_import_prefix
+
+        delivery, session = self.history_delivery, self.session
+        previous = self.options.get("execution_continuation") or {}
+        if previous.get("reason") == "import_context_overflow":
+            provider, model = previous["import_source"]
+        else:
+            provider, model = delivery.source_model()
+        target = self.options.get("model") or ""
+        if not provider or (model and model == target) or (provider == "codex" and (not target or not model)):
+            raise RuntimeError(
+                f"Portal history import overflow from {provider or 'unknown'}/{model or 'unknown'} "
+                f"to codex/{target or 'unknown'}: {failure}"
+            ) from failure
+
+        # Verify the latest full turn, including started/failed tools and steered
+        # inputs. The new thread will contain the import and the original request
+        # only, so even partial work on the rejected turn precludes a replay.
+        received = self.input_received(turn_id) if turn_id else False
+        if turn_id:
+            turn = next(session.client.reads.iter_turns(session.thread_id), {})
+            items = turn.get("items")
+            if (turn.get("id") != turn_id or turn.get("status") != "failed"
+                    or turn.get("itemsView") != "full" or not isinstance(items, list)
+                    or any(item.get("type") not in {"userMessage", "contextCompaction"} for item in items)
+                    or sum(item.get("type") == "userMessage" for item in items) > 1):
+                raise RuntimeError(f"Cannot safely replay the rejected Codex import turn: {failure}") from failure
+        _, window = _live_context_usage(self.latest_token_usage)
+        try:
+            delivery.compact_prefix(window or session.context_window_tokens(),
+                                    lambda prefix: compact_import_prefix(session, self.backend, prefix),
+                                    attempt_id=turn_id or self.request.execution_id)
+        except (ExecutionControlSignal, ExecutionClaimOwnershipLost, InterruptedError):
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"{failure}; prefix compaction failed: {exc}") from exc
+        raise ProviderTurnEnded(
+            "import_context_overflow", input_received=received, import_source=[provider, model],
+            import_segments=delivery.remaining_references,
+            rejected_session={"session_id": session.thread_id, "route": session.route.account_id},
+            provider_reason=str(failure),
+        ) from failure
 
     def _interrupted_result_or_raise(self, failure):
         session = self.session
@@ -838,6 +883,12 @@ class CodexTurnRun:
                 **({"history_initializer": self.history_delivery.initialize} if self.history_delivery else {}),
                 **self.turn_options,
             )
+        except CodexRequestContextOverflow as exc:
+            if (not self.history_delivery or not self.history_delivery.automatic or self.accepted_turn_id
+                    or self.options.get("review_target") or session.provider_cancelled()
+                    or session.client.active_turn_id(session.thread_id)):
+                raise
+            self.recover_import_overflow(exc, turn_id="")
         except CodexCompactionInProgress as exc:
             self.persist_recovery_state({
                 "kind": "thread_writer_busy",
