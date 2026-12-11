@@ -686,7 +686,7 @@ def test_notification_rejects_noncurrent_event_schema(schema: object, tmp_path: 
     envelope = resident_conversation_records.conversation_event_notification(event)
     assert envelope == event
 
-    changes = PortalChanges("sample_admin", {"resident"}, on_active_agents_snapshot=lambda: None)
+    changes = PortalChanges("sample_admin", {"resident"}, on_active_agents_snapshot=lambda runtime_only: None)
 
     def notify(target: str, kind: str) -> None:
         subject = f"portal.resident.changed.{target}.conversation"

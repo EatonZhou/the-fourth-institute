@@ -26,7 +26,7 @@ def _listen(url, pipe):
             return
         visible = []
         for actor in ("Alice", "Bob"):
-            changes = PortalChanges(actor, {"projection"}, on_active_agents_snapshot=lambda: None)
+            changes = PortalChanges(actor, {"projection"}, on_active_agents_snapshot=lambda runtime_only: None)
             changes.add(event, "projection", event.subject.rsplit(".", 1)[-1])
             if changes.projection_candidates.get("wall"):
                 visible.append(actor)

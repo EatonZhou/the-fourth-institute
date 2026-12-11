@@ -55,7 +55,7 @@ async function main() {
     renderScheduledTriggeredStatus() {}, restoreResidentIconFocus() {}, syncAccountDetailsButtons() {},
     refreshAccountQuotaWindows() {},
   });
-  const wanted = new Set(['ensureAgentStatusComponentHosts', 'accountManagementActions', 'accountEmptyState', 'renderAgentStatus']);
+  const wanted = new Set(['activeRunboardHtml', 'ensureAgentStatusComponentHosts', 'accountManagementActions', 'accountEmptyState', 'renderAgentStatus']);
   for (const {node, source} of homeStatements(input.static)) {
     if (node.type === 'FunctionDeclaration' && wanted.delete(node.id.name)) {
       vm.runInContext(source, context);

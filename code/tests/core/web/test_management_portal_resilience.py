@@ -391,10 +391,10 @@ def test_active_agent_cache_serves_expired_snapshot_while_one_refreshes(
     assert web_read_caches._ACTIVE_AGENTS_CACHE._slots["reader"].current.snapshot.value["revision"] == 2
 
 
-def test_active_agent_change_detaches_stale_refresh_before_home_rereads(
+def test_active_agent_changes_coalesce_while_building_then_refresh(
     monkeypatch,
 ) -> None:
-    """活跃 agent 投影变更后丢弃进行中的旧刷新，首页重读得到新快照"""
+    """活动变更复用进行中的读取，首个结果可见并触发后续刷新"""
     first_started = threading.Event()
     release_first = threading.Event()
     call_lock = threading.Lock()
@@ -424,22 +424,29 @@ def test_active_agent_change_detaches_stale_refresh_before_home_rereads(
                 [
                     SimpleNamespace(
                         subject="portal.projection.changed.active-agents.snapshot",
-                        payload={"kind": "changed"},
+                        payload={"kind": "changed", "scope": "runtime"},
                     )
                 ],
                 {"projection"},
             )
-            fresh = web_read_caches._cached_active_agents("reader")
+            for _ in range(3):
+                web_read_caches._invalidate_active_agents_cache("reader", runtime_only=True)
+                fresh = web_read_caches._cached_active_agents("reader")
+            assert calls == [1]
         finally:
             release_first.set()
         stale = stale_refresh.result(timeout=3)
 
+    _await_activity("reader")
+    assert web_read_caches._cached_active_agents("reader")["revision"] == 1
     _await_activity("reader")
     cached = web_read_caches._cached_active_agents("reader")
     assert payload["projections"] == {"active-agents": ["snapshot"]}
     assert stale["status"] == fresh["status"] == "loading"
     assert cached == {"status": "ok", "revision": 2}
     assert calls == [1, 2]
+    web_read_caches._invalidate_active_agents_cache("reader", runtime_only=False)
+    assert web_read_caches._cached_active_agents("reader")["status"] == "loading"
 
 
 def test_agent_workbench_get_and_post_share_error_conversion(monkeypatch, subtests, isolated_portal_case):
@@ -485,18 +492,8 @@ def test_active_agent_failed_refresh_returns_stale_rows_with_error(monkeypatch):
     monkeypatch.setattr(web_read_caches, 'get_society_service', lambda: SimpleNamespace(projection=SimpleNamespace(collect_active_agents=fail)))
     web_read_caches._ACTIVE_AGENTS_CACHE.get('failed-reader', lambda: {'revision': 1})
     web_read_caches._ACTIVE_AGENTS_CACHE.expire('failed-reader')
-    original_thread = threading.Thread
-    def thread(*args, **kwargs):
-        target = kwargs['target']
-        def wrapped(*args, **kwargs):
-            try:
-                target(*args, **kwargs)
-            finally:
-                done.set()
-        return original_thread(*args, **{**kwargs, 'target': wrapped})
-    monkeypatch.setattr(threading, 'Thread', thread)
     assert web_read_caches._cached_active_agents('failed-reader')['refreshing']
-    assert done.wait(2)
+    _await_activity('failed-reader')
     snapshot = web_read_caches._cached_active_agents('failed-reader')
     assert snapshot['revision'] == 1
     assert not snapshot['refreshing']

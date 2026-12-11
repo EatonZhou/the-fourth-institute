@@ -116,12 +116,12 @@ def _resident_runs(
     return runs
 
 
-def publish_changed(publisher: object, resident_id: str) -> None:
+def publish_changed(publisher: object, resident_id: str, *, scope: str = "identity") -> None:
     """Tell subscribers to re-read the authoritative Resident projection."""
 
     publisher.publish(
         business_projection_subject("active-agents", "snapshot"),
-        {"kind": "changed", "fields": [str(resident_id or "").strip()]},
+        {"kind": "changed", "fields": [str(resident_id or "").strip()], "scope": scope},
     )
 
 

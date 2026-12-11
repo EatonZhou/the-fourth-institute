@@ -1,7 +1,6 @@
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
 
-import _thread
 import os
 import logging
 import re
@@ -17,7 +16,7 @@ from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from management_common.backoff import next_delay
-from .admission import permit, read_capacity_error, read_checkout
+from .admission import permit, read_checkout
 from .commit_observation import observe_autocommit, transaction_exit
 from .advisory_sessions import AdvisorySessions, clear_idle_sessions
 
@@ -411,7 +410,6 @@ class _PoolOwner:
         self._pool_pid = 0
         self._pool_finalizer = None
         self._checkout_resources = None
-        self._read_start = None
 
     @property
     def _pool_lock(self):
@@ -427,33 +425,7 @@ class _PoolOwner:
         role = "read" if self._read_worker else "pool"
         return f"tfi:{self._instance}:{role}:{os.getpid()}"[:63]
 
-    def _start_read_pool(self):
-        # Called under this owner's try-acquired lock. close() invalidates an
-        # outstanding start before it can publish a pool for a retired owner.
-        pid = os.getpid()
-        if self._read_start is not None and self._read_start[0] == pid:
-            return
-        ticket = self._read_start = (pid, object())
-
-        def initialize():
-            try:
-                with self._pool_lock:
-                    if self._read_start is ticket:
-                        self._connection_pool(wait_for_minimum=False).prime_read_capacity()
-            except Exception:
-                logging.getLogger(__name__).exception("Could not initialize read pool")
-            finally:
-                with self._pool_lock:
-                    if self._read_start is ticket:
-                        self._read_start = None
-
-        try:
-            _thread.start_new_thread(initialize, ())
-        except RuntimeError:
-            self._read_start = None
-            raise read_capacity_error() from None
-
-    def _connection_pool(self, *, wait_for_minimum=True) -> Any:
+    def _connection_pool(self) -> Any:
         process_id = os.getpid()
         with permit(self._pool_lock):
             if self._pool is not None:
@@ -474,9 +446,6 @@ class _PoolOwner:
                         shared.minimums[self._min_size] += 1
                         shared.references += 1
                 if shared is None:
-                    if read_checkout.get():
-                        self._start_read_pool()
-                        raise read_capacity_error()
                     from .connections import PhysicalConnection
                     _psycopg, row_factory, ConnectionPool = _postgres_modules()
                     pool = ConnectionPool(
@@ -495,7 +464,7 @@ class _PoolOwner:
                         name=f"portal-{process_id}",
                     )
                     try:
-                        if wait_for_minimum:
+                        if not read_checkout.get():
                             pool.wait(timeout=45.0)
                     except BaseException:
                         # A failed acquisition must not leave an unregistered
@@ -549,7 +518,6 @@ class _PoolOwner:
 
     def close(self):
         with self._pool_lock:
-            self._read_start = None
             if self._pool_finalizer is not None:
                 self._pool_finalizer()
                 self._pool_finalizer = None

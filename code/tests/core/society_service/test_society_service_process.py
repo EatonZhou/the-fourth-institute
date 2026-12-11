@@ -557,6 +557,7 @@ def test_lineage_change_notifies_coordinator_without_ui_projection_contracts(sub
                 "portal.projection.changed.active-agents.snapshot",
                 {
                     "kind": "changed",
+                    "scope": "identity",
                     "fields": ["resident_123456789abc"],
                 },
             ),

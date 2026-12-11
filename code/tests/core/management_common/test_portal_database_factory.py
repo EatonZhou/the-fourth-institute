@@ -210,7 +210,7 @@ def test_query_admission_returns_busy_while_the_last_checkout_is_held(monkeypatc
 
 
 @pytest.mark.parametrize("minimum", [0, 1])
-def test_read_cold_pool_grows_in_background_and_never_joins_driver_queue(monkeypatch, minimum):
+def test_read_cold_pool_claims_free_capacity_without_joining_driver_queue(monkeypatch, minimum):
     import threading
     import time
     from psycopg.conninfo import make_conninfo
@@ -237,16 +237,17 @@ def test_read_cold_pool_grows_in_background_and_never_joins_driver_queue(monkeyp
     monkeypatch.setattr(PortalConnectionPool, "wait",
                         lambda *a, **kw: pytest.fail("cold read joined minimum-size warmup"))
     try:
-        with pytest.raises(OperationError) as error:
-            read()
-        assert error.value.retryable and error.value.http_status == 503
-        assert entered.wait(2)
-        with pytest.raises(OperationError):
-            read()
-        release.set()
-        deadline = time.monotonic() + 5
-        while not db._pool.get_stats()["pool_available"] and time.monotonic() < deadline:
-            time.sleep(.01)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(1) as worker:
+            first = worker.submit(read)
+            try:
+                assert entered.wait(2)
+                with pytest.raises(OperationError) as error:
+                    read()
+                assert error.value.retryable and error.value.http_status == 503
+            finally:
+                release.set()
+            assert first.result(timeout=2) == 1
         assert read() == 1
         # Occupy a physical connection outside the owner's admission counters.
         with db._pool.connection():

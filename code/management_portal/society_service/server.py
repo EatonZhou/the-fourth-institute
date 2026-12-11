@@ -625,7 +625,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         elif changed_domain == "lineage" and scope != "runtime":
             conversation_tail.invalidate()
         if changed_domain == "resident" and self.projections_enabled:
-            publish_active_agents_changed(self.publisher, resource_id)
+            publish_active_agents_changed(self.publisher, resource_id, scope=scope)
         if changed_domain == "lineage":
             self.coordinator.notify_lineage(resource_id)
 

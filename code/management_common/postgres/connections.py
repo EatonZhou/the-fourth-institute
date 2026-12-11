@@ -6,7 +6,7 @@ import psycopg
 from psycopg_pool import ConnectionPool
 from psycopg_pool.pool import ReturnConnection
 
-from .admission import read_capacity_error
+from .admission import read_capacity_error, read_checkout
 
 
 def _release_failed_attempt(error):
@@ -41,10 +41,12 @@ class PhysicalConnection(psycopg.Connection):
 class PortalConnectionPool(ConnectionPool):
     """Immediate checkout for ordinary reads on the shared psycopg pool."""
 
-    def prime_read_capacity(self):
-        with self._lock:
-            if not self.closed and not self._pool and not self._nconns:
-                self._maybe_grow_pool()
+    def _start_initial_tasks(self):
+        # On the first read, reserve free capacity for the requesting reader.
+        # Normal pool maintenance still starts; successful growth fills the minimum.
+        if read_checkout.get():
+            self._nconns = 0
+        super()._start_initial_tasks()
 
     @contextmanager
     def ready_connection(self):
@@ -57,12 +59,24 @@ class PortalConnectionPool(ConnectionPool):
                 raise read_capacity_error()
             connection = self._get_ready_connection(None)
             if connection is None:
-                self._maybe_grow_pool()
-                raise read_capacity_error()
-            connection._pool = self
+                if self._nconns >= self.max_size:
+                    raise read_capacity_error()
+                self._nconns += 1
+            else:
+                connection._pool = self
             self._stats[self._REQUESTS_NUM] += 1
         finally:
             self._lock.release()
+        if connection is None:
+            try:
+                connection = self._connect(timeout=3)
+            except BaseException:
+                with self._lock:
+                    self._nconns -= 1
+                raise
+            with self._lock:
+                if self._nconns < self.min_size and not self.closed:
+                    self._maybe_grow_pool()
         try:
             with connection:
                 yield connection

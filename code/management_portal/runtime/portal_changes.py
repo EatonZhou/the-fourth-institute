@@ -74,7 +74,7 @@ class ChangeSubscription:
 
 
 class PortalChanges:
-    def __init__(self, actor: str, domains: set[str], *, on_active_agents_snapshot: Callable[[], None]) -> None:
+    def __init__(self, actor: str, domains: set[str], *, on_active_agents_snapshot: Callable[[bool], None]) -> None:
         self.actor = actor
         self.domains = domains
         self.on_active_agents_snapshot = on_active_agents_snapshot
@@ -159,7 +159,7 @@ class PortalChanges:
             fields.update(notification.payload.get("fields") or ())
             return
         if projection == "active-agents" and target_id == "snapshot":
-            self.on_active_agents_snapshot()
+            self.on_active_agents_snapshot(notification.payload.get("scope") == "runtime")
         if target_id:
             self.candidates[domain].add(target_id)
             if projection:

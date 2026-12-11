@@ -24,6 +24,7 @@ class _Snapshot(NamedTuple):
 class _Slot:
     # Each builder writes only to the slot it captured. Invalidations detach it.
     snapshot: _Snapshot = _Snapshot()
+    refresh_generation: int = 0
     last_access: float = 0.
     building: dict = field(default_factory=dict)
 
@@ -115,9 +116,11 @@ class ProjectionCache:
         has_stale = not fresh and allow_stale and value is not _NO_COLD_READ_VALUE and retained
         previous = value if has_stale else cold_value
 
+        generation = slot.refresh_generation
+
         def publish(result):
             now = time.monotonic()
-            slot.snapshot = _Snapshot(now + self.ttl_seconds, now + max(self.ttl_seconds, self.stale_retention_seconds), result)
+            slot.snapshot = _Snapshot(now + self.ttl_seconds if generation == slot.refresh_generation else 0., now + max(self.ttl_seconds, self.stale_retention_seconds), result)
 
         if previous is _NO_COLD_READ_VALUE:
             slot = entry.current = _Slot()
@@ -158,12 +161,20 @@ class ProjectionCache:
                 LOGGER.warning("Portal read cache refresh thread unavailable")
         return stale_transform(value) if has_stale and stale_transform else previous
 
+    def mark_changed(self, key):
+        entry = self._slots.get(key)
+        if entry is not None:
+            slot = entry.current
+            slot.refresh_generation += 1
+            _, until, value = slot.snapshot
+            slot.snapshot = _Snapshot(0., until, value)
+
     def expire(self, key):
         entry = self._slots.get(key)
         if entry:
             _, retain_until, value = entry.current.snapshot
             if value is not _NO_COLD_READ_VALUE:
-                entry.current = _Slot(_Snapshot(0., retain_until, value), entry.current.last_access)
+                entry.current = _Slot(_Snapshot(0., retain_until, value), last_access=entry.current.last_access)
 
     def invalidate(self, *, preserve_stale=False):
         if preserve_stale and self.stale_retention_seconds:

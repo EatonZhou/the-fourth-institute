@@ -26,11 +26,12 @@ async function scenario(visible, failure = false) {
     calls.push(name); completed.push(name);
     if (failure) throw new Error('isolated read failure');
   };
-  for (const name of ['ensureAgentStatusComponentHosts', 'renderAgentStatus', 'loadAgentStatus']) {
+  for (const name of ['activeRunboardHtml', 'ensureAgentStatusComponentHosts', 'renderAgentStatus', 'loadAgentStatus']) {
     const node = declarations.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
     vm.runInContext(source.slice(node.start, node.end), c);
   }
   try {
+    assert.match(c.activeRunboardHtml({status: 'error', ready: false, error: 'collector unavailable'}), /collector unavailable/);
     c.agentStatusSummaryLoaded = false;
     c.activeAgentStatus = { running: 1 };
     c.agentStatusRunboard = active => 'active=' + active.running;

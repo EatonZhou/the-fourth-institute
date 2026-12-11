@@ -70,10 +70,14 @@ def _forget_cached_inbox(actor: str) -> None:
     _AGENT_CONVERSATION_READ_CACHE.discard(lambda key: key[0] == actor)
 
 
-def _invalidate_active_agents_cache(actor: str) -> None:
-    """Discard an actor snapshot and detach any older refresh in flight."""
+def _invalidate_active_agents_cache(actor: str, runtime_only: bool) -> None:
+    """Coalesce activity changes while the current snapshot is being collected."""
 
-    _ACTIVE_AGENTS_CACHE.discard(lambda key: key == str(actor or ""))
+    key = str(actor or "")
+    if runtime_only:
+        _ACTIVE_AGENTS_CACHE.mark_changed(key)
+    else:
+        _ACTIVE_AGENTS_CACHE.discard(lambda candidate: candidate == key)
 
 
 def _cached_active_agents(actor: str) -> dict:
@@ -84,7 +88,7 @@ def _cached_active_agents(actor: str) -> dict:
         lambda: context.run(get_society_service().projection.collect_active_agents, actor=str(actor or '')),
         cold_value={"status": "loading", "ready": False, "refreshing": True},
         stale_transform=lambda value: {**value, 'refreshing': True},
-        stale_error_transform=lambda value, error: {**value, 'refreshing': False, 'error': str(error)},
+        stale_error_transform=lambda value, error: {**value, 'status': 'error', 'refreshing': False, 'error': str(error)},
     )
 
 
@@ -109,7 +113,7 @@ def _portal_change_payload(
     from management_portal.runtime.portal_changes import PortalChanges, notification_target
 
     changes = PortalChanges(
-        actor, domains, on_active_agents_snapshot=lambda: _invalidate_active_agents_cache(actor),
+        actor, domains, on_active_agents_snapshot=lambda runtime_only: _invalidate_active_agents_cache(actor, runtime_only),
     )
     for notification in notifications:
         changes.add(notification, *notification_target(str(notification.subject or "")))

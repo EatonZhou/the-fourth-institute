@@ -119,7 +119,6 @@ function renderAgentStatus(data) {
   const componentHosts = ensureAgentStatusComponentHosts(node);
   const currentRunboard = componentHosts["agent-accounts"].querySelector("[data-agent-status-runboard]");
   const focusedResident = focusedResidentIcon(currentRunboard);
-  const active = data?.active_agents || {};
   const gpu = data?.gpu || {};
   const disk = data?.disk || {};
   const accounts = executionAccounts(data);
@@ -128,8 +127,7 @@ function renderAgentStatus(data) {
     ? window.PortalI18n.html`<div class="agent-status-muted">余额和账号资料刷新有间隔限制，请在 ${Math.ceil(refreshRetry / 60)} 分钟后重试。</div>`
     : "";
   const statusRefreshing = data?.refreshing === true;
-  const runboardHtml = activeAgentStatus && active.status !== "loading" ? agentStatusRunboard(active)
-    : window.PortalI18n.html`<span class="agent-status-muted">Loading agent status…</span>`;
+  const runboardHtml = activeRunboardHtml(activeAgentStatus);
   componentHosts["agent-accounts"].innerHTML = window.PortalI18n.html`
       <div class="agent-status-head">
         <div data-agent-status-runboard>${runboardHtml}</div>
@@ -198,6 +196,16 @@ function activeAgentStatusNextDelay(_data, error) {
   return activeAgentStatusNeedsRetry() ? ACTIVE_AGENT_STATUS_LOADING_RETRY_MS : null;
 }
 
+function activeRunboardHtml(active) {
+  if (active?.error && active.ready === false) {
+    return window.PortalI18n.html`<span class="agent-status-error" role="status">Agent status unavailable: ${esc(active.error)}</span>`;
+  }
+  if (!active || active.status === "loading") {
+    return window.PortalI18n.html`<span class="agent-status-muted">Loading agent status…</span>`;
+  }
+  return agentStatusRunboard(active);
+}
+
 function renderActiveAgentStatus(active) {
   activeAgentStatus = active || {};
   bindActiveResidentStates(activeAgentStatus);
@@ -216,7 +224,7 @@ function renderActiveAgentStatus(active) {
     return;
   }
   agentStatusData = nextData;
-  const nextHtml = agentStatusRunboard(nextData.active_agents);
+  const nextHtml = activeRunboardHtml(nextData.active_agents);
   if (nextHtml === agentStatusRunboardHtml) return;
   const focusedResident = focusedResidentIcon(runboard);
   runboard.innerHTML = nextHtml;
@@ -280,6 +288,8 @@ function ensureActiveAgentStatusRefresh() {
     pauseWhenHidden: true,
     fetch: () => window.PortalResidentService.activeAgents(),
     apply: renderActiveAgentStatus,
+    onError: error => renderActiveAgentStatus({...activeAgentStatus, ready: activeAgentStatus?.ready === true,
+      status: "error", refreshing: false, error: error?.message || String(error)}),
     nextDelay: activeAgentStatusNextDelay,
     subscribe: window.PortalResidentService.activeAgentsSubscription(),
   });
