@@ -81,8 +81,13 @@ export async function mount(container) {
       const value = await request();
       if (destroyed) return;
       pending = false;
-      render(value.instances);
-      message.textContent = "";
+      if (value.status === "loading" || value.status === "unavailable") {
+        list.replaceChildren();
+        message.textContent = value.status === "loading" ? t("正在读取实例表…") : t(value.error || "无法读取实例");
+      } else {
+        render(value.instances);
+        message.textContent = "";
+      }
       // Refresh state while the page is open, including changes made by the CLI.
       scheduleRefresh(5000);
     } catch (error) {

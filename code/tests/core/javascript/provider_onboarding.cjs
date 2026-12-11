@@ -4,6 +4,7 @@ const {JSDOM} = require('jsdom');
 const dom = new JSDOM('<main></main>', {url: 'http://portal.invalid/', pretendToBeVisual: true});
 const {window} = dom;
 const calls = [];
+let versionRefreshing = false;
 let missing = false, fail = false, finishCheck, holdCheck = false;
 let queued = false, loginError = false, loginCancelled = false;
 let holdDefault = false, finishDefault;
@@ -51,7 +52,7 @@ const registeredAccounts = [];
 window.PortalInstructionClient = {execute: async (name, args, options) => {
   calls.push({name, args, options});
   switch (name) {
-    case 'ListProviders': return {providers: [{provider: 'claude', kinds: ['subscription_login']},
+    case 'ListProviders': return {providers: [{provider: 'claude', runtime: {refreshing: versionRefreshing}, kinds: ['subscription_login']},
       {provider: 'codex', kinds: ['subscription_login'], capabilities: {account: {configuration: {
         kinds: ['subscription_login'], schema: {properties: {model_provider: {type: 'string'}}},
       }}}}]};
@@ -153,6 +154,16 @@ const openSetup = async () => {
   await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true,
     RegisterProviderAccount: true, GetProviderAccountConfiguration: true, UpdateProviderAccountConfiguration: true,
   }}}});
+  versionRefreshing = true;
+  click('检查更新'); await flush();
+  const versionButton = [...window.document.querySelectorAll('button')].find(el => el.textContent === '刷新中…');
+  assert(versionButton.disabled);
+  tick(); await flush();
+  assert(versionButton.disabled);
+  versionRefreshing = false; tick(); await flush();
+  assert.equal(versionButton.textContent, '检查更新');
+  assert(!versionButton.disabled);
+  assert.equal(calls.filter(call => call.name === 'ListProviders' && call.args.refresh).length, 1);
   await openSetup();
   assert.equal(window.document.querySelector('input[name=model]').value, 'model');
   const setupActions = () => [...window.document.querySelectorAll('dialog .backendActions button')].filter(el => !el.hidden);

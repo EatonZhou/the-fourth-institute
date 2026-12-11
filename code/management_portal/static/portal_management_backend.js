@@ -1491,34 +1491,48 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     })),
   };
   const instructions = {providers: "ListProviders", accounts: "ListProviderAccounts", apis: "ListModelApis"};
-  let versionPoll;
+  let versionPoll, versionRead = 0, requestingUpdate = false;
+  function showVersionRefresh(active) {
+    checkUpdates.disabled = active || !canAdminister;
+    checkUpdates.textContent = t(active ? "刷新中…" : "检查更新");
+  }
   async function refresh(key, args = {}) {
+    const providers = key === "providers";
+    if (providers && requestingUpdate) return;
+    const revision = providers ? ++versionRead : 0;
+    if (providers && args.refresh) {
+      requestingUpdate = true;
+      showVersionRefresh(true);
+    }
     try {
-      const result = await execute(instructions[key], args); if (destroyed) return;
+      const result = await execute(instructions[key], args);
+      if (destroyed || (providers && revision !== versionRead)) return;
       state[key] = key === "accounts" ? (result.accounts || []).map(account => account.registration ? {
         ...account, ...account.registration, registration_version: account.registration.version,
       } : account) : result[key] || [];
       if (key === "providers") {
         providersReady = true;
         clearTimeout(versionPoll);
-        if (state.providers.some(provider => provider.runtime?.refreshing)) {
+        const refreshing = state.providers.some(provider => provider.runtime?.refreshing);
+        showVersionRefresh(refreshing);
+        if (refreshing) {
           versionPoll = setTimeout(() => { if (!destroyed) void refresh("providers"); }, 2000);
         }
       }
       renderers[key]();
       if (key === "apis" || key === "providers") renderers.accounts();
       if (key === "accounts" && pendingAccountId) focusAccount(pendingAccountId);
-    } catch (error) { if (!destroyed) {
+    } catch (error) { if (!destroyed && (!providers || revision === versionRead)) {
+      if (providers) showVersionRefresh(false);
       sections[key].output.replaceChildren(node("p", errorText(error), {role: "alert"}));
     } }
-    finally { if (!destroyed) syncAccountButton(); }
+    finally {
+      if (providers && args.refresh) requestingUpdate = false;
+      if (!destroyed) syncAccountButton();
+    }
   }
   management.prepend(addAccount);
-  const checkUpdates = button("检查更新", async () => {
-    checkUpdates.disabled = true;
-    try { await refresh("providers", {refresh: true}); }
-    finally { if (!destroyed) checkUpdates.disabled = !canAdminister; }
-  }, !canAdminister);
+  const checkUpdates = button("检查更新", () => void refresh("providers", {refresh: true}), !canAdminister);
   sections.providers.actions.append(checkUpdates);
   sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canCreateApi));
   for (const key of Object.keys(sections)) sections[key].actions.append(button("刷新", () => void refresh(key)));

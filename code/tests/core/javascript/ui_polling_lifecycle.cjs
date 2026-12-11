@@ -29,25 +29,32 @@ function fixture() {
 }
 async function instances() {
   const h = fixture(); const {w} = h;
-  let reads = 0, fail = 0, finish;
+  let reads = 0, fail = 0, finish, observation = {status: 'loading'};
   w.PortalInstructionClient = {execute: async (name, args) => {
     assert.equal(name, 'ListPortalInstances');
     assert.deepEqual(Object.keys(args), []);
     reads++;
     if (finish === true) await new Promise(resolve => { finish = resolve; });
     if (fail) throw Object.assign(new Error('denied'), {status: fail});
-    return {administration: {instances: []}};
+    return {administration: {instances: [], ...observation}};
   }};
   h.load('portal_management_instances.js');
   const view = await w.mount(h.root);
   try {
     assert.equal(reads, 1);
+    assert.match(h.root.textContent, /正在读取实例表/);
+    assert.doesNotMatch(h.root.textContent, /尚无登记/);
+    observation = {status: 'unavailable', error: '实例控制器暂不可用'};
     await h.visible(false); await h.tick();
     assert.equal(reads, 1, 'hidden instance page makes no automatic request');
     await h.visible(true); assert.equal(reads, 2, 'visible page resumes once');
+    assert.match(h.root.textContent, /实例控制器暂不可用/);
+    assert.doesNotMatch(h.root.textContent, /尚无登记/);
+    observation = {};
     finish = true; const running = view.refresh(); await settle();
     await view.refresh(); assert.equal(reads, 3, 'concurrent instance refresh is deduplicated');
     finish(); await running; finish = null;
+    assert.match(h.root.textContent, /本机尚无登记/);
     for (const status of [401, 403, 404]) {
       fail = status; await h.tick(); const denied = reads;
       await h.visible(false); await h.visible(true); await h.tick();
