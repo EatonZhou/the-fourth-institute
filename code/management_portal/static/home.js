@@ -128,8 +128,9 @@ function renderAgentStatus(data) {
     ? window.PortalI18n.html`<div class="agent-status-muted">余额和账号资料刷新有间隔限制，请在 ${Math.ceil(refreshRetry / 60)} 分钟后重试。</div>`
     : "";
   const statusRefreshing = data?.refreshing === true;
-  const runboardHtml = agentStatusRunboard(active);
-  if (agentStatusSummaryLoaded) componentHosts["agent-accounts"].innerHTML = window.PortalI18n.html`
+  const runboardHtml = activeAgentStatus && active.status !== "loading" ? agentStatusRunboard(active)
+    : window.PortalI18n.html`<span class="agent-status-muted">Loading agent status…</span>`;
+  componentHosts["agent-accounts"].innerHTML = window.PortalI18n.html`
       <div class="agent-status-head">
         <div data-agent-status-runboard>${runboardHtml}</div>
         ${accountManagementActions(accounts.length > 0)}
@@ -146,7 +147,7 @@ function renderAgentStatus(data) {
 
         ${accounts.length
           ? accountRows(accounts)
-          : accountEmptyState(data)}
+          : accountEmptyState(agentStatusSummaryLoaded ? data : {status: "loading"})}
       </div>
       ${refreshNote}
       ${data?.accounts_refresh_error || data?.accounts_error ? window.PortalI18n.html`<div class="agent-status-error" role="alert" data-account-refresh-error>Agent status unavailable: ${esc(data.accounts_refresh_error || data.accounts_error)}</div>` : ""}
@@ -200,7 +201,10 @@ function activeAgentStatusNextDelay(_data, error) {
 function renderActiveAgentStatus(active) {
   activeAgentStatus = active || {};
   bindActiveResidentStates(activeAgentStatus);
-  if (!agentStatusData) return;
+  if (!agentStatusData || activeAgentStatus.status === "loading") {
+    renderAgentStatus(agentStatusData);
+    return;
+  }
   const nextData = {
     ...agentStatusData,
     active_agents: activeAgentStatus,
@@ -254,6 +258,7 @@ function ensureAgentStatusRefresh() {
     key: () => `home-agent-status:${portalUsername || "anonymous"}`,
     ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "accounts"),
     fetch: fetchAgentStatus,
+    nextDelay: data => data?.status === "loading" || data?.refreshing ? 2000 : null,
     apply: data => {
       agentStatusSummaryLoaded = true;
       renderAgentStatus(data);
@@ -390,7 +395,10 @@ function connectPulse({ context, signal }) {
 function connectAgentStatus({ context, signal }) {
   const destroyResidentMenu = bindAgentStatusResidentMenu(signal);
   context.currentUserReady.catch(() => {}).then(() => {
-    if (!signal.aborted) loadAgentStatus();
+    if (!signal.aborted) {
+      renderAgentStatus(agentStatusData);
+      loadAgentStatus();
+    }
   });
   return () => {
     destroyResidentMenu();
@@ -398,6 +406,8 @@ function connectAgentStatus({ context, signal }) {
     agentStatusRefresh?.destroy?.();
     activeAgentStatusRefresh?.destroy?.();
     agentStatusRefresh = null;
+    activeAgentStatus = null;
+    agentStatusData = null;
     agentStatusSummaryLoaded = false;
     activeAgentStatusRefresh = null;
   };

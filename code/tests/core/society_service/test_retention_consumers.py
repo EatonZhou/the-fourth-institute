@@ -56,29 +56,32 @@ def message(upload_id, message_id='message_111111111111'):
 
 
 @pytest.mark.parametrize('method', ['accept_user_message', 'commit_user_message'])
-def test_accepted_upload_transaction_first_owner_and_delete(active_repository, upload, method):
+def test_accepted_chat_upload_survives_each_consumer(active_repository, upload, monkeypatch, method):
     repo = active_repository
     identifier, directory = upload
+    import json
+    from management_common.portal import paths
+    real_path = paths.path
+    monkeypatch.setattr(paths, 'path', lambda key: directory.parent if key == 'uploads' else real_path(key))
     first, second = 'resident_111111111111', 'resident_222222222222'
+    (directory / 'photo').write_bytes(b'photo')
+    (directory / 'meta.json').write_text(json.dumps({
+        'upload_id': identifier, 'file_name': 'photo', 'purpose': 'conversation_attachment', 'ready': True,
+    }))
+    # Simulate a conversation attachment already adopted by a Resident before upgrade.
+    store = RetentionStore()
+    store.used(directory, owner_id=first)
     accept = getattr(repo, method)
     with pytest.raises(KeyError):
         accept('resident_333333333333', message(identifier))
-    assert artifact(directory)['category'] == 'unused_upload'
     accept(first, message(identifier))
-    assert artifact(directory)['owner_id'] == first
-    assert artifact(directory)['eligible_at'] is None
     accept(second, message(identifier))
-    assert artifact(directory)['owner_id'] == first
     with pytest.raises(ValueError):
         accept(first, message('upload_' + 'b' * 24))
-    store = RetentionStore()
-    with pytest.raises(RuntimeError), store.database.transaction() as connection:
-        store.release_owner(first, connection=connection)
-        raise RuntimeError('abort object deletion')
-    assert artifact(directory)['owner_id'] == first
-    store.release_owner(first)
+    for owner in (first, second):
+        store.release_owner(owner)
     run_directory_tasks(store.queue)
-    assert not directory.exists()
+    assert (directory / 'photo').read_bytes() == b'photo'
 
 
 def test_avatar_consumes_only_after_valid_save(upload):
@@ -135,5 +138,5 @@ def test_resident_intake_validates_before_consuming(input_delivery, upload, monk
     meta['ready'] = True
     (directory / 'meta.json').write_text(json.dumps(meta))
     send('msg_5555555555555555')
-    assert artifact(directory)['owner_id'] == rid
+    assert artifact(directory)['category'] == 'unused_upload'
     assert resident_conversation_stream.get_repository().messages.stored_message(rid, 'msg_5555555555555555')

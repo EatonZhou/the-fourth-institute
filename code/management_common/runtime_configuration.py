@@ -17,6 +17,7 @@ from .instance.manifest import InstanceManifest, current_instance
 
 # Existing non-secret process options. There is one default for each name.
 _OPTION_DEFAULTS = {'PORTAL_ALLOWED_USERS': '',
+ 'PORTAL_CHAT_ATTACHMENT_RETENTION_DAYS': '30',
  'PORTAL_CLAUDE_CODE_IDLE_SECONDS': '3600',
  'PORTAL_CLAUDE_CODE_MAX_LOADED_SESSIONS': '24',
  'PORTAL_CLAUDE_CODE_PROVIDER_PROFILE': '',

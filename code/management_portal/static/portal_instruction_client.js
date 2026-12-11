@@ -269,7 +269,7 @@
       media_type: mediaType,
       size: Number(file?.size || 0),
     }, { idempotencyKey: `upload:${globalThis.PortalUIPrimitives.randomUUID()}` });
-    await new Promise((resolve, reject) => {
+    const receipt = await new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("PUT", String(created.upload_url || ""), true);
       xhr.withCredentials = true;
@@ -294,12 +294,17 @@
           reject(instructionError(payload, xhr.status, xhr));
           return;
         }
-        resolve();
+        let receipt;
+        try { receipt = JSON.parse(xhr.responseText); } catch (_) { /* Older upload endpoints. */ }
+        resolve(receipt);
       };
       xhr.send(file);
     });
     const uploadId = String(created.upload_id || "");
     const fileReference = { upload_id: uploadId };
+    if (options.receiptOnly && receipt?.ready && receipt.upload_id === uploadId && receipt.content_url) {
+      return {...receipt, file_reference: fileReference, url: receipt.content_url};
+    }
     const metadata = await execute("ReadResource", { address: fileReference, meta_only: true });
     return {
       ...metadata, upload_id: uploadId, file_reference: fileReference,

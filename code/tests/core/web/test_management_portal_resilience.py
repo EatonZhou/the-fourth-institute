@@ -48,6 +48,14 @@ class _ResponseHarness:
         return
 
 
+def _await_activity(actor):
+    cache = web_read_caches._ACTIVE_AGENTS_CACHE
+    with cache._lock:
+        refresh = cache._inflight.get(actor)
+    if refresh is not None:
+        refresh.result(timeout=3)
+
+
 def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_projection(
     monkeypatch,
 ) -> None:
@@ -69,9 +77,11 @@ def test_active_agent_refresh_bursts_share_a_short_cache_without_locking_project
         web_read_caches._ACTIVE_AGENTS_CACHE._inflight.clear()
 
     first = web_read_caches._cached_active_agents("reader")
+    _await_activity("reader")
     second = web_read_caches._cached_active_agents("reader")
 
-    assert first == second == {"status": "ok", "actor": "reader"}
+    assert first["status"] == "loading"
+    assert second == {"status": "ok", "actor": "reader"}
     assert calls == ["reader"]
 
 
@@ -394,7 +404,8 @@ def test_active_agent_cache_serves_expired_snapshot_while_one_refreshes(
         web_read_caches._ACTIVE_AGENTS_CACHE._values.clear()
         web_read_caches._ACTIVE_AGENTS_CACHE._inflight.clear()
 
-    assert web_read_caches._cached_active_agents("reader")["revision"] == 1
+    assert web_read_caches._cached_active_agents("reader")["status"] == "loading"
+    _await_activity("reader")
     assert web_read_caches._cached_active_agents("reader")["revision"] == 1
     assert started.wait(timeout=1)
     assert web_read_caches._cached_active_agents("reader")["revision"] == 1
@@ -455,10 +466,11 @@ def test_active_agent_change_detaches_stale_refresh_before_home_rereads(
             release_first.set()
         stale = stale_refresh.result(timeout=3)
 
+    _await_activity("reader")
     cached = web_read_caches._cached_active_agents("reader")
     assert payload["projections"] == {"active-agents": ["snapshot"]}
-    assert stale == {"status": "ok", "revision": 1}
-    assert fresh == cached == {"status": "ok", "revision": 2}
+    assert stale["status"] == fresh["status"] == "loading"
+    assert cached == {"status": "ok", "revision": 2}
     assert calls == [1, 2]
 
 

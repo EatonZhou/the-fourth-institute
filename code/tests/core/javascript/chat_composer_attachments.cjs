@@ -181,16 +181,17 @@ const uploaded = (id, extra = {}) => ({ upload_id: id, path: `uploads/${id}.png`
       await assert.rejects(workspace.retryAttachment(done.id), /原始附件/, 'an uploaded attachment has no file left to upload');
     }
     {
-      // Several files go in together and upload one after another.
+      // Several files go in together and can finish in either order.
       const { workspace, tokens } = fresh('several');
       const adding = workspace.addFiles([image('m1.png'), image('m2.png', 4)]);
       const ids = [...workspace.attachments()].map(item => item.id);
       assert.equal(ids.length, 2, 'putting in the first token does not drop the second file');
       assert.deepEqual(tokens(), ids);
-      take(uploads)[0].resolve(uploaded('up16'));
+      const [first, second] = take(uploads);
+      second.resolve(uploaded('up17'));
       await settle();
-      assert.equal(uploads.length, 1, 'the second uploads after the first');
-      take(uploads)[0].resolve(uploaded('up17'));
+      assert.equal(workspace.attachments()[1].upload_id, 'up17');
+      first.resolve(uploaded('up16'));
       await adding;
       assert.deepEqual([...workspace.attachments()].map(item => item.upload_id), ['up16', 'up17']);
     }

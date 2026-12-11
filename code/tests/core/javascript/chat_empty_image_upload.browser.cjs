@@ -46,7 +46,8 @@ const server = http.createServer(async (request, response) => {
         const chunks = []; for await (const chunk of request) chunks.push(chunk);
         upload.bytes = Buffer.concat(chunks);
         assert.equal(upload.bytes.length, upload.args.size);
-        return send({ ready: true });
+        return send({ ready: true, upload_id: name.split('/').at(-1), file_name: upload.args.file_name,
+          media_type: upload.args.media_type, size: upload.bytes.length, content_url: '/' + name });
       }
       response.setHeader('Content-Type', upload.args.media_type);
       return response.end(upload.bytes);
@@ -127,6 +128,7 @@ const server = http.createServer(async (request, response) => {
     const attachment = await page.evaluate(() => workspace.attachments().map(({ file, ...rest }) => rest));
     assert.equal(attachment[0].size, expected.length);
     assert.equal(attachment[0].error, '');
+    assert.ok(!instructions.includes('ReadResource'), 'chat uses the completed PUT receipt');
     // Stored URL renders the same image after the local blob preview is gone.
     await page.evaluate(items => workspace.setAttachments(items.map(item => ({ ...item, preview_url: '', data_url: '' }))), attachment);
     await page.waitForFunction(() => document.querySelector('.composerImageTray img')?.naturalWidth === 7);

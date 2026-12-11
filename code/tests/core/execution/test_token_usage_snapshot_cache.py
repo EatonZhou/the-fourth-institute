@@ -84,7 +84,7 @@ def test_status_cache_write_deletes_obsolete_contracts(tmp_path):
     :module: platform.core"""
     source = tmp_path / 'status.json'
     entries = {'agent_status_summary:v10:dev': {}, 'agent_status_summary:v9:dev': {},
-               'agent_status_summary:v10:dev:alice': {}, 'provider_balances:v5': {},
+               'agent_status_summary:v11:dev:alice': {}, 'provider_balances:v5': {},
                'resident_usage:v3:alice': {}, 'disk_status:local': {'available': 123}}
     shared.write(source, entries)
-    assert shared.read(source) == {'agent_status_summary:v10:dev': {}, 'disk_status:local': {'available': 123}}
+    assert shared.read(source) == {'agent_status_summary:v11:dev:alice': {}, 'disk_status:local': {'available': 123}}

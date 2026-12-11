@@ -23,7 +23,7 @@ def identity(key: str) -> tuple[str, int]:
 
 def current_entries(entries: dict) -> dict:
     return {key: value for key, value in entries.items()
-            if key.startswith("disk_status:") or re.fullmatch(r"agent_status_summary:v10:[^:]+", key)}
+            if key.startswith("disk_status:") or re.fullmatch(r"agent_status_summary:v11:[^:]+:.*", key)}
 
 
 @contextmanager

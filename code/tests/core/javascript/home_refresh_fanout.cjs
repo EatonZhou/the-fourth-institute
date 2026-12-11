@@ -31,6 +31,15 @@ async function scenario(visible, failure = false) {
     vm.runInContext(source.slice(node.start, node.end), c);
   }
   try {
+    c.agentStatusSummaryLoaded = false;
+    c.activeAgentStatus = { running: 1 };
+    c.agentStatusRunboard = active => 'active=' + active.running;
+    c.accountEmptyState = data => data.status === 'loading' ? 'loading accounts' : 'empty accounts';
+    c.renderAgentStatus({});
+    const panel = document.querySelector('[data-home-component="agent-accounts"]');
+    assert.match(panel.textContent, /active=1/);
+    assert.match(panel.textContent, /loading accounts/);
+    c.agentStatusSummaryLoaded = true;
     c.renderAgentStatus({});
     const button = document.querySelector('[data-agent-status-refresh]'); button.click();
     await tick();

@@ -1,4 +1,5 @@
 {
+  "等待上传进度…": {"en": "Waiting for upload progress…", "zh-CN": "等待上传进度…"},
   "测试未通过：Anthropic 要求验证此账号。": {"en": "Connection test failed. Anthropic requires verification for this account.", "zh-CN": "测试未通过：Anthropic 要求验证此账号。"},
   "请由账号持有人登录 Anthropic，按验证门户的提示完成操作后，再测试连接。": {"en": "Ask the account holder to sign in to Anthropic, complete the verification portal steps, and test the connection again.", "zh-CN": "请由账号持有人登录 Anthropic，按验证门户的提示完成操作后，再测试连接。"},
   "仍有 {p0} 个 Resident 需要其他管理者迁移，{p1} 个独立会话需要单独处理。": {"en": "{p0} Residents need another manager. {p1} independent sessions must be handled separately.", "zh-CN": "仍有 {p0} 个 Resident 需要其他管理者迁移，{p1} 个独立会话需要单独处理。"},

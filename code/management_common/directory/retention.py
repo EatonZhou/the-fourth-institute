@@ -287,10 +287,29 @@ class RetentionStore:
             operation_id='retention:' + uuid4().hex, actor='directory-retention', connection=connection,
         )
 
+    def forget_upload_registration(self, location, *, connection):
+        """Detach an original upload without scheduling filesystem deletion."""
+        from .dependencies import prepare_write
+        prepare_write(connection)
+        connection.execute(f"DELETE FROM {self.table} WHERE location=%s AND category IN ('object_data','unused_upload')",
+                           (location,))
+        refresh_artifact(connection, location)
+
+    def _detach_chat_uploads(self, rows, connection):
+        from ..upload.retention import legacy_chat_registration
+        keep = []
+        for row in rows:
+            if legacy_chat_registration(row):
+                self.forget_upload_registration(row['location'], connection=connection)
+            else:
+                keep.append(row)
+        return keep
+
     def release_owner(self, owner_id, *, connection=None, preserved_paths=()):
         with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
             self.queue.lock(conn)
             rows = conn.execute(f'SELECT * FROM {self.table} WHERE owner_id=%s FOR UPDATE', (owner_id,)).fetchall()
+            rows = self._detach_chat_uploads(rows, conn)
             if preserved_paths:
                 from .paths import deletion_roots
                 released = 0
@@ -357,7 +376,7 @@ class RetentionStore:
                                 'AND (%s::text IS NULL OR owner_id=%s) '
                                 'AND (%s::text[] IS NULL OR category=ANY(%s::text[])) FOR UPDATE',
                                 (now, owner_id, owner_id, categories, categories)).fetchall()
-            for row in rows:
+            for row in self._detach_chat_uploads(rows, conn):
                 count += self._release(row, conn) is not None
             for group, capacity in (cache_capacities or {}).items():
                 if capacity < 0:

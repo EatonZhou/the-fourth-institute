@@ -161,12 +161,20 @@ class _CoalescingReadCache:
         stale_transform=None,
         allow_stale: bool = True,
         stale_error_transform=None,
+        nonblocking=False,
     ):
         now = time.monotonic()
         owns_refresh = False
         missing = object()
         stale: object = missing
-        with self._lock:
+        if not self._lock.acquire(blocking=not nonblocking):
+            cached = self._values.get(key)
+            if cached and cached[0] > now:
+                return cached[1]
+            if cached and allow_stale and self._retained_until.get(key, 0) > now:
+                return stale_transform(cached[1]) if stale_transform else cached[1]
+            return cold_value
+        try:
             self._purge(now)
             cached = self._values.get(key)
             if cached:
@@ -184,6 +192,8 @@ class _CoalescingReadCache:
                 self._inflight[key] = refresh
                 generation = self._generation
                 owns_refresh = True
+        finally:
+            self._lock.release()
         if not owns_refresh:
             if stale is not missing:
                 return stale_transform(stale) if stale_transform else stale
@@ -267,9 +277,7 @@ def memory_diagnostics() -> dict:
 
 
 def _cached_agent_status_summary(actor: str) -> dict:
-    # The backend keeps the stored summary and rebuilds it in milliseconds. A
-    # stale-while-revalidate cache here would answer every poll with the
-    # summary the previous poll caused, long enough for quota readings to expire.
+    # The backend owns the atomic snapshot and schedules its refresh.
     return agent_status_backend.get_agent_status_summary(str(actor or ""))
 
 
@@ -320,10 +328,12 @@ def _invalidate_active_agents_cache(actor: str) -> None:
 
 def _cached_active_agents(actor: str) -> dict:
     """Collapse refresh bursts without holding a lock during projection IO."""
+    context = copy_context()
     return _ACTIVE_AGENTS_CACHE.get(
         str(actor or ''),
-        lambda: get_society_service().projection.collect_active_agents(actor=str(actor or '')),
-        timeout=45.0,
+        lambda: context.run(get_society_service().projection.collect_active_agents, actor=str(actor or '')),
+        nonblocking=True,
+        cold_value={"status": "loading", "ready": False, "refreshing": True},
         stale_transform=lambda value: {**value, 'refreshing': True},
         stale_error_transform=lambda value, error: {**value, 'refreshing': False, 'error': str(error)},
     )

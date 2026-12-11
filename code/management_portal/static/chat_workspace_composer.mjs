@@ -1018,7 +1018,9 @@ export default (() => {
         const kind = attachmentKind(item);
         const preview = attachmentPreviewUrl(item);
         const progress = Math.max(0, Math.min(100, Number(item?.progress || 0)));
-        const status = item?.error || (item?.uploading ? `上传中 ${Math.round(progress)}%` : composerAttachmentSummary(item, kind));
+        const status = item?.error || (item?.uploading
+          ? (progress > 0 ? `上传中 ${Math.round(progress)}%` : window.PortalI18n.t("等待上传进度…"))
+          : composerAttachmentSummary(item, kind));
         const file = kind === "file" && !item.uploading && !item.error ? window.PortalFileLinks?.describe(item.path) : null;
         const media = preview && kind === "image"
           ? window.PortalI18n.html`<button class="composerImageChipPreview" type="button" data-portal-preview-image="${escapeHtml(preview)}" title="${escapeHtml(item?.name || "image")}" aria-label="放大图片"><img class="composerImageThumb" src="${escapeHtml(preview)}" alt="" /></button>`

@@ -50,13 +50,14 @@ DISK_STATUS_TIMEOUT_SECONDS = float(os.getenv("AGENT_STATUS_DISK_TIMEOUT_SECONDS
 DISK_STATUS_CACHE_SECONDS = int(os.getenv("AGENT_STATUS_DISK_CACHE_SECONDS", "300"))
 DISK_TRIAGE_LARGE_DIR_BYTES = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_LARGE_DIR_BYTES", str(10 * 1024 * 1024 * 1024)))
 DISK_TRIAGE_MAX_LARGE_DIRS = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_MAX_LARGE_DIRS", "10"))
-AGENT_STATUS_SUMMARY_WAIT_SECONDS = 1.0
 RESIDENT_USAGE_REFRESH_SECONDS = int(os.getenv("AGENT_STATUS_RESIDENT_USAGE_REFRESH_SECONDS", "600"))
 MAX_PROVIDER_ERROR_CHARS = 180
 _CACHE_LOCK = threading.RLock()
 _REFRESH_LOCK = threading.RLock()
 _REFRESHING_KEYS: set[str] = set()
 _REFRESH_DONE: dict[str, threading.Event] = {}
+_PENDING_MANUAL_REFRESH = {}
+_MANUAL_REFRESH_KEYS = set()
 
 
 DISK_RESOURCE_POOL: tuple[dict[str, Any], ...] = (
@@ -139,39 +140,62 @@ def _jittered_auto_refresh_seconds() -> int:
 
 def _cached_payload_state(key: str) -> tuple[dict[str, Any] | None, bool]:
     now = _now_ts()
-    with _CACHE_LOCK:
-        cache = _read_status_cache()
-        entry = cache.get(key) if isinstance(cache.get(key), dict) else {}
-        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else None
-        next_refresh_at = float(entry.get("next_refresh_at") or 0)
-        return (dict(payload) if payload else None), now >= next_refresh_at
+    cache = _read_status_cache()
+    entry = cache.get(key) if isinstance(cache.get(key), dict) else {}
+    payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else None
+    next_refresh_at = float(entry.get("next_refresh_at") or 0)
+    return (dict(payload) if payload else None), now >= next_refresh_at
 
 
-def _schedule_background_refresh(key: str, refresh_fn, *, on_done=None) -> threading.Event:
+def _schedule_background_refresh(key: str, refresh_fn, *, on_done=None, queue_manual=False, opportunistic=False) -> threading.Event | None:
     """Start ``refresh_fn`` unless one already runs for ``key``; the event is set when it ends."""
-    with _REFRESH_LOCK:
+    if not _REFRESH_LOCK.acquire(blocking=not opportunistic):
+        return None
+    try:
         if key in _REFRESHING_KEYS:
+            if queue_manual and key not in _MANUAL_REFRESH_KEYS:
+                _MANUAL_REFRESH_KEYS.add(key)
+                _PENDING_MANUAL_REFRESH[key] = refresh_fn
             return _REFRESH_DONE.setdefault(key, threading.Event())
+        if queue_manual:
+            _MANUAL_REFRESH_KEYS.add(key)
         _REFRESHING_KEYS.add(key)
         done = _REFRESH_DONE[key] = threading.Event()
+    finally:
+        _REFRESH_LOCK.release()
 
     def run() -> None:
-        try:
-            refresh_fn()
-        finally:
+        work = refresh_fn
+        while work is not None:
+            try:
+                work()
+            except Exception:
+                logging.getLogger(__name__).exception("Background refresh failed for %s", key)
             with _REFRESH_LOCK:
-                _REFRESHING_KEYS.discard(key)
-            done.set()
-            if on_done is not None:
-                on_done()
+                work = _PENDING_MANUAL_REFRESH.pop(key, None)
+                if work is None:
+                    _MANUAL_REFRESH_KEYS.discard(key)
+                    _REFRESHING_KEYS.discard(key)
+                    done.set()
+        if on_done is not None:
+            on_done()
 
-    threading.Thread(target=run, name=f"agent-status-refresh-{key}", daemon=True).start()
+    try:
+        threading.Thread(target=run, name=f"agent-status-refresh-{key}", daemon=True).start()
+    except RuntimeError:
+        with _REFRESH_LOCK:
+            _REFRESHING_KEYS.discard(key)
+            _MANUAL_REFRESH_KEYS.discard(key)
+            _PENDING_MANUAL_REFRESH.pop(key, None)
+            done.set()
+        logging.getLogger(__name__).exception("Could not start refresh for %s", key)
+        if not opportunistic:
+            raise
     return done
 
 
 def _refresh_in_progress(key: str) -> bool:
-    with _REFRESH_LOCK:
-        return key in _REFRESHING_KEYS
+    return key in _REFRESHING_KEYS
 
 
 def _store_payload(
@@ -181,6 +205,7 @@ def _store_payload(
     *,
     force: bool,
     refresh_after_seconds: int | None = None,
+    summary_actor: str | None = None,
 ) -> dict[str, Any]:
     now = _now_ts()
     stored = dict(payload)
@@ -200,14 +225,14 @@ def _store_payload(
             "last_forced_at": now if force else float(entry.get("last_forced_at") or 0),
         }
         _write_status_cache(latest)
-    if key == _agent_status_summary_cache_key("") and any(
+    if summary_actor is not None and (force or any(
         (entry.get("payload") or {}).get(field) != stored.get(field)
-        for field in ("accounts", "refreshing", "accounts_error")
-    ):
+        for field in ("accounts", "refreshing", "accounts_error", "refresh_retry_after_seconds")
+    )):
         # A slow build can complete after the caller has received the loading snapshot.
         from management_portal.notifications import publish_projection_change
-        publish_projection_change("home_status", "accounts", fields=["ready"])
-        publish_projection_change("account_quota", "current", fields=["ready"])
+        publish_projection_change("home_status", "accounts", actor=summary_actor, fields=["ready"])
+        publish_projection_change("account_quota", "current", actor=summary_actor, fields=["ready"])
     elif key.startswith("google-device:") and stored != entry.get("payload"):
         _notify_home_snapshot("drive")
     return stored
@@ -1035,30 +1060,33 @@ def _collect_disk_status(
     include_triage: bool = False,
 ) -> dict[str, Any]:
     key = _disk_status_cache_key(resource)
-    with _REFRESH_LOCK:
-        payload, should_refresh = _cached_payload_state(key)
-        if _refresh_in_progress(key):
-            return payload if payload is not None else _disk_status_placeholder(resource)
-        if payload and not force and not should_refresh and not payload.get("refreshing"):
-            return payload
-        payload = payload or _disk_status_placeholder(resource)
-        payload.update(_disk_resource_public(resource))
-        payload.update(refreshing=True, transfer_targets=[], suggestions=[])
-        payload["triage"] = {
-            "mode": "lightweight" if include_triage else "on_demand",
-            "findings": [], "recommendations": [], "errors": [],
-        }
-        payload["stages"] = {
-            name: {"status": "pending"}
-            for name in ("capacity", "transfer_targets", "deleted_open_files", "journal_usage", "docker_usage", "large_files", "suggestions")
-        }
-        for name in ("deleted_open_files", "journal_usage", "docker_usage", "large_files"):
-            if not include_triage or (name == "large_files" and resource.get("kind") == "ssh"):
-                payload["stages"][name] = {"status": "skipped", "reason": "On demand" if not include_triage else "Remote scan disabled"}
-        snapshot = deepcopy(_store_payload(key, payload, {}, force=force, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS))
-        _schedule_background_refresh(key, lambda: _refresh_disk_status(resource, payload, include_triage=include_triage),
-                                     on_done=lambda: _notify_home_snapshot("disk"))
-        return snapshot
+    payload, should_refresh = _cached_payload_state(key)
+    if _refresh_in_progress(key):
+        return payload if payload is not None else _disk_status_placeholder(resource)
+    if payload and not force and not should_refresh and not payload.get("refreshing"):
+        return payload
+    payload = payload or _disk_status_placeholder(resource)
+    payload.update(_disk_resource_public(resource))
+    payload.update(refreshing=True, transfer_targets=[], suggestions=[])
+    payload["triage"] = {
+        "mode": "lightweight" if include_triage else "on_demand",
+        "findings": [], "recommendations": [], "errors": [],
+    }
+    payload["stages"] = {
+        name: {"status": "pending"}
+        for name in ("capacity", "transfer_targets", "deleted_open_files", "journal_usage", "docker_usage", "large_files", "suggestions")
+    }
+    for name in ("deleted_open_files", "journal_usage", "docker_usage", "large_files"):
+        if not include_triage or (name == "large_files" and resource.get("kind") == "ssh"):
+            payload["stages"][name] = {"status": "skipped", "reason": "On demand" if not include_triage else "Remote scan disabled"}
+    snapshot = deepcopy(payload)
+
+    def collect():
+        _store_payload(key, payload, {}, force=force, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
+        _refresh_disk_status(resource, payload, include_triage=include_triage)
+
+    _schedule_background_refresh(key, collect, on_done=lambda: _notify_home_snapshot("disk"))
+    return snapshot
 
 
 def _aggregate_disk_resources(resources: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1301,7 +1329,7 @@ def _account_daily_supplement(
 
 
 def _agent_status_summary_cache_key(actor: str) -> str:
-    return f"agent_status_summary:v10:{configuration().deployment}"
+    return f"agent_status_summary:v11:{configuration().deployment}:{actor}"
 
 
 def _token_usage_cache_key(actor: str) -> str:
@@ -1519,34 +1547,26 @@ def _stale_accounts(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _refresh_agent_status_summary(actor: str, *, force_refresh: bool) -> dict[str, Any]:
     payload = _build_agent_status_summary(actor, force_refresh=force_refresh)
     cache_key = _agent_status_summary_cache_key(actor)
-    with _CACHE_LOCK:
-        cache = _read_status_cache()
+    cache = _read_status_cache()
     if "accounts" not in payload:
         entry = cache.get(cache_key) if isinstance(cache.get(cache_key), dict) else {}
         previous = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
         payload["accounts"] = _stale_accounts(previous.get("accounts") or [])
-    return _store_payload(cache_key, payload, cache, force=force_refresh, refresh_after_seconds=0)
+    return _store_payload(cache_key, payload, cache, force=force_refresh, refresh_after_seconds=0, summary_actor=actor)
 
 
 def get_agent_status_summary(actor: str = "", force_refresh: bool = False) -> dict[str, Any]:
-    """Read the execution accounts on every request.
-
-    A reading never expires with time; only a failed read marks the readings
-    it leaves in place as stale. The read is one local ExecutionService call
-    (milliseconds): the reader waits briefly for it, and otherwise gets the
-    last result marked ``refreshing``.
-    """
+    """Return the published snapshot while a worker collects the next reading."""
     normalized_actor = str(actor or "")
     cache_key = _agent_status_summary_cache_key(normalized_actor)
+    payload, _ = _cached_payload_state(cache_key)
     _schedule_background_refresh(
         cache_key,
-        lambda: _refresh_agent_status_summary(
-            normalized_actor,
-            force_refresh=force_refresh,
-        ),
-    ).wait(AGENT_STATUS_SUMMARY_WAIT_SECONDS)
-    payload, _due = _cached_payload_state(cache_key)
+        lambda: _refresh_agent_status_summary(normalized_actor, force_refresh=force_refresh),
+        queue_manual=force_refresh, opportunistic=not force_refresh,
+    )
     result = dict(payload) if payload is not None else _agent_status_loading_summary(normalized_actor)
-    result["status"] = str(result.get("status") or "ok")
-    result["refreshing"] = bool(result.get("refreshing") or _refresh_in_progress(cache_key))
+    result.setdefault("status", "ok")
+    if force_refresh or cache_key in _MANUAL_REFRESH_KEYS:
+        result["refreshing"] = True
     return result

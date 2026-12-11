@@ -296,8 +296,8 @@ def test_completed_bytes_can_be_recovered_after_metadata_write_interruption(monk
 def test_consumption_uses_the_current_payload_path_and_ignores_internal_records(layout):
     from management_common.directory.retention import RetentionStore
     from management_portal.resources.upload_consumption import consume_file
-    identifier = create('conversation_attachment', b'data', media_type='text/plain')
-    resource_isa.complete_upload(identifier, b'data', actor='alice')
+    identifier = create('post_image', png_bytes(), media_type='image/png')
+    resource_isa.complete_upload(identifier, png_bytes(), actor='alice')
     path = Path(resource_isa.read_upload(identifier)['path'])
     directory = upload_records.upload_root() / identifier
     if layout != 'named-v1':
@@ -637,3 +637,74 @@ def test_unregister_preserves_post_commit_projection_receipt(monkeypatch):
                "index_projection": {"status": "unconfirmed", "reason": "refresh_incomplete"}}
     monkeypatch.setattr(resource_isa, "_service", lambda: SimpleNamespace(unregister=lambda *a, **kw: receipt))
     assert resource_isa.unregister_resource(invoke("UnregisterResource", {"resource_id": receipt["resource_id"]})) == receipt
+
+def test_chat_upload_completes_and_is_accepted_while_directory_cleanup_holds_lock():
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    from management_common.directory.retention import RetentionStore
+    from management_portal.resources.upload_consumption import consume_message
+
+    store = RetentionStore()
+
+    def upload_and_send():
+        identifier = create('conversation_attachment', b'data', media_type='text/plain')
+        resource_isa.complete_upload(identifier, b'data', actor='alice')
+        with store.database.transaction() as conn:
+            consume_message({'role': 'user', 'content_parts': [{'upload_id': identifier}]},
+                            owner_id='resident_111111111111', connection=conn)
+        return identifier
+
+    with ThreadPoolExecutor(1) as pool:
+        with store.database.transaction() as blocker:
+            store.queue.lock(blocker)
+            identifier = pool.submit(copy_context().run, upload_and_send).result(timeout=5)
+    assert Path(resource_isa.read_upload(identifier)['path']).read_bytes() == b'data'
+    assert not store.registered_children(upload_records.upload_root(), categories=('object_data', 'unused_upload'))
+
+
+def test_hourly_chat_expiry_includes_legacy_owners_and_preserves_avatar(upload_root, monkeypatch):
+    from datetime import datetime, timedelta
+    from management_common.directory.retention import RetentionStore
+    from management_common.portal import paths
+    from management_common.upload.retention import sweep_chat
+    from tests.support.directory_task_support import run_directory_tasks
+
+    store = RetentionStore()
+    real_path = paths.path
+    monkeypatch.setattr(paths, 'path', lambda key: upload_root if key == 'uploads' else real_path(key))
+    identifier = create('conversation_attachment', b'data', media_type='text/plain')
+    resource_isa.complete_upload(identifier, b'data', actor='alice')
+    directory = upload_root / identifier
+    stamp = datetime.fromisoformat(resource_isa.read_upload(identifier)['created_at'].replace('Z', '+00:00'))
+    store.declare(directory, category='object_data', owner_id='resident_111111111111')
+    old_unused = create('conversation_attachment', b'draft', media_type='text/plain')
+    store.declare(upload_root / old_unused, category='unused_upload', owner_id=old_unused, created_at=stamp)
+    store.sweep(now=stamp + timedelta(days=7), owner_id=old_unused)
+    assert not store.queue.pending_at(upload_root / old_unused)
+    avatar = create('avatar', png_bytes())
+    resource_isa.complete_upload(avatar, png_bytes(), actor='alice')
+    store.used(upload_root / avatar, owner_id='user_avatar')
+    store.release_owner('resident_111111111111')
+    assert not store.queue.pending_at(directory)
+    assert sweep_chat(upload_root, now=stamp + timedelta(days=30, microseconds=-1)) == {'queued': 0, 'errors': []}
+    from management_portal.workbench.integration.directory_maintenance import run
+    report = run(test_roots=[], now=stamp + timedelta(days=30))
+    assert report['chat_attachments']['errors'] == []
+    assert store.queue.pending_at(directory)
+    run_directory_tasks(store.queue)
+    assert not directory.exists()
+    assert Path(resource_isa.read_upload(avatar)['path']).exists()
+
+def test_chat_cleanup_reconciles_directly_removed_bytes_and_retains_live_file():
+    from management_common.upload.retention import sweep_chat
+    from management_common.directory.retention import RetentionStore
+    from tests.support.directory_task_support import run_directory_tasks
+    root = upload_records.upload_root()
+    handles = [create('conversation_attachment', b'data', media_type='text/plain') for _ in range(2)]
+    for identifier in handles:
+        resource_isa.complete_upload(identifier, b'data', actor='alice')
+    Path(resource_isa.read_upload(handles[0])['path']).unlink()
+    assert sweep_chat(root) == {'queued': 1, 'errors': []}
+    run_directory_tasks(RetentionStore().queue)
+    assert not (root / handles[0]).exists()
+    assert Path(resource_isa.read_upload(handles[1])['path']).read_bytes() == b'data'

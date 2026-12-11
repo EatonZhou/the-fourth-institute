@@ -116,5 +116,8 @@ def remove_upload(upload_id: str) -> dict:
             raise
         # The browser may retry a removal after its response was lost.
         return {"upload_id": upload_id, "deleted": False}
-    deleted(directory)
-    return {"upload_id": upload_id, "deleted": True}
+    try:
+        removed = deleted(directory)
+    except FileNotFoundError:
+        removed = False
+    return {"upload_id": upload_id, "deleted": removed}

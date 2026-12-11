@@ -9,6 +9,7 @@ export default (() => {
     const target = options.upload_target || options.resident_id || "";
     const uploaded = await window.PortalInstructionClient.upload(file, {
       purpose: "conversation_attachment",
+      receiptOnly: true,
       target,
       fileName: file.name || (kind === "image" ? "pasted-image.png" : "attachment"),
       mediaType: file.type || (kind === "image" ? "image/png" : "application/octet-stream"),
@@ -336,11 +337,15 @@ export default (() => {
       });
       renderAttachments({ notify: true });
       markComposerUndoAfterSnapshot(undoFrame);
-      for (const draft of drafts) {
-        try {
-          await uploadComposerAttachment(draft.id);
-        } catch {}
+      const pending = drafts.values();
+      async function uploadNext() {
+        for (const draft of pending) {
+          try {
+            await uploadComposerAttachment(draft.id);
+          } catch {} // The attachment records its own retryable error.
+        }
       }
+      await Promise.all(Array.from({length: Math.min(3, drafts.length)}, uploadNext));
     };
     // A passage of a conversation or a preview, quoted into the message.
     const addReference = (reference, insertOptions = {}) => {

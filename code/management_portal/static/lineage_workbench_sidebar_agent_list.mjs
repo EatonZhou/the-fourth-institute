@@ -146,7 +146,8 @@ export default (() => {
         interval: 300000,
         pauseWhenHidden: true,
         fetch: () => window.PortalResidentService.activeAgents(),
-        apply: applyRunningLineages,
+        apply: activity => { if (activity?.ready !== false) applyRunningLineages(activity); },
+        nextDelay: activity => activity?.ready === false ? 1000 : null,
         subscribe: window.PortalResidentService.activeAgentsSubscription(),
       });
       runningRefresh.start();

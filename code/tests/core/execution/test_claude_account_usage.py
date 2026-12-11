@@ -214,7 +214,7 @@ def test_native_usage_allows_a_slow_cli_and_names_a_timeout(monkeypatch):
 
 
 def test_home_builds_execution_accounts_inside_summary_refresh(tmp_path, monkeypatch):
-    """首页状态摘要刷新时读取执行账户额度，摘要缓存不区分用户"""
+    """首页状态摘要刷新时读取执行账户额度，摘要快照按调用者隔离"""
     from management_portal.web.views import agent_status_backend as status
     monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status_cache.json")
     monkeypatch.setattr(status, "_REFRESHING_KEYS", set())
@@ -229,14 +229,19 @@ def test_home_builds_execution_accounts_inside_summary_refresh(tmp_path, monkeyp
 
     client.accounts.reset_mock()
     read = status.get_agent_status_summary("resident")
+    assert read["status"] == "loading"
+    key = status._agent_status_summary_cache_key("resident")
+    assert status._REFRESH_DONE[key].wait(3)
+    read, _ = status._cached_payload_state(key)
     assert read["accounts"] == result["accounts"]
-    assert read["status"] == "ok"
     assert not read["refreshing"]
     client.accounts.assert_called_once_with(force_refresh=False, manual_quota=False)
     assert not ({"gpu", "disk", "scheduled_triggered", "cache_ttl_seconds"} & read.keys())
-    assert status._agent_status_summary_cache_key("alice") == status._agent_status_summary_cache_key("bob")
+    assert status._agent_status_summary_cache_key("alice") != status._agent_status_summary_cache_key("bob")
     client.accounts.return_value["refreshing"] = True
-    assert status.get_agent_status_summary("resident")["refreshing"]
+    status.get_agent_status_summary("resident")
+    assert status._REFRESH_DONE[key].wait(3)
+    assert status._cached_payload_state(key)[0]["refreshing"]
 
 
 def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_read_fails(tmp_path, monkeypatch):
@@ -258,19 +263,39 @@ def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_re
         return {"refreshing": False, "accounts": [{"account_id": "codex_one", "rate_limits": [{"id": "primary", "remaining_percent": percent}],
                                                    "balance": {"id": "codex_one", "status": "ok", "display": "1 USD"}}]}
 
+    def refresh():
+        status.get_agent_status_summary("alice")
+        key = status._agent_status_summary_cache_key("alice")
+        assert status._REFRESH_DONE[key].wait(3)
+        return status._cached_payload_state(key)[0]
+
     client.accounts.return_value = readings(40)
-    status.get_agent_status_summary("alice")
+    refresh()
     # The next read, however soon, answers with what ExecutionService holds now.
     client.accounts.return_value = readings(70)
-    summary = status.get_agent_status_summary("alice")
+    summary = refresh()
     assert summary["accounts"][0]["rate_limits"][0] == {"id": "primary", "remaining_percent": 70}
     # A day later the reading is still current: age alone never expires it.
     monkeypatch.setattr(status, "_now_ts", lambda: status.time.time() + 86400)
-    assert status.get_agent_status_summary("alice")["accounts"][0]["rate_limits"][0] == {"id": "primary", "remaining_percent": 70}
+    assert refresh()["accounts"][0]["rate_limits"][0] == {"id": "primary", "remaining_percent": 70}
     client.accounts.side_effect = OSError("ExecutionService restarting")
-    failed = status.get_agent_status_summary("alice")
+    failed = refresh()
     assert failed["accounts_error"] == "账号状态暂不可读取"
     assert failed["accounts"][0]["rate_limits"][0] == {"id": "primary", "remaining_percent": 70, "stale": True}
     assert failed["accounts"][0]["balance"]["stale"] is True
     client.accounts.side_effect = None
-    assert "stale" not in status.get_agent_status_summary("alice")["accounts"][0]["rate_limits"][0]
+    assert "stale" not in refresh()["accounts"][0]["rate_limits"][0]
+
+def test_home_summary_reads_published_snapshot_while_other_writers_hold_locks(tmp_path, monkeypatch):
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    from management_portal.web.views import agent_status_backend as status
+
+    path = tmp_path / "status.json"
+    monkeypatch.setattr(status, "STATUS_CACHE_PATH", path)
+    key = status._agent_status_summary_cache_key("alice")
+    path.write_text(json.dumps({key: {"payload": {"accounts": [{"account_id": "one"}]}}}))
+    with ThreadPoolExecutor(1) as pool, status._CACHE_LOCK, status._REFRESH_LOCK:
+        snapshot = pool.submit(status.get_agent_status_summary, "alice").result(timeout=1)
+        assert snapshot["accounts"] == [{"account_id": "one"}]
+        assert pool.submit(status.get_agent_status_summary, "bob").result(timeout=1)["status"] == "loading"

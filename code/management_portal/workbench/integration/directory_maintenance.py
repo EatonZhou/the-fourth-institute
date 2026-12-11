@@ -73,9 +73,11 @@ def run(*, now=None, test_roots=None):
     clean_tests = contribution("maintenance.test_runs")
     if clean_tests is not None:
         clean_tests(report, now=now, test_roots=test_roots)
-    from management_common.upload.retention import reconcile_missing
+    from management_common.upload.retention import reconcile_missing, sweep_chat
     from management_common.portal.paths import path as portal_path
     try:
+        report['chat_attachments'] = sweep_chat(portal_path('uploads'), now=now)
+        report['errors'].extend(report['chat_attachments']['errors'])
         report['uploads'] = reconcile_missing(portal_path('uploads'))
         report['errors'].extend(report['uploads']['errors'])
     except Exception as error:

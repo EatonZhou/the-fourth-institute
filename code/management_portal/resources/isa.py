@@ -24,7 +24,6 @@ from typing import Any, Iterator
 from management_common.clock import utc_now as _now
 from management_common import secure_paths
 from management_common.upload.layout import new_payload_metadata, payload_parts, payload_parent
-from management_common.file.lock import lock_stream
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.declarations import cursor_offset, offset_cursor, page_arguments
@@ -504,12 +503,17 @@ def read_download(token: str, caller: str) -> dict[str, Any]:
 
 def _write_meta(meta: dict[str, Any]) -> None:
     directory = _upload_dir(meta["upload_id"])
-    directory.mkdir(parents=True, exist_ok=True)
-    temporary = directory / f".meta.{secrets.token_hex(4)}"
-    # Keep identity and filename portable; read_upload supplies the local path.
+    temporary = f".meta.{secrets.token_hex(8)}"
     stored = {key: value for key, value in meta.items() if key != "path"}
-    temporary.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temporary, directory / "meta.json")
+    with secure_paths.open_directory(directory) as parent:
+        fd = secure_paths.open_child(parent, temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(stored, stream, ensure_ascii=False, indent=2)
+            secure_paths.replace_child(parent, temporary, "meta.json")
+        except BaseException:
+            secure_paths.unlink_child(parent, temporary)
+            raise
 
 
 def _new_upload_file(value: str) -> dict:
@@ -641,7 +645,7 @@ def _upload_metadata(inv: Invocation) -> dict[str, Any]:
 
 
 def create_upload_from_file(inv: Invocation) -> dict[str, Any]:
-    from management_common.upload.retention import created
+    from management_common.upload.retention import created, upload_write_lock
 
     meta = _upload_metadata(inv)
     upload_id, purpose = meta["upload_id"], meta["purpose"]
@@ -650,11 +654,13 @@ def create_upload_from_file(inv: Invocation) -> dict[str, Any]:
     media_type = _checked_media_type(purpose, bytes(data), str(content_type or ""))
     meta.update(_new_upload_file(str(resolved.get("filename") or source.rsplit("/", 1)[-1])))
     directory = _upload_dir(upload_id)
-    created(directory, upload_id=upload_id, created_at=meta['created_at'])
-    _prepare_upload_payload(directory, meta)
-    _write_upload_payload(directory, meta, data)
-    meta.update({"media_type": media_type, "size": len(data), "ready": True, "source_address": source})
-    _write_meta(meta)
+    created(directory, upload_id=upload_id, created_at=meta['created_at'], purpose=purpose)
+    with upload_write_lock(directory):
+        _write_meta({**meta, "ready": False, "source_address": source})
+        _prepare_upload_payload(directory, meta)
+        _write_upload_payload(directory, meta, data)
+        meta.update({"media_type": media_type, "size": len(data), "ready": True, "source_address": source})
+        _write_meta(meta)
     return {"upload_id": upload_id, "ready": True}
 
 
@@ -672,9 +678,9 @@ def create_upload(inv: Invocation) -> dict[str, Any]:
         "media_type": inv.argument("media_type"), "size": size,
         "ready": False, "expires_at": _iso(expires),
     })
-    created(_upload_dir(upload_id), upload_id=upload_id, created_at=meta['created_at'])
-    _prepare_upload_payload(_upload_dir(upload_id), meta)
+    created(_upload_dir(upload_id), upload_id=upload_id, created_at=meta['created_at'], purpose=purpose)
     _write_meta(meta)
+    _prepare_upload_payload(_upload_dir(upload_id), meta)
     return {"upload_id": upload_id, "ready": False, "upload_url": f"/api/uploads/{upload_id}", "expires_at": meta["expires_at"]}
 
 
@@ -710,9 +716,8 @@ def complete_upload(upload_id: str, data: bytes, *, actor: str) -> dict[str, Any
     # Release directory pins before path-based atomic metadata replacement:
     # Windows pins intentionally disallow rename/delete operations below them.
     try:
-        with secure_paths.open_directory(_upload_dir(upload_id)) as directory:
-            fd = secure_paths.open_child(directory, '.write.lock', os.O_CREAT | os.O_RDWR)
-        with os.fdopen(fd, 'a+b') as stream, lock_stream(stream):
+        from management_common.upload.retention import upload_write_lock
+        with upload_write_lock(_upload_dir(upload_id)):
             return _complete_upload_locked(upload_id, data, actor=actor)
     except FileNotFoundError as error:
         raise not_found(f'上传不存在：{upload_id}') from error
@@ -725,7 +730,7 @@ def _complete_upload_locked(upload_id: str, data: bytes, *, actor: str) -> dict[
     # write lock, including recovery after bytes were written but not published.
     if not isinstance(actor, str) or not actor or actor != meta.get("created_by"):
         raise InstructionError("instruction.forbidden", "只有创建上传的人能写入字节")
-    if meta.get("ready"):
+    if meta.get("ready") or meta.get("source_address"):
         raise InstructionError("instruction.conflict", "这个上传已经完成")
     if meta.get("expires_at") and meta["expires_at"] < _iso(_now()):
         raise InstructionError("instruction.conflict", "上传的数据通道已经过期")
@@ -736,7 +741,11 @@ def _complete_upload_locked(upload_id: str, data: bytes, *, actor: str) -> dict[
     meta["ready"] = True
     meta.pop("expires_at", None)
     _write_meta(meta)
-    return {"upload_id": upload_id, "ready": True, "size": len(data)}
+    receipt = {"upload_id": upload_id, "ready": True, "size": len(data)}
+    if meta.get("purpose") == "conversation_attachment":
+        receipt.update(file_name=meta["file_name"], media_type=meta["media_type"],
+                       content_url=f"/api/uploads/{upload_id}")
+    return receipt
 
 
 # -- workspace files ---------------------------------------------------------------
