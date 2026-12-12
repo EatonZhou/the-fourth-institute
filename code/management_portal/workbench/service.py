@@ -29,11 +29,15 @@ def instruction_schema(name: str) -> dict:
     return routing.instruction_schema(name)
 
 
-def bound_lineage_graph(binding: dict, actor: str) -> dict:
+def lineage_node_summary(actor: str, lineage_id: str) -> dict:
+    return isa_client.call(actor, "GetLineage", {"lineage_id": lineage_id, "node_summary": True})["lineage"]
+
+
+def bound_lineage_graph(binding: dict, actor: str, *, nodes_only: bool = False) -> dict:
     """Report broken bindings consistently in settings and live page calls."""
     lineage_id = binding["lineage_id"]
     try:
-        return lineage_graph(actor, lineage_id)
+        return lineage_node_summary(actor, lineage_id) if nodes_only else lineage_graph(actor, lineage_id)
     except (KeyError, PermissionError, InstructionError) as error:
         status = error.http_status if isinstance(error, InstructionError) else 403 if isinstance(error, PermissionError) else 404
         if status not in {403, 404}:
@@ -76,13 +80,16 @@ class ProjectionService:
         record = get_resource_service().register("workbench", {**payload, "project_ids": projects or payload.get("project_ids") or []}, actor=actor)
         return workbench_record(record)
 
-    def check_bindings(self, bindings: dict, actor: str) -> dict:
+    def check_bindings(self, bindings: dict, actor: str, *, validation_only: bool = False) -> dict:
         validate_manifest({"title": "Binding validation", "bindings": bindings})
         from .personal_bindings import shared_bindings
         bindings = shared_bindings(bindings)
         graphs = {}
         for alias, binding in bindings.items():
-            graph = lineage_graph(actor, binding.get("lineage_id", ""))
+            # Reading nodes suffices unless a caller consumes the graph
+            # (e.g. project discovery) or the binding declares program events.
+            read = lineage_node_summary if validation_only and not binding.get("events") else lineage_graph
+            graph = read(actor, binding["lineage_id"])
             available = members(graph)
             for role, resident in binding.get("residents", {}).items():
                 if resident not in available:

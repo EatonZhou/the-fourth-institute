@@ -65,7 +65,7 @@ def facade(service, app, *, panel, actor):
     if not chat:
         raise ProjectionError("projection.resident_unbound", "工作台没有绑定门面对话", 409)
     binding = app["bindings"].get(chat["binding"], {})
-    service.check_bindings({chat["binding"]: binding}, actor)
+    service.check_bindings({chat["binding"]: binding}, actor, validation_only=True)
     return {"resident_id": binding["residents"]["facade"], "lineage_id": binding["lineage_id"]}
 
 

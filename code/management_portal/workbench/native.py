@@ -41,9 +41,13 @@ def with_binding_status(app: dict, actor: str) -> dict:
     page and settings show that instead of an earlier "applied" state.
     """
     issues = []
+    members_by_lineage = {}
     for alias, target in shared_bindings(app.get("bindings") or {}).items():
         try:
-            available = members(bound_lineage_graph(target, actor))
+            lineage_id = target["lineage_id"]
+            if lineage_id not in members_by_lineage:
+                members_by_lineage[lineage_id] = members(bound_lineage_graph(target, actor, nodes_only=True))
+            available = members_by_lineage[lineage_id]
             for role, resident_id in target.get("residents", {}).items():
                 if resident_id not in available:
                     # Non-Paper surfaces retain their established deletion

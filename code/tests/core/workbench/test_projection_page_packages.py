@@ -12,19 +12,31 @@ APP = "workbench_111111111111"
 def test_region_chat_binding_is_checked_and_resolved_independently(monkeypatch):
     """分栏对话校验真实绑定，不能把请求退回主门面。"""
     from types import SimpleNamespace
-    from management_portal.workbench import http
+    from management_portal.workbench import http, service
     value = page()
     value["bindings"]["release"] = {"lineage_id": "lineage_111111111111", "residents": {"facade": "resident_222222222222"}}
     value["manifest"]["sidebar"][1]["chat"] = {"binding": "release", "role": "facade"}
     validate_manifest(value)
     checked = []
-    monkeypatch.setattr(http, "get_service", lambda: SimpleNamespace(
-        store=SimpleNamespace(get=lambda *args, **kwargs: value),
-        check_bindings=lambda bindings, actor: checked.append((bindings, actor)),
-    ))
+    binding = value["bindings"]["release"]
+    runtime = service.ProjectionService(SimpleNamespace(get=lambda *args, **kwargs: value))
+    monkeypatch.setattr(http, "get_service", lambda: runtime)
+
+    def get_lineage(actor, name, arguments):
+        assert actor == "alice" and name == "GetLineage"
+        checked.append(arguments)
+        return {"lineage": {"nodes": [{"id": binding["residents"]["facade"]}], "program": {"components": []}}}
+
+    monkeypatch.setattr(service.isa_client, "call", get_lineage)
     result = http.post("/api/workbenches/facade", {"id": APP, "panel": "progress"}, "alice")
     assert result["resident_id"] == "resident_222222222222"
-    assert checked == [({"release": value["bindings"]["release"]}, "alice")]
+    assert checked == [{"lineage_id": binding["lineage_id"], "node_summary": True}]
+
+    binding["events"] = {"refresh": "event_source_111111111111"}
+    with pytest.raises(ProjectionError) as missing:
+        http.post("/api/workbenches/facade", {"id": APP, "panel": "progress"}, "alice")
+    assert missing.value.code == "projection.event_unbound"
+    assert checked[-1] == {"lineage_id": binding["lineage_id"]}
     with pytest.raises(ProjectionError):
         http.post("/api/workbenches/facade", {"id": APP, "panel": "unknown"}, "alice")
     value["manifest"]["sidebar"][1]["chat"]["binding"] = "missing"

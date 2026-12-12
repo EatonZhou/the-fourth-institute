@@ -40,6 +40,7 @@ def setup(monkeypatch, tmp_path):
             raise PermissionError('editor has no private AMA grant')
         return {'nodes': [{'id': SHARED}] if state['shared'] else [], 'program': {'components': []}}
     monkeypatch.setattr(service, 'lineage_graph', graph)
+    monkeypatch.setattr(service, 'lineage_node_summary', graph)
     def call(actor, instruction, args, **kwargs):
         assert instruction == 'GetResident', 'read path must not create/move/send'
         rid = args['resident_id']

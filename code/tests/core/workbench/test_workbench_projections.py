@@ -1337,26 +1337,32 @@ def test_workbench_detail_reports_bindings_as_they_are_now(monkeypatch, failure)
     """
     from types import SimpleNamespace
 
-    from management_portal.workbench import http, native
+    from management_portal.workbench import http
 
     app = {"workbench_id": APP, "revision": 3, "bindings": {"main": {"lineage_id": LINEAGE, "residents": {"coordinator": RESIDENT}}}}
     store = SimpleNamespace(get=lambda *_args, **_kwargs: dict(app), latest_generation=lambda *_args: {"kind": "reverse", "applied": True},
                             authorized=lambda *_args: True)
     monkeypatch.setattr(http, "get_service", lambda: service.ProjectionService(store))
 
-    def graph(_actor, lineage_id):
-        assert lineage_id == LINEAGE
+    reads = []
+    if failure is None:
+        app["bindings"]["second"] = {"lineage_id": LINEAGE, "residents": {"review": RESIDENT}}
+
+    def read_nodes(actor, name, arguments):
+        assert (actor, name, arguments) == ("alice", "GetLineage", {"lineage_id": LINEAGE, "node_summary": True})
+        reads.append(arguments)
+        lineage_id = arguments["lineage_id"]
         if failure == "deleted":
             raise KeyError(lineage_id)
         if failure == "forbidden":
             raise PermissionError(lineage_id)
         if failure == "outage":
             raise RuntimeError("SocietyService unavailable")
-        return {"nodes": [{"id": RESIDENT}], "program": {"components": []}}
+        return {"lineage": {"nodes": [{"id": RESIDENT}]}}
 
-    monkeypatch.setattr(service, "lineage_graph", graph)
-    monkeypatch.setattr(native, "members", lambda current: {node["id"] for node in current["nodes"]})
+    monkeypatch.setattr(service.isa_client, "call", read_nodes)
     detail = http.get("/api/workbenches/detail", {"id": [APP]}, "alice")
+    assert len(reads) == 1
     assert detail["latest_generation"]["applied"] is True
     if failure in {"deleted", "forbidden"}:
         code = "projection.lineage_unbound" if failure == "deleted" else "projection.lineage_forbidden"
