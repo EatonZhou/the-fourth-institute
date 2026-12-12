@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import secrets
 from typing import Mapping
 
 from management_common.actor_identity import canonical_actor_id
 from ..family import familize as facts, review_duty as family_review_duty, role_composition as family_role_composition, tasks as family_tasks
+from ..family.definition import FAMILY_ROUTER_SCRIPT, family_elements
 from . import family_duty_sources
 from .registry import TemplateError
 
@@ -76,6 +78,29 @@ def install_review(body, steward, actor, template):
     return family_review_duty.install(body, steward, actor, template, reconcile=reconcile_in_body)
 
 
+# Installed role duties retain their authored components during reconciliation.
+# Upgrade only byte-identical built-ins from 782124997 and 57d9da726.
+_PREVIOUS_ROUTER_SCRIPTS = {
+    "1d938fcb89d190d7f8bb4eb685b695d466e4d5206ec5bc1662bd234813b86113",
+    "ee5221ecc0e22ce945c592862ace86a7523a334271c7a435bbd8d91c536fc581",
+}
+
+
+def _upgrade_installed_router(body, block):
+    router = next((e["id"] for e in family_elements(body, block)
+                   if e.get("key") == "router" and e["kind"] == "component"), None)
+    if not router:
+        return
+    for component in body["program"]["components"]:
+        if component["id"] != router or component["kind"] != "effect":
+            continue
+        config = component["config"]
+        script = config.get("script") or ""
+        if hashlib.sha256(script.encode()).hexdigest() in _PREVIOUS_ROUTER_SCRIPTS:
+            config["script"] = FAMILY_ROUTER_SCRIPT
+        return
+
+
 def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) -> None:
     family = block["family"]
     if not family.get("role_bindings"):
@@ -89,6 +114,7 @@ def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) 
     family_review_duty.adopt(body, block)
     with family_role_composition.bound_duties(body, block, installing=installing):
         _reconcile_family_program(body, block, actor)
+    _upgrade_installed_router(body, block)
     current = family_tasks.configured(body, block)
     overrides = {key: value for key, value in previous_tasks.items() if key in current
                  and family_tasks.saved_fields(value) != family_tasks.saved_fields(current[key])}

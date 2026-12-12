@@ -204,3 +204,27 @@ def test_whole_family_uninstall_uses_existing_stop_gate_and_cleans_role_sources(
     assert not scopes & {b['id'] for b in after['function_blocks']}
     assert member in {n['id'] for n in after['nodes']}
     assert not {f['router_resident_id'], f['steward_resident_id']} & {n['id'] for n in after['nodes']}
+
+
+def test_installed_router_upgrades_only_unmodified_builtin_scripts():
+    from management_portal.society_service.family.definition import FAMILY_ROUTER_SCRIPT
+    from management_portal.society_service.templates.family_reconcile import _upgrade_installed_router
+
+    before = FAMILY_ROUTER_SCRIPT.index('if [ -n "${event.payload.direct_member_id}"')
+    after = FAMILY_ROUTER_SCRIPT.index('if [ "${context.request.input_state.state}"')
+    old = (FAMILY_ROUTER_SCRIPT[:before]
+           + 'context=$(GetRelayContext resident_id="$facade" message_id="$mid" section="request")\n'
+           + FAMILY_ROUTER_SCRIPT[after:])
+    solo = old.index('    if [ "${target_state.reason}"')
+    earlier = (old[:solo] + old[old.index('    recruit_id=', solo):]).replace(
+        'member_id="$chosen" message_id="$mid"', 'member_id="$chosen"')
+    block = {"id": "family", "family": {}, "elements": [{"key": "router", "kind": "component", "id": "route"}]}
+    config = {"script": "", "description": "my description"}
+    body = {"function_blocks": [block], "program": {"components": [
+        {"id": "route", "kind": "effect", "config": config}]}}
+    custom = old + "\n# custom"
+    for script in (earlier, old, custom):
+        config["script"] = script
+        _upgrade_installed_router(body, block)
+        assert config == {"script": custom if script == custom else FAMILY_ROUTER_SCRIPT,
+                          "description": "my description"}
