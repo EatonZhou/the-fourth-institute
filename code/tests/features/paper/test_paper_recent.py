@@ -149,7 +149,7 @@ def test_real_signed_cookie_switch_rejects_old_page_without_writes(owner, monkey
     key = tmp_path / "fixture-session-key"
     key.write_bytes(b"fixture-only-session-signing-key-32-bytes")
     access = SimpleNamespace(is_active=lambda actor: True, is_configured=lambda actor: True,
-                             session_version=lambda actor: 0)
+                             active_session_version=lambda actor: 0)
     authority = PortalSessionAuthority(key, access_store=access)
     monkeypatch.setattr(web_accounts, "_session_authority", lambda: authority)
     monkeypatch.setattr(web_accounts, "_portal_user_allowed", lambda actor: actor in {"alice", "bob"})

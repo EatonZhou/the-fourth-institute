@@ -34,7 +34,7 @@ def test_populated_recent_and_favorites_cookie_routes(tmp_path, monkeypatch):
     presentation_store.set_favorite('alice','paper',ids[3],True)
     presentation_store.set_favorite('bob','paper',ids[0],True)
     key=tmp_path/'sessions';key.write_bytes(b'synthetic-session-key-for-tests-only')
-    authority=PortalSessionAuthority(key,access_store=SimpleNamespace(is_active=lambda a:True,is_configured=lambda a:True,session_version=lambda a:0))
+    authority=PortalSessionAuthority(key,access_store=SimpleNamespace(is_active=lambda a:True,is_configured=lambda a:True,active_session_version=lambda a:0))
     monkeypatch.setattr(web_accounts,'_session_authority',lambda:authority)
     monkeypatch.setattr(web_accounts,'_portal_user_allowed',lambda a:a in ('alice','bob'))
     server=ThreadingHTTPServer(('127.0.0.1',0),_QuietHandler)

@@ -47,7 +47,7 @@ def test_personal_repository_browser_http_roundtrip(tmp_path, monkeypatch):
         before = db.execute('SELECT resource_id, record_json::text FROM resource_index_records ORDER BY resource_id').fetchall()
     key = tmp_path / 'sessions'; key.write_bytes(b'synthetic-personal-test-session-key')
     auth = PortalSessionAuthority(key, access_store=SimpleNamespace(is_active=lambda a: True,
-        is_configured=lambda a: True, session_version=lambda a: 0))
+        is_configured=lambda a: True, active_session_version=lambda a: 0))
     monkeypatch.setattr(web_accounts, '_session_authority', lambda: auth)
     monkeypatch.setattr(web_accounts, '_portal_user_allowed', lambda a: a in ('alice', 'bob'))
     fixture = Path(__file__).with_name('javascript') / 'paper_personal_repositories.html'
