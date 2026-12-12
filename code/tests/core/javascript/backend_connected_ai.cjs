@@ -35,6 +35,9 @@ window.PortalInstructionClient = {execute: async (name, args) => {
     ]};
     case 'ListProviderAccounts': return {accounts: accounts.map(account => ({...account, aibackend: {manage: true}}))};
     case 'ListModelApis': await apiGate; return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
+    case 'GetProviderAccountDeletionPlan':
+      return {plan: {version: accounts.find(item => item.account_id === args.account_id).registration_version,
+        resident_ids: [], resident_count: 0, execution_count: 0, unmanaged_count: 0, other_sessions: 0}};
     case 'DeleteProviderAccount': accounts = accounts.filter(account => account.account_id !== args.account_id); return {};
     case 'GetProviderAccountSetup': return {setup: {provider: 'codex', enabled: true, runtime_ready: true,
       login_state: 'not_applicable', default_model: 'example-model', models: ['example-model']}};
@@ -90,7 +93,8 @@ const click = (root, text) => {const control = [...root.querySelectorAll('button
     assert(!calls.some(call => call.name === 'CheckProviderAccount'), 'opening setup waits for an explicit connection test');
     click(window.document.querySelector('dialog'), '关闭');
     click(row('gateway-codex-1'), '删除'); await flush();
-    assert.equal(calls.filter(call => call.name === 'DeleteProviderAccount').at(-1).args.account_id, 'gateway-codex-1');
+    assert.deepEqual(calls.filter(call => call.name === 'DeleteProviderAccount').at(-1).args,
+      {account_id: 'gateway-codex-1', registration_version: 2});
     assert.equal(group('gateway').querySelectorAll('[data-backend-account]').length, 4);
     assert(group('gateway').querySelector('details').open);
     assert(row('gateway-codex-0'), 'deleting one account keeps its sibling routes');
