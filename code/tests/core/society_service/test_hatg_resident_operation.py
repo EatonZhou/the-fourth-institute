@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from management_portal.society_service import invariant_locks; from management_portal.society_service.lineage import domain as lineage_domain, reads as lineage_reads, state as lineage_state; from management_portal.society_service.resident import lifecycle_steps_domain as resident_lifecycle_steps_domain, record_domain as resident_record_domain
+from management_portal.society_service import invariant_locks; from management_portal.society_service.lineage import domain as lineage_domain, state as lineage_state; from management_portal.society_service.resident import lifecycle_steps_domain as resident_lifecycle_steps_domain, record_domain as resident_record_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.isa_test_support import run
 from tests.support.hatg_move_resident_test_support import ACTOR, execute, graph, request, teams  # noqa: F401 - teams is a fixture
@@ -130,7 +130,6 @@ def test_operation_needs_read_permission_not_modify_permission(teams, transfer, 
         return False
 
     monkeypatch.setattr(lineage_state, "_actor_can_manage_lineage", read_only)
-    monkeypatch.setattr(lineage_reads, "_actor_can_manage_lineage", read_only)
     monkeypatch.setattr(lineage_domain, "_actor_can_manage_lineage", read_only)
     monkeypatch.setattr(lineage_aggregate, "_actor_can_manage_lineage", read_only)
     assert observed(transfer.result["operations"][0]["operation_id"])["terminal"] is False

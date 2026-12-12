@@ -71,7 +71,7 @@ def test_project_visibility_filter_receives_only_block_closure_nodes(monkeypatch
 
     monkeypatch.setattr(reads, "_lineage_snapshot_for_read", lambda *_: deepcopy(source))
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: type("Catalog", (), {
-        "get_many": staticmethod(lambda ids: calls.append(tuple(ids)) or [])
+        "get_usage_memberships": staticmethod(lambda ids: calls.append(tuple(ids)) or [])
     })())
 
     def filter_nodes(view, records, can_read):
