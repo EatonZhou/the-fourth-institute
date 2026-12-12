@@ -206,6 +206,10 @@ function inbox(t) {
       return w.document.querySelector("[data-portal-agent-inbox]");
     },
     async answer(target) { pending.shift()(target); await drain(); },
+    async fail(status) {
+      pending.shift()(Promise.reject(Object.assign(new Error("lookup failed"), { status })));
+      await drain();
+    },
     takeAnswer() { return pending.shift(); },
     pendingCount() { return pending.length; },
     switchUser(name) { username = name; },
@@ -365,6 +369,89 @@ test("a new page draws the assistant next to Mailbox from the last confirmed tar
   root = app.page();
   assert.equal(trigger(root).hidden, true);
   await app.answer(null);
+});
+
+test("a temporary assistant lookup failure preserves the current chat and the next page's shortcut", async t => {
+  const app = inbox(t), w = app.w;
+  w.PortalResponsive = { isMobile: () => true };
+  w.PortalNav.loadChatWorkspace = async () => {};
+  w.PortalChatWorkspace = { panelPackage: { create({ root }) {
+    root.textContent = "draft";
+    return { destroy() { root.replaceChildren(); }, setPresented() {} };
+  } } };
+  const root = app.page();
+  await app.answer({ resident_id: FACADE, lineage_id: LINEAGE, title: "assistant" });
+  const trigger = root.querySelector("[data-personal-assistant-trigger]");
+  trigger.click();
+  await drain();
+  w.dispatchEvent(new w.Event("focus"));
+  await app.fail(503);
+  assert.equal(trigger.hidden, false);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(root.querySelector("[data-personal-assistant-chat]").textContent, "draft");
+  const next = app.page();
+  assert.equal(next.dataset.hasAssistant, "true");
+  await app.fail(403);
+  assert.equal(next.dataset.hasAssistant, "false", "revoked access hides the entry");
+  assert.equal(app.page().dataset.hasAssistant, "false", "revoked access clears the cached target");
+});
+
+test("a first failed lookup recovers without a focus change and a reconnect coalesces with the retry", async t => {
+  const app = inbox(t), w = app.w;
+  const root = app.page();
+  const setTimeout = w.setTimeout.bind(w);
+  let retry;
+  w.setTimeout = (fn, delay, ...args) => {
+    if (delay === 1000) { retry = fn; return 0; }
+    return setTimeout(fn, delay, ...args);
+  };
+  await app.fail(503);
+  assert.equal(root.dataset.hasAssistant, "false");
+  assert.equal(typeof retry, "function");
+  retry();
+  assert.equal(app.pendingCount(), 1);
+  w.dispatchEvent(new w.Event("online"));
+  assert.equal(app.pendingCount(), 1);
+  await app.answer({ resident_id: FACADE, lineage_id: LINEAGE, title: "assistant" });
+  assert.equal(root.dataset.hasAssistant, "true");
+});
+
+test("when identity arrives late, the first missing association is checked again after provisioning", async t => {
+  const app = inbox(t), w = app.w;
+  app.switchUser("");
+  const root = app.page();
+  assert.equal(app.pendingCount(), 0);
+  app.switchUser("new-user");
+  w.dispatchEvent(new w.Event("portal:identity-changed"));
+  let recheck;
+  const setTimeout = w.setTimeout.bind(w);
+  w.setTimeout = (fn, delay, ...args) => {
+    if (delay === 4000) { recheck = fn; return 0; }
+    return setTimeout(fn, delay, ...args);
+  };
+  await app.answer(null);
+  assert.equal(root.dataset.hasAssistant, "false");
+  recheck();
+  await app.answer({ resident_id: FACADE, lineage_id: LINEAGE, title: "new assistant" });
+  assert.equal(root.dataset.hasAssistant, "true");
+});
+
+test("changing users hides the old assistant immediately and ignores its in-flight refresh", async t => {
+  const app = inbox(t), w = app.w;
+  const root = app.page();
+  const old = { resident_id: AMA, lineage_id: LINEAGE, title: "first" };
+  await app.answer(old);
+  w.dispatchEvent(new w.Event("focus"));
+  const oldReply = app.takeAnswer();
+  app.switchUser("second");
+  w.dispatchEvent(new w.Event("portal:identity-changed"));
+  assert.equal(root.dataset.hasAssistant, "false");
+  await app.answer({ resident_id: FACADE, lineage_id: LINEAGE, title: "second" });
+  oldReply(old);
+  await drain();
+  for (const page of [root, app.page()]) {
+    assert.match(page.querySelector("[data-personal-assistant-trigger]").dataset.portalTooltip, /^second/);
+  }
 });
 
 // The navigation lists' shortcuts run on the real lineage page in

@@ -46,6 +46,8 @@ export default (function () {
   let assistantChat = null;
   let assistantMount = null;
   let assistantRefresh = null;
+  let assistantUser = null;
+  let assistantRetryTimer = 0;
   const assistantInteractions = new Set();
   const residentDiscovery = PortalResidentDiscoveryService?.createClient?.() || null;
 
@@ -121,17 +123,10 @@ export default (function () {
     style.setProperty("--portal-floating-tail", Math.ceil(bounds.viewportHeight - top + VIEWPORT_GAP) + "px");
   }
 
-  // The last confirmed target, per user, lets a new page draw both triggers in
-  // the same frame; resolving it takes three requests.
-  function cachedAssistant() {
-    const username = window.PortalIdentity?.username?.() || "";
+  // Draw the last confirmed shortcut while this user's lookup is in flight.
+  function cachedAssistant(username) {
     const target = username ? window.PortalState?.read?.(ASSISTANT_PAGE, username, {})?.target : null;
     return /^resident_[0-9a-f]{12}$/.test(target?.resident_id || "") ? target : null;
-  }
-
-  function rememberAssistant(target) {
-    const username = window.PortalIdentity?.username?.() || "";
-    if (username) window.PortalState?.replace?.(ASSISTANT_PAGE, username, target ? { target } : {});
   }
 
   function showAssistant(target) {
@@ -139,6 +134,7 @@ export default (function () {
       assistantChat?.destroy();
       assistantChat = null;
       cancelAssistantMount();
+      assistantInteractions.clear();
       root.querySelector("[data-personal-assistant-chat]").replaceChildren();
     }
     state.assistant = target;
@@ -149,19 +145,58 @@ export default (function () {
       trigger.dataset.portalTooltip = `${target.title} · ${window.PortalI18n.t("按住拖动到左侧或右侧")}`;
       trigger.dataset.portalTooltipSource = "explicit";
       delete trigger.dataset.portalGeneratedTooltip;
+    } else {
+      delete trigger.dataset.portalTooltip;
+      delete trigger.dataset.portalTooltipSource;
     }
     root.dataset.hasAssistant = String(!!target);
   }
 
-  async function refreshAssistant() {
+  function resetAssistantRefresh() {
+    window.clearTimeout(assistantRetryTimer);
+    assistantRefresh = null;
+  }
+
+  function refreshAssistant() {
+    const username = window.PortalIdentity?.username?.() || "";
+    const firstLookup = username !== assistantUser;
+    if (firstLookup) {
+      resetAssistantRefresh();
+      assistantUser = username;
+      if (state.assistant) showAssistant(null);
+      showAssistant(cachedAssistant(username));
+      applyVerticalPosition();
+      updateChrome();
+    }
+    if (username) return readAssistant(username, { firstLookup });
+  }
+
+  function readAssistant(username, { firstLookup = false, attempt = 0 }) {
     if (assistantRefresh) return assistantRefresh;
-    const mountedRoot = root;
-    const request = window.PortalNav.personalAssistantTarget().catch(() => null).then(target => {
-      if (!root || root !== mountedRoot) return;
-      rememberAssistant(target);
+    window.clearTimeout(assistantRetryTimer);
+    const signal = state.listenerController.signal;
+    const retry = delay => {
+      assistantRetryTimer = window.setTimeout(() => readAssistant(username, { attempt: attempt + 1 }), delay);
+    };
+    function applyTarget(target) {
+      window.PortalState?.replace?.(ASSISTANT_PAGE, username, target ? { target } : {});
       showAssistant(target);
       applyVerticalPosition();
       updateChrome();
+    }
+    const request = window.PortalNav.personalAssistantTarget({ signal }).then(target => {
+      if (assistantRefresh !== request) return;
+      // First login can finish provisioning the assistant after the page opens.
+      if (firstLookup && !state.assistant && !target) retry(4000);
+      applyTarget(target);
+    }, error => {
+      if (assistantRefresh !== request) return;
+      if ([401, 403, 404, 410].includes(error?.status) || error?.code === "resident.deleted") {
+        applyTarget(null);
+        return;
+      }
+      // A failed read says nothing about the binding. Keep the live chat and cache.
+      if (attempt < 3) retry(1000 * (2 ** attempt));
     }).finally(() => { if (assistantRefresh === request) assistantRefresh = null; });
     assistantRefresh = request;
     return request;
@@ -925,16 +960,16 @@ export default (function () {
     state.dockSide = savedPosition.dockSide === "left" ? "left" : "right";
     root.dataset.dockSide = state.dockSide;
     // Legacy section preferences no longer redirect Mailbox to To Do.
-    showAssistant(cachedAssistant());
-    applyVerticalPosition();
+    void refreshAssistant();
     watchAvoidanceLayout(signal);
     root.querySelectorAll("[data-inbox-trigger]").forEach(trigger => bindTriggerDragging(trigger, signal));
     const assistantPanel = root.querySelector(".portalPersonalAssistantPanel");
     assistantPanel.addEventListener("transitionend", event => {
       if (event.target === assistantPanel && event.propertyName === "opacity") assistantChat?.setPresented(!assistantPanel.inert);
     }, { signal });
-    void refreshAssistant();
     window.addEventListener("focus", refreshAssistant, { signal });
+    window.addEventListener("online", refreshAssistant, { signal });
+    window.addEventListener("portal:history-restored", refreshAssistant, { signal });
     window.addEventListener("portal:change", event => {
       if ((event.detail?.changed?.lineage || []).includes(state.assistant?.lineage_id)) void refreshAssistant();
     }, { signal });
@@ -1088,6 +1123,7 @@ export default (function () {
     window.addEventListener("portal:identity-changed", () => {
       returnToMailbox({ focus: false });
       state.touchExpanded = state.hovered = state.focused = false;
+      if (assistantUser !== window.PortalIdentity.username()) void refreshAssistant();
       updateChrome();
     }, { signal });
     window.addEventListener("resize", applyVerticalPosition, { passive: true, signal });
@@ -1097,7 +1133,8 @@ export default (function () {
   function destroy() {
     // A remounted Inbox owns a new target read. The old read may still settle,
     // but cannot block the new one or clear its in-flight deduplication.
-    assistantRefresh = null;
+    resetAssistantRefresh();
+    assistantUser = null;
     returnToMailbox({ focus: false });
     assistantChat?.destroy();
     assistantChat = null;
