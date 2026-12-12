@@ -38,7 +38,7 @@ def installation(monkeypatch, tmp_path):
     def write_areas(**areas):
         write_instance(root, areas=areas)
     source = Path(os.environ.get('TFI_PATH_BOOTSTRAP_SOURCE', REPO / 'management_portal/web/page_bootstrap.py'))
-    spec = importlib.util.spec_from_file_location('private_native_path_bootstrap', source)
+    spec = importlib.util.spec_from_file_location('management_portal.web.private_native_path_bootstrap', source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     # Candidate keeps deployment-relative static paths. Only the isolated test
