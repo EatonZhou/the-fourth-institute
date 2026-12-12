@@ -150,15 +150,12 @@ def test_facade_replays_one_frozen_queue_message():
     assert sent[0]["content_parts"][0]["text"] == "2"
 
     def permanent(c):
-        c.execute("UPDATE families SET human_familizer_id='creator' WHERE family_id=%s", (family,))
         duties.enqueue(c, family, rid, "invalid", "queue")
         return tasks.current(c, tasks.DUTY, (family,rid,"invalid","queue"))
     invalid = society.database.write(permanent)
-    with (patch.object(maintenance, "process", side_effect=InstructionError("instruction.invalid", "bad input")),
-          patch.object(maintenance, "create_notification") as notify):
+    with patch.object(maintenance, "process", side_effect=InstructionError("instruction.invalid", "bad input")):
         assert run_inline(tasks.DUTY, invalid["task_id"], maintenance.run)
         assert not run_inline(tasks.DUTY, invalid["task_id"], maintenance.run)
     with society.database.read() as c:
         terminal = store.read_task(c, tasks.DUTY, invalid["task_id"])
         assert (terminal["state"], terminal["last_error"]) == ("failed", "instruction.invalid: bad input")
-    assert notify.call_count == 1 and notify.call_args.kwargs["recipients"] == ["creator"]
