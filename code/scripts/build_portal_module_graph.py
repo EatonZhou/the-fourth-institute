@@ -21,33 +21,43 @@ def output(root: Path, generated: dict[Path, bytes]) -> tuple[Path, bytes]:
     roots = [root / 'static', *root.glob('features/*/static'), *root.glob('features/*/page')]
     modules = {}
     documents = document_inputs(root, roots, generated, modules)
-    _compiled_chat(root, documents, modules)
+    _compiled_entries(root, documents, modules)
     data = json.dumps({'schema': 'portal.module-graph.v1', 'modules': modules,
                        'documents': documents}, sort_keys=True, separators=(',', ':')).encode()
     return root / 'web/module_graph.json', data
 
 
-def _compiled_chat(root, documents, modules):
-    """Use the private ESM output only when all inputs match this snapshot.
-
-    A partial installation or a newer source tree can serve its normal modules.
-    The public route policy and Dev source paths are not changed by this step.
-    """
-    entry = 'static/portal_chat_workspace.mjs'
-    bundle = root / 'web/chat_workspace_bundle.mjs'
-    files = documents['files']
-    if entry not in files or not bundle.is_file():
-        return
-    head, _, source = bundle.read_bytes().partition(b'\n')
-    metadata = json.loads(head.removeprefix(b'// Chat '))
-    inputs = metadata['inputs']
-    if entry not in inputs or any(files.get(name) != digest for name, digest in inputs.items()):
-        return
-    digest = 'sha256-' + hashlib.sha256(source).hexdigest()
-    files[entry] = digest
-    documents['inline'][entry] = source.decode('utf-8')
-    # The minifier may place multiple imports on a single line.
-    modules[digest] = metadata['edges']
+def _compiled_entries(root, documents, modules):
+    """Apply an entry only when its sources still match and its leaves are private."""
+    files, inline = documents['files'], documents['inline']
+    importers = {}
+    for name, version in files.items():
+        if version not in modules:
+            continue
+        edges = modules[version]
+        for path in edges['imports'] + edges['dynamic']:
+            if path.startswith(('./', '/static/')):
+                importers.setdefault('static/' + path.split('/')[-1], set()).add(name)
+    for bundle in sorted((root / 'web').glob('*_bundle.mjs')):
+        if bundle.is_symlink():
+            raise ValueError(f'Bundle must be an installed file: {bundle}')
+        head, _, source = bundle.read_bytes().partition(b'\n')
+        metadata = json.loads(head.removeprefix(b'// Portal '))
+        entry, inputs = metadata['entry'], metadata['inputs']
+        if entry not in inputs or any(files.get(name) != digest for name, digest in inputs.items()):
+            continue
+        private = inputs.keys() - {entry}
+        # A new external caller must not create a second instance of a shared module.
+        if any(importers.get(name, set()) - inputs.keys() for name in private):
+            continue
+        digest = 'sha256-' + hashlib.sha256(source).hexdigest()
+        files[entry] = digest
+        inline[entry] = source.decode('utf-8')
+        modules[digest] = metadata['edges']
+        # Explicit requests still use the normal file route. The Release
+        # snapshot does not retain a second copy of every bundled module.
+        for name in private:
+            inline.pop(name, None)
 
 
 # Explicit, ordered CSS runs shared across templates. Keep the conversation

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "setup:js": "npm install --package-lock=false",
+    "build:web": "node scripts/build_web_bundles.cjs",
     "build:live-demo": "node scripts/build_live_demo.cjs"
   },
   "devDependencies": {

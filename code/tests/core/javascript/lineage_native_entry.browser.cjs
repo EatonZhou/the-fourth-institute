@@ -8,14 +8,18 @@ const {chromium, webkit} = require("../../../management_portal/features/test_fra
 const portal = path.resolve(__dirname, '../../../management_portal');
 const python = source => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', source],
   {cwd: path.dirname(portal), encoding: 'utf8'});
+const published = process.argv.includes('--published');
+const shipped = published ? JSON.parse(fs.readFileSync(path.join(portal, 'web/module_graph.json'), 'utf8')).documents.inline : {};
 const html = python([
-  'from management_portal.web import frontend_assets',
+  'from management_portal.web import frontend_assets, frontend_publication',
   'from management_portal.web import frontend_manifest, http_static_files, page_bootstrap',
   'import sys',
-  'document = frontend_assets.catalog().template("lineage.html").read_bytes()',
-  'document = frontend_manifest.expand_feature_pages(document)',
-  'document = frontend_manifest.declare_workbench_entry(document, "/lineage")',
-  'sys.stdout.buffer.write(page_bootstrap.inject_page_bootstrap(frontend_manifest.inject(http_static_files._version_static_asset_urls(document))))',
+  published ? 'frontend_publication._release = frontend_publication.Publications(frontend_assets.ROOT)' : '',
+  'with frontend_publication.request():',
+  '    document = frontend_publication.template("lineage.html")',
+  '    document = frontend_manifest.expand_feature_pages(document)',
+  '    document = frontend_manifest.declare_workbench_entry(document, "/lineage")',
+  '    sys.stdout.buffer.write(page_bootstrap.inject_page_bootstrap(frontend_manifest.inject(http_static_files._version_static_asset_urls(document))))',
 ].join('\n'));
 const routes = python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 const team = {lineage_id:'lineage_0123456789ab', title:'Browser fixture team', revision:1, nodes:[], edges:[]};
@@ -35,6 +39,11 @@ const server = http.createServer(async (request, response) => {
     return response.end(routes);
   }
   if (pathname.startsWith('/static/')) {
+    const asset = shipped[pathname.slice(1)];
+    if (typeof asset === 'string') {
+      response.setHeader('Content-Type', pathname.endsWith('.css') ? 'text/css' : pathname.endsWith('.json') ? 'application/json' : 'text/javascript');
+      return response.end(asset);
+    }
     const file = staticPath(pathname);
     if (isStaticPath(file) && fs.existsSync(file) && fs.statSync(file).isFile()) {
       const type = file.endsWith('.json') ? 'application/json' : file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript';
@@ -338,6 +347,14 @@ async function checkFavoriteSelection(browser, origin) {
       await page.locator(`[data-message-key="msg_${resident.resident_id}"]:visible`).waitFor();
       await page.locator(`[data-workspace-favorite][data-resource-favorite="${address}"] button[aria-pressed="${selected}"]:visible`).waitFor();
       assert.equal(new URL(page.url()).searchParams.get('resident'), resident.resident_id);
+      if (published) {
+        const paths = await page.evaluate(() => performance.getEntriesByType('resource')
+          .map(item => new URL(item.name).pathname));
+        assert(paths.includes('/static/portal_chat_workspace.mjs'));
+        // The template editor on the canvas shares the memory-level renderer.
+        const eager = paths.filter(path => /^\/static\/(?:portal_resident_menu|chat_workspace_)/.test(path));
+        assert.deepEqual(eager.filter(path => path !== '/static/portal_resident_menu_memory.mjs'), []);
+      }
     }
     const [first, second] = residents;
     for (const resident of [second, first]) {

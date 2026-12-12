@@ -852,7 +852,6 @@
 
   let residentMenuAssets = null;
   let residentMenuModule;
-  let residentMenuPreloadScheduled = false;
 
   function loadResidentMenu() {
     residentMenuAssets ||= Promise.all([
@@ -864,19 +863,6 @@
       throw error;
     });
     return residentMenuAssets;
-  }
-
-  function preloadResidentMenu() {
-    if (residentMenuAssets || residentMenuPreloadScheduled) return;
-    residentMenuPreloadScheduled = true;
-    const load = () => {
-      residentMenuPreloadScheduled = false;
-      void loadResidentMenu().catch(() => {});
-    };
-    // Warm only shared assets while a Resident surface is in use.
-    // Opening the menu still reads the current Resident and permissions.
-    if (window.requestIdleCallback) window.requestIdleCallback(load, {timeout: 1000});
-    else window.setTimeout(load, 0);
   }
 
   let pendingResidentMenu;
@@ -1611,7 +1597,6 @@
     personalAssistantTarget,
     loadChatWorkspace,
     openPrincipalBackpack,
-    preloadResidentMenu,
     openResidentMenu,
     removeFamily,
     removeDeletedResidents: ids => residentMenuModule?.removeDeletedResidents(ids),

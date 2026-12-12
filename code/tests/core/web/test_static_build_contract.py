@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import pytest
 
 from management_portal.web import http_static_files as static
 
@@ -76,22 +77,24 @@ def test_document_uses_built_graph_and_resolves_edits_before_rebuild(tmp_path, m
         assert static._version_static_asset_urls(html) == rendered
 
 
-def test_chat_bundle_matches_inputs_and_keeps_delayed_imports(tmp_path):
-    """聊天组件只在输入完全一致时合并。动态入口和共享模块独立交付。"""
+@pytest.mark.parametrize("name", ["chat_workspace", "portal_workbench", "portal_workspace_surface", "lineage_workbench"])
+def test_private_bundle_matches_inputs_and_keeps_delayed_imports(tmp_path, name):
+    """只合并匹配的私有模块，外部新增引用和源文件变化均可恢复原图。"""
     from scripts.build_portal_module_graph import output
 
-    entry = 'static/portal_chat_workspace.mjs'
     source = Path(__file__).resolve().parents[3] / 'management_portal'
-    artifact = 'web/chat_workspace_bundle.mjs'
+    artifact = f'web/{name}_bundle.mjs'
     bundle = (source / artifact).read_bytes()
     header, _, payload = bundle.partition(b'\n')
-    files = json.loads(header.removeprefix(b'// Chat '))['inputs']
-    assert 'static/chat_workspace_forward_dialog.mjs' not in files
+    meta = json.loads(header.removeprefix(b'// Portal '))
+    entry, files = meta['entry'], meta['inputs']
+    private = files.keys() - {entry}
+    assert private
     assert not any(route.phase == "public" and route.path == '/' + entry for route in static.routes())
-    for name in [*files, artifact]:
-        target = tmp_path / name
+    for filename in [*files, artifact]:
+        target = tmp_path / filename
         target.parent.mkdir(exist_ok=True, parents=True)
-        target.write_bytes((source / name).read_bytes())
+        target.write_bytes((source / filename).read_bytes())
 
     graph = json.loads(output(tmp_path, {})[1])
     code = graph['documents']['inline'][entry].encode()
@@ -99,11 +102,21 @@ def test_chat_bundle_matches_inputs_and_keeps_delayed_imports(tmp_path):
     digest = 'sha256-' + hashlib.sha256(code).hexdigest()
     assert graph['documents']['files'][entry] == digest
     edges = graph['modules'][digest]
-    assert './portal_ui_primitives.js' in edges['imports']
-    assert '/static/chat_workspace_forward_dialog.mjs' in edges['dynamic']
-    assert not any(name.startswith('./chat_workspace_') for name in edges['imports'])
-
-    changed = tmp_path / 'static/chat_workspace_composer.mjs'
+    if name == 'chat_workspace':
+        assert './portal_ui_primitives.js' in edges['imports']
+        assert '/static/chat_workspace_forward_dialog.mjs' in edges['dynamic']
+    if name == 'lineage_workbench':
+        assert './lineage_workbench_controller.mjs' in edges['imports']
+        assert '/static/portal_code_editor.mjs' in edges['dynamic']
+    assert private.isdisjoint(graph['documents']['inline'])
+    assert private <= graph['documents']['files'].keys()
+    changed = tmp_path / min(private)
+    consumer = tmp_path / 'static/peer.mjs'
+    consumer.write_text(f'import "./{changed.name}";')
+    shared = json.loads(output(tmp_path, {})[1])['documents']
+    assert shared['inline'][entry].encode() == (source / entry).read_bytes()
+    assert private <= shared['inline'].keys()
+    consumer.unlink()
     changed.write_bytes(changed.read_bytes() + b'\n// source edit')
     fallback = json.loads(output(tmp_path, {})[1])['documents']
     assert fallback['inline'][entry].encode() == (source / entry).read_bytes()
