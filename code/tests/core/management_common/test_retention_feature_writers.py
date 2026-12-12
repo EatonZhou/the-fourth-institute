@@ -79,9 +79,10 @@ def test_ccf_result_cache_tracks_reads_and_capacity(tmp_path, monkeypatch):
     assert artifact(path)['last_access'] >= first['last_access']
     retention = RetentionStore()
     assert retention.sweep(cache_capacities={'paper_ccf': 0})['queued'] == 1
-    assert ccf._read_ccf_enrichment(paper) is None  # Pending means a cache miss.
+    assert ccf._read_ccf_enrichment(paper)['summary_zh'] == 'summary'
     run_directory_tasks(retention.queue)
     assert not path.exists()
+    assert ccf._read_ccf_enrichment(paper) is None
 
 
 def test_ccf_interrupted_runtime_requests_require_process_evidence(tmp_path, monkeypatch):

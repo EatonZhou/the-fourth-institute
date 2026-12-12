@@ -69,6 +69,8 @@ def submit_before_worker_claim(record, scheduler, *, expected_input_state="runni
         actor="CASE-A", agent_id=record["resident_id"], prompt="isolated quota wait", service_type="agent_session", provider="codex", operation="create",
         session=SessionOptions(mode="persistent", binding_id=resident_backend.execution_binding_id(record), backend_route_id="zero"),
     ), execution_id=job["execution_id"])
+    from management_portal.execution.accounts.login_store import login_store
+    login_store().observe("codex_zero", "logged_in")
     scheduler.submit(request)
     snapshot = scheduler.snapshot(request.execution_id)
     assert snapshot["scheduler"]["queue_reason"] == "ready"
