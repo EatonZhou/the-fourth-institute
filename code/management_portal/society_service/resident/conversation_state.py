@@ -414,37 +414,23 @@ class ConversationProjection:
         self,
         resident_id: str,
         messages: list[dict[str, Any]],
-    ) -> dict[str, Any]:
+        retry_on_change_from: int | None,
+    ) -> dict[str, Any] | None:
         queue = self.queues([resident_id])[resident_id]
         with self.state_store.database.read() as connection:
             row = self._retained_projection_row(connection, resident_id)
-            if row is None:
-                return {
-                    "state": default_state(),
-                    "input_states": [],
-                    "activities": [],
-                    "queue": queue,
-                    "runtime_settings": runtime_settings(row),
-                    "cursor": 0,
-                }
-            return {
-                "input_states": self.inputs.input_states_for_snapshot(
-                    connection,
-                    resident_id,
-                    visible_message_input_ids(messages),
-                ),
-                "state": normalized_state(
-                    located_record(row["state_json"]) or default_state(),
-                    strict=False,
-                ),
-                "activities": protocol_activities(
-                    resident_id,
-                    located_record(row["activity_json"]),
-                ),
-                "queue": queue,
-                "runtime_settings": runtime_settings(row),
-                "cursor": int(row["cursor"] or 0),
-            }
+            # A discarded page needs neither the visible input states nor
+            # the execution and final reply lookups for every completed turn.
+            cursor = int(row["cursor"] or 0) if row is not None else 0
+            if retry_on_change_from is not None and cursor != retry_on_change_from:
+                return None
+            inputs = self.inputs.snapshot_input_values(
+                connection, resident_id, visible_message_input_ids(messages),
+            ) if row is not None else []
+        # Return the SQL connection before asking Execution for trace facts.
+        projection = self._current_projection_from_row(resident_id, row, queue)
+        projection["input_states"] = self.inputs.with_replies(resident_id, inputs)
+        return projection
 
     def snapshot(
         self,
@@ -471,8 +457,8 @@ class ConversationProjection:
                 [message_from_storage(item) for item in selected],
                 resident_id=stream_id,
             )
-            projection = self._snapshot_projection(stream_id, messages)
-            if projection["cursor"] == before_cursor or attempt:
+            projection = self._snapshot_projection(stream_id, messages, None if attempt else before_cursor)
+            if projection is not None:
                 break
         return {
             "schema": RESIDENT_CONVERSATION_SCHEMA,

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-27'
 version:
-  number: 113
+  number: 114
   created_at: "2026-08-27"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-12T15:26:56Z"
+  updated_at: "2026-12-12T17:25:21Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -216,6 +216,7 @@ WatchConversationEvents 的首批立即返回；每批末尾提供检查点 `{cu
 
 - **快照用于首次加载和断线恢复。** 它包含 `resident`、首屏 `messages`、`input_states`、`state`、`controls`、`activities`、`queue`、`runtime_settings`、`cursor` 和更早消息的分页标记。消息按对话记录顺序返回；还在排队的消息通过输入状态、队列和单条消息读取。更早的历史通过分页读取。
 - **快照可能稍旧，但从它的游标继续读取不会漏掉消息。** 并发写入时快照允许略微滞后，返回的 `cursor` 之后的事件覆盖这次读取可能漏掉的新消息，调用方从这个游标接着读。事件出现缺口时，调用方重新读取快照并以它为准继续。
+- **会话首屏读取不持有写锁。** 读取消息页期间如果游标发生变化，直接放弃该页并重读一次，省去将被丢弃的输入和执行状态查询。快照保留该次读取消息页之前的游标。取得输入记录后先归还数据库连接，再查询最终回复与执行状态。只有排队中的输入需要向 Mailbox 核对位置。
 - **快照带上全部未结束的输入。** 首屏消息对应的已结束输入状态会返回；所有 `queued`、`running` 和正在停止的输入无论消息在不在首屏都会返回，避免较早的未完成处理因为分页而消失。输入状态按 `updated_at` 从新到旧排列，`reply_message_ids` 去重。
 
 ## 投递消息

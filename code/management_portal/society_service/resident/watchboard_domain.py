@@ -11,7 +11,10 @@ import json
 import shutil
 import yaml
 
+from management_common.state.notifications import GenerationCache, generations
 from ..domain_ports import resident_lineage_host_port
+from ..read_snapshot import display_read
+from ..state_store import get_lineage_data_store
 from . import domain_common as resident_domain_common
 
 _WATCHBOARD_YAML_CACHE: dict[str, dict[str, Any]] = {}
@@ -24,8 +27,47 @@ WATCHBOARD_TEXT_LIMIT = 120_000
 WATCHBOARD_VIEW_SCHEMA = "tfi.resident_watchboard"
 
 
-def has_watchboard(record: dict[str, Any]) -> bool:
-    return watchboard_lineage.installed(record)
+_CAPABILITY_GRAPHS = GenerationCache(max_entries=32)
+
+
+def _capability_graph(record: dict[str, Any]) -> dict[str, Any]:
+    """Only component keys and wire identities affect the installation plan.
+
+    A Chat needs no runtime or component bodies. Share the read-only links
+    across residents of a Lineage, never plans, file contents or permissions.
+    """
+    lineage_id = resident_lineage.lineage_id(record)
+    store = get_lineage_data_store()
+    database = store.database
+
+    def load():
+        graph = store.lineage_definition(lineage_id)
+        program = graph.get("program") or {}
+        return {
+            "revision": graph["revision"],
+            "program": {
+                "components": [
+                    {"id": item["id"], "client_key": item["client_key"]}
+                    for item in program.get("components", []) if item.get("client_key")
+                ],
+                "wires": [
+                    {key: item[key] for key in ("id", "source", "target")}
+                    for item in program.get("wires", [])
+                ],
+            },
+        }
+
+    if not display_read(database):
+        return load()
+    # Check the committed definition revision even if notifications lag.
+    return _CAPABILITY_GRAPHS.read(
+        (store.database_identity, lineage_id, store.lineage_revision(lineage_id)),
+        (f"{database.schema}:snapshot:{lineage_id}",), load, clock=generations(database.dsn),
+    )
+
+
+def has_watchboard(record: dict[str, Any], *, graph=None) -> bool:
+    return watchboard_lineage.view_component(record, graph) is not None
 
 
 def _watchboard_root(record: dict[str, Any]) -> Path:
@@ -562,11 +604,12 @@ def watchboard_capabilities(
     from management_portal import permission_system
 
     actor_id = canonical_actor_id(actor)
-    installed = has_watchboard(record)
+    graph = _capability_graph(record) if plan is None else None
+    installed = has_watchboard(record, graph=graph)
     can_install, can_remove = False, False
     if plan is None and (installed or record.get("owned_workspace_id")):
         try:
-            plan = installation_plan(record)
+            plan = installation_plan(record, graph)
         except (OSError, ValueError):
             # An invalid local manifest must not prevent opening the Chat.
             plan = None
@@ -583,7 +626,7 @@ def watchboard_capabilities(
             can_remove = can_apply
         else:
             can_install = can_apply and all(
-                permission_system.allows(actor_id, "UpdateWorkspaceFile", file) for file in plan["files"]
+                permission_system.allows_calls(actor_id, "UpdateWorkspaceFile", plan["files"])
             )
     return {"installed": installed, "can_install": can_install, "can_remove": can_remove, "can_view": installed}
 

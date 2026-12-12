@@ -71,7 +71,7 @@ def test_snapshot_input_query_visits_page_and_active_inputs_only(history_reposit
     work_states.assert_called_once()
     assert work_states.call_args.args == (A, [item["message_id"] for item in inputs])
     mailbox.assert_called_once_with(
-        [A], message_ids=[item["message_id"] for item in inputs], places=("pending", "queue", "group"),
+        [A], message_ids=["queued"], places=("pending", "queue", "group"),
     )
 
 

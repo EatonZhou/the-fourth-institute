@@ -614,6 +614,11 @@ export default (async () => {
           : null;
         let openingConversation = null;
         try {
+          // Start the two Resident reads before constructing the workbench.
+          // Only the resolved selection can present the result.
+          if (loadSeq === 1 && targetResidentId) {
+            openingConversation = window.PortalChatWorkspace.prepareResidentConversation(targetResidentId);
+          }
           const me = await window.PortalIdentity.load().catch(() => ({ username: state.me }));
           if (loadSeq !== state.loadAllSeq) return;
           state.me = me.username || "";
@@ -629,24 +634,9 @@ export default (async () => {
           void Promise.resolve(applyOpeningHatgNavigation()).catch(error => {
             window.PortalUI.toast(window.PortalI18n.text`打开 HATG 失败：${error.message || error}`, "error");
           });
-          const preserveHiddenOpeningChat = !targetResidentId && !openingNavigation.openChat
-            && performance.getEntriesByType("navigation")[0]?.type === "reload"
-            && lineageWorkbench.getState().hidden.includes("chat");
-          if (loadSeq === 1 && targetResidentId && !preserveHiddenOpeningChat) {
-            // The exact Resident is already known. Its authorized reads can
-            // overlap navigation resolution; only selectResident mounts it
-            // after that resolution succeeds. The shared stores coalesce the
-            // later panel reads, without another cache or a visibility shortcut.
-            // Keep this subscription until the panel takes ownership: releasing
-            // the last subscriber deliberately discards the message snapshot.
-            openingConversation = window.PortalResidentProtocol.acquire(
-              targetResidentId, () => {}, { load: false },
-            );
-            void window.PortalChatWorkspace.loadResidentConversation({
-              resident_id: targetResidentId,
-            }).catch(() => {});
-          }
-          await restoreLatestWhichResident().catch(() => {});
+          // Recommendations have their own request sequence. A slow recovery
+          // must not block the sidebar, favorites or selection of a Resident.
+          void restoreLatestWhichResident(() => loadSeq === state.loadAllSeq).catch(() => {});
 
           if (usernameLabel) usernameLabel.textContent = state.me || "";
           const lastSelection = readLastSelection();

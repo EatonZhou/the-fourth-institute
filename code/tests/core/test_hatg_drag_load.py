@@ -89,11 +89,6 @@ def test_lazy_dependencies_come_from_loader_declarations(tmp_path, monkeypatch):
     graph.parent.mkdir(exist_ok=True)
     graph.write_bytes(metadata)
     monkeypatch.setattr(http_static_files, "ROOT", tmp_path)
-    def fixture_asset(path):
-        file = tmp_path / path.lstrip("/")
-        return file if file.is_file() else None
-
-    monkeypatch.setattr(http_static_files, "_static_fallback_file", fixture_asset)
     rendered = http_static_files._version_static_asset_urls(("<head>" + "".join(tags) + "</head>").encode())
     scripts = Scripts()
     scripts.feed(rendered.decode())

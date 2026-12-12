@@ -219,6 +219,7 @@ export default (() => {
       }
 
       clearForwardSelection() {
+        if (!this.forwardSelecting && !this.forwardSelected.size) return;
         this.forwardSelecting = false;
         this.forwardSelected.clear();
         this.rerenderForwardSelection();

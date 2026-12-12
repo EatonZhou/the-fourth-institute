@@ -469,7 +469,7 @@ export default (() => {
       }
     }
 
-    async function restoreLatestWhichResident() {
+    async function restoreLatestWhichResident(current = () => true) {
       if (state.whichResident.inputStatus === "retrying"
         || (state.whichResident.inputStatus === "cancelled" && state.whichResident.submittedQuery)) return;
       // A submission that failed before the server recorded it is newer than anything
@@ -478,7 +478,7 @@ export default (() => {
         && ["failed", "unavailable"].includes(String(state.whichResident.inputStatus || ""))) return;
       const observedRequestSeq = Number(state.whichResident.requestSeq || 0);
       const latest = await residentDiscovery.latestRecommendation();
-      if (observedRequestSeq !== Number(state.whichResident.requestSeq || 0)) return;
+      if (!current() || observedRequestSeq !== Number(state.whichResident.requestSeq || 0)) return;
       // The server records every accepted request, so a different request ID there is
       // newer than the result this page last showed (for example one sent from another tab).
       const latestRequestId = String(latest?.request_id || "");

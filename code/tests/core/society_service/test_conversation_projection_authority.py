@@ -805,8 +805,7 @@ def test_input_replies_are_the_trace_messages_answering_it(conversation_reposito
             and event["payload"]["input_state"]["state"] != "running"
         }
         assert finished == {"asked": ["answer"], "command": ["receipt"], "broken": ["failure_notice"]}
-        assert repository.snapshot(RESIDENT)["input_states"] == repository.inputs._with_replies(
-            RESIDENT, [{key: value for key, value in item.items() if key != "reply_message_ids"}
-                       for item in sorted(repository.input_states(RESIDENT),
-                                          key=lambda item: (item["updated_at"], item["message_id"]))],
+        assert repository.snapshot(RESIDENT)["input_states"] == sorted(
+            (repository.input_state(RESIDENT, identity) for identity in finished),
+            key=lambda item: (item["updated_at"], item["message_id"]),
         )

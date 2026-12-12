@@ -54,6 +54,33 @@ def test_document_and_concurrent_encodings_share_one_source_read(asset, monkeypa
     assert len(reads) == 1
 
 
+def test_slow_failed_source_does_not_block_other_assets_or_poison_retry(asset, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+    other = asset.with_name("other.js")
+    other.write_bytes(b"independent")
+    original = Path.read_bytes
+
+    def read(path):
+        if path == asset and not started.is_set():
+            started.set()
+            assert release.wait(5)
+            raise OSError("source temporarily unavailable")
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        slow = pool.submit(static._cached_static_payload, asset, gzip_variant=False)
+        try:
+            assert started.wait(2)
+            fast = pool.submit(static._cached_static_payload, other, gzip_variant=False)
+            assert fast.result(timeout=2)[0] == b"independent"
+        finally:
+            release.set()
+        with pytest.raises(OSError, match="temporarily unavailable"):
+            slow.result()
+    assert static._cached_static_payload(asset, gzip_variant=False)[0] == original(asset)
+
+
 def test_gzip_revalidation_skips_compression_and_200_reuses_encoding(asset, monkeypatch):
     original = asset.read_bytes()
     version = 'sha256-' + hashlib.sha256(original).hexdigest()

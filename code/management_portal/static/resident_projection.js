@@ -4,6 +4,9 @@
   if (window.PortalResidentProjection) return;
 
   const entries = new Map();
+  // Callers own their copies. Remember which read a mounted view has
+  // already applied without comparing or serializing its contents again.
+  const origins = new WeakMap();
   // The size limit applies to completed values. Evicting a pending read
   // would start a second request for each row beyond the LRU budget.
   const inFlight = new Map();
@@ -19,7 +22,10 @@
   let globalInvalidationGeneration = 0;
 
   function clone(value) {
-    return value == null ? value : JSON.parse(JSON.stringify(value));
+    if (value == null) return value;
+    const copy = JSON.parse(JSON.stringify(value));
+    origins.set(copy, origins.get(value) || value);
+    return copy;
   }
 
   function keyFor(residentId) {
@@ -150,13 +156,18 @@
     });
   }
 
-  function subscribe(residentId, listener) {
+  function subscribe(residentId, listener, { applied } = {}) {
     const key = keyFor(residentId);
     if (!key || typeof listener !== "function") throw new Error("Resident projection subscriber required");
     if (!subscribers.has(key)) subscribers.set(key, new Set());
     subscribers.get(key).add(listener);
-    // Also closes the gap between the initial read and mounting the consumer.
-    scheduleNotification(key, "subscription");
+    // Close the gap if the read was invalidated, replaced or refreshed
+    // while waiting for the conversation. Existing subscribers need no replay
+    // when this view already holds the current projection.
+    const current = entries.get(key)?.value;
+    if (!current || inFlight.has(key) || origins.get(applied) !== current) {
+      scheduleNotification(key, "subscription");
+    }
     return () => {
       const listeners = subscribers.get(key);
       listeners?.delete(listener);

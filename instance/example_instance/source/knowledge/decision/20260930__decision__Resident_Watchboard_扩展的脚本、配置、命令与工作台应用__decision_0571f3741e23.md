@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 35
+  number: 36
   created_at: "2026-09-30T13:04:00Z"
   created_by:
     user: "weihao"
     agent: "resident_83172d354aa9"
-  updated_at: "2026-12-05T19:21:55Z"
+  updated_at: "2026-12-12T17:25:21Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -83,6 +83,8 @@ Watchboard（监控板）是可以安装在 Resident 上的扩展面板。有些
 
 
 ### 读取与权限
+
+- **Chat 判断安装能力时只需当前定义的组件标识、安装键与连线关系。** 同一 Lineage 的多个 Resident 可以按已提交的定义版本复用这部分数据。每次仍针对当前 Resident 和访问者核对文件、安装计划与操作权限，不跨请求复用授权结论。
 
 - **普通 Resident 的 Watchboard 对有效的认证身份开放。** 个人 AMA 及其分支仍检查其工作区访问权限。
 - **写入由各指令统一授权。** 安装与移除使用 Lineage 定义指令，配置使用工作区文件指令，运行和取消使用 Lineage/脚本运行指令。动态保护集合决定所需资源与级别；策略变更前后使用同一调用链。界面的能力字段只控制展示，不能替代指令授权。

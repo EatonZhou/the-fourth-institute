@@ -286,7 +286,7 @@ class ConversationInputs:
             value, changed = prepare_update(current) if current is not None else ({}, True)
             if changed:
                 value = self.state_store.database.write(write)
-        return self._with_replies(stream_id, [value])[0]
+        return self.with_replies(stream_id, [value])[0]
 
     def resolve_verified_delivery(self, resident_id: str, message_id: str, failed_at: str,
                                   reviewer: str, review_id: str) -> bool:
@@ -320,8 +320,8 @@ class ConversationInputs:
                 self.set_input_state(resident_id, message_id, receipt["outcome"], updated_at=receipt["finished_at"])
 
 
-    def _with_replies(self, resident_id: str, values: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Give each input state its replies: the final reply of a finished input, from the trace."""
+    def with_replies(self, resident_id: str, values: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Attach final replies and current execution work to detached input states."""
 
         self._with_replies_many({resident_id: values})
         return list(values)
@@ -340,10 +340,12 @@ class ConversationInputs:
             work = self.agent_data.input_work_states(
                 resident_id, [str(value["message_id"]) for value in values],
             ) if values else {}
+            # Only queued deliveries may need Mailbox evidence. Never
+            # query the whole page of completed turns for queue membership.
+            pending_ids = [str(value["message_id"]) for value in values if value.get("state") == "queued"]
             queued = {item["message_id"]: item for item in self.state_store.mailbox_entries(
-                [resident_id], message_ids=[str(value["message_id"]) for value in values],
-                places=("pending", "queue", "group"),
-            )} if values else {}
+                [resident_id], message_ids=pending_ids, places=("pending", "queue", "group"),
+            )} if pending_ids else {}
             for value in values:
                 identity = str(value["message_id"])
                 fact = work.get(identity) or {
@@ -463,7 +465,7 @@ class ConversationInputs:
 
         with self.events.protocol_scope(stream_id):
             value = self.state_store.database.write(write)
-        return self._with_replies(stream_id, [value])[0]
+        return self.with_replies(stream_id, [value])[0]
 
     def record_accepted_input(self, connection, resident_id: str, message_id: str) -> None:
         """Commit the initial receipt/event with admission, without reading projections."""
@@ -490,7 +492,7 @@ class ConversationInputs:
 
     def input_state(self, resident_id: object, message_id: object) -> dict[str, Any]:
         status = self.input_status(resident_id, message_id)
-        return self._with_replies(required_resident_id(resident_id), [status])[0]
+        return self.with_replies(required_resident_id(resident_id), [status])[0]
 
     def routing_retry_at(self, resident_id: str, message_id: str) -> str:
         """Use the reopened input receipt clock shared by retry arrivals."""
@@ -767,6 +769,14 @@ class ConversationInputs:
         resident_id: str,
         message_ids: Sequence[str],
     ) -> list[dict[str, Any]]:
+        return self.with_replies(resident_id, self.snapshot_input_values(connection, resident_id, message_ids))
+
+    def snapshot_input_values(
+        self,
+        connection: Any,
+        resident_id: str,
+        message_ids: Sequence[str],
+    ) -> list[dict[str, Any]]:
         requested = list(dict.fromkeys(message_ids))
         active_states = sorted(INPUT_STATES - TERMINAL_INPUT_STATES)
         terminal_states = sorted(TERMINAL_INPUT_STATES)
@@ -786,4 +796,4 @@ class ConversationInputs:
                 (resident_id, *batch, *terminal_states),
             ).fetchall())
         rows.sort(key=lambda row: (row["updated_at"], str(row["message_id"])))
-        return self._with_replies(resident_id, [input_state_value(row) for row in rows])
+        return [input_state_value(row) for row in rows]

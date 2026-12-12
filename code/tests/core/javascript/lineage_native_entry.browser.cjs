@@ -287,12 +287,19 @@ async function checkFavoriteSelection(browser, origin) {
   const lineages = residents.map(r => ({...team, ...r, leader_resident_id:r.resident_id, lineage_node_ids:[r.resident_id]}));
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
   const page = await browser.newPage({viewport:{width:1600,height:900}});
+  let finishRecommendation, recommendationRequested = false;
+  const recommendation = new Promise(resolve => { finishRecommendation = resolve; });
   try {
     await page.route('**/api/instructions/execute', async route => {
       const {instruction, arguments:args} = route.request().postDataJSON();
       const resident = residents.find(r => r.resident_id === args.resident_id);
       let result;
       switch (instruction) {
+        case 'GetLatestResidentRecommendation':
+          recommendationRequested = true;
+          await recommendation;
+          result = {};
+          break;
         case 'GetResidentSidebar':
           result = {ready:true, residents, lineages, principal_hierarchy:{projects:[], user_residents:[]}}; break;
         case 'GetNavigationFavoriteStatuses':
@@ -335,8 +342,12 @@ async function checkFavoriteSelection(browser, origin) {
     const [first, second] = residents;
     for (const resident of [second, first]) {
       await showList();
-      await list.locator(`[data-lineage-open="${resident.lineage_id}"]`).click();
+      await list.locator(`[data-lineage-open="${resident.lineage_id}"]`).click({timeout:5000});
       await check(resident, resident.lineage_id, true);
+      if (resident === second) {
+        assert(recommendationRequested, 'a slow recommendation must not block opening the selected chat');
+        finishRecommendation();
+      }
       await list.locator(`[data-lineage-card="${resident.lineage_id}"] .principalLineageCard.is-active`).waitFor({state:'attached'});
     }
     await page.reload();

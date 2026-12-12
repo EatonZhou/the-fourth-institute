@@ -129,7 +129,7 @@ export default (() => {
       const accepted = new Set((messageIds || []).filter(Boolean));
       if (!accepted.size) return false;
       if (accepted.has(draftStore.read(scope).submitted_message_id)) draftStore.clear(scope);
-      if (destroyed || activeDraftScope !== scope) return false;
+      if (destroyed || activeDraftScope !== scope || !recoveredSubmission) return false;
       return accepted.has(captureWorkspaceDraft().submitted_message_id);
     };
 

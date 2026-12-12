@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 49
+  number: 51
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-06T05:39:52Z"
+  updated_at: "2026-12-12T17:25:21Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -146,6 +146,8 @@ Fork、清空上下文与 Session 操作沿用 Chat 的入口以及对应 ISA（
 
 ## 从选中 Resident 到显示会话
 
+首次进入时，如果链接已给出明确的 Resident，Console 可以在创建工作台布局前启动 Chat 的两项授权读取，并与导航定位并行。只有定位成功且选择仍然有效时才展示会话。恢复最近推荐独立进行，收藏和导航无需等待推荐完成。页面重新加载或用户已发起新的推荐时，旧结果不再写入。
+
 Workbench 中各 Panel 通过共享的上下文频道获得目标。Agent Console 使用其中三个互不覆盖的频道：
 
 | 频道 | 含义 | 使用者 |
@@ -185,7 +187,7 @@ Chat 界面数据包含消息、运行状态、输入框状态、历史分页和
 
 Resident 与 Family Menu 的头部使用紧凑头像和名称，Resident ID、接单开关及所属 Lineage 优先排列在同一行；宽度不足时换行，完整身份仍可读取。接单开关采用无外框的滑动控件，Move 使用淡色底按钮。头部保持紧凑，让 Settings、Harness、Package、Mailbox 和 Work Journal 获得更多可滚动空间。Project 与 Lineage Menu 沿用相同的头像、名称和间距。
 
-普通 Resident 的 Settings 用紧凑卡片呈现 Backend、当前 Provider 支持的 Model、Effort、Speed、Permissions 和 Mode；小字号标签位于当前值上方，右侧箭头表示可编辑。宽屏两列、窄屏一列。卡片继续调用原有的后端切换与运行设置弹窗；设置能力、候选值与保存语义见 decision_8b2fa224616b。
+普通 Resident 的「Menu → 运行」在同一页呈现 Backend、账号，以及当前 Provider 支持的 Model、Effort、Speed、Permissions 和 Mode。Family 成员表的 Backend／账号与 Chat 发送键旁的运行摘要直接打开目标 Resident 的该分栏。设置能力、候选值与保存规则见 decision_8b2fa224616b。
 
 Family Menu 的 Settings 在成员表旁提供「＋ 添加成员」。点击后读取当前 Lineage 定义，按名称或 Resident ID 搜索并多选已有 Resident，提交调用 UpdateFamily 的 add_member_ids。候选只列出同一 Lineage 的可见、未删除对象，排除当前成员、其他 Family 的直接成员、Router、Steward、自身门面、祖先门面和 Lineage 范围 Family 的门面；可加入的局部子 Family 通过其门面选择。服务端继续校验成员约束、调用者权限与 Lineage revision。读取失败可以重试；提交失败保留勾选并显示原因，用户可以取消后重新打开以读取最新名册。提交期间禁止重复提交及其他 Family 修改；成功后关闭选择区，重读成员状态表并通知宿主刷新协作图。成员已添加但宿主刷新失败时明确说明刷新失败，避免把已提交操作显示为添加失败。Family 名册与权限规则见 decision_44cf587c1721。
 

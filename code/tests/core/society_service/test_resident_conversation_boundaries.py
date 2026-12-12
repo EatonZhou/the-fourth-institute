@@ -64,8 +64,17 @@ def test_snapshot_concurrent_writes_on_both_attempts_remain_replayable(repositor
     """快照读取期间持续写入时快照仍能完成，之后的消息可从游标重放补齐"""
     resident_id = "resident_111111111111"
     repository.commit_user_message(resident_id, message(1))
+    repository.set_input_state(resident_id, message(1)["message_id"], "completed")
     projection = repository.projection._snapshot_projection
     writes = []
+    lookups = []
+    lookup = repository.agent_data.chat_final_replies_many
+
+    def final_replies(requests):
+        lookups.append(requests)
+        return lookup(requests)
+
+    monkeypatch.setattr(repository.agent_data, "chat_final_replies_many", final_replies)
 
     def append_after_page(*args):
         index = len(writes) + 2
@@ -76,6 +85,9 @@ def test_snapshot_concurrent_writes_on_both_attempts_remain_replayable(repositor
     monkeypatch.setattr(repository.projection, "_snapshot_projection", append_after_page)
     snapshot = repository.snapshot(resident_id)
     assert writes == [2, 3], "snapshot must finish even while writers keep appending"
+    assert lookups == [{resident_id: [message(1)["message_id"]]}]
+    assert next(item["state"] for item in snapshot["input_states"]
+                if item["message_id"] == message(1)["message_id"]) == "completed"
     visible = {item["message_id"] for item in snapshot["messages"]}
     assert message(3)["message_id"] not in visible
     replay = repository.events_after(resident_id, snapshot["cursor"])

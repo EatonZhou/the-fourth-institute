@@ -4,6 +4,7 @@ revalidating cache headers, content-versioned asset URLs and the authenticated
 """
 from __future__ import annotations
 
+from concurrent.futures import Future
 import gzip
 import hashlib
 from html import escape, unescape
@@ -13,6 +14,7 @@ import mimetypes
 import re
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
 
 from management_common.frontend_module_edges import module_edges as scan_module_edges
@@ -29,6 +31,8 @@ _STATIC_CACHE_CONTROL = "public, max-age=0, must-revalidate"
 _STATIC_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _STATIC_PAYLOAD_CACHE_LIMIT = 512
 _STATIC_PAYLOAD_CACHE: dict[tuple, tuple[bytes, str, str]] = {}
+_PENDING_PAYLOADS: dict[tuple, Future] = {}
+_PAYLOAD_LOCK = Lock()
 
 _STATIC_HTML_REFERENCE_RE = re.compile(
     rb'((?:src|href)=["\'])(/static/[^"\']+)(["\'])'
@@ -58,6 +62,10 @@ def _version_static_asset_urls(data: bytes) -> bytes:
     graph = None
     live_edges = {}
 
+    @lru_cache(maxsize=1)
+    def candidates():
+        return frontend_assets.catalog(ROOT).static_candidates()
+
     def module_edges(entry: tuple[bytes, str]) -> dict:
         nonlocal graph
         if graph is None:
@@ -74,7 +82,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
 
     def asset(url_path: str) -> tuple[bytes, str] | None:
         if url_path not in assets:
-            path = native_assets.get(url_path) or _static_fallback_file(url_path)
+            path = native_assets.get(url_path) or _static_fallback_file(url_path, candidates=candidates())
             if path is None:
                 return None
             try:
@@ -266,14 +274,35 @@ def _static_payload_once(key: tuple, build) -> tuple[bytes, str, str]:
     cached = _STATIC_PAYLOAD_CACHE.get(key)
     if cached is not None:
         return cached
-    payload = _STATIC_PAYLOAD_CACHE.setdefault(key, build())
-    while len(_STATIC_PAYLOAD_CACHE) > _STATIC_PAYLOAD_CACHE_LIMIT:
-        oldest = next(iter(_STATIC_PAYLOAD_CACHE), None)
-        _STATIC_PAYLOAD_CACHE.pop(oldest, None)
-    return payload
+    # Concurrent page and module requests share only an identical file version
+    # or encoding. No reader holds the bookkeeping lock during I/O or gzip.
+    with _PAYLOAD_LOCK:
+        cached = _STATIC_PAYLOAD_CACHE.get(key)
+        if cached is not None:
+            return cached
+        future = _PENDING_PAYLOADS.get(key)
+        owner = future is None
+        if owner:
+            future = _PENDING_PAYLOADS[key] = Future()
+    if not owner:
+        return future.result()
+    try:
+        payload = build()
+        with _PAYLOAD_LOCK:
+            _STATIC_PAYLOAD_CACHE[key] = payload
+            if len(_STATIC_PAYLOAD_CACHE) > _STATIC_PAYLOAD_CACHE_LIMIT:
+                del _STATIC_PAYLOAD_CACHE[next(iter(_STATIC_PAYLOAD_CACHE))]
+        future.set_result(payload)
+        return payload
+    except BaseException as error:
+        future.set_exception(error)
+        raise
+    finally:
+        with _PAYLOAD_LOCK:
+            del _PENDING_PAYLOADS[key]
 
 
-def _static_fallback_file(path: str) -> Path | None:
+def _static_fallback_file(path: str, *, candidates: dict[str, list[Path]] | None = None) -> Path | None:
     """Resolve native static URLs consistently for serving and document versioning."""
     if path.startswith(_PUBLIC_STATIC_PREFIXES):
         prefix, _, name = path.removeprefix("/static/").partition("/")
@@ -287,7 +316,7 @@ def _static_fallback_file(path: str) -> Path | None:
         if prefix == "assets" and not http_files._media_content_type(file):
             return None
         return file
-    return frontend_assets.catalog(ROOT).static(path)
+    return frontend_assets.catalog(ROOT).static(path, candidates=candidates)
 
 
 def _serve_static_file(
@@ -296,18 +325,14 @@ def _serve_static_file(
     content_type: str,
 ) -> None:
     try:
-        stat = path.stat()
-    except OSError:
-        return http_responses._send_empty(handler, 404)
-    gzip_variant = (
-        stat.st_size >= http_responses._RESPONSE_COMPRESSION_MIN_BYTES
-        and http_responses._compressible_content_type(content_type)
-        and http_responses._accepts_gzip(handler)
-    )
-    try:
         data, content_encoding, version = _cached_static_payload(path, gzip_variant=False)
     except OSError:
         return http_responses._send_empty(handler, 404)
+    gzip_variant = (
+        len(data) >= http_responses._RESPONSE_COMPRESSION_MIN_BYTES
+        and http_responses._compressible_content_type(content_type)
+        and http_responses._accepts_gzip(handler)
+    )
     requested = (parse_qs(urlparse(handler.path).query).get("portal_v") or [""])[0]
     if requested.startswith("sha256-") and requested != version:
         return http_responses._serve_payload(

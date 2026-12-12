@@ -2602,6 +2602,7 @@ export default (function () {
             if (update.error) this.reportBackgroundSyncError(update.error);
             else this.applyDetail(update.detail);
           },
+          { applied: detail },
         );
         previousProtocol?.destroy?.();
         return target;
@@ -3410,6 +3411,14 @@ export default (function () {
     residentProtocolMessageToWorkspace,
     projectResidentConversation,
     loadResidentConversation,
+    prepareResidentConversation(residentId) {
+      // Keep the snapshot alive until the panel takes over. Preloading only
+      // needs the two authorized reads, not a projected message list.
+      const reader = window.PortalResidentProtocol.acquire(residentId, () => {}, { load: false });
+      void reader.load({ historyLimit: DEFAULT_RESIDENT_HISTORY_PAGE_SIZE }).catch(() => {});
+      void window.PortalResidentProjection.load(residentId).catch(() => {});
+      return reader;
+    },
   };
   const panelPackage = {
     type: "chat",

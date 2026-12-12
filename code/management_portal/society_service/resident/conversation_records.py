@@ -452,7 +452,7 @@ def final_reply(state: object, replies: tuple[str, str] | None) -> list[str]:
 
 
 def input_state_value(row: Mapping[str, Any]) -> dict[str, Any]:
-    """An input's stored state; its replies are the trace's (see ``_with_replies``)."""
+    """An input's stored state. ConversationInputs.with_replies adds trace and execution facts."""
 
     value = {
         "message_id": str(row["message_id"]),

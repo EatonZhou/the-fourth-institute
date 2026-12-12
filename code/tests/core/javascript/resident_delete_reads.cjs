@@ -45,6 +45,35 @@ function fixture() {
   return f;
 }
 
+test('mount skips its applied projection but never loses an invalidation during snapshot load', async () => {
+  const f = fixture(), projection = f.context.PortalResidentProjection;
+  let version = 0;
+  f.projection = async resident_id => ({resident_id, version: ++version});
+  const applied = await projection.load('resident_one');
+  const updates = [];
+  const stop = projection.subscribe('resident_one', update => updates.push(update.detail.version), {applied});
+  await flush();
+  assert.deepEqual(updates, []);
+  f.change('resident_one');
+  await flush();
+  assert.deepEqual(updates, [2]);
+  stop();
+  const stopStale = projection.subscribe('resident_one', update => updates.push(update.detail.version), {applied});
+  await flush();
+  assert.deepEqual(updates, [2, 2]);
+  stopStale();
+  const pending = deferred();
+  f.projection = () => pending.promise;
+  const current = projection.peek('resident_one');
+  const refreshing = projection.load('resident_one', {force:true});
+  const stopPending = projection.subscribe('resident_one', update => updates.push(update.detail.version), {applied:current});
+  pending.resolve({resident_id:'resident_one', version:3});
+  await refreshing;
+  await flush();
+  assert.deepEqual(updates, [2, 2, 3]);
+  stopPending();
+});
+
 test('delete gates new reads without waiting for an unbounded existing projection read', async () => {
   const f = fixture(), read = deferred(), write = deferred();
   f.projection = id => id === 'resident_one' ? read.promise : Promise.resolve({resident_id: 'resident_two'});

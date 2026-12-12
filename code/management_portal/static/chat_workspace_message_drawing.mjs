@@ -274,16 +274,14 @@ export default (() => {
     };
 
     const setMessages = (messages, renderOptions = {}) => {
-      const readingPosition = captureReadingPosition();
       const previousMessages = items;
       const previousSignatures = itemSignatures;
       const previousContext = renderContext;
       const previousRuntime = messageRuntimeSignature();
-      const previousScrollHeight = Number(els.messages?.scrollHeight || 0);
-      const previousScrollTop = Number(els.messages?.scrollTop || 0);
       const previousDraftScope = String(draftScope() || "");
       const nextScope = String(historyScope() || "");
       const scopeChanged = renderedScope === null || renderedScope !== nextScope;
+      const readingPosition = !scopeChanged && !isFollowing() ? captureReadingPosition() : null;
       if (scopeChanged) groups.reset();
       renderedScope = nextScope;
       if (nextScope && previousDraftScope !== nextScope) restoreDraftScope(nextScope, { force: true });
@@ -334,6 +332,9 @@ export default (() => {
         resetMessageScrollGesture();
       }
       const followTail = isFollowing();
+      const preserveOffset = prependOnly && !followTail && !readingPosition?.anchorKey;
+      const previousScrollHeight = preserveOffset ? els.messages.scrollHeight : 0;
+      const previousScrollTop = preserveOffset ? els.messages.scrollTop : 0;
       // Drawing only the older messages leaves the tail as it was, so a
       // changed live runtime draws from the first changed message instead.
       const range = !rowsReusable ? null
@@ -367,7 +368,7 @@ export default (() => {
         els.messages.scrollTop = els.messages.scrollHeight;
       } else if (!scopeChanged && readingPosition?.anchorKey) {
         restoreReadingPosition(readingPosition);
-      } else if (prependOnly && messageViewportMeasurable()) {
+      } else if (preserveOffset && messageViewportMeasurable()) {
         els.messages.scrollTop = previousScrollTop + Math.max(
           0,
           els.messages.scrollHeight - previousScrollHeight,

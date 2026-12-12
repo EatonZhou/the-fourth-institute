@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import cache
 from html import escape
+import os
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -67,7 +68,23 @@ class Catalog:
                     raise ValueError(f"Duplicate {label} {name}: {seen[key]} and {file}")
                 seen[key] = file
 
-    def static(self, url: str) -> Path | None:
+    def static_candidates(self) -> dict[str, list[Path]] | None:
+        """Index only first path components, for the lifetime of one document."""
+        candidates: dict[str, list[Path]] = {}
+        for root in self.static_roots:
+            try:
+                names = os.listdir(root)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError:
+                # A directory can allow lookup without allowing enumeration.
+                # Preserve ordinary resolution in that case.
+                return None
+            for name in {entry.casefold() for entry in names}:
+                candidates.setdefault(name, []).append(root)
+        return candidates
+
+    def static(self, url: str, *, candidates: dict[str, list[Path]] | None = None) -> Path | None:
         if not url.startswith("/static/"):
             return None
         try:
@@ -75,7 +92,11 @@ class Catalog:
         except ValueError:
             return None
         found = None
-        for root in self.static_roots:
+        first = name.partition("/")[0]
+        roots = candidates.get(first.casefold(), ()) if candidates is not None else self.static_roots
+        for root in roots:
+            if candidates is None and not os.path.lexists(root / first):
+                continue
             if path := _existing(root, name):
                 if found is not None:
                     raise ValueError(f"Duplicate static URL {name}: {found} and {path}")
