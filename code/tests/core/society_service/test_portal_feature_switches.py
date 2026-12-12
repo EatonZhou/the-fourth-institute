@@ -3,8 +3,7 @@
 :module: platform.core
 """
 
-from tests.support.permission_test_support import portal_admin
-from tests.support.portal_asgi_test_support import post_browser_instruction
+from tests.core.web.test_admin_isa import portal  # noqa: F401
 import pytest
 
 from management_portal.society_service.shared import portal_feature_switches as switches
@@ -66,19 +65,22 @@ def test_invalid_switch_and_non_boolean_payload(monkeypatch):
         switches.set_enabled("pulse", 0, "admin")
 
 
-def test_admin_api_requires_admin_and_accepts_only_named_boolean_switch(monkeypatch):
-    portal_admin("admin")
+def test_admin_api_requires_admin_and_accepts_only_named_boolean_switch(monkeypatch, portal):
+    browser, _, _ = portal
     changed = []
     monkeypatch.setattr(switches, "status", lambda name, user: {"enabled": True, "name": name, "actor": user})
     monkeypatch.setattr(switches, "set_enabled", lambda name, enabled, user:
                         changed.append((name, enabled, user)) or {"enabled": enabled})
     read, write = "GetPortalFeatureSwitch", "SetPortalFeatureSwitch"
     args = {"name": "pulse", "enabled": False}
-    assert post_browser_instruction(read, {"name": "pulse"}, username="viewer")[0] == 403
-    assert post_browser_instruction(write, args, username="viewer")[0] == 403
-    assert post_browser_instruction(read, {"name": "pulse"}, username="admin") == (
-        200, {"administration": {"enabled": True, "name": "pulse", "actor": "admin"}},
-    )
-    assert post_browser_instruction(write, {**args, "extra": True}, username="admin")[0] == 400
-    assert post_browser_instruction(write, args, username="admin") == (200, {"administration": {"enabled": False}})
+    assert browser(read, {"name": "pulse"}, session="member").status_code == 403
+    assert browser(write, args, session="member").status_code == 403
+    result = browser(read, {"name": "pulse"})
+    assert result.status_code == 200
+    assert result.json()["result"]["administration"] == {"enabled": True, "name": "pulse", "actor": "admin"}
+    assert browser(write, {**args, "extra": True}).status_code == 400
+    assert browser(write, {**args, "enabled": "false"}).status_code == 400
+    result = browser(write, args)
+    assert result.status_code == 200
+    assert result.json()["result"]["administration"] == {"enabled": False}
     assert changed == [("pulse", False, "admin")]

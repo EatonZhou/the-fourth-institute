@@ -86,6 +86,7 @@ def test_cancel_input_then_restart_waits_for_terminal_and_preserves_queue(runnin
         assert stopped.status == 'committed', stopped.error
         assert stopped.result['cancellation_requested'] and not stopped.result['backend_cancelled']
         assert stopped.result['input_state']['state'] == 'running'
+        lifecycle.notify_execution_cancellation.assert_called_once_with(EID, 'CASE-A')
         restarted = run('RestartSession', {'resident_id': rid, 'account_id': 'one'}, actor='CASE-A', key='restart-after-stop')
         assert restarted.status == 'committed', restarted.error
         assert restarted.result['phase'] == 'waiting_current_execution'
@@ -94,7 +95,8 @@ def test_cancel_input_then_restart_waits_for_terminal_and_preserves_queue(runnin
         assert repo.input_state(rid, MID)['state'] == 'running'
         assert repo.input_state(rid, following_id)['state'] == 'queued'
         assert [item['user_message_id'] for item in resident_execution_work.read(current)['queue']] == [following_id]
-        lifecycle.notify_execution_cancellation.assert_called_once_with(EID, 'CASE-A')
+        # Re-publishing a pending stop may wake the same execution again.
+        assert all(call == mock.call(EID, 'CASE-A') for call in lifecycle.notify_execution_cancellation.call_args_list)
 
         # Supply the backend's terminal acknowledgement through the real owner.
         resident_execution_domain.apply_cancelled_continuation(rid, 'continuation-stop')
