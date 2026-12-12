@@ -41,6 +41,12 @@ def _changeable(actor: str, app_ids) -> set[str]:
     return permission_system.permitted_ids(actor, "UpdateResource", "resource_id", list(app_ids))
 
 
+def _readable(actor: str, app_ids) -> set[str]:
+    from management_portal import permission_system
+
+    return permission_system.permitted_ids(actor, "ResolveResource", "address", list(app_ids))
+
+
 def readable_projects(actor: str, project_ids) -> set[str]:
     """The Projects GetProject would let the actor read."""
     from management_portal import permission_system
@@ -264,38 +270,65 @@ class Store:
             data.update(revision=row["revision"], published_revision=row["published"])
             return data
 
-    def list(self, actor: str) -> list[dict]:
+    def list(self, actor: str, *, catalog: bool = False, lineage_id: str = "") -> list[dict]:
         """The directory: the built-in entries, workbenches of Projects the actor
         may read and those the actor may change, subject to each Workbench's
         own read permission, including built-in entries. Drafts are listed only to
-        those who may change them; nobody else can use an unpublished page."""
+        those who may change them; nobody else can use an unpublished page.
+
+        Catalog reads return the displayed version with current rights and
+        navigation. Other callers receive the complete current definition.
+        """
         if not is_user_or_resident(actor):
             return []
-        with self.connect() as connection:
-            rows = connection.execute(
-                "SELECT apps.id, "
-                "apps.native_entrypoint IS NOT NULL, "
-                "v.project_ids "
-                "FROM apps JOIN versions v ON v.app_id=apps.id AND v.revision=apps.revision ORDER BY created_at DESC, id DESC",
-            ).fetchall()
-        changeable = _changeable(actor, [row[0] for row in rows])
-        readable = readable_projects(actor, (project for row in rows for project in row[2]))
-        result = []
-        for app_id, native, projects in rows:
-            if not (native or app_id in changeable or readable.intersection(projects)):
-                continue
-            try:
-                app = self.get(app_id, actor)
-            except PermissionError:
-                continue
-            if app["published_revision"] or app_id in changeable:
-                result.append(app)
-        return result
+        try:
+            return self._directory(actor, catalog=catalog, lineage_id=lineage_id)
+        except ProjectionError as error:
+            if error.code != "projection.revision":
+                raise
+            # Publication may prune an old version during authorization. Start
+            # over once, including the visibility checks for the new selection.
+            return self._directory(actor, catalog=catalog, lineage_id=lineage_id)
 
-    def native_ids(self) -> set[str]:
-        """The workbenches that currently serve a built-in entry."""
+    def _directory(self, actor: str, *, catalog: bool, lineage_id: str) -> list[dict]:
+        # Filter on the displayed bindings, but check the current Project links.
+        # Keep the exact version identifiers across the permission checks.
+        condition = ""
+        parameters = ()
+        if lineage_id:
+            condition = """WHERE EXISTS (
+                SELECT 1 FROM bindings b WHERE b.app_id = a.id AND b.lineage_id = %s
+                AND b.revision = CASE WHEN %s THEN COALESCE(a.published, a.revision) ELSE a.revision END
+            )"""
+            parameters = (lineage_id, catalog)
         with self.connect() as connection:
-            return {row[0] for row in connection.execute('SELECT id FROM apps WHERE native_entrypoint IS NOT NULL')}
+            rows = connection.execute(f"""
+                SELECT a.id, a.revision, a.published, a.actor, a.builtin, a.navigation, a.created_at,
+                       a.native_entrypoint IS NOT NULL AS native, v.project_ids
+                FROM apps a JOIN versions v ON v.app_id = a.id AND v.revision = a.revision
+                {condition}
+                ORDER BY a.created_at DESC, a.id DESC
+            """, parameters).fetchall()
+        if not rows:
+            return []
+        changeable = _changeable(actor, (row["id"] for row in rows))
+        projects = {project for row in rows if row["published"] and not row["native"] and row["id"] not in changeable
+                    for project in row["project_ids"]}
+        readable = readable_projects(actor, projects) if projects else set()
+        candidates = [row for row in rows if row["id"] in changeable or
+                      (row["published"] and (row["native"] or readable.intersection(row["project_ids"])))]
+        # A Project, a native entry or a management grant never replaces the
+        # workbench's own read check. Never keep these decisions across requests.
+        allowed = _readable(actor, (row["id"] for row in candidates)) if candidates else set()
+        visible = [row for row in candidates if row["id"] in allowed]
+        if not visible:
+            return []
+        with self.connect() as connection:
+            apps = tables.directory_manifests(connection, visible, catalog=catalog)
+        if catalog:
+            for app, row in zip(apps, visible):
+                app.update(native=row["native"], allows={"UpdateResource": row["id"] in changeable})
+        return apps
 
     def get_revision(self, app_id: str, actor: str, revision: int) -> dict:
         """Read an immutable revision under the current workbench permission."""
@@ -472,10 +505,8 @@ class Store:
         if not is_user_or_resident(actor):
             return False
         if operation == "read":
-            from management_portal import permission_system
-
             identifier = app["workbench_id"]
-            return identifier in permission_system.permitted_ids(actor, "ResolveResource", "address", [identifier])
+            return identifier in _readable(actor, [identifier])
         return app["workbench_id"] in _changeable(actor, [app["workbench_id"]])
 
     def job(self, job_id: str, actor: str, data: dict | None = None, *, active_only: bool = False) -> dict:

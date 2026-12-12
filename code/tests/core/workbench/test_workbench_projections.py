@@ -254,6 +254,128 @@ def test_directory_lists_published_workbenches_of_readable_projects(store, permi
     assert [(item["workbench_id"], item["allows"]["UpdateResource"]) for item in catalog] == [(shared, False)]
 
 
+def test_catalog_batches_authorized_summaries_without_reading_page_sources(store, monkeypatch):
+    """目录只读展示字段，批量查询版本、绑定和权限，保留未发布草稿与当前导航。"""
+    from collections import Counter
+    from management_portal import permission_system
+
+    ids = [APP] + ["workbench_" + str(n) * 12 for n in range(2, 9)]
+    other = "lineage_222222222222"
+    content = "<p>" + "x" * 32768 + "</p>"
+    bindings = {
+        "main": {"lineage_id": LINEAGE, "residents": {"facade": RESIDENT},
+                 "events": {"start": "event_source_111111111111"}},
+        "extra": {"lineage_id": other},
+    }
+    for identifier in ids[1:-1]:
+        store.create(identifier, {"title": identifier, "html": content, "bindings": bindings}, "alice")
+    store.create(ids[-1], {
+        "title": "面板", "bindings": bindings,
+        "manifest": {"schema": "tfi.projection", "chat": {"binding": "main", "role": "facade"},
+                     "sidebar": [{"id": "page", "title": "页面", "source": "panels/a.html"}]},
+        "panels": {"panels/a.html": content},
+    }, "alice")
+    draft = ids[-2]
+    for identifier in ids:
+        if identifier != draft:
+            store.publish(identifier, "alice", 1)
+    store.update(APP, {"title": "新草稿", "navigation": "top",
+                       "bindings": {"main": {"lineage_id": other}}}, "alice", 1)
+
+    runtime = service.ProjectionService(store)
+    expected = [
+        {**runtime.summary(store.get(identifier, "alice", published=identifier != draft)),
+         "allows": {"UpdateResource": True}, "native": False, "favorite": False}
+        for identifier in reversed(ids)
+    ]
+    counts = Counter()
+    connect = store.connect
+    permitted = permission_system.permitted_ids
+
+    @contextmanager
+    def measured_connect():
+        with connect() as connection:
+            execute = connection.execute
+
+            def measured_execute(*args, **kwargs):
+                cursor = execute(*args, **kwargs)
+                counts["queries"] += 1
+                result = cursor.pgresult
+                for column in range(result.nfields):
+                    if result.fname(column) in (b"html", b"panels"):
+                        counts["source_bytes"] += sum(len(result.get_value(i, column) or b"")
+                                                      for i in range(result.ntuples))
+                return cursor
+
+            connection.execute = measured_execute
+            yield connection
+
+    def measured_permissions(actor, instruction, parameter, resources):
+        counts[instruction] += 1
+        return permitted(actor, instruction, parameter, resources)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "connect", measured_connect)
+        patch.setattr(permission_system, "permitted_ids", measured_permissions)
+        assert runtime.catalog("alice")["workbenches"] == expected
+    assert 0 < counts["queries"] <= 2, dict(counts)
+    assert counts["source_bytes"] == 0
+    assert counts["UpdateResource"] == counts["ResolveResource"] == 1
+    assert counts["GetProject"] == 0
+    assert runtime.catalog("alice", other)["workbenches"] == expected[:-1]
+    assert runtime.catalog("alice", LINEAGE)["workbenches"] == expected
+    assert runtime.catalog("alice", "lineage_333333333333")["workbenches"] == []
+
+
+def test_catalog_reselects_and_reauthorizes_if_publication_prunes_the_selected_revision(store, monkeypatch):
+    """目录鉴权期间旧发布版被清理后，重新选择并检查新版本，不能沿用旧授权。"""
+    from management_portal.workbench import store as store_module
+
+    store.publish(APP, "alice", 1)
+    store.update(APP, {"title": "第二版"}, "alice", 1)
+    store.update(APP, {"title": "第三版"}, "alice", 2)
+    readable = store_module._readable
+    checked = []
+
+    def during_read(actor, ids):
+        allowed = readable(actor, ids)
+        if actor == "bob":
+            checked.append(allowed)
+            if len(checked) == 1:
+                store.publish(APP, "alice", 3)
+        return allowed
+
+    monkeypatch.setattr(store_module, "_readable", during_read)
+    catalog = service.ProjectionService(store).catalog("bob")
+    assert checked == [{APP}, {APP}]
+    assert [(app["title"], app["published_revision"]) for app in catalog["workbenches"]] == [("第三版", 3)]
+
+
+def test_catalog_rechecks_each_workbench_grant_in_a_mixed_batch(store, permissions):
+    """同批次中管理权只作用于获授的草稿，撤回读取权后立即隐藏对应内置入口与收藏。"""
+    shared, private = "workbench_222222222222", "workbench_333333333333"
+    place_workbenches(permissions, APP, shared, private)
+    for app_id, entry in ((shared, "paper"), (private, "development")):
+        store.create(app_id, {"title": app_id, "html": "<p>page</p>"}, "alice")
+        store.publish(app_id, "alice", 1)
+        with store.connect() as connection:
+            connection.execute("UPDATE apps SET native_entrypoint=%s WHERE id=%s", (entry, app_id))
+
+    runtime = service.ProjectionService(store)
+    runtime.set_favorite(private, True, "bob")
+    runtime.set_favorite(shared, True, "bob")
+    initial = runtime.catalog("bob")
+    assert initial["favorites"] == [private, shared]
+    assert {app["workbench_id"] for app in initial["workbenches"]} == {shared, private}
+    permissions.grant("bob", APP, "@contributor")
+    permissions.deny("bob", private, "@admin")
+    updated = runtime.catalog("bob")
+    assert updated["favorites"] == [shared]
+    assert {app["workbench_id"]: app["allows"]["UpdateResource"] for app in updated["workbenches"]} == {
+        APP: True, shared: False,
+    }
+
+
 def test_directory_stars_are_personal_and_leave_with_the_workbench(store, permissions, monkeypatch, tmp_path):
     """工作台收藏属于个人且随工作台删除
 

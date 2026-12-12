@@ -166,6 +166,20 @@ def model_api_catalog(monkeypatch):
     return default_execution_accounts(provider_registry=registry)
 
 
+def test_backend_listing_resolves_the_account_maps_once_per_request(model_api_catalog, monkeypatch):
+    """同一目录内各后端和本地模型读取同一份账号映射，下次请求重新检查。"""
+    accounts = model_api_catalog
+    resolve = Mock(wraps=accounts._catalog_maps)
+    monkeypatch.setattr(accounts, "_catalog_maps", resolve)
+    first = accounts.runtime_catalog(include_backends=True)
+    assert resolve.call_count == 1
+    assert accounts.runtime_catalog(include_backends=True) == first
+    assert resolve.call_count == 2
+    selected = accounts.runtime_catalog("test_alpha", backend="provider_api")
+    assert [r["backend_route_id"] for r in selected["api_routes"]] == ["test_alpha", "api_a", "jev_a"]
+    assert resolve.call_count == 3
+
+
 def test_model_api_catalog_includes_shared_native_account_without_duplicate_capacity(model_api_catalog):
     """模型 API 目录列出与原生共用的账号，账号容量只计一份"""
     accounts = model_api_catalog

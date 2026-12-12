@@ -38,6 +38,12 @@
       canEdit: canEditSettings(e), canRestart: e.detail?.allows?.RestartSession === true,
       loading: !!e.loading, busy: !!e.saving || !!e.opening, restart: e.restart, error: e.error });
     const notify = e => e.bindings.forEach(b => b.adapters.onState?.(state(e)));
+    const releaseIdle = e => {
+      // Keep the idempotency key while a write can still need reconciliation.
+      if (!e.bindings.size && !e.pendingSave && !e.saving && !e.opening && entries.get(e.id) === e) {
+        entries.delete(e.id);
+      }
+    };
     const changed = (e, result) => {
       window.PortalResidentProjection?.invalidate?.(e.id);
       if (e.runtimeSettingsResidentId && e.runtimeSettingsResidentId !== e.id) {
@@ -62,22 +68,33 @@
       });
     };
     async function load(e, readProjection) {
-      if (e.loading) { await e.loading; return e.valid ? state(e) : load(e); }
-      if (e.valid) return state(e);
+      if (e.loading) { await e.loading; return e.valid || !e.bindings.size ? state(e) : load(e); }
+      if (e.valid || !e.bindings.size) return state(e);
       const revision = e.revision;
+      const superseded = () => !e.bindings.size || e.revision !== revision;
       e.loading = (async () => {
         const detail = readProjection ? await readProjection(e.id) : await service().projection({ residentId: e.id });
+        if (superseded()) return;
         const facade = detail?.resident?.family?.role === "facade" || !!detail?.family_facade?.family_id;
         const allowReadOnly = [...e.bindings].some(binding => binding.adapters.readOnlySettings);
         const result = mayEdit(detail) || facade || allowReadOnly ? await service().runtimeSettings(e.id).catch(error => {
           if (Number(error.status) === 403 || error.code === "instruction.forbidden") return {};
           throw error;
         }) : {};
+        if (superseded()) return;
         const runtimeId = settingsOwner(result);
         const runtimeDetail = runtimeId === e.id ? detail
           : runtimeId ? await service().projection({ residentId: runtimeId }) : null;
-        const catalog = runtimeId && mayEdit(runtimeDetail) ? await service().runtimeCatalog({ residentId: runtimeId }) : null;
-        if (e.revision !== revision) return;
+        if (superseded()) return;
+        const editable = runtimeId && mayEdit(runtimeDetail);
+        const fields = runtimeDetail?.backend_capabilities?.runtime_capabilities?.settings;
+        // A Family label only needs the catalog for default models and tier support.
+        const deferCatalog = Boolean(editable && !e.opening && result.settings?.model
+          && Array.isArray(fields) && !fields.includes("service_tier")
+          && [...e.bindings].every(binding => binding.adapters.familySummary));
+        const catalog = editable && !deferCatalog ? await service().runtimeCatalog({ residentId: runtimeId }) : null;
+        if (superseded()) return;
+        e.deferredCatalog = deferCatalog;
         e.detail = detail; e.runtimeDetail = runtimeDetail; e.runtimeSettingsResidentId = runtimeId;
         e.settings = clone(runtimeId ? result.settings || {} : {});
         if (e.pendingSave && e.pendingSave.residentId === runtimeId
@@ -94,7 +111,7 @@
       try { await e.loading; }
       catch (error) { e.error = error.message; throw error; }
       finally { e.loading = null; notify(e); }
-      return e.valid ? state(e) : load(e);
+      return e.valid || !e.bindings.size ? state(e) : load(e);
     }
     const onChange = event => {
       const d = event.detail || {};
@@ -115,6 +132,7 @@
       if (!entries.has(id)) entries.set(id, { id, bindings: new Set(), revision: 0, settings: {}, valid: false });
       const e = entries.get(id), b = { adapters, disposed: false, generation: 0, dialog: null };
       e.bindings.add(b);
+      if (e.deferredCatalog && !adapters.familySummary) e.valid = false;
       const live = token => !b.disposed && token === b.generation;
       const close = () => {
         b.generation++;
@@ -173,7 +191,7 @@
           }
         })();
         notify(e);
-        try { return await e.saving; } finally { e.saving = null; e.savingChanges = null; notify(e); }
+        try { return await e.saving; } finally { e.saving = null; e.savingChanges = null; notify(e); releaseIdle(e); }
       }
       function present(kind, token, focusTarget, config, container) {
         const identity = identityRevision, route = routeKey(e.detail);
@@ -245,7 +263,7 @@
           present(kind, token, focusTarget, config);
         })();
         notify(e);
-        try { await e.opening; } finally { e.opening = null; notify(e); }
+        try { await e.opening; } finally { e.opening = null; notify(e); releaseIdle(e); }
       }
       const handle = { load: () => {
         if (b.disposed) return Promise.resolve(state(e));
@@ -270,7 +288,10 @@
         close, destroy() {
           if (b.disposed) return;
           b.disposed = true; close(); e.bindings.delete(b);
-          if (!e.bindings.size) { e.stop?.(); e.stop = null; e.valid = false; }
+          if (!e.bindings.size) {
+            e.stop?.(); e.stop = null; e.valid = false; e.revision++;
+            releaseIdle(e);
+          }
         },
       };
       // Every new view starts with the current snapshot, including an in-flight

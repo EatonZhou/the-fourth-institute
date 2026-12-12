@@ -21,7 +21,7 @@
   ]);
   const listeners = new Set();
   let residentStateCollection = null;
-  let residentStateSignature = "";
+  let residentStateTargets = new Set(), residentStateOwner = "";
   let residentStateFrame = 0;
   let residentStateError = "";
   let foregroundStateRefresh = null;
@@ -61,6 +61,7 @@
     pendingReads: new Map(),
     nextPendingRead: 0,
     pinRequests: new Map(),
+    pinReads: new Map(),
     muteRequests: new Map(),
     actorRevision: 0,
     summaryEntries: new Map(),
@@ -83,24 +84,44 @@
   function publicSnapshot() {
     const frontier = pageFrontier();
     const snapshots = new Map();
-    const project = item => projectEntry(item, snapshots);
-    const entries = state.entries.filter(item => !hidden(item)
-      && (!frontier || compareEntries(item, frontier) <= 0));
-    const raw = new Map([...state.summaryEntries.values()].filter(item => !hidden(item)).map(item => [item.key, item]));
-    entries.forEach(item => raw.set(item.key, item));
-    const projected = new Map([...raw].map(([key, item]) => [key, project(item)]));
-    const allEntries = [...projected.values()];
+    const entries = [], visible = new Set();
+    const sections = {conversation: {count: 0, unreadCount: 0}, notification: {count: 0, unreadCount: 0}};
+    let unreadCount = 0;
+    const count = (item, loaded) => {
+      const kind = item.section || "conversation";
+      const section = Object.hasOwn(sections, kind) ? sections[kind] : null;
+      if (loaded && section) section.count++;
+      if (item.attention_unread ?? item.unread) {
+        unreadCount++;
+        if (section) section.unreadCount++;
+      }
+    };
+    for (const item of state.entries) {
+      if (hidden(item) || (frontier && compareEntries(item, frontier) > 0)) continue;
+      visible.add(item.key);
+      const row = projectEntry(item, snapshots);
+      entries.push(row);
+      count(row, true);
+    }
+    // Off-page items contribute unread badges but never need a rendered
+    // Resident state or a copy of their message metadata.
+    for (const [key, item] of state.summaryEntries) {
+      if (visible.has(key) || hidden(item)) continue;
+      if (item.resident_id) {
+        const snapshot = snapshots.get(item.resident_id)
+          || window.PortalResidentProtocol?.stateSnapshot?.(item.resident_id, {viewerOnly: true});
+        if (snapshot?.ready) acceptReadState(key, snapshot.viewer_state);
+      }
+      const read = readState(item);
+      if (read.unread && (!read.muted || (item.kind === "chatroom" && Number(item.unread_mention_count || 0) > 0))) {
+        count({section: item.section, unread: true}, false);
+      }
+    }
     return Object.freeze({
-      entries: entries.map(item => projected.get(item.key)),
+      entries,
       recent: state.recent.map(cloneEntry),
-      unreadCount: allEntries.filter(item => item?.attention_unread ?? item?.unread).length,
-      sections: Object.fromEntries(["conversation", "notification"].map(section => {
-        const items = allEntries.filter(item => (item.section || "conversation") === section);
-        return [section, {
-          count: entries.filter(item => (item.section || "conversation") === section).length,
-          unreadCount: items.filter(item => item.attention_unread ?? item.unread).length,
-        }];
-      })),
+      unreadCount,
+      sections,
       nextPageToken: state.nextPageToken,
       loadingMore: Boolean(state.pageRequest),
       paged: state.paged,
@@ -210,19 +231,30 @@
   function syncResidentStates() {
     // The index/summary owns global unread; full controls are only needed
     // while the list is displayed. Chat consumers keep their own demand.
-    const residentIds = state.inboxOpen && !document.hidden
-      ? [...new Set(state.entries.map(item => String(item?.resident_id || "")).filter(Boolean))].sort() : [];
-    const signature = JSON.stringify([username(), residentIds]);
-    if (signature === residentStateSignature) return;
-    residentStateSignature = signature;
+    const targets = new Set();
+    if (state.inboxOpen && !document.hidden) {
+      for (const item of state.entries) {
+        const id = String(item?.resident_id || "").trim();
+        if (id) targets.add(id);
+      }
+    }
+    const owner = username();
+    const sameOwner = residentStateOwner === owner;
+    if (sameOwner && targets.size === residentStateTargets.size
+        && [...targets].every(id => residentStateTargets.has(id))) return;
+    residentStateTargets = targets;
+    residentStateOwner = owner;
     residentStateError = "";
     const previousCollection = residentStateCollection;
     residentStateCollection = null;
-    if (!residentIds.length) {
+    if (!targets.size) {
       previousCollection?.destroy();
       return;
     }
-    residentStateCollection = window.PortalResidentProtocol.acquireStates(residentIds, update => {
+    // Subscribe before releasing the old collection. Rows shared by both
+    // sets stay live. Reopen and manual refresh still recalibrate all rows.
+    const force = !previousCollection || !sameOwner || foregroundRefresh || Boolean(foregroundStateRefresh);
+    residentStateCollection = window.PortalResidentProtocol.acquireStates([...targets], update => {
       if (update.type === "error") residentStateError = String(update.error?.message || update.error);
       else if (update.type === "snapshot") residentStateError = "";
       if (residentStateFrame) return;
@@ -230,7 +262,7 @@
         residentStateFrame = 0;
         emit("resident-state");
       });
-    }, { consumer: "inbox", force: true, delivery: "notification" });
+    }, { consumer: "inbox", force, delivery: "notification" });
     previousCollection?.destroy();
   }
 
@@ -247,7 +279,7 @@
   // that keeps its place until a newer summary.
   function updateSummary(items, { replace = false, readRevision = Infinity } = {}) {
     acceptEntries(items);
-    const next = replace ? new Map() : new Map(state.summaryEntries);
+    const next = replace ? new Map() : state.summaryEntries;
     for (const item of items) {
       if (!item?.key || state.residentInvalidations.has(item.resident_id)) continue;
       next.set(item.key, item);
@@ -1148,6 +1180,15 @@
     const exact = String(residentId || "").trim();
     if (!/^resident_[0-9a-f]{12}$/.test(exact)) throw new TypeError("Invalid Resident ID");
     await window.PortalIdentity?.load?.();
+    if (state.pinReads.has(exact)) return state.pinReads.get(exact);
+    const request = readPin(exact).finally(() => {
+      if (state.pinReads.get(exact) === request) state.pinReads.delete(exact);
+    });
+    state.pinReads.set(exact, request);
+    return request;
+  }
+
+  async function readPin(exact) {
     const actorRevision = state.actorRevision;
     // A node Menu only needs this conversation, not every Mailbox page and badge.
     const payload = await readIndexResource({resident_id: exact}, "pin", ["pin_menu"]);
@@ -1157,11 +1198,19 @@
     const key = `resident:${exact}`;
     const incoming = (payload.entries || []).find(item => item.key === key);
     // Preserve live unread/runtime facts already held by this shared store.
-    if (incoming && !entry(key)) state.entries.push(incoming);
-    if (incoming) updateSummary([incoming]);
-    sortEntries(state.entries);
-    readChanged("pin");
-    return {pinned: readState(entry(key) || incoming || { key }).pinned};
+    const existing = entry(key);
+    if (!incoming) return {pinned: readState(existing || { key }).pinned};
+    const previous = state.readStates.get(key);
+    if (!existing) state.entries.push(incoming);
+    updateSummary([incoming]);
+    const current = state.readStates.get(key);
+    if (!existing || previous?.pinned !== current?.pinned) sortEntries(state.entries);
+    if (!existing || !previous || previous.revision !== current?.revision
+        || previous.pinned !== current.pinned || previous.muted !== current.muted
+        || previous.unread !== current.unread || previous.dismissedThrough !== current.dismissedThrough) {
+      readChanged("pin");
+    }
+    return {pinned: readState(existing || incoming).pinned};
   }
 
   function setPinned(key, pinned) {
@@ -1282,7 +1331,8 @@
     indexRetryAttempts = 0;
     residentStateCollection?.destroy();
     residentStateCollection = null;
-    residentStateSignature = "";
+    residentStateTargets.clear();
+    residentStateOwner = "";
     residentStateError = "";
     foregroundStateRefresh = null;
     state.actorRevision += 1;
@@ -1315,6 +1365,7 @@
     state.targetRetryAttempts.clear();
     state.residentInvalidations.clear();
     state.pinRequests.clear();
+    state.pinReads.clear();
     state.muteRequests.clear();
     restoreSnapshot();
     restoreRecent();
@@ -1330,12 +1381,13 @@
     handleResidentProjectionChanges(event?.detail?.resident_changes);
     const detail = event?.detail || {};
     const keys = detail.projection_details?.["agent-conversation-index"]?.current?.keys || [];
+    const indexed = new Set(keys.filter(key => /^resident:resident_[0-9a-f]{12}$/.test(key)).map(key => key.slice(9)));
     const residents = new Set([
-      ...keys.filter(key => /^resident:resident_[0-9a-f]{12}$/.test(key)).map(key => key.slice(9)),
+      ...indexed,
       ...Object.keys(detail.projection_changes?.["resident-view-state"] || {}).filter(key => /^resident_[0-9a-f]{12}$/.test(key)),
     ]);
     for (const residentId of residents) {
-      if (keys.includes(`resident:${residentId}`)) noteTargetRead(residentId, "index_projection");
+      if (indexed.has(residentId)) noteTargetRead(residentId, "index_projection");
       if (Object.hasOwn(detail.projection_changes?.["resident-view-state"] || {}, residentId)) {
         noteTargetRead(residentId, "viewer_state");
       }
@@ -1364,7 +1416,8 @@
     indexRefresh.stop();
     residentStateCollection?.destroy();
     residentStateCollection = null;
-    residentStateSignature = "";
+    residentStateTargets.clear();
+    residentStateOwner = "";
   });
   window.addEventListener("pageshow", event => {
     // Initial startup already schedules its read. Only a restored document

@@ -107,7 +107,10 @@ class ExecutionAccounts:
         return tuple(self._accounts.values())
 
     def get(self, account_id: str) -> ExecutionAccount:
-        accounts = self._accounts
+        return self._lookup(self._accounts, account_id)
+
+    @staticmethod
+    def _lookup(accounts, account_id: str) -> ExecutionAccount:
         account_id = next((a.account_id for a in accounts.values() if account_id in a.aliases), account_id)
         try:
             return accounts[account_id]
@@ -115,7 +118,11 @@ class ExecutionAccounts:
             raise ValueError(f"unknown Execution account: {account_id}") from None
 
     def resolve(self, provider: str, route_id: str = "", options: dict[str, Any] | None = None, *, bound: bool = False) -> ExecutionAccount | None:
-        adapter = self.adapters.get(provider)
+        return self._resolve(*self._catalog_maps(), provider, route_id, options, bound=bound)
+
+    @staticmethod
+    def _resolve(adapters, registered, provider, route_id="", options=None, *, bound=False) -> ExecutionAccount | None:
+        adapter = adapters.get(provider)
         options = options or {}
         if adapter and not bound and not route_id and not options.get("provider_profile"):
             from ..providers.catalog import AGENT_PROVIDERS
@@ -123,7 +130,7 @@ class ExecutionAccounts:
                 from .selection import select
                 route_id = select(provider, model=options.get("model", ""),
                                   effort=options.get("reasoning_effort", ""))["route_id"]
-        return adapter.resolve(route_id, options, bound=bound) if adapter else self._accounts.get(provider)
+        return adapter.resolve(route_id, options, bound=bound) if adapter else registered.get(provider)
 
     def canonical_route(self, provider: str, route_id: object) -> str:
         adapter = self.adapters.get(provider)
@@ -262,14 +269,23 @@ class ExecutionAccounts:
         if include_backends:
             from .registrations import registrations
             disabled = {row["account_id"] for row in registrations() if not row["enabled"]}
+            # A transaction can rebuild the entire account registry on each
+            # lookup. Resolve its maps once, keeping the registered route order.
+            adapters, registered = self._catalog_maps()
+            by_provider: dict[str, list[ExecutionAccount]] = {}
+            for account in registered.values():
+                if account.account_id not in disabled:
+                    by_provider.setdefault(account.provider, []).append(account)
             rows = []
             for definition in AGENT_PROVIDERS.values():
-                accounts = [a for a in self.accounts() if a.provider == definition.provider and a.account_id not in disabled]
+                accounts = by_provider.get(definition.provider, [])
+                adapter = adapters.get(definition.provider)
+                select = getattr(adapter, "resident_selection", None)
                 row = {"backend": definition.provider, "provider": definition.provider, "label": definition.label,
                        "seeded_compaction": definition.seeded_compaction,
                        "runtime_settings": list(definition.runtime_settings), "operations": sorted(definition.operations),
                        "runtime_capabilities": definition.runtime_capabilities(),
-                       "account_selection": {"enabled": callable(getattr(self.adapters.get(definition.provider), "resident_selection", None))},
+                       "account_selection": {"enabled": callable(select)},
                        "routes": []}
                 for account in accounts:
                     route = {"account_id": account.account_id, "backend_route_id": account.route_id, "label": account.account_id}
@@ -277,7 +293,7 @@ class ExecutionAccounts:
                     # catalogs are read only when that account is selected.
                     if definition.local_catalog:
                         try:
-                            route.update(self.runtime_catalog(account.account_id))
+                            route.update(self._agent_runtime_catalog(definition, adapter, account))
                         except AccountLoginRequired as error:
                             LOGGER.warning("Runtime catalog requires login for %s: %s", account.account_id, error)
                             continue
@@ -285,54 +301,67 @@ class ExecutionAccounts:
                             LOGGER.warning("Runtime catalog unavailable for %s", account.account_id, exc_info=True)
                             continue
                     row["routes"].append(route)
-                default = self.resident_selection(definition.provider).get("default_account_id") or getattr(definition, "unqualified_route", lambda: definition.default_route)()
+                selection = select("") if callable(select) else {}
+                default = selection.get("default_account_id") or getattr(definition, "unqualified_route", lambda: definition.default_route)()
                 row["default_route"] = next((a.route_id for a in accounts if default in (a.account_id, a.route_id)),
                                              accounts[0].route_id if accounts else "")
                 rows.append(row)
             api_entries = [entry for entry in self.provider_registry.entries()
                            if AIProviderRegistry.supports_model_api(entry)
-                           and entry["id"] in self._accounts and entry["id"] not in disabled]
+                           and entry["id"] in registered and entry["id"] not in disabled]
             if api_entries:
                 from ..resident.configuration import api_capabilities
                 capabilities = api_capabilities()
                 rows.append({"backend": "provider_api", "provider": "provider_api", "label": "Model API",
                              "runtime_settings": capabilities["settings"], "operations": [],
                              "runtime_capabilities": capabilities, "account_selection": {"enabled": False},
-                             "routes": [{**self._api_runtime_catalog(entry, include_routes=False), "label": entry["id"]} for entry in api_entries]})
+                             "routes": [{**self._api_route(entry, registered[entry["id"]]), "label": entry["id"]}
+                                        for entry in api_entries]})
             return {"schema": "tfi.agent-backends", "backends": rows}
+        adapters, registered = self._catalog_maps()
         if backend == "provider_api":
-            return self._api_runtime_catalog(self.provider_registry.get(account_id))
+            return self._api_runtime_catalog(self.provider_registry.get(account_id), registered)
         definition = AGENT_PROVIDERS.get(backend)
-        account = self.get(account_id) if account_id else self.resolve(definition.provider if definition else "codex")
+        account = (self._lookup(registered, account_id) if account_id else
+                   self._resolve(adapters, registered, definition.provider if definition else "codex"))
         if account is None:
             raise ValueError("Backend has no runtime account")
         if account.provider not in AGENT_PROVIDERS:
-            return self._api_runtime_catalog(self.provider_registry.get(account.account_id))
-        definition = AGENT_PROVIDERS[account.provider]
-        result = self.adapters[account.provider].catalog(account)
+            return self._api_runtime_catalog(self.provider_registry.get(account.account_id), registered)
+        return self._agent_runtime_catalog(AGENT_PROVIDERS[account.provider], adapters[account.provider], account)
+
+    @staticmethod
+    def _agent_runtime_catalog(definition, adapter, account: ExecutionAccount) -> dict[str, Any]:
+        result = adapter.catalog(account)
         capabilities = definition.runtime_capabilities()
         return {**result, "schema": "tfi.agent-runtime-catalog", "backend": definition.provider,
                 "provider": definition.provider, "account_id": account.account_id, "backend_route_id": account.route_id,
                 "runtime_settings": capabilities["settings"], "operations": capabilities["operations"],
                 "runtime_capabilities": capabilities, "account_selection": {"enabled": True, "modes": ["auto", "fixed"]}}
 
-    def _api_runtime_catalog(self, entry: dict[str, Any], *, include_routes: bool = True) -> dict[str, Any]:
+    def _api_runtime_catalog(self, entry, registered) -> dict[str, Any]:
+        if not AIProviderRegistry.supports_model_api(entry):
+            raise ValueError("backend_route_id must reference an enabled Model API")
+        selected = self._api_route(entry, self._lookup(registered, entry["id"]))
+        selected["api_routes"] = [
+            self._api_route(item, registered[item["id"]])
+            for item in self.provider_registry.entries()
+            if AIProviderRegistry.supports_model_api(item) and item["id"] in registered
+        ]
+        return selected
+
+    @staticmethod
+    def _api_route(entry: dict[str, Any], account: ExecutionAccount) -> dict[str, Any]:
         from .adapters import ApiProfileAccounts
         from ..resident.configuration import api_capabilities
         from ..providers.model_api.api_protocols import protocol_settings
 
-        if not AIProviderRegistry.supports_model_api(entry):
-            raise ValueError("backend_route_id must reference an enabled Model API")
         # A native agent and direct API calls can use the same billing account.
         # The selected backend owns model capabilities; the account keeps its
         # single scheduler identity and capacity settings.
-        account = self.get(entry["id"])
         result = ApiProfileAccounts(entry).catalog(account)
         capabilities = api_capabilities()
-        routes = {"api_routes": [self._api_runtime_catalog(item, include_routes=False)
-                  for item in self.provider_registry.entries() if AIProviderRegistry.supports_model_api(item)
-                  and item["id"] in self._accounts]} if include_routes else {}
-        return {**result, **routes, "schema": "tfi.agent-runtime-catalog", "backend": "provider_api",
+        return {**result, "schema": "tfi.agent-runtime-catalog", "backend": "provider_api",
                 "provider": "provider_api", "account_id": account.account_id, "backend_route_id": entry["id"],
                 "api_protocol": entry["kind"], "api_settings": protocol_settings(entry),
                 "runtime_settings": capabilities["settings"], "operations": [], "runtime_capabilities": capabilities}

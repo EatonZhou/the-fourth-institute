@@ -1,6 +1,64 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test'),path=require('node:path');
 const source=fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_runtime_controller.js'),'utf8');
+function projectionFixture() {
+  const requests = [], events = {};
+  const window = {addEventListener(name, fn) { events[name] = fn; },
+    PortalResidentService: {projection: ({residentId}) => new Promise(resolve => {
+      requests.push({id: residentId, complete: version => resolve({resident_id: residentId, version})});
+    })}};
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
+    '../../../management_portal/static/resident_projection.js'), 'utf8'), {window, console, queueMicrotask, DOMException});
+  return {cache: window.PortalResidentProjection, requests, events};
+}
+test('projection joins active reads beyond the 32 completed entry budget', async () => {
+  const {cache, requests} = projectionFixture();
+  const ids = Array.from({length: 80}, (_, i) => 'resident_' + i);
+  const pending = [...ids, ...ids].map(id => cache.load(id));
+  assert.equal(requests.length, 80);
+  requests.forEach(x => x.complete(1));
+  const values = await Promise.all(pending);
+  assert.equal(values.length, 160);
+  assert.notEqual(values[0], values[80]);
+  assert.equal(ids.filter(id => cache.peek(id)).length, 32);
+});
+test('late projection cannot overwrite or force another read of its successor', async () => {
+  const {cache, requests} = projectionFixture();
+  const old = cache.load('a');
+  cache.invalidate('a');
+  const fresh = cache.load('a');
+  requests[1].complete(2);
+  await fresh;
+  requests[0].complete(1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2);
+  assert.equal((await old).version, 2);
+  assert.equal(cache.peek('a').version, 2);
+});
+test('an identity switch cannot return the new user projection to old readers', async () => {
+  const {cache, requests, events} = projectionFixture();
+  const old = cache.load('a');
+  events['portal:identity-changed']();
+  const fresh = cache.load('a');
+  const rejected = assert.rejects(old, {name: 'AbortError'});
+  requests[0].complete(1);
+  requests[1].complete(2);
+  await rejected;
+  assert.equal((await fresh).version, 2);
+});
+test('detaching the last view stops the rest of its read chain and releases old details', async () => {
+  const f = fixture();
+  let finish;
+  f.gates.a = new Promise(resolve => { finish = resolve; });
+  const pending = f.ctrl.bind('a'), loading = pending.load();
+  pending.destroy(); finish(); await loading;
+  assert.deepEqual(f.calls, [['projection', 'a']]);
+  const ready = f.ctrl.bind('a');
+  await ready.load(); ready.destroy();
+  const next = f.ctrl.bind('a');
+  assert.equal(next.state().detail, undefined);
+  next.destroy();
+});
 function fixture(){
  const calls=[],observers=new Map(),gates={};let fail=false;
  const window={addEventListener(){},PortalI18n:{t:s=>s},PortalUIPrimitives:{randomUUID:()=> 'key'}};
@@ -8,6 +66,27 @@ function fixture(){
  const service={projection:async({residentId})=>{calls.push(['projection',residentId]);if(gates[residentId])await gates[residentId];if(fail)throw new Error('offline');return {resident:{resident_id:residentId,backend:'codex'},allows:{RestartSession:true},chat_workspace:{actions:{runtime_settings:{}}}}},runtimeSettings:async id=>{calls.push(['settings',id]);return {settings:{model:'m'},runtime_settings_access:'available',runtime_settings_resident_id:id,runtime_settings_revision:'rev-1'}},runtimeCatalog:async()=>({models:['m']}),observeSessionRestart:(id,callback)=>{observers.set(id,callback);return()=>observers.delete(id)}};
  return {ctrl:window.PortalResidentRuntimeController.create({service}),calls,observers,gates,setFail:v=>fail=v};
 }
+test('Family overview with an explicit model only loads a catalog when the label needs it', async () => {
+  const w = {addEventListener() {}};
+  vm.runInNewContext(source, {window: w, console});
+  const catalogs = [];
+  const ctrl = w.PortalResidentRuntimeController.create({service: {
+    projection: async ({residentId}) => ({resident: {resident_id:residentId, backend:'fixture'},
+      backend_capabilities:{runtime_capabilities:{settings:residentId === 'speed' ? ['model','service_tier'] : ['model']}},
+      chat_workspace:{actions:{runtime_settings:{}}}}),
+    runtimeSettings: async id => ({runtime_settings_access:'available', runtime_settings_resident_id:id,
+      runtime_settings_revision:'rev',settings:{model:id === 'implicit' ? '' : 'known'}}),
+    runtimeCatalog: async ({residentId}) => { catalogs.push(residentId); return {default_model:'default'}; },
+  }});
+  const rows = ['explicit','implicit','speed'].map(id => ctrl.bind(id, {familySummary:true}));
+  for (const row of rows) await row.load();
+  assert.deepEqual(catalogs, ['implicit','speed']);
+  const chat = ctrl.bind('explicit');
+  assert.equal((await chat.load()).catalog.default_model, 'default');
+  assert.deepEqual(catalogs, ['implicit','speed','explicit']);
+  chat.destroy();
+  rows.forEach(row => row.destroy());
+});
 test('new subscriber receives current state; cache-hit load replays only to its caller',async()=>{
  const f=fixture(),aStates=[],a=f.ctrl.bind('a',{onState:s=>aStates.push(s)});
  assert.equal(aStates.length,1,'subscribe delivers initial state without starting IO');assert.equal(f.calls.length,0);await a.load();

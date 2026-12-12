@@ -61,6 +61,56 @@ def test_state_batch_resolves_each_residents_backend_capabilities(monkeypatch, a
     assert items[1]['controls']['active_turn_input'] is True
 
 
+def test_state_batch_shares_only_fixed_capabilities_within_one_request(monkeypatch):
+    """静态后端能力按批次和模式复用，带账号目录的后端仍逐人判断媒体能力。"""
+    ids = [f"resident_{i:012x}" for i in range(1, 6)]
+    records = [
+        {"resident_id": ids[0], "backend": "codex"},
+        {"resident_id": ids[1], "backend": "codex"},
+        {"resident_id": ids[2], "backend": "claude"},
+        {"resident_id": ids[3], "backend": "claude"},
+        {"resident_id": ids[4], "backend": "codex", "mode": "new_session"},
+    ]
+    monkeypatch.setattr(resident_access, "visible_resident_records", lambda *_: records)
+    monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda _: True)
+    monkeypatch.setattr(resident_protocol, "read_resident_state_snapshots", lambda wanted, **_: {
+        rid: {"resident_id": rid, "state": {"work_state": "idle"}} for rid in wanted
+    })
+    provider = resident_protocol.resident_execution_provider
+    resolve = provider.provider_for
+    reads = []
+
+    def observed(record):
+        reads.append(record["resident_id"])
+        if record["backend"] == "claude":
+            return SimpleNamespace(capabilities=provider.ExecutionCapabilities(
+                supports_media=record["resident_id"] == ids[3], local_tools=False,
+            ))
+        return resolve(record)
+
+    monkeypatch.setattr(provider, "provider_for", observed)
+    for _ in range(2):
+        reads.clear()
+        result = resident_protocol.get_resident_states(ids, "test-actor")["items"]
+        assert reads == [ids[0], ids[2], ids[3], ids[4]]
+        assert result[0]["controls"] == result[1]["controls"]
+        assert [item["controls"]["accepts_images"] for item in result[2:4]] == [False, True]
+
+
+def test_state_batch_skips_projections_when_nothing_is_visible(monkeypatch):
+    """可见性检查后没有可读成员时，无需加载状态、工作流或控制权限。"""
+    from management_portal.society_service.workflow import workflow_delivery_policy
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("attempted to project an empty selection")
+
+    monkeypatch.setattr(resident_access, "visible_resident_records", lambda *_: [])
+    monkeypatch.setattr(resident_access, "actor_can_manage_residents", unexpected)
+    monkeypatch.setattr(resident_protocol, "read_resident_state_snapshots", unexpected)
+    monkeypatch.setattr(workflow_delivery_policy, "projection_scope", unexpected)
+    assert resident_protocol.get_resident_states(["resident_aaaaaaaaaaaa"], "test-actor") == {"items": []}
+
+
 def test_membership_projection_reads_generic_facades_and_expires_between_requests(monkeypatch):
     """状态读取按 Family 角色识别门面，下一次读取重新判断成员"""
     facade_id, member_id = 'resident_111111111111', 'resident_222222222222'

@@ -312,14 +312,12 @@ export default (() => {
         // has no provider session yet; never borrow the first account's quota.
         return provider && route ? byRoute.get(JSON.stringify([provider, route])) || {} : {};
       };
-      const rowState = row => window.PortalResidentProtocol.stateView(row.snapshot?.state);
-      const working = row => rowState(row).working;
       const failed = row => row.snapshot?.state?.work_state === "finalization_failed" || row.lastInputFailed;
       const migration = row => sessionRestartActive(row.restart) ? row.restart : null;
-      const label = row => row.snapshot?.state?.work_state === "finalization_failed" ? window.PortalI18n.t("收尾失败")
+      const label = (row, view) => row.snapshot?.state?.work_state === "finalization_failed" ? window.PortalI18n.t("收尾失败")
         : migration(row)?.phase === "waiting_current_execution" ? window.PortalI18n.t("等待本轮后迁移")
-        : migration(row) ? window.PortalI18n.t("迁移中") : failed(row) && !working(row) ? window.PortalI18n.t("失败")
-        : ((row.snapshot?.state && { running: window.PortalI18n.t("工作中"), queued: window.PortalI18n.t("等待执行"), stopping: window.PortalI18n.t("停止中"), idle: window.PortalI18n.t("空闲") }[rowState(row).display_work_state]) || (row.error ? window.PortalI18n.t("状态读取失败") : window.PortalI18n.t("加载中")));
+        : migration(row) ? window.PortalI18n.t("迁移中") : failed(row) && !view.working ? window.PortalI18n.t("失败")
+        : ((row.snapshot?.state && { running: window.PortalI18n.t("工作中"), queued: window.PortalI18n.t("等待执行"), stopping: window.PortalI18n.t("停止中"), idle: window.PortalI18n.t("空闲") }[view.display_work_state]) || (row.error ? window.PortalI18n.t("状态读取失败") : window.PortalI18n.t("加载中")));
       const runtimeKey = row => JSON.stringify([row.detail?.resident?.backend, row.detail?.execution_account?.account_id,
         row.detail?.provider_session?.provider, row.detail?.provider_session?.account_id]);
       const canEditRuntime = row => row.runtime?.state().canEdit === true;
@@ -370,18 +368,19 @@ export default (() => {
       const render = () => {
         if (disposed) return;
         const chatPolicy = mix.state.policy, mixBusy = mix.state.busy;
-        const all = [...rows.values()];
-        root.setAttribute("aria-busy", String(loading || all.some(row => row.settingsLoading)));
-        const running = all.filter(working).length;
-        const queued = all.reduce((n, row) => n + Number(row.snapshot?.state?.queued_count || 0), 0);
-        const attention = all.filter(row => failed(row) || migration(row)).length;
-        onSummary?.(`运行 ${running} · 排队 ${queued} · 需关注 ${attention}`);
+        let running = 0, queued = 0, attention = 0, busy = loading;
         const rowHtml = row => {
           const id = row.resident_id, d = row.detail || {}, snap = row.snapshot || {}, account = accountOf(row);
+          const view = window.PortalResidentProtocol.stateView(snap.state);
+          const workLabel = label(row, view);
+          if (view.working) running++;
+          if (failed(row) || migration(row)) attention++;
+          if (row.settingsLoading) busy = true;
           const facade = isFacade(row);
           const remain = weekly(account), q = account.quota_reserve || {}, backend = d.provider_session?.provider || d.resident?.backend || "—";
           const accountLabel = account.label || d.execution_account?.label || d.execution_account?.account_id || window.PortalI18n.t("自动");
           const queue = Number(snap.state?.queued_count || 0), closed = snap.state?.intake_state === "closed";
+          queued += queue;
           const knownIntake = ["open", "closed"].includes(snap.state?.intake_state);
           const gate = row.expanded && window.PortalResidentProtocol.executionGateView(snap.state);
           const settings = d.runtime_settings || {}, error = (snap.state?.work_state === "finalization_failed" && snap.state.error) || row.error || snap.input_states?.find(input => input.state === "failed")?.error?.message || row.restart?.error || "";
@@ -392,19 +391,21 @@ export default (() => {
           const reset = week?.resets_at ? footerTime(typeof week.resets_at === "number" ? new Date(week.resets_at * 1000).toISOString() : week.resets_at) : "未知";
           const mix = row.role === 'member' ? memberMixHtml(id, row.title, chatPolicy, mixBusy, facade && chatPolicy?.solo_member_id !== id ? '' : id) : '';
           const href = `/lineage?${new URLSearchParams({ resident: id, lineage: family.lineage_id || "", open_chat: "1" })}`;
-          const work = window.PortalI18n.html`<div class="familyStatusWork" data-working="${working(row)}">${escapeHtml(label(row))}</div>${queue ? window.PortalI18n.html`<div class="familyStatusQueue">排队 ${queue}</div>` : ""}`;
-          return window.PortalI18n.html`<tr data-family-status-row="${escapeHtml(id)}"><td data-label="节点"><div class="familyMemberIdentity"><a class="messageMetaLink familyStatusName" href="${escapeHtml(href)}" title="${escapeHtml(row.title || id)}">${escapeHtml(row.title || id)}</a><button type="button" class="portalButton is-quiet familyStatusDetailsToggle" data-family-status-detail="${escapeHtml(id)}" title="${escapeHtml(label(row))} · 展开工作详情" aria-label="${escapeHtml(row.title || id)} · 工作详情" aria-expanded="${row.expanded ? "true" : "false"}">···</button></div></td><td data-label="backend">${facade ? window.PortalI18n.html`<span class="familyStatusFacade">Family 门面</span>` : window.PortalI18n.html`<button type="button" class="portalButton is-quiet familyStatusAccount" data-family-status-settings="${escapeHtml(id)}" aria-haspopup="dialog" title="${escapeHtml(window.PortalI18n.text`${row.title || id} · 成员运行设置`)}" ${!canEditRuntime(row) && row.runtime?.state().canRestart !== true || row.settingsLoading || migration(row) ? "disabled" : ""}><span><span>${escapeHtml(`${backend} · ${accountLabel}`)}</span>${canEditRuntime(row) || d.runtime_settings ? window.PortalI18n.html`<span class="familyStatusRuntime"><span>${escapeHtml(row.settingsLoading ? window.PortalI18n.t("读取设置…") : runtimeLabel(row))}</span></span>` : ""}</span><span aria-hidden="true">▾</span></button>`}</td><td data-label="周剩余" title="${escapeHtml(facade ? window.PortalI18n.t("门面无独立模型 Session") : (remain === null ? q.fresh === false ? window.PortalI18n.t("观测过期，待刷新") : window.PortalI18n.t("无有效周额度观测") : window.PortalI18n.text`周额度重置：${reset}`))}"><span class="familyStatusQuotaValue">${facade ? "—" : remain === null ? q.currency && q.fresh === true ? escapeHtml(`${q.remaining_balance} ${q.currency}`) : window.PortalI18n.t("未知") : `${remain.toFixed(0)}%`}</span>${remain !== null ? window.PortalI18n.html`<span class="familyStatusQuotaTrack" aria-hidden="true"><span style="width:${remain}%"></span></span>` : ""}</td><td data-label="工作状态">${work}<button class="portalButton is-compact familyStatusIntake" role="switch" aria-checked="${closed ? "false" : "true"}" aria-label="${escapeHtml(window.PortalI18n.text`${row.title || id}接单`)}" aria-description="${escapeHtml(window.PortalI18n.t("关闭接单只暂停后续任务，当前工作继续"))}" data-portal-tooltip-opt-out="1" data-family-status-intake="${escapeHtml(id)}" ${!knownIntake || d.allows?.SetIntakeOpen !== true || migration(row) || row.intakeBusy ? "disabled" : ""}><span aria-hidden="true" class="familyIntakeTrack"></span><span>${knownIntake ? snap.state.intake_state : window.PortalI18n.t("未知")}</span></button></td><td data-label="门面展示">${mix || "—"}</td></tr>${row.expanded ? window.PortalI18n.html`<tr data-family-status-detail-row="${escapeHtml(id)}"><td colspan="5" class="familyStatusDetails"><dl>${!facade && gate.text ? `<dt>${escapeHtml(window.PortalI18n.t("执行保护"))}</dt><dd>${escapeHtml(gate.text)}</dd>` : ""}<dt>工作状态</dt><dd>${escapeHtml(label(row))}${queue ? ` · 排队 ${queue}` : ""}</dd><dt>职责</dt><dd>${escapeHtml(d.resident?.description || window.PortalI18n.t("未填写"))}</dd><dt>模型</dt><dd>${escapeHtml(facade ? window.PortalI18n.t("门面无独立模型 Session") : [settings.model, settings.reasoning_effort].filter(Boolean).join(" · ") || window.PortalI18n.t("默认"))}</dd><dt>当前任务</dt><dd>${escapeHtml(taskText.slice(0, 800) || window.PortalI18n.t("无当前任务"))}</dd><dt>开始处理</dt><dd>${escapeHtml(footerTime(task?.activated_at || task?.created_at) || "—")}</dd><dt>最近活动</dt><dd>${escapeHtml(footerTime(snap.messages?.at(-1)?.created_at) || "—")}</dd><dt>周额度重置</dt><dd>${escapeHtml(reset)}</dd>${error ? window.PortalI18n.html`<dt>错误</dt><dd>${escapeHtml(typeof error === "string" ? error : JSON.stringify(error))}</dd>` : ""}</dl><a class="messageMetaLink" href="/lineage?${escapeHtml(new URLSearchParams({ lineage: family.lineage_id || "", resident: id }).toString())}">在画布定位</a></td></tr>` : ""}`;
+          const work = window.PortalI18n.html`<div class="familyStatusWork" data-working="${view.working}">${escapeHtml(workLabel)}</div>${queue ? window.PortalI18n.html`<div class="familyStatusQueue">排队 ${queue}</div>` : ""}`;
+          return window.PortalI18n.html`<tr data-family-status-row="${escapeHtml(id)}"><td data-label="节点"><div class="familyMemberIdentity"><a class="messageMetaLink familyStatusName" href="${escapeHtml(href)}" title="${escapeHtml(row.title || id)}">${escapeHtml(row.title || id)}</a><button type="button" class="portalButton is-quiet familyStatusDetailsToggle" data-family-status-detail="${escapeHtml(id)}" title="${escapeHtml(workLabel)} · 展开工作详情" aria-label="${escapeHtml(row.title || id)} · 工作详情" aria-expanded="${row.expanded ? "true" : "false"}">···</button></div></td><td data-label="backend">${facade ? window.PortalI18n.html`<span class="familyStatusFacade">Family 门面</span>` : window.PortalI18n.html`<button type="button" class="portalButton is-quiet familyStatusAccount" data-family-status-settings="${escapeHtml(id)}" aria-haspopup="dialog" title="${escapeHtml(window.PortalI18n.text`${row.title || id} · 成员运行设置`)}" ${!canEditRuntime(row) && row.runtime?.state().canRestart !== true || row.settingsLoading || migration(row) ? "disabled" : ""}><span><span>${escapeHtml(`${backend} · ${accountLabel}`)}</span>${canEditRuntime(row) || d.runtime_settings ? window.PortalI18n.html`<span class="familyStatusRuntime"><span>${escapeHtml(row.settingsLoading ? window.PortalI18n.t("读取设置…") : runtimeLabel(row))}</span></span>` : ""}</span><span aria-hidden="true">▾</span></button>`}</td><td data-label="周剩余" title="${escapeHtml(facade ? window.PortalI18n.t("门面无独立模型 Session") : (remain === null ? q.fresh === false ? window.PortalI18n.t("观测过期，待刷新") : window.PortalI18n.t("无有效周额度观测") : window.PortalI18n.text`周额度重置：${reset}`))}"><span class="familyStatusQuotaValue">${facade ? "—" : remain === null ? q.currency && q.fresh === true ? escapeHtml(`${q.remaining_balance} ${q.currency}`) : window.PortalI18n.t("未知") : `${remain.toFixed(0)}%`}</span>${remain !== null ? window.PortalI18n.html`<span class="familyStatusQuotaTrack" aria-hidden="true"><span style="width:${remain}%"></span></span>` : ""}</td><td data-label="工作状态">${work}<button class="portalButton is-compact familyStatusIntake" role="switch" aria-checked="${closed ? "false" : "true"}" aria-label="${escapeHtml(window.PortalI18n.text`${row.title || id}接单`)}" aria-description="${escapeHtml(window.PortalI18n.t("关闭接单只暂停后续任务，当前工作继续"))}" data-portal-tooltip-opt-out="1" data-family-status-intake="${escapeHtml(id)}" ${!knownIntake || d.allows?.SetIntakeOpen !== true || migration(row) || row.intakeBusy ? "disabled" : ""}><span aria-hidden="true" class="familyIntakeTrack"></span><span>${knownIntake ? snap.state.intake_state : window.PortalI18n.t("未知")}</span></button></td><td data-label="门面展示">${mix || "—"}</td></tr>${row.expanded ? window.PortalI18n.html`<tr data-family-status-detail-row="${escapeHtml(id)}"><td colspan="5" class="familyStatusDetails"><dl>${!facade && gate.text ? `<dt>${escapeHtml(window.PortalI18n.t("执行保护"))}</dt><dd>${escapeHtml(gate.text)}</dd>` : ""}<dt>工作状态</dt><dd>${escapeHtml(workLabel)}${queue ? ` · 排队 ${queue}` : ""}</dd><dt>职责</dt><dd>${escapeHtml(d.resident?.description || window.PortalI18n.t("未填写"))}</dd><dt>模型</dt><dd>${escapeHtml(facade ? window.PortalI18n.t("门面无独立模型 Session") : [settings.model, settings.reasoning_effort].filter(Boolean).join(" · ") || window.PortalI18n.t("默认"))}</dd><dt>当前任务</dt><dd>${escapeHtml(taskText.slice(0, 800) || window.PortalI18n.t("无当前任务"))}</dd><dt>开始处理</dt><dd>${escapeHtml(footerTime(task?.activated_at || task?.created_at) || "—")}</dd><dt>最近活动</dt><dd>${escapeHtml(footerTime(snap.messages?.at(-1)?.created_at) || "—")}</dd><dt>周额度重置</dt><dd>${escapeHtml(reset)}</dd>${error ? window.PortalI18n.html`<dt>错误</dt><dd>${escapeHtml(typeof error === "string" ? error : JSON.stringify(error))}</dd>` : ""}</dl><a class="messageMetaLink" href="/lineage?${escapeHtml(new URLSearchParams({ lineage: family.lineage_id || "", resident: id }).toString())}">在画布定位</a></td></tr>` : ""}`;
         };
         const missingSolo = chatPolicy?.solo_member_id && !rows.has(chatPolicy.solo_member_id) && !chatPolicy.solo_member_title;
         const soloNotice = missingSolo ? `<p class="paneNote">Solo 成员已离开 <button type="button" class="portalButton is-compact" data-family-mix="solo" data-member="${escapeHtml(chatPolicy.solo_member_id)}" aria-pressed="true" ${mixBusy ? 'disabled' : ''}>取消 Solo</button></p>` : '';
-        const table = values => window.PortalI18n.html`<table><thead><tr><th scope="col">节点</th><th scope="col">backend</th><th scope="col">周剩余</th><th scope="col">工作状态</th><th scope="col">静音 / 对话</th></tr></thead><tbody>${values.map(rowHtml).join("")}</tbody></table>`;
+        const table = window.PortalI18n.html`<table><thead><tr><th scope="col">节点</th><th scope="col">backend</th><th scope="col">周剩余</th><th scope="col">工作状态</th><th scope="col">静音 / 对话</th></tr></thead><tbody>${Array.from(rows.values(), rowHtml).join("")}</tbody></table>`;
+        root.setAttribute("aria-busy", String(busy));
+        onSummary?.(`运行 ${running} · 排队 ${queued} · 需关注 ${attention}`);
         // Preserve keyboard focus and detail expansion during live refresh.
         const active = document.activeElement;
         const focusKey = active?.closest("[data-family-status-row]")?.dataset.familyStatusRow;
         const mixAction = active?.dataset.familyMix;
         const action = active?.dataset.familyStatusDetail ? "detail" : active?.dataset.familyStatusSettings ? "settings" : active?.dataset.familyStatusIntake ? "intake" : "";
         root.setAttribute("aria-label", window.PortalI18n.text`${family.title || "Family"} · 成员状态`);
-        const markup = window.PortalI18n.html`<div class="familyStatusBody">${familyError ? `<p role="alert">${escapeHtml(familyError)}</p>` : ""}${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table(all)}${!loading && !familyError && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
+        const markup = window.PortalI18n.html`<div class="familyStatusBody">${familyError ? `<p role="alert">${escapeHtml(familyError)}</p>` : ""}${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table}${!loading && !familyError && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
         if (markup === lastMarkup) return;
         const template = document.createElement('template');
         template.innerHTML = markup;
@@ -437,6 +438,17 @@ export default (() => {
         if (paintPending || disposed) return;
         paintPending = true;
         requestAnimationFrame(() => { paintPending = false; render(); });
+      };
+      // One batch can fan out to several synchronous member updates.
+      let statePaintPending = false;
+      const scheduleStateRender = () => {
+        if (loading) { scheduleRender(); return; }
+        if (statePaintPending) return;
+        statePaintPending = true;
+        queueMicrotask(() => {
+          statePaintPending = false;
+          if (!disposed && isOpen()) scheduleRender();
+        });
       };
       const load = async (refresh = false) => {
         familyError = ""; loading = true;
@@ -482,17 +494,19 @@ export default (() => {
                 if (!row) continue;
                 const state = update.states[id];
                 row.snapshot = state ? {...row.snapshot, state} : {};
-                row.lastInputFailed = state && window.PortalResidentProtocol.stateSnapshot(id).latest_input_status === "failed";
+                row.lastInputFailed = state && window.PortalResidentProtocol.stateSnapshot(id, {viewerOnly: true}).latest_input_status === "failed";
               }
-              scheduleRender();
+              scheduleStateRender();
             }, {load: false, consumer: "family_member", delivery: "delta", includeViewerState: false});
           }
           const statuses = stateGroup.load({force: refresh}).catch(() => {});
-          await Promise.all([statuses, ...nodes.map(async node => {
+          const loadMember = async node => {
             const row = rows.get(node.resident_id);
+            if (!row) return;
             try {
               if (!row.runtime) {
                 row.runtime = window.PortalResidentRuntimeController.bind(node.resident_id, {
+                  familySummary: true,
                   readProjection: cache?.load ? id => cache.load(id) : undefined,
                   onState: view => {
                     if (disposed || rows.get(node.resident_id) !== row) return;
@@ -511,9 +525,18 @@ export default (() => {
               const view = await row.runtime.load();
               if (disposed || rows.get(node.resident_id) !== row) return;
               row.detail = { ...view.detail, runtime_settings: view.settings };
-            } catch (error) { row.error = error.message; }
+            } catch (error) {
+              if (disposed || rows.get(node.resident_id) !== row) return;
+              row.error = error.message;
+            }
             scheduleRender();
-          })]);
+          };
+          // Keep the shared status read independent of per-member settings.
+          let next = 0;
+          const worker = async () => {
+            while (next < nodes.length && !disposed && isOpen()) await loadMember(nodes[next++]);
+          };
+          await Promise.all([statuses, ...Array.from({length: Math.min(4, nodes.length)}, worker)]);
           loading = false; render();
         } catch (error) {
           familyError = error.message;

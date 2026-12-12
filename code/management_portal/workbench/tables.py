@@ -119,10 +119,58 @@ def manifest(connection, row, revision=None):
                 for r in connection.execute('SELECT alias,lineage_id FROM bindings WHERE app_id=%s AND revision=%s ORDER BY alias', (app_id,revision))}
     for target in connection.execute('SELECT alias,kind,name,target_id FROM binding_targets WHERE app_id=%s AND revision=%s', (app_id,revision)):
         bindings[target['alias']][target['kind']][target['name']] = target['target_id']
+    return _definition(row, page, bindings)
+
+
+def directory_manifests(connection, rows, *, catalog):
+    """Read just the authorized versions and their bindings in one snapshot."""
+    # Project membership and visibility use the latest revision. Catalog cards
+    # display the published revision when available, without its page sources.
+    ids = [row['id'] for row in rows]
+    revisions = [row['published'] if catalog and row['published'] else row['revision'] for row in rows]
+    sources = '' if catalog else ', v.html, v.panels'
+    pages = connection.execute(f"""
+        WITH selected AS (
+            SELECT * FROM unnest(%s::text[], %s::integer[]) AS s(app_id, revision)
+        ), links AS (
+            SELECT app_id, revision,
+                   array_agg(ARRAY[b.alias, b.lineage_id, t.kind, t.name, t.target_id] ORDER BY b.alias) AS assignments
+            FROM selected JOIN bindings b USING (app_id, revision)
+            LEFT JOIN binding_targets t USING (app_id, revision, alias)
+            GROUP BY app_id, revision
+        )
+        SELECT v.app_id, v.title, v.description, v.path, v.updated_at, v.manifest,
+               v.application, v.build, v.project_ids, links.assignments {sources}
+        FROM selected JOIN versions v USING (app_id, revision)
+        LEFT JOIN links USING (app_id, revision)
+    """, (ids, revisions))
+    by_id = {page['app_id']: dict(page) for page in pages}
+    result = []
+    for row in rows:
+        page = by_id.get(row['id'])
+        if page is None:
+            from .store import ProjectionError
+            raise ProjectionError('projection.revision', '工作台修订不存在', 404)
+        del page['app_id']
+        bindings = {}
+        for alias, lineage_id, kind, name, target_id in page.pop('assignments') or ():
+            if alias not in bindings:
+                bindings[alias] = {'lineage_id': lineage_id, 'residents': {}, 'events': {}}
+            if kind:
+                bindings[alias][kind][name] = target_id
+        app = _definition(row, page, bindings)
+        app.update(revision=row['revision'], published_revision=row['published'])
+        result.append(app)
+    return result
+
+
+def _definition(row, page, bindings):
+    app_id = row['id']
     definition = decode_times(page, ('updated_at',))
     build = definition.pop('build')
     if definition['manifest'] is None:
-        del definition['manifest'], definition['panels']
+        del definition['manifest']
+        definition.pop('panels', None)
     if definition['application'] is None:
         del definition['application']
     else:

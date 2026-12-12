@@ -190,27 +190,23 @@ class ProjectionService:
                 self.check_binding_changes(current["bindings"], prepared["bindings"], actor)
             return self.store.update(app_id, payload, actor, revision)
 
-    def summary(self, app: dict) -> dict:
+    def summary(self, app: dict, *, builtin_entries: dict | None = None) -> dict:
+        if builtin_entries is None:
+            builtin_entries = builtins()
         url = f"/workbenches/view?id={app['workbench_id']}" if app.get("published_revision") else f"/workbenches?panel=settings&id={app['workbench_id']}"
-        return {**{key: value for key, value in app.items() if key not in {"html", "panels"}}, "url": builtins().get(app.get("builtin"), {}).get("path", url)}
+        return {**{key: value for key, value in app.items() if key not in {"html", "panels"}}, "url": builtin_entries.get(app.get("builtin"), {}).get("path", url)}
 
     def catalog(self, actor: str, lineage_id: str = "") -> dict:
         from management_portal.identity import presentation_store
 
-        # can_manage is the permission system's current answer, even where the published version is shown.
-        entries = [(self.store.get(app["workbench_id"], actor, published=True) if app["published_revision"] else app,
-                    self.store.authorized(app, actor, "manage")) for app in self.store.list(actor)]
-        if lineage_id:
-            entries = [(app, manage) for app, manage in entries
-                       if any(binding["lineage_id"] == lineage_id for binding in app["bindings"].values())]
-        # native: the entry serves its built-in page now; favorites: the actor's stars, in order.
-        native = self.store.native_ids()
-        listed = {app["workbench_id"] for app, _manage in entries}
+        entries = self.store.list(actor, catalog=True, lineage_id=lineage_id)
+        listed = {app["workbench_id"] for app in entries}
         favorites = [app_id for app_id in presentation_store.favorite_ids(actor, FAVORITE_SURFACE) if app_id in listed]
-        return {"actor": actor, "workbenches": [{**self.summary(app), "allows": {"UpdateResource": manage},
-                                                 "native": app["workbench_id"] in native,
-                                                 "favorite": app["workbench_id"] in favorites} for app, manage in entries],
-                "favorites": favorites, "builtins": builtins()}
+        starred = set(favorites)
+        builtin_entries = builtins()
+        return {"actor": actor, "workbenches": [{**self.summary(app, builtin_entries=builtin_entries),
+                                                 "favorite": app["workbench_id"] in starred} for app in entries],
+                "favorites": favorites, "builtins": builtin_entries}
 
     def set_favorite(self, app_id: str, favorite: bool, actor: str) -> dict:
         """Star or unstar a workbench in the actor's directory; a star grants nothing."""

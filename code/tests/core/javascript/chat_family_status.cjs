@@ -117,8 +117,11 @@ w.PortalResidentRuntimeController = {
 };
 const released = [];
 const memberListeners = new Map();
+const stateView = w.PortalResidentProtocol.stateView;
+let stateViews = 0;
 w.PortalResidentProtocol = {
   ...w.PortalResidentProtocol,
+  stateView(value) { stateViews++; return stateView(value); },
   stateSnapshot: id => ({latest_input_status: snapshots[id]?.input_states?.at(-1)?.state}),
   acquireStates(ids, listener, options) {
     assert.equal(options.includeViewerState, false);
@@ -193,12 +196,19 @@ async function membersQuotaAndSummary() {
     assert.equal(row(root(), 'res_idle').querySelector('.familyStatusWork').dataset.working, 'false');
     // A nested Family can be working while its facade is idle and intake is
     // closed. The visible row follows the same projection as the Chat badge.
+    const renders = summaries.length;
+    stateViews = 0;
+    for (const {resident_id} of nodes) memberListeners.get(resident_id)({snapshot: snapshots[resident_id]});
     memberListeners.get('res_idle')({snapshot: {state: state({work_state: 'idle', intake_state: 'closed',
       family_activity: {work_state: 'running'}}), messages: []}});
+    await Promise.resolve();
+    assert.equal(summaries.length - renders, 1, 'one render for a burst of state changes');
+    assert.equal(stateViews, nodes.length, 'summary and row share each member state view');
     assert.equal(work(root(), 'res_idle'), '工作中');
     assert.equal(row(root(), 'res_idle').querySelector('[data-family-status-intake]').getAttribute('aria-checked'), 'false');
     assert.equal(summaries.at(-1), '运行 3 · 排队 3 · 需关注 3');
     memberListeners.get('res_idle')({snapshot: snapshots.res_idle});
+    await Promise.resolve();
     assert.equal(work(root(), 'res_idle'), '空闲', 'live completion changes the visible status without opening details');
 
     const quota = id => cells(root(), id)[2];
@@ -270,6 +280,7 @@ async function membersQuotaAndSummary() {
     const failure = row(root(), 'res_fail').nextElementSibling;
     assert.match(text(failure), /错误model refused/);
     memberListeners.get('res_fail')({snapshot: {...snapshots.res_fail, state: state({work_state: 'finalization_failed', error: 'commit <failed>'})}});
+    await Promise.resolve();
     assert.equal(work(root(), 'res_fail'), '收尾失败');
     assert.match(text(row(root(), 'res_fail').nextElementSibling), /错误commit <failed>/);
     memberListeners.get('res_fail')({snapshot: snapshots.res_fail});
@@ -379,14 +390,14 @@ async function openedAndMounted() {
 async function pendingMemberSettings() {
   const container = w.document.createElement('div');
   w.document.body.append(container);
-  family = { title: 'Pending Family', nodes: [nodes[1]] };
+  family = { title: 'Pending Family', nodes };
   const originalBind = w.PortalResidentRuntimeController.bind;
-  let finishRead;
+  let finishRead, started = 0;
   const pending = new Promise(resolve => { finishRead = resolve; });
   w.PortalResidentRuntimeController.bind = (id, handlers) => {
     const runtime = originalBind(id, handlers);
     const load = runtime.load;
-    runtime.load = async () => { await pending; return load(); };
+    runtime.load = async () => { started++; await pending; return load(); };
     return runtime;
   };
   const view = w.PortalChatWorkspace.mountFamilyStatus('res_pending', container);
@@ -395,7 +406,9 @@ async function pendingMemberSettings() {
     const root = container.querySelector('.familyStatusPanel');
     assert.ok(row(root, 'res_run'), 'member identity arrives before its runtime');
     assert.equal(root.getAttribute('aria-busy'), 'true', 'a visible roster is still loading member settings');
+    assert.ok(started > 1 && started <= 4, 'member settings use a bounded parallel queue');
     finishRead(); await settle();
+    assert.equal(started, nodes.length);
     assert.equal(root.getAttribute('aria-busy'), 'false');
     assert.match(text(cells(root, 'res_run')[1]), /model-x/);
     assert.match(text(cells(root, 'res_run')[2]), /35%/);

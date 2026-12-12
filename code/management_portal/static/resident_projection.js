@@ -4,6 +4,10 @@
   if (window.PortalResidentProjection) return;
 
   const entries = new Map();
+  // The size limit applies to completed values. Evicting a pending read
+  // would start a second request for each row beyond the LRU budget.
+  const inFlight = new Map();
+  let actorRevision = 0;
   const invalidationGenerations = new Map();
   const subscribers = new Map();
   const pendingNotifications = new Map();
@@ -48,11 +52,7 @@
   function touch(key, entry) {
     entries.delete(key);
     entries.set(key, entry);
-    while (entries.size > MAX_CACHED_RESIDENTS) {
-      const oldest = [...entries.entries()].find(([, candidate]) => !candidate.loading);
-      if (!oldest) break;
-      entries.delete(oldest[0]);
-    }
+    if (entries.size > MAX_CACHED_RESIDENTS) entries.delete(entries.keys().next().value);
   }
 
   function peek(residentId) {
@@ -66,11 +66,9 @@
   function load(residentId, options = {}) {
     const key = keyFor(residentId);
     if (!key) return Promise.reject(new Error("resident id required"));
-    let entry = entries.get(key);
-    if (!entry) entry = { value: null, loading: null };
-    touch(key, entry);
-    if (!options.force && entry.value) return Promise.resolve(clone(entry.value));
-    if (entry.loading) return entry.loading.then(clone);
+    if (inFlight.has(key)) return inFlight.get(key).then(clone);
+    if (!options.force && entries.has(key)) return Promise.resolve(peek(key));
+    const actor = actorRevision;
     const requestGeneration = generationFor(key);
     const request = window.PortalResidentService.projection({ residentId: key, readObservation: {
       consumer: "projection_cache", generation: requestGeneration,
@@ -78,21 +76,20 @@
       triggers: options.notification?.triggers || ["explicit_load"],
       triggers_omitted: options.notification?.omitted || 0,
     } }).then(value => {
+      if (actor !== actorRevision) throw new DOMException("Resident identity changed", "AbortError");
       if (String(value?.resident_id || "") !== key) {
         throw new Error("Resident projection target mismatch");
       }
-      if (generationFor(key) !== requestGeneration) {
-        return load(key, { force: true });
-      }
-      entry.value = clone(value);
+      // An invalidation detached this read. Its successor may have already
+      // finished. Do not override it or force an extra refresh.
+      if (inFlight.get(key) !== request) return load(key);
       clearRetry(key);
-      touch(key, entry);
+      touch(key, { value });
       return value;
     }).finally(() => {
-      if (entry.loading === request) entry.loading = null;
-      if (entries.get(key) === entry) touch(key, entry);
+      if (inFlight.get(key) === request) inFlight.delete(key);
     });
-    entry.loading = request;
+    inFlight.set(key, request);
     return request.then(clone);
   }
 
@@ -107,6 +104,7 @@
         invalidationGenerations.delete(invalidationGenerations.keys().next().value);
       }
       entries.delete(key);
+      inFlight.delete(key);
       scheduleNotification(key, reason);
     } else {
       for (const retryKey of retryTimers.keys()) clearRetry(retryKey);
@@ -114,6 +112,7 @@
       globalInvalidationGeneration += 1;
       invalidationGenerations.clear();
       entries.clear();
+      inFlight.clear();
       for (const residentKey of subscribers.keys()) scheduleNotification(residentKey, reason);
     }
   }
@@ -134,12 +133,16 @@
     queueMicrotask(async () => {
       pendingNotifications.delete(key);
       if (!subscribers.has(key)) return;
+      const actor = actorRevision;
+      const generation = generationFor(key);
       let update;
       try { update = { detail: await load(key, { notification }) }; }
       catch (error) {
+        if (actor !== actorRevision || generation !== generationFor(key)) return;
         scheduleRetry(key, error);
         update = { error };
       }
+      if (actor !== actorRevision || generation !== generationFor(key)) return;
       for (const listener of subscribers.get(key) || []) {
         try { listener(update.error ? update : { detail: clone(update.detail) }); }
         catch (error) { console.error(window.PortalI18n.t("Resident projection subscriber failed"), error); }
@@ -187,7 +190,7 @@
   });
   window.addEventListener(
     window.PortalIdentity?.eventName || "portal:identity-changed",
-    () => invalidate(undefined, "identity_changed"),
+    () => { actorRevision++; invalidate(undefined, "identity_changed"); },
   );
 
   window.PortalResidentProjection = { load, peek, invalidate, subscribe };

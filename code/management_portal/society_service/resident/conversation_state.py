@@ -297,107 +297,107 @@ class ConversationProjection:
 
     def states(self, resident_ids):
         """Derive work from the active turn/queue and intake from the Resident."""
-        from . import execution_storage as resident_execution_storage
-        from ..domain_ports import execution_port
-        selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
-        if not selected:
-            return {}
-        with self.state_store.database.read_transaction() as connection:
-            rows = connection.execute('SELECT resident_id,intake_open FROM residents WHERE resident_id=ANY(%s)',(selected,)).fetchall()
-            turns = resident_execution_storage.read(connection, selected, content=False)
-            queued = {}
-            for row in connection.execute(
-                "SELECT resident_id,message_id FROM resident_mailbox WHERE resident_id=ANY(%s) AND place='queue' ORDER BY resident_id,position", (selected,),
-            ).fetchall():
-                queued.setdefault(row['resident_id'], []).append({'user_message_id': row['message_id']})
-        requested = {job['execution_id']: job['actor'] for _revision,job in turns.values() if resident_domain_port.submitted_execution_id(job) and job.get('actor') and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job) and not job.get('stop_requested_at') and not (job.get('finalization_retry') or {}).get('opened_at')}
-        snapshots = {}
-        entries = list(requested.items())
-        for offset in range(0,len(entries),500):
-            snapshots.update(execution_port.service().states(dict(entries[offset:offset+500])))
-        result = {}
-        for row in rows:
-            resident_id = row['resident_id']
-            job = turns.get(resident_id,(0,{}))[1]
-            job['queue'] = queued.get(resident_id,[])
-            intake = 'closed' if row['intake_open'] is False else 'open'
-            job['intake_state'] = intake
-            result[resident_id] = resident_domain_port.conversation_state(job,intake_state=intake,snapshot=snapshots.get(job.get('execution_id'),{}))
-        return result
+        return self._states(resident_ids, include_snapshot=False)
 
     def state_snapshots(
         self,
         resident_ids: Iterable[object],
     ) -> dict[str, dict[str, Any]]:
-        selected = list(dict.fromkeys(
-            required_resident_id(resident_id)
-            for resident_id in resident_ids
-        ))
+        return self._states(resident_ids, include_snapshot=True)
+
+    @staticmethod
+    def _snapshot_rows(connection, selected):
+        # Probe the (resident, state, updated_at) index once per kind. Compare
+        # only those candidates, before transferring or formatting timestamps.
+        # Keeping the input lookup under the cursor join also skips Residents
+        # with no conversation. A missing live Resident must never get a row.
+        return connection.execute(
+            """
+            SELECT r.resident_id, r.intake_open, c.cursor,
+                   latest.message_id, latest.state, latest.updated_at
+            FROM residents AS r
+            LEFT JOIN conversation_states AS c USING (resident_id)
+            LEFT JOIN LATERAL (
+                SELECT candidate.*
+                FROM unnest(%s::text[]) AS kinds(state)
+                CROSS JOIN LATERAL (
+                    SELECT i.message_id, i.state, i.updated_at
+                    FROM conversation_input_states AS i
+                    WHERE i.resident_id = c.resident_id AND i.state = kinds.state
+                    ORDER BY i.updated_at DESC, i.message_id DESC LIMIT 1
+                ) AS candidate
+                ORDER BY candidate.updated_at DESC, candidate.message_id COLLATE "C" DESC LIMIT 1
+            ) AS latest ON true
+            WHERE r.resident_id = ANY(%s)
+            """,
+            (sorted(INPUT_STATES), selected),
+        ).fetchall()
+
+    def _states(self, resident_ids: Iterable[object], *, include_snapshot: bool) -> dict[str, dict[str, Any]]:
+        from . import execution_storage as resident_execution_storage
+        from ..domain_ports import execution_port
+
+        selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
         if not selected:
             return {}
-        rows: dict[str, Any] = {}
-        latest_input_states: dict[str, dict[str, Any]] = {}
-        input_kinds = sorted(INPUT_STATES)
-        with self.state_store.database.read() as connection:
-            for offset in range(0, len(selected), 500):
-                batch = selected[offset:offset + 500]
-                placeholders = ",".join("%s" for _ in batch)
-                for row in connection.execute(
-                    "SELECT resident_id, cursor FROM conversation_states "
-                    f"WHERE resident_id IN ({placeholders})",
-                    batch,
-                ).fetchall():
-                    rows[str(row["resident_id"])] = row
-                for input_row in connection.execute(
-                    # The (resident, state, updated_at) index yields at most
-                    # one candidate per state. LATERAL runs that lookup once
-                    # per (resident, state) pair; a correlated subquery joined
-                    # back to the table can be re-evaluated for every history
-                    # row when the planner has no statistics yet.
-                    "WITH requested(resident_id) AS (VALUES "
-                    + ",".join('(%s)' for _ in batch)
-                    + "), kinds(state) AS (VALUES "
-                    + ",".join('(%s)' for _ in input_kinds)
-                    + ") SELECT latest.resident_id, latest.message_id, latest.state, latest.updated_at "
-                    "FROM requested CROSS JOIN kinds CROSS JOIN LATERAL ("
-                    "SELECT candidate.resident_id, candidate.message_id, candidate.state, candidate.updated_at "
-                    "FROM conversation_input_states AS candidate "
-                    "WHERE candidate.resident_id = requested.resident_id "
-                    "AND candidate.state = kinds.state "
-                    "ORDER BY candidate.updated_at DESC, candidate.message_id DESC LIMIT 1"
-                    ") AS latest",
-                    [*batch, *input_kinds],
-                ).fetchall():
-                    resident_id = str(input_row["resident_id"])
-                    value = {
-                        "message_id": str(input_row["message_id"]),
-                        "state": str(input_row["state"]),
-                        "updated_at": iso_time(input_row["updated_at"]),
-                    }
-                    current = latest_input_states.get(resident_id)
-                    if current is None or (
-                        value["updated_at"], value["message_id"]
-                    ) > (current["updated_at"], current["message_id"]):
-                        latest_input_states[resident_id] = value
-        live_states = self.states(selected)
-        return {
-            resident_id: {
-                "resident_id": resident_id,
-                "state": (
-                    live_states[resident_id]
-                ),
-                "cursor": (
-                    int(rows[resident_id]["cursor"] or 0)
-                    if resident_id in rows
-                    else 0
-                ),
-                "latest_input_state": dict(
-                    latest_input_states.get(resident_id) or {}
-                ),
-            }
-            for resident_id in selected
-            if resident_id in live_states
+        with self.state_store.database.read_transaction() as connection:
+            if include_snapshot:
+                rows = self._snapshot_rows(connection, selected)
+            else:
+                rows = connection.execute(
+                    "SELECT resident_id, intake_open FROM residents WHERE resident_id = ANY(%s)",
+                    (selected,),
+                ).fetchall()
+            if not rows:
+                return {}
+            turns = resident_execution_storage.read(connection, selected, content=False)
+            queued = {}
+            for row in connection.execute(
+                "SELECT resident_id, message_id FROM resident_mailbox "
+                "WHERE resident_id = ANY(%s) AND place = 'queue' ORDER BY resident_id, position",
+                (selected,),
+            ).fetchall():
+                queued.setdefault(row["resident_id"], []).append({"user_message_id": row["message_id"]})
+
+        requested = {
+            job["execution_id"]: job["actor"]
+            for _revision, job in turns.values()
+            if resident_domain_port.submitted_execution_id(job) and job.get("actor")
+            and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job)
+            and not job.get("stop_requested_at") and not (job.get("finalization_retry") or {}).get("opened_at")
         }
+        snapshots = {}
+        entries = list(requested.items())
+        for offset in range(0, len(entries), 500):
+            snapshots.update(execution_port.service().states(dict(entries[offset:offset + 500])))
+
+        by_id = {row["resident_id"]: row for row in rows}
+        result = {}
+        for resident_id in selected:
+            row = by_id.get(resident_id)
+            if row is None:
+                continue
+            job = turns.get(resident_id, (0, {}))[1]
+            job["queue"] = queued.get(resident_id, [])
+            intake = "closed" if row["intake_open"] is False else "open"
+            job["intake_state"] = intake
+            state = resident_domain_port.conversation_state(
+                job, intake_state=intake, snapshot=snapshots.get(job.get("execution_id"), {}),
+            )
+            if not include_snapshot:
+                result[resident_id] = state
+                continue
+            result[resident_id] = {
+                "resident_id": resident_id,
+                "state": state,
+                "cursor": int(row["cursor"] or 0),
+                "latest_input_state": {
+                    "message_id": row["message_id"],
+                    "state": row["state"],
+                    "updated_at": iso_time(row["updated_at"]),
+                } if row["message_id"] is not None else {},
+            }
+        return result
 
     def cursors(self, resident_ids: Iterable[object]) -> dict[str, int]:
         selected = [required_resident_id(value) for value in resident_ids]

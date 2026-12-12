@@ -61,12 +61,15 @@ const residents = {
   [D]: { restart: false, edit: false, settings: {} },
 };
 const held = new Map();
+const projectionReads = [];
 let heldSave = null;
 const listeners = new Map();
 const service = {
   async projection({ residentId }) {
+    projectionReads.push(residentId);
     await held.get(residentId)?.promise;
     return {
+      resident_id: residentId,
       resident: { backend: 'codex' }, execution_account: { account_id: 'acct_a' },
       backend_capabilities: { runtime_capabilities: { settings: ['model'] } },
       chat_workspace: { actions: { runtime_settings: {} } },
@@ -108,6 +111,7 @@ const dialog = (kind, { onClose }) => {
   return record;
 };
 w.PortalResidentService = service;
+w.eval(fixtureScript(fixtureStaticPath('resident_projection.js')));
 w.PortalResidentRuntimeController = w.PortalResidentRuntimeController.create({
   service, dialogs: { settings: options => dialog('settings', options), restart: options => dialog('restart', options) },
 });
@@ -137,6 +141,7 @@ const workspaces = [];
   try {
     const reading = deferred();
     held.set(A, reading);
+    const chatProjection = w.PortalResidentProjection.load(A);
     const workspace = w.PortalChatWorkspace.createWorkspace({
       root: w.document.getElementById('fixture'), id: 'chat', historyScope: () => 'conversation', draftOwner: 'viewer',
       contract: contractFor(A), onRefresh: () => { refreshes.push('refresh'); },
@@ -149,7 +154,9 @@ const workspaces = [];
     assert.equal(runtimeButton().disabled, true, 'a runtime button drawn meanwhile waits too');
     held.delete(A);
     reading.resolve();
+    await chatProjection;
     await settle();
+    assert.deepEqual(projectionReads, [A], 'the composer joins the initial Chat read');
     assert.equal(runtimeLabel(), 'gpt-x · high', 'the runtime button shows the Resident\'s settings');
     assert.equal(runtimeButton().title, '切换模型与运行设置：gpt-x · high', 'and names them');
     assert.equal(runtimeButton().disabled, false, 'it can be used');

@@ -68,8 +68,9 @@ def _conversation_controls(
     state: Mapping[str, Any],
     *,
     allowed: bool | None = None,
+    capabilities: resident_execution_provider.ExecutionCapabilities | None = None,
 ) -> dict[str, Any]:
-    return _conversation_control_projection(target, actor, allowed=allowed)(state)
+    return _conversation_control_projection(target, actor, allowed=allowed, capabilities=capabilities)(state)
 
 
 def _conversation_control_projection(
@@ -77,6 +78,7 @@ def _conversation_control_projection(
     actor: str,
     *,
     allowed: bool | None = None,
+    capabilities: resident_execution_provider.ExecutionCapabilities | None = None,
 ) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
     """Resolve action permissions once for this response, never for the lifetime of a subscription."""
     from ..domain_ports import resident_domain_port
@@ -87,17 +89,16 @@ def _conversation_control_projection(
     stop_allowed = allowed
     if target.record.get("personal_owner_id"):
         stop_allowed = allowed and resident_access.can_manage_resident(target.record, actor, operation="CancelInput")
-    capabilities = resident_execution_provider.provider_for(target.record).capabilities
+    if capabilities is None:
+        capabilities = resident_execution_provider.provider_for(target.record).capabilities
 
-    @cache
-    def facade_quota_switch() -> dict[str, Any]:
-        return family_quota_projection.quota_switch(target.record, actor)
+    facade_quota_switch = cache(lambda: family_quota_projection.quota_switch(target.record, actor)) if facade else None
 
     def controls(state: Mapping[str, Any]) -> dict[str, Any]:
         active_message_id = str(state.get("active_message_id") or "")
         closed = state.get("intake_state") == "closed"
         close_reason = ("quota_threshold" if (state.get("execution_gate") or {}).get("reason") == "quota_threshold" else "manual")
-        if facade:
+        if facade_quota_switch is not None:
             quota_switch = {"targets": []} if closed or not allowed else facade_quota_switch()
         else:
             quota_switch = resident_domain_port.quota_switch_state(
@@ -268,6 +269,7 @@ def _with_conversation_controls(
     result: Mapping[str, Any], resident_id: str, actor: str,
     *, target: resident_domain_common.ResidentRuntimeTarget | None = None,
     state_projected: bool = False, allowed: bool | None = None,
+    capabilities: resident_execution_provider.ExecutionCapabilities | None = None,
 ) -> dict[str, Any]:
     """Add controls only after projecting the same response's execution gate."""
     response = dict(result)
@@ -279,7 +281,9 @@ def _with_conversation_controls(
                 {target.resident_id: {"state": response["state"]}},
                 resident_records={target.resident_id: target.record},
             )[target.resident_id]["state"]
-        response["controls"] = _conversation_controls(target, actor, response["state"], allowed=allowed)
+        response["controls"] = _conversation_controls(
+            target, actor, response["state"], allowed=allowed, capabilities=capabilities,
+        )
     return response
 
 
@@ -608,8 +612,28 @@ def get_resident_states(
     ))
     records = {record["resident_id"]: record for record in
                resident_access.visible_resident_records(requested, actor, "portal")}
+    if not records:
+        return {"items": []}
     visible = list(records)
-    allowed = resident_access.actor_can_manage_residents(actor) if visible else False
+    allowed = resident_access.actor_can_manage_residents(actor)
+
+    # Only adapters without a capability catalog have fixed capabilities for
+    # a given backend and mode. Keep account-dependent media checks per target.
+    fixed = {}
+
+    def fixed_capabilities(record):
+        backend = record.get("backend")
+        if not backend:
+            return None
+        key = (backend, record.get("mode"))
+        if key not in fixed:
+            definition = resident_execution_provider.AGENT_PROVIDERS.get(backend)
+            fixed[key] = (
+                resident_execution_provider.provider_for(record).capabilities
+                if definition and not definition.catalog_module else None
+            )
+        return fixed[key]
+
     # Read access is already checked above. Controls use canonical Resident
     # facts; resolving every full runtime target here repeats the same Lineage
     # reads once per member and makes large Chat/graph state refreshes slow.
@@ -624,9 +648,10 @@ def get_resident_states(
                     target=resident_domain_common.ResidentRuntimeTarget(
                         resident_id=resident_id, record=records[resident_id]),
                     state_projected=True, allowed=allowed,
+                    capabilities=fixed_capabilities(records[resident_id]),
                 )
                 for resident_id in visible
-                if resident_id in snapshots and resident_id in records
+                if resident_id in snapshots
             ]
         }
     return result

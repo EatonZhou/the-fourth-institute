@@ -1834,14 +1834,14 @@
     return clone(store.stateProjection);
   }
 
-  function stateSnapshot(residentId) {
+  function stateSnapshot(residentId, {viewerOnly = false} = {}) {
     const store = stores.get(String(residentId || "").trim());
     return {
       resident_id: String(residentId || "").trim(),
       ready: Boolean(store?.stateSnapshotLoaded),
       ...(store?.stateSnapshotLoaded && store.latestInputStatus ? {latest_input_status: store.latestInputStatus} : {}),
       cursor: store?.stateCursor ?? null,
-      state: store?.stateProjection ? stateView(clone(store.stateProjection)) : null,
+      state: !viewerOnly && store?.stateProjection ? stateView(clone(store.stateProjection)) : null,
       viewer_state: store?.viewerState ? clone(store.viewerState) : null,
     };
   }

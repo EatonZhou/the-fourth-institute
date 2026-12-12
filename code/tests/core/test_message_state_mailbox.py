@@ -17,6 +17,16 @@ def _run(name):
     assert result.stdout == f"PASS {name}\n"
 
 
+def test_off_page_badges_and_incremental_mailbox_state_demand():
+    """保留未加载页的提醒与静音语义，增加成员只补读新成员，人工刷新仍校准全部。"""
+    _run("mailbox-delta-budget")
+
+
+def test_pin_views_share_a_read_and_skip_unchanged_mailbox_repaints():
+    """同一 Resident 同时打开多个置顶入口时只读一次，未变化的结果不重绘 Mailbox。"""
+    _run("pin-read-budget")
+
+
 def test_realtime_disconnect_verifies_snapshot_without_false_error():
     """实时连接断开后 Mailbox 重新核对快照，不留下误报的刷新错误
 

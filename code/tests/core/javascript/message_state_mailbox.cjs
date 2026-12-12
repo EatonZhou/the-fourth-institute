@@ -145,6 +145,64 @@ function mailbox({ connected = false, targetRead, cachedSnapshot, clearResult, e
 }
 
 const checks = {
+  async 'mailbox-delta-budget'() {
+    const a = 'resident_111111111111', b = 'resident_222222222222';
+    const row = id => ({...payload.entries[0], key: 'resident:' + id, resident_id: id, unread: true});
+    const app = mailbox({connected: true, targetRead: async id =>
+      ({target_state: 'present', entries: [{...row(id), pinned: true}]})});
+    const batches = [];
+    app.window.PortalResidentService = {loadStates: async ids => {
+      batches.push([...ids]);
+      return {states: ids.map(resident_id => ({resident_id, state: {work_state:'idle'},
+        viewer_state: {unread:true}, cursor:1}))};
+    }};
+    const value = {...payload, entries: [row(a)], next_page_token: 'next', mailbox_summary: {entries: [
+      row(a), row(b), {key: 'notice:1', section: 'notification', unread: true},
+      {key: 'chat:1', kind: 'chatroom', unread: true, muted: true, unread_mention_count: 1},
+      {key: 'chat:2', kind: 'chatroom', unread: true, muted: true, unread_mention_count: 0},
+    ]}};
+    try {
+      app.queue(value); await app.advance(300);
+      const snapshot = app.store.snapshot();
+      assert.equal(snapshot.unreadCount, 4);
+      assert.equal(snapshot.sections.conversation.unreadCount, 3);
+      assert.equal(snapshot.sections.notification.unreadCount, 1);
+      assert.equal(snapshot.sections.conversation.count, 1);
+      app.queue(value); app.root.dispatchEvent(new app.window.Event('pointerenter')); await app.advance(400);
+      await app.store.loadPin(b); await app.advance(300);
+      assert.deepEqual(batches, [[a], [b]], 'adding one entry only reads that Resident');
+      const updated = {...value, entries: [row(a), row(b)]};
+      app.queue(updated);
+      await app.store.refresh({force:true, foreground:true});
+      assert.deepEqual(batches.at(-1).slice().sort(), [a, b], 'manual refresh still calibrates all loaded rows');
+    } finally { await app.close(); }
+  },
+  async 'pin-read-budget'() {
+    const id = 'resident_123456789abc', key = 'resident:' + id;
+    let reads = 0, pinned = false;
+    const app = mailbox({connected: true, targetRead: async () => {
+      reads++;
+      return {target_state: 'present', entries: [{key, resident_id: id, kind: 'resident-main',
+        title: 'fixture', pinned, read_revision: pinned ? 2 : 1, unread: false}]};
+    }});
+    try {
+      app.queue(payload);
+      await app.refresh();
+      const results = await Promise.all(Array.from({length: 8}, () => app.store.loadPin(id)));
+      assert.equal(reads, 1, 'simultaneous views share a single pin lookup');
+      assert.ok(results.every(x => x.pinned === false));
+      let notifications = 0;
+      const stop = app.store.subscribe(() => { notifications++; });
+      const before = notifications;
+      assert.equal((await app.store.loadPin(id)).pinned, false);
+      assert.equal(notifications, before, 'unchanged pin reads must not repaint the entire Mailbox');
+      pinned = true;
+      assert.equal((await app.store.loadPin(id)).pinned, true);
+      assert.equal(reads, 3, 'later views check fresh permissions and revisions');
+      assert.equal(notifications, before + 1);
+      stop();
+    } finally { await app.close(); }
+  },
   async 'page-lifecycle'() {
     const app = mailbox({ connected: true });
     try {

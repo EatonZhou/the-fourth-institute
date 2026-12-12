@@ -46,6 +46,9 @@ export default (() => {
       if (!residentRuntime) {
         runtimeResidentId = residentId;
         residentRuntime = window.PortalResidentRuntimeController.bind(residentId, {
+          // Initial presentation shares the Chat's authorized projection.
+          // The controller rechecks the route and permissions for edits.
+          readProjection: window.PortalResidentProjection?.load,
           onState: showRuntimeView,
           onChanged: () => { if (!destroyed && !runtimeTargetPending) void onRefresh?.(); },
         });
