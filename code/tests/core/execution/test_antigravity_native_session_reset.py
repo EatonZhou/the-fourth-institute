@@ -3,6 +3,8 @@
 :module: platform.core
 """
 
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
@@ -68,7 +70,8 @@ def test_migrate_at_next_input(agent, monkeypatch, native_database, owner, origi
     assert prompt == call.user_prompt
     assert (store / (old_id + ".meta")).exists()
     binding["backend_session_id"] = result.backend_session_id
-    (store / (result.backend_session_id + ".db")).touch()
+    with closing(sqlite3.connect(store / (result.backend_session_id + ".db"))) as db:
+        db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
     assert adapter.prepare_session_reset(lambda: binding, "one", settings) == {}
     backend.execute(invocation(agent, "Second input", sid=result.backend_session_id, owner=owner), context()[0])
     assert [r["method"] for r in requests(agent) if r["method"] in {"session/new", "session/load"}] == [

@@ -95,7 +95,9 @@ test('Workbench navigation follows the readable catalog, including built-in feat
   const ITEMS = [{id: 'resource', href: '/resource/knowledge'},
     {id: 'development', href: '/development', builtin: true}, {id: 'wall', href: '/wall'}];
   let workbenches = [];
-  const nav = owner('portal_nav.js', ['hydrateWorkbenches', 'orderedItems', 'normalizedItemOrder'], {
+  const nav = owner('portal_nav.js', ['workbenchEntries', 'hydrateWorkbenches', 'orderedItems', 'normalizedItemOrder'], {
+    directoryBoot: {}, directoryReads: new WeakMap(), workbenchRevision: 0,
+    workbenchActor: () => 'reader', location: {pathname: '/', search: ''},
     ITEMS, currentItemOrder: ['wall', 'development', 'resource'], secondaryNavs: new Map(),
     document: {querySelectorAll: () => []}, render: () => {},
     window: {PortalI18n: {t: value => value}, PortalInstructionClient: {execute: async name => {
@@ -122,26 +124,8 @@ const i18n = {t: value => value, text: (parts, ...values) => parts.reduce((text,
 
 async function familySettingsFixture({runtime = true, restart = true} = {}) {
   const member = 'resident_member', facade = 'resident_facade';
-  const calls = [], settingsDialogs = [], sessionDialogs = [], notices = [], listeners = {};
-  // The status view renders through a template and replaceChildren, so it gets a real
-  // document; the fixture keeps the view's root and its click handler.
+  const calls = [], menus = [], notices = [];
   const {document} = new JSDOM('<main></main>').window;
-  let root;
-  const fixtureDocument = {
-    body: document.body,
-    addEventListener: document.addEventListener.bind(document),
-    removeEventListener: document.removeEventListener.bind(document),
-    get activeElement() { return document.activeElement; },
-    createElement: tag => {
-      const element = document.createElement(tag);
-      if (tag === 'section') {
-        root = element;
-        const add = element.addEventListener.bind(element);
-        element.addEventListener = (name, handler, ...rest) => { listeners[name] = handler; add(name, handler, ...rest); };
-      }
-      return element;
-    },
-  };
   const snapshot = {state: {work_state: 'idle', intake_state: 'open'},
     runtime_settings: {model: 'model_one', reasoning_effort: 'high', service_tier: ''}, messages: []};
   const detail = {resident: {backend: 'codex'}, allows: {RestartSession: restart, UpdateResidentSettings: runtime},
@@ -154,6 +138,7 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
   const window = {PortalI18n: {...i18n, html: i18n.text, markup: value => value},
     setInterval: () => 1, clearInterval: noop, addEventListener: noop,
     PortalUIPrimitives: {randomUUID: () => "fixture"},
+    PortalNav: {openResidentMenu: async options => menus.push(options)},
     PortalUI: {toast: (...args) => notices.push(args)},
     // Quota changes arrive through the refresh coordinator; this case sends none.
     PortalRefreshCoordinator: {watchContent: () => noop},
@@ -164,7 +149,11 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
       return {muted_member_ids: [], solo_member_id: ''};
     }},
     PortalResidentProtocol: {executionGateView: () => ({state: '', text: '', label: ''}), stateView: () => ({status: 'idle', display_work_state: 'idle'}),
-      acquire: () => ({destroy: noop, load: async () => snapshot})},
+      stateSnapshot: () => snapshot,
+      acquireStates: (ids, listener) => ({
+        destroy: noop,
+        load: async () => listener({states: Object.fromEntries(ids.map(id => [id, snapshot.state]))}),
+      })},
     PortalResidentService: {
       projection: async ({residentId}) => residentId === facade
         ? {family_facade: {title: 'Team', nodes: [{resident_id: member, title: 'Worker'}]}} : detail,
@@ -188,14 +177,10 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
     '../../../management_portal/static/portal_resident_runtime_controller.js'), 'utf8'), {window});
   window.PortalResidentRuntimeController = window.PortalResidentRuntimeController.create({
     service: window.PortalResidentService,
-    dialogs: {
-      settings: options => ({open: (...args) => settingsDialogs.push(args), close: options.onClose, destroy: noop}),
-      restart: options => ({open: (...args) => sessionDialogs.push(args), close: options.onClose, destroy: noop}),
-    },
   });
   vm.runInNewContext(nativeScript(path.resolve(__dirname,
     '../../../management_portal/static/chat_workspace_family_status.mjs'), 'PortalChatWorkspaceFamilyStatus'), {
-    window, Node: document.defaultView.Node, URLSearchParams, queueMicrotask, requestAnimationFrame: queueMicrotask, document: fixtureDocument, CSS: {escape: value => value},
+    window, Node: document.defaultView.Node, URLSearchParams, queueMicrotask, requestAnimationFrame: queueMicrotask, document, CSS: {escape: value => value},
   });
   const familyStatus = window.PortalChatWorkspaceFamilyStatus.createFamilyStatus({
     escapeHtml: value => String(value ?? ''), footerTime: () => '', sessionRestartActive: () => false,
@@ -204,75 +189,23 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
   const view = familyStatus.createFamilyStatusView(facade, null, null, null, document.body);
   view.open();
   await new Promise(resolve => setImmediate(resolve));
-  return {root, view, calls, settingsDialogs, sessionDialogs, notices,
-    click: async (entry = 'settings') => { listeners.click({target: {closest: selector =>
-      selector === `[data-family-status-${entry}]` ? {dataset: entry === 'settings'
-        ? {familyStatusSettings: member} : {familyStatusRuntime: member}} : null}}); await new Promise(resolve => setImmediate(resolve)); }};
+  return {view, calls, menus, notices, button: document.querySelector('[data-family-status-settings="resident_member"]')};
 }
 
-test('Family Backend/account entry edits the member live without requesting a restart', async () => {
-  const fixture = await familySettingsFixture();
-  await fixture.click();
-  assert.deepEqual(fixture.notices, []);
-  assert.equal(fixture.settingsDialogs.length, 0, 'members with Session permission use the unified card');
-  assert.equal(fixture.sessionDialogs.length, 1, 'the member card actually opened');
-  const [config] = fixture.sessionDialogs[0];
-  const {runtime_settings: initial, onSave: save} = config;
-  assert.equal(config.resident_id, 'resident_member');
-  assert.equal(typeof save, 'function', 'the same card exposes live settings');
-  assert.equal(initial.reasoning_effort, 'high');
-  assert.match(fixture.calls.find(call => call[0] === 'get' && call[1].includes('agent-runtime-catalog'))[1], /resident_id=resident_member/);
-  await save({...initial, reasoning_effort: 'low', service_tier: 'priority'});
-  const update = fixture.calls.find(call => call[0] === 'UpdateResidentSettings');
-  assert.deepEqual(JSON.parse(JSON.stringify(update[1])), {
-    resident_id: 'resident_member', changes: {reasoning_effort: 'low', service_tier: 'priority'},
-  });
-  assert.equal(fixture.calls.some(call => call[0] === 'restart'), false, 'reading Session options never submits a restart');
-  assert.equal(fixture.sessionDialogs.length, 1, 'saving stays in the same card');
-  assert.match(fixture.root.innerHTML, /low · Fast 开/);
-  await fixture.click('settings');
-  const [reopened] = fixture.sessionDialogs[1];
-  assert.equal(reopened.runtime_settings.service_tier, 'priority');
-  const before = fixture.calls.length;
-  await reopened.onSave(reopened.runtime_settings);
-  assert.equal(fixture.calls.length, before, 'unchanged settings do not write');
-  fixture.view.destroy();
-});
-
-test('Family live settings remain available without restart permission', async () => {
-  const live = await familySettingsFixture({restart: false});
-  await live.click();
-  assert.deepEqual(live.notices, []);
-  assert.equal(live.settingsDialogs.length, 1);
-  assert.equal(live.sessionDialogs.length, 0);
-  const [initial, save, options] = live.settingsDialogs[0];
-  assert.equal(options.residentId, 'resident_member');
-  assert.match(options.hint, /不会重启/);
-  await save({...initial, reasoning_effort: 'low'});
-  assert.deepEqual(JSON.parse(JSON.stringify(live.calls.find(call => call[0] === 'UpdateResidentSettings')[1])), {
-    resident_id: 'resident_member', changes: {reasoning_effort: 'low'},
-  });
-  assert.equal(live.calls.some(call => call[0].startsWith('restart')), false, 'live settings do not request Session options or a restart');
-  live.view.destroy();
-});
-
-test('Family read-only providers can migrate only after an explicit Session submission', async () => {
-  const migration = await familySettingsFixture({runtime: false});
-  await migration.click();
-  assert.deepEqual(migration.notices, []);
-  assert.equal(migration.settingsDialogs.length, 0);
-  assert.equal(migration.sessionDialogs.length, 1);
-  const [config, submit] = migration.sessionDialogs[0];
-  assert.equal(config.resident_id, 'resident_member');
-  assert.equal(config.onSave, null, 'read-only providers cannot live-save settings');
-  assert.equal(migration.calls.some(call => ['restart', 'UpdateResidentSettings'].includes(call[0])), false);
-  const selected = {target_provider: 'claude', target_account: 'target_account', context_strategy: 'visible'};
-  assert.equal((await submit(selected)).status, 'accepted');
-  const restarts = migration.calls.filter(call => call[0] === 'restart');
-  assert.equal(restarts.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(restarts[0][1])), {...selected, resident_id: 'resident_member'});
-  assert.equal(migration.calls.some(call => call[0] === 'UpdateResidentSettings'), false);
-  migration.view.destroy();
+test('Family opens the member display menu only with runtime or restart permission', async () => {
+  for (const runtime of [true, false]) for (const restart of [true, false]) {
+    const {view, calls, menus, notices, button} = await familySettingsFixture({runtime, restart});
+    try {
+      assert.ok(button);
+      assert.equal(button.disabled, !runtime && !restart, JSON.stringify({runtime, restart}));
+      button.click();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(notices, []);
+      assert.deepEqual(JSON.parse(JSON.stringify(menus)), runtime || restart
+        ? [{residentId: 'resident_member', tab: 'display'}] : []);
+      assert.equal(calls.some(([name]) => ['restart', 'UpdateResidentSettings'].includes(name)), false);
+    } finally { view.destroy(); }
+  }
 });
 
 test('Family canvas actions load the Menu owner before confirming and cancellation never mutates', async () => {
@@ -427,6 +360,9 @@ test('Article preflight displays its blocker in the PDF pane and recovers when d
     if (!elements.has(id)) elements.set(id, {dataset: {}, innerHTML: '', textContent: ''});
     return elements.get(id);
   };
+  // The catalog enables manual compile for the selected manuscript. A preflight
+  // on the project's configured primary file must not disable that control.
+  Object.assign($('articleCompile'), {disabled: false, title: ''});
   const state = {selectedId: 'A', compilingArticles: new Set(), outputView: 'pdf', openFile: 'main.tex',
     build: {status: 'idle'}, buildPreflight: {status: 'blocked', issues: [
       {severity: 'error', message: 'Missing makecell.sty <file>'},
@@ -442,7 +378,8 @@ test('Article preflight displays its blocker in the PDF pane and recovers when d
     formatDate: () => '', updateArticlePdfZoomControls: noop, renderLog: noop, updateAllEditorMarkers: noop,
   });
   build.renderBuildPreflight();
-  assert.equal($('articleCompile').disabled, true);
+  assert.equal($('articleCompile').disabled, false);
+  assert.equal($('articleBuildPreflight').dataset.status, 'blocked');
   assert.equal($('articleBuildSummary').textContent, '构建条件不完整');
   assert.match($('articlePdfView').innerHTML, /Missing makecell.sty &lt;file&gt;/);
   assert.doesNotMatch($('articlePdfView').innerHTML, /尚无 PDF/);
@@ -450,6 +387,7 @@ test('Article preflight displays its blocker in the PDF pane and recovers when d
   build.renderBuildPreflight();
   assert.equal($('articleCompile').disabled, false);
   assert.equal($('articleCompile').title, '');
+  assert.equal($('articleBuildPreflight').dataset.status, 'ready');
   assert.equal($('articleBuildSummary').textContent, '尚未编译');
   assert.match($('articlePdfView').innerHTML, /尚无 PDF/);
   assert.doesNotMatch($('articlePdfView').innerHTML, /makecell/);
