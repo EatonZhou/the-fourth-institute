@@ -82,12 +82,22 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.evaluate(() => openSettings()); await page.mouse.click(3, 3); await page.locator('#background').click();
     assert.equal(await page.evaluate(() => backgroundClicks), 3);
     assert.equal(await page.locator('body').evaluate(el => el.classList.contains('modalOpen')), false);
-    await page.evaluate(() => openSettings());
+    // The bound account can be absent from the list of migration destinations.
+    // Editing its model still uses the current account's catalog.
+    await page.evaluate(() => openSettings({
+      source: {provider: 'codex', account_id: 'codex_zero'},
+      runtime_settings: {model: 'gpt-6.2-astra', reasoning_effort: 'high', account_selection: 'fixed'},
+      runtime_catalog: {...config().runtime_catalog, models: ['gpt-6.2-astra', 'gpt-6.3-astra'],
+        efforts_by_model: {'gpt-6.2-astra': ['high'], 'gpt-6.3-astra': ['high']}},
+    }));
+    assert.equal(await page.locator('[data-session-target]').inputValue(), '');
     assert.equal(await page.locator('[data-session-restart-submit]').isDisabled(), true, 'nothing changed');
-    await page.selectOption('[data-runtime-editor="current"] [data-runtime-setting="model"]', 'm2');
+    await page.selectOption('[data-runtime-editor="current"] [data-runtime-setting="model"]', 'gpt-6.3-astra');
+    assert.equal(await page.locator('[data-session-restart-submit]').isEnabled(), true, 'a model edit needs no migration target');
     assert.match(await page.locator('[data-runtime-save-hint]').innerText(), /下一轮|next turn/);
     await page.click('[data-session-restart-submit]');
     await page.waitForFunction(() => saves.length === 1);
+    assert.equal(await page.evaluate(() => saves[0].model), 'gpt-6.3-astra');
     assert.equal(await page.evaluate(() => requests.length), 0, 'saving parameters keeps the Session');
     assert.equal(await page.locator('.portalSessionRestartOverlay').isVisible(), false, 'a saved change closes the dialog');
     await page.evaluate(() => openSettings());

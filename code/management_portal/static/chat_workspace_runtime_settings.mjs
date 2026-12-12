@@ -617,7 +617,8 @@ export default (() => {
         label = "切换账号";
         disabled = locked || !choice || !selected()[1] || (cross && !targetReady);
       }
-      if (!retry && !init && !automatic() && canSwitch() && !selected()[1]) disabled = true;
+      const choosingFixedAccount = current.runtime_settings?.account_selection === "auto" && policy.value === "fixed";
+      if (!retry && !init && choosingFixedAccount && canSwitch() && !selected()[1]) disabled = true;
       submit.disabled = disabled;
       submit.textContent = window.PortalI18n.t(submitting ? "正在提交…" : label);
       saveHint.hidden = inline && !switchingAccount && !init && !retry;
