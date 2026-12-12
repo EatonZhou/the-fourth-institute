@@ -82,6 +82,13 @@ def test_preparation_cutover_releases_reservation_without_ending_input(team):
     with db.transaction() as c:
         c.execute("UPDATE resident_execution_work SET progress_json=progress_json-'intake_admitted_at' WHERE resident_id=%s", (rid,))
         c.execute("UPDATE conversation_input_states SET state='queued' WHERE resident_id=%s AND message_id=%s", (rid, mid))
+        c.execute("UPDATE residents SET intake_open=true WHERE resident_id=%s", (rid,))
+        c.execute("""UPDATE resident_execution_work SET progress_json=progress_json || '{"mailbox_held":true}'::jsonb
+                     WHERE resident_id=%s""", (rid,))
+        report = Counter()
+        migration.preparations(c, True, report)
+        assert report["held_preparations"] == 0
+        c.execute("UPDATE residents SET intake_open=false WHERE resident_id=%s", (rid,))
         for apply, expected in ((False, 1), (True, 1), (True, 0)):
             report = Counter()
             migration.preparations(c, apply, report)

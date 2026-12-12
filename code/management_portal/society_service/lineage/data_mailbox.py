@@ -41,9 +41,14 @@ def _decode_mailbox_message(raw: object, identity: str) -> dict[str, Any]:
     return message
 
 
-def _mailbox_item(row: Any) -> dict[str, Any]:
-
+def _item_metadata(row: Any) -> dict[str, Any]:
     item = stored_object(row["item_json"], str(row["message_id"]))
+    item.pop("mailbox_held", None)
+    return item
+
+
+def _mailbox_item(row: Any) -> dict[str, Any]:
+    item = _item_metadata(row)
     if item.pop(STORED_INPUT_MESSAGE, False):
         item["input_message"] = _decode_mailbox_message(row["message_json"], str(row["message_id"]))
     return item
@@ -60,7 +65,7 @@ def _mailbox_row(row: Any) -> dict[str, Any]:
         "accepted_at": iso_time(row["accepted_at"]),
         "updated_at": iso_time(row["updated_at"]),
         "message": _decode_mailbox_message(row["message_json"], str(row["message_id"])),
-        "item": stored_object(row["item_json"], str(row["message_id"])),
+        "item": _item_metadata(row),
     }
 
 
@@ -134,6 +139,7 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admi
     }
     values = []
     for message_id, place, position, group_id, item in desired:
+        item.pop("mailbox_held", None)
         row = existing.get(message_id)
         stored = _decode_mailbox_message(row["message_json"], message_id) if row is not None else None
         message = item.get("input_message")

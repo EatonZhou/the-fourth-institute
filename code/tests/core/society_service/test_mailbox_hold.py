@@ -18,6 +18,24 @@ def test_legacy_hold_admits_first_waiting_item(team):
     assert job["user_message_id"] == first
 
 
+def test_legacy_queue_flag_is_discarded_on_read_and_write(team):
+    from management_portal.society_service.lineage.data_mailbox import mailbox_queues, sync_mailbox_queue
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    rid, _ = _queue(team, 3)
+    with get_lineage_data_store().database.transaction() as connection:
+        queue = mailbox_queues(connection, [rid])[rid]
+        first = queue[0]["user_message_id"]
+        connection.execute("""UPDATE resident_mailbox SET item_json=item_json || '{"mailbox_held":true}'::jsonb
+                              WHERE resident_id=%s AND message_id=%s""", (rid, first))
+        assert mailbox_queues(connection, [rid])[rid] == queue
+        queue[0]["mailbox_held"] = True
+        sync_mailbox_queue(connection, rid, queue)
+        row = connection.execute("SELECT item_json FROM resident_mailbox WHERE resident_id=%s AND message_id=%s",
+                                 (rid, first)).fetchone()
+        assert "mailbox_held" not in row["item_json"]
+
+
 def _read(resident_id):
     return work.read(records.find_resident(resident_id))
 

@@ -100,7 +100,7 @@ def preparations(c, apply, report):
         JOIN {facts.execution_facts()} e ON e.execution_id=w.execution_id AND e.agent_id=w.resident_id
         JOIN conversation_input_states s ON (s.resident_id,s.message_id)=(w.resident_id,w.input_message_id)
         WHERE e.status='preparing' AND s.state='queued'
-        AND (r.intake_open IS FALSE OR w.progress_json->>'mailbox_held'='true')
+        AND r.intake_open IS FALSE
         AND NOT w.progress_json ?| ARRAY['intake_admitted_at','submitted_at','stop_requested_at','outcome']
         AND NOT EXISTS(SELECT FROM {facts.resident_request_table()} q WHERE q.execution_id=w.execution_id)
        """ + (' FOR UPDATE OF r,w,s' if apply else "")).fetchall()
