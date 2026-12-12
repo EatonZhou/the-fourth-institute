@@ -49,5 +49,25 @@ const ok = result => ({response: {ok: true, status: 200}, payload: {status: 'com
     {user_id: 'alice'}), error => error.code === 'instruction.forbidden'
       && error.instructionId === 'operation-denied');
   assert.equal(calls.length, 4);
+  const busy = {response: {ok: false, status: 503}, payload: {status: 'failed', error: {
+    code: 'instruction.owner_unavailable', details: {reason: 'database.busy'},
+    retryable: true, commit_state: 'not_committed',
+  }}};
+  const mailbox = () => window.PortalInstructionClient.execute('GetMailbox', {resident_id: 'resident_a'});
+  responses = [busy, ok({pending: ['a', 'b']})];
+  assert.deepEqual(await mailbox(), {pending: ['a', 'b']});
+  responses = [busy, busy, busy];
+  await assert.rejects(mailbox(), error => error.details.reason === 'database.busy');
+  assert.equal(responses.length, 0);
+  for (const overrides of [{commit_state: 'unknown'}, {retryable: false}, {details: {reason: 'lineage.busy'}}]) {
+    responses = [{...busy, payload: {error: {...busy.payload.error, ...overrides}}}, ok({})];
+    await assert.rejects(mailbox(), error => error.code === 'instruction.owner_unavailable');
+    assert.equal(responses.length, 1);
+  }
+  responses = [busy, ok({})];
+  await assert.rejects(window.PortalInstructionClient.execute('MergeMailboxItems', {
+    resident_id: 'resident_a', message_ids: ['a', 'b'],
+  }), error => error.details.reason === 'database.busy');
+  assert.equal(responses.length, 1);
   console.log('tool page transport: passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});

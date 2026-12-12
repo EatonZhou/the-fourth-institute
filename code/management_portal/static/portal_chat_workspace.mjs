@@ -1893,7 +1893,11 @@ export default (function () {
           });
           if (!isCurrent()) return result;
           window.PortalUI?.toast?.(window.PortalI18n.t("已合并未暂存的待处理请求和群体消息"), "success");
-          await this.protocol?.load({ force: true });
+          try {
+            await this.protocol?.load({ force: true });
+          } catch (error) {
+            if (isCurrent()) window.PortalUI?.toast?.(window.PortalI18n.text`刷新失败：${error.message}`, "warning");
+          }
           return result;
         } catch (error) {
           if (isCurrent()) throw error;

@@ -405,9 +405,12 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
     projection = repository.current_projection(target.resident_id)
     state = repository.current_state(target.resident_id)
     job = resident_execution_work.read(record) if in_lineage else {}
+    waiting_items = resident_execution_work.normalized_queue(job)
+    if resident_execution_work.is_active(job):
+        waiting_items.append(job)
     groups = {
         str(item.get("user_message_id") or ""): list(item.get("mailbox_members") or [])
-        for item in [job, *resident_execution_work.normalized_queue(job)] if resident_execution_work.is_active(job) and item
+        for item in waiting_items if item.get("mailbox_members")
     }
     pending: list[dict[str, Any]] = []
     visible_queue = list((projection.get("queue") or {}).get("items") or [])
@@ -420,11 +423,27 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
                 visible_queue.append({'message_id': mid, 'author_id': waiting.get('actor', ''),
                                       'enqueued_at': waiting.get('enqueued_at', '')})
                 seen.add(mid)
+    visible_queue = [item for item in visible_queue if isinstance(item, Mapping)]
+    held_infos = resident_held_infos.peek(record) if in_lineage and not family_facade.is_facade(record) else []
+    resident_id = target.resident_id
+    missing_groups = [
+        (resident_id, str(item["message_id"])) for item in visible_queue
+        if item.get("author_id") == "mailbox" and item.get("message_id") and item["message_id"] not in groups
+    ]
+    member_ids = resident_mailbox.members_of_many(missing_groups) if missing_groups else {}
+    pending_ids = [item.get("message_id") for item in visible_queue]
+    pending_ids.extend(info.get("message_id") for info in held_infos)
+    for members in member_ids.values():
+        pending_ids.extend(members)
+    wanted = [(resident_id, str(mid)) for mid in pending_ids if mid]
+    stored_messages = repository.messages.stored_messages_many(wanted) if wanted else {}
+    pending_messages = {
+        mid: resident_conversation_records.message_from_storage(stored)
+        for (_, mid), stored in stored_messages.items()
+    }
     for item in visible_queue:
-        if not isinstance(item, Mapping):
-            continue
         item_id = str(item.get("message_id") or "")
-        stored = message(item_id)
+        stored = pending_messages.get(item_id, {})
         entry = {
             "kind": "group" if str(item.get("author_id") or "") == "mailbox" else "request",
             **_summary(stored, item_id, fallback_author=str(item.get("author_id") or ""),
@@ -439,19 +458,18 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
                          fallback_author=str(member.get("actor") or ""), preview=str(member.get("message") or ""))
                 for member in groups.get(item_id) or [] if isinstance(member, Mapping)
             ] or [
-                _summary(message(member_id), member_id) for member_id in resident_mailbox.members_of(record, item_id)
+                _summary(pending_messages.get(mid, {}), mid) for mid in member_ids.get((resident_id, item_id), [])
             ]
         pending.append(entry)
-    if not family_facade.is_facade(record):
-        for held in resident_held_infos.peek(record) if in_lineage else []:
-            info_id = str(held.get("message_id") or "")
-            pending.append({
-                "kind": "info",
-                **_summary(message(info_id), info_id, fallback_author=str(held.get("author_id") or ""),
-                           fallback_time=str(held.get("held_at") or "")),
-                "held_at": str(held.get("held_at") or ""),
-                "held": False,
-            })
+    for held in held_infos:
+        info_id = str(held.get("message_id") or "")
+        pending.append({
+            "kind": "info",
+            **_summary(pending_messages.get(info_id, {}), info_id, fallback_author=str(held.get("author_id") or ""),
+                       fallback_time=str(held.get("held_at") or "")),
+            "held_at": str(held.get("held_at") or ""),
+            "held": False,
+        })
 
     requeueable = {
         (str(item.get("message_id") or ""), str(item.get("execution_id") or "")): item.get("item")

@@ -121,6 +121,16 @@ async function main() {
     assert.equal(refreshes,1);assert.equal(button().disabled,false);
     assert.equal(panel.workspace.root.querySelectorAll('.workspaceQueueItem').length,2);
     rejectMerge=false;await click();assert.equal(refreshes,2,'retry uses a new current mailbox read');
+    const previousErrors = errors.length;
+    const previousMerges = merges().length;
+    const load = panel.protocol.load;
+    panel.protocol.load = async () => { throw new Error('database.busy'); };
+    await click();
+    assert.equal(merges().length, previousMerges + 1);
+    assert.equal(errors.length, previousErrors, 'refresh cannot turn a committed merge into an action failure');
+    assert.equal(notices.at(-1).kind, 'warning');
+    assert.match(notices.at(-1).text, /刷新.*database.busy/);
+    panel.protocol.load = load;
     let count=merges().length;
     rejectRead=true;await click();assert.match(errors.at(-1),/read failed/);assert.equal(merges().length,count);rejectRead=false;
     mailbox.can_organize=false;await click();assert.equal(merges().length,count);assert.match(errors.at(-1),/权限/);

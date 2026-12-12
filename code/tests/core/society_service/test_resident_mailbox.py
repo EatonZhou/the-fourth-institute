@@ -192,6 +192,59 @@ def test_merge_puts_one_group_where_the_first_member_waited_and_split_restores_t
     ).result["input_state"]
 
 
+def test_closed_idle_mailbox_reads_and_merges_waiting_groups(team, monkeypatch):
+    """停止接单的空闲 Resident 可以合并排队消息，成员顺序、来源和接单状态保留。"""
+    from management_portal.society_service.resident import input_scope
+
+    resident_id, (head, a, b, c, scoped) = _queue(team, 5)
+    record = resident_record_domain.find_resident(resident_id)
+    record["intake_open"] = False
+    resident_record_domain.save_resident_record(record, commit_intake=True)
+    repository = resident_conversation_stream.get_repository()
+    repository.set_input_state(resident_id, head, "completed")
+    resident_execution_work.write(record, {"queue": _waiting(resident_id)})
+    input_scope.register(resident_id=resident_id, message_id=scoped, actor=ACTOR, profile={})
+
+    def merge(ids):
+        return instruction(team, "MergeMailboxItems", {"resident_id": resident_id, "message_ids": ids})
+
+    with monkeypatch.context() as patch:
+        def unavailable(*args, **kwargs):
+            from management_common.postgres.admission import read_capacity_error
+            raise read_capacity_error()
+
+        patch.setattr(resident_protocol, "_conversation_controls", unavailable)
+        receipt = merge([b, a]).raise_for_error()
+    group = receipt["group_message_id"]
+    denied = merge([group, c, scoped])
+    assert denied.error["code"] == "instruction.conflict"
+
+    batches = []
+    read_many = repository.messages.stored_messages_many
+
+    def batch(requests):
+        batches.append(list(requests))
+        return read_many(requests)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repository.messages, "stored_messages_many", batch)
+        view = instruction(team, "GetMailbox", {"resident_id": resident_id}).raise_for_error()
+    assert [(item["kind"], item["message_id"]) for item in view["pending"]] == [
+        ("group", group), ("request", c), ("request", scoped),
+    ]
+    assert [item["message_id"] for item in receipt["items"]] == [group, c, scoped]
+    assert receipt["revision"] == view["revision"]
+    assert batches == [[(resident_id, mid) for mid in [group, c, scoped]]]
+    members = view["pending"][0]["members"]
+    assert [(item["message_id"], item["author_id"]) for item in members] == [(a, ACTOR), (b, ACTOR)]
+    assert all(item["preview"] and item["created_at"] for item in members)
+
+    assert merge([c, group]).raise_for_error()["member_message_ids"] == [a, b, c]
+    record = resident_record_domain.find_resident(resident_id)
+    assert resident_record_domain.resident_intake_state(record) == "closed"
+    assert not resident_execution_work.is_active(resident_execution_work.read(record))
+
+
 def test_large_groups_merge_regroup_and_split_without_losing_members(team):
     """上百条消息合并、再合并和拆分后成员不丢失，队列恢复原状
 

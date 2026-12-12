@@ -155,8 +155,8 @@ def check_compatible(resident_id: str, members: list[Mapping[str, Any]]) -> None
             raise MailboxConflict("有消息已被执行领取，成员和顺序已经固定，不能合并")
         if resident_execution_work.is_compact(item):
             raise MailboxConflict("/compact 等控制类输入不能合并")
-        if resident_input_scope.get(resident_id, str(item.get("user_message_id") or "")):
-            raise MailboxConflict("带独立上下文范围的输入不能合并")
+    if resident_input_scope.contains_any(resident_id, [str(item["user_message_id"]) for item in members]):
+        raise MailboxConflict("带独立上下文范围的输入不能合并")
 
 
 def group_message(group_id: str, members: list[Mapping[str, Any]], organizer: str, timestamp: str) -> dict[str, Any]:

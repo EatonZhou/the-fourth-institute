@@ -158,7 +158,11 @@
       }
       const error = instructionError(body, response.status, response);
       const delay = SAME_KEY_RETRY_DELAYS_MS[attempt];
-      if (!call.idempotency_key || !SAME_KEY_RETRY.has(error.code) || delay === undefined || options.signal?.aborted) throw error;
+      const retryKeyed = call.idempotency_key && SAME_KEY_RETRY.has(error.code);
+      const retryMailboxRead = call.instruction === "GetMailbox" && call.arguments.resident_id
+        && attempt < 2 && error.code === "instruction.owner_unavailable" && error.details.reason === "database.busy"
+        && error.retryable && error.commit_state === "not_committed";
+      if ((!retryKeyed && !retryMailboxRead) || delay === undefined || options.signal?.aborted) throw error;
       await waitForRetry(delay, options.signal);
     }
   }

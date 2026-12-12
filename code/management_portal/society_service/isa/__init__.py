@@ -98,7 +98,7 @@ def binding() -> OwnerBinding:
         recover_projections=recover_projections,
         recover_interrupted={"RelayRequest": _access_scope(recover_relay),
                              "DeliverMessage": _access_scope(conversation.recover_prepared_delivery)},
-        repeatable_capacity_reads=frozenset({"GetRelayContext"}),
+        repeatable_capacity_reads=frozenset({"GetRelayContext", "GetMailbox"}),
         observed_outcomes=frozenset({"DeliverMessage", "ClearContext", "ForkResident",
                                      *blackboard.HANDLERS, *shared_state.HANDLERS}),
         verify_owner_result={"ForkResident": fork_result_visible},

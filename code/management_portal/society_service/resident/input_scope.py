@@ -38,6 +38,15 @@ def get(resident_id: str, message_id: str) -> dict:
     return {"actor": row["actor"], "profile": located_record(row["descriptor"])} if row else {}
 
 
+def contains_any(resident_id: str, message_ids: list[str]) -> bool:
+    """Whether any selected message belongs to an isolated input."""
+    with _database().read() as connection:
+        return connection.execute(
+            "SELECT 1 FROM input_scopes WHERE resident_id = %s AND message_id = ANY(%s) LIMIT 1",
+            (resident_id, message_ids),
+        ).fetchone() is not None
+
+
 def permits(resident_id: str, actor: str, message_id: str) -> bool:
     scope = get(resident_id, message_id)
     if not scope:

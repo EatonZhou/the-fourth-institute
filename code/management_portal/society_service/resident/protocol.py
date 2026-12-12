@@ -1534,9 +1534,7 @@ def project_conversation_events(target, actor, input_message_id, result):
 
 
 def merge_resident_queue_items(resident_id: str, actor: str, message_ids: list[str]) -> dict[str, Any]:
-    return _with_conversation_controls(
-        resident_queue_control_domain.merge_resident_queue_items(resident_id, actor, message_ids), resident_id, actor,
-    )
+    return resident_queue_control_domain.merge_resident_queue_items(resident_id, actor, message_ids)
 
 
 def split_resident_queue_item(resident_id: str, actor: str, message_id: str) -> dict[str, Any]:

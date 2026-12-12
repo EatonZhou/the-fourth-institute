@@ -8,6 +8,7 @@ from typing import Any, Iterable
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
 from ..family import facade as family_facade; from .. import invariant_locks; from . import access as resident_access, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_domain as resident_execution_domain, execution_work as resident_execution_work, held_infos as resident_held_infos, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, mailbox as resident_mailbox, record_domain as resident_record_domain
+from .conversation_records import protocol_queue
 from .message_contract import message_identity
 
 
@@ -362,7 +363,6 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
         remaining.insert(position, item)
         resident_execution_work.replace_waiting_queue(job, remaining, now)
         job["updated_at"] = now
-        from ..state_store import get_lineage_data_store
         with invariant_locks.resident_conversation_lock(target.resident_id, transactional=True):
             resident_lifecycle_domain.accept_resident_user_message(target.resident_id, group)
             repository = resident_conversation_stream.get_repository()
@@ -373,10 +373,15 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
             record["session_state"] = resident_record_domain.record_backend_session_state(record)
             record["updated_at"] = now
             resident_record_domain.save_resident_record(record)
-    member_ids = [str(entry.get("user_message_id") or "") for entry in members]
-    return resident_input_queue_domain.resident_operation_result(
-        target.resident_id, group_message_id=group_id, member_message_ids=member_ids, message_id=group_id,
-    )
+            # Build the receipt from the same ordered queue as the write.
+            queue = protocol_queue(
+                target.resident_id, resident_execution_work.public_queue(repository, target.resident_id, job),
+            )
+    return {
+        "group_message_id": group_id,
+        "member_message_ids": [entry["user_message_id"] for entry in members],
+        "queue": queue,
+    }
 
 
 def split_resident_queue_item(resident_id: str, actor: str, group_id: str) -> dict[str, Any]:
