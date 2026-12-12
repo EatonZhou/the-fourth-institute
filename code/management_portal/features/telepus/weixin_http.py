@@ -180,24 +180,53 @@ def _failure_metrics(metrics, started, phase, exc, status):
             "timed_out": isinstance(exc, TimeoutError)}
 
 
+def retry_proxy_port():
+    port = setting("weixin_upload_retry_port")
+    return port if type(port) is int and 1 <= port <= 65535 else None
+
+
+def repeated_stalled_upload(samples):
+    """Only stop a redundant host retry with two independent slow write failures."""
+    if len(samples) != 2:
+        return False
+    first, second = samples
+    for sample in samples:
+        if not (sample.get("route") == "host" and sample.get("endpoint") == "full"
+                and sample.get("alternate_available") is False and sample.get("media_type") == 3
+                and sample.get("phase") == "write" and sample.get("http_status") == 500
+                and sample.get("local_tag") and sample.get("peer_tag")):
+            return False
+        fields = ("total_bytes", "completed_bytes", "write_budget_s", "elapsed_ms", "connect_ms")
+        if any(type(sample.get(k)) is not int or sample[k] < 0 for k in fields):
+            return False
+        # sendall may have written part of the last chunk. Even counting it
+        # in full, would this rate finish within the existing write budget?
+        written = sample["completed_bytes"] + _CHUNK_BYTES
+        duration = sample["elapsed_ms"] - sample["connect_ms"]
+        if duration < 30_000 or not sample["write_budget_s"] or (
+                written * sample["write_budget_s"] * 1000 >= sample["total_bytes"] * duration):
+            return False
+    return (first["local_tag"] == second["local_tag"] and first["peer_tag"] != second["peer_tag"]
+            and first["total_bytes"] == second["total_bytes"] and retry_proxy_port() is None)
+
+
 class WeixinHTTP:
     def __init__(self):
         self.local = local()
 
     def request(self, url, method, headers, body, timeout, *, limit, fallback, retry=0, scope="", previous=(),
-                retry_family=None, report=None):
+                retry_family=None, report=None, numbered_recovery=False):
         target = urlsplit(url)
         proxy = getproxies().get('https') if not proxy_bypass(target.hostname) else None
         parsed_proxy = urlsplit(proxy) if proxy else None
         upload = method == 'POST' and headers.get('Content-Type') == 'application/octet-stream'
         route = "proxy" if parsed_proxy else "host"
-        if upload and not parsed_proxy and retry and retry_family in ("ipv4", "ipv6"):
-            # Only a deployment-owned loopback CONNECT service may supply
-            # another egress. The actual HTTPS request stays inside TLS.
-            port = setting("weixin_upload_retry_port")
-            if type(port) is int and 1 <= port <= 65535:
-                parsed_proxy = urlsplit(f"http://127.0.0.1:{port}")
-                route = "retry_proxy"
+        # Only a deployment-owned loopback CONNECT service may supply
+        # another egress. The actual HTTPS request stays inside TLS.
+        recovering = numbered_recovery or (retry and retry_family in ("ipv4", "ipv6"))
+        if upload and not parsed_proxy and recovering and (port := retry_proxy_port()):
+            parsed_proxy = urlsplit(f"http://127.0.0.1:{port}")
+            route = "retry_proxy"
         started = time.monotonic()
         metrics = {"route": route, "io_timeout_s": timeout,
                    "total_bytes": len(body), "completed_bytes": 0} if upload else {}

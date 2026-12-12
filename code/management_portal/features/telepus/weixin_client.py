@@ -70,7 +70,8 @@ class WeixinClient:
         self.transport = transport or self._http
 
     @staticmethod
-    def _http(url, method, headers, body, timeout, *, retry=0, scope="", previous=(), retry_family=None, report=None):
+    def _http(url, method, headers, body, timeout, *, retry=0, scope="", previous=(), retry_family=None,
+              report=None, numbered_recovery=False):
         def fallback(url, method, headers, body, timeout):
             with urlopen(Request(url, data=body, headers=headers, method=method), timeout=timeout) as response:
                 if headers.get("Content-Type") == "application/octet-stream":
@@ -81,7 +82,8 @@ class WeixinClient:
         try:
             data, response_headers = HTTP.request(url, method, headers, body, timeout,
                                                  limit=MAX_MEDIA_BYTES, fallback=fallback, retry=retry,
-                                                 scope=scope, previous=previous, retry_family=retry_family, report=report)
+                                                 scope=scope, previous=previous, retry_family=retry_family,
+                                                 report=report, numbered_recovery=numbered_recovery)
             if len(data) > MAX_MEDIA_BYTES:
                 raise WeixinError('too_large', 'http')
             return data, response_headers
@@ -188,6 +190,7 @@ class WeixinClient:
             options = {}
             if self.transport is self._http:
                 options = {"retry": retry, "scope": scope, "report": report,
+                           "numbered_recovery": retry_failed_file and not retry,
                            "previous": tuple(m["peer_tag"] for m in history if m.get("peer_tag"))}
                 if _failed_transfer(last) and last.get("endpoint") == endpoint and last.get("route") == "host":
                     options["retry_family"] = last.get("socket_family")

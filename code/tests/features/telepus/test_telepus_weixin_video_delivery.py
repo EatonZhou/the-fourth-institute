@@ -230,7 +230,8 @@ def test_numbered_retry_after_exhaustion_skips_failed_video_mode(bridge, monkeyp
     ("http://existing.invalid:8080", 8800, ("existing.invalid", 8080)),
     (None, "not-a-port", ("controlled.weixin.qq.com", 443)),
 ])
-def test_recovery_uses_only_configured_tunnel(monkeypatch, proxy, port, expected):
+@pytest.mark.parametrize("numbered", [True, False])
+def test_recovery_uses_only_configured_tunnel(monkeypatch, proxy, port, expected, numbered):
     calls = []
     monkeypatch.setattr(weixin_http, "setting", lambda key: port if key == "weixin_upload_retry_port" else None)
     monkeypatch.setattr(weixin_http, "getproxies", lambda: {"https": proxy} if proxy else {})
@@ -261,7 +262,71 @@ def test_recovery_uses_only_configured_tunnel(monkeypatch, proxy, port, expected
         "upload_full_url": "https://controlled.weixin.qq.com/upload?private=test"})
     history = [{"endpoint": "full", "phase": "write", "route": "host", "socket_family": "ipv4", "http_status": 500}]
     report = {}
-    item = client.upload(media(1024), "x" * 200, "video/mp4", retry=1, history=history, report=report)
+    item = client.upload(media(1024), "x" * 200, "video/mp4", retry=0 if numbered else 1,
+                         history=[] if numbered else history, retry_failed_file=numbered, report=report)
     assert item["file_item"]["file_name"] == "x" * 176 + ".mp4"
     assert "private" not in str(report)
     assert calls == ([expected, "body"] if expected[1] == 443 else [expected, "secure", "body"])
+
+
+def test_repeated_early_500_on_numbered_file_stops_and_preserves_retry(bridge, monkeypatch):
+    adapter, server, portal, _ = bridge
+    incoming(adapter, server)
+    chat = chat_key("bot")
+    store = adapter.router.store
+    token = store.create_attachment_delivery(chat_id=chat, telegram_user_id="scanner", portal_actor=ACTOR,
+                                             source_message_id="test", attachment={"filename": "movie.mp4"})
+    store.mark_attachment_failed(token, "iLink cdn_upload: network (write_http_500)")
+    store.set_meta("weixin-control:" + chat + ":/file:14", "att:" + token)
+    data = media()
+    monkeypatch.setattr(portal, "read_attachment", lambda *a: {
+        "filename": "movie.mp4", "data": data, "content_type": "video/mp4"})
+    monkeypatch.setattr(weixin_http, "setting", lambda *a: None)
+    seen = []
+
+    def transport(url, method, headers, body, timeout):
+        if urlsplit(url).path.endswith("/getuploadurl"):
+            server(url, method, headers, body, timeout)
+            return json.dumps({"upload_full_url": "https://controlled.weixin.qq.com/upload"}).encode(), {}
+        if urlsplit(url).path.endswith("/upload"):
+            seen.append(len(body))
+            if len(seen) < 3:
+                raise WeixinError("network", "http", detail="write_http_500", metrics={
+                    "phase": "write", "http_status": 500, "route": "host", "local_tag": "same",
+                    "peer_tag": str(len(seen)), "total_bytes": len(body), "completed_bytes": 524288,
+                    "elapsed_ms": 48461 if len(seen) == 1 else 42576, "connect_ms": 1048, "write_budget_s": 294})
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    incoming(adapter, server, "/file 14", 2)
+    [job] = adapter.store.pending(chat)
+    make_weixin_retry_due(store, ACTOR)
+    adapter.flush(ACTOR)
+    assert not adapter.store.pending(chat)
+    assert seen == [19_222_736, 19_222_736]
+    with store.connect() as c:
+        row = c.execute(f"SELECT state,progress,result_ref FROM {outbound_tasks.table()} WHERE kind=? AND task_id=?",
+                        (outbound_tasks.WEIXIN, job["id"])).fetchone()
+    assert row["state"] == "failed" and row["result_ref"]["notice_message_id"]
+    assert row["progress"]["retry_stop"] == "repeated_cdn_write_500"
+    notice = server.sent[-1]["item_list"][0]["text_item"]["text"]
+    assert "上传连续中断" in notice and "/file 14" in notice
+    incoming(adapter, server, "/file 14", 2)
+    assert len(seen) == 2
+    incoming(adapter, server, "/file 14", 3)
+    assert len(seen) == 3 and server.sent[-1]["item_list"][0]["type"] == 4
+    assert crypt(server.encrypted, server.key, decrypt=True) == data
+
+
+def test_keep_retry_when_another_route_or_recovery_is_possible(monkeypatch):
+    sample = {"phase": "write", "route": "host", "endpoint": "full", "alternate_available": False,
+              "media_type": 3, "http_status": 500, "peer_tag": "a", "local_tag": "same", "total_bytes": 19_222_736,
+              "completed_bytes": 524288, "elapsed_ms": 48461, "connect_ms": 1048, "write_budget_s": 294}
+    second = dict(sample, peer_tag="b")
+    monkeypatch.setattr(weixin_http, "setting", lambda *a: 8800)
+    assert not weixin_http.repeated_stalled_upload([sample, second])
+    monkeypatch.setattr(weixin_http, "setting", lambda *a: None)
+    for change in ({"peer_tag": "a"}, {"local_tag": "other"}, {"alternate_available": True},
+                   {"elapsed_ms": 2000}, {"completed_bytes": 10_000_000}, {"connect_ms": None},
+                   {"route": "retry_proxy"}, {"phase": "response"}, {"http_status": 503}):
+        assert not weixin_http.repeated_stalled_upload([sample, {**second, **change}])

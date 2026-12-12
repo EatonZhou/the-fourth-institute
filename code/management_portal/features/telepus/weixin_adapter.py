@@ -20,6 +20,7 @@ from .router_store import now_iso
 from .runtime import setting
 from .weixin_client import WeixinClient, WeixinError
 from .weixin_format import WeixinPresentation, segment_text, split_text
+from .weixin_http import repeated_stalled_upload
 from .weixin_store import WeixinStore, chat_key
 
 
@@ -355,6 +356,10 @@ class WeixinAdapter:
             sample = {'attempt': retries + 1, **error.metrics}
             progress['upload_diagnostics'] = [*progress.get('upload_diagnostics', []), sample]
         temporary = error.code in {'network', 'invalid_response', 'missing_upload_reference'}
+        if (temporary and job['payload']['item'].get('retry_failed_file')
+                and repeated_stalled_upload(progress.get('upload_diagnostics', []))):
+            progress['retry_stop'] = 'repeated_cdn_write_500'
+            temporary = False
         with self.router.store.transaction() as c:
             if temporary and retries < len(UPLOAD_RETRY_DELAYS):
                 outbound.transition(c, job, state='queued', error=str(error), delay=UPLOAD_RETRY_DELAYS[retries],
@@ -365,12 +370,15 @@ class WeixinAdapter:
             if not outbound.tasks.update_progress(c.raw, job, {**progress, 'upload_error': str(error)}, force=True):
                 raise RuntimeError("Telepus delivery lease expired")
             self.router.store.mark_attachment_failed(token, str(error))
+        job['progress'] = progress
         return str(error)
 
-    def _file_failure_notice(self, actor, chat, item):
+    def _file_failure_notice(self, actor, chat, item, *, repeated=False):
         retry = item.get('retry_command')
         hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
         notice = '文件发送失败，' + hint
+        if repeated and retry:
+            notice = f'微信上传连续中断，附件未发出。请等网络恢复后再发送 {retry}。'
         state = self.router.store.get_chat_state(chat)
         delivery = self.router.store.get_attachment_delivery(
             chat_id=chat, telegram_user_id=state['telegram_user_id'], portal_actor=actor,
@@ -453,7 +461,9 @@ class WeixinAdapter:
             if item.get('attachment_token'):
                 segments = []
                 if upload_error:
-                    parts = [{'type': 1, 'text_item': {'text': self._file_failure_notice(actor, chat, item)}}]
+                    repeated = job['progress'].get('retry_stop') == 'repeated_cdn_write_500'
+                    notice = self._file_failure_notice(actor, chat, item, repeated=repeated)
+                    parts = [{'type': 1, 'text_item': {'text': notice}}]
             else:
                 all_segments = item.get('segments') or split_text(item.get('text') or '（无文字）')
                 offset = int(item.get('part', 0)) - int(item.get('base_part', 0))
