@@ -274,6 +274,19 @@ _CHECK_FAILURES = {
 }
 
 
+def _claude_verification_required(result):
+    # A failed turn can surface a generic error and preserve the provider's
+    # explanation only in error_details.diagnostic.
+    diagnostic = (result.get("error_details") or {}).get("diagnostic")
+    for value in (failure_message(result), diagnostic):
+        if not isinstance(value, str):
+            continue
+        message = value.casefold().replace("’", "'")
+        if "your account can't receive replies from claude" in message and "anthropic verification portal" in message:
+            return True
+    return False
+
+
 def _check_failure(snapshot, row):
     """Project existing execution evidence, never expose provider bodies or credentials."""
     result = snapshot.get("result") or {}
@@ -282,15 +295,13 @@ def _check_failure(snapshot, row):
     kind = transport.get("error_kind")
     code = failure_code(result)
     status = snapshot.get("status")
-    message = failure_message(result).casefold().replace("’", "'")
     if code == ACCOUNT_CHECK_DEADLINE_CODE:
         reason = "check_deadline"
     elif status == "cancelled" or result.get("status") == "cancelled":
         reason = "cancelled"
     elif status == "completed" and not (result.get("error") or result.get("error_code")) and result.get("status") != "failed":
         reason = "empty_reply"
-    elif (row.get("provider") == "claude" and "your account can't receive replies from claude" in message
-          and "anthropic verification portal" in message):
+    elif row.get("provider") == "claude" and _claude_verification_required(result):
         reason = "verification_required"
     elif is_usage_limit_failure(result):
         reason = "quota"
