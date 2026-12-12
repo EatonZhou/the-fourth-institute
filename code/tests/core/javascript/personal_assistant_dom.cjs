@@ -261,6 +261,48 @@ for (const oldFirst of [true, false]) {
   });
 }
 
+for (const retry of [false, true]) {
+  test(`slow assistant assets mount just one current Chat (retry: ${retry})`, async t => {
+    const app = inbox(t), w = app.w;
+    w.PortalResponsive = { isMobile: () => true };
+    const requests = [];
+    w.PortalNav.loadChatWorkspace = options => new Promise(resolve => requests.push({ options, resolve }));
+    let creates = 0;
+    w.PortalChatWorkspace = { panelPackage: { create({ root }) {
+      creates++;
+      root.textContent = "ready";
+      return { destroy() {}, setPresented() {} };
+    } } };
+    const root = app.page();
+    await app.answer({ resident_id: FACADE, lineage_id: LINEAGE, title: "assistant" });
+    const setTimeout = w.setTimeout.bind(w);
+    let deadline;
+    w.setTimeout = (fn, delay, ...args) => {
+      if (delay === 5000) { deadline = fn; return 0; }
+      return setTimeout(fn, delay, ...args);
+    };
+    assert.equal(requests.length, 0, "Chat assets stay lazy");
+    root.querySelector("[data-personal-assistant-trigger]").click();
+    const container = root.querySelector("[data-personal-assistant-chat]");
+    assert.equal(requests[0].options.standalone, true);
+    deadline();
+    const button = container.querySelector("button");
+    assert.match(button.textContent, /重试/);
+    if (retry) {
+      button.click();
+      assert.equal(requests[1].options.retry, true);
+      requests[1].resolve();
+      await drain();
+      assert.equal(container.textContent, "ready");
+      container.textContent = "draft";
+    }
+    requests[0].resolve();
+    await drain();
+    assert.equal(creates, 1);
+    assert.equal(container.textContent, retry ? "draft" : "ready");
+  });
+}
+
 test("old assistant asset failure cannot replace a remounted Inbox", async t => {
   const app = inbox(t), w = app.w;
   w.PortalResponsive = { isMobile: () => true };

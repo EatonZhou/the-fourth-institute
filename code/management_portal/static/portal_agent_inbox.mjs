@@ -138,7 +138,7 @@ export default (function () {
     if (target?.resident_id !== state.assistant?.resident_id) {
       assistantChat?.destroy();
       assistantChat = null;
-      assistantMount = null;
+      cancelAssistantMount();
       root.querySelector("[data-personal-assistant-chat]").replaceChildren();
     }
     state.assistant = target;
@@ -167,17 +167,39 @@ export default (function () {
     return request;
   }
 
-  async function mountAssistantChat() {
+  function cancelAssistantMount() {
+    if (assistantMount) window.clearTimeout(assistantMount.timer);
+    assistantMount = null;
+  }
+
+  async function mountAssistantChat(retry = false) {
     if (assistantChat || assistantMount || !state.assistant) return;
     const target = state.assistant;
     const mountedRoot = root;
     const container = root.querySelector("[data-personal-assistant-chat]");
-    const current = () => root === mountedRoot && container.isConnected
+    const attempt = {};
+    assistantMount = attempt;
+    const current = () => assistantMount === attempt && root === mountedRoot && container.isConnected
       && state.assistant?.resident_id === target.resident_id;
+    const offerRetry = error => {
+      if (!current()) return;
+      const button = document.createElement("button");
+      button.className = "portalButton";
+      button.textContent = window.PortalI18n.t("个人助手暂不可用，点击重试");
+      button.title = error?.message || "";
+      button.addEventListener("click", () => {
+        if (!current()) return;
+        cancelAssistantMount();
+        void mountAssistantChat(true);
+      }, { once: true });
+      container.replaceChildren(button);
+    };
     let candidate = null;
     container.textContent = window.PortalI18n.t("正在读取个人助手…");
-    const attempt = (async () => {
-      await window.PortalNav.loadChatWorkspace();
+    // Keep accepting a slow response until the reader actually chooses to retry.
+    attempt.timer = window.setTimeout(offerRetry, 5000);
+    try {
+      await window.PortalNav.loadChatWorkspace({ standalone: true, retry });
       if (!current()) return;
       container.replaceChildren();
       candidate = window.PortalChatWorkspace.panelPackage.create({
@@ -194,19 +216,13 @@ export default (function () {
       candidate.setPresented(mountedRoot.querySelector("[data-personal-assistant-trigger]").getAttribute("aria-expanded") === "true");
       if (!current()) { candidate.destroy(); candidate = null; return; }
       assistantChat = candidate;
-    })().catch(error => {
+      assistantMount = null;
+    } catch (error) {
       candidate?.destroy();
-      candidate = null;
-      if (!current()) return;
-      container.replaceChildren();
-      const retry = document.createElement("button");
-      retry.className = "portalButton";
-      retry.textContent = window.PortalI18n.t("个人助手暂不可用，点击重试");
-      retry.title = error.message || "";
-      retry.addEventListener("click", () => mountAssistantChat(), { once: true });
-      container.append(retry);
-    }).finally(() => { if (assistantMount === attempt) assistantMount = null; });
-    assistantMount = attempt;
+      offerRetry(error);
+    } finally {
+      window.clearTimeout(attempt.timer);
+    }
   }
 
   function returnToMailbox({ focus = true } = {}) {
@@ -1085,7 +1101,7 @@ export default (function () {
     returnToMailbox({ focus: false });
     assistantChat?.destroy();
     assistantChat = null;
-    assistantMount = null;
+    cancelAssistantMount();
     assistantInteractions.clear();
     state.assistant = null;
     state.activePanel = "mailbox";

@@ -1447,7 +1447,7 @@
       const [facade, { lineage }] = await Promise.all([
         window.PortalInstructionClient.execute("GetResident", { resident_id: value.resident_id })
           .then(result => String(result?.resident?.title || "").trim(), () => ""),
-        window.PortalInstructionClient.execute("GetLineage", { lineage_id: target.lineage_id }),
+        window.PortalInstructionClient.execute("GetLineage", { lineage_id: target.lineage_id, node_summary: true }),
       ]);
       return { resident_id: target.resident_id, lineage_id: target.lineage_id,
         family_id: value.family_id, title: facade || lineage?.title || target.lineage_id };
@@ -1455,14 +1455,42 @@
     return personalAssistantRequest;
   }
 
-  // Lazy loading keeps pages without an open assistant free of Chat's dependencies.
+  // Start both large dependency trees on first use. Preloading the modules
+  // leaves execution order (including panel registration) to the native entry.
+  function preloadChatModule(path) {
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = window.PortalUIPrimitives.moduleUrl(path);
+    link.onload = link.onerror = () => link.remove();
+    document.head.append(link);
+  }
+
   let chatWorkspaceAssets = null;
-  function loadChatWorkspace() {
-    if (!chatWorkspaceAssets) chatWorkspaceAssets = (async () => {
-      await loadNavigationStyle("/static/portal_workbench.css");
-      await import("/static/portal_chat_navigation.mjs");
-    })().catch(error => { chatWorkspaceAssets = null; throw error; });
-    return chatWorkspaceAssets;
+  let chatEntryAttempt = 0;
+  function importChatEntry() {
+    chatEntryAttempt += 1;
+    if (chatEntryAttempt === 1) return import("/static/portal_chat_navigation.mjs");
+    // A failed or stalled import can remain in the document's module map.
+    // Retry just the entry at the same release, sharing its dependencies.
+    const url = new URL(window.PortalUIPrimitives.moduleUrl("/static/portal_chat_navigation.mjs"), location.href);
+    url.searchParams.set("portal_retry", String(chatEntryAttempt - 1));
+    return import(url.href);
+  }
+
+  async function loadChatWorkspace({ standalone = false, retry = false } = {}) {
+    // The floating assistant uses the page's Chat styles and no Workbench layout.
+    if (standalone && window.PortalChatWorkspace?.panelPackage) return;
+    if (!chatWorkspaceAssets || retry) {
+      if (!window.PortalWorkbench) preloadChatModule("/static/portal_workbench.mjs");
+      if (!window.PortalChatWorkspace) preloadChatModule("/static/portal_chat_workspace.mjs");
+      const request = importChatEntry().catch(error => {
+        if (chatWorkspaceAssets === request) chatWorkspaceAssets = null;
+        throw error;
+      });
+      chatWorkspaceAssets = request;
+    }
+    if (standalone) await chatWorkspaceAssets;
+    else await Promise.all([chatWorkspaceAssets, loadNavigationStyle("/static/portal_workbench.css")]);
   }
 
   async function mountAgentInbox() {
