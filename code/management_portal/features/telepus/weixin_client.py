@@ -25,10 +25,11 @@ MAX_MEDIA_BYTES = 50 * 1024 * 1024
 
 
 class WeixinError(RuntimeError):
-    def __init__(self, code, operation, *, detail=""):
+    def __init__(self, code, operation, *, detail="", metrics=None):
         self.code = code
         self.operation = operation
         self.detail = detail
+        self.metrics = metrics or {}
         super().__init__(f"iLink {operation}: {code}" + (f" ({detail})" if detail else ""))
 
 
@@ -79,7 +80,7 @@ class WeixinClient:
         except TransportFailure as exc:
             rejected = headers.get("Content-Type") == "application/octet-stream" and 400 <= (exc.status or 0) < 500
             code = "http_rejected" if rejected else "network"
-            raise WeixinError(code, "http", detail=exc.reason) from None
+            raise WeixinError(code, "http", detail=exc.reason, metrics=exc.metrics) from None
         except WeixinError:
             raise
         except Exception:
@@ -108,7 +109,7 @@ class WeixinClient:
             raw, _ = self.transport(url, method, headers, body, timeout)
         except WeixinError as exc:
             if operation in {"getuploadurl", "sendmessage"} and exc.code == "network":
-                raise WeixinError(exc.code, operation, detail=exc.detail) from None
+                raise WeixinError(exc.code, operation, detail=exc.detail, metrics=exc.metrics) from None
             raise
         try:
             result = json.loads(raw)
@@ -160,7 +161,7 @@ class WeixinClient:
                                         encrypted, 60, **options)
         except WeixinError as exc:
             if exc.code in {"network", "http_rejected"}:
-                raise WeixinError(exc.code, "cdn_upload", detail=exc.detail) from None
+                raise WeixinError(exc.code, "cdn_upload", detail=exc.detail, metrics=exc.metrics) from None
             raise
         parameter = {k.lower(): v for k, v in headers.items()}.get("x-encrypted-param")
         if not isinstance(parameter, str) or not parameter.strip():

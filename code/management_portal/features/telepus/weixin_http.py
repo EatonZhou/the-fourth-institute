@@ -5,7 +5,7 @@ import base64
 import socket
 import ssl
 import time
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from itertools import zip_longest
 from threading import local
 from urllib.error import HTTPError
@@ -17,6 +17,7 @@ class TransportFailure(OSError):
     """Only locally generated labels may reach the task record."""
 
     def __init__(self, phase, reason, *, status=None):
+        self.metrics = {}
         self.status = status
         self.reason = f"{phase}_{reason}"
         super().__init__(self.reason)
@@ -38,14 +39,18 @@ def _reason(error):
     return "transport"
 
 
-def _upload_chunks(body, deadline):
+def _upload_chunks(body, deadline, metrics):
     # One sendall of a large PDF applies the socket timeout to the entire
     # transfer. Bound both idle writes and the full upload instead.
     view = memoryview(body)
     for start in range(0, len(view), 65536):
         if time.monotonic() >= deadline:
             raise TimeoutError()
-        yield view[start:start + 65536]
+        chunk = view[start:start + 65536]
+        yield chunk
+        # http.client resumes iteration only after sendall returned. This is
+        # a lower bound on local writes, never a remote acknowledgement.
+        metrics["completed_bytes"] += len(chunk)
 
 
 def _dial_upload(address, timeout, source_address, *, retry):
@@ -77,6 +82,30 @@ def _dial_upload(address, timeout, source_address, *, retry):
     raise last
 
 
+def _early_rejection(connection):
+    """An upstream may send its final status while the body is still in flight."""
+    if connection.sock is None:
+        return None
+    try:
+        connection.sock.settimeout(1)
+        status = connection.getresponse().status
+        if 400 <= status < 600:
+            return status
+    except (OSError, HTTPException):
+        pass
+    return None
+
+
+def _failure_metrics(metrics, started, phase, exc, status):
+    # Never serialize an exception message, URL, remote address or certificate.
+    known = (ssl.SSLEOFError, ssl.SSLZeroReturnError, ssl.SSLCertVerificationError,
+             ssl.SSLError, TimeoutError, socket.gaierror, ConnectionError, HTTPError, HTTPException, OSError)
+    category = next((kind.__name__ for kind in known if isinstance(exc, kind)), "other")
+    return {**metrics, "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "phase": phase, "exception": category, "http_status": status,
+            "timed_out": isinstance(exc, TimeoutError)}
+
+
 class WeixinHTTP:
     def __init__(self):
         self.local = local()
@@ -86,15 +115,21 @@ class WeixinHTTP:
         proxy = getproxies().get('https') if not proxy_bypass(target.hostname) else None
         parsed_proxy = urlsplit(proxy) if proxy else None
         upload = method == 'POST' and headers.get('Content-Type') == 'application/octet-stream'
+        started = time.monotonic()
+        metrics = {"route": "proxy" if parsed_proxy else "host", "io_timeout_s": timeout,
+                   "total_bytes": len(body), "completed_bytes": 0} if upload else {}
         # urllib owns HTTPS-proxy TLS-in-TLS handling. Keep that supported path.
         if parsed_proxy and parsed_proxy.scheme != 'http':
             self.local.timing = {}
             try:
                 return fallback(url, method, headers, body, timeout)
-            except HTTPError as exc:
-                raise TransportFailure("proxy", f"http_{int(exc.code)}", status=exc.code) from None
             except OSError as exc:
-                raise TransportFailure("proxy", _reason(exc)) from None
+                status = exc.code if isinstance(exc, HTTPError) else None
+                failure = TransportFailure("proxy", f"http_{status}" if status else _reason(exc), status=status)
+                if upload:
+                    metrics["completed_bytes"] = None  # urllib owns the stream
+                    failure.metrics = _failure_metrics(metrics, started, "proxy", exc, status)
+                raise failure from None
         pool = getattr(self.local, 'pool', None)
         if pool is None:
             pool = self.local.pool = {}
@@ -119,7 +154,8 @@ class WeixinHTTP:
                     tunnel_headers['Proxy-Authorization'] = 'Basic ' + base64.b64encode(credentials.encode()).decode()
                 connection.set_tunnel(target.hostname, target.port or 443, headers=tunnel_headers)
         connection.timeout = min(timeout, 15) if upload else timeout
-        started = time.monotonic()
+        if upload:
+            metrics.update(connect_timeout_s=connection.timeout, write_budget_s=3 * timeout if len(body) > 65536 else timeout)
         phase = "connect"
         try:
             if connection.sock is None:
@@ -127,14 +163,20 @@ class WeixinHTTP:
             if connection.sock is not None:
                 connection.sock.settimeout(timeout)
             connected = time.monotonic()
+            if upload:
+                metrics["connect_ms"] = round((connected - started) * 1000)
+                family = getattr(connection.sock, "family", None)
+                metrics["socket_family"] = {socket.AF_INET: "ipv4", socket.AF_INET6: "ipv6"}.get(family, "unknown")
             path = target.path or '/'
             if target.query:
                 path += '?' + target.query
             phase = "write"
             if upload and len(body) > 65536:
                 headers = {**headers, "Content-Length": str(len(body))}
-                body = _upload_chunks(body, time.monotonic() + 3 * timeout)
+                body = _upload_chunks(body, time.monotonic() + 3 * timeout, metrics)
             connection.request(method, path, body=body, headers=headers)
+            if upload:
+                metrics["completed_bytes"] = metrics["total_bytes"]
             phase = "response"
             response = connection.getresponse()
             if not 200 <= response.status < 300 or (upload and response.status != 200):
@@ -152,8 +194,16 @@ class WeixinHTTP:
                 connection.close()
             self.local.timing = {}
             if isinstance(exc, TransportFailure):
+                if upload:
+                    exc.metrics = _failure_metrics(metrics, started, phase, exc, exc.status)
                 raise
-            raise TransportFailure(phase, _reason(exc)) from None
+            status = None
+            if upload and phase == "write" and isinstance(exc, ConnectionError | ssl.SSLError):
+                status = _early_rejection(connection)
+            failure = TransportFailure(phase, f"http_{status}" if status else _reason(exc), status=status)
+            if upload:
+                failure.metrics = _failure_metrics(metrics, started, phase, exc, status)
+            raise failure from None
         finally:
             if upload:
                 connection.close()

@@ -350,6 +350,9 @@ class WeixinAdapter:
         progress = job['progress']
         retries = progress.get('upload_retries', 0)
         progress = {**progress, 'upload_failures': [*progress.get('upload_failures', []), str(error)]}
+        if error.metrics:
+            sample = {'attempt': retries + 1, **error.metrics}
+            progress['upload_diagnostics'] = [*progress.get('upload_diagnostics', []), sample]
         temporary = error.code in {'network', 'invalid_response', 'missing_upload_reference'}
         with self.router.store.transaction() as c:
             if temporary and retries < len(UPLOAD_RETRY_DELAYS):
