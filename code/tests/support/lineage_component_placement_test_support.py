@@ -43,7 +43,6 @@ def isolated_owner(tmp_path, monkeypatch):
     lineage_folders(monkeypatch, tmp_path / "folders")
     install_resource_boundary(monkeypatch)
     monkeypatch.setattr(lineage_state, "_actor_can_manage_lineage", lambda lineage, actor, **kwargs: actor == ACTOR and lineage["lineage_id"] == LINEAGE)
-    monkeypatch.setattr(lineage_reads, "_actor_can_manage_lineage", lambda lineage, actor, **kwargs: actor == ACTOR and lineage["lineage_id"] == LINEAGE)
     monkeypatch.setattr(lineage_domain, "_actor_can_manage_lineage", lambda lineage, actor, **kwargs: actor == ACTOR and lineage["lineage_id"] == LINEAGE)
     monkeypatch.setattr(lineage_aggregate, "_actor_can_manage_lineage", lambda lineage, actor, **kwargs: actor == ACTOR and lineage["lineage_id"] == LINEAGE)
     monkeypatch.setattr(
