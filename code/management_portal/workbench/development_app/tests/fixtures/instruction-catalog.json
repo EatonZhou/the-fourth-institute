@@ -11770,7 +11770,7 @@
             "name": "ids",
             "type": "array",
             "required": false,
-            "description": "仅限 principal，按输入顺序批量读取，最多 100 个",
+            "description": "同一 kind 按输入顺序批量读取，最多 100 个",
             "max_length": 100,
             "items": {
               "type": "string"
@@ -12887,7 +12887,18 @@
         "description": "读取调用者可见的 Lineage 目录。",
         "mutates": false,
         "streaming": false,
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "team_lineage_ids",
+            "type": "array",
+            "required": false,
+            "description": "只取指定团队的标识、标题、负责人和成员数，最多 128 个，空列表返回空",
+            "max_length": 128,
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
         "result": [
           {
             "name": "lineages",
@@ -14160,44 +14171,54 @@
             "name": "include_resources",
             "type": "boolean",
             "required": false,
-            "description": "默认 true；为 false 时不统计项目下的资源，resource_counts 与 recent_changes 为空，用于只需登记信息与团队的读取（统计要逐一检查项目下的资源，是这条指令最慢的部分）"
+            "description": "默认 true；为 false 时不统计项目下的资源，resource_counts 与 recent_changes 为空，用于只需登记信息、摘要与团队的读取"
+          },
+          {
+            "name": "view",
+            "type": "string",
+            "required": false,
+            "description": "省略时沿用原结果。team 只返回基本项目字段和团队，resources 只返回资源统计和最近变化。与 include_resources 互斥。",
+            "enum": [
+              "team",
+              "resources"
+            ]
           }
         ],
         "result": [
           {
             "name": "project",
             "type": "object",
-            "required": true,
-            "description": "Project 的资源记录，另带 status、project_type、description、ddl、tags 与 avatar"
+            "required": false,
+            "description": "Project 的资源记录，另带 status、project_type、description、ddl、tags 与 avatar。team 视图只带这些字段与 resource_id"
           },
           {
             "name": "summary",
             "type": "object",
-            "required": true,
+            "required": false,
             "description": "summary.md 的内容（不存在时标明）"
           },
           {
             "name": "team",
             "type": "object",
-            "required": true,
+            "required": false,
             "description": "project_resident_id、project_lineage_id、resident_count、running_resident_count，以及 lineages：每个普通 Lineage 的 lineage_id、title、leader_resident_id、member_count 与 running_count；只含调用者能读的 Lineage"
           },
           {
             "name": "resource_counts",
             "type": "object",
-            "required": true,
+            "required": false,
             "description": "资源类型 → 数量；不含 Lineage、Resident、Workspace 与 Family"
           },
           {
             "name": "recent_changes",
             "type": "array",
-            "required": true,
+            "required": false,
             "description": "最近修改的资源，新的在前，最多 20 项：resource_id、resource_type、title、url、modified_at"
           },
           {
             "name": "status_vocab",
             "type": "array",
-            "required": true,
+            "required": false,
             "description": "项目可用的状态（与 ListProjects 相同）",
             "items": {
               "type": "string"
