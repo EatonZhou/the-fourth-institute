@@ -15,6 +15,48 @@ export default (() => {
     "writeLastSelection", "writeLineageUiState",
   ]);
 
+  async function loadWatchboard() {
+    await import("/static/watchboard_applications/registry.js");
+    await Promise.all([
+      import("/static/watchboard_applications/wireguard.js"),
+      import("/static/watchboard_applications/telepus.js"),
+      import("/static/lineage_workbench_watchboard.js"),
+    ]);
+    return window.PortalLineageWorkbenchModules.createWatchboard;
+  }
+
+  // Only an installed board needs the renderer, application registry and
+  // refresh subscriptions. Selection can change while its modules are loading.
+  function createWatchboard(options, load = loadWatchboard) {
+    let controller, pending, latest, destroyed = false;
+    function render(detail) {
+      if (destroyed) return;
+      if (controller) return controller.render(detail);
+      const board = detail?.watchboard;
+      const id = options.selectedResidentId();
+      latest = board?.enabled && (!board.resident_id || board.resident_id === id) ? { id, detail } : null;
+      if (!latest || pending) return pending;
+      pending = load().then(create => {
+        if (!latest || latest.id !== options.selectedResidentId()) return;
+        controller = create(options);
+        controller.render(latest.detail);
+      }).catch(error => {
+        if (latest && latest.id === options.selectedResidentId()) {
+          options.portalUi.toast(options.portalUi.errorMessage("Watchboard", error), "error");
+        }
+      }).finally(() => { pending = latest = null; });
+      return pending;
+    }
+    return Object.freeze({
+      render,
+      destroy() {
+        destroyed = true;
+        latest = null;
+        controller?.destroy();
+      },
+    });
+  }
+
   function createChatDetail(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchChatDetail is missing: ${missing.join(", ")}`);
@@ -292,5 +334,5 @@ export default (() => {
     });
   }
 
-  return Object.freeze({ createChatDetail, dependencies: DEPENDENCIES });
+  return Object.freeze({ createChatDetail, createWatchboard, dependencies: DEPENDENCIES });
 })();

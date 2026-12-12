@@ -15,6 +15,7 @@ from typing import Any
 from management_common.text_values import stripped_text
 from management_common.filesystem_paths import filesystem_path
 from .deleted_identity_boundary import deleted_resource_keys
+from .discovery_store import KINDS as DISCOVERY_KINDS
 from .address import contained_file_path
 
 
@@ -32,9 +33,11 @@ def resolve_indexed_resource_address(
         return knowledge_backend.resolve_knowledge_address(clean_address, actor=actor)
     source = record.get("source") if isinstance(record.get("source"), dict) else {}
     attributes = record.get("attributes") if isinstance(record.get("attributes"), dict) else {}
-    if deleted_resource_keys([(record["resource_type"], root_id)]):
+    # Collaboration reads already filter retired IDs, including legacy index rows.
+    if record["resource_type"] not in DISCOVERY_KINDS and deleted_resource_keys([(record["resource_type"], root_id)]):
         raise KeyError(root_id)
-    source_path = Path(stripped_text(source.get("path"))).expanduser().resolve(strict=False)
+    path = stripped_text(source.get("path"))
+    source_path = Path(path).expanduser().resolve(strict=False) if path else None
     result: dict[str, Any] = {
         "schema": "tfi.resource_resolution",
         "address": clean_address,
@@ -43,8 +46,8 @@ def resolve_indexed_resource_address(
         "target_kind": stripped_text(record.get("resource_type")) or "resource",
         "record": record,
         "portal_url": stripped_text(record.get("url")),
-        "resolved_path": str(source_path) if stripped_text(source.get("path")) else "",
-        "exists": filesystem_path(source_path).exists() if stripped_text(source.get("path")) else True,
+        "resolved_path": str(source_path) if source_path is not None else "",
+        "exists": filesystem_path(source_path).exists() if source_path is not None else True,
     }
     if not separator:
         return result

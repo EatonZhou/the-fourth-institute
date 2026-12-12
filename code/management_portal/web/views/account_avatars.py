@@ -77,6 +77,15 @@ def scope(kind: str, target: str) -> dict:
     return {"avatar": avatar_store.scope_avatar_store().read(subject)}
 
 
+def scopes(kind: str, ids: list[str]) -> list:
+    if kind not in avatar_store.SCOPE_KINDS or not isinstance(ids, list) or len(ids) > 100:
+        raise ValueError("invalid scope avatar batch")
+    bindings = avatar_store.get_scope_avatars(kind, ids)
+    if not bindings:
+        raise ValueError("no valid scope avatar identities")
+    return [{"avatar": bindings[target]} if target in bindings else None for target in ids]
+
+
 def image(kind: str, target: str, version: str) -> bytes:
     if kind == "user":
         return user_avatar.user_avatar_store().image(target, version)

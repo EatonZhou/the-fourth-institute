@@ -101,7 +101,7 @@ def verified_lineage_view(
     lineage_state_domains.ensure_metadata(view, lineage)
     from ..principal_hierarchy import project_node_access
     if (view.get("principal_hierarchy") or {}).get("level") == "project":
-        project_node_access(view, resident_catalog.get_catalog().get_many(
+        project_node_access(view, resident_catalog.get_catalog().get_usage_memberships(
             [node["id"] for node in view["nodes"]],
         ), lambda _identifier: is_user_or_resident(actor))
     project_resident_runtime_state(view, actor)

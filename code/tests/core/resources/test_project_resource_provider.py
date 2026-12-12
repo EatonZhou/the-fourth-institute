@@ -223,7 +223,18 @@ def test_project_lookup_does_not_copy_siblings_or_retain_old_fields(monkeypatch)
         return copy.deepcopy(item)
     with monkeypatch.context() as scope:
         scope.setattr(project_registry, "copy", SimpleNamespace(deepcopy=clone))
+        def no_registry_load(*args):
+            raise AssertionError("a point read must not fetch the registry and tag vocabulary")
+        scope.setattr(project_registry, "_read_project_registry", no_registry_load)
+        from management_common import location_records
+        located = []
+        original = location_records.located_record
+        def track(item):
+            located.append(item)
+            return original(item)
+        scope.setattr(location_records, "located_record", track)
         target = project_registry.project(" 31 ")
+        assert located == [items[-1]]
         assert copies == [items[-1]]
     target["tags"].clear()
     assert project_registry.project("31") == items[-1]

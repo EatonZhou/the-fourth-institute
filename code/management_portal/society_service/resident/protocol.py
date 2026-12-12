@@ -44,7 +44,8 @@ _DELIVER_RESIDENT_INPUT_FIELDS = frozenset({
 
 
 def _target(resident_id: str, actor: str) -> resident_domain_common.ResidentRuntimeTarget:
-    return resident_record_domain.resolve_resident_runtime_target(
+    # Conversation operations use the live identity, Family role and session facts.
+    return resident_record_domain.resolve_resident_admission_target(
         resident_id,
         actor,
         require_visible=True,
@@ -221,13 +222,15 @@ def _scan_requests(resident_ids: list[str], actor: str) -> list[dict[str, Any]]:
     The Residents the actor cannot see or manage are left out; the conversations are read together.
     """
     targets = []
-    for resident_id in dict.fromkeys(resident_ids):
+    for record in resident_catalog.get_catalog().get_identity_records(resident_ids):
         try:
-            target = _target(resident_id, actor)
+            resident_record_domain.require_visible_record(record, actor)
         except (KeyError, PermissionError):
             continue
-        if resident_access.can_manage_resident(target.record, actor):
-            targets.append(target)
+        if resident_access.can_manage_resident(record, actor):
+            targets.append(resident_domain_common.ResidentRuntimeTarget(
+                resident_id=record["resident_id"], record=record,
+            ))
     if not targets:
         return []
     repository = resident_conversation_stream.get_repository()
@@ -275,7 +278,7 @@ def _with_conversation_controls(
     response = dict(result)
     if isinstance(response.get("state"), Mapping):
         if target is None:
-            target = resident_record_domain.resolve_resident_runtime_target(resident_id)
+            target = resident_record_domain.resolve_resident_admission_target(resident_id)
         if not state_projected:
             response["state"] = resident_execution_gate.project_states(
                 {target.resident_id: {"state": response["state"]}},
@@ -496,12 +499,17 @@ def _workspace_views(record: Mapping[str, Any]) -> list[dict[str, str]]:
 
 
 def get_resident(resident_id: str, actor: str) -> dict[str, Any]:
-    return _resident_view(_target(resident_id, actor))
+    # GetResident explicitly exposes the current Workspace roots.
+    return _resident_view(resident_record_domain.resolve_resident_runtime_target(
+        resident_id, actor, require_visible=True,
+    ))
 
 
 def get_resident_state(resident_id: str, actor: str) -> dict[str, Any]:
     target = _target(resident_id, actor)
-    snapshots = read_resident_state_snapshots([target.resident_id])
+    snapshots = read_resident_state_snapshots(
+        [target.resident_id], resident_records={target.resident_id: target.record},
+    )
     if target.resident_id not in snapshots:
         raise KeyError(target.resident_id)
     return _with_conversation_controls(
@@ -1029,7 +1037,7 @@ def get_resident_input_state(
         get_portal_access_store().is_service_actor(canonical_actor_id(actor))
     )
     try:
-        target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=require_visible)
+        target = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=require_visible)
     except KeyError:
         # The immutable grant belongs to this input, not to the Resident's live
         # registration. Its sender must still be able to read the retained
@@ -1052,6 +1060,7 @@ def get_resident_input_state(
         )
     return _stored_resident_input_state(
         target.resident_id, message_id, include_progress=include_progress, include_context=include_context,
+        record=target.record,
     )
 
 
@@ -1076,6 +1085,7 @@ def _input_in_context(record: Mapping[str, Any], message_id: str, state: str) ->
 
 def _stored_resident_input_state(
     resident_id: str, message_id: str, *, include_progress: bool = False, include_context: bool = False,
+    record: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read state after the caller's read or cancellation boundary has admitted it."""
     state = resident_conversation_stream.get_repository().input_state(
@@ -1083,7 +1093,8 @@ def _stored_resident_input_state(
         message_id,
     )
     # A Mailbox group member reports its group and follows it (decision_15f7df737ed5).
-    record = resident_record_domain.find_resident_for_admission(resident_id) or {"resident_id": resident_id}
+    if record is None:
+        record = resident_record_domain.find_resident_for_admission(resident_id) or {"resident_id": resident_id}
     projected = resident_mailbox.project_input_state(record, message_id, dict(state))
     if family_facade.is_facade(record):
         return family_facade.project_input_state(
@@ -1114,7 +1125,7 @@ def get_resident_message(
     repository = resident_conversation_stream.get_repository()
     message = repository.message(resident_id, message_id)
     scoped = resident_input_scope.permits_message(repository, resident_id, actor, message_id, message=message or {})
-    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not scoped)
+    target = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
     if message is not None:
         return message
     # A facade's replies are its members' replies, projected (decision_44cf587c1721).
@@ -1510,14 +1521,8 @@ def get_resident_events(
 
 
 def _event_target(resident_id, actor, input_message_id):
-    from ..read_snapshot import read_snapshot_scope
     scoped = bool(input_message_id) and resident_input_scope.permits(resident_id, actor, input_message_id)
-    live = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
-    with read_snapshot_scope():
-        record = resident_record_domain.find_resident(resident_id)
-    if not record:
-        raise KeyError("resident not found")
-    return resident_domain_common.ResidentRuntimeTarget(resident_id=resident_id, record={**record, **live.record})
+    return resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
 
 
 def watch_event_target(resident_id, actor, input_message_id, tail):

@@ -175,6 +175,21 @@ class ResidentRecords:
             for row in rows
         ]
 
+    def context_usage_records(self, resident_ids: list[str]) -> list[dict[str, Any]]:
+        """Canvas pressure uses the last observation, its reset boundary and access facts."""
+        if not resident_ids:
+            return []
+        with self.database.read() as connection:
+            rows = connection.execute("""
+                SELECT r.resident_id, r.personal_owner_id, n.lineage_id,
+                       s.last_token_usage_json, s.last_token_usage_at,
+                       s.last_model_context_window, s.context_reset_at
+                FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id
+                LEFT JOIN resident_sessions s ON s.resident_id=r.resident_id
+                WHERE r.resident_id=ANY(%s)
+            """, (resident_ids,)).fetchall()
+        return [resident_from_row(row) for row in rows]
+
     def forward_records(self, *, resident_id="", lineage_id="", scope_id=""):
         """Read only attached contacts in the selected part of the directory."""
         where, args = "", ()

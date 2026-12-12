@@ -475,7 +475,7 @@ def _function_block_definition_projection(
         project_node_access(
             {"lineage_id": lineage.get("lineage_id"),
              "principal_hierarchy": lineage.get("principal_hierarchy"), "nodes": visible_nodes},
-            resident_catalog.get_catalog().get_many([item["id"] for item in visible_nodes]),
+            resident_catalog.get_catalog().get_usage_memberships([item["id"] for item in visible_nodes]),
             lambda _identifier: is_user_or_resident(actor),
         )
 

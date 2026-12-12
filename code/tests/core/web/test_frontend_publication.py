@@ -125,6 +125,48 @@ def test_published_file_checks_only_indexed_components_and_rejects_redirects(tmp
     assert published_file(tmp_path, relative, name) is None
 
 
+def test_published_code_and_styles_serve_the_same_bytes_without_disk_or_hash(monkeypatch):
+    """发布快照直接提供页面样式和脚本，按原编码、缓存和失效协议响应。"""
+    import hashlib
+    import gzip
+    from urllib.parse import urlsplit
+    from tests.support.portal_response_delivery_test_support import _ResponseHarness
+
+    root = frontend_assets.ROOT
+    monkeypatch.setattr(delivery, '_release', delivery.Publications(root))
+    publication = delivery._release.current()
+    pages = [publication.templates[publication.pages[item]] for item in ('lineage.html', 'login.html')]
+    for data in pages:
+        assert b'/static/portal_components.bundle.css' in data
+        assert b'/static/portal_components_conversation.css' in data
+        assert b'/static/portal_components_queue.css' not in data
+    assert b'/static/hatg_panel.bundle.css' in pages[0]
+    def unexpected(*args):
+        raise AssertionError('static publication fell through to file lookup or digest calculation')
+    urls = ['portal_components.bundle.css', 'hatg_panel.bundle.css', 'portal_identity.js', 'lineage_workbench.mjs']
+    for name in urls:
+        filename = 'static/' + name
+        body = publication.inline[filename]
+        version = 'sha256-' + hashlib.sha256(body).hexdigest()
+        url = '/' + filename + '?portal_v=' + version
+        with monkeypatch.context() as scope, delivery.request():
+            scope.setattr(http_static_files, '_static_fallback_file', unexpected)
+            scope.setattr(http_static_files, 'hashlib', SimpleNamespace(sha256=unexpected))
+            def serve(address, tag=''):
+                req = _ResponseHarness()
+                req.path = address
+                req.headers['If-None-Match'] = tag
+                http_static_files._route_static(req, urlsplit(address), http_static_files._public_content_type)
+                return req
+            first = serve(url)
+            data = first.wfile.getvalue()
+            if first.response_headers.get("Content-Encoding") == "gzip":
+                data = gzip.decompress(data)
+            assert first.status == 200 and data == body
+            assert serve(url, first.response_headers['ETag']).status == 304
+            assert serve(url + 'old').status == 409
+
+
 def test_api_and_release_bypass_without_page_reads(monkeypatch):
     """未触及页面和静态文件的请求不应读取发布清单。"""
     monkeypatch.setattr(delivery, '_release', delivery.Publications(Path('no-such-release')))

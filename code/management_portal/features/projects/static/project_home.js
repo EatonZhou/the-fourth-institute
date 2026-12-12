@@ -66,7 +66,7 @@
       </header>`;
     }
 
-    // "loading" until the full GetProject has counted the Project's resources, then "ready" or "failed".
+    // The resources view completes independently of the summary and team.
     const resourcesReady = () => data.resources_state === "ready";
 
     function statsHtml() {
@@ -302,9 +302,11 @@
           if (resultNode && result) { resultNode.textContent = result; resultNode.hidden = false; }
         });
       }
+      const slots = [...root.querySelectorAll("[data-avatar-id]")];
+      if (!slots.length) return;
       await window.PortalAvatarEditor.loadAssets().catch(() => null);
       if (current !== generation) return;
-      await Promise.all([...root.querySelectorAll("[data-avatar-id]")].map(async slot => {
+      await Promise.all(slots.map(async slot => {
         const avatar = await window.PortalAvatarEditor.read(slot.dataset.avatarKind, slot.dataset.avatarId).catch(() => null);
         if (avatar && current === generation && slot.isConnected) {
           slot.innerHTML = common().avatarHtml(slot.dataset.avatarLabel, avatar, Number(slot.dataset.avatarSize) || 40);
@@ -332,7 +334,7 @@
       // The registry, summary and team come back in a fraction of a second and
       // the page shows them; counting the Project's resources takes a second or
       // more, so the resources and recent changes fill in when it is done.
-      const counted = common().execute("GetProject", { project_id: id });
+      const counted = common().execute("GetProject", { project_id: id, view: "resources" });
       counted.catch(() => null);
       try {
         const [result, researchMap] = await Promise.all([

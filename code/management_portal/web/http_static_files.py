@@ -379,9 +379,14 @@ def _serve_static_file(
     content_type: str,
 ) -> None:
     try:
-        data, content_encoding, version = _cached_static_payload(path, gzip_variant=False)
+        data, _, version = _cached_static_payload(path, gzip_variant=False)
     except OSError:
         return http_responses._send_empty(handler, 404)
+    return _serve_static_bytes(handler, path, content_type, data, version)
+
+
+def _serve_static_bytes(handler, path, content_type, data, version):
+    content_encoding = ""
     gzip_variant = (
         len(data) >= http_responses._RESPONSE_COMPRESSION_MIN_BYTES
         and http_responses._compressible_content_type(content_type)
@@ -456,6 +461,15 @@ def _route_private_static(request, parsed, _actor):
 
 
 def _route_static(request, parsed, content_type):
+    # Route selection and authentication already ran. Only exact, installed
+    # URLs can use the immutable build bytes, never arbitrary manifest paths.
+    publication = frontend_publication.current()
+    if publication is not None:
+        relative = publication.asset_name(parsed.path)
+        if relative in publication.inline:
+            path = publication.root / relative
+            return _serve_static_bytes(request, path, content_type(parsed.path, path),
+                                       publication.inline[relative], publication.files[relative])
     path = _static_fallback_file(parsed.path)
     if path is None:
         return http_responses._send_empty(request, 404)

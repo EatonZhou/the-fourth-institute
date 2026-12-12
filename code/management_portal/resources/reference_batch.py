@@ -2,6 +2,9 @@
 import logging
 from contextlib import ExitStack
 
+from .discovery_store import KINDS
+from .service_index import reference_records
+
 MAX_ADDRESSES = 100
 
 
@@ -27,9 +30,13 @@ def resolve(service, addresses, actor):
 
     unique = dict.fromkeys(a for a in addresses if isinstance(a, str) and a.strip())
     roots = set()
+    grouped = {}
     for address in unique:
         try:
-            roots.add(service.parse_address(address).root_id)
+            parsed = service.parse_address(address)
+            roots.add(parsed.root_id)
+            if parsed.resource_type in KINDS and not parsed.suffix:
+                grouped.setdefault(parsed.resource_type, set()).add(parsed.root_id)
         except ValueError:
             # Upload references and provider-specific addresses still use the single reader.
             continue
@@ -40,7 +47,13 @@ def resolve(service, addresses, actor):
             except Exception as error:
                 logging.getLogger(__name__).warning("resolve failed (%s)", type(error).__name__)
                 # Keep ordinary per-item permission checks if bulk evaluation is unavailable.
-                pass
+            else:
+                if grouped:
+                    try:
+                        scope.enter_context(reference_records(service, grouped, actor))
+                    except Exception as error:
+                        # A bad descriptor or failed provider affects only its own item.
+                        logging.getLogger(__name__).warning("batch projection failed (%s)", type(error).__name__)
         reads = {a: read(a) for a in unique}
         return {"items": [reads[a] if isinstance(a, str) and a in reads else {"status": "missing"}
                           for a in addresses]}

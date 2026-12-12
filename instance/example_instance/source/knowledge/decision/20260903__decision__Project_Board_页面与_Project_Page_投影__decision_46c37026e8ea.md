@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 17
+  number: 18
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-12-12T18:51:50Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -132,7 +132,7 @@ Lineage、Resident、Workspace 和 Family 由团队一节显示，不计入资�
 统计项目下的资源要逐一检查调用者能读的全部资源，是读取中最慢的一步（约半秒）。页面先画出不依赖统计的部分，统计结果随后填入：
 
 - **列表**：`ListProjects` 返回前显示“正在读取项目…”。服务端同时读取团队（SocietyService）和各项目的最近变化（资源索引），耗时取两者中较慢的一个。
-- **项目页**：同时发出 `GetProject`（`include_resources` 为 false）、`GetResearchMap`（`include_outputs` 为 false）和完整的 `GetProject`。前两者到达后立即画出页头、统计中的团队数与 Resident 数、概况、团队和地图卡片；资源总数与最近变化时间显示“…”，资源与最近变化两节显示“正在统计资源…”。完整的 `GetProject` 到达后填入这几处；统计失败时提示刷新页面重试。完整的 `GetProject` 同样同时读取团队和资源统计。
+- **项目页先呈现基本信息。** 并发读取 `GetProject`（`include_resources=false`）、`GetResearchMap`（`include_outputs=false`）和 `GetProject`（`view=resources`）。前两者到达后展示页头、概况、团队和地图卡片。统计请求只查询可见资源，沿用项目授权，跳过团队、摘要文件和头像。等待时显示“正在统计资源…”，随后填入统计和最近变化。统计失败时提示刷新页面重试。
 - **地图页**：见 decision_9d15ae2053c4。
 
 ## Society 中的 Project 菜单

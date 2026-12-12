@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { mount } = require('./message_state_family.cjs');
+const { staticImports } = require('./chat_workspace_bundle.cjs');
 const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
 const drain = () => new Promise(resolve => setImmediate(resolve));
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -13,6 +14,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 async function check(routeScript, options = {}) {
   const app = mount(routeScript, [], options);
   const { window } = app;
+  staticImports(window);
   const calls = [];
   let mode = 'rooms', finishForward, finishResidentLoad, residentOnlyBody;
   window.PortalIdentity = { load: async () => ({ username: 'CASE-A' }), userId: async () => 'CASE-A' };
@@ -48,6 +50,7 @@ async function check(routeScript, options = {}) {
   };
   try {
     const opening = open(true);
+    await drain();
     const overlay = window.document.querySelector('.residentForwardOverlay');
     const dialog = overlay.querySelector('[role="dialog"]');
     const get = selector => {

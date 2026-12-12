@@ -63,3 +63,24 @@ def test_batch_capabilities_keep_validation_and_empty_input(isolated_portal_case
         with pytest.raises(ValueError, match='unregistered resource type'):
             service.capabilities_many(['does_not_exist'])
         assert service.capabilities_many(['device', 'device']) == {'device': service.capabilities('device')}
+
+
+def test_exact_type_and_registration_only_read_selected_states(monkeypatch):
+    """资源类型详情和批量登记只读取所选类型的状态。"""
+    from management_portal.resources.resource_types import ResourceTypes
+
+    types = ResourceTypes()
+    for kind in ("device", "repo", "paper"):
+        types.update(kind, True, actor="fixture")
+    sizes = []
+    rows = types.store.rows
+
+    def observe(*args):
+        result = rows(*args)
+        sizes.append(set(result))
+        return result
+
+    monkeypatch.setattr(types.store, "rows", observe)
+    assert types.get("device")["enabled"]
+    types.require_many(["device", "repo", "device"], registration=True)
+    assert sizes == [{"device"}, {"device", "repo"}]

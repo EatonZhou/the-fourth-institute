@@ -67,7 +67,7 @@ def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
     with get_lineage_data_store().database.read() as connection:
         public_id = connection.execute("SELECT resource_id FROM families WHERE family_id=%s", (family_id,)).fetchone()["resource_id"]
     role_ids = roster["router"] + roster["steward"]
-    role_records = {r["resident_id"]: r for r in resident_catalog.get_catalog().get_many(role_ids)}
+    role_records = {r["resident_id"]: r for r in resident_catalog.get_catalog().get_identity_records(role_ids)}
     has_contact = bool(recipients(facade, creator_only=True))
     roles = []
     for role in ("router", "steward"):

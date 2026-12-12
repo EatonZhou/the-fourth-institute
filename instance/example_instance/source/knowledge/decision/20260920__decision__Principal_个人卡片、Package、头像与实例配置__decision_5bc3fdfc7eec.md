@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-20'
 version:
-  number: 72
+  number: 73
   created_at: "2026-09-20"
   created_by:
     user: ""
     agent: "resident_8be5b285cc4b"
-  updated_at: "2026-12-12T14:52:14Z"
+  updated_at: "2026-12-12T18:51:51Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -150,7 +150,7 @@ User、Resident、Project 和 Lineage 都可以有头像。头像有两种：42 
 
 - **读取头像不经过任何权限判断。** 已登录的观看者可以读取任何 User、Resident、Project 和 Lineage 已有的头像，不看观看者是谁、账号状态如何、能否读取那个对象。`GET /api/account/avatar?principal=<用户名或 resident_id>` 返回 User 或 Resident 的头像；`?project=<Project ID>` 和 `?lineage=<lineage_id>` 返回 `{"avatar": …}`，没有设置时为 `null`。上传的图片通过 `/api/account/avatar/image?<user|resident|project|lineage>=<ID>&v=<版本>` 读取，地址带图片内容的哈希，图片换了地址就换，所以浏览器可以长期缓存（`private, max-age=31536000, immutable`）。只有不带参数读取自己的头像设置（含可选图案列表）需要知道调用者是谁，修改头像需要有效账号。
 - **Resident 只返回已经确定的头像。** 读取不会替还没显示过的 Resident 抽取头像，这时返回 404，页面显示名称首字母。
-- **头像和标题按展示需要读取。** 侧栏与成员表合并同一轮需要的主体头像，去重后每批最多 100 个，按输入顺序匹配结果。已经显示名称的位置可向 `GetDisplayAvatar` 传 `include_title=false`，省去 Resident 个人入口标题查询。省略该参数时保留原有标题行为。用户展开头像编辑器后才读取可选素材。
+- **头像和标题按展示需要读取。** 侧栏、成员表和项目页将同一轮需要的主体、Lineage、Project 头像按类别分别去重，每批最多 100 个，按输入顺序匹配结果。已经显示名称的位置可向 `GetDisplayAvatar` 传 `include_title=false`，省去 Resident 个人入口标题查询。省略该参数时保留原有标题行为。用户展开头像编辑器后才读取可选素材。
 - **Chat 消息头显示发送者的头像。** User 和 Resident 发送的消息在名称前显示头像；Portal 等服务发送的消息只显示首字母，不读取头像。列表渲染时，Chat 将本次需要读取的不同发送者合并为批量请求，每批最多 100 个。已有头像和同一发送者的在途请求继续复用（5 分钟内）。读取失败（如 Portal 重启）时先显示首字母，并在 3、10、30、60 秒后重试，直到成功；图片加载失败同样重试。已经知道的头像在消息重新渲染时直接画出，消息节点保留，不会闪回首字母，也不会重新下载图片。
 
 头像只是外观，与权限和身份配置无关。

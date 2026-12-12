@@ -152,6 +152,49 @@ def test_existing_session_signature_cookie_and_access_remain_valid(isolated):
     assert (keyfile.read_bytes(), keyfile.stat().st_mtime_ns) == before
 
 
+def test_signing_key_is_read_once_and_rotates_without_a_grace_period(isolated, monkeypatch):
+    from management_portal.identity.portal_session_auth import PortalSessionAuthority
+    _, secrets = isolated
+    key = secrets / 'session_signing.key'
+    key.write_bytes(b'A' * 32)
+    verifier = PortalSessionAuthority(key, access_store=access())
+    opened = []
+    original = type(key).open
+    def observe(path, *args, **kwargs):
+        if path == key:
+            opened.append(path)
+        return original(path, *args, **kwargs)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(type(key), 'open', observe)
+        cookie = verifier.issue('alice', max_age=120)
+        for _ in range(50):
+            assert verifier.verify(cookie) == 'alice'
+        assert len(opened) == 1
+    new = secrets / 'new'
+    new.write_bytes(b'B' * 32)
+    new.replace(key)
+    assert not verifier.verify(cookie)
+    cookie = verifier.issue('alice', max_age=120)
+    key.write_bytes(b'C' * 32)
+    assert not verifier.verify(cookie)
+    cookie = verifier.issue('alice', max_age=120)
+    key.write_bytes(b'short')
+    assert not verifier.verify(cookie)
+    key.unlink()
+    assert not verifier.verify(cookie)
+    with pytest.raises(FileNotFoundError):
+        verifier.issue('alice', max_age=120)
+    if sys.platform != 'win32':
+        new.write_bytes(b'D' * 32)
+        key.symlink_to(new)
+        token = verifier.issue('alice', max_age=120)
+        assert verifier.verify(token) == 'alice'
+        alternate = secrets / 'alternate'
+        alternate.write_bytes(b'E' * 32)
+        alternate.replace(new)
+        assert not verifier.verify(token)
+
+
 def test_session_lookup_is_scoped_and_tracks_revocation(isolated_portal_case, monkeypatch):
     """Verify one signed user without loading the account or password directory."""
     from management_common.postgres.database import PostgresConnection

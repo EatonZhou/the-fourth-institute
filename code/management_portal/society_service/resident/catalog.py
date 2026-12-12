@@ -133,6 +133,9 @@ class ResidentCatalog:
     def search_records(self, resident_ids: list[str] | None = None) -> list[dict[str, Any]]:
         return self.state_store.residents.search_records(resident_ids)
 
+    def context_usage_records(self, resident_ids: list[str]) -> list[dict[str, Any]]:
+        return self.state_store.residents.context_usage_records(resident_ids)
+
     def forward_records(self, *, resident_id="", lineage_id="", scope_id=""):
         return self.state_store.residents.forward_records(
             resident_id=resident_id, lineage_id=lineage_id, scope_id=scope_id,

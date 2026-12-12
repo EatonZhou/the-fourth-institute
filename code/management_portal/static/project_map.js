@@ -273,7 +273,7 @@
         state.team = null;
         root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "loading", title: t("正在读取研究地图…"), message: "" });
       }
-      const project = state.project ? null : execute("GetProject", { project_id: projectId, include_resources: false });
+      const project = state.project ? null : execute("GetProject", { project_id: projectId, view: "team" });
       const complete = mapCall("GetResearchMap", { project_id: projectId });
       project?.catch(() => null);
       complete.catch(() => null);

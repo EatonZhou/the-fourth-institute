@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 15
+  number: 16
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:47Z"
+  updated_at: "2026-12-12T18:51:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -159,6 +159,8 @@ SessionAuthority 是签发和验证浏览器会话的服务端组件。版本 1 
 密码摘要、账号资料、Passkey、TOTP 和重置摘要由 `portal_identity` 中对应的关系表保存，`identity_store.IdentityState` 提供各领域的事务入口；Session 校验按数据库修订刷新有效账号集合。
 
 会话签名密钥和 TOTP 加密密钥放在实例根目录的 `secrets/` 下，分别是 `session_signing.key` 和 `two_factor.key`（《Portal 实例协议》），路径由 `portal_session_auth` 统一解析。默认 SessionAuthority 与 Web 使用同一解析入口。
+
+SessionAuthority 只复用同一密钥文件稳定读取的字节。签发和验证都先检查文件标识、修改时间、状态变更时间与长度。密钥变更后重新读取，文件缺失、格式异常或读取不稳定时拒绝使用旧密钥。每次请求仍须验证签名、有效期、账号状态及会话撤销信息。
 
 ## 认证尝试窗口
 

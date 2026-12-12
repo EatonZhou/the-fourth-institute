@@ -53,6 +53,35 @@ def _request(accept=""):
     return SimpleNamespace(headers={"Accept": accept, "Accept-Language": ""})
 
 
+def test_guide_reuses_only_unchanged_public_content(tmp_path, monkeypatch):
+    """重复请求不重新读取、渲染和计算摘要，站点名变化与文件替换即时生效。"""
+    monkeypatch.setattr(guide, "GUIDE_ROOT", tmp_path)
+    monkeypatch.setattr(guide, "site_name", lambda: "Alpha")
+    doc = tmp_path / "agent.md"
+    doc.write_text("## __PORTAL_SITE_NAME__ A", encoding="utf-8")
+    caches = (guide._branded_guide, guide._rendered_guide, guide._markdown_response)
+    initial = [fn.cache_info().misses for fn in caches]
+
+    def read():
+        markdown = guide.guide_source("agent")
+        return guide._rendered_guide("agent", markdown)[0], guide._markdown_response(markdown)[1]
+
+    first = read()
+    assert all(read() == first for _ in range(10))
+    assert [fn.cache_info().misses for fn in caches] == [count + 1 for count in initial]
+    monkeypatch.setattr(guide, "site_name", lambda: "Beta")
+    second = read()
+    assert "Beta A" in second[0] and second[1] != first[1]
+    replacement = tmp_path / "new"
+    replacement.write_text("## __PORTAL_SITE_NAME__ B", encoding="utf-8")
+    replacement.replace(doc)
+    third = read()
+    assert "Beta B" in third[0] and third[1] != second[1]
+    doc.unlink()
+    with pytest.raises(FileNotFoundError):
+        read()
+
+
 def test_agents_get_markdown_and_people_get_the_page(monkeypatch):
     """指南按请求类型提供 Markdown 或网页并支持缓存校验"""
     from management_portal.web import serve_management_portal as portal

@@ -74,29 +74,34 @@
   }
 
   // Sidebar and member lists bind marks synchronously, sometimes in several
-  // containers. Group only new principal reads from this turn.
-  const pendingPrincipals = new Map();
-  function queuePrincipal(id) {
-    if (pendingPrincipals.has(id)) return pendingPrincipals.get(id).promise;
+  // containers. Batch like subjects without mixing kinds or editor refreshes.
+  const pendingAvatars = new Map();
+  function queueAvatar(kind, id) {
+    if (!pendingAvatars.size) queueMicrotask(flushAvatars);
+    if (!pendingAvatars.has(kind)) pendingAvatars.set(kind, new Map());
+    const pending = pendingAvatars.get(kind);
+    if (pending.has(id)) return pending.get(id).promise;
     const entry = {id};
     entry.promise = new Promise((resolve, reject) => Object.assign(entry, {resolve, reject}));
-    if (!pendingPrincipals.size) queueMicrotask(flushPrincipals);
-    pendingPrincipals.set(id, entry);
+    pending.set(id, entry);
     return entry.promise;
   }
 
-  function flushPrincipals() {
-    const entries = [...pendingPrincipals.values()];
-    pendingPrincipals.clear();
-    for (let i = 0; i < entries.length; i += 100) void loadPrincipals(entries.slice(i, i + 100));
+  function flushAvatars() {
+    const groups = [...pendingAvatars];
+    pendingAvatars.clear();
+    for (const [kind, pending] of groups) {
+      const entries = [...pending.values()];
+      for (let i = 0; i < entries.length; i += 100) void loadAvatars(kind, entries.slice(i, i + 100));
+    }
   }
 
-  async function loadPrincipals(entries) {
+  async function loadAvatars(kind, entries) {
     const single = entries.length === 1;
     const query = single ? {id: entries[0].id} : {ids: entries.map(row => row.id)};
     try {
       const result = await window.PortalInstructionClient.execute("GetDisplayAvatar", {
-        kind: "principal", include_title: false, ...query,
+        kind, include_title: false, ...query,
       });
       const rows = single ? [result] : result?.items;
       if (!Array.isArray(rows) || rows.length !== entries.length) throw new Error("Invalid avatar batch");
@@ -116,7 +121,7 @@
     const key = `${kind}:${id}`;
     const field = kind === "resident" || kind === "user" ? "principal" : kind;
     if (fresh || !reads.has(key)) {
-      const request = field === "principal" && !fresh ? queuePrincipal(id)
+      const request = !fresh ? queueAvatar(field, id)
         : window.PortalInstructionClient.execute("GetDisplayAvatar", {kind: field, id, include_title: false});
       const value = request.then(result => result?.avatar || null, error => {
         if (error?.status === 404) return null;

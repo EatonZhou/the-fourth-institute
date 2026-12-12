@@ -10,6 +10,7 @@ import re
 import secrets
 import time
 from pathlib import Path
+from stat import S_ISREG
 
 from management_common.portal.paths import path as portal_path
 from management_common.site.config import read_site_config
@@ -82,6 +83,12 @@ def _b64url_decode(raw: str) -> bytes:
     return base64.urlsafe_b64decode((raw + "=" * (-len(raw) % 4)).encode("ascii"))
 
 
+def _key_stamp(info: os.stat_result) -> tuple:
+    if not S_ISREG(info.st_mode):
+        raise ValueError("Portal session signing key must be a regular file")
+    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size
+
+
 class PortalSessionAuthority:
     def __init__(
         self,
@@ -92,12 +99,30 @@ class PortalSessionAuthority:
         self.cookie_name = session_cookie_name()
         self.signing_key_path = session_signing_key_path() if signing_key_path is None else Path(signing_key_path)
         self.access_store = access_store or get_portal_access_store()
+        self._key_snapshot: tuple[tuple, bytes] | None = None
 
     def _signing_key(self) -> bytes:
-        signing_key = self.signing_key_path.read_bytes()
-        if len(signing_key) < 32:
-            raise ValueError("Portal session signing key must be at least 32 bytes")
-        return signing_key
+        # A key rotation must take effect even within a keep-alive connection.
+        # No TTL or fallback on access failure. Cache only a stable, regular file.
+        path = self.signing_key_path
+        for _ in range(3):
+            # A managed secret may be a link swapped atomically by its owner.
+            # Compare the current target to the opened descriptor.
+            stamp = _key_stamp(path.stat())
+            cached = self._key_snapshot
+            if cached is not None and cached[0] == stamp:
+                return cached[1]
+            with path.open("rb") as source:
+                if _key_stamp(os.fstat(source.fileno())) != stamp:
+                    continue
+                signing_key = source.read()
+                if _key_stamp(os.fstat(source.fileno())) != stamp:
+                    continue
+            if len(signing_key) < 32:
+                raise ValueError("Portal session signing key must be at least 32 bytes")
+            self._key_snapshot = (stamp, signing_key)
+            return signing_key
+        raise ValueError("Portal session signing key changed while reading")
 
     def issue(
         self,

@@ -225,10 +225,10 @@ def _project_record(project_id: str) -> dict[str, Any]:
     target = str(project_id or "").strip()
     if not target:
         raise ValueError("Missing project id.")
-    for item in load_projects_payload().get("projects") or []:
-        if isinstance(item, dict) and str(item.get("id") or "").strip() == target:
-            return item
-    raise KeyError("Project not found.")
+    record = project_registry.project(target)
+    if record is None:
+        raise KeyError("Project not found.")
+    return record
 
 
 def _resolved_project_root(project: dict[str, Any]) -> Path:
@@ -420,54 +420,39 @@ def update_project(
     return canonical_record(project_id, public_record)
 
 
-def project_summary(
-    project_id: str,
-) -> dict[str, Any]:
+def _summary_target(project_id: str) -> tuple[dict[str, Any], Path, Path]:
     project = _project_record(project_id)
-    display_id = str(project.get("id") or "").strip()
-    projects_root = PROJECTS_ROOT.resolve(strict=False)
-    resolved_root = _resolved_project_root(project)
-
-    summary_path = (resolved_root / "summary.md").resolve(strict=False)
-    if not summary_path.is_relative_to(projects_root):
-        raise PermissionError(
-            "Project summary path is outside the projects root."
-        )
-    exists = summary_path.is_file()
-    text = (
-        summary_path.read_text(encoding="utf-8", errors="replace")
-        if exists
-        else ""
-    )
-    return canonical_record(
-        display_id,
-        {
-            "path": str(resolved_root),
-            "summary_path": str(summary_path),
-            "project_type": str(project.get("project_type") or ""),
-            "exists": exists,
-            "text": text,
-        },
-    )
+    root = _resolved_project_root(project)
+    path = (root / "summary.md").resolve(strict=False)
+    if not path.is_relative_to(PROJECTS_ROOT.resolve(strict=False)):
+        raise PermissionError("Project summary path is outside the projects root.")
+    return project, root, path
 
 
-def save_project_summary(
-    project_id: str,
-    text: str,
-) -> dict[str, Any]:
-    payload = project_summary(project_id)
-    summary_path = Path(str(payload.get("summary_path") or "")).resolve(
-        strict=False
-    )
-    projects_root = PROJECTS_ROOT.resolve(strict=False)
-    if not summary_path.is_relative_to(projects_root):
-        raise PermissionError(
-            "Project summary path is outside the projects root."
-        )
-    if not summary_path.parent.is_dir():
+def _summary_record(project: dict[str, Any], root: Path, path: Path, text: str | None) -> dict[str, Any]:
+    return canonical_record(project["id"], {
+        "path": str(root),
+        "summary_path": str(path),
+        "project_type": str(project.get("project_type") or ""),
+        "exists": text is not None,
+        "text": text or "",
+    })
+
+
+def project_summary(project_id: str) -> dict[str, Any]:
+    project, root, path = _summary_target(project_id)
+    text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+    return _summary_record(project, root, path, text)
+
+
+def save_project_summary(project_id: str, text: str) -> dict[str, Any]:
+    project, root, path = _summary_target(project_id)
+    if not path.parent.is_dir():
         raise FileNotFoundError("Project directory not found.")
-    summary_path.write_text(str(text or ""), encoding="utf-8")
-    return project_summary(project_id)
+    body = str(text or "")
+    path.write_text(body, encoding="utf-8")
+    # Match read_text's universal newlines without reading the file we just wrote.
+    return _summary_record(project, root, path, body.replace("\r\n", "\n").replace("\r", "\n"))
 
 
 def install_mutation_provider(service: "ResourceService") -> None:

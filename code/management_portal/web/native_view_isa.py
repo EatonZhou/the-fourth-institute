@@ -73,7 +73,7 @@ def display_avatar(inv):
         raise ValueError("supply exactly one of id or ids")
     if "ids" in args:
         if kind != "principal":
-            raise ValueError("ids requires kind principal")
+            return {"items": account_avatars.scopes(kind, args["ids"])}
         return {"items": account_avatars.principals(args["ids"], include_title=include_title)}
     target = args["id"]
     if not isinstance(target, str) or not target:

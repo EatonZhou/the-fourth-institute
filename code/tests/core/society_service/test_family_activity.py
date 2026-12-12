@@ -32,10 +32,19 @@ def family(facade, monkeypatch):
     install_directory_owners()
     source_states = {}
     repo._fixture_activity_states = source_states
-    live_states = repo.projection.states
-    monkeypatch.setattr(repo.projection, "states", lambda ids: {
-        rid: copy.deepcopy(source_states.get(rid, value)) for rid, value in live_states(ids).items()
-    })
+    # Both member state and the facade snapshot read the same live facts.
+    live_states = repo.projection._states
+
+    def fixture_states(ids, *, include_snapshot):
+        result = live_states(ids, include_snapshot=include_snapshot)
+        for rid in result.keys() & source_states.keys():
+            if include_snapshot:
+                result[rid]["state"] = copy.deepcopy(source_states[rid])
+            else:
+                result[rid] = copy.deepcopy(source_states[rid])
+        return result
+
+    monkeypatch.setattr(repo.projection, "_states", fixture_states)
     for rid in (ROUTER, STEWARD, MEMBER, DELETED, INNER):
         record = copy.deepcopy(facade)
         record.update(resident_id=rid, family={})
@@ -125,14 +134,10 @@ def test_family_activity_tracks_queue_idle_and_nested_members_once(family, monke
     instance['family']['members'].append(INNER)
     definition['function_blocks'].append({'id': 'fbi_inner', 'family': {'facade': INNER, 'members': [MEMBER, rid]}})
     store = family_activity.get_lineage_data_store()
-    read_residents = store.residents_by_id
-    catalog_reads = []
-    def only_requested_facade(ids):
-        requested = list(ids)
-        assert requested == [rid], 'the Family walk must not project members\' Workspaces'
-        catalog_reads.append(requested)
-        return read_residents(requested)
-    monkeypatch.setattr(store, 'residents_by_id', only_requested_facade)
+    def forbidden(ids):
+        pytest.fail("Family display activity must not assemble Workspace records")
+
+    monkeypatch.setattr(store, 'residents_by_id', forbidden)
     put_state(repo, MEMBER, 'running', queued=2)
     put_state(repo, ROUTER, 'running')
     assert repo.current_projection(DELETED)['state']['queued_count'] == 9
@@ -146,7 +151,6 @@ def test_family_activity_tracks_queue_idle_and_nested_members_once(family, monke
     assert activity() == {'work_state': 'idle', 'running_count': 0, 'queued_count': 0}
     put_state(repo, rid, 'queued', queued=1)
     assert activity() == {'work_state': 'queued', 'running_count': 0, 'queued_count': 1}
-    assert catalog_reads  # The facade's execution gate still reads its own record.
 
 
 def test_unrelayed_member_state_changes_refresh_the_facade(family):

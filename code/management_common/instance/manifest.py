@@ -254,13 +254,20 @@ class InstanceManifest:
         return canonical.as_posix()
 
     def site_settings(self) -> dict:
+        return deepcopy(self._site_document())
+
+    def site_setting(self, key: str, default=None):
+        """Project one setting without copying other features' configuration."""
+        return deepcopy(self._site_document().get(key, default))
+
+    def _site_document(self) -> dict:
         path = self.root / "site.json"
         for _ in range(3):
             info = path.lstat()
             if not S_ISREG(info.st_mode):
                 raise ValueError("Site settings must be a regular file, not a symbolic link")
             try:
-                return deepcopy(_site_settings(path, _site_stamp(info)))
+                return _site_settings(path, _site_stamp(info))
             except _SiteChanged:
                 continue
         raise ValueError("Site settings changed while reading")

@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from management_common.knowledge.resource_types import MUTABLE_RESOURCE_TYPES
 from .errors import ResourceVersionConflict
+from .collaboration_registry import RESOURCE_TYPES as COLLABORATION_TYPES
 from .registry_store import get_registry_store
 from .registry_directory_records import locations
 from .address import ResourceAddress
@@ -257,10 +258,14 @@ def reference(
     if resolved.get("exists") is False:
         raise KeyError(parsed.value)
 
-    try:
-        indexed = service.get(parsed.root_id, actor=actor)
-    except (KeyError, RuntimeError, ValueError):
-        indexed = {}
+    if not parsed.suffix and parsed.resource_type in COLLABORATION_TYPES:
+        # These root resolvers return the authorized descriptor record itself.
+        indexed = resolved["record"]
+    else:
+        try:
+            indexed = service.get(parsed.root_id, actor=actor)
+        except (KeyError, RuntimeError, ValueError):
+            indexed = {}
     candidate = (
         dict(resolved.get("record"))
         if isinstance(resolved.get("record"), Mapping)

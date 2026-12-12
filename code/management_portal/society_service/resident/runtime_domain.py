@@ -292,7 +292,7 @@ def resident_title_map(
     }
     records = {
         resident_domain_common.record_resident_id(record): record
-        for record in resident_catalog.get_catalog().get_many(exact_ids)
+        for record in resident_catalog.get_catalog().search_records(list(exact_ids))
     }
     return {
         identity: str(records[identity[1] or identity[0]].get("title") or identity[1] or identity[0])

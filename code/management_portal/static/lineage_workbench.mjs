@@ -244,12 +244,8 @@ export default (async () => {
         residentSidebarPendingText: (...args) => residentSidebarPendingText(...args),
       });
 
-      const lineageModules = window.PortalLineageWorkbenchModules;
-      if (!lineageModules?.createWatchboard) {
-        throw new Error("Society 工作台模块加载失败");
-      }
       let terminalController = null;
-      const watchboardController = lineageModules.createWatchboard({
+      const watchboardController = PortalLineageWorkbenchChatDetail.createWatchboard({
         state,
         getChatElement: chatElement,
         getElementById: $id,
@@ -1145,7 +1141,9 @@ export default (async () => {
       }
 
       let personalWorkspaces = null;
-      function showPersonalWorkspaces() {
+      async function showPersonalWorkspaces() {
+        await import("/static/portal_personal_workspaces.js");
+        if (state.sideView !== "workspaces") return;
         const root = $id("personalWorkspaces");
         if (!root) return;
         if (personalWorkspaces?.root !== root) {
@@ -1189,7 +1187,11 @@ export default (async () => {
         document.querySelectorAll("[data-side-panel]").forEach(panel => {
           panel.classList.toggle("active", panel.dataset.sidePanel === next);
         });
-        if (next === "workspaces") showPersonalWorkspaces();
+        if (next === "workspaces" && !openingResource) {
+          void Promise.resolve(showPersonalWorkspaces()).catch(error => {
+            if (state.sideView === next) window.PortalUI.toast(window.PortalUI.errorMessage("工作区", error), "error");
+          });
+        }
         if (!viewChanged) {
           return;
         }
@@ -1332,6 +1334,7 @@ export default (async () => {
         chatSelectionContextController?.destroy?.();
         chatSelectionContextController = null;
         watchboardController.destroy();
+        personalWorkspaces?.controller.destroy();
         chatroomRefreshCoordinator.destroy();
         unsubscribeConversations();
         currentLineageActivityRail()?.destroy?.();

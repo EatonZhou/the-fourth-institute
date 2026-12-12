@@ -46,7 +46,7 @@ def project_states(snapshots, *, resident_records=None):
         return snapshots
     records = resident_records
     if records is None:
-        records = {r['resident_id']: r for r in resident_catalog.get_catalog().get_many(list(snapshots))}
+        records = {r['resident_id']: r for r in resident_catalog.get_catalog().get_identity_records(snapshots)}
     gates, targets = {}, {}
     for rid, snapshot in snapshots.items():
         if snapshot['state'].get('intake_state') == 'closed':

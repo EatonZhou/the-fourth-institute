@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T19:21:54Z"
+  updated_at: "2026-12-12T18:51:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -93,7 +93,8 @@ Project 的资源操作由 ResourceService 执行（decision_898b8911a2ff 的“
 
 **读取 Project 的登记信息、`summary.md`、团队、各类资源的数量和最近修改的资源。**
 
-- 参数：`project_id`；`include_resources`（可选，默认 true）。为 false 时不统计项目下的资源，`resource_counts` 与 `recent_changes` 为空：统计要逐一检查调用者能读的资源，是这条指令最慢的部分，只需登记信息与团队的读取跳过它。
+- `project_id` 指定项目。默认返回下列全部字段。可选的 `include_resources=false` 省略统计，`resource_counts` 和 `recent_changes` 分别为空对象和空数组。
+- 按需读取可传 `view`，与 `include_resources` 互斥。`team` 只返回 `project` 和 `team`，前者只含 `resource_id`、`status`、`project_type`、`description`、`ddl`、`tags` 和 `avatar`。`resources` 只返回 `resource_counts` 和 `recent_changes`。两种读取都校验项目权限，均跳过摘要文件。
 - 结果：
   - `project`：项目的资源记录，另带 `status`、`project_type`、`description`、`ddl` 与 `tags`；
   - `summary`：`summary.md` 的内容，不存在时标明；
@@ -206,7 +207,7 @@ Which Resident 推荐的功能开关由当前目标 Resident 所属 Lineage 中�
 | --- | --- |
 | `CreateProject` | `project_id`、`project_type`、`description`、`status`、`ddl`、`tags`、`language` |
 | `ListProjects` | 无 |
-| `GetProject` | `project_id`、`include_resources` |
+| `GetProject` | `project_id`、`include_resources`、`view` |
 | `UpdateProject` | `project_id`、`changes` |
 | `DeleteProject` | `project_id` |
 | `GetProjectDeletion` | `project_id` |

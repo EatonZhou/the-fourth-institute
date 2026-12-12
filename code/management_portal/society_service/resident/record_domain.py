@@ -549,6 +549,18 @@ def find_resident_for_admission(resident_id: str) -> dict | None:
         return None
 
 
+def require_visible_record(record: dict[str, Any], actor: str, *, delivery: bool = False) -> None:
+    """Authorize the exact live row, whether loaded separately or in a batch."""
+    actor_id = canonical_actor_id(actor)
+    reaches = _resident_deliverable_to_actor if delivery else _resident_visible_to_actor
+    if not reaches(record, actor_id):
+        if not actor_can_manage_residents(actor_id):
+            raise PermissionError("需要已登录的 User 或 Resident")
+        # Keep a personal AMA unknown to anyone without access.
+        raise KeyError("resident not found")
+    require_resident_registration_ready(record)
+
+
 def resolve_resident_admission_target(
     resident_id: str, actor: str = "", *, require_visible: bool = False, delivery: bool = False,
 ) -> resident_domain_common.ResidentRuntimeTarget:
@@ -558,12 +570,7 @@ def resolve_resident_admission_target(
     if not record:
         raise KeyError("resident not found")
     if require_visible:
-        reaches = _resident_deliverable_to_actor if delivery else _resident_visible_to_actor
-        if not reaches(record, canonical_actor_id(actor)):
-            if not actor_can_manage_residents(canonical_actor_id(actor)):
-                raise PermissionError("需要已登录的 User 或 Resident")
-            raise KeyError("resident not found")
-        require_resident_registration_ready(record)
+        require_visible_record(record, actor, delivery=delivery)
     return resident_domain_common.ResidentRuntimeTarget(resident_id=exact_id, record=record)
 
 
@@ -589,17 +596,8 @@ def resolve_resident_runtime_target(
     exact = find_resident(exact_id)
     if not exact:
         raise KeyError("resident not found") from None
-    reaches = _resident_deliverable_to_actor if delivery else _resident_visible_to_actor
-    if require_visible and not reaches(
-        exact,
-        canonical_actor_id(actor),
-    ):
-        if not actor_can_manage_residents(canonical_actor_id(actor)):
-            raise PermissionError("需要已登录的 User 或 Resident")
-        # Like a denied ISA read: a personal AMA stays unknown to whoever may not read it.
-        raise KeyError("resident not found")
     if require_visible:
-        require_resident_registration_ready(exact)
+        require_visible_record(exact, actor, delivery=delivery)
     return resident_domain_common.ResidentRuntimeTarget(
         resident_id=exact_id,
         record=exact,

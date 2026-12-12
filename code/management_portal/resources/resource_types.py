@@ -61,9 +61,14 @@ class ResourceTypeStateStore:
                     updated_at timestamptz NOT NULL, updated_by text NOT NULL)""")
             self._ready = True
 
-    def rows(self) -> dict[str, dict[str, Any]]:
+    def rows(self, kinds: Iterable[str] | None = None) -> dict[str, dict[str, Any]]:
+        query = f'SELECT * FROM {self.table}'
+        params = ()
+        if kinds is not None:
+            query += ' WHERE type = ANY(%s)'
+            params = (list(kinds),)
         with self.database.read() as connection:
-            return {row['type']: dict(row) for row in connection.execute(f'SELECT * FROM {self.table}').fetchall()}
+            return {row['type']: dict(row) for row in connection.execute(query, params).fetchall()}
 
     def update(self, kind: str, enabled: bool, expected_version: int | None, actor: str) -> dict:
         with self.database.transaction() as connection:
@@ -91,10 +96,12 @@ class ResourceTypes:
         self.units = units
 
     def all(self) -> dict[str, dict]:
-        rows = self.store.rows()
+        return self._states(self.identity.declarations, self.store.rows())
+
+    def _states(self, declarations, rows):
         units = deployed_units() if self.units is None else self.units
         result = {}
-        for kind, declaration in self.identity.declarations.items():
+        for kind, declaration in declarations.items():
             row = rows.get(kind, {})
             installed = declaration['unit'] in units
             enabled = installed and bool(row.get('enabled', declaration['enabled_by_default']))
@@ -104,8 +111,8 @@ class ResourceTypes:
         return result
 
     def get(self, kind: str) -> dict:
-        self.identity.declaration(kind)
-        return self.all()[kind]
+        declaration = self.identity.declaration(kind)
+        return self._states({kind: declaration}, self.store.rows([kind]))[kind]
 
     def enabled_types(self) -> frozenset[str]:
         return frozenset(kind for kind, row in self.all().items() if row['enabled'])
@@ -120,7 +127,7 @@ class ResourceTypes:
         units = deployed_units() if self.units is None else self.units
         # Existing resources remain resolvable when registration is disabled.
         # Only registration consumes mutable enablement state.
-        rows = self.store.rows() if registration else {}
+        rows = self.store.rows(declarations) if registration else {}
         for kind, declaration in declarations.items():
             if declaration['unit'] not in units:
                 raise ResourceTypeError('resource_type.not_installed', f'{kind}: not_installed')

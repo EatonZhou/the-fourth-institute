@@ -240,11 +240,18 @@ class CollaborationDescriptorStore:
             raise KeyError(resource_id)
         return self.normalize(stored, expected_id=clean_id)
 
+    def discovery_batch(self, grouped):
+        """Fetch only the requested discovery rows, plus deletions pending cleanup."""
+        documents = {}
+        for kind, ids in grouped.items():
+            documents.update(self._registry.get_many(kind, ids))
+        retired = self._retired_ids(rid for ids in grouped.values() for rid in ids)
+        return documents, retired
+
     def resident_descriptors(self, ids):
         """Read the requested Resident descriptors with their current owner and title."""
         records = {}
-        documents = self._registry.get_many("resident", ids)
-        retired = self._retired_ids(documents)
+        documents, retired = self.discovery_batch({"resident": tuple(ids)})
         for rid, raw in documents.items():
             if rid in retired:
                 continue

@@ -197,6 +197,27 @@ def test_project_overview_counts_resources_and_lists_recent_changes_without_the_
     assert "state" not in result
 
 
+def test_project_projections_exclude_unused_team_summary_and_resource_reads(monkeypatch):
+    """项目页的第二次读取不再装配团队和摘要，地图不读文件或统计资源。"""
+    from management_portal.resources.providers import project as provider
+    from management_portal.hatg.contracts import InstructionError
+    index = Index([project("Demo"), resource("paper_000000000001", "paper", ["Demo"], "2026-10-01")], {})
+    calls = use(monkeypatch, index, {"Demo": team()})
+    def unexpected(*args, **kwargs):
+        raise AssertionError("unrequested content")
+    monkeypatch.setattr(provider, "project_summary", unexpected)
+    monkeypatch.setattr(index, "projection_state", unexpected)
+    counts = resource_isa.get_project(invocation(project_id="Demo", view="resources"))
+    assert calls == [] and set(counts) == {"resource_counts", "recent_changes"}
+    assert counts["resource_counts"] == {"paper": 1}
+    monkeypatch.setattr(index, "query", unexpected)
+    info = resource_isa.get_project(invocation(project_id="Demo", view="team"))
+    assert len(calls) == 1 and set(info) == {"project", "team"}
+    assert info["project"]["description"] == "Demo description" and "attributes" not in info["project"]
+    with pytest.raises(InstructionError):
+        resource_isa.get_project(invocation(project_id="Demo", view="team", include_resources=False))
+
+
 def test_project_reads_get_team_on_the_request_thread(monkeypatch):
     import threading
 

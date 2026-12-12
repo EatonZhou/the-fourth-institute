@@ -76,6 +76,39 @@ def test_document_uses_built_graph_and_resolves_edits_before_rebuild(tmp_path, m
         assert static._version_static_asset_urls(html) == rendered
 
 
+def test_chat_bundle_matches_inputs_and_keeps_delayed_imports(tmp_path):
+    """聊天组件只在输入完全一致时合并。动态入口和共享模块独立交付。"""
+    from scripts.build_portal_module_graph import output
+
+    entry = 'static/portal_chat_workspace.mjs'
+    source = Path(__file__).resolve().parents[3] / 'management_portal'
+    artifact = 'web/chat_workspace_bundle.mjs'
+    bundle = (source / artifact).read_bytes()
+    header, _, payload = bundle.partition(b'\n')
+    files = json.loads(header.removeprefix(b'// Chat '))['inputs']
+    assert 'static/chat_workspace_forward_dialog.mjs' not in files
+    assert not any(route.phase == "public" and route.path == '/' + entry for route in static.routes())
+    for name in [*files, artifact]:
+        target = tmp_path / name
+        target.parent.mkdir(exist_ok=True, parents=True)
+        target.write_bytes((source / name).read_bytes())
+
+    graph = json.loads(output(tmp_path, {})[1])
+    code = graph['documents']['inline'][entry].encode()
+    assert code == payload
+    digest = 'sha256-' + hashlib.sha256(code).hexdigest()
+    assert graph['documents']['files'][entry] == digest
+    edges = graph['modules'][digest]
+    assert './portal_ui_primitives.js' in edges['imports']
+    assert '/static/chat_workspace_forward_dialog.mjs' in edges['dynamic']
+    assert not any(name.startswith('./chat_workspace_') for name in edges['imports'])
+
+    changed = tmp_path / 'static/chat_workspace_composer.mjs'
+    changed.write_bytes(changed.read_bytes() + b'\n// source edit')
+    fallback = json.loads(output(tmp_path, {})[1])['documents']
+    assert fallback['inline'][entry].encode() == (source / entry).read_bytes()
+
+
 def test_graph_contains_only_shipped_assets_and_current_dictionaries(tmp_path):
     from scripts.build_portal_module_graph import output
 

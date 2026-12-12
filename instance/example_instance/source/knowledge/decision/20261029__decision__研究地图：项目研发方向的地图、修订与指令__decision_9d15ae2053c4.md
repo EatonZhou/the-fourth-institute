@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 11
+  number: 12
   created_at: "2026-10-29"
   created_by:
     user: "weihao"
     agent: "resident_dbfb834a0539"
-  updated_at: "2026-12-05T19:22:02Z"
+  updated_at: "2026-12-12T18:51:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -81,7 +81,7 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 项目页上的“研究地图”卡片显示地图缩略图、各姿态的方向数和最近修订，点开进入地图页 `/projects?project=<项目>&view=map`；方向链接 `/projects?direction=<方向 ID>` 解析出所属项目后打开同一页并选中这个方向。地图页右侧仍是 Project Resident 的对话，选中方向时，发出的消息附带这个方向的内容，Resident 知道人在说哪条路线。
 
-打开地图页时，页面先以 `GetResearchMap`（`include_outputs` 为 false）读出方向树并立即画出；同时读取项目信息（`GetProject`，`include_resources` 为 false，供团队与对话侧栏使用）和带产出的完整地图。完整地图到达后补上各方向的产出数和“最近有新产出”的亮度；它的修订号比已画出的地图旧时不采用。
+打开地图页时，页面先以 `GetResearchMap`（`include_outputs` 为 false）读出方向树并立即画出；同时读取项目信息（`GetProject`，`view=team`，供团队与对话侧栏使用，跳过摘要文件和资源统计）和带产出的完整地图。完整地图到达后补上各方向的产出数和“最近有新产出”的亮度；它的修订号比已画出的地图旧时不采用。
 
 画布以项目目标为中心，方向按树排成同心环：每棵子树按叶子数分得一段圆周，人拖动过的方向停在保存的位置。方向的样子表达人的判断和团队的动静：
 

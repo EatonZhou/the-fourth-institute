@@ -4,6 +4,7 @@ The output is private build metadata; it never grants public asset access.
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -18,25 +19,72 @@ def output(root: Path, generated: dict[Path, bytes]) -> tuple[Path, bytes]:
     # assets from its feature's page directory. Exclude obsolete generated
     # dictionaries: the builder prunes them after producing this metadata.
     roots = [root / 'static', *root.glob('features/*/static'), *root.glob('features/*/page')]
-    translations = root / 'static/translations'
-    sources = {path for folder in roots for path in folder.rglob('*')
-               if path.suffix in {'.js', '.mjs'} and not path.is_relative_to(translations)}
-    sources.update(path for path in generated if path.suffix in {'.js', '.mjs'}
-                   and any(path.is_relative_to(folder) for folder in roots))
     modules = {}
-    digests = {}
-    for path in sorted(sources):
-        data = generated[path] if path in generated else path.read_bytes()
-        digest = 'sha256-' + hashlib.sha256(data).hexdigest()
-        digests[path] = digest
-        modules[digest] = module_edges(data)
-    documents = document_inputs(root, roots, generated, digests)
+    documents = document_inputs(root, roots, generated, modules)
+    _compiled_chat(root, documents, modules)
     data = json.dumps({'schema': 'portal.module-graph.v1', 'modules': modules,
                        'documents': documents}, sort_keys=True, separators=(',', ':')).encode()
     return root / 'web/module_graph.json', data
 
 
-def document_inputs(root, roots, generated, digests):
+def _compiled_chat(root, documents, modules):
+    """Use the private ESM output only when all inputs match this snapshot.
+
+    A partial installation or a newer source tree can serve its normal modules.
+    The public route policy and Dev source paths are not changed by this step.
+    """
+    entry = 'static/portal_chat_workspace.mjs'
+    bundle = root / 'web/chat_workspace_bundle.mjs'
+    files = documents['files']
+    if entry not in files or not bundle.is_file():
+        return
+    head, _, source = bundle.read_bytes().partition(b'\n')
+    metadata = json.loads(head.removeprefix(b'// Chat '))
+    inputs = metadata['inputs']
+    if entry not in inputs or any(files.get(name) != digest for name, digest in inputs.items()):
+        return
+    digest = 'sha256-' + hashlib.sha256(source).hexdigest()
+    files[entry] = digest
+    documents['inline'][entry] = source.decode('utf-8')
+    # The minifier may place multiple imports on a single line.
+    modules[digest] = metadata['edges']
+
+
+# Explicit, ordered CSS runs shared across templates. Keep the conversation
+# sheet separate: the on-demand inbox loader looks for its own link.
+_STYLE_GROUPS = {
+    'portal_components': ('', '_markdown', '_chat_frame', '_messages', '_composer',
+                          '_queue', '_resource_chips', '_agent_inbox', '_turn_cards'),
+    'hatg_panel': ('', '_edges', '_nodes', '_navigation', '_library', '_inspector',
+                   '_relations', '_dialogs', '_responsive', '_effect_scripts'),
+}
+
+
+def _group_styles(root, files, inline, templates):
+    policy = root / 'web/public_static.json'
+    if not policy.is_file():
+        return
+    public = set(json.loads(policy.read_bytes())['paths'])
+    for group, suffixes in _STYLE_GROUPS.items():
+        name = f'static/{group}.bundle.css'
+        parts = [f'static/{group}{suffix}.css' for suffix in suffixes]
+        if '/' + name not in public or not all(part in inline for part in parts):
+            continue
+        if name in files or any('/' + part not in public for part in parts):
+            raise ValueError(f'Invalid public stylesheet group: {name}')
+        if any(re.search(r'@(import|charset|namespace)\b', inline[part], re.I) for part in parts):
+            continue
+        # A different order, media query or intervening element must stay intact.
+        pattern = re.compile(r'\s*(?:<!-- release-peer -->)?'.join(
+            re.escape(f'<link rel="stylesheet" href="/{part}" />') for part in parts))
+        link = f'<link rel="stylesheet" href="/{name}" />'
+        for page, source in templates.items():
+            templates[page] = pattern.sub(link, source)
+        inline[name] = '\n'.join(inline[part] for part in parts)
+        files[name] = 'sha256-' + hashlib.sha256(inline[name].encode()).hexdigest()
+
+
+def document_inputs(root, roots, generated, modules):
     """Private inputs for assembling Web pages, never a list of public routes.
 
     Keep paths relative to the snapshot. Generated outputs may not yet exist
@@ -47,22 +95,28 @@ def document_inputs(root, roots, generated, digests):
     scripts = {'static/portal_site.js', 'static/portal_page_boot.js',
                'static/portal_translation_manifest.json'}
     for folder in roots:
+        owner = folder.resolve()
         paths = {p for p in folder.rglob('*') if p.is_file() and not p.is_relative_to(translations)}
         paths.update(p for p in generated if p.is_relative_to(folder))
         for path in paths:
-            if path not in generated and not path.resolve().is_relative_to(folder.resolve()):
+            if path not in generated and not path.resolve().is_relative_to(owner):
                 raise ValueError(f'Frontend file outside its asset directory: {path}')
             name = path.relative_to(root).as_posix()
-            if path not in digests or name in scripts or name.endswith('.entry.json'):
-                data = generated[path] if path in generated else path.read_bytes()
-                if name in scripts or name.endswith('.entry.json'):
-                    inline[name] = data.decode('utf-8')
-                if path not in digests:
-                    digests[path] = 'sha256-' + hashlib.sha256(data).hexdigest()
-            files[name] = digests[path]
+            data = generated[path] if path in generated else path.read_bytes()
+            digest = 'sha256-' + hashlib.sha256(data).hexdigest()
+            files[name] = digest
+            if path.suffix in {'.js', '.mjs'}:
+                modules[digest] = module_edges(data)
+            # Bind source bytes to the digest in this same atomic publication.
+            # Keep large vendor assets on the existing bounded file cache.
+            if (name in scripts or name.endswith('.entry.json')
+                    or (path.suffix in {'.js', '.mjs', '.css'} and 'vendor' not in path.relative_to(root).parts
+                        and len(data) <= 512 * 1024)):
+                inline[name] = data.decode('utf-8')
     for folder in (root / 'web/templates', *root.glob('features/*/templates')):
         for path in folder.rglob('*.html'):
             if not path.resolve().is_relative_to(folder.resolve()):
                 raise ValueError(f'Frontend template outside its directory: {path}')
             templates[path.relative_to(root).as_posix()] = path.read_bytes().decode('utf-8')
+    _group_styles(root, files, inline, templates)
     return {'files': files, 'inline': inline, 'templates': templates}

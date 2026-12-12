@@ -1,4 +1,3 @@
-import PortalCodeEditor from "./portal_code_editor.mjs";
 export default (() => {
   "use strict";
 
@@ -44,6 +43,8 @@ export default (() => {
       applyPreviewWordWrap();
       renderPreviewActions();
       try {
+        const { default: PortalCodeEditor } = await import("/static/portal_code_editor.mjs");
+        if (!isCurrent()) return;
         const editor = await PortalCodeEditor.mount({
           root: editorRoot,
           statusBar: true,

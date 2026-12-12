@@ -27,7 +27,6 @@ import PortalChatWorkspaceQuestionCards from "./chat_workspace_question_cards.mj
 import PortalChatWorkspaceResidentMessages from "./chat_workspace_resident_messages.mjs";
 import PortalChatWorkspaceReadObserver from "./chat_workspace_read_observer.mjs";
 import PortalChatWorkspaceFamilyStatus from "./chat_workspace_family_status.mjs";
-import PortalChatWorkspaceForwardDialog from "./chat_workspace_forward_dialog.mjs";
 import PortalChatWorkspaceSearch from "./chat_workspace_search.mjs";
 import PortalChatWorkspaceResidentWorkspace from "./chat_workspace_resident_workspace.mjs";
 export default (function () {
@@ -169,11 +168,19 @@ export default (function () {
     escapeHtml, footerTime, sessionRestartActive,
   });
 
-  const {
-    openResidentForwardDialog,
-  } = PortalChatWorkspaceForwardDialog.createForwardDialog({
-    escapeHtml,
-  });
+  let forwardDialog;
+  async function openResidentForwardDialog(items, options) {
+    if (!forwardDialog) {
+      try {
+        const { default: module } = await import("/static/chat_workspace_forward_dialog.mjs");
+        forwardDialog ??= module.createForwardDialog({ escapeHtml });
+      } catch (error) {
+        window.PortalUI.toast(window.PortalUI.errorMessage("转发", error), "error");
+        return false;
+      }
+    }
+    return forwardDialog.openResidentForwardDialog(items, options);
+  }
 
   const { createConversationSearch } = PortalChatWorkspaceSearch;
 

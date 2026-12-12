@@ -190,16 +190,10 @@ def test_context_pressure_query_does_not_rebuild_resident_runtime_projection(
         },
     )
     class Catalog:
-        def get_many(self, resident_ids):
+        def context_usage_records(self, resident_ids):
             return [record] if resident_id in resident_ids else []
 
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: Catalog())
-    monkeypatch.setattr(
-        business_fact_views,
-        'canonical_views',
-        lambda records, **_kwargs: [dict(item) for item in records],
-    )
-
     monkeypatch.setattr(
         resident_conversation_stream.ResidentConversationRepository,
         "read_messages",
@@ -233,7 +227,7 @@ def test_user_message_count_batch_uses_database_facts_without_transcript(
     }
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda _resident_id: record)
     class Catalog:
-        def get_many(self, resident_ids):
+        def search_records(self, resident_ids):
             return [record] if resident_id in resident_ids else []
 
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: Catalog())

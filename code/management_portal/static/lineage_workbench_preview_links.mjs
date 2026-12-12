@@ -156,9 +156,12 @@ export default (() => {
       if (!isCurrent()) return false;
       setSideView("workspaces", { userInitiated: true, openingResource: true });
       currentLineageWorkbench()?.focusPanel("navigation");
-      let resolved;
+      let resolved, workspaces;
       try {
-        resolved = await window.PortalInstructionClient.execute("ResolveResource", {address: workspaceId});
+        [resolved, workspaces] = await Promise.all([
+          window.PortalInstructionClient.execute("ResolveResource", { address: workspaceId }),
+          showPersonalWorkspaces(),
+        ]);
       } catch (error) {
         if (!isCurrent()) return false;
         if (error?.status === 404 || error?.status === 403) {
@@ -166,12 +169,12 @@ export default (() => {
         }
         throw error;
       }
-      if (!isCurrent()) return false;
+      if (!workspaces || !isCurrent()) return false;
       const path = String(resolved?.resource?.attributes?.path || "");
       if (resolved?.target?.resource_type !== "workspace" || !resolved.target.exists || !path) {
         throw new Error(window.PortalI18n.t("Workspace 已删除或不可用"));
       }
-      await showPersonalWorkspaces().openResource({ workspaceId, title: resolved.resource.title, path });
+      await workspaces.openResource({ workspaceId, title: resolved.resource.title, path });
       return isCurrent();
     }
 

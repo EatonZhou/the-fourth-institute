@@ -270,3 +270,63 @@ def test_collaboration_content_honors_max_bytes(monkeypatch) -> None:
             },
             max_bytes=20,
         )
+
+
+def test_references_batch_registered_identities_and_recheck_lifecycle(tmp_path, monkeypatch):
+    """收藏中的多类协作资源按类型批读，权限、标题和删除状态按次更新。"""
+    from unittest.mock import Mock
+    from management_portal.resources import collaboration_registry, indexed_content
+
+    descriptors = CollaborationDescriptorStore()
+    ids = [f"{kind}_{index:012x}" for kind in ("resident", "lineage") for index in range(12)]
+    for rid in ids:
+        descriptors.put({"resource_id": rid, "title": "Name " + rid, "project_ids": ["Demo"]})
+    service = _resource_service(tmp_path, [], descriptors=descriptors)
+    expected = [service.reference(rid, actor="alice") for rid in ids]
+    reads = Mock(wraps=descriptors._registry.get)
+    groups = Mock(wraps=descriptors._registry.get_many)
+    retired = Mock(wraps=collaboration_registry.deleted_resource_keys)
+    monkeypatch.setattr(descriptors._registry, "get", reads)
+    monkeypatch.setattr(descriptors._registry, "get_many", groups)
+    monkeypatch.setattr(collaboration_registry, "deleted_resource_keys", retired)
+    monkeypatch.setattr(indexed_content, "deleted_resource_keys", retired)
+    rows = service.references([*ids, ids[0]], actor="alice")["items"]
+    assert [row["reference"] for row in rows] == [*expected, expected[0]]
+    assert (reads.call_count, groups.call_count, retired.call_count) == (0, 2, 1)
+    _retire(descriptors, ids[0])
+    descriptors.put({"resource_id": ids[1], "title": "Changed"})
+    monkeypatch.setattr(service._access, "readable_ids", lambda roots, *, actor: set(roots) - {ids[2]})
+    rows = service.references(ids, actor="alice")["items"]
+    assert rows[0] == rows[2] == {"status": "missing"}
+    assert rows[1]["reference"]["title"] == "Changed"
+    assert rows[3]["reference"] == expected[3]
+
+
+def test_reference_batch_preserves_private_scope_and_per_item_failures(tmp_path, monkeypatch):
+    """一条坏登记不影响其余引用，私有身份不会回退到过时索引。"""
+    from management_portal.resources import service_index
+
+    ids = [f"resident_{index:012x}" for index in range(3)]
+    descriptors = CollaborationDescriptorStore()
+    for rid in ids:
+        descriptors.put({"resource_id": rid, "title": rid})
+    service = _resource_service(tmp_path, [
+        {"resource_id": ids[1], "resource_type": "resident", "title": "Old public title"},
+    ], descriptors=descriptors)
+    policy = SimpleNamespace(hidden_private_ids=lambda actor, records: {
+        row["resource_id"] for row in records if actor == "alice" and row["resource_id"] == ids[1]
+    })
+    monkeypatch.setattr(service_index, "society", lambda: policy)
+    assert service.references(ids, actor="alice")["items"][1] == {"status": "missing"}
+    assert service.references(ids, actor="bob")["items"][1]["reference"]["title"] == ids[1]
+    normalize = descriptors.normalize
+
+    def malformed(raw, **kwargs):
+        if raw["resource_id"] == ids[2]:
+            raise ValueError("bad registration")
+        return normalize(raw, **kwargs)
+
+    monkeypatch.setattr(descriptors, "normalize", malformed)
+    rows = service.references(ids, actor="alice")["items"]
+    assert rows[0]["reference"]["title"] == ids[0]
+    assert rows[1:] == [{"status": "missing"}, {"status": "missing"}]

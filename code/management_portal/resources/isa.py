@@ -949,33 +949,56 @@ def create_project(inv: Invocation) -> dict[str, Any]:
     return {"project": record}
 
 
+def _project_resources(actor, resource_id):
+    from heapq import nlargest
+
+    counts: dict[str, int] = {}
+
+    def visible():
+        for item in _resources(actor, projects=[resource_id]):
+            kind = str(item.get("resource_type") or "")
+            if kind == "project" or kind in TEAM_RESOURCE_TYPES:
+                continue
+            counts[kind] = counts.get(kind, 0) + 1
+            yield item
+
+    # Preserve discovery order for equal timestamps, retaining at most one
+    # page and the visible top entries instead of a second full project list.
+    recent = nlargest(RECENT_PROJECT_CHANGES, visible(), key=_modified_at)
+    return {
+        "resource_counts": dict(sorted(counts.items())),
+        "recent_changes": [
+            {"resource_id": str(item.get("resource_id") or ""), "resource_type": item["resource_type"],
+             "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
+             "modified_at": _modified_at(item)} for item in recent
+        ],
+    }
+
+
 def get_project(inv: Invocation) -> dict[str, Any]:
-    from .providers.project import project_summary
+    view = inv.argument("view")
+    if view and inv.argument("include_resources") is not None:
+        raise invalid("view 与 include_resources 不能同时指定")
 
     project_id = inv.argument("project_id")
     record = _project_record(project_id, inv.caller)
     resource_id = str(record.get("resource_id") or project_id)
+    if view == "resources":
+        return _project_resources(inv.caller, resource_id)
     team = society().project_teams([resource_id], inv.caller)[resource_id]
+    fields = _project_fields(record)
+    del fields["project_id"]
+    if view == "team":
+        return {"project": {"resource_id": resource_id, **fields}, "team": team}
+    from .providers.project import project_summary
+
     try:
         summary = project_summary(resource_id)
     except (FileNotFoundError, KeyError):
         summary = {"exists": False, "text": ""}
-    counts: dict[str, int] = {}
-    changes: list[dict[str, Any]] = []
-    # Counting checks every resource of the Project; a caller that needs only the registry and team skips it.
-    for item in _resources(inv.caller, projects=[resource_id]) if inv.argument("include_resources") is not False else ():
-        resource_type = str(item.get("resource_type") or "")
-        if resource_type == "project" or resource_type in TEAM_RESOURCE_TYPES:
-            continue
-        counts[resource_type] = counts.get(resource_type, 0) + 1
-        changes.append({"resource_id": str(item.get("resource_id") or ""), "resource_type": resource_type,
-                        "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
-                        "modified_at": _modified_at(item)})
-    changes.sort(key=lambda item: item["modified_at"], reverse=True)
-    fields = _project_fields(record)
-    del fields["project_id"]
-    return {"project": {**record, **fields}, "summary": summary, "team": team,
-            "resource_counts": dict(sorted(counts.items())), "recent_changes": changes[:RECENT_PROJECT_CHANGES],
+    resources = ({"resource_counts": {}, "recent_changes": []} if inv.argument("include_resources") is False
+                 else _project_resources(inv.caller, resource_id))
+    return {"project": {**record, **fields}, "summary": summary, "team": team, **resources,
             "status_vocab": _status_vocab(_service().projection_state("project"))}
 
 

@@ -38,7 +38,7 @@ DECLARATIONS += (
          (R("kind", description="头像所属对象的种类", enum=("principal", "lineage", "project")),
           P("id", description="单个主体、Lineage 或 Project 标识，与 ids 互斥"),
           P("include_title", "boolean", "默认为 true，仅读取头像时传 false 可省去个人入口标题查询"),
-          P("ids", "array", "仅限 principal，按输入顺序批量读取，最多 100 个", items={"type": "string"}, max_length=100)),
+          P("ids", "array", "同一 kind 按输入顺序批量读取，最多 100 个", items={"type": "string"}, max_length=100)),
          (P("avatar", "object", "当前选定的头像描述"), P("title", description="显示标题"),
           P("items", "array", "批量时按输入顺序返回单项对象或 null"))),
     view("ListMentionPrincipals", "列出原生提及目录中的人类和智能体。", (), (R("items", "array", "可被提及的主体列表"),)),

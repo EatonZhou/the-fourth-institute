@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from management_portal.hatg.slow_call_profile import track
-from .. import business_fact_views
 
 import os
 
@@ -230,7 +229,7 @@ def get_resident_user_message_counts(
     }
     visible_resident_ids: list[str] = []
     with resident_lineage.access_snapshot_scope():
-        records = resident_catalog.get_catalog().get_many(requested)
+        records = resident_catalog.get_catalog().search_records(list(requested))
         for record in records:
             resident_id = resident_domain_common.record_resident_id(record)
             try:
@@ -412,15 +411,7 @@ def get_resident_context_pressures(
     if not requested:
         return {}
     with resident_lineage.access_snapshot_scope():
-        records = [
-            copy.deepcopy(record)
-            for record in resident_catalog.get_catalog().get_many(requested)
-        ]
-        records = business_fact_views.canonical_views(
-            records,
-            id_field="resident_id",
-            actor=actor_id,
-        )
+        records = resident_catalog.get_catalog().context_usage_records(list(requested))
     projection: dict[str, dict[str, Any]] = {}
     for record in records:
         resident_id = resident_domain_common.record_resident_id(record)

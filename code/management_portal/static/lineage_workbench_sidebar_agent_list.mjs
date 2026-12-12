@@ -350,7 +350,14 @@ export default (() => {
       createButton.dataset.bound = "1";
       createButton.addEventListener("click", async event => {
         event.stopPropagation();
-        const result = await window.PortalProjectCreation.open();
+        let result;
+        try {
+          await import("/static/portal_project_creation.js");
+          result = await window.PortalProjectCreation.open();
+        } catch (error) {
+          window.PortalUI.toast(window.PortalUI.errorMessage("新建 Project", error), "error");
+          return;
+        }
         if (!result) return;
         state.query = "";
         state.projectDisplayFilter = "all";

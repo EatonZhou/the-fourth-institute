@@ -5,6 +5,8 @@ from __future__ import annotations
 from .society_ports import society
 
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Iterable
 
 from .changes import ResourceChange
@@ -91,6 +93,47 @@ def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
     )
 
 
+def _visible_collaboration(service, records, actor):
+    families = [r for r in records if r["resource_type"] == "family"]
+    if families:
+        records = [r for r in records if r["resource_type"] != "family"] + society().project_resources(families)
+    allowed = [r for r in records if service._access.can_read(r, actor=str(actor or ""))]
+    hidden = society().hidden_private_ids(actor, allowed) if allowed else set()
+    result = {}
+    for record in allowed:
+        rid = record["resource_id"]
+        if rid not in hidden:
+            record["capabilities"] = {name: True for name in ("discover", "read", "manage")}
+            record.pop("search_terms", None)
+            result[rid] = record
+    return result
+
+
+_reference_records = ContextVar("resource_reference_records", default=None)
+
+
+@contextmanager
+def reference_records(service, grouped, actor):
+    """Share current authorized roots only within one reference request.
+
+    Missing discovery rows retain the ordinary index fallback. Retired or
+    private identities must never fall through to a stale index record.
+    """
+    documents, retired = service._collaboration.discovery_batch(grouped)
+    records = []
+    identities = {}
+    for rid, raw in documents.items():
+        if rid not in retired:
+            descriptor = service._collaboration.normalize(raw, expected_id=rid, _identities=identities)
+            records.append(descriptor_resource_record(descriptor))
+    visible = _visible_collaboration(service, records, actor)
+    token = _reference_records.set((service, actor, documents.keys() | retired, visible))
+    try:
+        yield
+    finally:
+        _reference_records.reset(token)
+
+
 def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dict[str, Any]:
     try:
         resource_types = (service._identity.parse(resource_id).resource_type,)
@@ -118,6 +161,9 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
             return record
     if len(resource_types) == 1 and resource_types[0] in COLLABORATION_RESOURCE_TYPES:
         kind = resource_types[0]
+        batch = _reference_records.get()
+        if batch and batch[0] is service and batch[1] == actor and resource_id in batch[2]:
+            return batch[3][resource_id]
         try:
             descriptor = service._collaboration.get(resource_id)
         except KeyError:
@@ -126,17 +172,7 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
             if kind == "workspace" or deleted_resource_keys([(kind, resource_id)]):
                 raise
         else:
-            record = descriptor_resource_record(descriptor)
-            if kind == "family":
-                current = society().project_resources([record])
-                if not current:
-                    raise KeyError(resource_id)
-                record, = current
-            if not service._access.can_read(record, actor=str(actor or "")) or society().hidden_private_ids(actor, [record]):
-                raise KeyError(resource_id)
-            record["capabilities"] = {name: True for name in ("discover", "read", "manage")}
-            record.pop("search_terms", None)
-            return record
+            return _visible_collaboration(service, [descriptor_resource_record(descriptor)], actor)[resource_id]
     record = service._index().get_resource(
         resource_id,
         resource_types=resource_types,

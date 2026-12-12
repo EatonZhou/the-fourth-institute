@@ -68,6 +68,22 @@ def test_site_replaced_between_stat_and_open(configured_site, monkeypatch):
     assert site_config.site_name() == 'Replacement'
 
 
+def test_branding_reads_only_the_site_name_and_reuses_namespace(configured_site, monkeypatch):
+    from management_common.instance import manifest
+    _, write = configured_site
+    write(' First ', deployment={'settings': [42] * 1000})
+    def no_whole_document(self):
+        pytest.fail("page branding copied the deployment document")
+    monkeypatch.setattr(manifest.InstanceManifest, 'site_settings', no_whole_document)
+    assert site_config.site_name() == 'First'
+    first = site_config.browser_storage_namespace()
+    before = site_config._storage_namespace.cache_info().hits
+    write('Second')
+    assert site_config.site_name() == 'Second'
+    assert site_config.browser_storage_namespace() == first
+    assert site_config._storage_namespace.cache_info().hits == before + 1
+
+
 def test_default_fresh_read_and_deployment_keys(configured_site):
     path, write = configured_site
     assert site_config.site_name() == 'TFI Portal'

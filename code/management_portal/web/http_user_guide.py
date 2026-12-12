@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -31,12 +32,24 @@ _GUIDE_LINK = re.compile(r"(?:\./)?(?:(human|agent|admin)\.md)?(?:#(.+))?")
 
 def guide_source(name: str, language: str = "") -> str:
     """The Markdown of guide ``name``; an English edition ``<name>.en.md`` is used when asked for and present."""
+    return _guide(name, language, site_name())
+
+
+def _guide(name: str, language: str, display: str) -> str:
     if name not in GUIDES:
         raise KeyError(name)
-    source = (GUIDE_ROOT / (f"{name}.en.md" if language == "en" else f"{name}.md")).read_text(encoding="utf-8")
+    path = GUIDE_ROOT / (f"{name}.en.md" if language == "en" else f"{name}.md")
+    stat = path.stat()
+    stamp = (stat.st_dev, stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
+    return _branded_guide(path, stamp, display)
+
+
+@lru_cache(maxsize=12)
+def _branded_guide(path: Path, stamp: tuple, display: str) -> str:
+    source = path.read_text(encoding="utf-8")
     # A deployment name is literal prose, including Markdown punctuation and
     # entity-looking text. It must not create links, images or formatting.
-    name = re.sub(r"([\\`*_{}\[\]()#+.!|>-])", r"\\\1", html.escape(site_name(), quote=False))
+    name = re.sub(r"([\\`*_{}\[\]()#+.!|>-])", r"\\\1", html.escape(display, quote=False))
     return source.replace("__PORTAL_SITE_NAME__", name)
 
 
@@ -104,11 +117,18 @@ def _render(name: str, markdown: str) -> tuple[str, list[tuple[str, str]]]:
     return engine.renderer.render(tokens, engine.options, {}), outline
 
 
+@lru_cache(maxsize=12)
+def _rendered_guide(name: str, markdown: str):
+    body, outline = _render(name, markdown)
+    return body, tuple(outline)
+
+
 def render_guide_page(language: str = "zh-CN") -> bytes:
     template = frontend_publication.template("user_guide.html").decode("utf-8")
     tabs, panels = [], []
+    display = site_name()
     for name in GUIDES:
-        body, outline = _render(name, guide_source(name, language))
+        body, outline = _rendered_guide(name, _guide(name, language, display))
         title = html.escape(GUIDE_TITLES[name])
         tabs.append(
             f'<a class="guideTab" role="tab" href="#{name}" data-guide-tab="{name}">'
@@ -139,18 +159,23 @@ def guide_page(request, parsed, _actor):
     return http_documents._serve_bytes(request, 200, render_guide_page(_language(request, parsed)), "text/html; charset=utf-8")
 
 
+@lru_cache(maxsize=12)
+def _markdown_response(text: str) -> tuple[bytes, str]:
+    body = text.encode("utf-8")
+    return body, f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+
+
 def guide_markdown(request, parsed, _actor):
     name = Path(parsed.path).name.removesuffix(".md")
     if name not in GUIDES:
         return http_responses._send_empty(request, 404)
-    body = guide_source(name, _language(request, parsed)).encode("utf-8")
-    # The ETag tells an agent whether the guide changed since it last read it; a matching If-None-Match gets 304.
-    etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+    language = _language(request, parsed)
+    body, etag = _markdown_response(guide_source(name, language))
     unchanged = if_none_match_matches(request.headers.get("If-None-Match", ""), etag)
     return http_documents._serve_bytes(request, 304 if unchanged else 200, b"" if unchanged else body, "text/markdown; charset=utf-8",
                                        cache_control=_MARKDOWN_CACHE_CONTROL, extra_headers={
                                            "ETag": etag,
-                                           "Content-Language": _language(request, parsed),
+                                           "Content-Language": language,
                                            "Vary": "Accept-Language, Cookie, X-Portal-Language",
                                        })
 

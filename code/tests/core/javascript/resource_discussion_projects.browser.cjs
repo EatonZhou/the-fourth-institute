@@ -129,7 +129,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
     for (const name of ['portal_api.js', 'portal_instruction_client.js']) {
       await page.addScriptTag({path: fixtureStaticPath(name)});
     }
-    const discussionCalls = [];
+    const discussionCalls = [], projectReads = [];
     let denyList = false, expireSession = false, releaseOld;
     const oldRequested = new Promise(resolve => { releaseOld = resolve; });
     let finishOld;
@@ -146,10 +146,12 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
     await page.route('**/api/instructions/execute', async route => {
       const req = route.request(), call = req.postDataJSON();
       assert.equal(req.method(), 'POST');
-      if (call.instruction === 'GetProject') return route.fulfill({json: {status: 'committed', result: {
-        project: {resource_id: call.arguments.project_id, status: 'active'},
-        team: {lineages: []}, resource_counts: {}, recent_changes: [],
-      }}});
+      if (call.instruction === 'GetProject') {
+        projectReads.push(call.arguments);
+        const result = call.arguments.view === 'resources' ? {resource_counts: {}, recent_changes: []}
+          : {project: {resource_id: call.arguments.project_id, status: 'active'}, team: {lineages: []}};
+        return route.fulfill({json: {status: 'committed', result}});
+      }
       assert.equal(call.instruction, 'GetProjectDiscussions');
       assert.deepEqual(Object.keys(call).sort(), ['arguments', 'instruction', 'schema']);
       assert.deepEqual(Object.keys(call.arguments).sort(), ['offset', 'project_id']);
@@ -167,6 +169,9 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
     });
     const list = page.locator('#projectDiscussions');
     await list.getByRole('link', {name: '原资源讨论'}).waitFor();
+    assert.equal(projectReads.length, 2);
+    assert.ok(projectReads.some(args => args.view === 'resources'));
+    assert.ok(projectReads.some(args => args.include_resources === false));
     assert.equal(await list.getByRole('link').getAttribute('href'), '/articles?article=article_a');
     assert.doesNotMatch(await list.innerText(), /private/);
     await list.getByRole('button', {name: '下一页'}).click();

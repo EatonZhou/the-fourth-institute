@@ -37,7 +37,7 @@ PROJECT_ID = re.compile(r"[\w.@+-]{1,80}")
 PROJECT_FIELDS = frozenset({"id", "status", "project_type", "description", "path", "ddl", "tags", "created_by", "created_for", "directory"})
 
 from management_common.state.notifications import GenerationCache
-_project_cache = GenerationCache(max_entries=16)
+_project_cache = GenerationCache(max_entries=128)
 
 
 def empty_registry() -> dict[str, Any]:
@@ -79,27 +79,23 @@ def _only_known_fields(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def _snapshot() -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Keep the lookup index and document under one invalidation boundary."""
+def _cached_read(projection, reader):
+    """Use the same commit boundary for list and point reads."""
     store = get_registry_store()
     def load_current():
-        document = _read_project_registry(store)
-        by_id = {}
-        for item in document["projects"]:
-            by_id.setdefault(item["id"], item)
-        return document, by_id
+        return reader(store)
 
     if store.database._current_connection() is not None:
         return load_current()
     from management_common.state.notifications import generations
     key = f"{store.database.schema}:registry:{COLLECTION}"
-    return _project_cache.read((store.database.dsn, key), (key,), load_current,
+    return _project_cache.read((store.database.dsn, key, projection), (key,), load_current,
                                clock=generations(store.database.dsn))
 
 
 def load() -> dict[str, Any]:
     """The current registry; an empty registry when none was ever written."""
-    return copy.deepcopy(_snapshot()[0])
+    return copy.deepcopy(_cached_read(None, _read_project_registry))
 
 
 def revision() -> int:
@@ -107,7 +103,7 @@ def revision() -> int:
 
 
 def projects() -> list[dict[str, Any]]:
-    return copy.deepcopy(_snapshot()[0]["projects"])
+    return copy.deepcopy(_cached_read(None, _read_project_registry)["projects"])
 
 
 def require_name_available(project_id: str) -> None:
@@ -164,13 +160,40 @@ def projects_readonly() -> list[dict[str, Any]]:
 
 def project(project_id: str) -> dict[str, Any] | None:
     target = str(project_id or "").strip()
-    if not target:
+    if not PROJECT_ID.fullmatch(target):
         return None
-    return copy.deepcopy(_snapshot()[1].get(target))
+
+    def read_one(store):
+        # Keep the existing document and first-match semantics. Only the
+        # requested record crosses the DB boundary and needs path conversion.
+        from management_common.location_records import located_record
+        from .registry_store import collection_table
+
+        with store.database.read_current() as connection:
+            row = connection.execute(f"""
+                SELECT jsonb_typeof(document_json->'projects') AS shape,
+                       jsonb_path_query_first(document_json, '$.projects[*] ? (@.id == $id)',
+                                              jsonb_build_object('id', %s::text)) AS item
+                  FROM {collection_table(COLLECTION)}
+                 WHERE collection=%s AND document_id=%s
+            """, (target, COLLECTION, DOCUMENT_ID)).fetchone()
+        if row is None:
+            return None
+        if row["shape"] != "array":
+            raise RuntimeError("Project registry projects must be an array")
+        if row["item"] is None:
+            return None
+        item = located_record(row["item"])
+        _only_known_fields({"projects": [item]})
+        return item
+
+    return copy.deepcopy(_cached_read(target, read_one))
 
 
 def tags() -> list[dict[str, Any]]:
-    return [copy.deepcopy(item) for item in _snapshot()[0]["tag_vocab"] if isinstance(item, dict)]
+    def read_tags(store):
+        return _tags(store.get(COLLECTION, KNOWLEDGE_TAGS_ID))["tags"]
+    return copy.deepcopy(_cached_read(("tags",), read_tags))
 
 
 TAG_ID = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -257,13 +280,15 @@ def replace_tags(value: object, *, expected_version: str | None = None) -> list[
     clean = normalized_tags(value)
     if expected_version is None:
         raise ValueError("知识标签更新必须提供 expected_version")
-    with get_registry_store().writer(COLLECTION) as writer:
+    store = get_registry_store()
+    with store.writer(COLLECTION) as writer:
         current = _tags(writer.get(COLLECTION, KNOWLEDGE_TAGS_ID))
         if str(expected_version) != current["version"]:
             raise TagsChanged(current["version"])
         updated = _tag_document(clean)
         if updated != current:
             writer.put(COLLECTION, KNOWLEDGE_TAGS_ID, updated)
+            store.database.after_commit(_project_cache.clear)
     # Both Project metadata and the singleton index read this shared owner.
     # Notify the registry document so Project does not treat the config ID as
     # an individual Project deletion.

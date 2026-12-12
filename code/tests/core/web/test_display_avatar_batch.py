@@ -88,6 +88,26 @@ def test_rejects_invalid_shape(args):
     assert read(kind="principal", ids=[]) == {"items": []}
 
 
+@pytest.mark.parametrize("kind", ["lineage", "project"])
+def test_scope_batches_reuse_public_metadata_in_input_order(kind, monkeypatch):
+    """同类范围头像只查询一次，保持顺序并隔离无效项。"""
+    from management_portal.identity import avatar_store
+    ids = [f"lineage_{i:012x}" for i in range(12)]
+    store = avatar_store.scope_avatar_store()
+    store.update(avatar_store.scope_subject(kind, ids[0]), {"kind": "sprite", "sprite_index": 3})
+    queries = []
+    execute = PostgresConnection.execute
+    def count(connection, statement, *args, **kwargs):
+        if "FROM avatars " in statement:
+            queries.append(statement)
+        return execute(connection, statement, *args, **kwargs)
+    monkeypatch.setattr(PostgresConnection, "execute", count)
+    result = read(kind=kind, ids=[*ids, " bad ", ids[0]])["items"]
+    assert len(queries) == 1 and "image" not in queries[0]
+    assert result[-2] is None and result[-1] == result[0] == {"avatar": avatar_store.sprite(3)}
+    assert all(row == {"avatar": None} for row in result[1:12])
+
+
 def test_bad_metadata_only_affects_its_author(monkeypatch):
     from management_portal.identity.avatar_database import DatabaseAvatarStore
     project = DatabaseAvatarStore._avatar

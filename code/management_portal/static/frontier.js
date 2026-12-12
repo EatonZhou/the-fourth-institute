@@ -87,7 +87,7 @@ async function load() {
       doc=s.value; members=(l.lineage.nodes||[]).filter(n=>/^resident_[a-f0-9]{12}$/.test(n.id)).map(n=>({...n,resident_id:n.id}));
       rows=readItems(doc).map(r=>({...r,_lineage:lineage}));
     } else if(project) {
-      const [map,info]=await Promise.all([mapCall({project_id:project,include_outputs:false}),call('GetProject',{project_id:project,include_resources:false})]);
+      const [map,info]=await Promise.all([mapCall({project_id:project,include_outputs:false}),call('GetProject',{project_id:project,view:'team'})]);
       const teams=[...new Set([...map.directions.flatMap(d=>d.teams),...(info.team?.lineages||[]).map(t=>t.lineage_id),info.team?.project_lineage_id].filter(Boolean))].filter(id=>!config.teams || config.teams.includes(id));
       projectMap={...map,directions:map.directions.filter(d=>config.showDropped || d.stance!=='dropped')};scopeTitle=map.goal || info.project?.description || config.title || project;
       projectTeams=[...(info.team?.lineages||[]),...(info.team?.project_lineage_id?[{lineage_id:info.team.project_lineage_id,title:'项目团队'}]:[])];

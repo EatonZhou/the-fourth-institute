@@ -93,6 +93,13 @@ const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buf
       });
       console.log('closed editor sprite reads and portrait RPCs:', budget.slice(0, 2));
       assert.deepEqual(budget, [0, 2, [100, 5], true]);
+      const scopes = await page.evaluate(async () => {
+        const ids = Array.from({length: 12}, (_, i) => "lineage_" + String(i).padStart(12, "0"));
+        await Promise.all([...ids, ...ids].map(id => PortalAvatarEditor.read("lineage", id))
+          .concat(["A", "B"].map(id => PortalAvatarEditor.read("project", id))));
+        return portraitReads.slice(2).map(row => [row.kind, row.ids.length]);
+      });
+      assert.deepEqual(scopes, [["lineage", 12], ["project", 2]]);
       await page.locator('[data-avatar-open]').click();
       await page.waitForFunction(() => spriteReads === 1);
       const pick = async file => {
