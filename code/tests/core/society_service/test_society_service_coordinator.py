@@ -15,6 +15,7 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
     with subtests.test(contract='test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lanes'), isolated_portal_case() as case_path:
         release = threading.Event()
         delivered = threading.Event()
+        reconciled = threading.Event()
         calls = []
 
         def cancel(execution_id, actor):
@@ -24,7 +25,7 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
 
         coordinator = LineageCoordinator(
             resume_residents=lambda: {}, resume_resident=lambda _: {},
-            reconcile_all=lambda: {}, reconcile_lineage=lambda _: {},
+            reconcile_all=lambda: {}, reconcile_lineage=lambda _: reconciled.set() or {},
             cancel_execution=cancel,
         )
         coordinator.start()
@@ -36,6 +37,8 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
                 while not coordinator._submit(("resident", str(index)), lambda: release.wait(5)):
                     assert time.monotonic() < deadline
                     time.sleep(0.01)
+            coordinator.notify_lineage("family-with-pending-delivery")
+            assert reconciled.wait(1), "Wire recovery must start while Resident slots remain occupied"
             coordinator.notify_execution_cancellation("execution-stop", "original-actor")
             assert delivered.wait(0.5), "Stop must not wait for a normal worker slot"
             for _ in range(10):

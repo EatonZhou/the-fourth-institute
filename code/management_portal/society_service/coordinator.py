@@ -59,6 +59,7 @@ class LineageCoordinator:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._executor: ThreadPoolExecutor | None = None
+        self._lineage_executor: ThreadPoolExecutor | None = None
         self._cancellation_executor: ThreadPoolExecutor | None = None
         self._cancel_execution = cancel_execution
         # Message arrivals dispatch their Events on their own lane, one worker
@@ -107,6 +108,12 @@ class LineageCoordinator:
             max_workers=self._worker_count,
             thread_name_prefix="lineage-coordination",
         )
+        # Recover admitted wire deliveries even when Resident recovery fills the
+        # general pool. Each Lineage still has only one targeted reconciliation.
+        self._lineage_executor = ThreadPoolExecutor(
+            max_workers=self._worker_count,
+            thread_name_prefix="lineage-reconciliation",
+        )
         self._cancellation_executor = ThreadPoolExecutor(
             max_workers=self._worker_count,
             thread_name_prefix="resident-execution-cancellation",
@@ -136,6 +143,9 @@ class LineageCoordinator:
         if self._executor is not None:
             self._executor.shutdown(wait=False, cancel_futures=True)
             self._executor = None
+        if self._lineage_executor is not None:
+            self._lineage_executor.shutdown(wait=False, cancel_futures=True)
+            self._lineage_executor = None
         if self._cancellation_executor is not None:
             self._cancellation_executor.shutdown(wait=False, cancel_futures=True)
             self._cancellation_executor = None
@@ -180,6 +190,7 @@ class LineageCoordinator:
 
         with self._lock:
             executors = {
+                "lineage": self._lineage_executor,
                 "cancel": self._cancellation_executor,
                 "arrival": self._arrival_executor,
             }
