@@ -525,7 +525,7 @@ def test_mechanical_maintenance_leaves_projection_release_to_its_leased_owner(mo
     assert result['ok'] and 'pending_projections' not in result
 
 
-def test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation(tmp_path):
+def test_cache_eviction_blocks_replacement_until_published_file_is_removed(tmp_path):
     from management_portal.runtime import status_cache_store
     from management_common.directory.retention import RetentionStore
     path = tmp_path / 'cache.json'
@@ -533,8 +533,9 @@ def test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation(tmp_pa
     retention = RetentionStore()
     assert retention.sweep(cache_capacities={'status': 0})['queued'] == 1
     status_cache_store.write(path, {'disk_status:1': {'payload': 'second'}})
-    assert status_cache_store.read(path) == {}
+    assert status_cache_store.read(path) == {'disk_status:1': {'payload': 'first'}}
     run_directory_tasks(retention.queue)
+    assert status_cache_store.read(path) == {}
     status_cache_store.write(path, {'disk_status:1': {'payload': 'third'}})
     assert status_cache_store.read(path)['disk_status:1']['payload'] == 'third'
 

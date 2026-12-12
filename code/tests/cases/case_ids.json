@@ -11557,7 +11557,7 @@
     "tests/features/test_framework/test_directory_retention.py::test_active_cache_builder_is_not_evicted_and_does_not_block_other_cleanup": "test_e586a5156652",
     "tests/features/test_framework/test_directory_retention.py::test_background_allocations_keep_run_ownership": "test_38739e1e455a",
     "tests/features/test_framework/test_directory_retention.py::test_cache_capacity_uses_last_access_not_age": "test_888c9850fbb7",
-    "tests/features/test_framework/test_directory_retention.py::test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation": "test_5e3a4a5ad916",
+    "tests/features/test_framework/test_directory_retention.py::test_cache_eviction_blocks_replacement_until_published_file_is_removed": "test_5e3a4a5ad916",
     "tests/features/test_framework/test_directory_retention.py::test_category_expiry_requires_confirmed_end": "test_1a17f06cc288",
     "tests/features/test_framework/test_directory_retention.py::test_completed_records_survive_count_limit": "test_9d04e7f799cd",
     "tests/features/test_framework/test_directory_retention.py::test_effect_recovery_is_immediate_and_output_seven_days": "test_aaf55ded2a8a",
