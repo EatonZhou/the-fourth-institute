@@ -24,11 +24,17 @@ async function checkAdapter(file) {
   w.PortalInstructionClient = {execute};
   w.PortalI18n = {t: String, text: String.raw};
   let nextKey = 0;
-  w.PortalUIPrimitives = {randomUUID: () => 'fixture-' + ++nextKey};
+  w.PortalUIPrimitives = {randomUUID: () => 'fixture-' + ++nextKey, iconHtml: () => ''};
   const panel = {workspace: {}, openSurface: async () => ({})};
   w.PortalWorkbench = {
     createPanel(_kind, config) {
       if (config.resourceProjectContext) options = config;
+      if (config.root) {
+        panel.workspace.root = config.root;
+        const actions = w.document.createElement('div');
+        actions.className = 'paneHeadActions';
+        config.root.append(actions);
+      }
       return panel;
     },
     model: {split: noop, stack: noop},
