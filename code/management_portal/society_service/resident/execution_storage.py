@@ -26,7 +26,7 @@ PREPARATION = frozenset({
     "bootstrap_session", "working_directory", "retry_of_execution_id",
 })
 PROGRESS = frozenset({
-    "mailbox_held", "execution_continuation", "continuation_wait_started_at", "continuation_process_wait_at",
+    "execution_continuation", "continuation_wait_started_at", "continuation_process_wait_at",
     "actor", "activation_policy", "operation",
     "execution_acknowledged", "submitted_at", "intake_admitted_at", "continuation_id", "continuation_started_at", "started_at",
     "dispatched_at", "updated_at", "finished_at", "outcome", "error", "runtime_error",
@@ -44,7 +44,7 @@ EXECUTION_PREPARATION = frozenset({"execution_request", "execution_continuation"
                               "authorization_prompt", "filesystem_scope", "fork_context_input",
                               "credits_authorization"})
 QUEUE_INPUT_FIELDS = (PREPARATION - EXECUTION_PREPARATION) | frozenset({
-    "user_message_id", "actor", "activation_policy", "operation", "message", "mailbox_held",
+    "user_message_id", "actor", "activation_policy", "operation", "message",
 })
 RECOVERY_INDEXES = {
     "resident_failed_execution_idx": "ON resident_execution_work(resident_id) WHERE progress_json->>'outcome'='failed'",
@@ -73,7 +73,7 @@ def create_schema(connection):
 
 
 def pack(value):
-    unknown = set(value) - PREPARATION - PROGRESS - DERIVED - IDENTITY
+    unknown = set(value) - PREPARATION - PROGRESS - DERIVED - IDENTITY - {'mailbox_held'}  # discard the retired field on legacy inputs
     if unknown:
         raise ValueError('Unknown Resident execution fields: ' + ', '.join(sorted(unknown)))
     preparation = {key: deepcopy(value[key]) for key in PREPARATION if key in value}

@@ -118,13 +118,8 @@ async function main() {
   try {
     message.relay.held = true;
     render();
-    assert.equal(button(), null, 'held member copy has no injection bypass');
-    assert.match(panel.workspace.root.textContent, /已暂存/);
-    assert.match(panel.workspace.root.textContent, /先.*恢复.*立即注入/);
-    assert.equal(injections().length, 0, 'rendering a held request sends no business operation');
-    message.relay.held = false;
-    render();
-    assert.ok(button(), 'restored copy offers injection again');
+    assert.ok(button(), 'legacy flags do not block injection');
+    assert.doesNotMatch(panel.workspace.root.textContent, /已暂存/);
     delete message.relay.held;
     render();
     assert.ok(button(), 'queued facade request has an immediate-injection button');

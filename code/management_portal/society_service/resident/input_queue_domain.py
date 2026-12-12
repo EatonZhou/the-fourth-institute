@@ -563,9 +563,6 @@ def inject_queued_input_into_active_turn(
             return accepted_delivery(resident_id, message_id, injected=True, already_injected=True)
         if selected is None:
             raise KeyError("queue item not found")
-        if resident_execution_work.is_mailbox_held(selected):
-            from .mailbox import MailboxConflict
-            raise MailboxConflict("这条消息已暂存，请先恢复再注入")
         active = resident_execution_work.is_active(job)
         if active and not resident_execution_provider.provider_for(record).capabilities.supports_active_turn_input:
             raise ValueError("该 Resident 的执行后端不能在运行中接收新消息；消息保留在队列中按顺序执行")

@@ -1169,9 +1169,6 @@
     "MoveMailboxItems": {
       "a": "@contributor"
     },
-    "SetMailboxItemHeld": {
-      "a": "@contributor"
-    },
     "RequestResidentSummaryRebuild": {
       "a": "@contributor"
     },

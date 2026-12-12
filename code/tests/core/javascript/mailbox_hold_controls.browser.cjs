@@ -53,7 +53,6 @@ function classicBundle(source, name) {
           view.pending = view.pending.filter(item => item.message_id !== args.message_id);
           throw Error('request already admitted');
         }
-        if (instruction === 'SetMailboxItemHeld') view.pending.find(item => item.message_id === args.message_id).held = args.held;
         else if (instruction === 'MoveMailboxItems') {
           const item = view.pending.find(entry => entry.message_id === args.message_id);
           view.pending = view.pending.filter(entry => entry !== item);
@@ -81,31 +80,7 @@ function classicBundle(source, name) {
     assert.equal(await action('agent', 'first').isDisabled(), true);
     assert.equal(await action('info', 'hold').count(), 0, 'info cannot be held');
     assert.equal(await action('active', 'hold').count(), 0, 'running work cannot be held');
-    assert.match(await page.locator('.mailboxHint').first().textContent(), /保留并跳过.*不打断/);
-
-    await page.evaluate(() => {blockMutation = true;});
-    await action('agent', 'hold').click();
-    await page.waitForFunction(() => !!window.releaseMutation);
-    assert.equal(await action('human', 'first').isDisabled(), true, 'in-flight operations lock all organizers');
-    await page.evaluate(() => {document.querySelector('[data-mailbox-item="agent"] [data-mailbox-action="hold"]').click();});
-    assert.equal(await page.evaluate(() => calls.filter(c => c.instruction === 'SetMailboxItemHeld').length), 1);
-    await page.evaluate(() => {blockMutation = false; releaseMutation();});
-    await action('agent', 'resume').waitFor();
-    assert.match(await row('agent').textContent(), /已暂存/);
-    assert.deepEqual(await page.evaluate(() => calls.find(c => c.instruction === 'SetMailboxItemHeld').args),
-      {resident_id: 'resident_fixture', message_id: 'agent', held: true});
-    assert.deepEqual(await page.evaluate(() => view.pending.map(item => item.message_id)), ['agent', 'human', 'info'], 'hold preserves position');
-
-    await row('agent').locator('[data-mailbox-select]').check();
-    await row('human').locator('[data-mailbox-select]').check();
-    assert.equal(await page.locator('[data-mailbox-action="merge"]').isDisabled(), true, 'mixed hold state cannot merge');
-    await action('human', 'hold').click();
-    await action('human', 'resume').waitFor();
-    assert.equal(await page.locator('[data-mailbox-action="merge"]').isDisabled(), false, 'all held items remain mergeable');
-    await action('agent', 'resume').click();
-    await action('agent', 'hold').waitFor();
-    assert.deepEqual(await page.evaluate(() => view.pending.map(item => item.message_id)), ['agent', 'human', 'info'], 'resume preserves position');
-    assert.equal(await page.evaluate(() => calls.filter(c => c.instruction === 'SetMailboxItemHeld').at(-1).args.held), false);
+    assert.equal(await action('agent', 'hold').count(), 0);
     await action('human', 'first').click();
     await page.waitForFunction(() => view.pending[0].message_id === 'human' && !document.querySelector('main [aria-busy="true"]'));
     assert.deepEqual(await page.evaluate(() => calls.find(c => c.instruction === 'MoveMailboxItems').args),
@@ -149,10 +124,6 @@ function classicBundle(source, name) {
     await page.waitForFunction(() => notices.at(-1)?.kind === 'error');
     assert.deepEqual(await pendingOrder(), ['human', 'agent', 'info'], 'rejected move restores the server order');
     assert.match(await page.evaluate(() => notices.at(-1).text), /queue changed/);
-    await page.evaluate(() => {failReorder = false; failMutation = true;});
-    await action('agent', 'hold').click();
-    await row('agent').waitFor({state: 'detached'});
-    assert.match(await page.evaluate(() => notices.at(-1).text), /request already admitted/, 'race error is reported and view refreshed');
     await page.evaluate(async () => {
       failMutation = false; view.can_organize = false; await panel.reload();
     });
@@ -161,10 +132,6 @@ function classicBundle(source, name) {
       view.can_organize = true; delete view.pending[0].held; await panel.reload();
     });
     assert.equal(await action('human', 'hold').count() + await action('human', 'resume').count(), 0, 'old backend without held does not advertise hold');
-    assert.equal(await page.evaluate(() => {
-      try {PortalResidentService.setMailboxItemHold({resident_id:'r',message_id:'m',held:'false'}); return false;}
-      catch (error) {return error instanceof TypeError;}
-    }), true, 'hold API requires a boolean');
 
     const chat = await page.evaluate(() => {
       const deps = Object.fromEntries(PortalChatWorkspaceInputs.dependencies.map(name => [name, () => {}]));
@@ -189,14 +156,14 @@ function classicBundle(source, name) {
     assert.deepEqual(chat.attachments, ["/uploads/paper.pdf", "/uploads/plot.png"]);
     assert.equal(chat.image, "/uploads/plot.png");
     assert.equal(chat.opened, 1, 'Chat queue visibly links to Mailbox operations');
-    assert.match(chat.text, /暂存、移到队首/);
-    assert.match(chat.text, /已暂存/);
-    assert.equal(chat.heldInject, false, 'held item has no injection bypass');
+    assert.match(chat.text, /队列操作/);
+    assert.doesNotMatch(chat.text, /已暂存/);
+    assert.equal(chat.heldInject, true, 'legacy hold flags do not block injection');
     assert.equal(chat.waitingInject, true);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({status:'passed', browser:'chromium', workers:1,
       scope:'production Mailbox/Service/Protocol + Chat queue renderer; transport fixture only',
-      checks:['hold/resume boolean and identity','preserved order','move first','keyboard reorder','active unchanged',
-        'instant drag reorder','stale refresh','rejected move rollback','inflight lock','mixed/all-held merge','admission race refresh','permission','old backend','Chat discovery/injection guard']}));
+      checks:['no per-message hold control','preserved order','move first','keyboard reorder','active unchanged',
+        'instant drag reorder','stale refresh','rejected move rollback','inflight lock','permission','old backend','Chat discovery/injection guard']}));
   } finally {await browser.close();}
 })().catch(error => {console.error(error); process.exitCode = 1;});

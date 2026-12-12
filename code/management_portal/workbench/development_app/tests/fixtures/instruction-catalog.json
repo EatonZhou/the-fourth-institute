@@ -4038,18 +4038,6 @@
         "streaming": false
       },
       {
-        "instruction": "SetMailboxItemHeld",
-        "category": "mailbox",
-        "category_title": "Mailbox",
-        "surface": "instruction",
-        "discovery_group": "general",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "暂存或恢复一条尚未接单的等待消息。暂存项保留原消息和相对顺序，自动执行跳过它；恢复不置顶。已接单、执行中、info 或 Family 门面路由请求不能暂存。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
         "instruction": "SetPaperFavorite",
         "category": "resource",
         "category_title": "资源",
@@ -12973,7 +12961,7 @@
             "name": "pending",
             "type": "array",
             "required": false,
-            "description": "带 resident_id 时：等待中的项，先是队列中的请求与群体（按处理顺序），再是等待中的 info；每项有 kind（request、group、info）、message_id、author_id、created_at、preview、held（手动暂存，info 为 false），群体另有 members"
+            "description": "带 resident_id 时：等待中的项，先是队列中的请求与群体（按处理顺序），再是等待中的 info；每项有 kind（request、group、info）、message_id、author_id、created_at、preview，群体另有 members"
           },
           {
             "name": "active",
@@ -23316,77 +23304,6 @@
           }
         ],
         "target": "resident_ids"
-      },
-      "SetMailboxItemHeld": {
-        "instruction": "SetMailboxItemHeld",
-        "category": "mailbox",
-        "category_title": "Mailbox",
-        "surface": "instruction",
-        "discovery_group": "general",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "暂存或恢复一条尚未接单的等待消息。暂存项保留原消息和相对顺序，自动执行跳过它；恢复不置顶。已接单、执行中、info 或 Family 门面路由请求不能暂存。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "Mailbox 所属的 Resident"
-          },
-          {
-            "name": "message_id",
-            "type": "string",
-            "required": true,
-            "description": "顶层等待消息或群体 ID"
-          },
-          {
-            "name": "held",
-            "type": "boolean",
-            "required": true,
-            "description": "true 暂存，false 恢复"
-          }
-        ],
-        "result": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "Mailbox 所属的 Resident"
-          },
-          {
-            "name": "message_id",
-            "type": "string",
-            "required": true,
-            "description": "已处理的顶层等待消息或群体 ID"
-          },
-          {
-            "name": "held",
-            "type": "boolean",
-            "required": true,
-            "description": "处理后的暂存状态"
-          },
-          {
-            "name": "changed",
-            "type": "boolean",
-            "required": true,
-            "description": "是否改变暂存状态"
-          },
-          {
-            "name": "items",
-            "type": "array",
-            "required": true,
-            "description": "更新后的等待队列，含 held"
-          },
-          {
-            "name": "revision",
-            "type": "string",
-            "required": true,
-            "description": "更新后的等待队列标识"
-          }
-        ],
-        "target": "resident_id"
       },
       "SetPaperFavorite": {
         "instruction": "SetPaperFavorite",

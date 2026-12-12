@@ -1883,7 +1883,7 @@ export default (function () {
           const pending = (Array.isArray(view.pending) ? view.pending : [])
             .filter(isQueueMergeCandidate);
           if (pending.length < 2) {
-            window.PortalUI?.toast?.(window.PortalI18n.t("至少两项未暂存的待处理请求或群体消息才能合并"));
+            window.PortalUI?.toast?.(window.PortalI18n.t("至少两项待处理请求或群体消息才能合并"));
             await this.protocol?.load({ force: true });
             return null;
           }
@@ -1892,7 +1892,7 @@ export default (function () {
             message_ids: pending.map(item => item.message_id),
           });
           if (!isCurrent()) return result;
-          window.PortalUI?.toast?.(window.PortalI18n.t("已合并未暂存的待处理请求和群体消息"), "success");
+          window.PortalUI?.toast?.(window.PortalI18n.t("已合并待处理请求和群体消息"), "success");
           try {
             await this.protocol?.load({ force: true });
           } catch (error) {

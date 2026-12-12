@@ -106,8 +106,8 @@ async function main() {
     assert.equal(merges().length,0);
     releaseRead();holdRead=null;await tick();
     assert.deepEqual(merges()[0]?.args,{
-      resident_id:FACADE,message_ids:[...items.map(i=>i.message_id),...Array.from({length:60},(_,i)=>'msg_extra_'+i)],
-    },'one click merges unheld items in Mailbox order, including hidden requests and whole groups');
+      resident_id:FACADE,message_ids:[...items.map(i=>i.message_id),...Array.from({length:60},(_,i)=>'msg_extra_'+i),'msg_held'],
+    },'one click merges waiting items in Mailbox order, including hidden requests and whole groups');
     assert.equal(refreshes,0,'no optimistic queue replacement');
     assert.equal(panel.workspace.root.querySelectorAll('.workspaceQueueItem').length,2);
     assert.equal(button().disabled,true,'remains locked through merge acknowledgement');
@@ -140,17 +140,9 @@ async function main() {
     w.PortalNav = {...w.PortalNav, openResidentMenu: options => opened.push(options)};
     mailbox.pending = [items[0], {...items[1], held:true}, {message_id:'msg_info',kind:'info'}];
     await click();
-    assert.equal(merges().length,count,'one unheld item in the fresh Mailbox is insufficient');
+    assert.equal(merges().length,++count,'legacy hold fields do not exclude a waiting group');
     assert.equal(opened.length,0,'Merge all never opens Mailbox selection');
-    assert.match(notices.at(-1).text,/暂存/);
-    assert.equal(button().disabled,false);
-    mailbox.pending = items.map(item=>({...item,held:true}));
-    await click();
-    assert.equal(merges().length,count,'all-held Mailbox is left alone even with a stale Chat preview');
-    assert.equal(opened.length,0);
-    render(mailbox.pending);assert.equal(button(),null,'all-held preview offers no Merge all');
-    render([items[0],mailbox.pending[1]]);assert.equal(button(),null,'a held group does not count toward the minimum');
-    render([...items,mailbox.pending[1]]);assert.ok(button(),'two unheld items and a held group offer Merge all');
+    render(mailbox.pending);assert.ok(button(),'both waiting items are eligible');
     render([items[1]]);assert.equal(button(),null,'a single displayed group offers no Merge all');
     render([]);assert.equal(button(),null,'empty queue has no toolbar');
     render(); mailbox.pending=items;

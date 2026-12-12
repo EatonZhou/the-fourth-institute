@@ -545,7 +545,6 @@ def test_conversation_snapshot_reads_nonempty_canonical_activity_and_queue(
                 "author_id": "sample_admin",
                 "content_preview": "queued follow-up",
                 "enqueued_at": "2026-08-29T00:00:00Z",
-                "held": held,
             }
         ],
     }

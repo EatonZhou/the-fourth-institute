@@ -80,26 +80,12 @@ def is_execution_held(job: Mapping[str, object]) -> bool:
             not in resident_message_contract.ACTIVATION_POLICIES)
 
 
-def is_mailbox_held(item: Mapping[str, object]) -> bool:
-    """A manual waiting-message hold; distinct from the Resident intake gate."""
-    return item.get("mailbox_held") is True
-
-
-def set_mailbox_hold(item: dict[str, Any], held: bool) -> None:
-    """Groups and their originals share one manual hold while organized."""
-    item["mailbox_held"] = held
-    for member in item.get("mailbox_members") or []:
-        set_mailbox_hold(member, held)
-
-
 def advance_waiting(job, queue, timestamp, *, retain_continuation=False):
     """Keep blocked inputs in their Mailbox until the Resident admits one."""
-    if job.get(resident_state.INTAKE_FIELD) != resident_state.INTAKE_CLOSED:
-        for position, item in enumerate(queue):
-            if not is_mailbox_held(item):
-                queue.pop(position)
-                promote_queue_item(job, item, queue, timestamp, retain_continuation=retain_continuation)
-                return True
+    if queue and job.get(resident_state.INTAKE_FIELD) != resident_state.INTAKE_CLOSED:
+        item = queue.pop(0)
+        promote_queue_item(job, item, queue, timestamp, retain_continuation=retain_continuation)
+        return True
     intake = job.get(resident_state.INTAKE_FIELD)
     job.clear()
     job.update(queue=queue, intake_state=intake)
@@ -334,7 +320,6 @@ def _conversation_queue_item(
         "content_preview": content_preview,
         "content_parts": parts,
         "enqueued_at": str(item.get("enqueued_at") or message.get("created_at") or ""),
-        "held": is_mailbox_held(item),
     }
 
 

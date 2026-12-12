@@ -221,47 +221,6 @@ def reorder_resident_queue(
     return resident_input_queue_domain.resident_operation_result(target.resident_id, reordered=wanted != ids, order=wanted)
 
 
-def set_mailbox_item_hold(resident_id: str, actor: str, message_id: str, held: bool) -> dict[str, Any]:
-    """Hold/resume one unadmitted request without changing its queue position."""
-    if type(held) is not bool:
-        raise ValueError("held 必须是布尔值")
-    organizer = resident_mailbox.organizer_id(actor)
-    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
-    now = resident_domain_common.now_iso()
-    with resident_record_domain.state_lock(target.resident_id):
-        record = resident_record_domain.find_resident(target.resident_id)
-        if not record:
-            raise KeyError("resident not found")
-        if not resident_access.can_manage(record, organizer):
-            raise PermissionError("只有对该 Resident 有整理权限的主体可以暂存或恢复消息")
-        if family_facade.is_facade(record):
-            raise resident_mailbox.MailboxConflict("Family 门面的路由请求不属于成员等待队列，不能在门面暂存")
-        job = resident_execution_work.read(record)
-        head = str(job.get("user_message_id") or "") == message_id
-        selected = job if head and resident_execution_work.is_execution_held(job) else next(
-            (item for item in resident_execution_work.normalized_queue(job)
-             if item.get("user_message_id") == message_id), None)
-        if (selected is None or selected.get("submitted_at") or selected.get("intake_admitted_at")
-                or (selected is not job and selected.get("execution_id"))):
-            raise resident_mailbox.MailboxConflict("这条消息已被接单或不在等待队列中，不能暂存或恢复")
-        changed = resident_execution_work.is_mailbox_held(selected) != held
-        if changed:
-            resident_execution_work.set_mailbox_hold(selected, held)
-            if selected is not job:
-                queue = resident_execution_work.normalized_queue(job)
-                for item in queue:
-                    if item.get("user_message_id") == message_id:
-                        resident_execution_work.set_mailbox_hold(item, held)
-                job["queue"] = queue
-            job["updated_at"] = now
-            resident_execution_work.write(record, job)
-            record["updated_at"] = now
-            resident_record_domain.save_resident_record(record)
-    return resident_input_queue_domain.resident_operation_result(
-        target.resident_id, message_id=message_id, held=held, changed=changed,
-    )
-
-
 def inject_resident_queue_input_into_active_turn(
     resident_id: str,
     actor: str,
