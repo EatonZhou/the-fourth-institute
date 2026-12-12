@@ -53,6 +53,7 @@ MODULES = {
         "paths",
     ),
     "management_common/postgres": (
+        "admission",
         "advisory_sessions",
         "commit_observation",
         "connections",
