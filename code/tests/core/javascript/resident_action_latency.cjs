@@ -77,7 +77,7 @@ async function opening() {
     syncChatTargetLocation(){},rememberChatWorkspaceBeforeSwitch:()=>false,commitChatTarget:t=>{state.chatTarget=t;},
     beginChatWorkspaceNavigation(){},resetChatRenderState(){},writeLastSelection(){},syncResidentNavigationSelection(){},syncSelectedResidentSurface(){},
     loadDetail:async()=>{events.push('detail-start');await detail.promise;ready=true;events.push('detail-done');},
-    loadFolder:async()=>events.push('folder'),publishConversationSelection:()=>events.push('publish'),
+    publishConversationSelection:()=>events.push('publish'),
   };
   const source=fs.readFileSync(path.join(base,'lineage_workbench_selection.mjs'),'utf8');
   let fn;

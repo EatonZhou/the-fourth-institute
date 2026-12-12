@@ -8,10 +8,10 @@ export default (() => {
   const DEPENDENCIES = Object.freeze([
     "activeLineageId", "commitChatTarget", "currentAgentChatPanel", "currentAgentChatWorkspace",
     "currentChatTarget", "currentLineageWorkbench", "currentResident", "currentWatchboardController",
-    "loadFolder", "publishConversationSelection", "refreshLineageChatView",
+    "publishConversationSelection", "refreshLineageChatView",
     "refreshResidentSidebarIfDue", "renderChatHeader", "residentChatTarget", "residentIdForSelection",
     "residentService", "selectedResidentId", "state", "syncChatTargetLocation",
-    "syncLineageChatWorkspaceProjection", "syncLineageHatgPanel", "unavailableResidentBindings",
+    "syncLineageHatgPanel", "unavailableResidentBindings",
     "writeLastSelection", "writeLineageUiState",
   ]);
 
@@ -63,9 +63,9 @@ export default (() => {
     const {
       activeLineageId, commitChatTarget, currentAgentChatPanel, currentAgentChatWorkspace,
       currentChatTarget, currentLineageWorkbench, currentResident, currentWatchboardController,
-      loadFolder, publishConversationSelection, refreshLineageChatView, refreshResidentSidebarIfDue,
+      publishConversationSelection, refreshLineageChatView, refreshResidentSidebarIfDue,
       renderChatHeader, residentChatTarget, residentIdForSelection, residentService, selectedResidentId,
-      state, syncChatTargetLocation, syncLineageChatWorkspaceProjection, syncLineageHatgPanel,
+      state, syncChatTargetLocation, syncLineageHatgPanel,
       unavailableResidentBindings, writeLastSelection, writeLineageUiState,
     } = dependencies;
 
@@ -96,7 +96,7 @@ export default (() => {
         writeLineageUiState({ watchboardHiddenResidents: [...state.watchboardHiddenResidents] });
         closeChatExtensionMenu();
         currentWatchboardController().render(state.detail);
-        await Promise.allSettled([loadFolder(), refreshResidentSidebarIfDue(true)]);
+        await refreshResidentSidebarIfDue(true);
       }
       try {
         const result = await residentService.updateWatchboard(action, {
@@ -141,75 +141,9 @@ export default (() => {
       }
     }
 
-    function compactMessageSignature(items) {
-      return (Array.isArray(items) ? items : []).map(item => ({
-        id: item?.id || "",
-        at: item?.created_at || item?.at || "",
-        source: item?.source || "",
-        kind: item?.kind || "",
-        author: item?.author || "",
-        title: item?.title || "",
-        len: item?.content_length || String(item?.content || item?.text || item?.message || "").length,
-        text: String(item?.content || item?.text || item?.message || "").slice(-220),
-        refs: item?.context_refs || {},
-        command: item?.slash_command?.command || item?.slash_command || "",
-        runtimeStatus: item?.runtime_status || "",
-        runtimeDetails: item?.runtime_details || [],
-        responseSources: item?.response_sources || {},
-        tokenUsage: item?.token_usage || item?.turn_usage || {},
-        tokenUsageAt: item?.token_usage_at || "",
-      }));
-    }
-
-    function workspaceMessageEntries(workspace = currentAgentChatWorkspace()) {
-      const items = workspace?.messages?.() || [];
-      return items.map((item, idx) => ({
-        item,
-        idx,
-        key: window.PortalChatWorkspace.messageIdentity(item),
-      }));
-    }
-
     function workspaceMessageByKey(key, workspace = currentAgentChatWorkspace()) {
       const target = String(key || "");
-      return workspaceMessageEntries(workspace).find(entry => entry.key === target)?.item || null;
-    }
-
-    function detailSignatureFor(detail, status = null) {
-      const resident = currentResident();
-      if (resident) {
-        return JSON.stringify({
-          type: "resident",
-          id: detail?.resident_id || resident?.resident_id || "",
-          residentState: detail?.resident_state || null,
-          runtime: compactRuntimeSignature(detail?.runtime_settings || {}),
-          defaultDerivedRuntime: compactRuntimeSignature(detail?.default_derived_runtime_settings || {}),
-          watchboard: detail?.watchboard?.signature || "",
-          messages: compactMessageSignature(detail?.messages || []),
-          managedResidentCount: detail?.managed_resident_count || 0,
-          managedResidentLimit: detail?.managed_resident_limit || 0,
-          canCreateDerivedResident: !!detail?.can_create_derived_resident,
-        });
-      }
-      return "";
-    }
-
-    function compactRuntimeSignature(settings) {
-      return {
-        model: settings?.model || "",
-        effort: settings?.reasoning_effort || "",
-        tier: settings?.service_tier || "",
-        permissions: settings?.permissions || "",
-        reviewer: settings?.approvals_reviewer || "",
-        sandbox: settings?.sandbox || "",
-        source: settings?.runtime_settings_source || "",
-      };
-    }
-
-    function syncResidentStatusSignatures(payload) {
-      state.residentStatusSignature = String(payload?.content_signature || "");
-      state.residentDetailStatusSignature = String(payload?.detail_signature || "");
-      state.residentRuntimeSignature = String(payload?.runtime_signature || "");
+      return workspace?.messages?.()?.find(item => window.PortalChatWorkspace.messageIdentity(item) === target) || null;
     }
 
     function composerDraftKey() {
@@ -272,6 +206,7 @@ export default (() => {
       if (lineageId && lineageId !== previousTarget?.lineage_id) {
         const graphLineageId = String(currentLineageWorkbench()?.getPanel("hatg")?.snapshot?.()?.lineageId || "");
         const nextTarget = commitChatTarget(residentChatTarget(residentId, lineageId, previousTarget));
+        writeLastSelection(nextTarget);
         publishConversationSelection(nextTarget, "resident-membership-changed");
         // Menu reloads stay on the same Chat identity. Follow its new
         // membership when the canvas still shows the source, while leaving
@@ -285,20 +220,12 @@ export default (() => {
             ));
         }
       }
-      state.status = null;
       state.detail = nextDetail;
-      syncLineageChatWorkspaceProjection(nextDetail);
-      syncResidentStatusSignatures(nextDetail);
-      writeLastSelection();
-      const nextSignature = detailSignatureFor(nextDetail, null);
-      const changed = nextSignature !== state.detailSignature;
       const eventType = String(notification?.event?.event_type || "");
       renderChatHeader(nextDetail?.resident || currentResident());
       if (!eventType || !eventType.startsWith("conversation.message.")) {
         currentWatchboardController().render(nextDetail);
       }
-      if (changed) state.detailSignature = nextSignature;
-      if (!state.detailSignature) state.detailSignature = nextSignature;
       const message = notification?.event?.payload?.message;
       if (eventType === "conversation.message.appended" && messageRole(message) === "agent") {
         void refreshProviderSessionMetadata();
@@ -329,7 +256,7 @@ export default (() => {
 
     return Object.freeze({
       closeChatExtensionMenu, renderChatExtensionMenu, updateCurrentResidentWatchboard,
-      workspaceMessageByKey, syncResidentStatusSignatures, composerDraftKey, messageRole,
+      workspaceMessageByKey, composerDraftKey, messageRole,
       handleLineageChatPanelDetail, loadDetail,
     });
   }

@@ -72,7 +72,6 @@ const controller = window.PortalLineageWorkbenchModules.createWatchboard({
   applyLayout: () => {},
   bindSplitter: () => {},
   currentResident: () => null,
-  loadFolder: async () => {},
   notify: () => {},
   openResidentFile: async () => {},
   renderMarkdown: value => String(value || ""),

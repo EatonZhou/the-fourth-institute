@@ -6,7 +6,7 @@ export default (() => {
   // and leaving the editing mode, undo and redo, and saving.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "activePreviewPayload", "activePreviewSnapshot", "applyPreviewWordWrap", "loadFolder", "previewIsEditable",
+    "$id", "activePreviewPayload", "activePreviewSnapshot", "applyPreviewWordWrap", "previewIsEditable",
     "previewState", "renderPreviewActions",
   ]);
 
@@ -14,7 +14,7 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchPreviewEditing is missing: ${missing.join(", ")}`);
     const {
-      $id, activePreviewPayload, activePreviewSnapshot, applyPreviewWordWrap, loadFolder, previewIsEditable,
+      $id, activePreviewPayload, activePreviewSnapshot, applyPreviewWordWrap, previewIsEditable,
       previewState, renderPreviewActions,
     } = dependencies;
 
@@ -103,14 +103,10 @@ export default (() => {
     }
 
     async function savePreviewEdit() {
-      const result = await previewState.previewController.save({
+      return previewState.previewController.save({
         save: ({ payload, draft }) => previewState.agentPreviewSource.save(payload, draft),
-        onSaved: async updated => {
-        if (String(updated?.source || "") !== "workspace_link") await loadFolder();
-        },
         onError: err => window.PortalUI.toast(window.PortalUI.errorMessage("save", err), "error"),
       });
-      return result;
     }
 
     return {

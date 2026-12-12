@@ -102,11 +102,21 @@
       return html;
     }
 
+    const platformExpanded = () => Boolean(list.querySelector("[data-platform-files]")?.open);
+    const isOpen = item => !closed.has(item.key) && (!item.platform || platformExpanded());
+
+    function loadOpenDirectories(items) {
+      for (const item of items) {
+        if (!isOpen(item)) continue;
+        for (const path of membership(item.key)) void readDirectory(path);
+      }
+    }
+
     function render() {
       if (destroyed) return;
       const visible = visibleItems();
       const directoriesPending = [...directories.values()].some(data => data.loading)
-        || visible.some(item => !closed.has(item.key)
+        || visible.some(item => isOpen(item)
           && item.value.folders.some(path => membership(item.key).has(path) && !directories.has(path)));
       root.dataset.workspaceResidentId = residentId;
       root.setAttribute("aria-busy", String(busy || (!loaded && !error) || residentPending || directoriesPending));
@@ -121,11 +131,17 @@
             ${open ? window.PortalI18n.html`<div class="portalFileTree portalNavSectionBody" role="tree" aria-label="${esc(item.value.name)} 的文件夹" data-workspace-tree>${item.value.folders.length ? item.value.folders.map(path => tree(path, item.inlineRoot ? -1 : 0, membership(item.key), true, readOnly, item.inlineRoot)).join("") : note(window.PortalI18n.t("点击 + 添加文件夹路径"))}</div>` : ""}</section>`;
         };
         const platform = visible.filter(item => item.platform);
-        const platformOpen = list.querySelector("[data-platform-files]")?.open;
+        let platformOpen = platformExpanded();
         const platformHtml = platform.length
           ? `<details data-platform-files ${platformOpen ? "open" : ""}><summary>平台文件</summary>${platform.map(renderItem).join("")}</details>`
           : "";
         list.innerHTML = (error ? note(error) : "") + (residentNote ? note(residentNote) : "") + (!loaded ? note("正在读取工作区…") : visible.length ? visible.filter(item => !item.platform).map(renderItem).join("") + platformHtml : note("点击 + 创建工作区，整理你常用的文件夹。"));
+        const details = list.querySelector("[data-platform-files]");
+        details?.addEventListener("toggle", () => {
+          if (destroyed || !list.contains(details) || details.open === platformOpen) return;
+          platformOpen = details.open;
+          if (platformOpen) loadOpenDirectories(platform);
+        });
         list.querySelectorAll("[data-workspace-tree]").forEach(treeRoot => {
           const key = treeRoot.closest("[data-workspace-key]").dataset.workspaceKey;
           window.PortalFileTree.bindRows({
@@ -164,7 +180,7 @@
     }
 
     function discardUnseenDirectory(path) {
-      const open = visibleItems().filter(item => !closed.has(item.key));
+      const open = visibleItems().filter(isOpen);
       const shown = (item, directory) => item.value.folders.some(root => {
         if (directory !== root && !directory.startsWith(`${root.replace(/\/$/, "")}/`)) return false;
         const expandedPaths = membership(item.key);
@@ -214,7 +230,7 @@
           data.loadingMore = false;
           renderDirectoryPage(path);
           if (!data.error) {
-            const openFolders = visibleItems().filter(item => !closed.has(item.key) && membership(item.key).has(path));
+            const openFolders = visibleItems().filter(item => isOpen(item) && membership(item.key).has(path));
             const prefix = `${data.path.replace(/\/$/, "")}/`;
             for (const child of data.children) {
               const childPath = prefix + child.name;
@@ -263,10 +279,7 @@
         loaded = true;
       } catch (failure) { error = `工作区加载失败：${failure.message || failure}`; }
       finally { busy = false; render(); }
-      for (const item of visibleItems()) {
-        if (closed.has(item.key)) continue;
-        for (const path of membership(item.key)) void readDirectory(path);
-      }
+      loadOpenDirectories(visibleItems());
     }
 
     async function act(action, item, folder) {
@@ -392,19 +405,10 @@
         for (const item of residentItems) {
           const path = item.root.path;
           if (!expanded.has(item.key)) membership(item.key).add(path);
-          const failure = item.root.exists === false ? "工作区目录不存在" : item.root.is_dir === false ? "该路径不是文件夹" : "";
-          // Lazy root metadata does not contain a directory listing. Retain
-          // any loaded listing, and let expanded roots fetch missing content.
-          if (failure || (item.root.children_loaded !== false && Array.isArray(item.root.entries))) {
-            directories.set(path, { path, children: [...(item.root.entries || [])], nextCursor: item.root.next_cursor || "", error: failure });
-          }
         }
         render();
         if (loaded) {
-          for (const item of residentItems) {
-            if (closed.has(item.key)) continue;
-            for (const path of membership(item.key)) void readDirectory(path);
-          }
+          loadOpenDirectories(residentItems);
           // An explicit Workspace can outlive the Resident binding that shared its cache.
           if (resourceItem && !closed.has(resourceItem.key)) {
             for (const path of membership(resourceItem.key)) {

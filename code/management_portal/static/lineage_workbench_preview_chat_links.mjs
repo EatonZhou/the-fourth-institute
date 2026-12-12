@@ -3,8 +3,7 @@ export default (() => {
 
 
   // Links in Chat messages and Markdown previews: opening them in the
-  // Preview, the Preview host other panels open documents through, and the
-  // Chat view's workspace messages.
+  // Preview and the Preview host other panels open documents through.
 
   const DEPENDENCIES = Object.freeze([
     "currentAgentChatPanel", "currentLineageWorkbench", "ensurePreviewVisible", "fileBaseName",
@@ -79,7 +78,16 @@ export default (() => {
       if (relativeTarget?.type === "resident") {
         return loadResidentFile(relativeTarget.path, previewOptions);
       }
-      const targetFile = residentVirtualPathFromLink(href);
+      const selection = state.chatTarget;
+      let targetFile;
+      try {
+        targetFile = await residentVirtualPathFromLink(href);
+      } catch (error) {
+        if (selection === state.chatTarget) window.PortalUI.toast(error.message || String(error), "error");
+        return;
+      }
+      if (selection !== state.chatTarget) return;
+      if (targetFile === null) return; // The selection changed during resolution.
       if (targetFile) {
         return loadResidentFile(targetFile, previewOptions);
       }
@@ -191,27 +199,15 @@ export default (() => {
       }, { priority: 100 });
     }
 
-    function syncLineageChatWorkspaceProjection(detail) {
-      const workspaceItems = Array.isArray(detail?.chat_workspace?.messages)
-        ? detail.chat_workspace.messages
-        : [];
-      state.workspaceMessageItems = workspaceItems.map((item, idx) => ({
-        key: window.PortalChatWorkspace.messageIdentity(item),
-        item,
-        idx,
-      }));
-    }
-
     function refreshLineageChatView() {
       const detail = currentAgentChatPanel()?.refreshView?.();
       if (!detail) return null;
       state.detail = detail;
-      syncLineageChatWorkspaceProjection(detail);
       return detail;
     }
 
     return {
-      bindChatMarkdownLinks, bindWorkspacePreviewHost, refreshLineageChatView, syncLineageChatWorkspaceProjection,
+      bindChatMarkdownLinks, bindWorkspacePreviewHost, refreshLineageChatView,
     };
   }
 

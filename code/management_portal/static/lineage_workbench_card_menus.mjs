@@ -14,10 +14,10 @@ export default (() => {
     "handleResidentCardClick", "handleResidentMemberCardAction", "isFavoriteAgent",
     "isLineageLeaderResident", "isPersonalAmaResident", "lineageContainsPersonalAmaLeader",
     "lineageIdForResident", "lineageLeaderResidentId", "lineageSidebarResidentsForItem",
-    "loadDetail", "loadFolder", "menuTargetById", "openLineageAttachChoiceModal",
+    "loadDetail", "menuTargetById", "openLineageAttachChoiceModal",
     "openResidentEditModal", "pendingResidentDeletions", "recentAgentSessionKey",
     "refreshResidentSidebarIfDue", "registeredLineageIdForResident", "renderAgentList",
-    "renderFavoriteList", "resetChatRenderState", "residentChatTarget", "residentExactId",
+    "renderFavoriteList", "residentChatTarget", "residentExactId",
     "residentService", "removeDeletedResidentSurfaces", "selectDerivedResident",
     "selectedResidentId", "selectResident", "societyService", "state", "syncChatTargetLocation",
     "syncLineageHatgPanel", "syncSelectedResidentSurface", "unavailableResidentBindings",
@@ -78,10 +78,10 @@ export default (() => {
       firstAvailableResidentChatTarget, handleResidentCardClick, handleResidentMemberCardAction,
       isFavoriteAgent, isLineageLeaderResident, isPersonalAmaResident,
       lineageContainsPersonalAmaLeader, lineageIdForResident, lineageLeaderResidentId,
-      lineageSidebarResidentsForItem, loadDetail, loadFolder, menuTargetById,
+      lineageSidebarResidentsForItem, loadDetail, menuTargetById,
       openLineageAttachChoiceModal, openResidentEditModal, pendingResidentDeletions,
       recentAgentSessionKey, refreshResidentSidebarIfDue, registeredLineageIdForResident,
-      renderAgentList, renderFavoriteList, resetChatRenderState, residentChatTarget,
+      renderAgentList, renderFavoriteList, residentChatTarget,
       residentExactId, residentService, removeDeletedResidentSurfaces, selectDerivedResident,
       selectedResidentId, selectResident, societyService, state, syncChatTargetLocation,
       syncLineageHatgPanel, syncSelectedResidentSurface, unavailableResidentBindings,
@@ -664,9 +664,6 @@ export default (() => {
           writeLastSelection();
           if (state.chatTarget) syncChatTargetLocation(state.chatTarget);
           state.detail = null;
-          state.folder = null;
-          state.status = null;
-          state.selectedFile = "";
         }
         renderAgentList();
         renderFavoriteList();
@@ -674,7 +671,7 @@ export default (() => {
         hatgPanel?.applyLineageDeletion?.(lineageId);
         await syncLineageHatgPanel();
         if (activeChatTargetId()) {
-          await Promise.allSettled([loadDetail(true), loadFolder()]);
+          await loadDetail(true);
         }
         window.PortalUI.toast(window.PortalI18n.t("已删除。"), "warning", 6000);
         return true;

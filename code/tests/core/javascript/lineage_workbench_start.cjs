@@ -105,7 +105,7 @@ test('switching Preview documents during a cold editor import skips the stale mo
   const controller = editing.createPreviewEditing({
     $id: () => box, activePreviewPayload: () => payload, activePreviewSnapshot: () => ({}),
     previewState: {previewController: {snapshot: () => ({payload, editing: true, draft: ''})}},
-    previewIsEditable: () => true, applyPreviewWordWrap() {}, loadFolder() {}, renderPreviewActions() {},
+    previewIsEditable: () => true, applyPreviewWordWrap() {}, renderPreviewActions() {},
   });
   const old = controller.renderPreviewEditor();
   payload = {path: 'second.txt'};
@@ -113,4 +113,63 @@ test('switching Preview documents during a cold editor import skips the stale mo
   await controller.renderPreviewEditor();
   assert.deepEqual(mounts, ['second.txt']);
   controller.destroyPreviewCodeEditor();
+});
+
+test('workspace metadata belongs to one selection, with no eager reads or late crossovers', async () => {
+  const {default: createBinding} = await import('../../../management_portal/static/lineage_workbench_workspace.mjs');
+  const requests = [], displayed = [];
+  let visible = false;
+  const tree = {setResident: value => displayed.push(value)};
+  const binding = createBinding({
+    visible: () => visible, available: () => true,
+    residentService: {workspaces: id => new Promise((resolve, reject) => requests.push({id,resolve,reject}))},
+  });
+  binding.select({id:'one'});
+  binding.select({id:'two'});
+  assert.equal(requests.length, 0);
+  const link = binding.read();
+  visible = true;
+  const opening = binding.show(tree);
+  assert.deepEqual(requests.map(r => r.id), ['two']);
+  binding.select({id:'one'});
+  binding.select({id:'two'});
+  requests[0].resolve({roots:['old']});
+  requests[1].resolve({roots:['other']});
+  assert.equal(await link, null);
+  await opening;
+  assert.ok(!displayed.some(row => row.roots));
+  requests[2].reject(new Error('unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(displayed.at(-1).error, /unavailable/);
+  const retry = binding.show(tree);
+  requests[3].resolve({roots:['new']});
+  await retry;
+  assert.deepEqual(displayed.at(-1), {id:'two', roots:['new']});
+  const refresh = binding.refresh();
+  binding.destroy();
+  requests[4].resolve({roots:['late']});
+  await refresh;
+  assert.deepEqual(displayed.at(-1).roots, ['new']);
+});
+
+test('workspace links resolve against the deepest root without a directory listing', async t => {
+  const {default: links} = await import('../../../management_portal/static/lineage_workbench_preview_links.mjs');
+  const old = global.window;
+  t.after(() => { global.window = old; });
+  global.window = {location:new URL('https://portal.invalid/lineage'), PortalPreviewContract:{hasFileShape:()=>true}};
+  let lookups = 0;
+  const {residentVirtualPathFromLink: resolve} = links.createPreviewLinks({
+    ...Object.fromEntries(links.dependencies.map(name => [name, () => assert.fail(name)])),
+    normalizeLinkFsPath: String, normalizeJoinedPath: (_, path) => path,
+    linkLooksLikeRelativeLocalPath: path => !path.startsWith('/'),
+    readResidentWorkspace: async () => {
+      lookups++;
+      return {primary_directory_id:'w', roots:[{directory_id:'r',path:'/resident'}, {directory_id:'w',path:'/resident/workspace'}]};
+    },
+  });
+  assert.equal(await resolve('https://example.org/a.md'), '');
+  assert.equal(lookups, 0);
+  assert.equal(await resolve('notes.md'), 'w/notes.md');
+  assert.equal(await resolve('/resident/workspace/notes.md'), 'w/notes.md');
+  assert.equal(await resolve('/resident/resident.md'), 'r/resident.md');
 });

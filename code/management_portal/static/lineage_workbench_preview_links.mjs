@@ -7,20 +7,20 @@ export default (() => {
   // Preview.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "activePreviewPayload", "currentLineageWorkbench", "currentResident", "ensurePreviewVisible",
+    "$id", "activePreviewPayload", "currentLineageWorkbench", "readResidentWorkspace", "ensurePreviewVisible",
     "fileBaseName", "linkLooksLikeRelativeLocalPath", "normalizeJoinedPath", "normalizeLinkFsPath",
     "openAgentPreviewDocument", "previewState", "residentFileParts", "setPreviewOpenInput", "setPreviewTitle",
-    "setSideView", "showPersonalWorkspaces", "state", "stopPreviewRefresh", "withInitialPreviewLine",
+    "setSideView", "showPersonalWorkspaces", "stopPreviewRefresh", "withInitialPreviewLine",
   ]);
 
   function createPreviewLinks(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchPreviewLinks is missing: ${missing.join(", ")}`);
     const {
-      $id, activePreviewPayload, currentLineageWorkbench, currentResident, ensurePreviewVisible, fileBaseName,
+      $id, activePreviewPayload, currentLineageWorkbench, readResidentWorkspace, ensurePreviewVisible, fileBaseName,
       linkLooksLikeRelativeLocalPath, normalizeJoinedPath, normalizeLinkFsPath, openAgentPreviewDocument,
       previewState, residentFileParts, setPreviewOpenInput, setPreviewTitle, setSideView, showPersonalWorkspaces,
-      state, stopPreviewRefresh, withInitialPreviewLine,
+      stopPreviewRefresh, withInitialPreviewLine,
     } = dependencies;
 
     function previewRelativeTargetFromLink(href, payload = activePreviewPayload()) {
@@ -45,36 +45,9 @@ export default (() => {
       return null;
     }
 
-    function residentRootsForLinkPreview() {
-      const roots = [];
-      const seen = new Set();
-      const addRoots = list => {
-        (Array.isArray(list) ? list : []).forEach(root => {
-          const directoryId = String(root?.directory_id || "").trim();
-          if (!directoryId || seen.has(directoryId)) return;
-          seen.add(directoryId);
-          roots.push(root);
-        });
-      };
-      addRoots(state.folder?.roots);
-      addRoots(state.detail?.resident?.workspace_roots);
-      addRoots(currentResident()?.workspace_roots);
-      return roots;
-    }
-
-    function primaryResidentRootForLinkPreview(roots = residentRootsForLinkPreview()) {
-      const primaryDirectoryId = String(state.folder?.primary_directory_id || "").trim();
-      return roots.find(root => String(root?.directory_id || "") === primaryDirectoryId)
-        || roots.find(root => root?.is_primary === true)
-        || (roots.length === 1 ? roots[0] : null);
-    }
-
-    function residentVirtualPathFromLink(href) {
-      if (!currentResident()) return "";
+    async function residentVirtualPathFromLink(href) {
       const rawHref = String(href || "").trim();
-      if (!rawHref) return "";
-      const roots = residentRootsForLinkPreview();
-      const rootById = new Map(roots.map(root => [String(root.directory_id || ""), root]));
+      if (!rawHref || rawHref.startsWith("#")) return "";
       const candidates = [];
       const pushCandidate = value => {
         const clean = normalizeLinkFsPath(value);
@@ -83,12 +56,13 @@ export default (() => {
       pushCandidate(rawHref);
       try {
         const parsed = new URL(rawHref, window.location.href);
-        if (parsed.protocol === "file:") {
-          pushCandidate(parsed.pathname);
-        } else if (parsed.origin === window.location.origin) {
-          pushCandidate(parsed.pathname);
-        }
-      } catch {}
+        if (parsed.protocol !== "file:" && parsed.origin !== window.location.origin) return "";
+        pushCandidate(parsed.pathname);
+      } catch { return ""; }
+      const workspace = await readResidentWorkspace();
+      if (!workspace) return null;
+      const roots = workspace.roots || [];
+      const rootById = new Map(roots.map(root => [root.directory_id, root]));
       for (const candidate of candidates) {
         const noLeadingSlash = candidate.replace(/^\/+/, "");
         const first = noLeadingSlash.split("/", 1)[0] || "";
@@ -98,8 +72,7 @@ export default (() => {
           && linkLooksLikeRelativeLocalPath(candidate)
           && window.PortalPreviewContract?.hasFileShape?.(candidate)
         ) {
-          const primaryRoot = primaryResidentRootForLinkPreview(roots);
-          const primaryDirectoryId = String(primaryRoot?.directory_id || "").trim();
+          const primaryDirectoryId = workspace.primary_directory_id;
           const rel = normalizeJoinedPath("", candidate, false);
           if (primaryDirectoryId && rel) return `${primaryDirectoryId}/${rel}`;
         }

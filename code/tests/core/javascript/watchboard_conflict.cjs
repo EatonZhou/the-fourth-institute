@@ -40,7 +40,7 @@ function fixture({refreshFails = false, code = 'instruction.conflict'} = {}) {
     currentLineageWorkbench: () => context.lineageWorkbench, currentAgentChatPanel: () => context.agentChatPanel,
     currentWatchboardController: () => context.watchboardController,
     renderChatExtensionMenu() {}, writeLineageUiState() {}, closeChatExtensionMenu() {},
-    watchboardController: {render() {}}, loadFolder: async () => {}, refreshResidentSidebarIfDue: async () => {},
+    watchboardController: {render() {}}, refreshResidentSidebarIfDue: async () => {},
     window: {
       PortalUI: {confirm: async () => true, toast: (...args) => notices.push(args)},
       PortalI18n: {t: value => value, text: (chunks, ...values) => String.raw({raw: chunks}, ...values)},

@@ -11,7 +11,7 @@ export default (() => {
     "emptyPreviewSnapshot", "entryMtimeToken", "fileBaseName", "loadResidentFileDocument",
     "paintPreview", "previewPersistenceLocator", "previewState", "previewTitleForPayload", "renderPreviewActions",
     "renderPreviewEditor", "residentFileParts", "residentFilePartsForService", "residentService",
-    "selectedResidentId", "setPreviewOpenInput", "setPreviewTitle", "state", "stopPreviewRefresh",
+    "selectedResidentId", "setPreviewOpenInput", "setPreviewTitle", "stopPreviewRefresh",
   ]);
 
   function createPreviewDocuments(dependencies) {
@@ -22,7 +22,7 @@ export default (() => {
       emptyPreviewSnapshot, entryMtimeToken, fileBaseName, loadResidentFileDocument, paintPreview,
       previewPersistenceLocator, previewState, previewTitleForPayload, renderPreviewActions, renderPreviewEditor,
       residentFileParts, residentFilePartsForService, residentService, selectedResidentId, setPreviewOpenInput,
-      setPreviewTitle, state, stopPreviewRefresh,
+      setPreviewTitle, stopPreviewRefresh,
     } = dependencies;
 
     let previewAuxiliaryController = null;
@@ -71,13 +71,6 @@ export default (() => {
       if (!documentState?.session) return false;
       previewState.previewController = documentState.session;
       stopPreviewRefresh();
-      const sourceType = String(documentState.sourceType || "");
-      if (
-        sourceType === "resident"
-        && documentState.residentId === selectedResidentId()
-      ) {
-        state.selectedFile = documentState.path;
-      }
       if (snapshot?.payload) {
         paintPreview(snapshot.payload, meta);
         if (snapshot.editing) renderPreviewEditor();
@@ -310,7 +303,6 @@ export default (() => {
     return {
       activeAgentPreviewDocument, activePreviewPayload, activePreviewSnapshot, connectPreviewSurface,
       initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
-      resetAgentPreviewToEmpty,
     };
   }
 

@@ -25,7 +25,9 @@ for(const file of ['portal_file_tree','portal_personal_workspaces'])w.eval(fixtu
  const base='C:/project/residents/resident_fixture';
  panel.setResident({id:'resident_fixture',roots:[{directory_id:'resident_fixture',root_kind:'resident_folder',path:base,label:'Resident Folder',children_loaded:false},{directory_id:'workspace_fixture',workspace_id:'workspace_fixture',root_kind:'workspace',path:base+'/workspace',children_loaded:false}]});
  await tick();await tick();
- assert.deepEqual(requests,[{id:'resident_fixture',rel:''},{id:'workspace_fixture',rel:''}]);
+ assert.deepEqual(requests,[{id:'workspace_fixture',rel:''}],'collapsed platform files are not read');
+ root.querySelector('[data-platform-files] summary').click();await tick();await tick();
+ assert.deepEqual(requests,[{id:'workspace_fixture',rel:''},{id:'resident_fixture',rel:''}]);
  assert.equal(root.textContent.includes('读取失败'),false);
  const clickText=text=>{const row=[...root.querySelectorAll('[role=treeitem]')].find(n=>n.textContent.trim()===text);assert.ok(row,text);row.click();};
  clickText('resident.md');await tick();

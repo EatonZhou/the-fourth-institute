@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 25
+  number: 26
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:25Z"
+  updated_at: "2026-12-12T19:38:28Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -105,11 +105,11 @@ Resident 是 Portal 中能长期存在、持续工作的 AI 节点。每个 Resi
 
 ## 在页面上浏览工作区文件
 
-Society 页面的节点面板提供 Resident 的文件树，页面中的文件预览也按同样的方式读取文件。文件树的根就是这个 Resident 的工作区：自有 Workspace 和额外绑定的 Workspace，每个根用实际 workspace_id 标识；Resident Folder 与 Lineage Folder 使用独立的系统目录标识。
+Society 页面的工作区导航提供 Resident 的文件树。打开或切换对话只更新选中身份。工作区导航可见或用户点击需要解析工作区的文件链接时，页面才按当前身份读取根信息，复用同一选择的查询。刷新或切换目标后丢弃旧查询结果。文件树负责列目录，预览区只打开明确选择或恢复的文档，不按目录内容自动选择文件。文件树的根就是这个 Resident 的工作区：自有 Workspace 和额外绑定的 Workspace，每个根用实际 workspace_id 标识；Resident Folder 与 Lineage Folder 使用独立的系统目录标识。
 
 - **浏览和编辑按权限系统判断。** 能读取这个 Resident 的人可以列出它的工作区根，否则报错“无权读取该 Resident 的 Workspace”。目录和文件通过资源读取指令 `ReadResource` 读取，需要对该 Workspace 的读取权限；保存通过工作区写入指令 `UpdateWorkspaceFile` 完成，需要对该 Workspace 的写入权限，读取结果中的 `allows.UpdateWorkspaceFile` 决定页面是否提供保存。
 - **每次读取和保存都用资源地址 `<workspace_id>/file/<根内相对路径>` 指定文件。** 越出根目录的 `..` 路径、绝对路径和未登记的 Workspace ID 都会被拒绝，不会改用其他目录。多个根中的同名文件因此互不混淆。
-- **目录按需展开。** 第一次只列出每个根下的直属项；展开一个目录时，页面用 `ReadResource` 读取该目录的地址，只得到它的直属项（每次最多 200 项，超出时标记 `truncated`），不递归扫描整个工程。“尚未读取”和“确实为空”是不同的状态；读取失败时报告错误，不显示成空目录。
+- **目录按需展开。** 首次只列出已展开且可见的根下的直属项。折叠的“平台文件”在展开后才列出 Resident Folder 和 Lineage Folder 的内容。展开一个目录时，页面用 `ReadResource` 读取该目录的地址，只得到它的直属项（每次最多 200 项，超出时标记 `truncated`），不递归扫描整个工程。“尚未读取”和“确实为空”是不同的状态；读取失败时报告错误，不显示成空目录。
 - **敏感文件被隐藏。** 路径中任何一段以 `.` 开头（例如 `.env`、`.git`），或者是 `secrets`、`credentials`、`auth`、`private_keys`、`node_modules`、`__pycache__`（不区分大小写）时，目录列表不列出它，结果中给出隐藏的数量；按地址读取它像文件不存在一样被拒绝，`UpdateWorkspaceFile` 也拒绝写入，Workspace、Resident Folder 与 Lineage Folder 规则相同。列目录不跟随符号链接，读取时校验真实路径仍在所选根内。
 - **保存有大小和版本检查。** 写入内容是 UTF-8 文本，最多 8 MiB；目标已存在但不是普通文件（例如目录或符号链接）时拒绝；保存带有读取时的版本时，文件已被改动则不写入，并返回当前版本。
 - **在同一页中预览。** 在文件树中选择文件，内容显示在同页的预览区；选择另一个文件后可以从文件树回到原文件，不打开新的浏览器页面，也不切换当前 Resident。

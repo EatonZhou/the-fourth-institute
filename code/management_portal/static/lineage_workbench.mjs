@@ -1,3 +1,4 @@
+import createWorkspaceBinding from "./lineage_workbench_workspace.mjs";
 import PortalResidentDiscoveryService from "./portal_resident_discovery_service.mjs";
 import PortalTemplateWorkshopLoader from "./portal_template_workshop_loader.mjs";
 import PortalLineageWorkbenchLocation from "./lineage_workbench_location.mjs";
@@ -141,6 +142,13 @@ export default (async () => {
         resolveNavigationTarget: residentId => residentService.navigationTarget(residentId),
       });
 
+      const workspaceBinding = createWorkspaceBinding({
+        residentService,
+        visible: () => state.sideView === "workspaces",
+        available: (id, lineageId) => !unavailableResidentBindings.has(id)
+          && !(state.lineageDeleteSaving && state.lineageDeleteSaving === lineageId),
+      });
+
       const {
         residentSelectionId, activeChatTargetId, activeLineageId, commitChatTarget, selectedResidentId,
         residentExactId, residentRootForExactId, resolveResidentNavigationTarget,
@@ -152,7 +160,7 @@ export default (async () => {
         lineageIdForResident, registeredLineageIdForResident,
       } = PortalLineageWorkbenchChatTargets.createChatTargets({
         currentChatSelectionContextController: () => chatSelectionContextController,
-        currentPersonalWorkspaces: () => personalWorkspaces, readLineageUiState, residentDiscovery,
+        selectWorkspaceResident: workspaceBinding.select, readLineageUiState, residentDiscovery,
         state, writeLineageUiState,
         // Selection is created after this part.
         selectResident: (...args) => selectResident(...args),
@@ -188,7 +196,6 @@ export default (async () => {
         activePreviewPayload: (...args) => activePreviewPayload(...args),
         currentPreviewSelectionController: (...args) => currentPreviewSelectionController(...args),
         currentPreviewTabsController: (...args) => currentPreviewTabsController(...args),
-        loadFolder: (...args) => loadFolder(...args),
         refreshLineageChatView: (...args) => refreshLineageChatView(...args),
         renderPreviewActions: (...args) => renderPreviewActions(...args),
         setPreviewOpenInput: (...args) => setPreviewOpenInput(...args),
@@ -198,7 +205,6 @@ export default (async () => {
         closeChatExtensionMenu: (...args) => closeChatExtensionMenu(...args),
         composerDraftKey: (...args) => composerDraftKey(...args),
         loadDetail: (...args) => loadDetail(...args),
-        syncResidentStatusSignatures: (...args) => syncResidentStatusSignatures(...args),
         // Resident dialogs is created after this part.
         editDerivedResidentFromSidebar: (...args) => editDerivedResidentFromSidebar(...args),
         // Card menus is created after this part.
@@ -258,8 +264,6 @@ export default (async () => {
         selectedResidentId,
         submitChatPrompt: runSlashCommand,
         writeUiState: writeLineageUiState,
-        // Preview is created after this part.
-        loadFolder: (...args) => loadFolder(...args),
       });
 
       function appendChatWorkspaceDraft(text) {
@@ -282,8 +286,8 @@ export default (async () => {
 
       const {
         activePreviewPayload, loadLocalLinkPreview, openWorkspaceResource, openResourceChipPreview,
-        bindChatMarkdownLinks, bindWorkspacePreviewHost, syncLineageChatWorkspaceProjection,
-        refreshLineageChatView, setPreviewTitle, loadFolder, activeAgentPreviewDocument, connectPreviewSurface,
+        bindChatMarkdownLinks, bindWorkspacePreviewHost,
+        refreshLineageChatView, setPreviewTitle, activeAgentPreviewDocument, connectPreviewSurface,
         initPreviewController, previewRefreshCoordinator, stopPreviewRefresh, schedulePreviewRefresh,
         refreshPreviewIfChanged, previewChangeMatches, setPreviewOpenInput, togglePreviewWordWrap,
         openPreviewInNewTab, renderPreviewActions, setPreviewMode, runPreviewEditorCommand, savePreviewEdit,
@@ -292,23 +296,22 @@ export default (async () => {
       } = PortalLineageWorkbenchPreview.createPreview({
         $id, apiGet, apiPost, currentAgentChatPanel: () => agentChatPanel,
         currentAgentChatWorkspace: () => agentChatWorkspace, currentLineageWorkbench: () => lineageWorkbench,
-        currentPersonalWorkspaces: () => personalWorkspaces, currentResident, ensurePreviewVisible,
-        lineageIdForResident, residentService, selectedResidentId, setSideView, showPersonalWorkspaces, state,
-        unavailableResidentBindings,
+        readResidentWorkspace: workspaceBinding.read, ensurePreviewVisible,
+        residentService, selectedResidentId, setSideView, showPersonalWorkspaces, state,
       });
 
       const {
         closeChatExtensionMenu, renderChatExtensionMenu, updateCurrentResidentWatchboard,
-        workspaceMessageByKey, syncResidentStatusSignatures, composerDraftKey, messageRole,
+        workspaceMessageByKey, composerDraftKey, messageRole,
         handleLineageChatPanelDetail, loadDetail,
       } = PortalLineageWorkbenchChatDetail.createChatDetail({
         activeLineageId, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
         currentAgentChatWorkspace: () => agentChatWorkspace, currentChatTarget,
         currentLineageWorkbench: () => lineageWorkbench, currentResident,
-        currentWatchboardController: () => watchboardController, loadFolder,
+        currentWatchboardController: () => watchboardController,
         publishConversationSelection, refreshLineageChatView, refreshResidentSidebarIfDue,
         renderChatHeader, residentChatTarget, residentIdForSelection, residentService,
-        selectedResidentId, state, syncChatTargetLocation, syncLineageChatWorkspaceProjection,
+        selectedResidentId, state, syncChatTargetLocation,
         syncLineageHatgPanel, unavailableResidentBindings, writeLastSelection, writeLineageUiState,
       });
 
@@ -443,7 +446,7 @@ export default (async () => {
       } = PortalLineageWorkbenchResidentDialogs.createResidentDialogs({
         $id, activeChatTargetId, activeLineageId, appendChatWorkspaceDraft, beginChatWorkspaceNavigation,
         chatTargetForPanel, commitChatTarget, currentAgentChatWorkspace: () => agentChatWorkspace,
-        currentLineageWorkbench: () => lineageWorkbench, esc, lineageIdForResident, loadDetail, loadFolder,
+        currentLineageWorkbench: () => lineageWorkbench, esc, lineageIdForResident, loadDetail,
         messageRole, refreshResidentSidebarIfDue, registeredLineageIdForResident, residentChatTarget,
         residentDiscovery, residentIdForSelection, residentSelectionId, residentService, selectResident,
         societyService, state, syncSelectedResidentSurface, workspaceMessageByKey, writeLastSelection,
@@ -470,9 +473,9 @@ export default (async () => {
         clearDeletedResidentLocation, closeNavigationFlyout, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
         currentChatTarget, currentLineageWorkbench: () => lineageWorkbench, esc,
         firstAvailableResidentChatTarget, handleResidentCardClick, handleResidentMemberCardAction,
-        lineageIdForResident, loadDetail, loadFolder, openLineageAttachChoiceModal, openResidentEditModal,
+        lineageIdForResident, loadDetail, openLineageAttachChoiceModal, openResidentEditModal,
         pendingResidentDeletions, refreshResidentSidebarIfDue, registeredLineageIdForResident,
-        resetChatRenderState, residentChatTarget, residentExactId, residentService,
+        residentChatTarget, residentExactId, residentService,
         removeDeletedResidentSurfaces, selectDerivedResident, selectedResidentId, selectResident,
         societyService, state, syncChatTargetLocation, syncLineageHatgPanel, syncSelectedResidentSurface,
         unavailableResidentBindings, writeLastSelection, writeLineageUiState,
@@ -771,7 +774,7 @@ export default (async () => {
             } else {
               // Restored panels and opening prefetch already own their initial
               // load. Only an explicit subsequent refresh needs a fresh snapshot.
-              await Promise.allSettled([loadDetail(loadSeq > 1), loadFolder()]);
+              await loadDetail(loadSeq > 1);
             }
           } else {
             syncSelectedResidentSurface();
@@ -1151,15 +1154,10 @@ export default (async () => {
           personalWorkspaces = { root, controller: window.PortalPersonalWorkspaces.mount({
             root, onOpen: (path, options) => options?.resourceAddress
               ? openResourceChipPreview({ ...options, address: options.resourceAddress })
-              : loadLocalLinkPreview(path, "", options), onRefresh: loadFolder,
+              : loadLocalLinkPreview(path, "", options), onRefresh: workspaceBinding.refresh,
           }) };
-          const residentId = selectedResidentId();
-          personalWorkspaces.controller.setResident({
-            id: residentId,
-            roots: state.folder?.resident_id === residentId ? state.folder.roots || [] : null,
-            error: state.folder?.resident_id === residentId ? state.folder.error : "",
-          });
         }
+        workspaceBinding.show(personalWorkspaces.controller);
         void personalWorkspaces.controller.load();
         return personalWorkspaces.controller;
       }
@@ -1334,6 +1332,7 @@ export default (async () => {
         chatSelectionContextController?.destroy?.();
         chatSelectionContextController = null;
         watchboardController.destroy();
+        workspaceBinding.destroy();
         personalWorkspaces?.controller.destroy();
         chatroomRefreshCoordinator.destroy();
         unsubscribeConversations();

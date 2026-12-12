@@ -6,7 +6,7 @@ export default (() => {
   // navigation request resolves to one, the page's last selection, and going
   // back to the previous chat workspace.
   const DEPENDENCIES = Object.freeze([
-    "currentChatSelectionContextController", "currentPersonalWorkspaces", "lineageLeaderResidentId",
+    "currentChatSelectionContextController", "selectWorkspaceResident", "lineageLeaderResidentId",
     "lineageSidebarResidentsForItem", "lineageSidebarRootByResidentId", "lineageSidebarRoots",
     "readLineageUiState", "residentDiscovery", "selectResident", "state", "writeLineageUiState",
   ]);
@@ -15,7 +15,7 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchChatTargets is missing: ${missing.join(", ")}`);
     const {
-      currentChatSelectionContextController, currentPersonalWorkspaces, lineageLeaderResidentId,
+      currentChatSelectionContextController, selectWorkspaceResident, lineageLeaderResidentId,
       lineageSidebarResidentsForItem, lineageSidebarRootByResidentId, lineageSidebarRoots,
       readLineageUiState, residentDiscovery, selectResident, state, writeLineageUiState,
     } = dependencies;
@@ -65,7 +65,7 @@ export default (() => {
       if (!chatTarget) {
         state.chatTarget = null;
         state.favoriteNavigationAddress = "";
-        currentPersonalWorkspaces()?.controller.setResident();
+        selectWorkspaceResident(null);
         return null;
       }
       const canonical = createChatTarget(
@@ -78,10 +78,8 @@ export default (() => {
       if (!canonical || canonical.key !== String(chatTarget.key || "")) {
         throw new Error("ChatTarget 合同无效");
       }
-      if (residentIdForSelection(canonical) !== selectedResidentId()) {
-        currentPersonalWorkspaces()?.controller.setResident({ id: residentIdForSelection(canonical) });
-      }
       state.chatTarget = canonical;
+      selectWorkspaceResident(canonical);
       if (state.favoriteNavigationAddress !== canonical.lineage_id) state.favoriteNavigationAddress = canonical.id;
       state.chatNavigationError = "";
       return canonical;

@@ -14,12 +14,12 @@ export default (() => {
     "currentResident", "currentResidentSidebarRefreshCoordinator", "currentWatchboardController",
     "deleteResidentFromWorkbench", "derivedResidentForSidebar", "editDerivedResidentFromSidebar",
     "lineageHatgTargetMatches", "lineageIdForResident", "lineageSidebarRootByResidentId", "loadDetail",
-    "loadFolder", "openNavigationEditor", "refreshLineageChatView", "registeredLineageIdForResident",
+    "openNavigationEditor", "refreshLineageChatView", "registeredLineageIdForResident",
     "rememberChatWorkspaceBeforeSwitch", "renderAgentList", "renderChatHeader", "renderFavoriteList",
     "renderPreviewActions", "residentChatTarget", "residentMemberMenuButton", "residentMemberMenuKey",
     "resolveResidentNavigationTarget", "selectChatroom", "selectedResidentId", "setPreviewOpenInput",
     "setPreviewTitle", "setSideView", "state", "stopPreviewRefresh", "syncChatTargetLocation",
-    "syncLineageHatgPanel", "syncResidentNavigationSelection", "syncResidentStatusSignatures",
+    "syncLineageHatgPanel", "syncResidentNavigationSelection",
     "unavailableResidentBindings", "writeLastSelection", "writeLineageUiState",
   ]);
 
@@ -35,12 +35,12 @@ export default (() => {
       currentResidentSidebarRefreshCoordinator, currentWatchboardController,
       deleteResidentFromWorkbench, derivedResidentForSidebar, editDerivedResidentFromSidebar,
       lineageHatgTargetMatches, lineageIdForResident, lineageSidebarRootByResidentId, loadDetail,
-      loadFolder, openNavigationEditor, refreshLineageChatView, registeredLineageIdForResident,
+      openNavigationEditor, refreshLineageChatView, registeredLineageIdForResident,
       rememberChatWorkspaceBeforeSwitch, renderAgentList, renderChatHeader, renderFavoriteList,
       renderPreviewActions, residentChatTarget, residentMemberMenuButton, residentMemberMenuKey,
       resolveResidentNavigationTarget, selectChatroom, selectedResidentId, setPreviewOpenInput,
       setPreviewTitle, setSideView, state, stopPreviewRefresh, syncChatTargetLocation,
-      syncLineageHatgPanel, syncResidentNavigationSelection, syncResidentStatusSignatures,
+      syncLineageHatgPanel, syncResidentNavigationSelection,
       unavailableResidentBindings, writeLastSelection, writeLineageUiState,
     } = dependencies;
 
@@ -60,10 +60,6 @@ export default (() => {
         beginChatWorkspaceNavigation();
         state.chatNavigationError = window.PortalI18n.t("该 Resident 已删除。");
         state.detail = null;
-        state.folder = null;
-        state.status = null;
-        state.selectedFile = "";
-        state.folderRequestSequence += 1;
         writeLineageUiState({ lastChatTarget: null });
         resetChatRenderState();
       }
@@ -121,11 +117,6 @@ export default (() => {
 
     function resetChatRenderState() {
       state.providerSessionMetadataRequest = "";
-      state.detailSignature = "";
-      state.residentStatusSignature = "";
-      state.residentDetailStatusSignature = "";
-      state.residentRuntimeSignature = "";
-      state.workspaceMessageItems = [];
       currentAgentChatWorkspace()?.clearForwardSelection?.();
     }
 
@@ -241,10 +232,7 @@ export default (() => {
       beginChatWorkspaceNavigation();
       state.agentMenuId = "";
       state.detail = null;
-      state.folder = null;
-      state.status = null;
       resetChatRenderState();
-      state.selectedFile = "";
       writeLastSelection();
       const detailRequest = loadDetail(false);
       syncResidentNavigationSelection();
@@ -273,7 +261,6 @@ export default (() => {
       if (options.forceView === true) {
         currentLineageWorkbench()?.focusPanel?.(currentAgentChatPanel()?.instanceId?.() || "chat");
       }
-      loadFolder().catch(() => {});
       return true;
     }
 
@@ -314,7 +301,6 @@ export default (() => {
       const detail = panelOwnsTarget ? currentAgentChatPanel()?.currentDetail?.() : null;
       if (detail) {
         state.detail = detail;
-        syncResidentStatusSignatures(detail);
         refreshLineageChatView();
       }
       renderChatHeader(resident);

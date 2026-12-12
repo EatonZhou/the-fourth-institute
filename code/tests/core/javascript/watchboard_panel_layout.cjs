@@ -47,7 +47,7 @@ const restoreSource = findChatWorkspaceFunction('applyLineageUiState', {
       const elements = {body: 'chatBody', watchboard: 'board', watchboardSplitter: 'splitter'};
       window.boardController = PortalLineageWorkbenchModules.createWatchboard({state,
         getChatElement: name => document.getElementById(elements[name]), getElementById: id => document.getElementById(id), escapeHtml, portalUi: PortalUI,
-        applyLayout: () => {}, bindSplitter: () => {}, currentResident: () => ({title: state.detail.watchboard?.telegram_users ? 'Telepus' : 'WireGuard'}), loadFolder: async () => {},
+        applyLayout: () => {}, bindSplitter: () => {}, currentResident: () => ({title: state.detail.watchboard?.telegram_users ? 'Telepus' : 'WireGuard'}),
         selectedResidentId: () => selected, residentService: {watchboard: async () => ({watchboard: dashboard})}, submitChatPrompt: async () => {}, writeUiState: value => {saved.push(value); localStorage.setItem('fixture-layout', JSON.stringify(value));}});
       window.refreshBoard = () => boardController.render(state.detail);
       window.boardState = state;

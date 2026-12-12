@@ -11,7 +11,7 @@ export default (() => {
     "beginChatWorkspaceNavigation", "beginResidentSidebarMutation", "chatTargetForPanel",
     "commitChatTarget", "currentAgentChatWorkspace", "currentLineageWorkbench",
     "derivedResidentForSidebar", "endResidentSidebarMutation", "esc", "lineageIdForResident",
-    "lineageLeaderResidentId", "lineageSidebarRoots", "loadDetail", "loadFolder", "messageRole",
+    "lineageLeaderResidentId", "lineageSidebarRoots", "loadDetail", "messageRole",
     "refreshResidentSidebarIfDue", "registeredLineageIdForResident",
     "rememberResidentShortcutSession", "renderAgentList", "renderFavoriteList",
     "residentChatTarget", "residentDiscovery", "residentIdForSelection", "residentSelectionId",
@@ -73,7 +73,7 @@ export default (() => {
       beginChatWorkspaceNavigation, beginResidentSidebarMutation, chatTargetForPanel,
       commitChatTarget, currentAgentChatWorkspace, currentLineageWorkbench,
       derivedResidentForSidebar, endResidentSidebarMutation, esc, lineageIdForResident,
-      lineageLeaderResidentId, lineageSidebarRoots, loadDetail, loadFolder, messageRole,
+      lineageLeaderResidentId, lineageSidebarRoots, loadDetail, messageRole,
       refreshResidentSidebarIfDue, registeredLineageIdForResident,
       rememberResidentShortcutSession, renderAgentList, renderFavoriteList, residentChatTarget,
       residentDiscovery, residentIdForSelection, residentSelectionId, residentService,
@@ -400,7 +400,6 @@ export default (() => {
         await Promise.allSettled([
           refreshResidentSidebarIfDue(true),
           loadDetail(true),
-          loadFolder(),
         ]);
       } catch (err) {
         window.PortalUI.toast(window.PortalI18n.text`Attach 失败：${err.message || err}`, "error");
@@ -736,10 +735,8 @@ export default (() => {
         renderAgentList();
         renderFavoriteList();
         if (activeChatTargetId() === residentSelectionId(record)) {
-          state.folder = null;
-          state.selectedFile = "";
           syncSelectedResidentSurface();
-          await Promise.allSettled([loadDetail(true), loadFolder()]);
+          await loadDetail(true);
         }
       } catch (err) {
         window.PortalUI.toast(window.PortalI18n.text`Resident 名称已保存，但界面刷新失败：${err.message || err}`, "warning");

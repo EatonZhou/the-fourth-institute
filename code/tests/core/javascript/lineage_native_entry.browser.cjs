@@ -295,6 +295,8 @@ async function checkFavoriteSelection(browser, origin) {
   }));
   const lineages = residents.map(r => ({...team, ...r, leader_resident_id:r.resident_id, lineage_node_ids:[r.resident_id]}));
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
+  const rootReads = [], residentReads = [];
+  const workspaceId = 'workspace_1234567890ab';
   const page = await browser.newPage({viewport:{width:1600,height:900}});
   let finishRecommendation, recommendationRequested = false;
   const recommendation = new Promise(resolve => { finishRecommendation = resolve; });
@@ -318,7 +320,15 @@ async function checkFavoriteSelection(browser, origin) {
         case 'SetResourceFavorite':
           if (args.favorite) saved.add(args.address); else saved.delete(args.address);
           result = args; break;
-        case 'GetResidentNavigationTarget': case 'GetResident':
+        case 'GetResident':
+          residentReads.push(args.resident_id);
+          result = {resident:{...resident, workspaces:[{workspace_id:workspaceId, is_owned:true,
+            path:'/fixture/residents/' + resident.resident_id + '/workspace'}]}}; break;
+        case 'ReadResource':
+          if (!/^(resident|lineage|workspace)_/.test(args.address)) return route.fallback();
+          rootReads.push(args.address);
+          result = {kind:'directory', entries:[{kind:'file', name:'README.md', path:'README.md'}]}; break;
+        case 'GetResidentNavigationTarget':
           result = {...resident, resident}; break;
         case 'GetResidentChatProjection':
           result = {resident, resident_id:resident.resident_id, chat_workspace:{schema:'portal.chat_workspace.v3',
@@ -380,6 +390,18 @@ async function checkFavoriteSelection(browser, origin) {
     await headerStar.click();
     await check(second, second.resident_id, false);
     assert(saved.has(second.lineage_id));
+    assert.deepEqual(residentReads, [], 'opening Chat does not assemble a workspace');
+    assert.deepEqual(rootReads, [], 'opening Chat does not browse directories');
+    await page.locator('[data-activity-view="workspaces"]').first().click();
+    const files = page.locator('#personalWorkspaces');
+    await files.locator('[data-workspace-source="resident"]:visible').first().waitFor({timeout:5000});
+    await page.waitForFunction(() => document.querySelector('#personalWorkspaces')?.getAttribute('aria-busy') === 'false');
+    assert.deepEqual(residentReads, [second.resident_id]);
+    assert.deepEqual(rootReads, [workspaceId + '/file']);
+    await files.locator('[data-platform-files] > summary').click();
+    await files.locator('[data-platform-files] [data-workspace-tree]').filter({hasText:'README.md'})
+      .nth(1).waitFor({timeout:5000});
+    assert.deepEqual(rootReads.sort(), [workspaceId, second.resident_id, second.lineage_id].map(id => id + '/file').sort());
   } finally { await page.close(); }
 }
 

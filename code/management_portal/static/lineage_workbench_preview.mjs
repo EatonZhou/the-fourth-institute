@@ -14,9 +14,9 @@ export default (() => {
   // changed file, and the saved location of the open document.
   const DEPENDENCIES = Object.freeze([
     "$id", "apiGet", "apiPost", "currentAgentChatPanel", "currentAgentChatWorkspace",
-    "currentLineageWorkbench", "currentPersonalWorkspaces", "currentResident",
-    "ensurePreviewVisible", "lineageIdForResident", "residentService", "selectedResidentId",
-    "setSideView", "showPersonalWorkspaces", "state", "unavailableResidentBindings",
+    "currentLineageWorkbench", "readResidentWorkspace",
+    "ensurePreviewVisible", "residentService", "selectedResidentId",
+    "setSideView", "showPersonalWorkspaces", "state",
   ]);
 
   const emptyPreviewSnapshot = Object.freeze({
@@ -109,46 +109,6 @@ export default (() => {
       return markdownDocumentTitle(payload.content) || fallback;
     }
     return fallback;
-  }
-
-  function residentEntryCanAutoPreview(item) {
-    if (!item || item.type === "directory" || item.type === "symlink") return false;
-    const name = String(item.name || item.label || "").trim().toLowerCase();
-    if (!name || name.startsWith("._")) return false;
-    return !new Set([".ds_store", ".localized", "thumbs.db", "desktop.ini"]).has(name);
-  }
-
-  function topLevelResidentFilePath(folder, preferredPath = "") {
-    const roots = folder?.roots || [];
-    const preferred = String(preferredPath || "");
-    if (preferred) {
-      for (const rootInfo of roots) {
-        const item = (rootInfo.entries || []).find(entry => (
-          String(entry.path || "") === preferred && residentEntryCanAutoPreview(entry)
-        ));
-        if (item) return item.path || "";
-      }
-    }
-    for (const rootInfo of folder?.roots || []) {
-      if (String(rootInfo.root_kind || "") !== "resident_folder") continue;
-      for (const item of rootInfo.entries || []) {
-        if (
-          Number(item.depth || 0) === 0
-          && residentEntryCanAutoPreview(item)
-          && String(item.name || item.label || "").toLowerCase() === "readme.md"
-        ) {
-          return item.path || "";
-        }
-      }
-    }
-    for (const rootInfo of roots) {
-      for (const item of rootInfo.entries || []) {
-        if (Number(item.depth || 0) === 0 && residentEntryCanAutoPreview(item)) {
-          return item.path || "";
-        }
-      }
-    }
-    return "";
   }
 
   function residentFileParts(virtualPath) {
@@ -268,9 +228,9 @@ export default (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchPreview is missing: ${missing.join(", ")}`);
     const {
       $id, apiGet, apiPost, currentAgentChatPanel, currentAgentChatWorkspace,
-      currentLineageWorkbench, currentPersonalWorkspaces, currentResident, ensurePreviewVisible,
-      lineageIdForResident, residentService, selectedResidentId, setSideView,
-      showPersonalWorkspaces, state, unavailableResidentBindings,
+      currentLineageWorkbench, readResidentWorkspace, ensurePreviewVisible,
+      residentService, selectedResidentId, setSideView,
+      showPersonalWorkspaces, state,
     } = dependencies;
 
     const previewState = {
@@ -281,7 +241,6 @@ export default (() => {
     const {
       activeAgentPreviewDocument, activePreviewPayload, activePreviewSnapshot, connectPreviewSurface,
       initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
-      resetAgentPreviewToEmpty,
     } = PortalLineageWorkbenchPreviewDocuments.createPreviewDocuments({
       $id, apiGet, apiPost, applyPreviewWordWrap: (...args) => applyPreviewWordWrap(...args),
       currentAgentChatWorkspace, currentLineageWorkbench, emptyPreviewSnapshot, entryMtimeToken, fileBaseName,
@@ -290,7 +249,7 @@ export default (() => {
       previewTitleForPayload, renderPreviewActions: (...args) => renderPreviewActions(...args),
       renderPreviewEditor: (...args) => renderPreviewEditor(...args), residentFileParts, residentFilePartsForService,
       residentService, selectedResidentId, setPreviewOpenInput: (...args) => setPreviewOpenInput(...args),
-      setPreviewTitle: (...args) => setPreviewTitle(...args), state,
+      setPreviewTitle: (...args) => setPreviewTitle(...args),
       stopPreviewRefresh: (...args) => stopPreviewRefresh(...args),
     });
     const {
@@ -313,27 +272,26 @@ export default (() => {
       setPreviewMode,
     } = PortalLineageWorkbenchPreviewEditing.createPreviewEditing({
       $id, activePreviewPayload, activePreviewSnapshot, applyPreviewWordWrap,
-      loadFolder: (...args) => loadFolder(...args), previewIsEditable, previewState, renderPreviewActions,
+      previewIsEditable, previewState, renderPreviewActions,
     });
     const {
-      loadFolder, loadResidentFile, loadResidentFileDocument,
+      loadResidentFile, loadResidentFileDocument,
     } = PortalLineageWorkbenchPreviewFiles.createPreviewFiles({
-      $id, activeAgentPreviewDocument, activePreviewPayload, currentPersonalWorkspaces, currentResident,
-      ensurePreviewVisible, fileBaseName, lineageIdForResident, openAgentPreviewDocument, previewState,
-      resetAgentPreviewToEmpty, residentFileParts, residentService, selectedResidentId, setPreviewTitle, state,
-      stopPreviewRefresh, topLevelResidentFilePath, unavailableResidentBindings, withInitialPreviewLine,
+      $id, ensurePreviewVisible, fileBaseName, openAgentPreviewDocument, previewState,
+      residentFileParts, residentService, selectedResidentId, setPreviewTitle,
+      stopPreviewRefresh, withInitialPreviewLine,
     });
     const {
       loadLocalLinkPreview, openResourceChipPreview, openResourcePreview, openWorkspaceResource,
       previewRelativeTargetFromLink, residentVirtualPathFromLink,
     } = PortalLineageWorkbenchPreviewLinks.createPreviewLinks({
-      $id, activePreviewPayload, apiGet, currentLineageWorkbench, currentResident, ensurePreviewVisible, fileBaseName,
+      $id, activePreviewPayload, currentLineageWorkbench, readResidentWorkspace, ensurePreviewVisible, fileBaseName,
       linkLooksLikeRelativeLocalPath, normalizeJoinedPath, normalizeLinkFsPath, openAgentPreviewDocument,
       previewState, residentFileParts, setPreviewOpenInput, setPreviewTitle, setSideView, showPersonalWorkspaces,
-      state, stopPreviewRefresh, withInitialPreviewLine,
+      stopPreviewRefresh, withInitialPreviewLine,
     });
     const {
-      bindChatMarkdownLinks, bindWorkspacePreviewHost, refreshLineageChatView, syncLineageChatWorkspaceProjection,
+      bindChatMarkdownLinks, bindWorkspacePreviewHost, refreshLineageChatView,
     } = PortalLineageWorkbenchPreviewChatLinks.createPreviewChatLinks({
       currentAgentChatPanel, currentLineageWorkbench, ensurePreviewVisible, fileBaseName,
       linkLooksLikeRelativeLocalPath, loadLocalLinkPreview, loadResidentFile, localFilePathFromLink,
@@ -356,8 +314,8 @@ export default (() => {
 
     return Object.freeze({
       activePreviewPayload, loadLocalLinkPreview, openWorkspaceResource, openResourceChipPreview,
-      bindChatMarkdownLinks, bindWorkspacePreviewHost, syncLineageChatWorkspaceProjection,
-      refreshLineageChatView, setPreviewTitle, loadFolder, activeAgentPreviewDocument,
+      bindChatMarkdownLinks, bindWorkspacePreviewHost,
+      refreshLineageChatView, setPreviewTitle, activeAgentPreviewDocument,
       connectPreviewSurface, initPreviewController, previewRefreshCoordinator,
       stopPreviewRefresh, schedulePreviewRefresh, refreshPreviewIfChanged, previewChangeMatches,
       setPreviewOpenInput, togglePreviewWordWrap, openPreviewInNewTab, renderPreviewActions,

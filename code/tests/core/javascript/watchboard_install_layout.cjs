@@ -84,7 +84,7 @@ assert.equal(Object.keys(parts).length, 4);
       window.PortalResidentProjection = {invalidate() {}, load: async () => ({installed: true})};
       window.PortalUI = {toast: (...args) => notices.push(args), confirm: async () => true};
       const renderChatExtensionMenu = () => {}, writeLineageUiState = () => {}, closeChatExtensionMenu = () => {};
-      const watchboardController = {render() {}}, loadFolder = async () => {}, refreshResidentSidebarIfDue = async () => {};
+      const watchboardController = {render() {}}, refreshResidentSidebarIfDue = async () => {};
       const currentAgentChatPanel = () => agentChatPanel, currentWatchboardController = () => watchboardController;
       eval(parts.updateCurrentResidentWatchboard + '\nwindow.install = updateCurrentResidentWatchboard;');
       const rememberResidentShortcutSession = () => {};

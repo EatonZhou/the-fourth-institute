@@ -467,20 +467,6 @@ export default (function () {
           next_cursor: listing.next_cursor || "",
         };
       },
-      async folder(residentId) {
-        const workspace = await client.workspaces(residentId);
-        const roots = await Promise.all(workspace.roots.map(async root => {
-          try {
-            const listing = await client.listDirectory(root.directory_id);
-            return { ...root, entries: listing.entries, truncated: listing.truncated, hidden_count: listing.hidden_count,
-              next_cursor: listing.next_cursor, children_loaded: true };
-          } catch (_) {
-            // A root whose folder is missing or unreadable stays listed, empty.
-            return { ...root, exists: false, has_children: false, entries: [] };
-          }
-        }));
-        return { ...workspace, roots, entries: roots.flatMap(root => root.entries || []) };
-      },
       async file({ residentId = "", directoryId, path, metadata = false } = {}) {
         const rootId = required(directoryId, "directory_id");
         const relPath = trimSlashes(required(path, "path"));

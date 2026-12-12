@@ -49,7 +49,7 @@ function deferred() {let resolve, reject; const promise = new Promise((a, b) => 
 
 function deletionFixture() {
   const target = {id: 'resident_deleted', kind: 'resident', key: 'resident:resident_deleted', lineage_id: 'lineage_one', title: 'Known title'};
-  const state = {chatTarget: target, residents: [{resident_id: target.id, title: target.title}], folderRequestSequence: 0};
+  const state = {chatTarget: target, residents: [{resident_id: target.id, title: target.title}]};
   const removal = deferred(), historyRead = deferred(), calls = [], notices = [];
   const location = new URL(`https://portal.test/lineage?resident=${target.id}`);
   const shared = vm.createContext({window: {PortalI18n: i18n,
@@ -83,7 +83,7 @@ function deletionFixture() {
     lineageWorkbench: {getPanelsByType: () => [primary, secondary, other]},
     currentAgentChatPanel: () => ctx.agentChatPanel, currentLineageWorkbench: () => ctx.lineageWorkbench,
     currentPreviewTabsController: () => null, currentPersonalWorkspaces: () => null,
-    residentService: {remove: () => {calls.push(['remove']); return removal.promise;}, folder: () => {throw Error('deleted folder read');}},
+    residentService: {remove: () => {calls.push(['remove']); return removal.promise;}},
     currentChatTarget: () => state.chatTarget, selectedResidentId: () => state.chatTarget?.id || '',
     currentResident: () => state.residents.find(r => r.resident_id === state.chatTarget?.id),
     commitChatTarget: t => {state.chatTarget = t;}, beginChatWorkspaceNavigation: noop,
@@ -100,7 +100,7 @@ function deletionFixture() {
     },
   });
   vm.runInContext(declarations(['lineage_workbench.mjs', ...workbenchModuleFiles()], ['deleteResidentFromWorkbench', 'onResidentDeletionPending', 'removeDeletedResidentSurfaces',
-    'clearDeletedResidentLocation', 'loadDetail', 'loadFolder']), ctx);
+    'clearDeletedResidentLocation', 'loadDetail']), ctx);
   return {ctx, target, state, removal, historyRead, calls, notices, primary, secondary, other, location};
 }
 
@@ -192,7 +192,6 @@ test('successful deletion keeps every matching Chat identity with a disabled com
   }
   assert.equal(f.other.contract, undefined);
   await f.ctx.loadDetail(true);
-  await f.ctx.loadFolder();
   assert.deepEqual(f.notices.map(notice => notice[1]), ['info', 'success']);
 });
 
@@ -203,7 +202,6 @@ test('failed deletion and navigation while deletion is pending preserve the curr
     const next = {id: 'resident_other', key: 'resident:resident_other'};
     f.state.chatTarget = next;
     f.ctx.loadDetail = async () => {};
-    f.ctx.loadFolder = async () => {};
     if (fail) f.removal.reject(Error('permission denied')); else f.removal.resolve({resident_id: f.target.id});
     const result = await pending;
     assert.equal(Boolean(result), !fail);
@@ -217,7 +215,6 @@ test('explicit parent fallback works and a post-delete refresh failure never reb
     const f = deletionFixture();
     const parent = {id: 'resident_parent', key: 'resident:resident_parent'};
     f.ctx.loadDetail = async () => {};
-    f.ctx.loadFolder = async () => {};
     if (refreshFails) f.ctx.refreshResidentSidebarIfDue = async () => {throw Error('sidebar unavailable');};
     const pending = f.ctx.deleteResidentFromWorkbench({residentId: f.target.id, fallbackTarget: parent});
     f.removal.resolve({resident_id: f.target.id});
@@ -314,7 +311,6 @@ test('Preview save conflict explains failure and keeps the draft on its document
   f.ctx.previewState = {previewController: session, agentPreviewSource: {
     save: async () => {throw new Error('文件版本冲突，请重新读取后再保存');},
   }, agentPreviewPanelComponent: {setReadError: noop, setSaveError: value => renderedErrors.push(value), setDownload: noop, setPath: noop}};
-  f.ctx.loadFolder = () => assert.fail('failed save must not replace content');
   vm.runInContext(declarations('lineage_workbench_preview_editing.mjs', ['savePreviewEdit']), f.ctx);
   const result = await f.ctx.savePreviewEdit();
   assert.ok(result.error);
