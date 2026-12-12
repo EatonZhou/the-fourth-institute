@@ -89,13 +89,17 @@ def test_relay_target_includes_only_own_steward_and_roster(family):
     assert not family_facade.is_relay_target(record, "")
 
 
-def test_empty_roster_arrival_keeps_original_event_when_steward_exists(family, monkeypatch):
+def test_empty_roster_arrival_keeps_original_event_when_steward_exists(family):
     """空业务名册不吞掉组织请求事件，也不复制原输入。"""
     from management_portal.society_service.lineage import message_events as lineage_message_events
+    from tests.support.family_test_support import set_role
+
     root, _, _ = prepared(family, state="queued")
     repo = resident_conversation_stream.get_repository()
-    monkeypatch.setattr(family_facade, "family_members", lambda _: [])
+    family["members"].clear()
     record = _find_resident(family["facade"])
+    assert lineage_message_events.arrival_details(repo, family["facade"], root, family["steward"], record) is None
+    set_role(family["steward"], family_id=record["family"]["family_id"], role="steward")
     detail = lineage_message_events.arrival_details(repo, family["facade"], root, family["steward"], record)
     assert detail["message_id"] == root
     assert detail["author_id"] == "sample_admin"
