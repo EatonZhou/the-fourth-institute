@@ -43,8 +43,34 @@ class _ReplyLookup:
         self.load_many(parent_keys)
         self.archived = self.archived_replies(parent_keys)
         self.groups.update(resident_mailbox.members_of_many(parent_keys, stored_messages=self.messages))
-        self.load_edges({source for message in self.messages.values() if message
-                         if (source := parse_relay_mark(message.get('business_ref', ''))) is not None})
+        self.unmarked_sources = {}
+        self.load_unmarked_sources(parent_keys)
+        marked = {source for message in self.messages.values() if message
+                  if (source := parse_relay_mark(message.get('business_ref', ''))) is not None}
+        self.load_edges(marked | {source for source in self.unmarked_sources.values() if source})
+
+    def load_unmarked_sources(self, keys):
+        wanted = {key for key in keys if key not in self.unmarked_sources
+                  and (stored := self.messages.get(key)) and stored.get("role") == "user"
+                  and not stored.get("business_ref")}
+        if not wanted:
+            return
+        matches = {key: [] for key in wanted}
+        with get_lineage_data_store().database.read() as connection:
+            rows = connection.execute("""
+                SELECT q.worker,q.input_id,e.resident_id,e.message_id
+                FROM unnest(%s::text[], %s::text[]) q(worker,input_id)
+                JOIN family_relay_entries e ON e.section='links' AND e.expires_at>now()
+                  AND NOT (e.value ? 'archive') AND e.value->>'resident_id'=q.worker
+                  AND e.value->>'message_id'=q.input_id
+            """, tuple(map(list, zip(*wanted)))).fetchall()
+        for row in rows:
+            matches[(row["worker"], row["input_id"])].append((row["resident_id"], row["message_id"]))
+        self.load_many(values[0] for values in matches.values() if len(values) == 1)
+        for key, values in matches.items():
+            source = values[0] if len(values) == 1 else None
+            request = self.messages.get(source) or {}
+            self.unmarked_sources[key] = source if request.get("role") == "user" else None
 
     def archived_replies(self, parents):
         # ResolveRelayedRequest persists the exact reviewer, review input and replies.
@@ -134,7 +160,14 @@ class _ReplyLookup:
         key = (owner, identity)
         if key not in self.sources:
             self.load(owner, [identity])
-            source = parse_relay_mark((self.messages[key] or {}).get('business_ref', ''))
+            stored = self.messages[key] or {}
+            mark = stored.get('business_ref', '')
+            source = parse_relay_mark(mark)
+            if not mark and stored.get('role') == 'user':
+                # Older trace copies can lack the relay mark. The exact accepted
+                # link used to render the facade round still identifies its input.
+                self.load_unmarked_sources([key])
+                source = self.unmarked_sources.get(key)
             valid = None
             if source is not None and is_facade(self.graph.record(source[0])):
                 self.load_edges([source])
@@ -186,8 +219,8 @@ def _relayed_reply(facade: Mapping[str, Any], message_id: str, lookup) -> dict[s
 def _reply_by_source(facade, message_id, repository, lookup):
     """Invert one reply's durable relay chain, without visiting other requests.
 
-    An identity lookup only finds candidates. Every edge must be both the
-    input's stored mark and the facade's current accepted relay. Reassignment
+    An identity lookup only finds candidates. Each edge requires a current
+    accepted relay and must agree with any stored input mark. Reassignment
     therefore cannot make an old worker's output belong to the new worker.
     """
     facade_id = resident_lineage.resident_id(facade)

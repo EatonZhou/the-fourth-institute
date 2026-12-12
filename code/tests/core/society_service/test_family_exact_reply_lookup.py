@@ -23,12 +23,13 @@ def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history)
     _register_test_member(facade, 'worker')
     repo = resident_conversation_stream.get_repository()
     identities, requests = [], []
-    for _ in range(3):
+    for index in range(3):
         outer = build_message('user', 'synthetic', 'CASE-A')
         repo.append_message(facade['resident_id'], outer)
         repo.set_input_state(facade['resident_id'], outer['message_id'], 'queued')
         inner = build_message('user', 'synthetic', 'CASE-A')
-        inner['business_ref'] = family_facade.relay_mark(facade['resident_id'], outer['message_id'])
+        if index:
+            inner['business_ref'] = family_facade.relay_mark(facade['resident_id'], outer['message_id'])
         repo.append_message(MEMBER, inner)
         family_facade.complete_relay((facade['resident_id'], outer['message_id']), MEMBER, inner['message_id'])
         reply = build_message('agent', 'synthetic', MEMBER)
