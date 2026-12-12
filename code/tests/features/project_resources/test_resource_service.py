@@ -848,13 +848,24 @@ def test_open_content_resolves_once_before_reading_or_streaming(tmp_path) -> Non
         counts["file"] += 1
         return {"address": value, "root_id": "skill_0123456789ab", "resource_type": "skill", "target_kind": "file", "record": {"resource_id": "skill_0123456789ab"}, "resolved_path": str(file_path), "exists": True}
 
+    def read_range(resolved, *, start, end, actor, **_context):
+        assert actor == "alice"
+        with open(resolved["resolved_path"], "rb") as stream:
+            stream.seek(start)
+            return stream.read(end - start + 1), "application/pdf", resolved
+
     service.register_resolver("information", information_resolve, read_content=information_read, replace=True)
-    service.register_resolver("skill", file_resolve, read_content=information_read, replace=True)
+    service.register_resolver("skill", file_resolve, read_content_range=read_range, replace=True)
 
     data, content_type, resolution = service.open_content(address, actor="alice")
     assert (data, content_type, resolution["address"]) == (b"body", "text/plain", address)
-    assert service.open_content(file_address, actor="alice")["resolved_path"] == str(file_path)
+    plan = service.open_content(file_address, actor="alice")
+    assert (plan["target_kind"], plan["address"], plan["resolved_path"]) == ("file", file_address, "")
     assert counts == {"information": 1, "file": 1, "read": 1}
+    data, mime, _ = service.read_content_range(plan["address"], start=1, end=2, actor="alice")
+    assert (data, mime, counts["file"]) == (b"df", "application/pdf", 2)
+    with pytest.raises(PermissionError):
+        service.read_content_range(plan["address"], start=1, end=2, actor="")
     with pytest.raises(PermissionError):
         service.open_content(address, actor="")
     assert counts["read"] == 1
