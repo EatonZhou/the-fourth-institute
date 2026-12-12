@@ -162,6 +162,9 @@ class FakePortal:
     def attachments(self, actor, resident_id, message):
         return []
 
+    def attachment_download_url(self, actor, attachment):
+        return ""
+
     def read_attachment(self, actor, attachment):
         return {"filename": "a.txt", "content_type": "text/plain", "data": b"x", "size": 1}
 

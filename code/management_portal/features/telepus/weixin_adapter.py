@@ -363,6 +363,27 @@ class WeixinAdapter:
             self.router.store.mark_attachment_failed(token, str(error))
         return str(error)
 
+    def _file_failure_notice(self, actor, chat, item):
+        retry = item.get('retry_command')
+        hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
+        notice = '文件发送失败，' + hint
+        state = self.router.store.get_chat_state(chat)
+        delivery = self.router.store.get_attachment_delivery(
+            chat_id=chat, telegram_user_id=state['telegram_user_id'], portal_actor=actor,
+            token=item['attachment_token'])
+        if not delivery or delivery['status'] != 'failed':
+            return notice
+        try:
+            url = self.router.portal.attachment_download_url(actor, delivery['attachment'])
+        except Exception as exc:  # noqa: BLE001 - a fallback cannot block the numbered retry notice
+            LOGGER.warning("Weixin download link unavailable (%s)", type(exc).__name__)
+            return notice
+        if url:
+            linked = notice + '\n也可先在浏览器登录 Portal，再打开以下链接下载：\n' + url
+            if len(linked) <= self.router.presentation.capabilities.text_limit:
+                return linked
+        return notice
+
     def _advance(self, job):
         with self.router.store.connect() as c:
             live = outbound.tasks.owned_attempt(c.raw, job)
@@ -425,9 +446,7 @@ class WeixinAdapter:
             if item.get('attachment_token'):
                 segments = []
                 if upload_error:
-                    retry = item.get('retry_command')
-                    hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
-                    parts = [{'type': 1, 'text_item': {'text': '文件发送失败，' + hint}}]
+                    parts = [{'type': 1, 'text_item': {'text': self._file_failure_notice(actor, chat, item)}}]
             else:
                 all_segments = item.get('segments') or split_text(item.get('text') or '（无文字）')
                 offset = int(item.get('part', 0)) - int(item.get('base_part', 0))

@@ -264,6 +264,25 @@ class PortalClient:
                 unique.append(candidate)
         return unique[:12]
 
+    def attachment_download_url(self, actor: str, attachment: dict[str, Any]) -> str:
+        """An authenticated Portal URL, never a bearer link or local file path."""
+        from management_common.runtime_configuration import configuration
+
+        address = attachment.get("resource_address") or ""
+        if (attachment.get("source_kind") != "resource" or not ATTACHMENT_RESOURCE_RE.fullmatch(address)
+                or not address.partition("/")[2].startswith("file/")):
+            return ""
+        origin = urllib.parse.urlsplit(configuration().option("PORTAL_PUBLIC_ORIGIN") or "")
+        if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+                or origin.password is not None or origin.path not in ("", "/") or origin.query or origin.fragment):
+            return ""
+        # Recheck on notice retries too. Do not persist an address in the task.
+        meta = self.call(actor, "ReadResource", {"address": address, "meta_only": True})
+        path = meta.get("content_url") or ""
+        if not re.fullmatch(r"/api/resources/content[?]address=[A-Za-z0-9_+.%~-]+", path):
+            return ""
+        return f"https://{origin.netloc}{path}&download=1"
+
     def read_attachment(self, actor: str, attachment: dict[str, Any]) -> dict[str, Any]:
         source_kind = str(attachment.get("source_kind") or "")
         if source_kind == "resource":

@@ -6,6 +6,7 @@ import socket
 import ssl
 import time
 from http.client import HTTPSConnection
+from itertools import zip_longest
 from threading import local
 from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
@@ -26,6 +27,10 @@ def _reason(error):
         return "timeout"
     if isinstance(error, socket.gaierror):
         return "dns"
+    if isinstance(error, ssl.SSLEOFError):
+        return "tls_eof"
+    if isinstance(error, ssl.SSLZeroReturnError):
+        return "tls_closed"
     if isinstance(error, ssl.SSLError):
         return "tls"
     if isinstance(error, ConnectionError):
@@ -46,12 +51,22 @@ def _upload_chunks(body, deadline):
 def _dial_upload(address, timeout, source_address, *, retry):
     """Vary the first CDN peer on retries. HTTPS still verifies the original hostname."""
     host, port = address
-    peers = list(dict.fromkeys(info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
-    if not peers:
+    # A whole family can be unreachable. Rotating a flat DNS answer may
+    # then dial the same first reachable peer on every durable attempt.
+    families = {}
+    for family, _, _, _, endpoint in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        families.setdefault(family, set()).add(endpoint[0])
+    if not families:
         raise socket.gaierror()
-    start = retry % len(peers)
+    routes = []
+    for addresses in families.values():
+        peers = sorted(addresses)
+        start = retry % len(peers)
+        routes.append(peers[start:] + peers[:start])
     deadline = time.monotonic() + timeout
-    for peer in peers[start:] + peers[:start]:
+    for peer in (ip for group in zip_longest(*routes) for ip in group):
+        if peer is None:
+            continue
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError()
