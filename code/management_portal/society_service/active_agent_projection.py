@@ -8,7 +8,7 @@ from typing import Any
 
 from management_portal.execution.accounts.accounts import shared_account_configuration
 from management_portal.notifications.subjects import business_projection_subject
-from management_portal.society_service.resident.avatar import get_avatar, projection_fields, SPRITE_RARITIES
+from management_portal.society_service.resident.avatar import get_avatars, projection_fields, SPRITE_RARITIES
 
 from . import execution_client; from .resident import backend as resident_backend, catalog as resident_catalog, conversation_stream
 from management_common.clock import utc_now_iso
@@ -197,7 +197,7 @@ def collect(*, actor: str = "") -> dict[str, Any]:
         for run in runs
         if run.get("status") != "queued"
     }
-    avatars = {resident_id: get_avatar(resident_id) for resident_id in visible_ids if resident_id in resource_ids}
+    avatars = get_avatars(rid for rid in resource_ids if rid in visible_ids)
 
     running_runs: list[dict[str, Any]] = []
     queued_runs: list[dict[str, Any]] = []

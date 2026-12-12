@@ -24,6 +24,50 @@ def configured_site(tmp_path, monkeypatch):
     return path, write
 
 
+def test_site_reads_reuse_only_unchanged_regular_files(configured_site, monkeypatch):
+    from management_common.instance import manifest
+    path, write = configured_site
+    opened = []
+    opener = manifest._open_site
+    def record(name, flags):
+        opened.append(name)
+        return opener(name, flags)
+    monkeypatch.setattr(manifest, '_open_site', record)
+    write('Alpha', deployment={'pulse': {'name': 'original'}})
+    site_config.read_site_config()['deployment']['pulse']['name'] = 'changed'
+    assert site_config.read_site_config()['deployment']['pulse']['name'] == 'original'
+    assert len(opened) == 1
+    other = path.with_suffix('.new')
+    other.write_text(path.read_text().replace('Alpha', 'Bravo'))
+    other.replace(path)
+    assert site_config.site_name() == 'Bravo'
+    assert len(opened) == 2
+    path.write_text('{')
+    with pytest.raises(ValueError):
+        site_config.site_name()
+    path.rename(other)
+    with pytest.raises(FileNotFoundError):
+        site_config.site_name()
+    path.symlink_to(other)
+    with pytest.raises(ValueError, match='symbolic link'):
+        site_config.site_name()
+
+
+def test_site_replaced_between_stat_and_open(configured_site, monkeypatch):
+    from management_common.instance import manifest
+    path, write = configured_site
+    write('Original')
+    other = path.with_suffix('.replacement')
+    other.write_text('{"site_name":"Replacement"}')
+    opener = manifest._open_site
+    def replace(name, flags):
+        if other.exists():
+            other.replace(path)
+        return opener(name, flags)
+    monkeypatch.setattr(manifest, '_open_site', replace)
+    assert site_config.site_name() == 'Replacement'
+
+
 def test_default_fresh_read_and_deployment_keys(configured_site):
     path, write = configured_site
     assert site_config.site_name() == 'TFI Portal'

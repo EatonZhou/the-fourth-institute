@@ -79,18 +79,27 @@ def _only_known_fields(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def load() -> dict[str, Any]:
-    """The current registry; an empty registry when none was ever written."""
+def _snapshot() -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Keep the lookup index and document under one invalidation boundary."""
     store = get_registry_store()
     def load_current():
-        return _read_project_registry(store)
+        document = _read_project_registry(store)
+        by_id = {}
+        for item in document["projects"]:
+            by_id.setdefault(item["id"], item)
+        return document, by_id
 
     if store.database._current_connection() is not None:
         return load_current()
     from management_common.state.notifications import generations
     key = f"{store.database.schema}:registry:{COLLECTION}"
-    return copy.deepcopy(_project_cache.read((store.database.dsn, key), (key,), load_current,
-                                             clock=generations(store.database.dsn)))
+    return _project_cache.read((store.database.dsn, key), (key,), load_current,
+                               clock=generations(store.database.dsn))
+
+
+def load() -> dict[str, Any]:
+    """The current registry; an empty registry when none was ever written."""
+    return copy.deepcopy(_snapshot()[0])
 
 
 def revision() -> int:
@@ -98,7 +107,7 @@ def revision() -> int:
 
 
 def projects() -> list[dict[str, Any]]:
-    return [item for item in load()["projects"] if isinstance(item, dict)]
+    return copy.deepcopy(_snapshot()[0]["projects"])
 
 
 def require_name_available(project_id: str) -> None:
@@ -157,11 +166,11 @@ def project(project_id: str) -> dict[str, Any] | None:
     target = str(project_id or "").strip()
     if not target:
         return None
-    return next((item for item in projects() if str(item.get("id") or "").strip() == target), None)
+    return copy.deepcopy(_snapshot()[1].get(target))
 
 
 def tags() -> list[dict[str, Any]]:
-    return [item for item in load()["tag_vocab"] if isinstance(item, dict)]
+    return [copy.deepcopy(item) for item in _snapshot()[0]["tag_vocab"] if isinstance(item, dict)]
 
 
 TAG_ID = re.compile(r"^[a-z][a-z0-9_]*$")

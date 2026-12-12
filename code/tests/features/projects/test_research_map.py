@@ -145,16 +145,52 @@ class Resources:
     def __init__(self, records):
         self.records = records
 
-    def query(self, *, actor, limit, offset=0, resource_types=(), projects=(), q="", include_attributes=False):
+    def get(self, resource_id, *, actor):
+        for record in self.records:
+            if record["resource_id"] == resource_id:
+                return record
+        raise KeyError(resource_id)
+
+    def query(self, *, actor, limit, offset=0, projects=(), include_attributes=False):
         found = [record for record in self.records
-                 if (not resource_types or record["resource_type"] in resource_types)
-                 and (not projects or set(projects) & set(record.get("attributes", {}).get("project_ids") or ()))
-                 and (not q or q == record["resource_id"])]
+                 if not projects or set(projects) & set(record.get("attributes", {}).get("project_ids") or ())]
         return {"resources": found[offset:offset + limit], "total": len(found)}
 
 
 def invocation(caller="alice", **arguments):
     return SimpleNamespace(caller=caller, argument=arguments.get)
+
+
+def test_map_card_reads_only_the_authorized_project(monkeypatch):
+    from management_portal import resources
+    from management_portal.features.project_resources.project_resource_index import index_record
+    from management_portal.resources import project_registry
+    from management_portal.resources.access import ResourceAccessPolicy
+    from management_portal.society_service.shared.resource_index_store import IndexStore
+
+    projects = [{"id": name, "directory": {"owner_id": name}, "description": "Map description"}
+                for name in ["Map", *(f"Map{i}" for i in range(64))]]
+    project_registry.replace({"projects": projects})
+    index = IndexStore()
+    # A delayed index must not seed a new map with an obsolete Project description.
+    index.publish_snapshot("project", [index_record({**item, "description": "Older description"})
+                                       for item in projects], {})
+    service = resources.ResourceService(index_provider=index)
+    monkeypatch.setattr(resources, "get_resource_service", lambda: service)
+    checks = []
+
+    def readable_ids(self, identifiers, *, actor):
+        checks.append((actor, tuple(identifiers)))
+        return set(identifiers) if actor == "alice" else set()
+
+    monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", readable_ids)
+    card = web.get_research_map(invocation(project_id="Map", include_outputs=False))
+    assert card["goal"] == "Map description"
+    assert checks == [("alice", ("Map",))]
+    with pytest.raises(InstructionError) as denied:
+        web.get_research_map(invocation("bob", project_id="Map", include_outputs=False))
+    assert denied.value.code == "instruction.not_found"
+    assert checks[-1] == ("bob", ("Map",))
 
 
 def test_handlers_read_outputs_check_teams_and_tell_open_pages(monkeypatch):
@@ -207,6 +243,9 @@ def test_handlers_read_outputs_check_teams_and_tell_open_pages(monkeypatch):
     with pytest.raises(InstructionError) as missing:
         web.get_research_map(invocation(project_id="NoSuchProject"))
     assert missing.value.code == "instruction.not_found"
+    with pytest.raises(InstructionError) as wrong_type:
+        web.get_research_map(invocation(project_id=records[1]["resource_id"]))
+    assert wrong_type.value.code == "instruction.not_found"
 
 
 def test_the_digest_lists_what_others_changed_and_produced(monkeypatch):

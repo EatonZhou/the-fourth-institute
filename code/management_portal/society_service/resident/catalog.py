@@ -130,6 +130,14 @@ class ResidentCatalog:
     def all(self) -> list[dict[str, Any]]:
         return self.snapshot()
 
+    def search_records(self, resident_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        return self.state_store.residents.search_records(resident_ids)
+
+    def forward_records(self, *, resident_id="", lineage_id="", scope_id=""):
+        return self.state_store.residents.forward_records(
+            resident_id=resident_id, lineage_id=lineage_id, scope_id=scope_id,
+        )
+
     def get(self, resident_id: str, *, include_deleted: bool = False) -> dict[str, Any]:
         return copy.deepcopy(
             self.state_store.resident_record(

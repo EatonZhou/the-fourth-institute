@@ -95,6 +95,36 @@ def test_publish_during_request_keeps_old_page_and_switches_next_request(tmp_pat
         assert http_static_files._static_fallback_file('/static/entry.mjs') is None
 
 
+def test_published_file_checks_only_indexed_components_and_rejects_redirects(tmp_path, monkeypatch):
+    from pathlib import Path
+    from management_portal.web.frontend_assets import published_file
+
+    owner = tmp_path / 'features/example/static'
+    folder = owner / 'icons'
+    folder.mkdir(parents=True)
+    name = 'icons/icon.svg'
+    relative = 'features/example/static/' + name
+    target = owner / name
+    target.write_text('icon')
+    probes = []
+    lstat = Path.lstat
+    with monkeypatch.context() as scope:
+        scope.setattr(Path, 'lstat', lambda path: probes.append(path) or lstat(path))
+        assert published_file(tmp_path, relative, name) == target
+        assert len(probes) == 5 and all(p.is_relative_to(tmp_path) for p in probes)
+    assert published_file(tmp_path, 'static/../secret', '../secret') is None
+    folder.rename(owner / 'local')
+    folder.symlink_to(owner / 'local')
+    assert published_file(tmp_path, relative, name) == owner / 'local/icon.svg'
+    folder.unlink()
+    (tmp_path / 'icon.svg').write_text('private')
+    folder.symlink_to(tmp_path)
+    assert published_file(tmp_path, relative, name) is None
+    owner.rename(tmp_path / 'moved')
+    owner.symlink_to(tmp_path / 'moved')
+    assert published_file(tmp_path, relative, name) is None
+
+
 def test_api_and_release_bypass_without_page_reads(monkeypatch):
     """未触及页面和静态文件的请求不应读取发布清单。"""
     monkeypatch.setattr(delivery, '_release', delivery.Publications(Path('no-such-release')))

@@ -4,7 +4,7 @@ from management_common.state import deletions
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from . import access_audit_store
-from .identity_store import IdentityState
+from .identity_store import IdentityState, session_account
 
 import copy
 import hashlib
@@ -212,6 +212,18 @@ class PortalAccessStore:
 
     def session_version(self, username: object) -> int:
         return int(self._account(stripped_text(username)).get("session_version") or 0)
+
+    def active_session_version(self, actor: str) -> int | None:
+        """Check eligibility and revocation together, including password-only accounts."""
+        if not actor or not USERNAME_RE.fullmatch(actor):
+            return None
+        status, version, has_password = session_account(actor)
+        if status is not None:
+            return int(version) if status == "active" and version >= 0 else None
+        # Deletions have a separate lifecycle. Always check them live.
+        if has_password and (actor.startswith("resident_") or not self.is_deleted(actor)):
+            return 0
+        return None
 
 
 

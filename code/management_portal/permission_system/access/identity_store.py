@@ -86,6 +86,34 @@ def user_status(username: str) -> str | None:
     return row['status'] if row is not None else None
 
 
+def session_account(username: str):
+    """Read just this session's facts, with the same invalidation as account reads."""
+    db = database()
+    if db.database._current_connection() is not None:
+        return _read_session_account(db, username)
+    return _session_account_at(db, username, _revision_reader(db).get())
+
+
+@lru_cache(maxsize=256)
+def _session_account_at(db, username, revision):
+    return _read_session_account(db, username)
+
+
+def _read_session_account(db, username):
+    with db.read() as connection:
+        row = connection.execute(
+            """SELECT a.status, a.session_version,
+                      CASE WHEN a.username IS NULL THEN EXISTS (
+                          SELECT 1 FROM passwords p WHERE p.username = u.name
+                          AND p.digest ~ '[^[:space:]]'
+                      ) ELSE false END AS has_password
+               FROM (SELECT %s::text AS name) u
+               LEFT JOIN user_accounts a ON a.username = u.name""",
+            (username,),
+        ).fetchone()
+    return row['status'], row['session_version'], row['has_password']
+
+
 def lock_active_user(connection, username: str) -> None:
     """Pin an authenticated authorization issuer until the caller's transaction commits.
 

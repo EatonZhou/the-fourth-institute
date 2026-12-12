@@ -5,6 +5,7 @@ from functools import cache
 from html import escape
 import os
 from pathlib import Path
+from stat import S_ISDIR, S_ISLNK, S_ISREG
 from urllib.parse import unquote
 
 from management_common.distribution.feature_manifest import Frontend
@@ -33,6 +34,32 @@ def _existing(root: Path, name: str) -> Path | None:
     path = (root / name).resolve()
     if path.is_relative_to(root) and path.is_file():
         return path
+    return None
+
+
+def published_file(root: Path, relative: str, name: str) -> Path | None:
+    """Check an indexed file beneath the installed code root, not its host ancestors."""
+    try:
+        parts = _name(relative).split("/")
+        owner = len(parts) - len(_name(name).split("/"))
+        if owner <= 0 or "/".join(parts[owner:]) != name:
+            return None
+        path = root
+        for index, part in enumerate(parts):
+            path = path / part
+            mode = path.lstat().st_mode
+            if S_ISLNK(mode):
+                # An asset can link inside its own module. Its owner directory
+                # cannot be redirected to an unrelated tree after publication.
+                if index < owner:
+                    return None
+                return _existing(root.joinpath(*parts[:owner]), name)
+            if index == len(parts) - 1:
+                return path if S_ISREG(mode) else None
+            if not S_ISDIR(mode):
+                return None
+    except (OSError, ValueError, RuntimeError):
+        return None
     return None
 
 

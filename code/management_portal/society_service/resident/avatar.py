@@ -6,7 +6,7 @@ import secrets
 
 from management_portal.identity.avatar_store import SPRITE_RARITIES, AvatarSubjects
 
-__all__ = ["SPRITE_RARITIES", "ResidentAvatarSubjects", "get_avatar", "get_existing_avatar", "resident_avatar_store"]
+__all__ = ["SPRITE_RARITIES", "ResidentAvatarSubjects", "get_avatar", "get_avatars", "get_existing_avatar", "resident_avatar_store"]
 
 SCHEMA = "tfi.resident-avatar"
 
@@ -47,6 +47,23 @@ def get_avatar(resident_id: str) -> dict[str, object] | None:
     except (OSError, ValueError):
         logging.getLogger(__name__).warning("Resident avatar binding unavailable for %s", resident_id)
         return None
+
+
+def get_avatars(resident_ids) -> dict[str, dict[str, object] | None]:
+    """Batch existing bindings, leaving first-use allocation to the locked owner."""
+    ids = list(dict.fromkeys(resident_ids))
+    bindings = {}
+    if len(ids) > 1:
+        try:
+            bindings = resident_avatar_store().display_many(ids)
+        except (OSError, ValueError):
+            # Isolate invalid identities as on a single read.
+            pass
+    result = {}
+    for rid in ids:
+        avatar = bindings.get(rid, {}).get("avatar")
+        result[rid] = avatar if avatar is not None else get_avatar(rid)
+    return result
 
 
 def get_existing_avatar(resident_id: str) -> dict[str, object] | None:

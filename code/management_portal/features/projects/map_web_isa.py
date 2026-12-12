@@ -27,11 +27,14 @@ def _store():
 def _project(project_id: str, actor: str) -> dict[str, Any]:
     from management_portal.resources import get_resource_service
 
-    result = get_resource_service().query(actor=actor, resource_types=["project"], q=project_id, limit=20)
-    for item in result.get("resources") or []:
-        if str(item.get("resource_id") or "") == project_id:
-            return item
-    raise not_found(f"Project 不存在：{project_id}")
+    # The map names one Project. Use the same authorized registry read as GetProject.
+    try:
+        item = get_resource_service().get(project_id, actor=actor)
+    except (KeyError, FileNotFoundError, PermissionError):
+        raise not_found(f"Project 不存在：{project_id}") from None
+    if item.get("resource_type") != "project" or item.get("resource_id") != project_id:
+        raise not_found(f"Project 不存在：{project_id}")
+    return item
 
 
 def _outputs(project_id: str, direction_ids: set[str], actor: str) -> dict[str, list[dict[str, Any]]]:

@@ -34,8 +34,9 @@ SessionResolver = Callable[[str], str | None]
 
 
 def _resolve_browser_session(token: str) -> str | None:
+    # Session verification already checked active status and revocation together.
     username = web_accounts._verify_session_token(token)
-    return username if username and web_accounts._portal_user_allowed(username) else None
+    return username if username and web_accounts._portal_user_listed(username) else None
 
 
 class RequestIdentity:

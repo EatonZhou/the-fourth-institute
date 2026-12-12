@@ -5,7 +5,7 @@ from __future__ import annotations
 from tests.support.chatroom_backend_test_support import lineage  # noqa: F401
 
 from management_portal.society_service.resident import backend as resident_backend
-from management_portal.society_service.resident import lineage as resident_lineage
+from management_portal.society_service.resident import catalog as resident_catalog
 
 from management_portal.society_service.resident import access as resident_access, domain as resident_domain, protocol as resident_protocol, record_domain as resident_record_domain
 
@@ -35,22 +35,20 @@ def test_forward_contacts_list_exact_residents_by_lineage(monkeypatch) -> None:
     )
     derived_resident["source_resident_id"] = first["resident_id"]
 
-    monkeypatch.setattr(
-        resident_lineage,
-        "all",
-        lambda: [second, derived_resident, first],
-    )
-    monkeypatch.setattr(resident_directory_domain, "_resident_visible_to_actor", lambda _record, _actor: True)
+    def contacts(*, lineage_id, scope_id):
+        assert scope_id in ("", "project:project_test")
+        return [r for r in [second, derived_resident, first] if not lineage_id or r["lineage_id"] == lineage_id]
+    monkeypatch.setattr(resident_catalog.get_catalog(), "forward_records", contacts)
+    checks = []
+    def visible(record, actor):
+        checks.append((record['resident_id'], actor))
+        return True
+    monkeypatch.setattr(resident_directory_domain, "_resident_visible_to_actor", visible)
     monkeypatch.setattr(resident_access, "can_manage", lambda _record, _actor: True)
     monkeypatch.setattr(
         resident_backend,
         "record_session_id",
         lambda record: str(record.get("backend_session_id") or ""),
-    )
-    monkeypatch.setattr(
-        resident_directory_domain,
-        "_forward_project_titles",
-        lambda: {"project_test": "Test Project"},
     )
 
     directory = resident_domain.list_resident_forward_targets(
@@ -63,11 +61,12 @@ def test_forward_contacts_list_exact_residents_by_lineage(monkeypatch) -> None:
             "id": "project:project_test",
             "kind": "project",
             "project_id": "project_test",
-            "title": "Test Project",
+            "title": "project_test",
         }],
         "preferred_scope_id": "project:project_test",
     }
 
+    assert len(checks) == len(set(checks)) == 3
     scoped = resident_domain.list_resident_forward_targets(
         "sample_admin",
         scope_id="project:project_test",
@@ -97,7 +96,7 @@ def test_forward_contact_can_be_resolved_by_exact_resident_id_contracts(monkeypa
         with monkeypatch.context() as monkeypatch:
             root = _root('resident_111111111111', 'lineage_111111111111', 'Alpha')
             derived_resident = {'resident_id': 'resident_333333333333', 'lineage_id': root['lineage_id'], 'lineage_title': root['lineage_title'], 'title': 'Alpha Fork', 'project_id': root['project_id'], 'source_resident_id': root['resident_id']}
-            monkeypatch.setattr(resident_record_domain, 'find_resident', lambda resident_id: derived_resident if resident_id == derived_resident['resident_id'] else root if resident_id == root['resident_id'] else None)
+            monkeypatch.setattr(resident_catalog.get_catalog(), 'forward_records', lambda resident_id: [derived_resident] if resident_id == derived_resident['resident_id'] else [])
             monkeypatch.setattr(resident_directory_domain, '_resident_visible_to_actor', lambda _record, _actor: True)
             monkeypatch.setattr(resident_backend, 'record_session_id', lambda record: str(record.get('backend_session_id') or ''))
             result = resident_domain.list_resident_forward_targets('sample_admin', resident_id='resident_333333333333')

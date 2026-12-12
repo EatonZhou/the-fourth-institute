@@ -968,15 +968,12 @@ def test_search_residents_lists_visible_residents_and_whether_the_caller_can_sen
     hidden, reader, deleted = (f"resident_00000000000{suffix}" for suffix in "345")
     reads = []
 
-    def all_records():
-        reads.append("all")
-        return [dict(item) for item in records if item["resident_id"] != deleted]
+    def search_records(ids):
+        reads.append(list(ids) if ids is not None else "all")
+        return [dict(item) for item in records
+                if (ids is None or item["resident_id"] in ids) and item["resident_id"] != deleted]
 
-    def selected_records(ids):
-        reads.append(list(ids))
-        return [dict(item) for item in records if item["resident_id"] in ids and item["resident_id"] != deleted]
-
-    monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(all=all_records, get_many=selected_records))
+    monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(search_records=search_records))
     monkeypatch.setattr(resident_access, "can_manage_resident", lambda item, actor, operation="manage": (
         actor == ALICE and item["resident_id"] != hidden and (operation == "read" or item["resident_id"] != reader)
     ))
@@ -1008,7 +1005,7 @@ def test_search_residents_batches_workflow_reads_per_request(monkeypatch):
     ids = [f"resident_{i:012x}" for i in range(51)]
     records = [{"resident_id": rid, "lineage_id": "lineage_000000000001",
                 "registration_state": "ready"} for rid in ids]
-    monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(get_many=lambda _: records))
+    monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(search_records=lambda _: records))
     hidden = {ids[0]}
     monkeypatch.setattr(resident_access, "can_manage_resident",
                         lambda record, actor, operation="manage": record["resident_id"] not in hidden)

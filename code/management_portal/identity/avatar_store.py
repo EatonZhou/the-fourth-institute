@@ -94,6 +94,24 @@ def scope_avatar_store():
     return DatabaseAvatarStore(ScopeAvatarSubjects(), "scope")
 
 
+def get_scope_avatars(kind: str, object_ids) -> dict[str, dict[str, Any] | None]:
+    """Read public bindings for an already authorized set. No image bytes."""
+    subjects = {}
+    for object_id in object_ids:
+        try:
+            subjects[scope_subject(kind, object_id)] = object_id
+        except ValueError:
+            logging.getLogger(__name__).warning("%s avatar identity unavailable", kind)
+    if not subjects:
+        return {}
+    try:
+        rows = scope_avatar_store().display_many(subjects)
+    except (OSError, ValueError):
+        logging.getLogger(__name__).warning("%s avatar bindings unavailable", kind)
+        return {}
+    return {object_id: rows.get(subject, {}).get("avatar") for subject, object_id in subjects.items()}
+
+
 def get_scope_avatar(kind: str, object_id: str) -> dict[str, Any] | None:
     try:
         return scope_avatar_store().read(scope_subject(kind, object_id))

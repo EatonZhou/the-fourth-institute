@@ -884,7 +884,7 @@ def _modified_at(item: dict[str, Any]) -> str:
     return str((item.get("source") or {}).get("modified_at") or "")
 
 
-def _project_fields(record: dict[str, Any]) -> dict[str, Any]:
+def _project_fields(record: dict[str, Any], *, avatars=None) -> dict[str, Any]:
     from management_portal.identity.avatar_store import get_scope_avatar
 
     attributes = record.get("attributes") or {}
@@ -897,11 +897,13 @@ def _project_fields(record: dict[str, Any]) -> dict[str, Any]:
         "ddl": str(attributes.get("ddl") or ""),
         "tags": [str(tag) for tag in attributes.get("tags") or []],
         # Without its own avatar a Project shows its initial.
-        "avatar": get_scope_avatar("project", project_id) if project_id else None,
+        "avatar": avatars.get(project_id) if avatars is not None else get_scope_avatar("project", project_id),
     }
 
 
 def list_projects(inv: Invocation) -> dict[str, Any]:
+    from management_portal.identity.avatar_store import get_scope_avatars
+
     state = _service().projection_state("project")
     if not isinstance(state, dict):
         raise RuntimeError("Project projection must be an object")
@@ -914,9 +916,10 @@ def list_projects(inv: Invocation) -> dict[str, Any]:
     ids = [str(record.get("resource_id") or "") for record in records]
     teams = society().project_teams(ids, inv.caller) if ids else {}
     changed = _service().project_changes(ids, actor=inv.caller) if ids else {}
+    avatars = get_scope_avatars("project", ids)
     projects = []
     for record in records:
-        fields = _project_fields(record)
+        fields = _project_fields(record, avatars=avatars)
         team = teams.get(fields["project_id"]) or {}
         projects.append({
             **fields,

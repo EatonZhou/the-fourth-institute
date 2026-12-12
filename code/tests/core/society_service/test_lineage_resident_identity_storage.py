@@ -11,6 +11,88 @@ FIRST = "resident_111111111111"
 SECOND = "resident_222222222222"
 
 
+def test_resident_search_reads_only_directory_facts(monkeypatch, tmp_path):
+    """搜索只读一次目录，保留个人归属、最近工作排序和指定顺序。
+
+    :design: decision_d19b9909a674, decision_71aa039e3211
+    """
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from management_portal.society_service.lineage import storage
+    from management_portal.society_service.resident import access, catalog, protocol
+    from management_portal.society_service.workflow import workflow_delivery_policy
+    from tests.support.database_test_support import guard_queries
+
+    store = LineageDataStore()
+    store.put_lineage_definition(LINEAGE_ID, _lineage_definition(), {})
+    store.put_resident_record(FIRST, dict(_record(FIRST), title="First", updated_at="2026-10-01T00:00:00Z"))
+    store.put_resident_record(SECOND, dict(_record(SECOND), title="Second", personal_owner_id="sample_admin",
+                                           last_turn_usage_at="2026-10-02T00:00:00Z"))
+    pending = "resident_333333333333"
+    store.put_resident_record(pending, dict(_record(pending), registration_state="resource_pending"))
+    directory = catalog.ResidentCatalog(tmp_path, store)
+    monkeypatch.setattr(catalog, "get_catalog", lambda: directory)
+    monkeypatch.setattr(workflow_delivery_policy, "_read", lambda ids: [])
+
+    def allowed(record, actor, *, operation="manage"):
+        return not record.get("personal_owner_id") or record["personal_owner_id"] == actor
+
+    monkeypatch.setattr(access, "can_manage_resident", allowed)
+    folder = Mock(wraps=storage.lineage_folder_for_project)
+    monkeypatch.setattr(storage, "lineage_folder_for_project", folder)
+    costs = []
+    with store.database.snapshot() as connection:
+        statements = []
+        guarded = guard_queries(connection, statements=statements)
+        monkeypatch.setattr(store.database, "read", lambda: nullcontext(guarded))
+        monkeypatch.setattr(store.database, "snapshot", lambda: nullcontext(guarded))
+
+        def search(actor, **kwargs):
+            statements.clear()
+            folder.reset_mock()
+            rows = protocol.search_residents(actor, **kwargs)["residents"]
+            costs.append((len(statements), folder.call_count))
+            return [(row["title"], row["lineage_title"]) for row in rows]
+
+        first, second = ("First", "Catalog test"), ("Second", "Catalog test")
+        assert search("sample_admin", q="catalog") == [second, first]
+        assert search("sample_admin", resident_ids=[FIRST, pending, SECOND, FIRST]) == [first, second]
+        assert search("someone_else") == [first]
+    assert costs == [(1, 0)] * 3
+
+
+def test_forward_directory_filters_before_authorization(monkeypatch, tmp_path):
+    from management_portal.society_service.resident import catalog, directory_domain
+    from management_portal.society_service.lineage import storage
+
+    store = LineageDataStore()
+    store.put_lineage_definition(LINEAGE_ID, _lineage_definition(), {})
+    store.put_resident_record(FIRST, dict(_record(FIRST), title="First"))
+    store.put_resident_record(SECOND, dict(_record(SECOND), title="Hidden", personal_owner_id="other"))
+    directory = catalog.ResidentCatalog(tmp_path, store)
+    monkeypatch.setattr(catalog, "get_catalog", lambda: directory)
+    monkeypatch.setattr(storage, "lineage_folder_for_project", lambda *a, **kw: pytest.fail("unexpected folder"))
+    seen = []
+    def visible(record, actor):
+        seen.append(record["resident_id"])
+        return not record.get("personal_owner_id")
+    monkeypatch.setattr(directory_domain, "_resident_visible_to_actor", visible)
+    def contacts(**kwargs):
+        return directory_domain.list_resident_forward_targets("sample_admin", **kwargs)
+    assert not contacts(scope_id="project:missing")["lineages"]
+    assert not contacts(lineage_id="lineage_999999999999")["targets"]
+    assert not seen
+    assert contacts(scope_id="system")["lineages"] == [{"id": LINEAGE_ID, "title": "Catalog test"}]
+    assert sorted(seen) == [FIRST, SECOND]
+    assert [r["resident_id"] for r in contacts(lineage_id=LINEAGE_ID)["targets"]] == [FIRST]
+    assert contacts(resident_id=FIRST)["target"]["title"] == "First"
+    with pytest.raises(PermissionError):
+        contacts(resident_id=SECOND)
+    with pytest.raises(KeyError):
+        contacts(resident_id="resident_999999999999")
+
+
 def test_activity_identity_read_preserves_order_without_workspace_reads(monkeypatch):
     """批量读取 Resident 身份记录时按请求顺序去重，且不读取 Workspace 路径
 

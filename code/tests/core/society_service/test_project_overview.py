@@ -71,6 +71,8 @@ def use(monkeypatch, index, teams):
     monkeypatch.setattr(resource_isa, "_service", lambda: index)
     monkeypatch.setattr(avatar_store, "get_scope_avatar",
                         lambda kind, object_id: {"kind": "sprite", "sprite_index": 3} if object_id == "Zeta" else None)
+    monkeypatch.setattr(avatar_store, "get_scope_avatars",
+                        lambda kind, ids: {key: avatar_store.get_scope_avatar(kind, key) for key in ids})
     calls = []
 
     def project_teams(project_ids, actor):
@@ -80,6 +82,32 @@ def use(monkeypatch, index, teams):
     monkeypatch.setattr(society_service, "get_society_service",
                         lambda: SimpleNamespace(project=SimpleNamespace(project_teams=project_teams)))
     return calls
+
+
+def test_project_list_reads_only_visible_avatar_metadata_once(monkeypatch, isolated_portal_case):
+    from management_common.postgres.database import PostgresConnection
+    from management_portal.identity import avatar_store
+
+    with isolated_portal_case():
+        ids = [f'Project {i}' for i in range(32)]
+        index = Index([project(name) for name in ids], {"project_ids": ids})
+        avatar = avatar_store.scope_avatar_store()
+        avatar.update('project:' + ids[2], {"kind": "sprite", "sprite_index": 3})
+        avatar.update('project:hidden', {"kind": "sprite", "sprite_index": 4})
+        monkeypatch.setattr(resource_isa, '_service', lambda: index)
+        monkeypatch.setattr(resource_isa, 'society', lambda: SimpleNamespace(project_teams=lambda *_: {}))
+        reads = []
+        execute = PostgresConnection.execute
+        def count(connection, statement, parameters=None, **keywords):
+            if 'FROM avatars' in statement:
+                reads.append(parameters)
+            return execute(connection, statement, parameters, **keywords)
+        monkeypatch.setattr(PostgresConnection, 'execute', count)
+        result = resource_isa.list_projects(invocation())['projects']
+        assert [row['project_id'] for row in result] == ids
+        assert [row['avatar'] for row in result if row['avatar']] == [avatar_store.sprite(3)]
+        assert len(reads) == 1
+        assert set(reads[0][1]) == {'project:' + name for name in ids}
 
 
 def invocation(**arguments):

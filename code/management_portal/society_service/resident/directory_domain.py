@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 import copy
 from management_portal.execution.harness.settings import normalize_agent_harness_settings
-from management_portal.resources import get_resource_service
 
 from . import domain_common as resident_domain_common
 
@@ -453,15 +452,7 @@ def _forward_scope_id(record: dict[str, Any]) -> str:
     return f"project:{project_id}" if project_id else "system"
 
 
-def _forward_project_titles() -> dict[str, str]:
-    return {str(item["id"]): str(item.get("name") or item["id"])
-            for item in load_projects_registry() if item.get("id")}
-
-
-def _forward_scope(
-    record: dict[str, Any],
-    project_titles: Mapping[str, str],
-) -> dict[str, str]:
+def _forward_scope(record: dict[str, Any]) -> dict[str, str]:
     scope_id = _forward_scope_id(record)
     if scope_id == "system":
         return {"id": scope_id, "kind": "system", "title": "System Agents"}
@@ -470,7 +461,7 @@ def _forward_scope(
         "id": scope_id,
         "kind": "project",
         "project_id": project_id,
-        "title": str(project_titles.get(project_id) or project_id),
+        "title": project_id,
     }
 
 
@@ -490,21 +481,15 @@ def _forward_target(
     }
 
 
-def _forward_targets_for_record(
-    record: dict[str, Any],
-    actor_id: str,
-) -> list[dict[str, Any]]:
-    return [_forward_target(record)] if _resident_visible_to_actor(record, actor_id) else []
-
-
 def _resolve_forward_target_by_resident_id(
     resident_id: str,
     actor_id: str,
 ) -> dict[str, Any]:
     exact_id = str(resident_id or "").strip()
-    record = resident_record_domain.find_resident(exact_id)
-    if not record:
+    records = resident_catalog.get_catalog().forward_records(resident_id=exact_id) if exact_id else []
+    if not records:
         raise KeyError("resident not found")
+    record = records[0]
     if not _resident_visible_to_actor(record, actor_id):
         raise PermissionError("当前用户不能向这个 Resident 转发")
     return _forward_target(record)
@@ -524,39 +509,23 @@ def list_resident_forward_targets(
     with resident_lineage.access_snapshot_scope():
         if resident_id:
             return {"target": _resolve_forward_target_by_resident_id(resident_id, actor_id)}
-        records = [dict(item) for item in resident_lineage.all() if isinstance(item, dict)]
-        records.sort(key=lambda item: (
+        clean_lineage_id = str(lineage_id or "").strip()
+        clean_scope_id = str(scope_id or "").strip()
+        records = resident_catalog.get_catalog().forward_records(
+            lineage_id=clean_lineage_id, scope_id=clean_scope_id,
+        )
+        eligible_records = [record for record in records if _resident_visible_to_actor(record, actor_id)]
+        eligible_records.sort(key=lambda item: (
             str(item.get("project_id") or ""),
             _resident_display_title(item).casefold(),
         ))
-        visible_records = [
-            record
-            for record in records
-            if (
-                str(record.get("resident_id") or "").strip()
-                and _resident_visible_to_actor(record, actor_id)
-            )
-        ]
-        eligible_records = [
-            record
-            for record in visible_records
-            if _forward_targets_for_record(record, actor_id)
-        ]
-        clean_lineage_id = str(lineage_id or "").strip()
         if clean_lineage_id:
-            targets = [
-                _forward_target(record)
-                for record in eligible_records
-                if resident_lineage.lineage_id(record) == clean_lineage_id
-            ]
+            targets = [_forward_target(record) for record in eligible_records]
             return {"lineage_id": clean_lineage_id, "targets": targets}
 
-        clean_scope_id = str(scope_id or "").strip()
         if clean_scope_id:
             lineages_by_id: dict[str, dict[str, Any]] = {}
             for record in eligible_records:
-                if _forward_scope_id(record) != clean_scope_id:
-                    continue
                 current_lineage_id = resident_lineage.lineage_id(record)
                 lineages_by_id.setdefault(current_lineage_id, {
                     "id": current_lineage_id,
@@ -571,10 +540,9 @@ def list_resident_forward_targets(
             )
             return {"scope_id": clean_scope_id, "lineages": lineages}
 
-        project_titles = _forward_project_titles()
         scopes_by_id: dict[str, dict[str, str]] = {}
         for record in eligible_records:
-            scope = _forward_scope(record, project_titles)
+            scope = _forward_scope(record)
             scopes_by_id.setdefault(scope["id"], scope)
         kind_order = {"personal": 0, "project": 1, "system": 2}
         scopes = sorted(
@@ -949,10 +917,6 @@ def _get_lineage_node_metadata(
             session_account_id,
         ),
     }
-
-
-def load_projects_registry() -> list[dict[str, Any]]:
-    return get_resource_service().registered_projects()
 
 
 def resident_lineage_resident(

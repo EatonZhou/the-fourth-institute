@@ -902,7 +902,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             mock.patch.object(active_agent_projection.conversation_stream.get_repository().projection, "runboard_activity", return_value=activities),
             mock.patch.object(active_agent_projection, "_resident_account_id", return_value="zero"),
             mock.patch.object(active_agent_projection, "_capacity_snapshot", return_value=(50, {"zero": 50})),
-            mock.patch.object(active_agent_projection, "get_avatar", return_value=None),
+            mock.patch.object(active_agent_projection, "get_avatars", return_value={}),
             mock.patch.object(permission_system, "readable_ids", return_value={r["resident_id"] for r in records}) as readable,
         ):
             for visible in (True, False):

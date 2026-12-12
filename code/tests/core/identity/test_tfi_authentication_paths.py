@@ -30,15 +30,6 @@ def isolated(tmp_path, monkeypatch):
     instance = select_instance(monkeypatch, tmp_path / 'site')
     secrets = instance.directory('secrets')
     secrets.mkdir()
-    from management_portal.identity import portal_session_auth as auth
-
-    class Credentials:
-        state = SimpleNamespace(revision=lambda: 1)
-
-        def load(self):
-            return {'alice': 'test-password-digest'}
-
-    monkeypatch.setattr(auth, 'PortalCredentialStore', Credentials)
     return instance.root, secrets
 
 
@@ -47,8 +38,7 @@ def write_site(root, auth_settings):
 
 
 def access(active=True, version=3):
-    return SimpleNamespace(is_configured=lambda u: u == 'alice', is_active=lambda u: active and u == 'alice',
-                           session_version=lambda u: version)
+    return SimpleNamespace(active_session_version=lambda u: version if active and u == 'alice' else None)
 
 
 def web_paths():
@@ -160,6 +150,48 @@ def test_existing_session_signature_cookie_and_access_remain_valid(isolated):
     assert auth.PortalSessionAuthority(access_store=access(False)).verify(token, now=200) == ''
     assert auth.PortalSessionAuthority(access_store=access(version=4)).verify(token, now=200) == ''
     assert (keyfile.read_bytes(), keyfile.stat().st_mtime_ns) == before
+
+
+def test_session_lookup_is_scoped_and_tracks_revocation(isolated_portal_case, monkeypatch):
+    """Verify one signed user without loading the account or password directory."""
+    from management_common.postgres.database import PostgresConnection
+    from management_portal.identity.portal_session_auth import PortalSessionAuthority
+    from management_portal.permission_system.access.portal_access_control import PortalAccessStore, PortalCredentialStore
+    from management_portal.web import http_auth, web_accounts
+
+    with isolated_portal_case() as tmp:
+        key = tmp / 'session.test'
+        key.write_bytes(b'K' * 32)
+        writer = PortalAccessStore()
+        writer.upsert_user('alice', actor='CASE-A')
+        credentials = PortalCredentialStore()
+        credentials.set_password('bob', 'Session-Test9!')
+        authority = PortalSessionAuthority(key, access_store=PortalAccessStore())
+        queries = []
+        execute = PostgresConnection.execute
+        def watch(connection, statement, parameters=None, **kwargs):
+            if 'user_accounts' in statement or 'passwords' in statement:
+                queries.append(parameters)
+            return execute(connection, statement, parameters, **kwargs)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(PostgresConnection, 'execute', watch)
+            cookie = authority.issue('alice', max_age=120)
+            assert queries == [('alice',)]
+            queries.clear()
+            assert not authority.verify(cookie + 'broken')
+            assert not queries
+            scoped.setattr(web_accounts, '_verify_session_token', authority.verify)
+            scoped.setattr(web_accounts, '_allowed_users', lambda: {'bob'})
+            assert http_auth._resolve_browser_session(cookie) is None
+            scoped.setattr(web_accounts, '_allowed_users', lambda: {'alice'})
+            assert http_auth._resolve_browser_session(cookie) == 'alice'
+            assert all(params == ('alice',) for params in queries)
+        writer.upsert_user('alice', actor='CASE-A', status='disabled')
+        assert not authority.verify(cookie)
+        password_only = authority.issue('bob', max_age=120)
+        assert authority.verify(password_only) == 'bob'
+        credentials.delete_user('bob')
+        assert not authority.verify(password_only)
 
 
 def test_two_factor_existing_ciphertext_and_aad_preserved(isolated, monkeypatch):

@@ -255,9 +255,39 @@ class InstanceManifest:
 
     def site_settings(self) -> dict:
         path = self.root / "site.json"
-        if path.is_symlink():
-            raise ValueError("Site settings must not be a symbolic link")
-        return _object(json.loads(path.read_text(encoding="utf-8")), "site.json")
+        for _ in range(3):
+            info = path.lstat()
+            if not S_ISREG(info.st_mode):
+                raise ValueError("Site settings must be a regular file, not a symbolic link")
+            try:
+                return deepcopy(_site_settings(path, _site_stamp(info)))
+            except _SiteChanged:
+                continue
+        raise ValueError("Site settings changed while reading")
+
+
+class _SiteChanged(Exception):
+    """Retry without caching an unstable observation."""
+
+
+def _site_stamp(info):
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
+
+
+@lru_cache(maxsize=4)
+def _site_settings(path: Path, stamp: tuple[int, ...]) -> dict:
+    # Never associate new settings with an old stamp during atomic replacement.
+    with open(path, encoding="utf-8", opener=_open_site) as source:
+        if _site_stamp(os.fstat(source.fileno())) != stamp:
+            raise _SiteChanged
+        data = source.read()
+        if _site_stamp(os.fstat(source.fileno())) != stamp:
+            raise _SiteChanged
+    return _object(json.loads(data), "site.json")
+
+
+def _open_site(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
 
 def _core_ports(document: dict) -> list[int]:

@@ -210,6 +210,27 @@ def test_a_project_commits_with_its_creator_and_its_place_in_the_permission_tree
     assert project_registry.project('Lost')['created_by'] == 'alice'
 
 
+def test_project_lookup_does_not_copy_siblings_or_retain_old_fields(monkeypatch):
+    from types import SimpleNamespace
+    import copy
+
+    items = [{"id": str(i), "directory": {"owner_id": str(i)}, "tags": ["original"]} for i in range(32)]
+    project_registry.replace({"projects": items})
+    assert project_registry.project("missing") is None
+    copies = []
+    def clone(item):
+        copies.append(item)
+        return copy.deepcopy(item)
+    with monkeypatch.context() as scope:
+        scope.setattr(project_registry, "copy", SimpleNamespace(deepcopy=clone))
+        target = project_registry.project(" 31 ")
+        assert copies == [items[-1]]
+    target["tags"].clear()
+    assert project_registry.project("31") == items[-1]
+    project_registry.replace({"projects": items[:-1]})
+    assert project_registry.project("31") is None
+
+
 def test_a_project_is_named_only_by_its_id():
     """项目仅以标识命名并拒绝额外名称字段"""
     # AI员工 once also showed as AlignMe: its record carried a display name that

@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 from management_common.terminal_status import canonical_status_spelling
 from management_portal.web.views.conversation_completion import completion_signature
 from management_portal.society_service import get_society_service
-from management_portal.society_service.resident.avatar import get_avatar, projection_fields, resident_avatar_store
+from management_portal.society_service.resident.avatar import get_avatar, get_avatars, projection_fields
 from management_portal.web.http_timing import timed_call
 
 
@@ -312,20 +312,8 @@ def has_mailbox_activity(resident: dict[str, Any]) -> bool:
 
 def _attach_resident_avatars(entries: list[dict[str, Any]]) -> None:
     """Read existing bindings together, allocating only for actual Mailbox rows."""
-    ids = list(dict.fromkeys(entry["resident_id"] for entry in entries))
-    bindings = {}
-    if len(ids) > 1:
-        try:
-            bindings = resident_avatar_store().display_many(ids)
-        except (OSError, ValueError):
-            # Isolate invalid identities and unavailable bindings as on a single read.
-            pass
-    fields = {}
-    for rid in ids:
-        avatar = bindings.get(rid, {}).get("avatar")
-        # The public batch read never assigns a default. Leave that to the
-        # avatar owner's locked first-use path, including its concurrent recheck.
-        fields[rid] = projection_fields(avatar if avatar is not None else get_avatar(rid))
+    avatars = get_avatars(entry["resident_id"] for entry in entries)
+    fields = {rid: projection_fields(avatar) for rid, avatar in avatars.items()}
     for entry in entries:
         entry.update(fields[entry["resident_id"]])
 

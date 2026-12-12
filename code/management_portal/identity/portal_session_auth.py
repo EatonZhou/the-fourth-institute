@@ -14,7 +14,7 @@ from pathlib import Path
 from management_common.portal.paths import path as portal_path
 from management_common.site.config import read_site_config
 
-from ..permission_system.access.portal_access_control import PortalAccessStore, PortalCredentialStore, get_portal_access_store
+from ..permission_system.access.portal_access_control import PortalAccessStore, get_portal_access_store
 LOGGER = logging.getLogger(__name__)
 SESSION_COOKIE = "db_session"
 SESSION_TOKEN_VERSION = 1
@@ -89,22 +89,15 @@ class PortalSessionAuthority:
         *,
         access_store: PortalAccessStore | None = None,
     ):
-        self.credentials = PortalCredentialStore()
         self.cookie_name = session_cookie_name()
         self.signing_key_path = session_signing_key_path() if signing_key_path is None else Path(signing_key_path)
         self.access_store = access_store or get_portal_access_store()
-        self._credential_snapshot: tuple[int, frozenset[str]] | None = None
 
-    def _verification_material(self) -> tuple[frozenset[str], bytes]:
-        revision = self.credentials.state.revision()
-        snapshot = self._credential_snapshot
-        if snapshot is None or snapshot[0] != revision:
-            snapshot = (revision, frozenset(self.credentials.load()))
-            self._credential_snapshot = snapshot
+    def _signing_key(self) -> bytes:
         signing_key = self.signing_key_path.read_bytes()
         if len(signing_key) < 32:
             raise ValueError("Portal session signing key must be at least 32 bytes")
-        return snapshot[1], signing_key
+        return signing_key
 
     def issue(
         self,
@@ -115,15 +108,16 @@ class PortalSessionAuthority:
     ) -> str:
         actor = str(username or "").strip()
         issued_at = int(time.time() if now is None else now)
-        users, signing_key = self._verification_material()
-        if (actor not in users and not self.access_store.is_configured(actor)) or not self.access_store.is_active(actor):
+        signing_key = self._signing_key()
+        version = self.access_store.active_session_version(actor)
+        if version is None:
             raise PermissionError("Portal user is not active")
         payload = {
             "v": SESSION_TOKEN_VERSION,
             "u": actor,
             "iat": issued_at,
             "exp": issued_at + max(60, int(max_age)),
-            "sv": self.access_store.session_version(actor),
+            "sv": version,
             "nonce": secrets.token_urlsafe(12),
         }
         payload_b64 = _b64url_encode(
@@ -147,7 +141,7 @@ class PortalSessionAuthority:
         if not separator or not payload_b64 or not signature:
             return ""
         try:
-            users, signing_key = self._verification_material()
+            signing_key = self._signing_key()
             expected = _b64url_encode(hmac.new(signing_key, payload_b64.encode("ascii"), hashlib.sha256).digest())
             if not hmac.compare_digest(expected, signature):
                 return ""
@@ -155,13 +149,10 @@ class PortalSessionAuthority:
             username = str(payload.get("u") or "").strip()
             if int(payload.get("v") or 0) != SESSION_TOKEN_VERSION:
                 return ""
-            if not username or (username not in users and not self.access_store.is_configured(username)):
+            if not username or int(payload.get("exp") or 0) < int(time.time() if now is None else now):
                 return ""
-            if not self.access_store.is_active(username):
-                return ""
-            if int(payload.get("sv", -1)) != self.access_store.session_version(username):
-                return ""
-            if int(payload.get("exp") or 0) < int(time.time() if now is None else now):
+            version = self.access_store.active_session_version(username)
+            if version is None or int(payload.get("sv", -1)) != version:
                 return ""
             return username
         except (AttributeError, TypeError, ValueError, OverflowError):

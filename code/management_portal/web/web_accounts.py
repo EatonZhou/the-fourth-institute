@@ -163,18 +163,19 @@ def _verify_session_token(token: str) -> str | None:
     return _session_authority().verify(token) or None
 
 
-def _portal_user_allowed(username: str) -> bool:
+def _portal_user_listed(username: str) -> bool:
     from management_common.principal.principal_core import validate_user_id
 
     try:
         actor = validate_user_id(username)
     except ValueError:
         return False
-    return bool(
-        actor
-        and _PORTAL_ACCESS.is_active(actor)
-        and (not _allowed_users() or actor in _allowed_users())
-    )
+    allowed = _allowed_users()
+    return bool(actor and (not allowed or actor in allowed))
+
+
+def _portal_user_allowed(username: str) -> bool:
+    return _portal_user_listed(username) and _PORTAL_ACCESS.is_active(username)
 
 
 def _delete_portal_user_personal_data(username: str) -> dict:

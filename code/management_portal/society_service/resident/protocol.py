@@ -698,10 +698,8 @@ def search_residents(
     limit = max(1, min(int(limit or 20), SEARCH_RESIDENTS_LIMIT))
     term = str(q or "").strip().lstrip("@").strip().casefold()
     wanted = list(dict.fromkeys(str(item or "").strip().lower() for item in resident_ids or () if str(item or "").strip()))
-    # Authorization uses resident_id; state projection uses canonical records.
-    catalog = resident_catalog.get_catalog()
     records = [
-        record for record in (catalog.get_many(wanted) if wanted else catalog.all())
+        record for record in resident_catalog.get_catalog().search_records(wanted or None)
         if record.get("resident_id") and resident_catalog.registration_ready(record)
     ]
     if wanted:

@@ -140,6 +140,64 @@ class ResidentRecords:
             "lineage_refresh_signature": iso_time(row["lineage_refresh_signature"]) or "",
         } for row in rows]
 
+    def search_records(self, resident_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        """Only the identity, visibility and ordering facts used by SearchResidents."""
+        from management_common.database.time import iso_time
+
+        if resident_ids == []:
+            return []
+        # Keep the catalog's membership semantics: only the full directory
+        # includes identities awaiting graph repair. Explicit IDs have their
+        # own order, so they need no session observations.
+        columns = (
+            "r.resident_id, r.title, r.personal_owner_id, r.registration_state, "
+            "n.lineage_id, l.title AS lineage_title"
+        )
+        with self.database.read() as connection:
+            if resident_ids is not None:
+                rows = connection.execute(f"""
+                    SELECT {columns}
+                    FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id
+                    LEFT JOIN lineages l ON l.lineage_id=n.lineage_id
+                    WHERE r.resident_id=ANY(%s)
+                """, (resident_ids,)).fetchall()
+                return [dict(row) for row in rows]
+            rows = connection.execute(f"""
+                SELECT {columns}, r.updated_at, s.last_turn_usage_at
+                FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id
+                LEFT JOIN lineages l ON l.lineage_id=n.lineage_id
+                LEFT JOIN resident_sessions s ON s.resident_id=r.resident_id
+                ORDER BY r.resident_id
+            """).fetchall()
+        return [
+            {**row, "last_turn_usage_at": iso_time(row["last_turn_usage_at"]),
+             "updated_at": iso_time(row["updated_at"])}
+            for row in rows
+        ]
+
+    def forward_records(self, *, resident_id="", lineage_id="", scope_id=""):
+        """Read only attached contacts in the selected part of the directory."""
+        where, args = "", ()
+        if resident_id:
+            where, args = "WHERE r.resident_id=%s", (resident_id,)
+        elif lineage_id:
+            where, args = "WHERE n.lineage_id=%s", (lineage_id,)
+        elif scope_id == "system":
+            where = "WHERE coalesce(l.project_id, '')=''"
+        elif scope_id.startswith("project:") and scope_id != "project:":
+            where, args = "WHERE l.project_id=%s", (scope_id[8:],)
+        elif scope_id:
+            return []
+        with self.database.read() as connection:
+            rows = connection.execute(f"""
+                SELECT r.resident_id, r.title, r.personal_owner_id,
+                       n.lineage_id, l.title AS lineage_title, l.project_id
+                FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id
+                JOIN lineages l ON l.lineage_id=n.lineage_id
+                {where} ORDER BY r.resident_id
+            """, args)
+            return [dict(row) for row in rows]
+
     def all_residents(self) -> list[dict[str, Any]]:
         with self.database.snapshot() as connection:
             rows = connection.execute(

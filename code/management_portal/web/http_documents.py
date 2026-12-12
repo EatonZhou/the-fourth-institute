@@ -8,6 +8,7 @@ from http.server import SimpleHTTPRequestHandler
 
 from management_portal.web import frontend_assets, frontend_manifest
 from management_portal.web import http_auth, http_responses, http_static_files, user_preferences
+from management_portal.web.localization import normalize_language
 from management_portal.web.page_renderers import render_knowledge_html
 
 
@@ -77,7 +78,6 @@ def _serve_bytes(
     extra_headers: dict[str, str] | None = None,
 ):
     if content_type.lower().startswith("text/html"):
-        from management_portal.web.localization import normalize_language
         username = http_auth._get_request_actor(handler) or ""
         appearance = {}
         if username:

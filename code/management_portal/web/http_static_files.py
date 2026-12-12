@@ -369,7 +369,7 @@ def _static_fallback_file(path: str, *, candidates: dict[str, list[Path]] | None
         if relative is None:
             return None
         name = unquote(path.removeprefix('/static/'))
-        return frontend_assets._existing(publication.root / relative.removesuffix(name), name)
+        return frontend_assets.published_file(publication.root, relative, name)
     return frontend_assets.catalog(ROOT).static(path, candidates=candidates)
 
 
