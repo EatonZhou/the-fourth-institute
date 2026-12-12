@@ -86,7 +86,8 @@ links:
 | `ListProviders` | 否 | 列出 Provider、账号种类、能力与运行时状态 | 对“共享”有 @viewer |
 | `RegisterProviderAccount` | 是 | 登记执行账号并创建 Provider 目录与服务 | 登记免检。使用既有目录、服务身份、主机密钥文件或回环地址时，另按主机资源规则核验（decision_09ddd61a51e4） |
 | `UpdateProviderAccountRegistration` | 是 | 修改执行账号的登记 | 对该 AI 接入有 @admin |
-| `DeleteProviderAccount` | 是 | 删除空闲账号及其主机目录与服务实例 | 对该 AI 接入有 @admin |
+| `GetProviderAccountDeletionPlan` | 否 | 查看账号的 Resident、会话及执行引用，列出可迁移的 Resident 和阻塞项 | 对该 AI 接入有 @admin |
+| `DeleteProviderAccount` | 是 | 取消尚未认领的接入测试，删除空闲账号登记及服务实例，保留主机账号目录 | 对该 AI 接入有 @admin |
 | `CreateProviderAccountLogin` | 是 | 打开订阅账号的登录会话 | 对该 AI 接入有 @admin |
 | `UpdateProviderAccountLogin` | 是 | 向已有的登录会话提交登录流程回填的一次性授权材料 | 对该 AI 接入有 @admin |
 | `GetProviderAccountLogin` | 否 | 读取登录会话与账号认证状态 | 对该 AI 接入有 @admin |
@@ -353,7 +354,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `GetDeviceStatus` | `kind`、`device_id`、`refresh` |
 | `CreateTerminal` | `device_id`、`cwd`、`cols`、`rows` |
 | `ListModelApis` | 无 |
-| `CreateModelApi` | `api_id`、`base_url`、`kind`、`default_model`、`secret_file`、`secret`、`provider`、`routes`、`models`、`protocols`、`default_parameters`、`use_scope`、`timeout_seconds`、`retries`、`headers`、`enabled` |
+| `CreateModelApi` | `api_id`、`label`、`base_url`、`kind`、`default_model`、`secret_file`、`secret`、`provider`、`routes`、`models`、`protocols`、`default_parameters`、`use_scope`、`timeout_seconds`、`retries`、`headers`、`enabled` |
 | `UpdateModelApi` | `api_id`、`changes`、`secret` |
 | `DeleteModelApi` | `api_id` |
 | `CompleteChat` | `api_id`、`model`、`messages`、`options`、`response_schema` |
@@ -369,7 +370,8 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `GetProviderAccountCheck` | `account_id`、`execution_id` |
 | `RegisterProviderAccount` | `account_id`、`provider`、`kind`、`route_id`、`config`、`max_concurrency`、`reuse_existing`、`enabled`、`secret`、`use_scope` |
 | `UpdateProviderAccountRegistration` | `account_id`、`changes` |
-| `DeleteProviderAccount` | `account_id` |
+| `GetProviderAccountDeletionPlan` | `account_id` |
+| `DeleteProviderAccount` | `account_id`、`registration_version` |
 | `CreateProviderAccountLogin` | `account_id`、`options` |
 | `UpdateProviderAccountLogin` | `account_id`、`authorization_code` |
 | `GetProviderAccountLogin` | `account_id` |

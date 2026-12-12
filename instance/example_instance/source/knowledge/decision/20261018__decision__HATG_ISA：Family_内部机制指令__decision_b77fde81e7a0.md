@@ -127,7 +127,7 @@ Router 根据原请求和候选成员选择转交或收下告知。Steward 可�
 | `KeepFacadeNotice` | `resident_id`、`message_id`、`reason` |
 | `ReassignRequest` | `resident_id`、`message_id`、`member_id`、`reason` |
 | `ReplyToFacadeMessage` | `resident_id`、`reply_to_message_id`、`message`、`business_ref` |
-| `CheckRelayTarget` | `resident_id`、`member_id` |
+| `CheckRelayTarget` | `resident_id`、`member_id`、`message_id` |
 | `GetRelayContext` | `resident_id`、`message_id`、`section` |
 | `ResolveRelayedRequest` | `resident_id`、`message_id`、`review_message_id`、`reason` |
 | `GetFacadeSummaryStatus` | `resident_id`、`overview_only` |

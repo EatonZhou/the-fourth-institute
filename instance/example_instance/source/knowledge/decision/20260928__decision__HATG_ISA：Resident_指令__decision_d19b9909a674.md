@@ -407,7 +407,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `GetPromptInjectionPreview` | `resident_id`、`turn` |
 | `GetResidentInitialization` | `resident_id` |
 | `RetryResidentInitialization` | `resident_id`、`expected_initialization_id`、`credits_consent` |
-| `RestartSession` | `resident_id`、`provider`、`account_id`、`account_selection`、`model`、`reasoning_effort`、`collaboration_mode`、`service_tier`、`permission_preset`、`prompt_context`、`backend_options` |
+| `RestartSession` | `resident_id`、`provider`、`account_id`、`retiring_account_id`、`auto_recover_account`、`account_selection`、`model`、`reasoning_effort`、`collaboration_mode`、`service_tier`、`permission_preset`、`prompt_context`、`backend_options` |
 | `GetSessionRestart` | `resident_id` |
 | `CancelSessionRestart` | `resident_id`、`restart_id` |
 | `BindWorkspace` | `resident_id`、`path`、`purpose` |

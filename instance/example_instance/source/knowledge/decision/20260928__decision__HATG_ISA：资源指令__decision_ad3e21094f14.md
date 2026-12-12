@@ -426,7 +426,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `ApplyArticleCommentAction` | `article_id`、`action`、`thread_id`、`message_id`、`version`、`path`、`start`、`end`、`quote`、`text` |
 | `CancelExplanationMedia` | `address`、`sha256`、`quality` |
 | `CancelExplanationReview` | `review_id` |
-| `CompileArticle` | `article_id`、`from_scratch` |
+| `CompileArticle` | `article_id`、`from_scratch`、`active_file` |
 | `CreatePaperArchive` | `owner`、`archive` |
 | `CreatePaperArchiveFolder` | `owner`、`archive`、`parent_id`、`name` |
 | `DeleteCatalogSemanticSearch` | `resource_scope`、`search_id` |
