@@ -401,6 +401,7 @@ def test_preference_updates_survive_login_and_router_reads_them(personal):
                "GetResidentSummaries": {"summaries": []}, "ListResidentStates": {"states": []},
                "ListRecentRounds": {"rounds": []}, "DeliverMessage": {"message_id": "msg_route"},
                "GetSharedState": lambda args: {"value": preference if args["key"] == key else []}}
+    inputs["arguments"]["arrival_request"] = results.pop("GetRelayContext")["request"]
     outcome, calls = _run(FAMILY_ROUTER_SCRIPT, inputs, results)
     assert outcome.status == "succeeded"
     sent = next(args for name, args in calls if name == "DeliverMessage")

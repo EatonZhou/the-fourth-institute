@@ -44,7 +44,7 @@ def test_dispatch_does_not_prefetch_summaries_and_keeps_retry_text(configured_fa
     from tests.support.family_tasks_test_support import deliver_resident_message_content
     from tests.support.family_tasks_test_support import _evaluate_task_effect
     monkeypatch.setattr(ResidentContextStore, "documents", lambda *a: pytest.fail("automatic summary prefetch"))
-    _, block = configured_family
+    body, block = configured_family
     family = block["family"]
     source = request(family)
     repository = resident_conversation_stream.get_repository()
@@ -52,10 +52,22 @@ def test_dispatch_does_not_prefetch_summaries_and_keeps_retry_text(configured_fa
     repository.commit_user_message(family['facade'], repository.stored_message(family['facade'], source['message_id']))
     monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     monkeypatch.setattr(resident_intake_domain, 'deliver_resident_message_content', deliver_resident_message_content)
-    event = {'id': 'event_2000000000000001', 'payload': {**source, 'relay_depth': 0}}
+    from management_portal.society_service.family.arrival_authority import bind_router_request
+    effect_id = next(e["id"] for e in family_definition.family_elements(body, block) if e.get("key") == "router")
+    event = {"id": "event_2000000000000001", "type": "resident.message_received",
+             "subject_resident_id": family["facade"], "payload": {**source, "relay_depth": 0, "author_id": ACTOR}}
+
+    def bind(router):
+        inputs = {"event": event, "arguments": {"router": router}}
+        bind_router_request(body, effect_id, family_definition.FAMILY_ROUTER_SCRIPT, inputs, ACTOR)
+        assert "content_parts" not in event["payload"]
+        return inputs["arguments"]
+
+    with pytest.raises(PermissionError):
+        bind(family["steward"])
+
     def dispatch():
-        return _evaluate_task_effect(family_definition.FAMILY_ROUTER_SCRIPT, family, event,
-            context_reader=lambda args: ok('GetRelayContext', args, actor=family['facade']),
+        return _evaluate_task_effect(family_definition.FAMILY_ROUTER_SCRIPT, bind(family["router"]), event,
             deliver_message=lambda args: ok('DeliverMessage', args, actor=family['facade']))
     sent = dispatch()
     repo = resident_conversation_stream.get_repository()
@@ -66,6 +78,21 @@ def test_dispatch_does_not_prefetch_summaries_and_keeps_retry_text(configured_fa
     monkeypatch.setattr(family_tasks, "render", lambda *a, **k: pytest.fail("replay rerendered"))
     assert dispatch() == sent
     assert repo.stored_message(family['router'], sent['request_message_id']) == accepted
+    repository.set_input_state(family['facade'], source['message_id'], 'cancelled')
+    assert dispatch() == {"state": "withdrawn"}
+
+
+def test_request_reader_skips_candidate_discovery(configured_family, monkeypatch):
+    _, block = configured_family
+    family = block["family"]
+    args = request(family)
+    repository = resident_conversation_stream.get_repository()
+    repository.set_input_state(family["facade"], args["message_id"], "queued")
+    monkeypatch.setattr(family_chat_preferences, "allowed", lambda *a: pytest.fail("roster prefetch"))
+    result = ok("GetRelayContext", {**args, "section": "request"}, actor=family["facade"])
+    assert result["request"]["input_state"]["state"] == "queued"
+    assert result["request"]["author_id"] == ACTOR
+    assert "members" not in result and "chat_preferences" not in result
 
 
 def test_member_reader_honors_scope_and_is_read_only(configured_family):

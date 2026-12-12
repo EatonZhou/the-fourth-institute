@@ -275,6 +275,33 @@ class LineageDefinitions:
                 lambda: _read_definition(connection, lineage_id), clock=generations(self.database.dsn))
             return lineage_state_domains.definition_projection(value)
 
+    def watches_message(self, lineage_id: str, resident_id: str, event_type: str) -> bool:
+        """Check the indexed watch edge before scheduling a single arrival."""
+        with self.database.read() as connection:
+            return connection.execute("""
+                SELECT 1 FROM lineage_edges e
+                JOIN lineage_nodes n ON n.node_id=e.source_node_id AND n.lineage_id=e.lineage_id
+                JOIN lineage_components c ON c.node_id=n.node_id
+                WHERE e.lineage_id=%s AND e.target_node_id=%s AND e.edge_type='watch'
+                  AND n.node_type='event_source' AND c.config_json->>'event_type'=%s
+                LIMIT 1
+            """, (lineage_id, resident_id, event_type)).fetchone() is not None
+
+    @staticmethod
+    def lock_definition_row(connection: Any, lineage_id: str) -> bool:
+        """Serialize admission with graph writes without reconstructing the graph."""
+        return connection.execute(
+            'SELECT 1 FROM lineages WHERE lineage_id=%s FOR NO KEY UPDATE', (lineage_id,),
+        ).fetchone() is not None
+
+    def admit_effect(self, connection: Any, lineage_id: str, effect_id: str) -> bool:
+        # Use a new statement after the lock so a concurrent deletion is visible.
+        if not self.lock_definition_row(connection, lineage_id):
+            return False
+        return connection.execute(
+            "SELECT 1 FROM lineage_nodes WHERE lineage_id=%s AND node_id=%s AND node_type='effect'",
+            (lineage_id, effect_id),
+        ).fetchone() is not None
 
     def lock_lineage_definition(self, lineage_id: str) -> dict[str, Any] | None:
         """The committed definition, its Lineage row held until this transaction ends.
@@ -285,9 +312,7 @@ class LineageDefinitions:
         """
 
         def read(connection: Any) -> dict[str, Any] | None:
-            if connection.execute(
-                'SELECT 1 FROM lineages WHERE lineage_id=%s FOR NO KEY UPDATE', (lineage_id,),
-            ).fetchone() is None:
+            if not self.lock_definition_row(connection, lineage_id):
                 return None
             return definition_from_connection(connection, lineage_id)
 

@@ -64,7 +64,6 @@ def _family_note_context(
     key = next((element.get("key") for element in family_definition.family_elements(lineage, block)
                 if element["id"] == effect_id), "")
     resident_id = arguments.get("resident_id")
-    members = set(family_familize.member_ids(block))
     event_type = event.type if event is not None else ""
     event_payload = event.payload if event is not None else {}
     subject = event.subject_resident_id if event is not None else ""
@@ -107,7 +106,7 @@ def _family_note_context(
             return replace(context, caller=facade)
 
     summary_event = (
-        key == "summary_check" and event_type == "resident.work_finished" and subject in members and bool(message_id)
+        key == "summary_check" and event_type == "resident.work_finished" and subject in family_familize.member_ids(block) and bool(message_id)
         or key in {"summary_rollup", "memory_rollup"} and event_type == "time.reached"
     )
     if summary_event:
@@ -389,9 +388,12 @@ class _EffectRun:
             self._reject_broken_targets(definition)
             self.calls = dict(self.journal.get("calls") or {})
             self.sequence = len(self.calls)
-            outcome = lineage_effect_script.Interpreter(
-                script, effect_script_inputs(definition, self.invocation), self._execute_call,
-            ).run()
+            inputs = effect_script_inputs(definition, self.invocation)
+            if self.event.type == "resident.message_received":
+                from ..family.arrival_authority import bind_router_request
+                bind_router_request(self.lineage, self.effect_id, definition["script"], inputs,
+                                    self.call_context.caller, delivery_started=bool(self.calls))
+            outcome = lineage_effect_script.Interpreter(script, inputs, self._execute_call).run()
         except _RegistrationFailed as exc:
             # The delivery is committed and journaled; leave the activation open so a
             # re-claim replays the call and registers the Invocation, as before scripts.
@@ -419,11 +421,8 @@ class _EffectRun:
         store = get_lineage_data_store()
         # A Route's snapshot can outlive graph deletion. Serialize journal
         # creation with the definition write that cancels existing journals.
-        with store.database.transaction():
-            current = store.lock_lineage_definition(self.lineage_id)
-            exists = any(c.get("id") == self.effect_id and c.get("kind") == "effect"
-                         for c in ((current or {}).get("program") or {}).get("components", []))
-            if not exists:
+        with store.database.transaction() as connection:
+            if not store.definitions.admit_effect(connection, self.lineage_id, self.effect_id):
                 previous = lineage_effect_script_journal.load(self.lineage_id, self.activation_key)
                 if previous.get("status") in lineage_effect_script_journal.FINISHED_STATES:
                     return previous
@@ -567,10 +566,10 @@ class _EffectRun:
             # only after this short transaction is released.
             from ..state_store import get_lineage_data_store
             store = get_lineage_data_store()
-            with store.database.transaction():
+            with store.database.transaction() as connection:
                 # Same order as graph deletion: definition, operator, journal.
                 # Deletion then sees an admitted call as in flight.
-                store.lock_lineage_definition(self.lineage_id)
+                store.definitions.lock_definition_row(connection, self.lineage_id)
                 with lineage_program_runtime.component_state_transaction(self.lineage_id, self.effect_id) as state:
                     if state.get("paused"):
                         raise _EffectPaused("Effect 已关闭")

@@ -13,7 +13,7 @@ from . import event_claims as lineage_event_claims, event_delivery as lineage_ev
 from .program_contracts import _program_event_source_contract_fingerprint
 from .program_queries import _compiled_program
 from .program_runtime_projection import _program_invoke_wire_runtime_view
-from .values import _clone_json, _safe_actor, _text
+from .values import _safe_actor, _text
 
 
 class ProgramEventAuthority(Protocol):
@@ -217,12 +217,12 @@ def _dispatch_lineage_program_event_locked(
 ) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
     normalized_event = _verified_event(event, actor_id)
-    authorized = authority.read_authorized(lineage_id, actor_id)
-    authority.ensure_manager(authorized, actor_id)
     # Under the Lineage scope: check the source's contract, claim the occurrence
     # and claim the routes. Deliveries run after it, on a snapshot.
     with authority.lineage_scope(lineage_id):
-        lineage = authority.read_lineage_state(lineage_id)
+        # The authorized snapshot already owns the full definition and runtime.
+        lineage = authority.read_authorized(lineage_id, actor_id)
+        authority.ensure_manager(lineage, actor_id)
         plan = _compiled_program(lineage)
         event_source = (
             event_source_override
@@ -268,7 +268,6 @@ def _dispatch_lineage_program_event_locked(
         )
         if not claimed.generic_claims.routes:
             return _unclaimed_result(normalized_event, event_source_id, fire_claim, claimed)
-        lineage_snapshot = _clone_json(lineage)
 
     results: list[dict[str, Any]] = list(claimed.budget_results)
     route_results, matched_count = lineage_event_delivery.dispatch_generic_routes(
@@ -281,7 +280,7 @@ def _dispatch_lineage_program_event_locked(
             event_source_id,
             normalized_event,
             route,
-            lineage_snapshot,
+            lineage,
             plan,
             authority=authority,
         ),

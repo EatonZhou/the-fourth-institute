@@ -478,14 +478,19 @@ class ConversationInputs:
                 "message_id": message_id, "state": "queued", "updated_at": iso_time(row["updated_at"]),
             })
 
-    def input_state(self, resident_id: object, message_id: object) -> dict[str, Any]:
+    def input_status(self, resident_id: object, message_id: object) -> dict[str, Any]:
+        """Current delivery receipt without resolving display replies or Execution work."""
         key = (required_resident_id(resident_id), str(message_id or "").strip())
         # An individual receipt is also read immediately after a relay or
         # cancellation. A queued notification can still describe the prior state.
         found = self._input_statuses([key])
         if key not in found:
             raise KeyError(key[1])
-        return self._with_replies(key[0], [found[key]])[0]
+        return found[key]
+
+    def input_state(self, resident_id: object, message_id: object) -> dict[str, Any]:
+        status = self.input_status(resident_id, message_id)
+        return self._with_replies(required_resident_id(resident_id), [status])[0]
 
     def routing_retry_at(self, resident_id: str, message_id: str) -> str:
         """Use the reopened input receipt clock shared by retry arrivals."""

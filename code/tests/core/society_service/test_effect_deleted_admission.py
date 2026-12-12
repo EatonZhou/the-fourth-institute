@@ -60,16 +60,16 @@ def test_begin_waits_for_deletion_commit_before_checking_membership(monkeypatch)
     task = run(monkeypatch)
     store = get_lineage_data_store()
     entered = threading.Event()
-    original = store.lock_lineage_definition
+    original = store.definitions.lock_definition_row
     owner = threading.get_ident()
-    def lock(identifier):
+    def lock(connection, identifier):
         if threading.get_ident() != owner:
             entered.set()
-        return original(identifier)
-    monkeypatch.setattr(store, 'lock_lineage_definition', lock)
+        return original(connection, identifier)
+    monkeypatch.setattr(store.definitions, 'lock_definition_row', lock)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        with store.database.transaction():
-            original(LID)
+        with store.database.transaction() as connection:
+            original(connection, LID)
             write(False)
             future = pool.submit(task._begin)
             assert entered.wait(5)

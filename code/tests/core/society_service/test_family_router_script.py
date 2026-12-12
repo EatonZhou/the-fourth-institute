@@ -60,7 +60,7 @@ def test_one_member_still_routes_organization_requests():
     _assert_router_request(calls)
     failed, calls = _ask(members=MEMBERS[:1], failing={"DeliverMessage": "instruction.forbidden"})
     assert failed.status == "failed"
-    assert [n for n, _ in calls] == ['GetRelayContext', 'DeliverMessage']
+    assert [n for n, _ in calls] == ['DeliverMessage']
     failed, calls = _ask(members=MEMBERS[:1], relay_depth=4)
     assert failed.status == "failed" and calls == []
 

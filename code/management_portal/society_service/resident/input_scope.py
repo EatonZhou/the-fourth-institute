@@ -56,8 +56,9 @@ def permits(resident_id: str, actor: str, message_id: str) -> bool:
     return True
 
 
-def permits_message(repository, resident_id: str, actor: str, message_id: str) -> bool:
-    message = repository.message(resident_id, message_id) or {}
+def permits_message(repository, resident_id: str, actor: str, message_id: str, *, message: dict | None = None) -> bool:
+    if message is None:
+        message = repository.message(resident_id, message_id) or {}
     input_id = message_id if message.get("role") == "user" else message.get("reply_to_message_id", "")
     return bool(input_id) and permits(resident_id, actor, input_id)
 

@@ -12,6 +12,7 @@ from .roster import (
     is_own_steward as is_own_steward,
     MEMBER_SLOT as MEMBER_SLOT,
     family_members as family_members,
+    has_relay_targets as has_relay_targets,
     family_member_ids as family_member_ids,
     family_steward_id as family_steward_id,
     is_relay_target as is_relay_target,

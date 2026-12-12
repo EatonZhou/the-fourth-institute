@@ -78,16 +78,23 @@ def quoted_member(facade: Mapping[str, Any], message: Mapping[str, Any] | None) 
     read the request's images or files is passed over.
     """
 
-    if not isinstance(message, Mapping) or not is_facade(facade):
+    if not facade or not isinstance(message, Mapping):
         return ""
     quoted_id = str(message_quote(message).get("message_id") or "")
+    sources = None
+    if not quoted_id:
+        sources = relay_sources_of(resident_lineage.resident_id(facade), str(message.get("message_id") or ""))
+        if not sources:
+            return ""
+    if not is_facade(facade):
+        return ""
     member_id = _quoted_owner(facade, quoted_id) if quoted_id else ""
     if not member_id:
         # Inner conversations may hold only the quote's excerpt. Resolve the
         # original outward record through accepted, persisted relay links,
         # never through caller-supplied text or an unverified business_ref.
         repository = resident_conversation_stream.get_repository()
-        for holder, source_id in relay_sources_of(
+        for holder, source_id in sources or relay_sources_of(
                 resident_lineage.resident_id(facade), str(message.get("message_id") or "")):
             original = repository.message(holder, source_id) or {}
             if (original.get("author_id") != message.get("author_id")
@@ -122,11 +129,13 @@ def continued_member(facade: Mapping[str, Any], message: Mapping[str, Any] | Non
     change while the request waits.
     """
 
-    if not isinstance(message, Mapping) or not is_facade(facade) or message_quote(message).get("message_id"):
+    if not isinstance(message, Mapping) or message_quote(message).get("message_id"):
         return ""
     author_id = canonical_actor_id(str(message.get("author_id") or ""))
+    if not RESIDENT_REF.fullmatch(author_id) or not is_facade(facade):
+        return ""
     members = family_member_ids(facade)
-    if not RESIDENT_REF.fullmatch(author_id) or author_id in members | {family_steward_id(facade)}:
+    if author_id in members | {family_steward_id(facade)}:
         return ""
     arrived = message_time(message.get("created_at"))
     if arrived is None:

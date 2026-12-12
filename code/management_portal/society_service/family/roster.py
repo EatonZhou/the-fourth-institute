@@ -116,6 +116,16 @@ def is_own_steward(facade: Mapping[str, Any] | None, actor: object) -> bool:
 MEMBER_SLOT = "members"
 
 
+def has_relay_targets(facade: Mapping[str, Any]) -> bool:
+    """An empty Family waits for a member or Steward. No roster is needed."""
+    with get_lineage_data_store().database.read() as connection:
+        return connection.execute("""
+            SELECT 1 FROM family_residents f JOIN family_residents t USING (family_id)
+            WHERE f.resident_id=%s AND f.role='facade' AND t.role IN ('member','steward')
+            LIMIT 1
+        """, (facade["resident_id"],)).fetchone() is not None
+
+
 def family_members(facade: Mapping[str, Any]) -> list[str]:
     """Business routing members in stable order, excluding the Family Steward."""
     steward_id = family_steward_id(facade)

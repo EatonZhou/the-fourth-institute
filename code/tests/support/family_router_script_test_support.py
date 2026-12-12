@@ -86,7 +86,7 @@ def _ask(relay_depth: int = 0, *, failing: dict | None = None, parts: list | Non
     }
     inputs = {
         "arguments": {
-            "members": MEMBERS if members is None else members, "router": ROUTER, "steward": STEWARD, "lineage_id": "lineage_000000000001",
+            "arrival_request": message, "members": MEMBERS if members is None else members, "router": ROUTER, "steward": STEWARD, "lineage_id": "lineage_000000000001",
             "guide_key": f"family_guide_{FACADE}", "corrections_key": f"family_corrections_{FACADE}",
             "context_key": f"family_router_context_{FACADE}", "family": "登录 Family", "goal": goal,
         },
@@ -118,9 +118,8 @@ def _relay(payload: dict, *, prompt: str = "负责登录", threshold: int = 60, 
 
 
 def _assert_router_request(calls, *, parts=PARTS, quote=None):
-    assert [name for name, _ in calls] == ['GetRelayContext', 'DeliverMessage']
-    assert calls[0][1] == {'resident_id': FACADE, 'message_id': MESSAGE_ID, 'section': 'request'}
-    sent = calls[1][1]
+    assert [name for name, _ in calls] == ['DeliverMessage']
+    sent = calls[0][1]
     assert sent['resident_id'] == ROUTER
     assert sent['business_ref'] == f'family-route/{FACADE}/message/{MESSAGE_ID}'
     assert sent['message']['message_id'] == 'msg_d0660000000000010123456789abcdef'

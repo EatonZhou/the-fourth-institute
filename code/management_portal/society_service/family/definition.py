@@ -67,7 +67,11 @@ if [ "${event.payload.relay_depth}" -ge ''' + str(MAX_RELAY_HOPS) + r''' ]; then
 fi
 # The triggering Event fixes the identity of this routing attempt. The
 # business reference continues to name the original request across attempts.
-context=$(GetRelayContext resident_id="$facade" message_id="$mid" section="request")
+if [ -n "${event.payload.direct_member_id}" ]; then
+  context=$(GetRelayContext resident_id="$facade" message_id="$mid" section="request")
+else
+  context:={"request":${arguments.arrival_request}}
+fi
 if [ "${context.request.input_state.state}" = "cancelled" ]; then
   output state="withdrawn"
   exit

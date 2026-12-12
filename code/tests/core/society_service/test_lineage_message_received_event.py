@@ -171,7 +171,7 @@ class _Conversation:
     def message_business_ref(self, resident_id, message_id):
         return self.refs.get(message_id, "")
 
-    def input_state(self, resident_id, message_id):
+    def input_status(self, resident_id, message_id):
         if not any(event["payload"]["input_state"]["message_id"] == message_id for event in self.log):
             raise KeyError(message_id)
         return {"message_id": message_id, "state": "queued", "updated_at": "2026-10-03T00:00:00Z"}
@@ -236,7 +236,7 @@ def test_missing_message_does_not_block_later_arrivals_or_create_a_routing_snaps
 
     facade = {"resident_id": WORK_A} if is_facade else None
     monkeypatch.setattr(events, "_facade_record", lambda _: facade)
-    monkeypatch.setattr(family_facade, "family_members", lambda _: [WORK_B])
+    monkeypatch.setattr(family_facade, "has_relay_targets", lambda _: True)
     monkeypatch.setattr(family_recovery, "arrival", lambda _, mid: mid)
     monkeypatch.setattr(events, "_facade_message_waiting", lambda *_: True)
     # direct_member captures the policy and may provision a mobile assistant;
@@ -283,11 +283,11 @@ def test_missing_recovery_payload_is_not_pushed(monkeypatch):
     from management_portal.society_service.family import facade as family_facade, recovery as family_recovery
 
     facade = {"resident_id": WORK_A}
-    repository = SimpleNamespace(input_state=Mock(return_value={"state": "queued"}), message=Mock(return_value=None),
+    repository = SimpleNamespace(input_status=Mock(return_value={"state": "queued"}), message=Mock(return_value=None),
                                  retire_missing_arrival=Mock(return_value=(None, True)))
     monkeypatch.setattr(events.resident_conversation_stream, "get_repository", lambda: repository)
     monkeypatch.setattr(events, "_facade_record", lambda _: facade)
-    monkeypatch.setattr(family_facade, "family_members", lambda _: [WORK_B])
+    monkeypatch.setattr(family_facade, "has_relay_targets", lambda _: True)
     monkeypatch.setattr(family_recovery, "arrival", lambda _, mid: "msg_missing_original")
     monkeypatch.setattr(events, "_facade_message_waiting", lambda *_: True)
     route = Mock(side_effect=AssertionError("missing message reached routing"))
@@ -334,7 +334,7 @@ def test_unreadable_message_preserves_the_arrival_cursor_for_retry(primitive_sto
     assert [item["event"]["payload"]["message_id"] for item in emitted] == ["msg_a"]
 
 
-def test_a_message_to_a_watched_resident_wakes_its_lineage(monkeypatch):
+def test_a_message_to_a_watched_resident_wakes_its_lineage(primitive_store, monkeypatch):
     """被观察的 Resident 收到消息后立即派发或唤醒对账
 
     有到达处理器时立即派发这条消息，没有时立即唤醒所属 Lineage 的对账。
@@ -344,40 +344,39 @@ def test_a_message_to_a_watched_resident_wakes_its_lineage(monkeypatch):
     from management_portal.society_service import changes; from management_portal.society_service.lineage import message_events as events
     from management_portal.society_service import state_store
 
-    resident = "resident_aaaaaaaaaaaa"
-    definition = {"program": {
-        "components": [{"id": "event_source_inbox", "kind": "event_source",
-                        "config": {"event_type": "resident.message_received"}}],
-        "wires": [{"id": "wire_watch", "kind": "watch", "source": "event_source_inbox", "target": resident}],
-    }}
-    assert events.watched_by_message_sources(definition, resident)
-    assert not events.watched_by_message_sources(definition, "resident_bbbbbbbbbbbb")
-    assert not events.watched_by_message_sources({"program": {"components": [], "wires": []}}, resident)
-
+    resident = WORK_A
+    current = support.create_lineage_with_resident_members({
+        "title": "indexed watch", "nodes": [_worker(WORK_A), _worker(WORK_B)],
+        "program": {
+            "components": [{"id": "event_source_inbox", "kind": "event_source",
+                            "config": {"event_type": "resident.message_received"}}],
+            "wires": [{"id": "wire_watch", "kind": "watch", "source": "event_source_inbox",
+                       "source_port": "watch", "target": resident}],
+        },
+    }, ACTOR)
+    lid = current["lineage_id"]
+    store = state_store.get_lineage_data_store()
+    monkeypatch.setattr(store, "lineage_definition", lambda *_: pytest.fail("loaded full graph on wake"))
+    assert not store.definitions.watches_message(lid, WORK_A, "resident.work_finished")
     woken = []
     monkeypatch.setattr(changes, "lineage_changed", lambda lineage_id, runtime=False: woken.append((lineage_id, runtime)))
 
-    class Store:
-        def lineage_definition(self, lineage_id):
-            return definition
-
-    monkeypatch.setattr(state_store, "get_lineage_data_store", lambda: Store())
-    record = {"resident_id": resident, "lineage_membership": {"lineage_id": "lineage_000000000001"}}
+    record = {"resident_id": resident, "lineage_membership": {"lineage_id": lid}}
     monkeypatch.setattr(events, "_facade_record", lambda resident_id: None)
     from management_portal.society_service.resident import lineage as resident_lineage
-    monkeypatch.setattr(resident_lineage, "lineage_id", lambda value: "lineage_000000000001")
+    monkeypatch.setattr(resident_lineage, "lineage_id", lambda value: lid)
     monkeypatch.setattr(resident_lineage, "resident_id", lambda value: value["resident_id"])
 
     assert events.wake_watchers(record) is True
-    assert woken == [("lineage_000000000001", True)]
-    assert events.wake_watchers({**record, "resident_id": "resident_bbbbbbbbbbbb"}) is False
+    assert woken == [(lid, True)]
+    assert events.wake_watchers({**record, "resident_id": WORK_B}) is False
 
     # With an arrival handler (SocietyService), the one message is dispatched at once instead.
     pushed = []
     monkeypatch.setattr(events, "_ARRIVAL_HANDLER", lambda *arrival: pushed.append(arrival))
     assert events.wake_watchers(record, "msg_a") is True
-    assert pushed == [("lineage_000000000001", resident, "msg_a")]
-    assert woken == [("lineage_000000000001", True)]
+    assert pushed == [(lid, resident, "msg_a")]
+    assert woken == [(lid, True)]
 
 
 def test_a_facade_message_waits_until_it_is_relayed_or_finished(monkeypatch):
@@ -392,7 +391,7 @@ def test_a_facade_message_waits_until_it_is_relayed_or_finished(monkeypatch):
     states = {"msg_waiting": "queued", "msg_done": "completed", "msg_relayed": "queued"}
 
     class Repository:
-        def input_state(self, resident_id, message_id):
+        def input_status(self, resident_id, message_id):
             if message_id not in states:
                 raise KeyError(message_id)
             return {"state": states[message_id]}
@@ -473,7 +472,7 @@ def test_empty_family_preserves_arrivals_until_members_return(primitive_store, c
     members = list(initial_members)
     facade = {"resident_id": WORK_A}
     monkeypatch.setattr(events, "_facade_record", lambda _: facade)
-    monkeypatch.setattr(family_facade, "family_members", lambda _: list(members))
+    monkeypatch.setattr(family_facade, "has_relay_targets", lambda _: bool(members))
     monkeypatch.setattr(family_facade, "relay_links", lambda facade, message_ids: {})
     monkeypatch.setattr(family_facade, "quoted_member", lambda *_: "")
     monkeypatch.setattr(resident_held_infos, "is_info", lambda *_: False)

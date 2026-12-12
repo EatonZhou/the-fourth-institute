@@ -209,6 +209,9 @@ class ResidentConversationRepository:
     def record_accepted_input(self, connection, resident_id: str, message_id: str) -> None:
         return self.inputs.record_accepted_input(connection, resident_id, message_id)
 
+    def input_status(self, resident_id: object, message_id: object) -> dict[str, Any]:
+        return self.inputs.input_status(resident_id, message_id)
+
     def input_state(self, resident_id: object, message_id: object) -> dict[str, Any]:
         return self.inputs.input_state(resident_id, message_id)
 

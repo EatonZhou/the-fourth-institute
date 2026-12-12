@@ -69,8 +69,8 @@ def test_router_task_keeps_sender_original_media_and_request_binding(configured_
         deliveries.append(arguments)
         return {"message_id": routed}
 
-    output = _evaluate_task_effect(FAMILY_ROUTER_SCRIPT, family, event, deliver_message=deliver,
-                                  context_reader=lambda arguments: ok("GetRelayContext", arguments))
+    output = _evaluate_task_effect(FAMILY_ROUTER_SCRIPT, {**family, "arrival_request": message}, event,
+                                   deliver_message=deliver)
     delivery, = deliveries
     assert output["request_message_id"] == routed
     assert delivery["resident_id"] == family["router"]

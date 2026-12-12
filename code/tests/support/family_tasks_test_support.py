@@ -27,12 +27,10 @@ def _edit_task(body, duty, **changes):
         version=graph(body['lineage_id'])['revision'])
 
 
-def _evaluate_task_effect(script, arguments, event, *, deliver_message, context_reader=None):
+def _evaluate_task_effect(script, arguments, event, *, deliver_message):
     from management_portal.society_service.lineage.effect_script import CallResult, Interpreter, parse
 
     def execute(call):
-        if call.instruction == "GetRelayContext" and context_reader:
-            return CallResult(True, context_reader(call.arguments))
         assert call.instruction == "DeliverMessage"
         return CallResult(True, deliver_message(call.arguments))
 

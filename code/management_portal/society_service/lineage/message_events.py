@@ -139,7 +139,7 @@ def _facade_record(resident_id: str) -> dict[str, Any] | None:
     from ..resident import record_domain as resident_record_domain
 
     record = resident_record_domain.find_resident_for_admission(resident_id)
-    return record if family_facade.is_facade(record) else None
+    return record if family_facade.facade_configuration(record) else None
 
 
 def _facade_message_waiting(repository: Any, facade: Mapping[str, Any], message_id: str) -> bool:
@@ -153,7 +153,7 @@ def _facade_message_waiting(repository: Any, facade: Mapping[str, Any], message_
         # An info goes to the steward, never to the Router.
         return False
     try:
-        state = repository.input_state(str(facade.get("resident_id") or ""), message_id)
+        state = repository.input_status(str(facade.get("resident_id") or ""), message_id)
     except KeyError:
         return True
     return str(state.get("state") or "") in ARRIVAL_STATES
@@ -185,7 +185,7 @@ def arrival_details(
         if not message_id:
             return None
 
-        if ((not family_facade.family_members(facade) and not family_facade.family_steward_id(facade))
+        if (not family_facade.has_relay_targets(facade)
                 or not _facade_message_waiting(repository, facade, message_id)):
             return None
     message = repository.message(subject_id, message_id)
@@ -258,7 +258,7 @@ def dispatch_arrival(
         return []
     repository = resident_conversation_stream.get_repository()
     try:
-        state = repository.input_state(subject_id, message_id)
+        state = repository.input_status(subject_id, message_id)
     except KeyError:
         # Not accepted (yet); the pass finds it in the log.
         return []
@@ -309,7 +309,7 @@ def prefetch_message_arrivals(
 
             # Organization requests can reach the steward with an empty roster.
             # Retain the cursor only when no candidate role exists at all.
-            if not family_facade.family_members(facade) and not family_facade.family_steward_id(facade):
+            if not family_facade.has_relay_targets(facade):
                 continue
         try:
             if base_cursor is None:
@@ -350,25 +350,6 @@ def prefetch_message_arrivals(
     return result
 
 
-def watched_by_message_sources(definition: Mapping[str, Any], resident_id: str) -> bool:
-    """Whether a ``resident.message_received`` source in this Lineage watches the Resident."""
-
-    program = definition.get("program") if isinstance(definition.get("program"), Mapping) else {}
-    sources = {
-        str(item.get("id") or "")
-        for item in program.get("components") or []
-        if isinstance(item, Mapping) and item.get("kind") == "event_source"
-        and str((item.get("config") or {}).get("event_type") or "") == MESSAGE_RECEIVED_EVENT
-    }
-    if not sources:
-        return False
-    return any(
-        isinstance(wire, Mapping) and wire.get("kind") == "watch"
-        and str(wire.get("target") or "") == resident_id and str(wire.get("source") or "") in sources
-        for wire in program.get("wires") or []
-    )
-
-
 def wake_watchers(record: Mapping[str, Any], message_id: str = "") -> bool:
     """Produce the Event now when a message_received source watches the Resident.
 
@@ -388,14 +369,14 @@ def wake_watchers(record: Mapping[str, Any], message_id: str = "") -> bool:
     if not lineage_id or not resident_id:
         return False
     try:
-        definition = get_lineage_data_store().lineage_definition(lineage_id)
+        watched = get_lineage_data_store().definitions.watches_message(lineage_id, resident_id, MESSAGE_RECEIVED_EVENT)
     except KeyError:  # the Lineage is gone
         return False
     except Exception:  # noqa: BLE001 - a missed wake only delays the Event until the next pass
         LOGGER.warning("Lineage %s definition unreadable; the message wake of %s waits for the next pass",
                        lineage_id, resident_id, exc_info=True)
         return False
-    if not watched_by_message_sources(definition, resident_id):
+    if not watched:
         return False
     handler = _ARRIVAL_HANDLER
     if handler is not None and message_id:

@@ -166,7 +166,7 @@ def test_recovery_history_opens_with_personal_chat_controls(family, control, sel
 
 def test_failed_routing_uses_original_payload_and_new_deduplicated_occurrence(family, monkeypatch):
     """Family 路由重试保留原请求并使用独立去重标识"""
-    monkeypatch.setattr(family_facade, "family_members", lambda _record: list(family["members"]))
+    monkeypatch.setattr(family_facade, "has_relay_targets", lambda _record: bool(family["members"] or family["steward"]))
     root = _send(family, "请处理原始任务而不是 continue")
     facade, repository = _record(family), resident_conversation_stream.get_repository()
     original = lineage_message_events.arrival_details(repository, family["facade"], root, family["steward"], facade)

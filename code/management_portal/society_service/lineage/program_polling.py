@@ -302,7 +302,8 @@ def dispatch_arrival_as_service(
     lineage, status = _runtime_lineage(clean_id, ports=ports)
     if lineage is None:
         return {"lineage_id": clean_id, "status": status, "events": []}
-    plan = _compiled_program(ports.read_lineage_state(clean_id))
+    # Source discovery only uses the definition. Dispatch validates the current contract.
+    plan = _compiled_program(lineage)
     if not lineage_message_events.message_received_sources(plan):
         return {"lineage_id": clean_id, "status": "none", "events": []}
     actor = ports.lineage_runtime_actor(lineage)
