@@ -36,6 +36,8 @@ def scenario(monkeypatch):
         return deepcopy(value)
 
     monkeypatch.setattr('management_portal.workbench.service.lineage_graph', graph)
+    monkeypatch.setattr('management_portal.workbench.service.lineage_node_summary',
+                        lambda actor, lineage_id: {'nodes': graph(actor, lineage_id)['nodes']})
     return app, state
 
 
@@ -303,7 +305,7 @@ def test_promote_published_projection_preserves_identity_and_is_not_personal(ent
     with pytest.raises(native.ProjectionError):
         store.delete(app_id, "alice")
     assert store.get_revision(app_id, "alice", app["revision"])["html"] == app["html"]
-    monkeypatch.setattr(store, "authorized", lambda app, actor, operation: actor == "alice")
+    permissions.deny("bob", app_id)
     assert store.list("bob") == []
 
 

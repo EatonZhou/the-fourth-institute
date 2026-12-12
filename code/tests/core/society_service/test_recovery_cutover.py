@@ -216,9 +216,9 @@ def test_family_replay_keeps_envelope_and_selects_durable_attempt(
 
 @pytest.mark.parametrize("error_kind", ["retryable", "domain", "invalid_code", "attribute"])
 def test_family_task_outcome_is_acknowledged_by_scanner(monkeypatch, error_kind):
-    """值守任务可重试的失败返回延迟，领域失败结束任务并通知负责人
+    """值守任务可重试的失败返回延迟，领域失败返回任务终态及原因
 
-    ValueError、AttributeError 这类代码错误不是领域失败：交给任务扫描器记录并退避重试，不结束任务，也不通知任何人。
+    ValueError、AttributeError 这类代码错误不是领域失败：交给任务扫描器记录并退避重试，不结束任务。
     """
     from types import SimpleNamespace
     from management_common.operation.errors import OperationError
@@ -244,11 +244,6 @@ def test_family_task_outcome_is_acknowledged_by_scanner(monkeypatch, error_kind)
             human_familizer_id="owner",
         ),
     )
-    notices = []
-    monkeypatch.setattr(
-        maintenance, "create_notification", lambda *args, **kw: notices.append(kw)
-    )
-
     def fail(*args):
         if error_kind == "retryable":
             raise OperationError(
@@ -265,14 +260,10 @@ def test_family_task_outcome_is_acknowledged_by_scanner(monkeypatch, error_kind)
     if error_kind in {"invalid_code", "attribute"}:
         with pytest.raises((ValueError, AttributeError)):
             maintenance.run("job", {"key": ["fid", "rid", "mid", "queue"]})
-        assert not notices
         return
     outcome = maintenance.run("job", {"key": ["fid", "rid", "mid", "queue"]})
     if error_kind == "retryable":
-        assert isinstance(outcome, TaskRetry) and outcome.delay == 8 and not notices
+        assert isinstance(outcome, TaskRetry) and outcome.delay == 8
     else:
-        assert isinstance(outcome, TaskFailure) and len(notices) == 1
-        assert (
-            notices[0]["recipients"] == ["owner"]
-            and outcome.reason in notices[0]["message"]
-        )
+        assert isinstance(outcome, TaskFailure)
+        assert "operation.not_found" in outcome.reason and "target input is gone" in outcome.reason
