@@ -369,7 +369,7 @@ def test_kimi_backend_hands_send_now_to_the_running_prompt() -> None:
     assert control["control_id"] == "control-1" and delivered is True
 
 
-def test_antigravity_keeps_session_until_inflight_input_receipt(monkeypatch):
+def test_antigravity_keeps_session_until_inflight_input_receipt(monkeypatch, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from management_portal.execution.providers.antigravity.cli_backend import AntigravityCliBackend
     from management_portal.execution.providers import session_features
@@ -383,6 +383,7 @@ def test_antigravity_keeps_session_until_inflight_input_receipt(monkeypatch):
     ctx.set_provider_recovery_state = mock.Mock()
     ctx.set_interrupt_target = mock.Mock()
     turn = SimpleNamespace(route="r", sid="s", turn_id="t", compact=False, context=ctx,
+                           env={"GEMINI_HOME": str(tmp_path)}, record_checkpoints=mock.Mock(),
                            invocation=None, request=SimpleNamespace(operation="turn"),
                            portal_only=False, after_tool=False, text_parts=["done"])
 

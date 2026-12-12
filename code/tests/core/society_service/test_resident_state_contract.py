@@ -83,7 +83,7 @@ def test_native_command_acknowledgement_contains_actor_controls(monkeypatch, sub
                     state = {"work_state": "running", "intake_state": "closed", "active_message_id": "input"}
                     response = {"resident_id": resident_id, "state": state, "cursor": 8}
                     monkeypatch.setattr(resident_protocol.resident_access, "can_manage_resident", lambda record, actor: allowed)
-                    monkeypatch.setattr(resident_record_domain, "resolve_resident_runtime_target", lambda *args, **kwargs: SimpleNamespace(resident_id=resident_id, record={"resident_id": resident_id, "backend": "codex"}))
+                    monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target", lambda *args, **kwargs: SimpleNamespace(resident_id=resident_id, record={"resident_id": resident_id, "backend": "codex"}))
                     if operation == "deliver":
                         monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", lambda *args, **kwargs: response)
                         # The caller can read this Resident; a sender that cannot gets only its own receipt.
