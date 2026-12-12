@@ -6,7 +6,9 @@
 from types import SimpleNamespace
 import pytest
 
+from management_common.state.notifications import GenerationCache
 from management_portal.society_service import facade_members
+from management_portal.society_service.family import roster as family_roster
 from management_portal.society_service.family import quota_projection as projection
 from management_portal.society_service.resident import protocol as resident_protocol
 from tests.support.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
@@ -43,6 +45,8 @@ def view(monkeypatch):
                 for fid, mids in requests.items()}
     monkeypatch.setattr(relays, 'unfinished_links', unfinished)
     monkeypatch.setattr(relays, 'links_for', selected)
+    # Fixture IDs repeat across cases and the mocked roster emits no invalidations.
+    monkeypatch.setattr(family_roster, '_display_rosters', GenerationCache())
     membership_batches = []
     def roster(rid):
         return ['worker'] if rid in {'facade', 'inner'} else []
