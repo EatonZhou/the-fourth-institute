@@ -345,7 +345,7 @@ def test_monitor_definition_authorizes_before_returning_detached_minimal_fields(
     :importance: P1
     :design-point:
     """
-    from management_portal.society_service.lineage import domain as domain, reads as lineage_reads, state as lineage_state
+    from management_portal.society_service.lineage import reads as lineage_reads, state as lineage_state
 
     source = lineage()
     source["nodes"][0].update(workspaces=[{"path": "/private"}], runtime_settings={"model": "private"})
@@ -365,9 +365,6 @@ def test_monitor_definition_authorizes_before_returning_detached_minimal_fields(
 
     monkeypatch.setattr(lineage_aggregate, "read_lineage", read)
     monkeypatch.setattr(lineage_state, "_actor_can_manage_lineage", authorize)
-    monkeypatch.setattr(lineage_reads, "_actor_can_manage_lineage", authorize)
-    monkeypatch.setattr(domain, "_actor_can_manage_lineage", authorize)
-    monkeypatch.setattr(lineage_aggregate, "_actor_can_manage_lineage", authorize)
     monkeypatch.setattr(lineage_reads, "_current_lineage_view_for_read", forbidden)
     if not allowed:
         with pytest.raises(PermissionError):

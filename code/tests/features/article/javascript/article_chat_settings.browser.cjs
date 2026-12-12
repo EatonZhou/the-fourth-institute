@@ -27,6 +27,7 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
       body = '<!doctype html><meta charset="utf-8"><span id="portalUsername">alice</span><main id="articleChatWorkspace"></main>' +
         '<script src="/routes.js"></script>' + modules.map(n => `<script src="/${n}"></script>`).join('');
     } else if (name === 'routes.js') body = routes;
+    else if (name === 'static/chat_workspace_forward_dialog.mjs') body = fs.readFileSync(path.join(repo, 'management_portal', name));
     else if (modules.includes(name)) body = pageScript(name);
     res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type }); res.end(body ?? 'unexpected request');
   });
@@ -79,11 +80,7 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
         }
         throw new Error('Unexpected instruction: ' + instruction);
       } };
-      window.PortalResidentProjection = { load: async id => {
-        calls.push({ load: id });
-        if (loadFailures > 0) { loadFailures--; throw new TypeError('Load failed'); }
-        return detail(id);
-      }, subscribe: () => () => {} };
+      window.PortalResidentProjection = { load: async id => detail(id), subscribe: () => () => {} };
       window.PortalResidentRuntimeController = PortalResidentRuntimeController.create({ service: {
         projection: async ({ residentId }) => detail(residentId),
         runtimeSettings: async residentId => ({ settings: { model },
@@ -93,7 +90,17 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
         observeSessionRestart: () => () => {}, sessionRestartOptions: async () => ({}),
       } });
       window.PortalResidentProtocol = { ...PortalResidentProtocol,
-        acquire: () => ({ load: async () => snapshot, snapshot: () => snapshot, destroy() {} }),
+        acquire: id => ({
+          // Only fail the initial chat load. Other consumers also read the Resident projection.
+          load: async options => {
+            if (options?.resume) {
+              calls.push({ load: id });
+              if (loadFailures > 0) { loadFailures--; throw new TypeError('Load failed'); }
+            }
+            return snapshot;
+          },
+          snapshot: () => snapshot, destroy() {},
+        }),
         sendInput: async (body, options) => {
           await options.prepare(body, snapshot); sent.push(body);
           return { message_id: body.message.message_id };

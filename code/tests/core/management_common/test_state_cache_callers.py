@@ -91,7 +91,11 @@ def domains(configured):
         c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident')", (RID,LID))
         c.execute("INSERT INTO residents(resident_id,owned_workspace_id,title) VALUES (%s,%s,'Alice')", (RID,WID))
     clock = generations(db.dsn)
-    until(lambda: clock.snapshot(db.schema + ":resident:" + RID))
+    # A ready listener can still have setup invalidations in its queue. Wait
+    # for a marker sent after the inserts before asserting cache-hit behavior.
+    marker = db.schema + ":fixture:setup_complete"
+    with observed(clock, marker), db.transaction() as c:
+        c.execute("SELECT pg_notify('tfi_changes', %s)", (marker,))
     return db, clock
 
 
