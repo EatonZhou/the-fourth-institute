@@ -20883,10 +20883,6 @@
     "en": "{p0} is bound via a Watch connection in the canvas.",
     "zh-CN": "{p0}通过画布中的 Watch 连线绑定。"
   },
-  "{p0}附件：{p1}": {
-    "en": "{p0} attachments: {p1}",
-    "zh-CN": "{p0}附件：{p1}"
-  },
   "{p0}（JSON · {p1}）": {
     "en": "{p0} (JSON · {p1})",
     "zh-CN": "{p0}（JSON · {p1}）"

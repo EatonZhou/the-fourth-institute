@@ -139,6 +139,54 @@ if (output) fs.mkdirSync(output, { recursive: true });
     assert.deepEqual(restored.filter(part => part.type === 'file').map(part => part.name), ['c.txt', 'a.txt']);
     assert.deepEqual(restored.filter(part => part.type === 'text').map(part => part.text), ['before ', ' between ', ' after']);
     result.checks.push('legacy persisted draft tokens restore at the compatibility boundary and send as ordered parts');
+    const deliveries = await page.evaluate(async () => {
+      const root = document.body.appendChild(document.createElement('section'));
+      const messages = [];
+      window.PortalResidentProtocol = {
+        ...PortalResidentProtocol,
+        sendInput: async ({message}) => {
+          messages.push(message.content_parts);
+          return {message_id: message.message_id};
+        },
+      };
+      const panel = PortalChatWorkspace.panelPackage.create({
+        root, id: 'attachments-only', autoLoad: false, target: {resident_id: 'resident_fixture'},
+      });
+      panel.workspace.applyContract({
+        schema: 'portal.chat_workspace.v3', messages: [],
+        composer: { can_send: true, can_attach: true, queue: { items: [] } },
+      });
+      const files = ['a', 'b', 'c', 'd'].map(id => ({
+        id, kind: 'file', name: id + '.pdf', content_type: 'application/pdf', upload_id: 'upload_' + id.repeat(24),
+      }));
+      panel.workspace.setDraftText(files.map(file => '[[portal-file:' + file.id + ']]').join(''), files);
+      await panel.send();
+      await panel.send();
+      await panel.send({content_parts: [{type: 'image', upload_id: files[0].upload_id, name: 'a.png'}]});
+      panel.workspace.setDraftText('文件附件：a.pdf[[portal-file:a]]', files.slice(0, 1));
+      await panel.send();
+      panel.destroy();
+      return messages;
+    });
+    assert.equal(deliveries.length, 3, 'send attachments alone but reject an empty draft');
+    assert.deepEqual(deliveries[0].map(part => part.type), ['file', 'file', 'file', 'file']);
+    assert.deepEqual(deliveries[0].map(part => part.name), ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf']);
+    assert.deepEqual(deliveries[1].map(part => part.type), ['image']);
+    assert.deepEqual(deliveries[2].filter(part => part.type === 'text'), [{type: 'text', text: '文件附件：a.pdf'}]);
+    await page.evaluate(content_parts => {
+      workspace.setMessages([PortalChatWorkspace.residentProtocolMessageToWorkspace({
+        message_id: 'only-pdfs', role: 'user', author_id: 'attachment-fixture', content_parts,
+      })]);
+    }, deliveries[0]);
+    const bubble = page.locator('#chat .messageContent');
+    const cards = bubble.locator('[data-message-attachment-path]');
+    assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.title)), ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf']);
+    assert.equal(await bubble.evaluate(node => {
+      const body = node.cloneNode(true);
+      body.querySelectorAll('[data-message-attachment-path]').forEach(card => card.remove());
+      return body.textContent.trim();
+    }), '', 'the PDF cards are the whole message');
+    result.checks.push('Resident submissions carry only the ordered attachments and the text the sender entered');
     assert.deepEqual(result.errors, []);
     result.geometry = geometry; result.status = 'passed';
   } catch (error) {

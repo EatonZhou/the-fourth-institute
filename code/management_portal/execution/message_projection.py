@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 OPEN = "<user-message>\n"
 CLOSE = "\n</user-message>"
 QUOTE_TAG = "quoted-message"
+IMAGE_ONLY_INPUT = "[图片]"
 
 
 def quote_block(quote: Mapping[str, Any], *, author_title: str = "") -> str:
@@ -122,6 +123,10 @@ def _recorded_parts(text: str, facts: Mapping[str, Any]) -> list[dict[str, Any]]
                 if not text.startswith(marker, offset):
                     return None
                 offset += len(marker)
+    # Intake supplies a nonempty model prompt for a bare image. Only an
+    # envelope with zero recorded text can consume it as a placeholder.
+    if offset == 0 and text == IMAGE_ONLY_INPUT and any(part["type"] == "image" for part in parts):
+        return parts
     return parts if offset == len(text) else None
 
 

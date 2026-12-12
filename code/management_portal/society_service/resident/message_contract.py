@@ -10,7 +10,7 @@ from typing import Any
 
 from management_common.message_identity import derived_message_identity  # noqa: F401 - shared message identity
 from management_common.text_values import stripped_text
-from management_portal.execution.message_projection import file_reference_source, inline_message_text
+from management_portal.execution.message_projection import IMAGE_ONLY_INPUT, file_reference_source, inline_message_text
 
 
 MESSAGE_IDENTITY_PATTERN = re.compile(r"msg_[0-9a-f]{16,64}")
@@ -94,7 +94,7 @@ def input_parts(
     if not content.strip():
         if not media:
             raise ValueError("Resident input requires a text content part")
-        content = "[图片]"
+        content = IMAGE_ONLY_INPUT
     return (
         content,
         media,

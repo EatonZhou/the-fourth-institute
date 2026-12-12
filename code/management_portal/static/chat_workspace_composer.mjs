@@ -82,11 +82,6 @@ export default (() => {
     });
   }
 
-  function mediaOnlyCaption(parts) {
-    return parts.filter(part => part.type === "image" || part.type === "file")
-      .map(part => window.PortalI18n.text`${part.type === "image" ? window.PortalI18n.t("图片") : window.PortalI18n.t("文件")}附件：${part.name || part.type}`).join("；");
-  }
-
   function composerPreviewReference(item) {
     if (!item || typeof item !== "object") return null;
     const isPreviewRef = item.preview_selection
@@ -739,10 +734,6 @@ export default (() => {
         { type: "text", text: String(payload.text || payload.plainText || "") },
         ...inputMediaPayload(payload.attachments).map(media => ({ ...media, type: media.media_type })),
       ];
-    if (!parts.some(part => part.type === "text" && String(part.text || "").trim())) {
-      const text = mediaOnlyCaption(parts);
-      if (text) parts.unshift({ type: "text", text });
-    }
     return parts.filter(part => part.type !== "text" || String(part.text || ""));
   }
 
@@ -1110,7 +1101,7 @@ export default (() => {
 
     return Object.freeze({
       COMPOSER_DRAFT_ATTACHMENT_RE, normalizeComposerAttachment, normalizeComposerAttachments,
-      createConversationSelectionReference, inputMediaPayload, mediaOnlyCaption,
+      createConversationSelectionReference, inputMediaPayload,
       composerPayloadContentParts, composerPreviewReference, composerAttachmentPlaceholder,
       composerAttachmentTokenOrder, insertComposerAttachmentRef, removeComposerAttachmentRef,
       moveComposerAttachmentRef, refreshComposerAttachmentRefs, syncComposerAttachmentRefs,
@@ -1128,7 +1119,7 @@ export default (() => {
     inputMediaPayload, composerPayloadContentParts, serializeComposerInput, serializeComposerContentParts,
     serializeComposerPayload, slashCommandMatches, slashCommandMenuHtml,
     normalizeComposerAttachment, normalizeComposerAttachments,
-    createConversationSelectionReference, mediaOnlyCaption, composerPreviewReference,
+    createConversationSelectionReference, composerPreviewReference,
     composerAttachmentPlaceholder, composerAttachmentTokenOrder, removeComposerAttachmentRef,
     normalizeSlashCommands, composerMentionToken, bindComposerAttachmentActions, inputText,
     setInputText, composerSelectionSnapshot, restoreComposerSelection, inputCaretLineState,

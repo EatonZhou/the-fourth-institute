@@ -173,7 +173,10 @@ def test_resident_image_reaches_execution_as_native_input_media(
 
 @pytest.mark.parametrize("queued", [False, True])
 @pytest.mark.parametrize("media_type", ["image", "file"])
-def test_inline_media_positions_survive_delivery_and_provider_capture(resident_record, monkeypatch, tmp_path, queued, media_type):
+@pytest.mark.parametrize("with_text", [False, True], ids=["attachments-only", "with-text"])
+def test_inline_media_positions_survive_delivery_and_provider_capture(
+    resident_record, monkeypatch, tmp_path, queued, media_type, with_text,
+):
     """消息执行前后保留图片与文件的插入位置
 
     首次发送和排队执行均保留有空白与空段的图文顺序；模型输入仍包含文件读取路径。
@@ -201,12 +204,13 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(resident_r
     monkeypatch.setattr(resident_intake_domain, "resolve_context_refs", lambda *a, **kw: {})
     if queued:
         _published_delivery(backend.deliver_resident_message_content(resident_id, "sample_admin", "Previous work"))
+    media_part = {"type": media_type, "upload_id": upload_id, "name": attachment.name}
     parts = [
         {"type": "text", "text": "\n1. Before "},
-        {"type": media_type, "upload_id": upload_id, "name": attachment.name},
+        media_part,
         {"type": "text", "text": ""},
         {"type": "text", "text": "\n2. After.\n"},
-    ]
+    ] if with_text else [media_part]
     result = _published_delivery(resident_protocol.deliver_resident_input({"resident_id": resident_id, "message": {
         "message_id": message_id, "role": "user", "content_parts": parts,
     }}, "sample_admin"))
@@ -216,9 +220,9 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(resident_r
         waiting = resident_execution_work.waiting_input_queue(job)
         job = resident_execution_work.promote_queue_item(job, waiting[0], [], "2026-10-13T10:00:00Z")
         resident_execution_work.write(resident_record, job)
-    body = "".join(part["text"] for part in parts if part["type"] == "text")
     prepared = resident_execution_domain._prepare_resident_prompt(resident_record, job)
-    provider_body = body if media_type == "image" else f"\n1. Before [file: {attachment}]\n2. After.\n"
+    file_text = f"[file: {attachment}]" if media_type == "file" else ""
+    provider_body = f"\n1. Before {file_text}\n2. After.\n" if with_text else file_text or "[图片]"
     assert unwrap_message(prepared["actual_sent_prompt"]) == provider_body
     request = resident_execution_domain._build_resident_execution_request(resident_record, prepared)
     store = get_agent_data_store()
@@ -228,7 +232,7 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(resident_r
     projector.observe_invocation(request.execution_id, _invocation(request, session))
     expected = list(parts)
     if media_type == "file":
-        expected[1] = {**parts[1], "source": str(attachment)}
+        expected[parts.index(media_part)] = {**media_part, "source": str(attachment)}
     assert store.chat_message(resident_id, message_id)["content_parts"] == expected
 
 

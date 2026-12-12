@@ -3089,13 +3089,13 @@ export default (function () {
 
     async send(payload = this.workspace.payload(), submitOptions = {}) {
       if (this.surfaceBinding.pending?.targetRevision === this.targetRevision) return null;
-      // An attachment-only message still names what it sends, so it has a text part.
-      const attachmentText = composerPayloadContentParts(payload).filter(part => part.type === "text")
-        .map(part => String(part.text || "")).join("\n").trim();
-      if (!String(payload?.text || payload?.plainText || "").trim() && attachmentText) {
-        payload = { ...payload, text: attachmentText, plainText: attachmentText };
+      const contentParts = composerPayloadContentParts(payload);
+      const authoredText = contentParts.filter(part => part.type === "text")
+        .map(part => part.text).join("").trim();
+      if (!authoredText && !contentParts.some(part => part.type === "file" || part.type === "image")) return null;
+      if (!String(payload.text || payload.plainText || "").trim() && authoredText) {
+        payload = { ...payload, text: authoredText, plainText: authoredText };
       }
-      if (!String(payload?.text || payload?.plainText || "").trim()) return null;
       const view = this.conversationView();
       if (view?.send && !String(payload.text || payload.plainText || "").startsWith("/")) return view.send(payload, submitOptions, this);
       if (this.options.resolveBeforeSend && (!this.target().resident_id || this.options.resourceProjectContext)) {
@@ -3106,7 +3106,7 @@ export default (function () {
       }
       const target = this.workspace.target();
       const content = String(payload?.text || payload?.plainText || "").trim();
-      if (!target.resident_id || !content) return null;
+      if (!target.resident_id) return null;
       const submittedTarget = normalizeResidentTarget({
         ...target,
         title: this.detail?.resident?.title || target.title,
@@ -3129,7 +3129,6 @@ export default (function () {
         pending.messageId = context.messageIdentity;
         this.pendingTurnSubmissions.set(context.messageIdentity, pending);
         this.refreshPendingTurnStopCapability();
-        const contentParts = composerPayloadContentParts(submitted);
         if (refCount(submitted.refs)) {
           contentParts.push({ type: "context_reference", context: refsPayload(submitted.refs) });
         }
