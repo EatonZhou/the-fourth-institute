@@ -63,7 +63,7 @@ class WeixinClient:
         self.transport = transport or self._http
 
     @staticmethod
-    def _http(url, method, headers, body, timeout, *, retry=0, scope="", previous=()):
+    def _http(url, method, headers, body, timeout, *, retry=0, scope="", previous=(), retry_family=None, report=None):
         def fallback(url, method, headers, body, timeout):
             with urlopen(Request(url, data=body, headers=headers, method=method), timeout=timeout) as response:
                 if headers.get("Content-Type") == "application/octet-stream":
@@ -74,7 +74,7 @@ class WeixinClient:
         try:
             data, response_headers = HTTP.request(url, method, headers, body, timeout,
                                                  limit=MAX_MEDIA_BYTES, fallback=fallback, retry=retry,
-                                                 scope=scope, previous=previous)
+                                                 scope=scope, previous=previous, retry_family=retry_family, report=report)
             if len(data) > MAX_MEDIA_BYTES:
                 raise WeixinError('too_large', 'http')
             return data, response_headers
@@ -138,7 +138,7 @@ class WeixinClient:
                 key = bytes.fromhex(key.decode("ascii"))
         return crypt(raw, key, decrypt=True) if key else raw
 
-    def upload(self, data, filename, content_type, *, retry=0, scope="", history=()):
+    def upload(self, data, filename, content_type, *, retry=0, scope="", history=(), report=None):
         if len(data) > MAX_MEDIA_BYTES:
             raise WeixinError("too_large", "upload")
         key, filekey = secrets.token_bytes(16), secrets.token_hex(16)
@@ -163,26 +163,32 @@ class WeixinClient:
             raise WeixinError("invalid_response", "getuploadurl")
         distinct = bool(full and alternate and urlsplit(full).hostname != urlsplit(CDN).hostname)
         last = history[-1] if history else {}
-        switch = (distinct and last.get("endpoint") == "full" and last.get("phase") == "write"
-                  and 500 <= (last.get("http_status") or 0) < 600)
+        rejected = (last.get("phase") in ("write", "response")
+                    and 500 <= (last.get("http_status") or 0) < 600)
+        switch = distinct and last.get("endpoint") == "full" and rejected
         use_ticket = not full or switch
         url = alternate if use_ticket else full
+        endpoint = "ticket" if use_ticket else "full"
         try:
             options = {}
             if self.transport is self._http:
-                options = {"retry": retry, "scope": scope,
+                options = {"retry": retry, "scope": scope, "report": report,
                            "previous": tuple(m["peer_tag"] for m in history if m.get("peer_tag"))}
+                if rejected and last.get("endpoint") == endpoint and last.get("route") == "host":
+                    options["retry_family"] = last.get("socket_family")
             _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"},
                                         encrypted, 60, **options)
         except WeixinError as exc:
             if exc.code in {"network", "http_rejected"}:
-                metrics = {**exc.metrics, "endpoint": "ticket" if use_ticket else "full",
+                metrics = {**exc.metrics, "endpoint": endpoint,
                            "alternate_available": distinct}
                 raise WeixinError(exc.code, "cdn_upload", detail=exc.detail, metrics=metrics) from None
             raise
         parameter = {k.lower(): v for k, v in headers.items()}.get("x-encrypted-param")
         if not isinstance(parameter, str) or not parameter.strip():
             raise WeixinError("missing_upload_reference", "cdn_receipt")
+        if report is not None:
+            report.update(endpoint=endpoint, alternate_available=distinct, attempt=retry + 1)
         media = {"encrypt_query_param": parameter, "aes_key": base64.b64encode(key.hex().encode()).decode(), "encrypt_type": 1}
         if kind == 1:
             return {"type": 2, "image_item": {"media": media, "mid_size": len(encrypted)}}

@@ -6,6 +6,7 @@ import hashlib
 import socket
 import ssl
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.client import HTTPException, HTTPSConnection
 from itertools import zip_longest
 from threading import local
@@ -59,8 +60,7 @@ def _node_tag(scope, address):
     return hashlib.sha256(f"{scope}\0{address}".encode()).hexdigest()[:16]
 
 
-def _dial_upload(address, timeout, source_address, *, retry, scope="", previous=()):
-    """Vary the first CDN peer on retries. HTTPS still verifies the original hostname."""
+def _upload_peers(address, retry, scope, previous):
     host, port = address
     # A whole family can be unreachable. Rotating a flat DNS answer may
     # then dial the same first reachable peer on every durable attempt.
@@ -79,6 +79,15 @@ def _dial_upload(address, timeout, source_address, *, retry, scope="", previous=
     candidates = [ip for group in zip_longest(*routes) for ip in group if ip is not None]
     if scope and previous:
         candidates.sort(key=lambda ip: _node_tag(scope, ip) in previous)
+    return candidates
+
+
+def _dial_upload(address, timeout, source_address, *, retry, scope="", previous=()):
+    """Vary the first CDN peer on retries. HTTPS still verifies the original hostname."""
+    return _dial_peers(_upload_peers(address, retry, scope, previous), address[1], timeout, source_address)
+
+
+def _dial_peers(candidates, port, timeout, source_address):
     deadline = time.monotonic() + timeout
     for peer in candidates:
         remaining = deadline - time.monotonic()
@@ -89,6 +98,52 @@ def _dial_upload(address, timeout, source_address, *, retry, scope="", previous=
         except OSError as exc:
             last = exc
     raise last
+
+
+def _retry_connection(connection, retry, scope, previous, family, metrics):
+    """Race TLS handshakes only. Neither worker receives the URL, headers or body."""
+    host, port = connection.host, connection.port
+    peers = _upload_peers((host, port), retry, scope, previous)
+    fresh = [ip for ip in peers if (":" in ip) == (family == "ipv6")
+             and _node_tag(scope, ip) not in previous][:2]
+    if len(fresh) < 2:
+        connection._create_connection = lambda addr, t, src: _dial_peers(peers, port, t, src)
+        return connection
+
+    metrics["tls_candidates"] = 2
+    deadline = time.monotonic() + connection.timeout
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="weixin-cdn-tls")
+    pending = {}
+    winner = None
+    try:
+        for ip in fresh:
+            candidate = HTTPSConnection(host, port, timeout=min(6, connection.timeout))
+            candidate._create_connection = lambda addr, t, src, ip=ip: socket.create_connection((ip, port), t, src)
+            pending[pool.submit(candidate.connect)] = candidate
+        for future in as_completed(pending):
+            try:
+                future.result()
+            except (OSError, HTTPException) as exc:
+                last = exc
+                continue
+            winner = pending[future]
+            connection.close()
+            return winner
+    finally:
+        # Do not delay a usable connection behind a stalled one. A late
+        # handshake still owns its socket until connect() returns.
+        for future, candidate in pending.items():
+            if candidate is not winner:
+                future.add_done_callback(lambda _, conn=candidate: conn.close())
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    remaining = [ip for ip in peers if ip not in fresh]
+    budget = deadline - time.monotonic()
+    if not remaining or budget <= 0:
+        raise last
+    connection.timeout = budget
+    connection._create_connection = lambda addr, t, src: _dial_peers(remaining, port, t, src)
+    return connection
 
 
 def _early_rejection(connection):
@@ -119,7 +174,8 @@ class WeixinHTTP:
     def __init__(self):
         self.local = local()
 
-    def request(self, url, method, headers, body, timeout, *, limit, fallback, retry=0, scope="", previous=()):
+    def request(self, url, method, headers, body, timeout, *, limit, fallback, retry=0, scope="", previous=(),
+                retry_family=None, report=None):
         target = urlsplit(url)
         proxy = getproxies().get('https') if not proxy_bypass(target.hostname) else None
         parsed_proxy = urlsplit(proxy) if proxy else None
@@ -168,6 +224,9 @@ class WeixinHTTP:
             metrics.update(connect_timeout_s=connection.timeout, write_budget_s=3 * timeout if len(body) > 65536 else timeout)
         phase = "connect"
         try:
+            if (upload and not parsed_proxy and retry and scope and previous
+                    and retry_family in ("ipv4", "ipv6")):
+                connection = _retry_connection(connection, retry, scope, previous, retry_family, metrics)
             if connection.sock is None:
                 connection.connect()
             if connection.sock is not None:
@@ -204,6 +263,9 @@ class WeixinHTTP:
             data = b"" if upload else response.read(limit + 1)
             self.local.timing = {'connection_reused': reused,
                 'connect_seconds': connected - started, 'http_seconds': time.monotonic() - connected}
+            if upload and report is not None:
+                report.update(metrics, elapsed_ms=round((time.monotonic() - started) * 1000),
+                              http_status=response.status)
             return data, dict(response.headers)
         except Exception as exc:
             if not upload:

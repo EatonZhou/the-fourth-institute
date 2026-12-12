@@ -428,6 +428,7 @@ class WeixinAdapter:
                 return
             item = outbound.restore_item(self.router, actor, item, chat)
             attachment = None
+            upload_report = {}
             upload_error = job['progress'].get('upload_error')
             if item.get('attachment_token') and not upload_error:
                 state = self.router.store.get_chat_state(chat)
@@ -439,7 +440,7 @@ class WeixinAdapter:
                     try:
                         retries = job['progress'].get('upload_retries', 0)
                         parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'],
-                                               retry=retries, scope=job['task_id'],
+                                               retry=retries, scope=job['task_id'], report=upload_report,
                                                history=job['progress'].get('upload_diagnostics', ()))]
                     except WeixinError as exc:
                         if exc.code in {-14, -2}:
@@ -486,7 +487,8 @@ class WeixinAdapter:
                 receipt = {"message_id": str(server_id or "")}
                 if len(segments) > 1:
                     receipt.update(next_part=item.get('part', 0) + 1, send_id=item.get('send_id', row['id']))
-                outbound.transition(conn, job, state='succeeded', result=receipt)
+                progress = {**job['progress'], 'upload_success': upload_report} if upload_report else None
+                outbound.transition(conn, job, state='succeeded', result=receipt, progress=progress)
                 if item.get('input'):
                     self.router.store.close_input(item['input'])
                 self.store.update(actor, last_error='')
