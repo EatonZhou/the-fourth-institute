@@ -1,6 +1,6 @@
 """Release HTML reads the installed artifact once, without binding a user.
 
-:module: web
+:module: platform.core
 :design: decision_f25266e5a0e7
 :importance: P1
 """

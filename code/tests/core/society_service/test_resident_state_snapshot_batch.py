@@ -1,6 +1,6 @@
 """Resident 工作状态与最近输入的批量读取。
 
-:module: lineage.conversation
+:module: resident.conversation
 :aspects: functional, performance
 :design: decision_c524c775e0be, decision_2a3ff353165c
 """

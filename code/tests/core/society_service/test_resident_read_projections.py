@@ -1,6 +1,6 @@
 """Resident read boundaries for Chat and the Lineage canvas.
 
-:module: lineage.conversation
+:module: resident.conversation
 :design: decision_71aa039e3211
 """
 from contextlib import nullcontext
