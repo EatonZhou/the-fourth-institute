@@ -24,7 +24,7 @@ def test_completed_execution_is_removed_only_after_ack_and_keeps_queue(tmp_path)
     store.acknowledge_resident_execution(RESIDENT,'other-execution')
     assert store.resident_execution_record(RESIDENT)['execution_id'] == 'execution-one'
     store.acknowledge_resident_execution(RESIDENT,'execution-one')
-    assert store.resident_execution_record(RESIDENT) == {'queue':job['queue']}
+    assert store.resident_execution_record(RESIDENT) == {'queue': job['queue'], 'intake_state': 'closed'}
     with store.database.read() as c:
         assert c.execute('SELECT count(*) FROM resident_execution_work').fetchone()[0] == 0
 

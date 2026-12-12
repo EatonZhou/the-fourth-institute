@@ -136,7 +136,10 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
     low = [a for a in accounts if _observed_intake(a, now) == "closed"]
     catalog = resident_catalog.get_catalog()
     ids = _candidate_page(catalog, low, after) if resident_ids is None else resident_ids
-    records = catalog.get_identity_records(ids)
+    # A quota notification can arrive before the display projection invalidates.
+    # Admission decisions use committed settings for the entire page.
+    with catalog.state_store.database.snapshot():
+        records = catalog.get_identity_records(ids)
     bindings = resident_backend.session_routes_for_bindings(
         resident_backend.execution_binding_id(r) for r in records)
     with family_facade.membership_projection(r["resident_id"] for r in records):
@@ -182,7 +185,7 @@ def _migrate_closed(catalog, record, settings, account, accounts):
     options = account_policy.migration_target_options(candidate, account["provider"],
         source_settings=settings, source_account=account)
     with resident_record_domain.state_lock(rid):
-        current = resident_record_domain.find_resident_canonical(rid)
+        current = resident_record_domain.find_resident_for_admission(rid)
         if (not current or current.get("intake_open") is not False
                 or current.get("intake_transition_id") != transition
                 or current.get("execution_settings") != settings

@@ -314,6 +314,14 @@ def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
     peer.update(_account("two", 80))
     observer.reconcile_quota_intake()
     assert not calls
+    # Model the interval between the owner's commit and PostgreSQL notification
+    # delivery. The automatic switch must observe that commit immediately.
+    from management_common.state import notifications
+    token = object()
+    clock = SimpleNamespace(snapshot=lambda *keys: token, current=lambda value: value is token)
+    monkeypatch.setattr(notifications, "generations", lambda *args: clock)
+    resident_catalog.get_catalog().get_identity_records([rid])
+    store.resident_record(rid)
     store.write_resident_execution_settings(rid, {"auto_switch_on_quota": True, "switch_on_quota_close": False})
     observer.reconcile_quota_intake(resident_ids=[rid])
     (args, kwargs), = calls
