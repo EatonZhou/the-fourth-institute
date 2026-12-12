@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import socket
 import ssl
 import time
@@ -70,18 +71,42 @@ def _node_tag(scope, address):
     return hashlib.sha256(f"{scope}\0{address}".encode()).hexdigest()[:16]
 
 
+def _spread_retry_peers(peers, scope, previous):
+    """Avoid clustering retries on adjacent DNS records. Prefixes are
+    scheduling hints only, never proof of a different upstream or egress.
+    """
+    def prefix(ip):
+        return ipaddress.ip_address(ip).packed[:6 if ":" in ip else 2]
+
+    tags = {ip: _node_tag(scope, ip) for ip in peers}
+    failed = [ip for ip in peers if tags[ip] in previous]
+    used = {prefix(ip) for ip in failed}
+    fresh, others = [], []
+    # Task-local ordering also varies retries across numbered redeliveries.
+    for ip in sorted(peers, key=tags.get):
+        if ip in failed:
+            continue
+        group = prefix(ip)
+        (others if group in used else fresh).append(ip)
+        used.add(group)
+    return fresh + others + failed
+
+
 def _upload_peers(address, retry, scope, previous):
     host, port = address
     # A whole family can be unreachable. Rotating a flat DNS answer may
     # then dial the same first reachable peer on every durable attempt.
     families = {}
     for family, _, _, _, endpoint in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
-        families.setdefault(family, set()).add(endpoint[0])
+        families.setdefault(family, {})[endpoint[0]] = None
     if not families:
         raise socket.gaierror()
     routes = []
     for addresses in families.values():
-        peers = sorted(addresses)
+        peers = list(addresses)
+        if scope and previous:
+            routes.append(_spread_retry_peers(peers, scope, previous))
+            continue
         start = retry % len(peers)
         routes.append(peers[start:] + peers[:start])
     # DNS membership may change, or an earlier TCP dial may have fallen
@@ -156,15 +181,35 @@ def _retry_connection(connection, retry, scope, previous, family, metrics):
     return connection
 
 
-def _early_rejection(connection):
+def _cdn_error(headers):
+    """Keep only local categories. Upstream text may include the signed URL."""
+    hint = next((v for k, v in headers.items() if k.lower() == "x-error-message"), "")
+    if not isinstance(hint, str) or not hint.strip():
+        return "absent"
+    hint = hint[:512].lower()
+    for category, words in (
+        ("timeout", ("timeout", "timed out", "deadline exceeded")),
+        ("integrity", ("checksum", "md5 mismatch", "hash mismatch")),
+        ("size", ("too large", "size limit", "length mismatch")),
+        ("ticket", ("invalid signature", "signature mismatch", "expired")),
+        ("read", ("read body", "read request", "unexpected eof")),
+        ("busy", ("overload", "server busy", "rate limit")),
+    ):
+        if any(word in hint for word in words):
+            return category
+    return "other"
+
+
+def _early_rejection(connection, metrics):
     """An upstream may send its final status while the body is still in flight."""
     if connection.sock is None:
         return None
     try:
         connection.sock.settimeout(1)
-        status = connection.getresponse().status
-        if 400 <= status < 600:
-            return status
+        response = connection.getresponse()
+        if 400 <= response.status < 600:
+            metrics["cdn_error"] = _cdn_error(getattr(response, "headers", {}))
+            return response.status
     except (OSError, HTTPException):
         pass
     return None
@@ -175,6 +220,8 @@ def _failure_metrics(metrics, started, phase, exc, status):
     known = (ssl.SSLEOFError, ssl.SSLZeroReturnError, ssl.SSLCertVerificationError,
              ssl.SSLError, TimeoutError, socket.gaierror, ConnectionError, HTTPError, HTTPException, OSError)
     category = next((kind.__name__ for kind in known if isinstance(exc, kind)), "other")
+    if isinstance(exc, TransportFailure) and status:
+        category = None  # A returned HTTP status is not a socket exception.
     return {**metrics, "elapsed_ms": round((time.monotonic() - started) * 1000),
             "phase": phase, "exception": category, "http_status": status,
             "timed_out": isinstance(exc, TimeoutError)}
@@ -237,6 +284,8 @@ class WeixinHTTP:
                 return fallback(url, method, headers, body, timeout)
             except OSError as exc:
                 status = exc.code if isinstance(exc, HTTPError) else None
+                if status:
+                    metrics["cdn_error"] = _cdn_error(exc.headers or {})
                 failure = TransportFailure("proxy", f"http_{status}" if status else _reason(exc), status=status)
                 if upload:
                     metrics["completed_bytes"] = None  # urllib owns the stream
@@ -299,10 +348,16 @@ class WeixinHTTP:
                 body = _upload_chunks(body, time.monotonic() + metrics["write_budget_s"], metrics)
             connection.request(method, path, body=body, headers=headers)
             if upload:
+                written = time.monotonic()
+                metrics["write_ms"] = round((written - connected) * 1000)
                 metrics["completed_bytes"] = metrics["total_bytes"]
             phase = "response"
             response = connection.getresponse()
+            if upload:
+                metrics["response_wait_ms"] = round((time.monotonic() - written) * 1000)
             if not 200 <= response.status < 300 or (upload and response.status != 200):
+                if upload:
+                    metrics["cdn_error"] = _cdn_error(getattr(response, "headers", {}))
                 raise TransportFailure(phase, f"http_{int(response.status)}", status=response.status)
             # The CDN receipt lives entirely in headers. Do not block on an
             # unrelated response body or reuse its socket for another request.
@@ -324,8 +379,12 @@ class WeixinHTTP:
                     exc.metrics = _failure_metrics(metrics, started, phase, exc, exc.status)
                 raise
             status = None
+            if upload and phase == "write":
+                metrics["write_ms"] = round((time.monotonic() - connected) * 1000)
+            elif upload and phase == "response":
+                metrics["response_wait_ms"] = round((time.monotonic() - written) * 1000)
             if upload and phase == "write" and isinstance(exc, ConnectionError | ssl.SSLError):
-                status = _early_rejection(connection)
+                status = _early_rejection(connection, metrics)
             failure = TransportFailure(phase, f"http_{status}" if status else _reason(exc), status=status)
             if upload:
                 failure.metrics = _failure_metrics(metrics, started, phase, exc, status)

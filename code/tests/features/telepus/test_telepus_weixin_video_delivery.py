@@ -5,6 +5,7 @@
 import base64
 import hashlib
 import json
+import socket
 import struct
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -190,12 +191,13 @@ def test_revoked_permission_blocks_file_retry(bridge, monkeypatch):
     assert not any(item["type"] in (4, 5) for msg in server.sent for item in msg["item_list"])
 
 
-def test_numbered_retry_after_exhaustion_skips_failed_video_mode(bridge, monkeypatch):
+@pytest.mark.parametrize("number,size,phase", [(14, 2048, "write"), (15, 292998, "response")])
+def test_numbered_retry_after_exhaustion_skips_failed_video_mode(bridge, monkeypatch, number, size, phase):
     adapter, server, portal, _ = bridge
     incoming(adapter, server)
     chat = chat_key("bot")
-    adapter.router.store.set_meta("weixin-counter:" + chat + ":/file", "13")
-    data = media(2048)
+    adapter.router.store.set_meta("weixin-counter:" + chat + ":/file", str(number - 1))
+    data = media(size)
     video = {"filename": "sample.mp4", "content_type": "video/mp4"}
     monkeypatch.setattr(portal, "attachments", lambda *args: [video])
     monkeypatch.setattr(portal, "read_attachment", lambda *args: dict(video, data=data))
@@ -206,19 +208,28 @@ def test_numbered_retry_after_exhaustion_skips_failed_video_mode(bridge, monkeyp
         if path.endswith("/getuploadurl"):
             requested.append(json.loads(body)["media_type"])
         if path.endswith("/upload") and len(requested) <= 3:
-            raise WeixinError("network", "http", detail="write_http_500",
-                              metrics={"phase": "write", "http_status": 500, "completed_bytes": 1024})
+            written = len(body) if phase == "response" else 1024
+            raise WeixinError("network", "http", detail=phase + "_http_500",
+                              metrics={"phase": phase, "http_status": 500, "completed_bytes": written})
         return server(url, method, headers, body, timeout)
 
     adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
     portal.answer(FACADE, portal.delivered[0][2]["message_id"], "movie", "test")
     adapter.refresh(ACTOR)
+    [job] = adapter.store.pending(chat)
     for _ in range(2):
         make_weixin_retry_due(adapter.router.store, ACTOR)
         adapter.flush(ACTOR)
-    assert requested == [2, 3, 3] and "/file 14" in server.sent[-1]["item_list"][0]["text_item"]["text"]
-    incoming(adapter, server, "/file 14", 2)
-    incoming(adapter, server, "/file 14", 2)
+    command = f"/file {number}"
+    assert requested == [2, 3, 3] and command in server.sent[-1]["item_list"][0]["text_item"]["text"]
+    with adapter.router.store.connect() as c:
+        row = c.execute(f"SELECT state,progress,result_ref FROM {outbound_tasks.table()} WHERE kind=? AND task_id=?",
+                        (outbound_tasks.WEIXIN, job["id"])).fetchone()
+    assert row["state"] == "failed" and list(row["result_ref"]) == ["notice_message_id"]
+    assert [m["phase"] for m in row["progress"]["upload_diagnostics"]] == [phase] * 3
+    assert not any(item["type"] in (4, 5) for msg in server.sent for item in msg["item_list"])
+    incoming(adapter, server, command, 2)
+    incoming(adapter, server, command, 2)
     assert requested == [2, 3, 3, 3]
     [item] = [m["item_list"][0] for m in server.sent if m["item_list"][0]["type"] in (4, 5)]
     assert item["file_item"]["file_name"] == "sample.mp4"
@@ -330,3 +341,90 @@ def test_keep_retry_when_another_route_or_recovery_is_possible(monkeypatch):
                    {"elapsed_ms": 2000}, {"completed_bytes": 10_000_000}, {"connect_ms": None},
                    {"route": "retry_proxy"}, {"phase": "response"}, {"http_status": 503}):
         assert not weixin_http.repeated_stalled_upload([sample, {**second, **change}])
+
+
+def test_small_video_cdn_500_recovers_on_distinct_dns_network(monkeypatch):
+    """A fast TLS handshake on the failing network is not an upload receipt."""
+    host = "controlled.weixin.qq.com"
+    failing = [f"192.0.2.{i}" for i in range(1, 6)]
+    healthy = ["198.51.100.1", "203.0.113.1"]
+    data = media(292998)
+    tickets, posts, results = [], [], []
+    now = [0.0]
+
+    def ticket(operation, payload):
+        assert operation == "getuploadurl" and payload["rawsize"] == len(data)
+        tickets.append(payload)
+        return {"upload_full_url": f"https://{host}/upload?ticket=private{len(tickets)}"}
+
+    class Peer(socket.socket):
+        def getpeername(self):
+            return self.ip, 443
+
+    class Connection:
+        sock = None
+
+        def __init__(self, name, port, timeout):
+            assert (name, port) == (host, 443)
+            self.host, self.port, self.timeout = name, port, timeout
+
+        def connect(self):
+            self.sock = Peer()
+            self.sock.ip = self._create_connection((host, 443), self.timeout, None)
+
+        def request(self, method, path, body, headers):
+            assert method == "POST" and path == f"/upload?ticket=private{len(tickets)}"
+            assert headers["Content-Length"] == "293008"
+            assert crypt(b"".join(body), bytes.fromhex(tickets[-1]["aeskey"]), decrypt=True) == data
+            posts.append(self.sock.ip)
+            now[0] += 0.25
+
+        def getresponse(self):
+            if self.sock.ip in failing:
+                now[0] += 20
+                return SimpleNamespace(status=500, headers={"X-Error-Message": "read body timeout private-url"})
+            return SimpleNamespace(status=200, headers={"x-encrypted-param": "reference"})
+
+        def close(self):
+            if self.sock:
+                self.sock.close()
+
+    monkeypatch.setattr(weixin_http, "getproxies", dict)
+    monkeypatch.setattr(weixin_http, "setting", lambda *args: None)
+    monkeypatch.setattr(weixin_http, "HTTPSConnection", Connection)
+    monkeypatch.setattr(weixin_http, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kw: [
+        (socket.AF_INET, 1, 6, "", (ip, 443)) for ip in failing + healthy])
+    monkeypatch.setattr(socket, "create_connection", lambda addr, *args: addr[0])
+    client = WeixinClient(ACCOUNT)
+    monkeypatch.setattr(client, "request", ticket)
+    for retry in range(3):
+        try:
+            item = client.upload(data, "clip.mp4", "video/mp4", retry=retry, history=results, scope="case")
+        except WeixinError as exc:
+            results.append(exc.metrics)
+        else:
+            break
+    assert len(posts) == 2 and posts[0] in failing and posts[1] in healthy
+    assert [t["media_type"] for t in tickets] == [2, 3]
+    assert item["type"] == 4 and item["file_item"]["file_name"] == "clip.mp4"
+    [failure] = results
+    assert failure["phase"] == "response" and failure["completed_bytes"] == 293008
+    assert failure["write_ms"] == 250 and failure["response_wait_ms"] == 20000
+    assert failure["http_status"] == 500 and failure["cdn_error"] == "timeout"
+    assert not failure["timed_out"] and failure["exception"] is None
+    assert "private" not in str(failure) and posts[0] not in str(failure)
+
+
+def test_small_video_upload_preserves_complete_signed_query(monkeypatch):
+    seen = []
+
+    def transport(url, method, headers, body, timeout):
+        seen.append(url)
+        return b"", {"x-encrypted-param": "reference"}
+
+    original = "https://controlled.weixin.qq.com/upload?opaque=signature/"
+    client = WeixinClient(ACCOUNT, transport=transport)
+    monkeypatch.setattr(client, "request", lambda *args: {"upload_full_url": original})
+    client.upload(media(292998), "clip.mp4", "video/mp4")
+    assert seen == [original]

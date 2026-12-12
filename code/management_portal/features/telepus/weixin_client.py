@@ -34,13 +34,15 @@ class WeixinError(RuntimeError):
         super().__init__(f"iLink {operation}: {code}" + (f" ({detail})" if detail else ""))
 
 
-def trusted_url(value: str) -> str:
+def trusted_url(value: str, *, signed=False) -> str:
     parsed = urlsplit(value)
     host = parsed.hostname or ""
     if (parsed.scheme != "https" or not host.endswith(".weixin.qq.com")
             or parsed.username or parsed.password or parsed.port not in (None, 443)):
         raise WeixinError("invalid_host", "address")
-    return value.rstrip("/")
+    # A trailing slash may be part of an opaque signature. Only normalize
+    # API bases to which we append another path.
+    return value if signed else value.rstrip("/")
 
 
 def crypt(data: bytes, key: bytes, *, decrypt=False) -> bytes:
@@ -138,7 +140,7 @@ class WeixinClient:
     def download(self, item):
         media = item.get("media") or {}
         url = media.get("full_url") or CDN + "/download?" + urlencode({"encrypted_query_param": media.get("encrypt_query_param", "")})
-        raw, _ = self.transport(trusted_url(url), "GET", {}, None, 60)
+        raw, _ = self.transport(trusted_url(url, signed=True), "GET", {}, None, 60)
         if item.get("aeskey"):
             key = bytes.fromhex(item["aeskey"])
         else:
@@ -170,7 +172,7 @@ class WeixinClient:
         if full and not isinstance(full, str):
             raise WeixinError("invalid_response", "getuploadurl")
         if full:
-            full = trusted_url(full)
+            full = trusted_url(full, signed=True)
         # Use only the current response's independent ticket and filekey.
         # Never rewrite a signed URL or copy its query to another hostname.
         alternate = None
@@ -194,7 +196,7 @@ class WeixinClient:
                            "previous": tuple(m["peer_tag"] for m in history if m.get("peer_tag"))}
                 if _failed_transfer(last) and last.get("endpoint") == endpoint and last.get("route") == "host":
                     options["retry_family"] = last.get("socket_family")
-            _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"},
+            _, headers = self.transport(trusted_url(url, signed=True), "POST", {"Content-Type": "application/octet-stream"},
                                         encrypted, 60, **options)
         except WeixinError as exc:
             if exc.code in {"network", "http_rejected"}:
