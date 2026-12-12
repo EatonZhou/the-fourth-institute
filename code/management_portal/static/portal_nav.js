@@ -1385,29 +1385,82 @@
     ensureSecondaryPopover();
     document.querySelectorAll(".portalUser").forEach(renderUserMenu);
     hydrateItemOrder().catch(console.error);
-    hydrateWorkbenches();
+    void hydrateWorkbenches();
     loadResourceFavorites().catch(console.error);
     mountAgentInbox();
     document.querySelectorAll("[data-portal-site-header]").forEach(root => window.PortalPageBoot?.ready(root));
   }
 
-  async function hydrateWorkbenches() {
+  // The directory can start before DOMContentLoaded or after the header.
+  // Pair the two reads by page boot or by the exact identity/permission
+  // event. Manual refreshes and filtered lists don't share these results.
+  let directoryBoot = {};
+  const directoryReads = new WeakMap();
+  let workbenchRevision = 0;
+  const workbenchActor = () => window.PortalIdentity?.username?.() ?? window.PortalIdentity?.peek?.()?.username ?? "";
+  let directoryActor = workbenchActor();
+  function workbenchEntries(consumer, reason = directoryBoot) {
+    const actor = workbenchActor();
+    const shared = directoryReads.get(reason);
+    if (shared && shared.consumer !== consumer && shared.actor === actor) {
+      directoryReads.delete(reason);
+      return shared.request;
+    }
+    const request = window.PortalInstructionClient.execute("ListWorkbenchEntries");
+    const params = new URLSearchParams(location.search);
+    if (location.pathname === "/workbenches" && !params.get("id") && !params.get("panel")) {
+      directoryReads.set(reason, {actor, consumer, request});
+      request.catch(() => {
+        if (directoryReads.get(reason)?.request === request) directoryReads.delete(reason);
+      });
+    }
+    return request;
+  }
+  async function hydrateWorkbenches(reason = directoryBoot) {
+    const revision = ++workbenchRevision;
     try {
-      const result = await window.PortalInstructionClient.execute("ListWorkbenchEntries");
+      const result = await workbenchEntries("header", reason);
+      if (revision !== workbenchRevision) return;
+      const builtins = result.builtins || {};
+      const byPath = new Map(Object.entries(builtins).map(([name, entry]) => [entry.path, name]));
+      const installed = new Map();
+      const apps = [];
+      for (const app of result.workbenches || []) {
+        if (app.builtin) installed.set(app.builtin, app.workbench_id);
+        else if (app.published_revision && app.navigation !== "hidden") apps.push(app);
+      }
       for (const item of ITEMS) {
-        const builtin = Object.entries(result.builtins || {}).find(([name, definition]) => name === item.id || definition.path === item.href)?.[0];
+        const builtin = Object.hasOwn(builtins, item.id) ? item.id : byPath.get(item.href);
         if (!builtin && !item.builtin) continue;
         item.builtin = true;
-        item.workbenchId = (result.workbenches || []).find(app => app.builtin === (builtin || item.id))?.workbench_id || "";
+        item.workbenchId = installed.get(builtin || item.id) || "";
       }
-      const apps = (result.workbenches || []).filter(app => !app.builtin && app.published_revision && app.navigation !== "hidden");
       for (let index = ITEMS.length - 1; index >= 0; index--) if (ITEMS[index].projection) ITEMS.splice(index, 1);
       apps.filter(app => app.navigation === "top").slice(0, 4).forEach(app => ITEMS.push({ id: app.workbench_id, label: app.title, href: app.url, projection: true }));
       secondaryNavs.set("workbenches", { label: window.PortalI18n.t("Workbenches"), items: [{ id: "catalog", label: window.PortalI18n.t("全部工作台"), href: "/workbenches" }, ...apps.map(app => ({ id: app.workbench_id, label: app.title, href: app.url }))] });
       document.querySelectorAll("[data-portal-nav]").forEach(render);
     } catch { }
   }
-  window.addEventListener("portal:workbenches-changed", hydrateWorkbenches);
+  function refreshWorkbenches(event) {
+    const actor = workbenchActor();
+    if (event.type === "portal:identity-changed" && actor === directoryActor) return;
+    directoryBoot = {};
+    directoryActor = actor;
+    if (!mounted) return;
+    if (event.type !== "portal:workbenches-changed") {
+      // Permission loss must also discard the previous entries if the new read fails.
+      for (let i = ITEMS.length - 1; i >= 0; i--) {
+        if (ITEMS[i].projection) ITEMS.splice(i, 1);
+        else if (ITEMS[i].builtin) ITEMS[i].workbenchId = "";
+      }
+      secondaryNavs.delete("workbenches");
+      document.querySelectorAll("[data-portal-nav]").forEach(render);
+    }
+    void hydrateWorkbenches(event);
+  }
+  for (const event of ["portal:identity-changed", "portal:permissions-changed", "portal:workbenches-changed"]) {
+    window.addEventListener(event, refreshWorkbenches);
+  }
 
   let resourceTypesRequest = 0;
   let resourceTypesRequested = false;
@@ -1549,6 +1602,7 @@
 
   window.PortalNav = {
     openPage,
+    workbenchEntries: event => workbenchEntries("directory", event),
     get items() { return ITEMS.slice(); },
     mount,
     render,

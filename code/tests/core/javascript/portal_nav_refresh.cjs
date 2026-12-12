@@ -31,8 +31,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript'});
       return route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body><nav data-portal-nav></nav><main>Destination</main></body></html>'});
     });
-    const setup = async (username = "") => {
+    const setup = async (username = "", directory = false) => {
       await page.goto('http://navigation.fixture.invalid/development');
+      if (directory) await page.evaluate(() => history.replaceState(null, "", "/workbenches"));
       for (const name of ['portal_design_system', 'portal_themes', ...PORTAL_COMPONENTS_STYLES]) await page.addStyleTag({url: `/static/${name}.css`});
       for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_api', 'portal_instruction_client', 'portal_ui_primitives', 'portal_overlay', 'portal_theme']) await page.addScriptTag({url: `/static/${name}.js`});
       await page.evaluate(username => {
@@ -158,6 +159,24 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     try { await page.waitForURL('**/workbenches', {timeout: 2000}); }
     catch { assert.fail(`catalog hydration discarded the pressed navigation link: ${JSON.stringify(clicks)}`); }
     assert.equal(clicks.at(-1).module, 'workbenches');
+
+    await setup('reader', true);
+    await page.evaluate(() => { window.directoryResult = PortalNav.workbenchEntries(); });
+    assert.equal(await page.evaluate(() => catalogReplies.length), 1, 'directory and header share startup');
+    await completeCatalog([app]);
+    assert.equal(await page.evaluate(async () => (await directoryResult).workbenches[0].title), app.title);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("portal:workbenches-changed"));
+      window.addEventListener("portal:permissions-changed", event => {
+        window.directoryResult = PortalNav.workbenchEntries(event);
+      }, {once:true});
+      window.dispatchEvent(new Event("portal:permissions-changed"));
+    });
+    assert.equal(await page.evaluate(() => catalogReplies.length), 2);
+    await page.evaluate(() => catalogReplies.pop()({workbenches: []}));
+    await completeCatalog([app]);
+    assert.equal(await page.locator('[data-module-link="workbench_fixture"]').count(), 0,
+      'a late publication read must not restore a revoked workbench');
 
     await setup();
     await completeCatalog([app]);

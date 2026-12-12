@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 64
+  number: 65
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-12T14:52:10Z"
+  updated_at: "2026-12-12T16:49:42Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -104,7 +104,7 @@ Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 L
 | `ConfirmComponentScript` | 是 | 由指定确认人采纳 Effect 候选脚本，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @contributor |
 | `CancelComponentScriptDraft` | 是 | 由确认人或发起者撤销 Effect 候选脚本草稿，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @contributor |
 | `GetLineageChangesPreview` | 否 | 预览一组图和职责修改；使用与提交相同的逐项权限和版本前提，不写入。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @contributor；删除 Resident 时还要求对该 Resident 有 @admin |
-| `GetLineageDirectory` | 否 | 读取调用者可见的 Lineage 目录。 | 免检；核验页面主体与领域权限 |
+| `GetLineageDirectory` | 否 | 读取调用者可见的 Lineage 目录。可选 team_lineage_ids 只取指定团队的标识、标题、负责人和节点数，每批最多 128 个。空数组返回空列表，省略时保留完整目录。 | 免检；核验页面主体与领域权限 |
 | `GetLineageNodeMessageCounts` | 否 | 读取 Lineage 的节点消息数。 | 免检；核验页面主体与领域权限 |
 | `GetLineageNodeMetadata` | 否 | 读取 Lineage 中指定 Resident 的节点资料。 | 免检；核验页面主体与领域权限 |
 
@@ -311,7 +311,7 @@ Resident、Event Source、Filter、Reducer 的普通出端口为 output；Select
 | `ConfirmComponentScript` | `lineage_id`、`effect_id`、`draft_hash` |
 | `CancelComponentScriptDraft` | `lineage_id`、`effect_id`、`draft_hash` |
 | `GetLineageChangesPreview` | `lineage_id`、`operations`、`function_block_id`、`duty_changes`、`near_resident_id`、`placement`、`x`、`y` |
-| `GetLineageDirectory` | 无 |
+| `GetLineageDirectory` | `team_lineage_ids` |
 | `GetLineageNodeMessageCounts` | `lineage_id` |
 | `GetLineageNodeMetadata` | `lineage_id`、`resident_id` |
 

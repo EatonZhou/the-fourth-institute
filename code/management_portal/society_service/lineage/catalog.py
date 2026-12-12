@@ -34,8 +34,11 @@ class LineageCatalog:
     def snapshot(self) -> list[dict[str, Any]]:
         return [copy.deepcopy(item) for item in self.state_store.all_lineages()]
 
-    def listing_records(self) -> list[dict[str, Any]]:
-        return self.state_store.lineage_listing_records()
+    def listing_records(self, lineage_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        return self.state_store.lineage_listing_records(lineage_ids)
+
+    def resident_counts(self, lineage_ids: list[str]) -> dict[str, int]:
+        return self.state_store.lineage_resident_counts(lineage_ids)
 
     def listing_graph_summaries(
         self,

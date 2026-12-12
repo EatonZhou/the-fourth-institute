@@ -337,11 +337,11 @@ def _edge_view(row, wire, fields):
     return result
 
 
-def active_nodes(connection: Any, lineage_ids: list[str], *, node_type: str | None = None) -> list:
-    """List active home nodes and explicit cross-Lineage references."""
+def _active_nodes_query(lineage_ids: list[str], node_type: str | None):
+    """Home nodes and explicit references must use the same liveness rules."""
     filter_type = " AND n.node_type=%s" if node_type else ""
     params = (lineage_ids, node_type) if node_type else (lineage_ids,)
-    return connection.execute(f"""SELECT n.node_id,n.node_type,n.lineage_id,n.control
+    return f"""SELECT n.node_id,n.node_type,n.lineage_id,n.control
         FROM lineage_nodes n
         WHERE n.lineage_id=ANY(%s)
           {filter_type}
@@ -350,7 +350,20 @@ def active_nodes(connection: Any, lineage_ids: list[str], *, node_type: str | No
         FROM lineage_node_references ref JOIN lineage_nodes n USING(node_id)
         WHERE ref.lineage_id=ANY(%s) AND n.lineage_id<>ref.lineage_id
           {filter_type}
-        """, params * 2).fetchall()
+        """, params * 2
+
+
+def active_nodes(connection: Any, lineage_ids: list[str], *, node_type: str | None = None) -> list:
+    """List active home nodes and explicit cross-Lineage references."""
+    return connection.execute(*_active_nodes_query(lineage_ids, node_type)).fetchall()
+
+
+def resident_counts(connection: Any, lineage_ids: list[str]) -> dict[str, int]:
+    query, params = _active_nodes_query(lineage_ids, "resident")
+    rows = connection.execute(
+        f"SELECT lineage_id, COUNT(*) AS members FROM ({query}) AS active GROUP BY lineage_id", params,
+    )
+    return {row["lineage_id"]: row["members"] for row in rows}
 
 
 def active_objects(connection: Any, lineage_id: str) -> dict[str, str]:

@@ -3,6 +3,7 @@ import PortalProjectionHost from "./projection_host.mjs";
 import PortalWorkbenchCatalog from "./portal_workbench_catalog.mjs";
 import PortalDevelopmentWorkspace from "./development_workspace.mjs";
 import PortalResidentService from "./portal_resident_service.mjs";
+import PortalUserAvatar from "./portal_user_avatar.mjs";
 export default (() => {
   "use strict";
   const content = document.getElementById("projectionContent");
@@ -108,35 +109,33 @@ export default (() => {
   }
   // Team name, size and current activity for each bound Lineage: one Lineage
   // list read plus the Leaders' states and avatars, after the cards are shown.
-  async function catalogTeams(workbenches) {
+  async function catalogTeams(workbenches, current) {
     const lineageIds = new Set(workbenches.flatMap(PortalWorkbenchCatalog.boundLineages));
     if (!lineageIds.size) return new Map();
     let lineages;
     try {
-      lineages = ((await societyService.listLineages()).lineages || []).filter(item => lineageIds.has(item.lineage_id));
+      lineages = await societyService.listLineageTeams(lineageIds);
     } catch {
       return new Map([...lineageIds].map(id => [id, { unavailable: true }]));
     }
+    if (!current()) return new Map();
     const leaders = [...new Set(lineages.map(item => item.leader_resident_id).filter(Boolean))];
-    const [states, avatars] = await Promise.all([
+    const [states, avatarOf] = await Promise.all([
       leaders.length
         ? PortalResidentService.loadStates(leaders, { includeViewerState: false }).then(result => result.states || []).catch(() => [])
         : [],
-      Promise.all(leaders.map(id => window.PortalInstructionClient.execute("GetDisplayAvatar", { kind: "principal", id: id })
-        .then(result => [id, result.avatar || null]).catch(() => [id, null]))),
+      PortalUserAvatar.readMany(leaders),
     ]);
     const stateOf = new Map(states.map(item => [item.resident_id, item.state || {}]));
-    const avatarOf = new Map(avatars);
     const teams = new Map([...lineageIds].map(id => [id, { unavailable: true }]));
     for (const lineage of lineages) {
       const leader = stateOf.get(lineage.leader_resident_id) || {};
       // A Family facade reports its members' work; otherwise count members marked running.
       const family = leader.family_activity || null;
-      const statuses = lineage.statuses || {};
       teams.set(lineage.lineage_id, {
         title: lineage.title || lineage.lineage_id,
-        member_count: Number(lineage.node_count || (lineage.lineage_node_ids || []).length || 0),
-        running: family ? Number(family.running_count || 0) : Number(statuses.running || 0) || (leader.work_state === "running" ? 1 : 0),
+        member_count: Number(lineage.node_count || 0),
+        running: family ? Number(family.running_count || 0) : Number(leader.work_state === "running" ? 1 : 0),
         queued: family ? Number(family.queued_count || 0) : Number(leader.queued_count || 0),
         avatar: avatarOf.get(lineage.leader_resident_id) || null,
       });
@@ -148,22 +147,23 @@ export default (() => {
     directoryUser = window.PortalIdentity?.username?.();
     content.replaceChildren();
     return PortalWorkbenchCatalog.mount(content, {
-      onRefresh: catalog,
+      onRefresh: () => catalog(),
       onFavorite: async (id, favorite) => (await write("SetWorkbenchFavorite", { workbench_id: id, favorite })).favorites,
     });
   }
-  async function catalog() {
+  async function catalog(reason) {
     document.body.classList.add("is-catalog");
     if (!directory) directory = mountCatalog();
     const revision = ++catalogRevision;
     const current = () => !disposed && revision === catalogRevision;
     const favoriteVersion = directory.beginRead();
     try {
-      const result = await read("ListWorkbenchEntries");
+      const result = await ((revision === 1 || reason) && window.PortalNav?.workbenchEntries
+        ? window.PortalNav.workbenchEntries(reason) : read("ListWorkbenchEntries"));
       if (!current()) return;
       const workbenches = result.workbenches.filter(item => !item.builtin || (item.native && item.builtin !== "studio"));
       directory.setEntries(workbenches, result.favorites, favoriteVersion);
-      void catalogTeams(workbenches).then(teams => { if (current()) directory.setTeams(teams); });
+      void catalogTeams(workbenches, current).then(teams => { if (current()) directory.setTeams(teams); });
     } catch (error) {
       if (!current()) return;
       if ([401, 403].includes(error.status)) {
@@ -178,7 +178,7 @@ export default (() => {
     if (event.type === "portal:identity-changed" && directoryUser === window.PortalIdentity?.username?.()) return;
     directory.destroy();
     directory = null;
-    void catalog();
+    void catalog(event);
   }
   for (const event of ["portal:identity-changed", "portal:permissions-changed"]) {
     window.addEventListener(event, resetCatalog, { signal: viewAbort.signal });

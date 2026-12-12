@@ -186,6 +186,53 @@ def test_lineage_listing_projection_matches_full_summary(tmp_path, monkeypatch):
     ])) == 410
 
 
+def test_team_cards_select_only_bound_visible_lineages(monkeypatch):
+    """工作台成员数与完整目录一致，只读取绑定且可见的团队，不附带图和编辑权限。"""
+    from management_portal import permission_system
+    from management_portal.society_service.lineage import reads, state_domains
+
+    store = LineageDataStore()
+    catalog = LineageCatalog(store)
+    other, hidden = "lineage_222222222222", "lineage_333333333333"
+    leader = "resident_aaaaaaaaaaaa"
+    catalog.upsert(_lineage_definition())
+    store.put_resident_record(leader, _record(leader))
+    catalog.upsert(state_domains.definition_projection(_lineage_definition(
+        leader_resident_id=leader, nodes=[{"id": leader, "role": {}}],
+    )))
+    catalog.upsert(_lineage_definition(lineage_id=other))
+    catalog.upsert(_lineage_definition(lineage_id=hidden))
+    monkeypatch.setattr(lineage_aggregate, "lineage_catalog_store", lambda: catalog)
+    monkeypatch.setattr(reads, "_actor_can_manage_lineages", lambda actor: True)
+    batches = []
+
+    def hydrate(records, **kwargs):
+        batches.append(sorted(r["lineage_id"] for r in records))
+        return records
+
+    def permitted(actor, name, calls):
+        assert name == "GetLineage" and actor == "sample_admin"
+        return [row["lineage_id"] != hidden for row in calls]
+
+    monkeypatch.setattr(business_fact_views, "canonical_views", hydrate)
+    monkeypatch.setattr(permission_system, "allows_calls", permitted)
+    grants = []
+    monkeypatch.setattr(reads.lineage_access_policy, "changeable_ids", lambda *args: grants.append(args[2]) or set())
+    full = reads.list_lineages("sample_admin")["lineages"]
+    assert len(full) == 2 and len(grants) == len(reads.LINEAGE_ACTIONS)
+    grants.clear()
+    monkeypatch.setattr(catalog, "listing_graph_summaries", lambda ids: pytest.fail("unexpected full graph summary"))
+    rows = reads.list_lineages("sample_admin", team_lineage_ids=[LINEAGE_ID, hidden, LINEAGE_ID])["lineages"]
+    assert batches == [sorted([LINEAGE_ID, other, hidden]), sorted([LINEAGE_ID, hidden])]
+    assert not grants
+    assert rows == [{"lineage_id": LINEAGE_ID, "title": "Catalog test", "leader_resident_id": leader, "node_count": 1}]
+    assert rows[0]["node_count"] == next(r["node_count"] for r in full if r["lineage_id"] == LINEAGE_ID)
+    assert reads.list_lineages("sample_admin", team_lineage_ids=[])["lineages"] == []
+    assert reads.list_lineages("sample_admin", team_lineage_ids=[other])["lineages"][0]["node_count"] == 0
+    monkeypatch.setattr(reads, "_actor_can_manage_lineages", lambda actor: False)
+    assert reads.list_lineages("sample_admin", team_lineage_ids=[LINEAGE_ID])["lineages"] == []
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 def test_lineage_list_checks_actor_once_before_graph_summary(tmp_path, monkeypatch, allowed):
     """Lineage 列表每次请求只检查一次管理身份

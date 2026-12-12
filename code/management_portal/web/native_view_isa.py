@@ -195,7 +195,7 @@ HANDLERS.update({
     "GetResidentWatchboard": watchboard,
     "RunWatchboardApplicationAction": watchboard_action,
     "ListResidentForwardTargets": lambda inv: web_clients.resident_api.list_resident_forward_targets(inv.caller, **inv.arguments),
-    "GetLineageDirectory": lambda inv: web_clients.lineage_domain.list_lineages(inv.caller),
+    "GetLineageDirectory": lambda inv: web_clients.lineage_domain.list_lineages(inv.caller, **inv.arguments),
     "GetLineageNodeMessageCounts": lambda inv: web_clients.lineage_domain.get_node_message_counts(inv.argument("lineage_id"), inv.caller),
     "GetLineageNodeMetadata": lambda inv: web_clients.lineage_domain.get_lineage_node_metadata(inv.argument("lineage_id"), inv.argument("resident_id"), inv.caller),
     "GetConversationIndexPage": conversation_page,

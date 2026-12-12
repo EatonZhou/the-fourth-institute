@@ -170,9 +170,22 @@ const TEAMS = {
     await page.evaluate(() => {
       history.replaceState(null, "", "/workbenches");
       document.body.innerHTML = '<div id="projectionError"></div><main id="projectionContent"></main>';
-      window.PortalSocietyService = { createClient: () => ({ listLineages: async () => ({ lineages: [] }) }) };
+      window.teamReads = [];
+      window.avatarReads = [];
       window.pendingLists = [];
-      window.PortalInstructionClient = { execute(name) {
+      window.PortalInstructionClient = { execute(name, args) {
+        if (name === "GetLineageDirectory") {
+          teamReads.push(args.team_lineage_ids);
+          return Promise.resolve({lineages: args.team_lineage_ids.map((lineage_id, i) => ({
+            lineage_id, title: "Bound team " + i, node_count: 4, leader_resident_id: "resident_" + String(i).padStart(12,"0")
+          }))});
+        }
+        if (name === "ListResidentStates") return Promise.resolve({states: []});
+        if (name === "GetDisplayAvatar") {
+          avatarReads.push(args);
+          if (args.id) return Promise.resolve({avatar:null});
+          return Promise.resolve({items: args.ids.map(() => ({avatar:null}))});
+        }
         if (name !== 'ListWorkbenchEntries') throw Error(name);
         return new Promise((resolve, reject) => pendingLists.push({ resolve, reject }));
       } };
@@ -189,6 +202,11 @@ const TEAMS = {
     assert.equal(await catalog.locator('.workbenchCatalogEmpty').count(), 0);
     await finish(0, WORKBENCHES);
     await catalog.getByText('Beta Report', { exact: true }).first().waitFor();
+    await page.waitForFunction(() => avatarReads.length > 0, null, {timeout: 3000});
+    assert.deepEqual(await page.evaluate(() => teamReads), [['lineage_aaaaaaaaaaaa', 'lineage_bbbbbbbbbbbb', 'lineage_cccccccccccc']]);
+    assert.deepEqual(await page.evaluate(() => avatarReads), [{kind:'principal', include_title:false,
+      ids:['resident_000000000000','resident_000000000001','resident_000000000002']}]);
+    await catalog.getByText('Bound team 1', {exact:true}).first().waitFor({timeout:3000});
     assert.equal(await query.evaluate(node => node === firstQuery && node === document.activeElement), true);
     await catalog.locator('[data-workbench-refresh]').click();
     assert.equal(await catalog.getByText('Beta Report', { exact: true }).first().isVisible(), true);
@@ -197,6 +215,9 @@ const TEAMS = {
     await catalog.getByRole('button', { name: '重新加载' }).click();
     await finish(2, [WORKBENCHES[2]]);
     await catalog.locator('[data-workbench-groups]:not([aria-busy])').waitFor();
+    await page.waitForFunction(() => avatarReads.length === 2, null, {timeout: 3000});
+    assert.deepEqual(await page.evaluate(() => avatarReads[1]),
+      {kind:'principal', include_title:false, id:'resident_000000000000'});
     assert.equal(await catalog.getByRole('alert').count(), 0);
     assert.equal(await query.evaluate(node => node === firstQuery && node.value === 'Beta'), true);
     await catalog.locator('[data-workbench-refresh]').click();

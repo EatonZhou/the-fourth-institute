@@ -355,7 +355,6 @@ class ActiveAgentStatusTest(unittest.TestCase):
                     return status_backend._store_payload(
                         f"disk_status:fixture{index}",
                         {"status": "ok", "value": index},
-                        {},
                         force=False,
                         refresh_after_seconds=60,
                     )
@@ -563,7 +562,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             ):
                 key = status_backend._disk_status_cache_key(resource)
                 if cached:
-                    status_backend._store_payload(key, {"status": "warn", "updated_at": "2026-09-01T00:00:00Z", "filesystems": [{"mount": "/", "status": "warn"}]}, {}, force=False)
+                    status_backend._store_payload(key, {"status": "warn", "updated_at": "2026-09-01T00:00:00Z", "filesystems": [{"mount": "/", "status": "warn"}]}, force=False)
                 status_backend._collect_disk_status(resource, force=True, include_triage=True)
                 scheduled.pop()()
                 failed = status_backend._collect_disk_status(resource)
@@ -658,7 +657,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([{"mount": "/", "status": "ok"}], "")),
             mock.patch.object(status_backend, "_collect_transfer_targets", return_value=([], "")),
         ):
-            status_backend._store_payload(status_backend._disk_status_cache_key(resource), {"status": "loading", "refreshing": True}, {}, force=False)
+            status_backend._store_payload(status_backend._disk_status_cache_key(resource), {"status": "loading", "refreshing": True}, force=False)
             status_backend._collect_disk_status(resource)
             self.assertEqual(len(scheduled), 1)
             scheduled.pop()()
@@ -1298,6 +1297,92 @@ class ActiveAgentStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_home_account_publisher_reads_once_and_notifies_on_change_or_force(tmp_path, monkeypatch):
+    """普通和手动采集分别只读一次共享缓存，更新后通知当前用户。"""
+    path = tmp_path / "status.json"
+    key = status_backend._agent_status_summary_cache_key("alice")
+    other = status_backend._agent_status_summary_cache_key("bob")
+    other_entry = {"payload": {"accounts": [{"account_id": "private"}]}}
+    path.write_text(json.dumps({other: other_entry}))
+    monkeypatch.setattr(status_backend, "STATUS_CACHE_PATH", path)
+    client = mock.Mock()
+    client.accounts.return_value = {"accounts": [{"account_id": "one"}], "refresh_retry_after_seconds": 12}
+    monkeypatch.setattr(status_backend, "ExecutionService", lambda: client)
+    read = Path.read_text
+    reads = []
+
+    def count_reads(self, *args, **kwargs):
+        if self == path:
+            reads.append(self)
+        return read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", count_reads)
+    with mock.patch("management_portal.notifications.publish_projection_change") as publish:
+        for force, changed in [(False, True), (False, False), (True, False)]:
+            reads.clear()
+            publish.reset_mock()
+            snapshot = status_backend._refresh_agent_status_summary("alice", force_refresh=force)
+            assert len(reads) == 1
+            assert snapshot["accounts"][0]["account_id"] == "one"
+            assert snapshot["refresh_retry_after_seconds"] == 12
+            persisted = json.loads(read(path))
+            assert persisted[other] == other_entry
+            assert persisted[key]["payload"] == snapshot
+            assert publish.call_args_list == ([
+                mock.call("home_status", "accounts", actor="alice", fields=["ready"]),
+                mock.call("account_quota", "current", actor="alice", fields=["ready"]),
+            ] if force or changed else [])
+    assert client.accounts.call_args_list == [
+        mock.call(force_refresh=value, manual_quota=value) for value in (False, False, True)
+    ]
+
+
+def test_home_account_failure_marks_latest_published_reading_stale(tmp_path, monkeypatch):
+    """另一个 Web 在写入锁前更新了读数，失败处理不得用更旧的读数覆盖它。"""
+    path = tmp_path / "status.json"
+    key = status_backend._agent_status_summary_cache_key("alice")
+    monkeypatch.setattr(status_backend, "STATUS_CACHE_PATH", path)
+    path.write_text(json.dumps({key: {"payload": {"accounts": [{"account_id": "old"}]}}}))
+    latest = {"account_id": "new", "rate_limits": [{"remaining_percent": 75}],
+              "balance": {"amount": 3}, "credits": {"amount": 5}}
+    lock = status_backend.status_cache_store.locked
+
+    def publish_before_lock(target):
+        target.write_text(json.dumps({key: {"payload": {"accounts": [latest]}, "last_forced_at": 123}}))
+        return lock(target)
+
+    monkeypatch.setattr(status_backend.status_cache_store, "locked", publish_before_lock)
+    with mock.patch.object(status_backend, "ExecutionService") as service, \
+            mock.patch("management_portal.notifications.publish_projection_change"):
+        service.return_value.accounts.side_effect = OSError("unavailable")
+        result = status_backend._refresh_agent_status_summary("alice", force_refresh=False)
+    assert result["accounts_error"] == "账号状态暂不可读取"
+    assert result["accounts"] == [{"account_id": "new", "rate_limits": [{"remaining_percent": 75, "stale": True}],
+                                   "balance": {"amount": 3, "stale": True}, "credits": {"amount": 5, "stale": True}}]
+    entry = json.loads(path.read_text())[key]
+    assert entry["last_forced_at"] == 123
+    assert entry["payload"] == result
+
+
+def test_home_account_backend_lookup_only_for_display_candidates(monkeypatch):
+    """无候选时不加载后端目录，有候选时每次仍按当前用户鉴权。"""
+    from management_portal.resources import aibackend_store
+
+    client = mock.Mock()
+    monkeypatch.setattr(status_backend, "ExecutionService", lambda: client)
+    catalog = mock.Mock(return_value=[{"key": aibackend_store.account_key("one"), "resource_id": "aibackend_000000000001"}])
+    monkeypatch.setattr(aibackend_store, "backends", catalog)
+    monkeypatch.setattr(permission_system, "element_decisions", lambda actor, requests: [actor == "alice", False])
+    client.accounts.return_value = {"accounts": [{"account_id": "hidden", "kind": "service"}], "refreshing": True}
+    empty = status_backend._build_agent_status_summary("alice")
+    assert empty["accounts"] == [] and empty["refreshing"]
+    catalog.assert_not_called()
+    client.accounts.return_value = {"accounts": [{"account_id": "one"}]}
+    assert status_backend._build_agent_status_summary("alice")["accounts"][0]["account_id"] == "one"
+    assert status_backend._build_agent_status_summary("bob")["accounts"] == []
+    assert catalog.call_count == 2
 
 
 def test_runboard_reads_message_ids_without_hydrating_chat(tmp_path, monkeypatch):

@@ -305,6 +305,41 @@ test('Family reads latest outcomes together, refreshes one member and clears a m
   assert.deepEqual(f.calls.map(call => call.ids), [wanted, [wanted[0]], [wanted[1]]]);
 });
 
+test('a second view receives the cached roster once and cannot mutate the shared state', async t => {
+  const f = fixture(t), first = f.acquire(ids);
+  await first.load();
+  const updates = [];
+  const second = f.acquire(ids, {}, update => updates.push(update));
+  assert.equal(updates.length, 1);
+  assert.equal(Object.keys(updates[0].states).length, ids.length);
+  updates[0].states[ids[0]].work_state = 'running';
+  assert.equal(first.states()[ids[0]].work_state, 'idle');
+  assert.equal(second.states()[ids[0]].work_state, 'idle');
+  assert.equal(f.calls.length, 1);
+});
+
+test('a targeted delta includes changed peers during the read without cloning the full roster', async t => {
+  const f = fixture(t), updates = [], sub = f.acquire(ids, {delivery:'delta'}, v => updates.push(v));
+  await sub.load();
+  assert.equal(updates[0].replace, true);
+  const pending = deferred();
+  f.w.PortalResidentService.loadStates = async wanted => wanted[0] === ids[0] ? pending.promise : response(wanted);
+  const request = sub.load({force:true, residentIds: [ids[0]]});
+  await tick();
+  const peer = f.acquire([ids[1]]);
+  await peer.load({force:true});
+  pending.resolve({states: []});
+  const all = await request;
+  assert.equal(updates.length, 2);
+  assert.equal(updates[1].replace, false);
+  assert.deepEqual([...updates[1].changedResidentIds].sort(), ids.slice(0, 2));
+  assert.deepEqual(Object.keys(updates[1].states), [ids[1]]);
+  assert.equal(Object.keys(all).length, ids.length - 1);
+  all[ids[1]].work_state = 'running';
+  assert.equal(sub.states()[ids[1]].work_state, 'idle');
+  assert.equal(f.p.stateSnapshot(ids[1]).state.work_state, 'idle');
+});
+
 test('one invalid Resident refreshes only its projection and preserves its peers', async t => {
   const f = fixture(t), wanted = ids.slice(0, 3), sub = f.acquire(wanted);
   await sub.load();

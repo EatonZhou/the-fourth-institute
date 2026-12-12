@@ -52,6 +52,8 @@ def _agent_conversation_entries(
         resident_ids=resident_ids,
     )
     other_entries = _mailbox_source_entries(actor) if resident_ids is None else []
+    if not other_entries:
+        return resident_entries
     return agent_conversation_index_backend.normalized_entries(
         [*resident_entries, *other_entries]
     )
@@ -100,9 +102,9 @@ def _agent_conversation_payload(
     if page and not page_token:
         # The features' items (Notice Board mentions, Chatrooms) are not Resident
         # activity pages; the first page carries all of them so each reaches the Inbox once.
-        page["entries"] = agent_conversation_index_backend.normalized_entries(
-            [*page["entries"], *timed_call("portal_conv_entries", _mailbox_source_entries, actor_id)]
-        )
+        sources = timed_call("portal_conv_entries", _mailbox_source_entries, actor_id)
+        if sources:
+            page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *sources])
     entries = page["entries"] if page else (
         timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, target_ids)
         if target_state == "present" else []
@@ -118,8 +120,9 @@ def _agent_conversation_payload(
             pinned_residents = [key.removeprefix("resident:") for key in pinned_keys
                                 if key.startswith("resident:") and key not in page_keys]
             pinned_entries = timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, pinned_residents) if pinned_residents else []
-            page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *pinned_entries])
-            available_keys = {entry["key"] for entry in page["entries"]}
+            if pinned_entries:
+                page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *pinned_entries])
+            available_keys = page_keys.union(entry["key"] for entry in pinned_entries)
             if pinned_keys - available_keys:
                 with reads.database().transaction(reads.actor_key(actor_id)) as conn:
                     reads.release_pins(conn, actor_id, available_keys)
@@ -152,12 +155,12 @@ def _agent_conversation_payload(
     if not resident_id and not page_token:
         # Use the same viewer receipts and head entries for rows and badges.
         # Older pages contribute only unread markers; never hydrate their states.
-        summary = {item["key"]: item for item in payload["entries"]}
+        older = []
         if page.get("next_page_token"):
             older = timed_call("portal_conv_summary", agent_conversation_index_backend.unread_resident_entries,
-                               actor_id, read_state, known_keys=set(summary))
-            summary.update((item["key"], item) for item in older)
-        payload["mailbox_summary"] = timed_call("portal_conv_summary", agent_conversation_index_backend.mailbox_summary, list(summary.values()))
+                               actor_id, read_state, known_keys={item["key"] for item in payload["entries"]})
+        payload["mailbox_summary"] = timed_call("portal_conv_summary", agent_conversation_index_backend.mailbox_summary,
+                                                older, page=payload)
         payload["unread_count"] = payload["mailbox_summary"]["unread_count"]
     payload.update({"ready": True, "refreshing": False, "error": ""})
     return payload

@@ -164,7 +164,8 @@ def test_unread_conversation_entries_keep_canonical_avatar_and_refresh_signature
     assert {entry["key"]: entry["unread"] for entry in result["entries"]} == {
         entry["key"]: entry["unread"] for entry in previous["entries"]
     }
-    monkeypatch.setattr(projection, "get_avatar", lambda _: None)
+    # Exercise an unavailable store for both batch reads and single allocations.
+    monkeypatch.setattr("management_portal.identity.avatar_database.database", Mock(side_effect=OSError("offline")))
     unavailable = projection.resident_entries("alice", payload)
     assert {entry["resident_id"] for entry in unavailable} == {RESIDENT, child_id}
     assert all("sprite_index" not in entry for entry in unavailable)

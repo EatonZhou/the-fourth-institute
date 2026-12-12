@@ -203,15 +203,36 @@ def _visible_lineages(actor_id: str, hydrated: list[dict[str, Any]]) -> list[dic
 
 
 @track("lineage", "GetResidentSidebar", scope="lineage_catalog")
-def list_lineages(actor: str) -> dict[str, Any]:
+def list_lineages(actor: str, *, team_lineage_ids: list[str] | None = None) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
     catalog = lineage_aggregate.lineage_catalog_store()
+    if team_lineage_ids is not None:
+        if not isinstance(team_lineage_ids, list) or len(team_lineage_ids) > 128 or any(
+            not isinstance(lid, str) or not lid.strip() for lid in team_lineage_ids
+        ):
+            raise ValueError("team_lineage_ids must contain at most 128 nonempty Lineage IDs")
+        selected = list(dict.fromkeys(lid.strip() for lid in team_lineage_ids))
+        if not selected:
+            return {"schema_version": lineage_state.SCHEMA_VERSION, "lineages": []}
+        records = catalog.listing_records(selected)
+    else:
+        records = catalog.listing_records()
     hydrated = business_fact_views.canonical_views(
-        catalog.listing_records(),
+        records,
         id_field="lineage_id",
         actor=actor_id,
     )
     visible = _visible_lineages(actor_id, hydrated)
+    if team_lineage_ids is not None:
+        # Cards only display a team name, leader and live member count. Read
+        # counts after authorization, without retrieving members or edit grants.
+        counts = catalog.resident_counts([row["lineage_id"] for row in visible])
+        return {"schema_version": lineage_state.SCHEMA_VERSION, "lineages": [
+            {"lineage_id": row["lineage_id"], "title": str(row.get("title") or ""),
+             "leader_resident_id": str(row.get("leader_resident_id") or ""),
+             "node_count": counts.get(row["lineage_id"], 0)}
+            for row in visible
+        ]}
     graph_summaries = catalog.listing_graph_summaries([
         str(payload["lineage_id"]) for payload in visible
     ])

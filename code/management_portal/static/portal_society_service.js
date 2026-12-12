@@ -231,6 +231,15 @@
       listLineages() {
         return execute("GetLineageDirectory", {});
       },
+      async listLineageTeams(ids) {
+        const selected = [...new Set(Array.from(ids, requiredLineageId))];
+        const teams = [];
+        for (let i = 0; i < selected.length; i += 128) {
+          const {lineages} = await execute("GetLineageDirectory", {team_lineage_ids: selected.slice(i, i + 128)});
+          teams.push(...lineages);
+        }
+        return teams;
+      },
       loadLineage, loadLineageProjection,
       mutate,
       async createLineage(payload = {}) {

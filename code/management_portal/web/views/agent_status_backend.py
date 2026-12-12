@@ -195,7 +195,6 @@ def _refresh_in_progress(key: str) -> bool:
 def _store_payload(
     key: str,
     payload: dict[str, Any],
-    cache: dict[str, Any],
     *,
     force: bool,
     refresh_after_seconds: int | None = None,
@@ -207,9 +206,11 @@ def _store_payload(
     next_refresh_at = now + (refresh_after_seconds if refresh_after_seconds is not None else _jittered_auto_refresh_seconds())
     with _CACHE_LOCK, status_cache_store.locked(STATUS_CACHE_PATH):
         latest = status_cache_store.read(STATUS_CACHE_PATH)
-        entry = latest.get(key) if isinstance(latest.get(key), dict) else (
-            cache.get(key) if isinstance(cache.get(key), dict) else {}
-        )
+        entry = latest.get(key) if isinstance(latest.get(key), dict) else {}
+        previous = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        if summary_actor is not None and "accounts" not in stored:
+            # Another Web process may have published a newer sample while we waited.
+            stored["accounts"] = _stale_accounts(previous.get("accounts") or [])
         latest[key] = {
             "payload": stored,
             "stored_at": now,
@@ -220,7 +221,7 @@ def _store_payload(
         }
         _write_status_cache(latest)
     if summary_actor is not None and (force or any(
-        (entry.get("payload") or {}).get(field) != stored.get(field)
+        previous.get(field) != stored.get(field)
         for field in ("accounts", "refreshing", "accounts_error", "refresh_retry_after_seconds")
     )):
         # A slow build can complete after the caller has received the loading snapshot.
@@ -632,7 +633,7 @@ def get_physical_disk_capacity(resource_id: str = "", *, ssd_only=False, force_r
             def collect(resource=resource, key=key):
                 report = _probe_physical_capacity(resource)
                 _store_payload(key, {"source": resource, "device": report, "observed_at": utc_now_iso()},
-                               {}, force=force_refresh, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
+                               force=force_refresh, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
 
             _schedule_background_refresh(key, collect, on_done=lambda: _notify_home_snapshot("disk"))
         if cached:
@@ -985,7 +986,7 @@ def _refresh_disk_status(resource: dict[str, Any], payload: dict[str, Any], *, i
     payload["triage"].setdefault("errors", [])
 
     def publish() -> None:
-        _store_payload(key, payload, {}, force=include_triage, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
+        _store_payload(key, payload, force=include_triage, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
         if payload["refreshing"]:
             _notify_home_snapshot("disk")
 
@@ -1099,7 +1100,7 @@ def _collect_disk_status(
     snapshot = deepcopy(payload)
 
     def collect():
-        _store_payload(key, payload, {}, force=force, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
+        _store_payload(key, payload, force=force, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
         _refresh_disk_status(resource, payload, include_triage=include_triage)
 
     _schedule_background_refresh(key, collect, on_done=lambda: _notify_home_snapshot("disk"))
@@ -1541,10 +1542,10 @@ def _build_agent_status_summary(actor: str = "", force_refresh: bool = False) ->
         logging.getLogger(__name__).warning("Agent Status accounts unreadable: %s; frames=%s",
                                             type(exc).__name__, failure_frames(exc))
         return {"generated_at": utc_now_iso(), "refreshing": False, "accounts_error": "账号状态暂不可读取"}
+    resources = home_account_resources(account_snapshot.get("accounts", []), account_snapshot.get("exchange_rates") or {})
     return {
         "generated_at": utc_now_iso(),
-        "accounts": home_rows(actor, home_account_resources(
-            account_snapshot.get("accounts", []), account_snapshot.get("exchange_rates") or {})),
+        "accounts": home_rows(actor, resources) if resources else [],
         "refreshing": bool(account_snapshot.get("refreshing")),
         "refresh_retry_after_seconds": int(account_snapshot.get("refresh_retry_after_seconds") or 0),
     }
@@ -1574,12 +1575,7 @@ def _stale_accounts(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _refresh_agent_status_summary(actor: str, *, force_refresh: bool) -> dict[str, Any]:
     payload = _build_agent_status_summary(actor, force_refresh=force_refresh)
     cache_key = _agent_status_summary_cache_key(actor)
-    cache = _read_status_cache()
-    if "accounts" not in payload:
-        entry = cache.get(cache_key) if isinstance(cache.get(cache_key), dict) else {}
-        previous = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
-        payload["accounts"] = _stale_accounts(previous.get("accounts") or [])
-    return _store_payload(cache_key, payload, cache, force=force_refresh, refresh_after_seconds=0, summary_actor=actor)
+    return _store_payload(cache_key, payload, force=force_refresh, refresh_after_seconds=0, summary_actor=actor)
 
 
 def get_agent_status_summary(actor: str = "", force_refresh: bool = False) -> dict[str, Any]:
@@ -1592,7 +1588,7 @@ def get_agent_status_summary(actor: str = "", force_refresh: bool = False) -> di
         lambda: _refresh_agent_status_summary(normalized_actor, force_refresh=force_refresh),
         queue_manual=force_refresh,
     )
-    result = dict(payload) if payload is not None else _agent_status_loading_summary(normalized_actor)
+    result = payload if payload is not None else _agent_status_loading_summary(normalized_actor)
     result.setdefault("status", "ok")
     if force_refresh or cache_key in _MANUAL_REFRESH_KEYS:
         result["refreshing"] = True

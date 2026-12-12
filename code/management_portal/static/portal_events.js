@@ -103,8 +103,20 @@
     return stopped || document.hidden ? [] : [...interests.keys()].sort();
   }
 
+  let interestsPending = false;
   function publishInterests() {
+    interestsPending = false;
+    if (!channel) return;
     post({ type: "interests", residentIds: localIds(residentInterests), repoIds: localIds(repoInterests) });
+  }
+
+  // Mounting or replacing a collection changes many references in one turn.
+  // Visibility, withdrawal and presence still publish synchronously.
+  function interestsChanged() {
+    scheduleSubscriptionRefresh();
+    if (!channel || stopped || document.hidden || interestsPending) return;
+    interestsPending = true;
+    Promise.resolve().then(() => { if (interestsPending) publishInterests(); });
   }
 
   function subscriptionUrl() {
@@ -221,18 +233,16 @@
   function watchInterest(interests, value, kind) {
     const id = String(value || "").trim();
     if (!id) throw new Error(`${kind}_id required`);
-    interests.set(id, (interests.get(id) || 0) + 1);
-    publishInterests();
-    scheduleSubscriptionRefresh();
+    const owners = interests.get(id) || 0;
+    interests.set(id, owners + 1);
+    if (!owners) interestsChanged();
     let released = false;
     return () => {
       if (released) return;
       released = true;
       const count = (interests.get(id) || 0) - 1;
       if (count > 0) interests.set(id, count);
-      else interests.delete(id);
-      publishInterests();
-      scheduleSubscriptionRefresh();
+      else if (interests.delete(id)) interestsChanged();
     };
   }
 

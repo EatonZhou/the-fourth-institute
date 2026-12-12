@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
+from management_common.postgres.database import PostgresConnection
 from management_portal.web import serve_management_portal as portal
-from management_portal.web import web_inbox
+from management_portal.web import native_view_isa, web_inbox, web_isa
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.society_service_test_support import _install_isolated_portal_access, publish_registered_lineage_members
@@ -22,11 +24,7 @@ from tests.support.agent_data_store_test_support import _chat
 from tests.support.execution_layer_test_support import bind_test_execution_owner
 
 
-@pytest.mark.parametrize("count", [4, 50])
-def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch, tmp_path, request, count):
-    """置顶的 Resident 已在当前页时 Home 对话列表不再重复加载它们
-
-    :importance: P2"""
+def _conversations(monkeypatch, tmp_path, request, count):
     actor = "home-perf-isolated-viewer"
     bind_test_execution_owner(tmp_path, monkeypatch, request)
     _install_isolated_portal_access(monkeypatch)
@@ -41,6 +39,15 @@ def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch,
         data.display_chat_message(rid, _chat(
             f"request-{i}", "user", "isolated fixture", author_id=actor,
         ))
+    return actor, ids
+
+
+@pytest.mark.parametrize("count", [4, 50])
+def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch, tmp_path, request, count):
+    """置顶的 Resident 已在当前页时复用对话投影，批量读取已绑定的头像
+
+    :importance: P2"""
+    actor, ids = _conversations(monkeypatch, tmp_path, request, count)
     # Initialize cold readers and portraits before timing a repeat read.
     head = web_inbox._agent_conversation_payload(actor)
     assert {entry["resident_id"] for entry in head["entries"]} == set(ids)
@@ -52,20 +59,113 @@ def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch,
         redundant.extend(resident_ids or [])
         return original(actor, resident_ids)
     monkeypatch.setattr(web_inbox, "_agent_conversation_entries", track)
+    avatar_reads = 0
+    execute = PostgresConnection.execute
+
+    def count_reads(conn, statement, *args, **kwargs):
+        nonlocal avatar_reads
+        if "FROM avatars " in statement:
+            avatar_reads += 1
+            assert "image" not in statement
+        return execute(conn, statement, *args, **kwargs)
+
+    monkeypatch.setattr(PostgresConnection, "execute", count_reads)
     start = time.perf_counter()
-    result = web_inbox._agent_conversation_payload(actor)
+    result = native_view_isa.conversation_page(SimpleNamespace(caller=actor, arguments={}))
     print(json.dumps({"environment": "isolated-pg", "actor": actor, "count": count,
+        "avatar_reads": avatar_reads,
         "overlapping_pins": min(count, 10), "redundant_residents": redundant,
         "elapsed_ms": round((time.perf_counter()-start)*1000, 3)}))
     assert {entry["resident_id"] for entry in result["entries"]} == set(ids)
     assert sum(entry["pinned"] for entry in result["entries"]) == min(count, 10)
     assert result["ready"] and not result["refreshing"] and not result["error"]
     assert redundant == [], "on-page pins must reuse this request's authorized projection"
+    assert {item["key"]: item["sprite_index"] for item in result["entries"]} == {
+        item["key"]: item["sprite_index"] for item in head["entries"]
+    }
+    assert avatar_reads == 1
+
+
+def test_targeted_mailbox_uses_one_viewer_snapshot(monkeypatch, tmp_path, request):
+    """定向 GetMailbox 只读取一次观看者状态，保留当前用户的置顶和未读版本。"""
+    actor, ids = _conversations(monkeypatch, tmp_path, request, 2)
+    key = "resident:" + ids[0]
+    for i in range(80):
+        web_inbox.conversation_read_state.set_read(actor, f"notification:other:{i}", unread_value=True)
+    web_inbox.conversation_read_state.set_pinned(actor, key, True)
+    web_inbox.conversation_read_state.set_read(actor, key, unread_value=True)
+    calls = []
+    read_actor, mailbox_state = web_inbox.reads.read_actor, web_inbox.reads.mailbox_state
+
+    def track_actor(*args, **kwargs):
+        rows = read_actor(*args, **kwargs)
+        calls.append(("actor", len(rows)))
+        return rows
+
+    def track_mailbox(*args, **kwargs):
+        state = mailbox_state(*args, **kwargs)
+        calls.append(("mailbox", len(state["rows"])))
+        return state
+
+    monkeypatch.setattr(web_inbox.reads, "read_actor", track_actor)
+    monkeypatch.setattr(web_inbox.reads, "mailbox_state", track_mailbox)
+    monkeypatch.setattr(web_isa, "_access", lambda: SimpleNamespace(user=lambda who: {"configured": who == actor}))
+    arguments = {"user_id": actor, "related_resident_id": ids[0]}
+    mailbox = web_isa.get_user_mailbox(SimpleNamespace(caller=actor, argument=arguments.get))
+    print(json.dumps({"environment": "isolated-pg", "targeted_viewer_reads": calls}))
+    item, = mailbox["items"]
+    assert item["key"] == key and item["pinned"] and item["unread"]
+    assert item["version"] == str(item["read_revision"]) and item["read_revision"] > 0
+    assert mailbox["unread_count"] == 1
+    assert calls == [("mailbox", 81)]
 
 
 def _entry(rid):
     return {"key": "resident:" + rid, "resident_id": rid, "kind": "resident-main",
             "title": rid, "updated_at": "2026-10-01T00:00:00Z", "cursor": 7}
+
+
+def test_global_summary_counts_page_once_and_adds_only_visible_older_rows(monkeypatch):
+    """首页和角标共用分类，页外无权限、静音和已清除的未读按原规则过滤。"""
+    index = web_inbox.agent_conversation_index_backend
+    actor = "home-perf-viewer"
+    ids = [f"resident_{i:012x}" for i in range(54)]
+    visible, muted, hidden, cleared = ids[50:]
+    head = [_entry(rid) for rid in ids[:50]]
+    monkeypatch.setattr(index, "build_entries_page", lambda *a, **kw: {
+        "entries": head, "paged": True, "next_page_token": "older",
+    })
+    monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda who: [])
+    for rid in (ids[0], visible, muted, hidden, cleared):
+        web_inbox.conversation_read_state.set_read(actor, "resident:" + rid, unread_value=True)
+    web_inbox.conversation_read_state.set_muted(actor, "resident:" + muted, True)
+    web_inbox.conversation_read_state.dismiss(actor, {"resident:" + cleared: "2026-10-02T00:00:00Z"})
+    web_inbox.conversation_read_state.set_read(actor, "resident:" + cleared, unread_value=True)
+
+    def activity(who, candidates):
+        assert who == actor and set(candidates) == {visible, muted, hidden, cleared}
+        return {"residents": [{"resident_id": rid, "actor_addressed_at": "2026-10-01",
+                               "activity_at": "2026-10-01"} for rid in candidates if rid != hidden]}
+
+    monkeypatch.setattr(index, "get_society_service", lambda: SimpleNamespace(
+        resident=SimpleNamespace(list_resident_conversation_activity=activity)))
+    classified = []
+    classify = index.section_of
+
+    def track(item, **kwargs):
+        classified.append(item["key"])
+        return classify(item, **kwargs)
+
+    monkeypatch.setattr(index, "section_of", track)
+    page = native_view_isa.conversation_page(SimpleNamespace(caller=actor, arguments={}))
+    summary = page["mailbox_summary"]
+    print(json.dumps({"environment": "isolated-pg", "classifications_after_page": len(classified)}))
+    assert page["next_cursor"] == "older"
+    assert page["sections"]["conversation"] == {"count": 50, "unread_count": 1}
+    assert summary["sections"]["conversation"] == {"count": 52, "unread_count": 2}
+    assert [item["resident_id"] for item in summary["entries"]] == [ids[0], visible]
+    assert page["unread_count"] == summary["unread_count"] == 2
+    assert len(classified) <= 52
 
 
 def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):

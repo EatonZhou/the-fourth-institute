@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-function fixture(fetch) {
+function fixture(fetch, broadcast = {}) {
   const timeouts = new Map(), intervals = new Map(), streams = [], events = [];
   const delays = [];
   let seq = 0, now = 100;
@@ -23,13 +23,48 @@ function fixture(fetch) {
     setInterval: fn => {intervals.set(++seq, fn); return seq;}, clearInterval: id => intervals.delete(id)});
   window.addEventListener('portal:events-error', e => events.push(e.detail));
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_events.js'), 'utf8'), {
-    window, document, navigator: {}, URL, URLSearchParams, EventSource: Stream, AbortController,
+    window, document, navigator: {}, URL, URLSearchParams, EventSource: Stream, AbortController, ...broadcast,
     CustomEvent: DetailEvent, Date: class extends Date {static now() {return now;}},
   });
   return {streams, events, window, delays, service: window.PortalEvents,
     timeout() {const due = [...timeouts.values()]; timeouts.clear(); return Promise.all(due.map(fn => fn()));},
     stale() {now += 100_000; [...intervals.values()].forEach(fn => fn());}};
 }
+
+test('resident bursts publish one interest set, preserve owners and withdraw immediately on hide', async () => {
+  const changes = [];
+  class Channel extends EventTarget {
+    postMessage(message) { if (message.type === 'interests') changes.push(message); }
+    close() {}
+  }
+  const f = fixture(undefined, {BroadcastChannel: Channel, navigator: {locks: {request: () => new Promise(() => {})}}});
+  changes.length = 0;
+  const release = Array.from({length: 500}, (_, i) => f.service.watchResident('r' + i));
+  await Promise.resolve();
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].residentIds.length, 500);
+  const other = f.service.watchResident('r0');
+  release[0]();
+  await Promise.resolve();
+  assert.equal(changes.length, 1, 'subscription is still owned');
+  release.forEach(stop => stop());
+  f.service.watchRepo('repo_a');
+  await Promise.resolve();
+  assert.equal(changes.length, 2);
+  assert.deepEqual([...changes[1].residentIds], ['r0']);
+  assert.deepEqual([...changes[1].repoIds], ['repo_a']);
+  other();
+  f.window.document.hidden = true;
+  f.window.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(changes.length, 3);
+  assert.equal(changes.at(-1).repoIds.length + changes.at(-1).residentIds.length, 0);
+  await Promise.resolve();
+  assert.equal(changes.length, 3, 'queued publish cannot restore hidden interests');
+  f.window.document.hidden = false;
+  f.window.document.dispatchEvent(new Event('visibilitychange'));
+  assert.deepEqual([...changes.at(-1).repoIds], ['repo_a']);
+  f.service.close();
+});
 
 test('a permanently closed event transport is not reopened by the watchdog or subscription changes', () => {
   const f = fixture(); const stop = f.service.watchResident('resident_one'); f.timeout();

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-06T06:20:45Z"
+  updated_at: "2026-12-12T16:51:31Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -234,7 +234,7 @@ User bearer 调用同一个 `/api/instructions/execute`，身份是这个 User�
 
 Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea，不属于 ISA。
 
-`GetDisplayAvatar` 单项查询使用 `kind` 和 `id`。`kind=principal` 时可用 `ids` 替代 `id`，每批最多 100 个。批量结果 `items` 保留输入顺序和重复项，每项为原单项结果或 `null`。
+`GetDisplayAvatar` 单项查询使用 `kind` 和 `id`。读取主体头像默认包含标题，单项和批量查询都可以指定 `include_title=false` 跳过标题读取。`kind=principal` 时可用 `ids` 替代 `id`，每批最多 100 个。批量结果 `items` 保留输入顺序和重复项，每项为原单项结果或 `null`。
 
 ## 参数名契约
 
@@ -264,7 +264,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `DeleteWorkbenchDefinition` | `workbench_id` |
 | `GenerateWorkbench` | `request_id`、`lineage_id`、`requirements`、`title`、`workbench_id` |
 | `GetDailyNews` | `edition` |
-| `GetDisplayAvatar` | `kind`、`id`、`ids` |
+| `GetDisplayAvatar` | `kind`、`id`、`include_title`、`ids` |
 | `GetNativeWorkbench` | `name`、`panel` |
 | `GetNavigationFavoriteStatuses` | 无 |
 | `GetPortalAvatarSettings` | 无 |

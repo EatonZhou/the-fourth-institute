@@ -342,8 +342,11 @@ class LineageDataStore:
     def _lock_active_resident(connection: Any, resident_id: str) -> None:
         lineage_data_mailbox.lock_active_resident(connection, resident_id)
 
-    def lineage_listing_records(self) -> list[dict[str, Any]]:
-        return self.definitions.lineage_listing_records()
+    def lineage_listing_records(self, lineage_ids: list[str] | None = None) -> list[dict[str, Any]]:
+        return self.definitions.lineage_listing_records(lineage_ids)
+
+    def lineage_resident_counts(self, lineage_ids: list[str]) -> dict[str, int]:
+        return self.definitions.lineage_resident_counts(lineage_ids)
 
     def lineage_listing_graph_summaries(self, lineage_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         return self.definitions.lineage_listing_graph_summaries(lineage_ids)

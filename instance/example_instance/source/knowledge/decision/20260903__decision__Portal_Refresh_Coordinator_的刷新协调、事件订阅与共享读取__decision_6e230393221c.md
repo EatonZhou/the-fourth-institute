@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 19
+  number: 20
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:50Z"
+  updated_at: "2026-12-12T16:49:41Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -49,6 +49,8 @@ Portal 中的列表、状态摘要和详情需要持续反映服务端的变化�
 | 共享读取器 | 在同一页面或不同标签页之间复用相同请求和近期结果的工具，不负责页面更新。 |
 
 ## 设计点
+
+- **每批订阅变化只广播一次。** 每个标签页按 Resident 和仓库分别计数。首次订阅或最后一次释放时登记变化，在当前同步批次结束时广播最新集合。页面隐藏、关闭和续租仍立即处理。
 
 - **同一目标的快照读取由一个实例安排。** 首次加载、变更通知、手动刷新、轮询和延迟重试都进入这个实例；各目标仍可选择不同的间隔和事件范围。
 - **事件先通知，再读取。** 页面说明哪些事件与自己有关，适配器将它们转为失效通知。读取和结果应用经过协调器，与手动刷新共用并发控制。
@@ -185,7 +187,7 @@ Home 的 Notice 和运行状态、会话索引、Resident 侧栏、Lineage 面�
 - 同时支持 `BroadcastChannel` 和 Web Locks 时，一个可见顶层标签页持有 EventSource。领导标签页向 `tfi-portal-events` 广播状态和事件；跟随标签页忽略自己的广播，领导标签页忽略回送，避免环路和重复分发。缺少共享能力时，每个顶层标签页独立连接。
 - 同源 iframe 把 `connect()`、`close()`、`isConnected()`、`isLeader()`、`retry()` 和 `watchResident()` 委托给顶层窗口，并接收顶层转发的四类事件。frame 为自己登记的兴趣负责；真正卸载时释放，进入浏览器前进后退缓存时保留，并在恢复后继续使用。跨源访问失败时不代理。
 - `watchResident(resident_id)` 要求非空 Resident ID，并返回幂等释放函数。同一文档对同一 Resident 的多个消费者按引用计数合并；默认 EventSource URL 不附带 `resident_ids`，只有当前可见文档的有效兴趣才加入该参数。
-- 共享领导模式把各可见标签页发布的 Resident 兴趣求并集，由领导标签页重建唯一 EventSource。兴趣广播每 10 秒续租，45 秒没有续租的 peer 会被清除；隐藏页面立即发布空兴趣。兴趣变化以 150 毫秒合并，旧 EventSource 的迟到 open、ready、change、heartbeat 或 error 不得改变当前连接状态。
+- 共享领导模式把各可见标签页发布的 Resident 兴趣求并集，由领导标签页重建唯一 EventSource。兴趣广播每 10 秒续租，135 秒没有续租的 peer 会被清除；隐藏页面立即发布空兴趣。兴趣变化以 150 毫秒合并，旧 EventSource 的迟到 open、ready、change、heartbeat 或 error 不得改变当前连接状态。
 
 ### 共享读取器
 

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from management_common.canonical_json import canonical_json_digest
+from itertools import chain
 from typing import Any
 
+from management_common.canonical_json import canonical_json_digest
 from management_portal.society_service import get_society_service
 from management_portal.web.views import conversation_index_projection
 from management_portal.society_service.conversation import read_state as conversation_read_state
@@ -27,14 +28,29 @@ def section_of_key(key: str) -> str:
     return "conversation" if str(key).startswith(("resident:", *mailbox_sources.conversation_prefixes())) else "notification"
 
 
-def summarize_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    sections = {section: {"count": 0, "unread_count": 0} for section in ("conversation", "notification")}
-    prefixes = mailbox_sources.conversation_prefixes()
-    for entry in entries:
-        section = sections[section_of(entry, conversation_prefixes=prefixes)]
-        section["count"] += 1
-        section["unread_count"] += bool(entry.get("attention_unread", entry.get("unread")))
+def _empty_sections() -> dict[str, dict[str, int]]:
+    return {section: {"count": 0, "unread_count": 0} for section in ("conversation", "notification")}
+
+
+def _count_entry(section: dict[str, int], entry: dict[str, Any]) -> None:
+    section["count"] += 1
+    section["unread_count"] += bool(entry.get("attention_unread", entry.get("unread")))
+
+
+def _totals(sections: dict[str, dict[str, int]]) -> dict[str, Any]:
     return {"unread_count": sum(section["unread_count"] for section in sections.values()), "sections": sections}
+
+
+def summarize_entries(
+    entries: list[dict[str, Any]], *, page_sections: dict[str, dict[str, int]] | None = None,
+) -> dict[str, Any]:
+    sections = ({name: dict(counts) for name, counts in page_sections.items()}
+                if page_sections is not None else _empty_sections())
+    if entries:
+        prefixes = mailbox_sources.conversation_prefixes()
+        for entry in entries:
+            _count_entry(sections[section_of(entry, conversation_prefixes=prefixes)], entry)
+    return _totals(sections)
 
 
 def canonical_resident_cursor(actor: str, resident_id: str) -> int:
@@ -89,7 +105,7 @@ def build_entries(
 ) -> list[dict[str, Any]]:
     del review_items
     actor_id = str(actor or "").strip()
-    if not actor_id:
+    if not actor_id or resident_ids == []:
         return []
     entries = conversation_index_projection.collect_entries(
         actor=actor_id,
@@ -100,21 +116,24 @@ def build_entries(
     # A user can pin a node from its Menu before talking to it. Pins are viewer
     # state, not synthetic messages or read receipts in the conversation owner.
     present = {item.get("key") for item in entries}
-    requested = set(resident_ids) if resident_ids is not None else None
-    for key in conversation_read_state.load(actor_id).get("pinned_keys") or []:
+    if resident_ids is None:
+        pinned_keys = conversation_read_state.load(actor_id)["pinned_keys"]
+    else:
+        # Most event-driven reads already have the requested row. Only a
+        # missing target can require the synthetic pre-conversation pin.
+        missing = [f"resident:{rid}" for rid in resident_ids if f"resident:{rid}" not in present]
+        rows = conversation_read_state.read_rows(actor_id, missing) if missing else {}
+        pinned_keys = [key for key, row in rows.items() if row["pinned"]]
+    for key in pinned_keys:
         if not key.startswith("resident:") or key in present:
             continue
         resident_id = key.removeprefix("resident:")
-        if requested is not None and resident_id not in requested:
-            continue
         try:
             entries.append(conversation_index_projection.resident_pin_entry(actor_id, resident_id))
         except (KeyError, PermissionError):
             # Confirmed deletion or lost access releases the pin on the head read.
             continue
-    return normalized_entries(
-        [dict(item) for item in entries or [] if isinstance(item, dict)]
-    )
+    return normalized_entries(entries)
 
 
 def build_entries_page(
@@ -169,13 +188,14 @@ def unread_resident_entries(actor: str, read_state: dict[str, Any], *, known_key
     } for resident_id in eligible]
 
 
-def mailbox_summary(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """One compact membership projection from which all badge totals derive."""
+def mailbox_summary(entries: list[dict[str, Any]], *, page: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Count only entries outside the decorated page, keeping page totals independent."""
+    members = chain(page["entries"], entries) if page is not None else entries
     fields = ("key", "kind", "section", "resident_id", "read_revision",
               "unread", "attention_unread", "muted", "unread_mention_count", "pinned", "cursor")
     return {
-        **summarize_entries(entries),
-        "entries": [{key: item[key] for key in fields if key in item} for item in entries
+        **summarize_entries(entries, page_sections=page["sections"] if page is not None else None),
+        "entries": [{key: item[key] for key in fields if key in item} for item in members
                     if item.get("attention_unread", item.get("unread"))],
     }
 
@@ -185,6 +205,7 @@ def decorate_entries(
     read_state: object,
 ) -> dict[str, Any]:
     public_entries: list[dict[str, Any]] = []
+    sections = _empty_sections()
     prefixes = mailbox_sources.conversation_prefixes()
     own_read_state = mailbox_sources.own_read_state_prefixes()
     for raw in entries:
@@ -207,6 +228,7 @@ def decorate_entries(
         ))
         entry["read_revision"] = row["read_revision"]
         entry["dismissed_through"] = row["dismissed_through"]
+        _count_entry(sections[entry["section"]], entry)
         public_entries.append(entry)
     newest_first(public_entries, pinned_first=True)
     signature_payload = [
@@ -238,7 +260,7 @@ def decorate_entries(
     return {
         "schema": SCHEMA,
         "entries": public_entries,
-        **summarize_entries(public_entries),
+        **_totals(sections),
         "content_signature": content_signature,
         # The newest row this snapshot saw: a browser keeps a later change of
         # a conversation the summary leaves out (portal_conversation_store.js).

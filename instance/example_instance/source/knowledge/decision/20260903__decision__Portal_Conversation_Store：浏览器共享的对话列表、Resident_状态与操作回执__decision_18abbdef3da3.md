@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 45
+  number: 46
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-12T15:26:42Z"
+  updated_at: "2026-12-12T16:49:41Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -105,6 +105,8 @@ Portal 的多个页面同时显示对话相关的信息：User Mailbox（页面�
 ## Resident 协议状态层
 
 ### 运行状态只有一个来源
+
+- **订阅时一次交付已有状态。** 第二个视图订阅一组 Resident 时，一次收到已有成员的快照，后续只更新发生变化的成员。每个视图拿到独立副本。同步批量创建或释放订阅后统一检查闲置条目，保留仍有订阅、读取或提交中的条目。
 
 - **同一个 Resident 在各处显示同一份运行状态。** 是否在运行、是否排队、接单开关、排队消息数都由 Resident 协议状态层按 Resident ID 保存。Home、HATG、User Mailbox、最近 Resident 快捷入口和共享 Chat 都读取它；普通 Society 侧栏导航不显示运行状态，不从账号统计或会话索引中的旧字段推断。
 - **对话列表只组合运行状态。** 对话列表输出的条目带有 `resident_state`、`resident_state_cursor` 和 `resident_state_ready`，都来自 Resident 协议状态层，不写回列表的游标。条目中最后一次结果为失败、中断或归档时，Resident 空闲期间继续显示这个结果；Resident 开始新工作时显示当前状态。

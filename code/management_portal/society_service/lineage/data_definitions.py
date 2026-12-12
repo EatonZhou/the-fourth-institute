@@ -225,9 +225,15 @@ class LineageDefinitions:
         self.access_cache = GenerationCache(max_entries=128)
         self.snapshot_cache = GenerationCache(max_entries=64)
 
-    def lineage_listing_records(self) -> list[dict[str, Any]]:
+    def lineage_listing_records(self, lineage_ids: list[str] | None = None) -> list[dict[str, Any]]:
         with self.database.read() as connection:
-            return lineage_metadata_storage.read_many(connection)
+            return lineage_metadata_storage.read_many(connection, lineage_ids)
+
+    def lineage_resident_counts(self, lineage_ids: list[str]) -> dict[str, int]:
+        if not lineage_ids:
+            return {}
+        with self.database.read() as connection:
+            return graph_storage.resident_counts(connection, lineage_ids)
 
     def lineage_listing_graph_summaries(self, lineage_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         ids = list(dict.fromkeys(lineage_ids))

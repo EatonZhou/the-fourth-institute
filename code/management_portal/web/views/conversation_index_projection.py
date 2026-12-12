@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 from management_common.terminal_status import canonical_status_spelling
 from management_portal.web.views.conversation_completion import completion_signature
 from management_portal.society_service import get_society_service
-from management_portal.society_service.resident.avatar import get_avatar, projection_fields
+from management_portal.society_service.resident.avatar import get_avatar, projection_fields, resident_avatar_store
 from management_portal.web.http_timing import timed_call
 
 
@@ -119,6 +119,8 @@ def resident_state_snapshots(
     actor: str,
     resident_ids: list[str],
 ) -> dict[str, dict[str, Any]]:
+    if not resident_ids:
+        return {}
     payload = timed_call("portal_conv_states", get_society_service().resident.get_resident_list_states,
         resident_ids,
         actor,
@@ -170,7 +172,6 @@ def _entry(
     if str(resident_id or "").strip():
         entry["resident_id"] = str(resident_id).strip()
         entry["account_id"] = str(account_id or "").strip()
-        entry.update(projection_fields(get_avatar(entry["resident_id"])))
         entry["cursor"] = max(0, int(cursor or 0))
         normalized_intake = str(intake_state or "").strip().lower()
         if normalized_intake in {"open", "closed"}:
@@ -236,7 +237,7 @@ def resident_pin_entry(actor: str, resident_id: str) -> dict[str, Any]:
     """Project an explicitly pinned, visible Resident before any conversation exists."""
     resident = get_society_service().resident.get_resident(resident_id, actor)
     snapshot = get_society_service().resident.get_resident_state(resident_id, actor)
-    return _entry(
+    entry = _entry(
         key=f"resident:{resident_id}",
         title=resident.get("title") or resident_id,
         subtitle=resident.get("lineage_title") or resident.get("lineage_id") or "Resident",
@@ -251,12 +252,16 @@ def resident_pin_entry(actor: str, resident_id: str) -> dict[str, Any]:
         account_id=resident.get("account"),
         intake_state=(snapshot.get("state") or {}).get("intake_state", "open"),
     )
+    entry.update(projection_fields(get_avatar(resident_id)))
+    return entry
 
 
 def lineage_human_notification_entries(
     actor: str,
     lineage_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
+    if lineage_ids is not None and not lineage_ids:
+        return []
     actor_id = str(actor or "").strip()
     payload = timed_call("portal_conv_notifications", get_society_service().lineage.list_lineage_human_notifications,
         actor_id,
@@ -303,6 +308,26 @@ def has_mailbox_activity(resident: dict[str, Any]) -> bool:
     """The viewer spoke here or received a message here."""
     return bool(activity_timestamp(resident.get("actor_last_user_message_at"))
                 or activity_timestamp(resident.get("actor_addressed_at")))
+
+
+def _attach_resident_avatars(entries: list[dict[str, Any]]) -> None:
+    """Read existing bindings together, allocating only for actual Mailbox rows."""
+    ids = list(dict.fromkeys(entry["resident_id"] for entry in entries))
+    bindings = {}
+    if len(ids) > 1:
+        try:
+            bindings = resident_avatar_store().display_many(ids)
+        except (OSError, ValueError):
+            # Isolate invalid identities and unavailable bindings as on a single read.
+            pass
+    fields = {}
+    for rid in ids:
+        avatar = bindings.get(rid, {}).get("avatar")
+        # The public batch read never assigns a default. Leave that to the
+        # avatar owner's locked first-use path, including its concurrent recheck.
+        fields[rid] = projection_fields(avatar if avatar is not None else get_avatar(rid))
+    for entry in entries:
+        entry.update(fields[entry["resident_id"]])
 
 
 def resident_entries(
@@ -428,6 +453,7 @@ def resident_entries(
                     intake_state=(resident_state or {}).get("intake_state", "open"),
                 )
             )
+    _attach_resident_avatars(entries)
     return entries
 
 

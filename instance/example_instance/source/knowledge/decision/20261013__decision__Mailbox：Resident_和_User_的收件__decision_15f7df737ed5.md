@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 88
+  number: 90
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-12-06T05:39:36Z"
+  updated_at: "2026-12-12T16:49:41Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -259,6 +259,8 @@ Mailbox 的历史分组查询从消息 ID 索引定位源 Segment，再沿 `mess
 - 紧急注入的时机、等待协作者答复、工作结束后自动回复所有相关方，都保持现状。群体输入仍在会话内产生回复，并保留每个成员与回复的关联。
 
 ## 第二部分：User Mailbox
+
+- **首屏和角标共用本次读取。** 计算分区和未读数时复用首屏内已经归类的会话。同一批会话按当前用户读取置顶状态，批量读取已有的 Resident 头像，只有缺少头像的成员才进入原有的分配流程。
 
 User Mailbox 是 Portal 每个页面边缘的浮动入口，入口提示为“我的 Mailbox”，展开后的面板标题为“Mailbox”。用户不用先进入 Society 页面，就能看到自己参与过的 Resident 对话、Resident 发给自己的消息、发给自己的通知、Notice Board 中提到自己的帖子和自己所在的聊天室，知道哪些正在运行、哪些失败了、哪些有了新结果还没看，并点击卡片回到对应位置。Mailbox 统一显示对话、通知和 @ 提及；个人待办通过独立的“To Do”按钮打开，不再放在 Mailbox 内切换栏目。Resident 节点对话框和 Resident Menu 里的 Mailbox 页显示的是那个 Resident 的 Mailbox，与“我的 Mailbox”不是同一个。
 

@@ -27,7 +27,7 @@ export default window.PortalUserAvatar ??= (() => {
   let viewer = window.PortalIdentity?.username?.() || window.__PORTAL_IDENTITY_BOOTSTRAP__?.username || "";
   const MAX_BATCH = 100;
 
-  function readPortraits(principals) {
+  function readPortraits(principals, cache = portraits) {
     const entries = new Map();
     const unread = [];
     function read(ids) {
@@ -35,7 +35,7 @@ export default window.PortalUserAvatar ??= (() => {
       const args = single ? {id: ids[0]} : {ids};
       const result = window.PortalInstructionClient.execute("GetDisplayAvatar", {kind: "principal", include_title: false, ...args});
       ids.forEach((id, index) => {
-        const entry = {at: Date.now(), avatar: portraits.get(id)?.avatar};
+        const entry = {at: Date.now(), avatar: cache.get(id)?.avatar};
         entry.promise = result.then(response => {
           if (!single && (!Array.isArray(response?.items) || response.items.length !== ids.length || !response.items[index])) {
             throw new Error("Missing avatar result");
@@ -53,18 +53,26 @@ export default window.PortalUserAvatar ??= (() => {
           throw error;
         });
         entries.set(id, entry);
-        portraits.set(id, entry);
-        if (portraits.size > 200) portraits.delete(portraits.keys().next().value);
+        cache.set(id, entry);
+        if (cache.size > 200) cache.delete(cache.keys().next().value);
       });
     }
     for (const id of principals) {
-      const cached = portraits.get(id);
+      const cached = cache.get(id);
       if (cached && Date.now() - cached.at < FRESH_MS) entries.set(id, cached);
       else if (cached?.at === 0) read([id]); // Recover each failed slot with its original single-item semantics.
       else unread.push(id);
     }
     for (let start = 0; start < unread.length; start += MAX_BATCH) read(unread.slice(start, start + MAX_BATCH));
     return entries;
+  }
+
+  // Directory refreshes request fresh portraits without modifying Chat's
+  // cache or inheriting its failed-slot retries.
+  async function readMany(principals) {
+    const entries = readPortraits(new Set(principals), new Map());
+    return new Map(await Promise.all(Array.from(entries, async ([id, entry]) =>
+      [id, await entry.promise.catch(() => null)])));
   }
 
   function sameAvatar(left, right) {
@@ -171,5 +179,5 @@ export default window.PortalUserAvatar ??= (() => {
     });
     bind(document);
   });
-  return Object.freeze({markup, bind, messageAvatarHtml});
+  return Object.freeze({markup, bind, messageAvatarHtml, readMany});
 })();

@@ -86,18 +86,25 @@
   function touchStore(store) {
     stores.delete(store.residentId);
     stores.set(store.residentId, store);
-    trimStores(store);
+    scheduleTrim();
   }
 
-  function trimStores(retainedStore = null) {
-    while (stores.size > MAX_CACHED_RESIDENTS) {
-      const candidate = [...stores.values()].find(item => (
-        item !== retainedStore && item.refCount === 0 && item.stateRefCount === 0 && item.inputListeners.size === 0
-          && !item.stateReadCount && !item.stateLoading && !item.loading && !item.submissions.size
-      ));
-      if (!candidate) break;
-      candidate.dispose();
-    }
+  // Let callers acquire their references before reclaiming idle stores.
+  // A whole roster needs at most one oldest-first pass per turn.
+  let trimScheduled = false;
+  function scheduleTrim() {
+    if (trimScheduled || stores.size <= MAX_CACHED_RESIDENTS) return;
+    trimScheduled = true;
+    Promise.resolve().then(() => {
+      for (const item of stores.values()) {
+        if (stores.size <= MAX_CACHED_RESIDENTS) break;
+        if (!item.refCount && !item.stateRefCount && !item.inputListeners.size
+            && !item.stateReadCount && !item.stateLoading && !item.loading && !item.submissions.size) {
+          item.dispose();
+        }
+      }
+      trimScheduled = false;
+    });
   }
 
   function submissionReceiptId(acknowledgement, residentId) {
@@ -660,13 +667,12 @@
     subscribeState(listener) {
       this.stateListeners.add(listener);
       this.stateRefCount += 1;
-      touchStore(this);
       this.startStream();
       if (this.stateProjection && this.stateSnapshotLoaded) {
         listener({
           type: "snapshot",
           resident_id: this.residentId,
-          state: clone(this.stateProjection),
+          state: this.stateProjection,
           cursor: Number(this.stateCursor || 0),
         });
       }
@@ -706,10 +712,13 @@
     }
 
     emitState(value) {
+      if (!this.stateListeners.size) return;
+      // Only internal projections subscribe here. State is replaced as a
+      // unit. Copy at the public listener/read boundary, once per result.
       const update = {
         ...value,
         resident_id: this.residentId,
-        state: clone(this.stateProjection || {}),
+        state: this.stateProjection || {},
         cursor: Number(this.stateCursor || 0),
       };
       for (const listener of this.stateListeners) {
@@ -958,6 +967,7 @@
 
     stopStream() {
       releaseEventStream(this);
+      scheduleTrim();
     }
 
     startStream() {
@@ -1597,13 +1607,14 @@
           });
         }
       }
-      return Object.fromEntries(ids.filter(residentId => !selected.get(residentId).stateSnapshotUnavailable).map(residentId => [
-        residentId,
-        clone(selected.get(residentId).stateProjection || {}),
-      ]));
+      const states = Object.create(null);
+      for (const [id, store] of selected) {
+        if (!store.stateSnapshotUnavailable) states[id] = store.stateProjection || {};
+      }
+      return states;
     } finally {
       for (const store of selected.values()) store.stateReadCount -= 1;
-      trimStores();
+      scheduleTrim();
     }
   }
 
@@ -1671,6 +1682,8 @@
       this.retryResidentIds.clear();
       this.loadingResidentIds = new Set(targets);
       this.batching = true;
+      this.batchChanges = this.delivery === "delta" && targets.length < this.residentIds.length
+        ? new Set(targets) : null;
       const loading = loadResidentStateSnapshots(targets, {
         force, includeViewerState: this.includeViewerState,
         readObservation: { consumer: this.readConsumer, reader_id: this.readerId, reasons: [...reasons] },
@@ -1680,14 +1693,17 @@
           // A target's invalidation does not invalidate its peers. Preserve
           // their current projections, including updates received during this read.
           for (const residentId of targets) {
-            if (Object.hasOwn(states, residentId)) this.states[residentId] = clone(states[residentId]);
+            if (Object.hasOwn(states, residentId)) this.states[residentId] = states[residentId];
             else delete this.states[residentId];
           }
           this.batching = false;
-          this.emit({ type: "snapshot" });
-          return clone(this.states);
+          const changed = this.batchChanges;
+          this.batchChanges = null;
+          this.emit({ type: "snapshot", ...(changed ? { changedResidentIds: [...changed] } : {}) });
+          return this.states;
         }).catch(error => {
           this.batching = false;
+          this.batchChanges = null;
           this.emit({ type: "error", error });
           this.scheduleRetry(error, reasons, targets);
           throw error;
@@ -1725,12 +1741,17 @@
 
     start(listener, options = {}) {
       this.listener = listener;
+      // subscribeState replays a cached row synchronously. Expose a coherent
+      // roster once, instead of every successively longer prefix.
+      this.batching = true;
       this.subscriptions = this.residentIds.map(residentId => {
         const store = residentStore(residentId);
         const unsubscribe = store.subscribeState(update => this.onStateUpdate(update));
         const releaseObservation = observeConsumer(store, "state", { consumer: this.readConsumer });
         return () => { releaseObservation(); unsubscribe(); };
       });
+      this.batching = false;
+      if (Object.keys(this.states).length) this.emit({ type: "snapshot" });
       if (options.load !== false) this.load({ ...options, reasons: ["subscription"] }).catch(() => {});
       return this;
     }
@@ -1765,7 +1786,8 @@
         return;
       }
       if (update.type === "unavailable") delete this.states[residentId];
-      else this.states[residentId] = clone(update?.state || {});
+      else this.states[residentId] = update?.state || {};
+      this.batchChanges?.add(residentId);
       if (!this.batching) this.emit({ type: update.type, event: clone(update?.event), changedResidentIds: [residentId] });
     }
   }
@@ -1814,7 +1836,7 @@
     const collection = new ResidentStateProjection(residentIds, options);
     collection.start(listener, options);
     return {
-      load: options => collection.load(options),
+      load: options => collection.load(options).then(clone),
       states: () => clone(collection.states),
       destroy: () => collection.destroy(),
     };

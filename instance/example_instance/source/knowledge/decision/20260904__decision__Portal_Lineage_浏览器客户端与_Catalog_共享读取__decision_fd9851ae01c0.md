@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 44
+  number: 45
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:49Z"
+  updated_at: "2026-12-12T16:49:42Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -64,6 +64,8 @@ HTTP 路由将同一个已认证 actor 传给 Society、Resident、Workspace、�
 - **最大缓存年龄**：目录值可以直接复用的时间，默认 15 秒。调用方传入 `maxAgeMs` 可以改变它，传入 `force: true` 可以跳过新鲜值重新读取。
 
 ## Lineage 客户端
+
+- **工作台目录只读取绑定的团队。** `listLineageTeams` 对标识去重，每批最多 128 个，使用 `GetLineageDirectory.team_lineage_ids` 查询。服务端先按调用者的可见范围和读取权限筛选，再返回标识、标题、负责人和节点数。目录按批获取负责人的头像，无需逐一读取标题。
 
 - **每项 Lineage 修改都是一条具名指令。** 例如修改元数据调用 `UpdateLineage`，在画布上新建节点调用 `CreateResident`，从节点 Fork 调用 `ForkResident`，批量删除选中的对象调用 `ApplyLineageChanges`，组件、连线、运行控制和工作区交接分别调用对应的 Lineage 定义与运行指令（decision_4637ca4a69e2、decision_68215b3a825b）。指令经 `PortalInstructionClient` 提交到 `/api/instructions/execute`（decision_daba6706a788）。
 - **图修改默认返回指令结果与重读的 Lineage。** `mutate` 默认在指令完成后用 `GetLineage` 重读，把结果放在 `lineage` 字段中；删除 Lineage、跨 Lineage 移动等明确指定 `reload: false` 的操作直接返回指令结果，布局更新也有独立回执。已提交后重读失败时，错误保留 `committedMutation` 中的指令名和结果，页面据此区分写入成功与刷新失败，不重放已完成的写入。Lineage 定义读取按 Function Block ID 稳定排列 `function_blocks`。相同定义重复读取时，数据库返回行的物理顺序不改变刷新签名。
