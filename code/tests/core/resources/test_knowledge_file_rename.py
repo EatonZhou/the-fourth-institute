@@ -182,14 +182,19 @@ def test_detail_capability_and_revoked_retry(file_service, permissions, monkeypa
     rid = items[0]["resource_id"]
     permissions.grant(ACTOR, "AlignMe")
     assert resource_views.knowledge_detail(rid, service=service, actor=ACTOR)["can_edit"] is True
-    with monkeypatch.context() as patch:
-        patch.setattr(index, "project_relocated", Mock(side_effect=OSError("injected projection failure")))
-        assert invoke(service, rid, operation_id="revoke")["status"] == "partial"
     real = move.permission_system.permitted_ids
     def deny_write(actor, instruction, parameter, ids):
         return set() if instruction == "UpdateKnowledgeFileName" else real(actor, instruction, parameter, ids)
+    with monkeypatch.context() as patch:
+        patch.setattr(move.permission_system, "permitted_ids", deny_write)
+        assert resource_views.knowledge_detail(rid, service=service, actor=ACTOR)["can_edit"] is False
+    with monkeypatch.context() as patch:
+        patch.setattr(index, "project_relocated", Mock(side_effect=OSError("injected projection failure")))
+        assert invoke(service, rid, operation_id="revoke")["status"] == "partial"
+    # The registry has committed the new path, but the index still names the old file.
+    with pytest.raises(ResourceVersionConflict):
+        resource_views.knowledge_detail(rid, service=service, actor=ACTOR)
     monkeypatch.setattr(move.permission_system, "permitted_ids", deny_write)
-    assert resource_views.knowledge_detail(rid, service=service, actor=ACTOR)["can_edit"] is False
     with pytest.raises(PermissionError):
         invoke(service, rid, operation_id="revoke")
     assert Path(records[0]["path"]).exists()  # no unauthorized retry cleanup
