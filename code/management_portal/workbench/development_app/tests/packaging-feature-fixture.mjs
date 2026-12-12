@@ -1,14 +1,27 @@
+import {execFileSync} from 'node:child_process';
+
+// Persisted drafts enter the browser after the release-state migration.
+export function migrateReleaseFixture(draft) {
+  const script = [
+    'import json, sys',
+    'from scripts.migrate_release_state import snapshot',
+    'print(json.dumps(snapshot(json.load(sys.stdin), preference=True)))',
+  ].join('\n');
+  const output = execFileSync(process.env.PROJECTION_TEST_PYTHON || 'python3', ['-c', script], {
+    cwd: new URL('../../../../', import.meta.url),
+    input: JSON.stringify(draft),
+    encoding: 'utf8',
+  });
+  return JSON.parse(output);
+}
+
 // Controlled release-service contract for page tests, not production defaults.
 export function resolveFeatureFixture(snapshot={}){
- const features=[...['chatroom','model_request_timing','wall_scheduling','telepus','tau','test_framework','test_view','projects','society_templates'].map(id=>({id,title:id,initial_default:false,default_source:'fixture:init',code_requires:id==='tau'||id==='test_view'?['test_framework']:[],system_flow_ids:id==='model_request_timing'?['fbi_111111111111']:[]})),{id:'flow:resident_111111111111',title:'实际成员',initial_default:null,default_source:'fixture:unset',code_requires:[],system_flow_ids:['resident_111111111111']}];
+ const features=[...['chatroom','model_request_timing','telepus','tau','test_framework','test_view','projects','society_templates'].map(id=>({id,title:id,initial_default:false,default_source:'fixture:init',code_requires:id==='tau'||id==='test_view'?['test_framework']:[],system_flow_ids:id==='model_request_timing'?['fbi_111111111111']:[]})),{id:'flow:resident_111111111111',title:'实际成员',initial_default:null,default_source:'fixture:unset',code_requires:[],system_flow_ids:['resident_111111111111']}];
  features.push({id:'permission_system',title:'权限系统',mandatory:true,initial_default:null,default_applicable:false,kind:'code_support',default_source:'fixture:init',code_requires:[],system_flow_ids:[]});
+ features.find(f=>f.id==='model_request_timing').title='模型请求时间记录';
  features.find(f=>f.id==='test_view').projection_builtin='test';
- let request=snapshot.feature_states;
- if(!request){request=Object.fromEntries(Object.entries(snapshot.optional_features||{}).map(([id,included])=>[id,{included,default_enabled:null}]));
-  for(const [group,label,id] of [['tests','TAU 功能','tau'],['tests','测试框架','test_framework'],['tools','Telepus','telepus']])request[id]={included:snapshot.categories?.[group]?.includes(label)||false,default_enabled:null};
-  for(const [id,key] of [['projects','projects_page'],['test_view','test_view']])if(typeof snapshot[key]==='boolean')request[id]={included:snapshot[key],default_enabled:null};
-  for(const f of snapshot.system_lineage?.selected||[])request['flow:'+f.id]={included:true,default_enabled:null};
- }
+ const request=snapshot.feature_states||{};
  const states=Object.fromEntries(features.map(f=>{const r=request[f.id]||{};return [f.id,{included:f.mandatory||r.included===true,requested_included:r.included??null,default_enabled:r.default_enabled??null,resolved_default_enabled:(f.mandatory||r.included===true)?(r.default_enabled??f.initial_default):null,default_source:r.default_enabled==null?f.default_source:'explicit',readiness:r.included?'ready':'not_included',code_required_by:[],runtime_required_by:[],missing_requirements:[]}];}));
  const testProjection='workbench_aaaaaaaaaaaa';
  const manualTest=snapshot.projections?.some(p=>p.id===testProjection);

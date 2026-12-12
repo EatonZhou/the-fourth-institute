@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
-import {resolveFeatureFixture} from './packaging-feature-fixture.mjs';
+import {migrateReleaseFixture,resolveFeatureFixture} from './packaging-feature-fixture.mjs';
 const require=createRequire(import.meta.url),{chromium}=require('../../../features/test_framework/tau_runtime/node_modules/playwright');
 const code=await build({stdin:{contents:"export {featureStateEditor} from './src/packaging/feature-states.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'FeatureUI',write:false});
 const browser=await chromium.launch({headless:true});
@@ -10,11 +10,11 @@ try{
  const page=await browser.newPage();await page.exposeFunction('resolveFeatures',resolveFeatureFixture);
  await page.setContent('<main><label><input id="a" type="checkbox">计时 A</label><label><input id="b" type="checkbox">计时 B</label><section></section><div class="packagingSelections"><div class="packagingSelectedInstance"><span>很长的资源名称 resource_111111111111</span><small>所属Project</small><button class="portalButton">移除实例</button></div></div></main>');
  await page.addStyleTag({content:await readFile('src/packaging/style.css','utf8')});await page.addScriptTag({content:code.outputFiles[0].text});
- await page.evaluate(async()=>{
-  window.controller=new AbortController();window.saved={optional_features:{model_request_timing:true}};
+ await page.evaluate(async draft=>{
+  window.controller=new AbortController();window.saved=draft;
   window.editor=FeatureUI.featureStateEditor(document.querySelector('section'),{sdk:{release:async(_,args)=>resolveFeatures(args.arguments.snapshot)},signal:controller.signal,value:saved,getSnapshot:()=>saved,onChange:()=>{saved={...saved,...editor.read()};}});
   editor.bind('model_request_timing',document.querySelector('#a'),'计时 A');editor.bind('model_request_timing',document.querySelector('#b'),'计时 B');await editor.ready();
- });
+ },migrateReleaseFixture({optional_features:{model_request_timing:true}}));
  // Permission checks are included in every installation.
  await page.evaluate(()=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.id='permission';label.append(input,'权限系统');document.querySelector('main').append(label);editor.bind('permission_system',input,'权限系统');});
  const permission=page.locator('#permission'),permissionDefault=page.getByLabel('安装后默认开启 · 权限系统',{exact:true});
@@ -31,26 +31,24 @@ try{
  await page.waitForFunction(()=>document.body.textContent.includes('Runtime dependency explicitly disabled'));
  assert.match(await page.evaluate(async()=>{try{await editor.validate();return '';}catch(e){return e.message;}}),/冲突/);
  for(const width of [1100,400]){await page.setViewportSize({width,height:700});const row=await page.locator('.packagingSelectedInstance').boundingBox(),button=await page.getByRole('button',{name:'移除实例',exact:true}).boundingBox(),name=await page.locator('.packagingSelectedInstance>span').boundingBox();assert(button.x>=name.x+name.width);assert(button.x+button.width<=row.x+row.width+1);assert.equal(Math.round(button.y),Math.round(name.y));}
- await page.evaluate(async()=>{
-  const root=document.createElement('section');root.id='migration';document.body.append(root);
-  const legacy={projects_page:true};
-  window.legacyEditor=FeatureUI.featureStateEditor(root,{sdk:{release:async()=>{const result=await resolveFeatures(legacy);result.resolution.states.projects.requested_included=null;return result;}},signal:controller.signal,value:legacy,getSnapshot:()=>legacy,onChange:()=>{}});
-  const input=document.createElement('input');input.type='checkbox';input.id='legacy-project';input.checked=true;root.append(input);legacyEditor.bind('projects',input,'旧Projects');
-  await legacyEditor.ready();
- });
- await page.evaluate(async()=>{
-  const root=document.createElement('section');document.body.append(root);let calls=0;
-  const legacy={projects_page:true,test_view:false,optional_features:{model_request_timing:true}};
-  window.migratedEditor=FeatureUI.featureStateEditor(root,{sdk:{release:async(_,args)=>{calls++;const result=await resolveFeatures(args.arguments.snapshot);if(!args.arguments.snapshot.feature_states){result.resolution.states.projects.requested_included=null;result.resolution.states.test_view.requested_included=null;}return result;}},signal:controller.signal,value:legacy,getSnapshot:()=>legacy,onChange:()=>{}});
-  await migratedEditor.ready();window.migrationCalls=calls;
- });
- assert.equal(await page.evaluate(()=>migrationCalls),2);
- assert.deepEqual(await page.evaluate(()=>migratedEditor.read().feature_states.projects),{included:true,default_enabled:null});
- assert.deepEqual(await page.evaluate(()=>migratedEditor.read().feature_states.test_view),{included:false,default_enabled:null});
- assert.equal(await page.evaluate(()=>migratedEditor.read().feature_states.model_request_timing.included),true);
- assert.match(await page.locator('#migration').innerText(),/保留原选择/);assert(await page.locator('#legacy-project').isChecked());
- assert.deepEqual(await page.evaluate(()=>legacyEditor.read()),{});
- assert.match(await page.evaluate(async()=>{try{await legacyEditor.validate();return '';}catch(e){return e.message;}}),/尚未被服务迁移/);
+ const migrated=migrateReleaseFixture({projects_page:true,test_view:false,optional_features:{model_request_timing:true}});
+ await page.evaluate(async draft=>{
+  const root=document.createElement('section');document.body.append(root);
+  window.resolutionCalls=0;
+  window.migratedEditor=FeatureUI.featureStateEditor(root,{
+   sdk:{release:async(_,args)=>{resolutionCalls++;return window.invalidResolution?{}:resolveFeatures(args.arguments.snapshot);}},
+   signal:controller.signal,value:draft,getSnapshot:()=>draft,onChange:()=>{},
+  });
+  await migratedEditor.ready();
+ },migrated);
+ assert.equal(await page.evaluate(()=>resolutionCalls),1);
+ const before=await page.evaluate(()=>migratedEditor.read());
+ assert.deepEqual(before.feature_states.projects,{included:true,default_enabled:null});
+ assert.deepEqual(before.feature_states.test_view,{included:false,default_enabled:null});
+ assert.equal(before.feature_states.model_request_timing.included,true);
+ await page.evaluate(()=>{window.invalidResolution=true;});
+ await assert.rejects(()=>page.evaluate(()=>migratedEditor.validate()),/功能目录或解析结果缺失/);
+ assert.deepEqual(await page.evaluate(()=>migratedEditor.read()),before);
  // Code support has no runtime switch; preserve historical intent across edits/reload.
  await page.evaluate(async()=>{
   const root=document.createElement('section');root.id='code-support';document.body.append(root);

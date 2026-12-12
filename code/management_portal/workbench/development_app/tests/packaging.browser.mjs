@@ -1,4 +1,4 @@
-import {resolveFeatureFixture} from './packaging-feature-fixture.mjs';
+import {migrateReleaseFixture,resolveFeatureFixture} from './packaging-feature-fixture.mjs';
 // Real Chromium interaction test; SDK transport is controlled to exercise
 // accepted-but-response-lost and failed/completed inputs without publishing.
 import assert from 'node:assert/strict';
@@ -306,8 +306,8 @@ try {
   await page.getByText('清单已保存',{exact:true}).waitFor(); await open();
   assert.deepEqual(stored.checklist.projects,[{id:'AI员工'}]);
   assert.deepEqual(withoutSystem(stored.checklist.lineages),[{id:'lineage_8794980b1bb7',project_id:'AI员工',history:true,workspace:workspaceOptions()}]);
-  assert.equal(Object.hasOwn(stored.checklist.categories,'base'),false);
-  assert.equal(stored.checklist.projects_page,false);
+  assert.equal(Object.hasOwn(stored.checklist,'categories'),false);
+  assert.equal(stored.checklist.feature_states.projects.included,false);
   assert.equal(await page.getByLabel('版本名称',{exact:true}).inputValue(),'v-browser');
   assert.equal(await sourceSelect.inputValue(),'other');
   assert.equal(await page.getByLabel('源码目录或仓库地址',{exact:true}).inputValue(),'/release/source');
@@ -351,6 +351,7 @@ try {
   const original={key:'packaging:workbench_75b51c00005e:v-legacy',version:'v-legacy',text:originalText};
   ledger.set(original.key,original.text);
   stored={checklist:{version:'v-legacy',source:'/src',destination:'/out',categories:{base:['Home','旧自定义服务'],business:['Projects'],tests:['Test Workbench','公开版本测试用例','额外用例']},attachment_descriptions:{tests:'  仅安装路径\n保留用例范围  '},lineages:[{id:'lineage_8794980b1bb7',history:true}]},submission:structuredClone(original)};
+  stored.checklist=migrateReleaseFixture(stored.checklist);
   await open();assert.equal(deliveries,1);assert.deepEqual(stored.submission,original);
   const testsGroup=page.getByRole('group',{name:'测试',exact:true}),projectionsGroup=page.getByRole('group',{name:'关联投影',exact:true});
   assert.equal(await testsGroup.getByLabel('Test Workbench',{exact:true}).count(),0);
@@ -359,15 +360,15 @@ try {
   assert.match(await testsGroup.getByLabel('测试其他内容',{exact:true}).inputValue(),/  仅安装路径\n保留用例范围  \n额外用例/);
   await page.getByText('原 Test Workbench 选择待核对：',{exact:false}).waitFor();
   await projectionsGroup.getByLabel('测试工作台',{exact:true}).check();
-  const optionalGroup=page.getByRole('group',{name:'可选功能',exact:true});
+  const optionalGroup=page.locator('.packagingOptionalArea');
   const timing=optionalGroup.getByLabel('模型请求时间记录',{exact:true});
   assert.equal(await timing.evaluate(input=>input.indeterminate),true);
   await timing.check();
   const timingDefault=optionalGroup.getByLabel('安装后默认开启 · 模型请求时间记录',{exact:true});
   await timingDefault.selectOption('false');await timing.uncheck();
-  await optionalGroup.getByLabel('TAU 功能',{exact:true}).check();
-  await optionalGroup.getByLabel('Telepus',{exact:true}).check();
-  assert.equal(await testsGroup.getByLabel('TAU 功能',{exact:true}).count(),0);
+  await testsGroup.getByLabel('TAU 功能',{exact:true}).check();
+  await page.getByRole('group',{name:'工具',exact:true}).getByLabel('Telepus',{exact:true}).check();
+  assert.equal(await page.getByLabel('TAU 功能',{exact:true}).count(),1);
   assert.equal(await page.getByLabel('Telepus',{exact:true}).count(),1);
   assert.equal(await sourceSelect.inputValue(),'other');
   assert.equal(await page.getByLabel('源码目录或仓库地址',{exact:true}).inputValue(),'/src');
@@ -375,13 +376,13 @@ try {
   assert.equal(await page.locator('[data-lineage-id="lineage_8794980b1bb7"]').getByLabel('保留经历',{exact:true}).isChecked(),true);
   assert.equal(await page.getByLabel('Other',{exact:true}).isChecked(),false);
   assert.equal(await page.getByLabel('Projects 页面',{exact:true}).isChecked(),true);
-  assert.match(await page.getByLabel('补充说明',{exact:true}).inputValue(),/待核对，未列为固定包含[\s\S]*旧自定义服务/);
+  assert.match(await page.getByLabel('补充说明',{exact:true}).inputValue(),/旧自定义服务/);
   await page.getByRole('button',{name:'保存清单',exact:true}).click();await page.getByText('清单已保存',{exact:true}).waitFor();
   assert.equal(stored.checklist.lineages[0].project_id,'AI员工');assert.deepEqual(stored.submission,original);
-  assert.equal(stored.checklist.test_view,true);assert.equal(stored.checklist.pending_test_view,false);
-  assert.ok(stored.checklist.categories.tests.includes('TAU 功能'));
-  assert.ok(stored.checklist.categories.tools.includes('Telepus'));
-  assert.deepEqual(stored.checklist.optional_features,{model_request_timing:false});
+  assert.equal(stored.checklist.feature_states.test_view.included,true);assert.equal(stored.checklist.pending_test_view,false);
+  assert.equal(stored.checklist.feature_states.tau.included,true);
+  assert.equal(stored.checklist.feature_states.telepus.included,true);
+  assert.equal(Object.hasOwn(stored.checklist,'optional_features'),false);
   assert.deepEqual(stored.checklist.feature_states.model_request_timing,{included:false,default_enabled:false});
   assert.deepEqual(stored.checklist.projections.map(p=>p.id),[testProjection]);
   await projectionsGroup.getByLabel('测试工作台',{exact:true}).uncheck();
@@ -396,7 +397,7 @@ try {
   assert.deepEqual(stored.checklist.projections.map(p=>p.id),[testProjection]);
   await open();
   assert.equal(await projectionsGroup.getByLabel('测试工作台',{exact:true}).isChecked(),true);
-  assert.equal(await optionalGroup.getByLabel('TAU 功能',{exact:true}).isChecked(),true);
+  assert.equal(await testsGroup.getByLabel('TAU 功能',{exact:true}).isChecked(),true);
   assert.equal(await timing.isChecked(),false);assert.equal(await timingDefault.inputValue(),'false');assert.equal(await timingDefault.isDisabled(),true);
   assert.equal(await timing.evaluate(input=>input.indeterminate),false);
   assert.deepEqual(stored.submission,original);
@@ -425,8 +426,8 @@ try {
   await page.getByRole('button',{name:'保存清单',exact:true}).click();await page.getByText('清单已保存',{exact:true}).waitFor();
   assert.deepEqual(stored.checklist.system_lineage.selected,[]);assert.deepEqual(stored.checklist.permission_selection.schemes,[]);
   assert.equal(await page.getByText('原 Test Workbench 选择待核对：',{exact:false}).count(),0);
-  assert.equal(stored.checklist.projects_page,true);
-  assert.equal(Object.hasOwn(stored.checklist.categories,'base'),false);
+  assert.equal(stored.checklist.feature_states.projects.included,true);
+  assert.equal(Object.hasOwn(stored.checklist,'categories'),false);
   assert.equal(stored.checklist.themes,null);
   assert.match(stored.checklist.notes,/旧自定义服务/);
   await page.getByText('以前投递的任务',{exact:true}).click();
@@ -442,6 +443,7 @@ try {
   // Current registry, resource instances, and both projection entry points.
   const oldWorkspace={type:'workspace',instances:['workspace_111111111111'],description:'  原有 Workspace 范围\n不推断  '};
   projectionsEnabled=true;stored={checklist:{version:'v-selection',source:'Release',destination:'/out',resource_types:[oldWorkspace],legacy_selections:[{category:'business',value:'Article'}],categories:{business:['Paper','Projects'],projections:['旧投影文字'],data:[' 原始旧说明 ']}}};
+  stored.checklist=migrateReleaseFixture(stored.checklist);
   await open();
   assert.equal(await page.getByRole('group',{name:'旧清单待核对内容',exact:true}).count(),0);
   assert.equal(await page.getByText('business：Paper',{exact:true}).count(),0);
@@ -573,7 +575,7 @@ try {
   assert.deepEqual(selection.resource_types.find(v=>v.type==='paper').ownership.paper_111111111111.project_ids,['AI员工']);
   assert.match(selectedRun.request_text,/已选资源实例自动带出其真实所属 Project/);
   assert.deepEqual(selection.resource_types.find(v=>v.type==='repo').instances,[]);
-  assert.equal(selection.projections[0].dependencies.length,2);assert.equal(selection.projects_page,false);
+  assert.equal(selection.projections[0].dependencies.length,2);assert.equal(selection.feature_states.projects.included,false);
   assert.equal(Object.hasOwn(selection,'legacy_selections'),false);assert.equal(selection.attachment_descriptions.docs,words);
   assert.equal(Object.hasOwn(stored.checklist,'legacy_selections'),false);
   assert.deepEqual(selection.pending_workspace_selections,[oldWorkspace]);
@@ -584,6 +586,7 @@ try {
   assert.deepEqual(errors,[]);
   const documentSubmission={key:'legacy-docs',version:'legacy',text:'原历史文档请求',message_id:'msg_packaging_test'};
   stored={submission:structuredClone(documentSubmission),checklist:{version:'v-documents',source:'Release',destination:'/out',categories:{docs:['规范索引','原自定义说明']},attachment_descriptions:{docs:' 原范围 '}}};
+  stored.checklist=migrateReleaseFixture(stored.checklist);
   await open();
   const spec=page.getByRole('group',{name:'SPEC.md',exact:true}),improve=page.getByRole('group',{name:'IMPROVE.md',exact:true});
   assert.equal(await page.getByLabel('规范索引',{exact:true}).count(),0);
@@ -639,6 +642,7 @@ try {
   // New dependency/Device/template behavior retains the previous submission.
   const deviceLegacy={type:'device',instances:['device_111111111111'],description:'  原设备范围\n ',ownership:{device_111111111111:{project_ids:['DeviceOnly'],verified:true}}};
   stored={checklist:{version:'v-v49',source:'Dev',destination:'/out',resource_types:[deviceLegacy],categories:{docs:['许可证与第三方声明']}},submission:structuredClone(documentSubmission)};
+  stored.checklist=migrateReleaseFixture(stored.checklist);
   await open();
   assert.equal(await page.getByLabel('许可证与第三方声明',{exact:true}).count(),0);
   const deviceBox=page.locator('[data-resource-type="device"]');
@@ -646,21 +650,22 @@ try {
   await page.getByText('已排除的 Device 实例说明',{exact:true}).click();
   await page.getByText(/原设备范围/).waitFor();
   const framework=testsGroup.getByLabel('测试框架',{exact:true});
-  await optionalGroup.getByLabel('TAU 功能',{exact:true}).check();
+  await testsGroup.getByLabel('TAU 功能',{exact:true}).check();
   assert.equal(await framework.isChecked(),true);assert.equal(await framework.isDisabled(),true);
   await projectionsGroup.getByLabel('测试工作台',{exact:true}).check();
-  await optionalGroup.getByLabel('TAU 功能',{exact:true}).uncheck();assert.equal(await framework.isDisabled(),true);
+  await testsGroup.getByLabel('TAU 功能',{exact:true}).uncheck();assert.equal(await framework.isDisabled(),true);
   await projectionsGroup.getByLabel('测试工作台',{exact:true}).uncheck();
   assert.equal(await framework.isDisabled(),false);assert.equal(await framework.isChecked(),false);
-  await framework.check();await optionalGroup.getByLabel('TAU 功能',{exact:true}).check();
-  await optionalGroup.getByLabel('TAU 功能',{exact:true}).uncheck();assert.equal(await framework.isChecked(),true);
-  await framework.uncheck();await optionalGroup.getByLabel('TAU 功能',{exact:true}).check();
+  await framework.check();await testsGroup.getByLabel('TAU 功能',{exact:true}).check();
+  await testsGroup.getByLabel('TAU 功能',{exact:true}).uncheck();assert.equal(await framework.isChecked(),true);
+  await framework.uncheck();await testsGroup.getByLabel('TAU 功能',{exact:true}).check();
   const templateBox=page.getByRole('group',{name:'Society 模板',exact:true});
   await templateBox.getByRole('button',{name:'全选可读模板',exact:true}).click();
   const templateScope='  仅保留所选定义\n不施加模板  ';
   await templateBox.getByLabel('Society 模板范围说明',{exact:true}).fill(templateScope);
   await page.getByRole('button',{name:'保存清单',exact:true}).click();await page.getByText('清单已保存',{exact:true}).waitFor();
-  assert.deepEqual(stored.checklist.categories.tests,['TAU 功能']);
+  assert.equal(stored.checklist.feature_states.tau.included,true);
+  assert.deepEqual(stored.checklist.attachments.tests,[]);
   assert.ok(stored.checklist.effective_features.included.includes('test_framework'));
   assert.deepEqual(stored.checklist.resource_types[0].instances,[]);assert.equal(stored.checklist.resource_types[0].description,'');
   assert.ok(!stored.checklist.projects.some(v=>v.id==='DeviceOnly'));
@@ -683,7 +688,7 @@ try {
   assert.match(dependencyRun.request_text,/LICENSE、NOTICE/);assert.match(dependencyRun.request_text,/不执行或施加模板/);
   assert.deepEqual(stored.submission,documentSubmission);
   await templateBox.getByRole('button',{name:'不带模板',exact:true}).click();
-  await optionalGroup.getByLabel('TAU 功能',{exact:true}).uncheck();
+  await testsGroup.getByLabel('TAU 功能',{exact:true}).uncheck();
   await page.getByRole('button',{name:'保存清单',exact:true}).click();await page.getByText('清单已保存',{exact:true}).waitFor();
   assert.deepEqual(stored.checklist.society_templates.selected,[]);assert.equal(await framework.isChecked(),false);
   // Loading a named configuration remounts all selection editors and preserves
@@ -691,13 +696,14 @@ try {
   const configToReload=stored.release_ui.config.config_id;
   const runsBeforeLoad=releaseRuns.size;
   const nativeMapping={deployment:{pulse:{lineage_id:'lineage_111111111111',event_source_ids:['event_source_fixture']}}};
+  assert.equal(namedConfigs.get(configToReload).snapshot.feature_states.tau.included,true);
   namedConfigs.get(configToReload).snapshot.native_switch_site_config=structuredClone(nativeMapping);
   await page.getByLabel('已保存的配置',{exact:true}).selectOption(configToReload);
   await page.getByRole('button',{name:'加载配置',exact:true}).click();
   await templateBox.getByLabel('真实模板 · structure',{exact:true}).waitFor();
   assert.equal(await page.locator('.packaging').getAttribute('aria-busy'),null);
   assert.equal(await templateBox.getByLabel('真实模板 · structure',{exact:true}).isChecked(),true);
-  assert.equal(await optionalGroup.getByLabel('TAU 功能',{exact:true}).isChecked(),true);
+  await testsGroup.getByRole('checkbox',{name:'TAU 功能',exact:true,checked:true}).waitFor();
   assert.equal(await page.getByLabel('配置名称',{exact:true}).inputValue(),'模板依赖配置');
   await page.getByRole('button',{name:'保存清单',exact:true}).click();
   await page.getByText('清单已保存',{exact:true}).waitFor();

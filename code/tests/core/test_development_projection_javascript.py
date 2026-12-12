@@ -51,5 +51,6 @@ def test_native_tool_contracts(files):
 def test_chromium_contract(script, tmp_path):
     """Playwright 驱动无头 Chromium，esbuild 编译真实组件，SDK 由场景夹具提供。"""
     subprocess.run(["node", str(SUITE / script)], cwd=APP, check=True, timeout=180,
-                   env={**os.environ, "PROGRESS_SYNC_EVIDENCE": str(tmp_path),
+                   env={**os.environ, "PROJECTION_TEST_PYTHON": sys.executable,
+                        "PROGRESS_SYNC_EVIDENCE": str(tmp_path),
                         "PACKAGING_SCREENSHOT": str(tmp_path / "packaging.png")})

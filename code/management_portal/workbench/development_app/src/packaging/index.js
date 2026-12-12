@@ -90,7 +90,10 @@ export async function mount(root, { sdk, signal: parentSignal }) {
     });
     const custom = node('textarea', '', 'portalField'); custom.rows = 2; custom.placeholder = key==='tests'?'测试用例范围或补充说明':'其他内容，每行一项'; custom.setAttribute('aria-label', `${title}其他内容`);
     const description=draft.attachment_descriptions[key]||'',extras=draft.attachments[key].filter(v=>!options.includes(v));
-    custom.value=['tests','docs'].includes(key)?[description,...extras.filter(v=>!description.split('\n').map(line=>line.trim()).includes(v))].filter(Boolean).join('\n'):description||extras.join('\n');
+    const described = new Set(description.split('\n').map(line => line.trim()));
+    custom.value = ['tests', 'docs'].includes(key)
+      ? [description, ...extras.filter(value => value.trim() && !described.has(value.trim()))].filter(Boolean).join('\n')
+      : description || extras.join('\n');
     group.append(custom); categoryFields[key] = { checks, custom }; choices.append(group);
   }
   const optionalArea=node('section','','packagingOptionalArea');form.append(optionalArea);
@@ -110,7 +113,7 @@ export async function mount(root, { sdk, signal: parentSignal }) {
   source.addEventListener('change',()=>documents.sourceChanged());customSource.addEventListener('input',()=>documents.sourceChanged());
   form.append(node('h2','附带内容'),choices);
   const notesLabel = node('label', '补充说明'), notes = node('textarea', '', 'portalField'); notes.rows = 3; notes.value = draft.notes; notesLabel.append(notes); form.append(notesLabel);
-  const collect = validate => normalizeChecklist({ ...(Object.hasOwn(draft,'native_switch_site_config')?{native_switch_site_config:draft.native_switch_site_config}:{}), ...editor.read(),...platforms.read(),...featureStates.read(),society_templates:templates.read(),system_lineage:system.read(),permission_selection:permissions.read(),themes:themes.read(),document_indexes:documents.read(), ...Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value])), source:source.value === 'other' ? customSource.value : source.value, attachments:Object.fromEntries(Object.entries(categoryFields).map(([k,{checks,custom}]) => [k,[...checks.filter(v => v.manualChecked && !['TAU 功能','测试框架','Telepus'].includes(v.value)).map(v => v.value),...custom.value.split('\n')]])), attachment_descriptions:Object.fromEntries(Object.entries(categoryFields).map(([k,{custom}])=>[k,custom.value])), notes:notes.value }, {validate});
+  const collect = validate => normalizeChecklist({ ...(Object.hasOwn(draft,'native_switch_site_config')?{native_switch_site_config:draft.native_switch_site_config}:{}), ...editor.read(),...platforms.read(),...featureStates.read(),society_templates:templates.read(),system_lineage:system.read(),permission_selection:permissions.read(),themes:themes.read(),document_indexes:documents.read(), ...Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value])), source:source.value === 'other' ? customSource.value : source.value, attachments:Object.fromEntries(Object.entries(categoryFields).map(([k,{checks,custom}]) => [k,[...checks.filter(v => v.manualChecked && !['TAU 功能','测试框架','Telepus'].includes(v.value)).map(v => v.value),...custom.value.split('\n').filter(line => line.trim())]])), attachment_descriptions:Object.fromEntries(Object.entries(categoryFields).map(([k,{custom}])=>[k,custom.value])), notes:notes.value }, {validate});
   const persist = async (automatic = false) => {
     // A checkbox may still be resolving its actual Workbench and bindings.
     // Explicit save must capture the completed edit, not the preceding model.
