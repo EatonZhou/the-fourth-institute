@@ -38,6 +38,9 @@ def article(tmp_path, permissions):
     (manuscripts / 'other.tex').write_text('Needle too')
     (manuscripts / 'z.txt').write_text('Needle last')
     record = registration.register_article(manuscripts)
+    index = get_resource_service()._index()
+    adapter = index.adapter_layer.adapters["resource_registry"]
+    index.store.publish_snapshot(adapter.name, *adapter.scan())
     permissions.users('alice', 'bob', category='intern')
     permissions.place(Fact(record['id'], 'article', {'project_ids': []}))
     permissions.grant('alice', record['id'], '@viewer')
