@@ -153,7 +153,7 @@ def test_access_readonly_bypasses_stale_cache_and_revision(identity_domain, monk
     fresh = access.snapshot(read_only=True)
     assert fresh['users']['alice']['display_name'] == 'New Alice'
     assert fresh['users']['alice']['status'] == 'disabled'
-    assert access._cached == old
+    assert old['users']['alice']['display_name'] == 'Alice'
     fresh['users'].clear()
     assert 'alice' in access.snapshot(read_only=True)['users']
 

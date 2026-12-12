@@ -51,7 +51,6 @@ def test_base_seed_index_and_permission_completion_keep_retained_knowledge(monke
     from management_portal.permission_system.facts import collect_portal_facts, TooManyRemoved
     from management_portal.resources.service import ResourceService
     from tests.support.permission_test_support import enable
-    from tests.support.registry_support import put_registry_document
 
     manifest = json.loads((SEED / 'manifest.json').read_text())['engineering']
     selected, _, _ = selection.plan(SEED, manifest, include_examples=False)
@@ -62,8 +61,7 @@ def test_base_seed_index_and_permission_completion_keep_retained_knowledge(monke
     document = {**document, 'projects': [
         {**project, 'path': str(SEED / 'data/projects' / project['id'])}
         for project in document['projects']]}
-    put_registry_document('project_registry', 'projects', document)
-    project_registry.clear_cache()
+    project_registry.replace(document)
     adapter = resource_index_knowledge.ProjectKnowledgeAdapter()
     service = SimpleNamespace(
         _collaboration=SimpleNamespace(list=lambda kind: []),
@@ -80,13 +78,13 @@ def test_base_seed_index_and_permission_completion_keep_retained_knowledge(monke
 
     # The original bug removed the aggregate document, making the live fact
     # reader lose both the project and all of its packaged knowledge.
-    put_registry_document('project_registry', 'projects', {**document, 'projects': []})
+    project_registry.replace({**document, 'projects': []})
     with pytest.raises(TooManyRemoved):
         ResourceService.complete_permission_instance(service)
     with permissions.store.read() as connection:
         assert permissions.store.contents(connection) == before
 
-    put_registry_document('project_registry', 'projects', document)
+    project_registry.replace(document)
     report = ResourceService.complete_permission_instance(service)
     assert report['removed_nodes'] == report['removed_entries'] == 0
     assert knowledge_ids <= {fact.id for fact in service.permission_facts()}

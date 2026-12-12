@@ -102,6 +102,8 @@ def test_project_reuse_checks_scope_and_original_deletion_receipt(database_envir
         freeze,
         receipt_for_actor,
     )
+    from management_portal.resources import lifecycle_record_store
+    from management_common.portal.database import _database_schema
     from psycopg import sql
 
     project = "repeatable project"
@@ -110,6 +112,7 @@ def test_project_reuse_checks_scope_and_original_deletion_receipt(database_envir
     dsn, _ = database_environment
     with psycopg.connect(dsn, row_factory=dict_row) as conn:
         install_deletions(conn)
+        lifecycle_record_store.initialize(conn, _database_schema("resource_registry"))
         conn.execute(f"CREATE SCHEMA {schema()}")
         install_schema(conn)
         receipt = dict(
@@ -123,8 +126,6 @@ def test_project_reuse_checks_scope_and_original_deletion_receipt(database_envir
             freeze(conn, project, {"title": "Original project"}, receipt, cause)
         scope = relation("resource_lifecycle", "scopes")
         alloc = relation("resource_lifecycle", "allocations")
-        from management_common.portal.database import _database_schema
-
         conn.execute(
             sql.SQL("CREATE SCHEMA {}").format(
                 sql.Identifier(_database_schema("resource_lifecycle"))

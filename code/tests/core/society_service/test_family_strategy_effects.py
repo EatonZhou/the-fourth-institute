@@ -19,14 +19,14 @@ ARGUMENTS = {"facade": FACADE, "steward": STEWARD, "router": ROUTER,
              "members": [MEMBER], "threshold": 60}
 
 
-def run(script, results, *, event=None, packet=None):
+def run(script, results, *, event=None, packet=None, arguments=ARGUMENTS):
     calls = []
 
     def execute(request):
         calls.append((request.instruction, request.arguments))
         return CallResult(True, results[request.instruction])
 
-    inputs = {"arguments": ARGUMENTS, "event": event or {}, "packet": packet or {}}
+    inputs = {"arguments": arguments, "event": event or {}, "packet": packet or {}}
     result = Interpreter(parse(script), inputs, execute).run()
     assert result.status == "succeeded", result.error
     return result.outputs, calls
@@ -87,17 +87,19 @@ def test_router_delivers_once_per_event_with_original_reference_and_request():
         {"type": "text", "text": "保留原请求"},
         {"type": "resource", "address": "article_aaaaaaaaaaaa"},
     ]}}
-    results = {"GetRelayContext": result, "DeliverMessage": {"message_id": ROLLUP}}
+    arguments = {**ARGUMENTS, "arrival_request": result["request"]}
+    results = {"DeliverMessage": {"message_id": ROLLUP}}
     script = family_definition.FAMILY_ROUTER_SCRIPT
-    output, calls = run(script, results, event=event)
-    assert calls[0] == ("GetRelayContext", {"resident_id": FACADE, "message_id": COMPLETED, "section": "request"})
-    assert calls[1][0] == "DeliverMessage"
-    assert calls[1][1]["resident_id"] == ROUTER
-    assert calls[1][1]["business_ref"] == f"family-route/{FACADE}/message/{COMPLETED}"
-    assert calls[1][1]["message"]["message_id"] == "msg_d0660000000000011234567890abcdef"
-    assert "article_aaaaaaaaaaaa" in calls[1][1]["message"]["content_parts"][0]["text"]
+    output, calls = run(script, results, event=event, arguments=arguments)
+    (instruction, delivery), = calls
+    assert instruction == "DeliverMessage"
+    assert delivery["resident_id"] == ROUTER
+    assert delivery["business_ref"] == f"family-route/{FACADE}/message/{COMPLETED}"
+    assert delivery["message"]["message_id"] == "msg_d0660000000000011234567890abcdef"
+    brief = delivery["message"]["content_parts"][0]["text"]
+    assert "article_aaaaaaaaaaaa" in brief and "operator" in brief and "保留原请求" in brief
     assert output["request_message_id"] == ROLLUP
-    assert run(script, results, event=event)[1] == calls
+    assert run(script, results, event=event, arguments=arguments)[1] == calls
 
 
 def test_open_target_continues_relay_and_closed_target_triggers_arrangement():
