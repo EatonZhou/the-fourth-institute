@@ -309,7 +309,8 @@ class WeixinAdapter:
         if response.get('attachment_delivery'):
             # Persist only the authorized delivery reference, never attachment bytes.
             delivery = response['attachment_delivery']
-            items.append({'attachment_token': delivery['token'], 'retry_command': delivery.get('retry_command')})
+            items.append({'attachment_token': delivery['token'], 'retry_command': delivery.get('retry_command'),
+                          'retry_failed_file': bool(delivery.get('retry_failed_file'))})
         with self.router.store.transaction():
             self.enqueue(chat, items)
             if received_id is not None:
@@ -441,6 +442,7 @@ class WeixinAdapter:
                         retries = job['progress'].get('upload_retries', 0)
                         parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'],
                                                retry=retries, scope=job['task_id'], report=upload_report,
+                                               retry_failed_file=item.get('retry_failed_file', False),
                                                history=job['progress'].get('upload_diagnostics', ()))]
                     except WeixinError as exc:
                         if exc.code in {-14, -2}:
@@ -459,7 +461,10 @@ class WeixinAdapter:
                 total = int(item.get('segment_total') or len(all_segments))
                 parts = [{'type': 1, 'text_item': {'text': segment_text(segments, total)}}]
             client_id = f'telepus-{item.get("send_id", row["id"])}-{item.get("part", 0)}'
-            result = client.send(parts, account['context_token'], client_id=client_id + '-error' if upload_error else client_id)
+            notice_error = upload_error
+            if item.get('attachment_token') and not attachment and not upload_error:
+                notice_error = 'attachment_unavailable'
+            result = client.send(parts, account['context_token'], client_id=client_id + '-error' if notice_error else client_id)
             with self.router.store.transaction() as conn:
                 self.store.budget(chat, spent=True)
                 if item.get('question_session'):
@@ -478,8 +483,8 @@ class WeixinAdapter:
                         self.quotes.remember(chat, local, shown)
                     if item.get('question_session'):
                         self.router.store.update_question_session(item['question_session'], telegram_message_id=local)
-                if upload_error:
-                    outbound.transition(conn, job, state='failed', error=upload_error,
+                if notice_error:
+                    outbound.transition(conn, job, state='failed', error=notice_error,
                                         result={'notice_message_id': str(server_id or '')})
                     return
                 if item.get('attachment_token') and attachment:

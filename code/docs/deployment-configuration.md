@@ -45,6 +45,14 @@ Workspace 的 HDD 登记表保存盘 ID 和盘内相对位置。磁盘上的软�
 
 直连部署可登记 `dependencies.direct_drive_quota_launcher` 作为容量采集入口。它须支持无交互 sudo，在物理出口分组中降权到调用者，再读取该用户的托管 remote。采集仅执行 `about colab_drive: --json`。
 
+## Telepus 微信附件的备用上传出口
+
+微信 CDN 在写入时连续中断或返回 5xx 时，先核对任务的 `upload_diagnostics`。更换 CDN 对端后仍从同一本地地址发出，不能据此判断公网出口是否改变。可由站点管理员提供一个走独立网络的本机 HTTP CONNECT 服务，仅允许访问经批准的微信上传域名的 443 端口，保留端到端 TLS，不解密或记录请求。
+
+将服务绑定到 `127.0.0.1`，把监听端口作为整数写入 `site.json` 的 `deployment.telepus.weixin_upload_retry_port`，按站点流程加载配置。此值默认留空。只有主机上传发生传输故障、下一次仍使用同类上传入口时才会选择它。已有 HTTPS 代理优先。扫码、取凭据、微信消息和其他渠道不使用这个端口。撤回配置时删除该键并重新加载。
+
+用授权测试收件端和自制附件验收。检查任务的失败记录和 `upload_success.route` 是否出现 `retry_proxy`，再对照微信消息 ID、收件端实收文件和原文件摘要。失败通知 ID 和登录下载链接不代表微信附件送达。
+
 ## 附加服务注册
 
 附加服务通过安装器的 `register-service` 入口登记，见 [安装器说明](../INSTALL.md)。服务组件、完整程序定义与可选监听在实例配置锁和主机登记锁内一起校验、一次原子替换，不能分别手工写入 `components` 和 `programs`。Provider 账号服务使用同一注册与服务定义安装入口，内置启动器目录由代码统一持有，不重复登记程序。

@@ -14,6 +14,10 @@ from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
+from .runtime import setting
+
+_CHUNK_BYTES = 64 * 1024
+
 
 class TransportFailure(OSError):
     """Only locally generated labels may reach the task record."""
@@ -41,14 +45,20 @@ def _reason(error):
     return "transport"
 
 
+def _write_budget(size, timeout):
+    # Allow one second per 64 KiB on large bodies. Keep the idle timeout
+    # independent and bound even a continuously progressing transfer.
+    if size <= _CHUNK_BYTES:
+        return timeout
+    return max(3 * timeout, min(10 * timeout, (size + _CHUNK_BYTES - 1) // _CHUNK_BYTES))
+
+
 def _upload_chunks(body, deadline, metrics):
-    # One sendall of a large PDF applies the socket timeout to the entire
-    # transfer. Bound both idle writes and the full upload instead.
     view = memoryview(body)
-    for start in range(0, len(view), 65536):
+    for start in range(0, len(view), _CHUNK_BYTES):
         if time.monotonic() >= deadline:
             raise TimeoutError()
-        chunk = view[start:start + 65536]
+        chunk = view[start:start + _CHUNK_BYTES]
         yield chunk
         # http.client resumes iteration only after sendall returned. This is
         # a lower bound on local writes, never a remote acknowledgement.
@@ -180,8 +190,16 @@ class WeixinHTTP:
         proxy = getproxies().get('https') if not proxy_bypass(target.hostname) else None
         parsed_proxy = urlsplit(proxy) if proxy else None
         upload = method == 'POST' and headers.get('Content-Type') == 'application/octet-stream'
+        route = "proxy" if parsed_proxy else "host"
+        if upload and not parsed_proxy and retry and retry_family in ("ipv4", "ipv6"):
+            # Only a deployment-owned loopback CONNECT service may supply
+            # another egress. The actual HTTPS request stays inside TLS.
+            port = setting("weixin_upload_retry_port")
+            if type(port) is int and 1 <= port <= 65535:
+                parsed_proxy = urlsplit(f"http://127.0.0.1:{port}")
+                route = "retry_proxy"
         started = time.monotonic()
-        metrics = {"route": "proxy" if parsed_proxy else "host", "io_timeout_s": timeout,
+        metrics = {"route": route, "io_timeout_s": timeout,
                    "total_bytes": len(body), "completed_bytes": 0} if upload else {}
         # urllib owns HTTPS-proxy TLS-in-TLS handling. Keep that supported path.
         if parsed_proxy and parsed_proxy.scheme != 'http':
@@ -221,7 +239,7 @@ class WeixinHTTP:
                 connection.set_tunnel(target.hostname, target.port or 443, headers=tunnel_headers)
         connection.timeout = min(timeout, 15) if upload else timeout
         if upload:
-            metrics.update(connect_timeout_s=connection.timeout, write_budget_s=3 * timeout if len(body) > 65536 else timeout)
+            metrics.update(connect_timeout_s=connection.timeout, write_budget_s=_write_budget(len(body), timeout))
         phase = "connect"
         try:
             if (upload and not parsed_proxy and retry and scope and previous
@@ -247,9 +265,9 @@ class WeixinHTTP:
             if target.query:
                 path += '?' + target.query
             phase = "write"
-            if upload and len(body) > 65536:
+            if upload and len(body) > _CHUNK_BYTES:
                 headers = {**headers, "Content-Length": str(len(body))}
-                body = _upload_chunks(body, time.monotonic() + 3 * timeout, metrics)
+                body = _upload_chunks(body, time.monotonic() + metrics["write_budget_s"], metrics)
             connection.request(method, path, body=body, headers=headers)
             if upload:
                 metrics["completed_bytes"] = metrics["total_bytes"]

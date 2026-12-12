@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from .portal_client import ATTACHMENT_NAME_LIMIT
 from .weixin_http import HTTP, TransportFailure
 
 API = "https://ilinkai.weixin.qq.com"
@@ -54,6 +55,12 @@ def crypt(data: bytes, key: bytes, *, decrypt=False) -> bytes:
     pad = padding.PKCS7(128).padder()
     worker = cipher.encryptor()
     return worker.update(pad.update(data) + pad.finalize()) + worker.finalize()
+
+
+def _failed_transfer(sample):
+    """Only a failed CDN body transfer can change the media representation."""
+    return (sample.get("phase") in ("write", "response")
+            and (sample.get("http_status") is None or 500 <= sample["http_status"] < 600))
 
 
 class WeixinClient:
@@ -138,12 +145,20 @@ class WeixinClient:
                 key = bytes.fromhex(key.decode("ascii"))
         return crypt(raw, key, decrypt=True) if key else raw
 
-    def upload(self, data, filename, content_type, *, retry=0, scope="", history=(), report=None):
+    def upload(self, data, filename, content_type, *, retry=0, scope="", history=(), report=None,
+               retry_failed_file=False):
         if len(data) > MAX_MEDIA_BYTES:
             raise WeixinError("too_large", "upload")
         key, filekey = secrets.token_bytes(16), secrets.token_hex(16)
         encrypted = crypt(data, key)
-        kind = 1 if content_type.startswith("image/") else 2 if content_type.startswith("video/") else 3
+        mime = content_type.partition(";")[0].strip().lower()
+        kind = 1 if mime.startswith("image/") else 2 if mime.startswith("video/") else 3
+        # Native video and native file require different tickets and message
+        # items. A rejected video POST has no usable reference to send.
+        if mime == "video/mp4" and (retry_failed_file or any(_failed_transfer(sample) for sample in history)):
+            kind = 3
+            stem = filename[:-4] if filename.lower().endswith(".mp4") else filename
+            filename = (stem[:ATTACHMENT_NAME_LIMIT - 4].rstrip(". ") or "video") + ".mp4"
         result = self.request("getuploadurl", {"filekey": filekey, "media_type": kind,
             "to_user_id": self.account["ilink_user_id"], "rawsize": len(data),
             "rawfilemd5": hashlib.md5(data).hexdigest(), "filesize": len(encrypted),
@@ -174,13 +189,13 @@ class WeixinClient:
             if self.transport is self._http:
                 options = {"retry": retry, "scope": scope, "report": report,
                            "previous": tuple(m["peer_tag"] for m in history if m.get("peer_tag"))}
-                if rejected and last.get("endpoint") == endpoint and last.get("route") == "host":
+                if _failed_transfer(last) and last.get("endpoint") == endpoint and last.get("route") == "host":
                     options["retry_family"] = last.get("socket_family")
             _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"},
                                         encrypted, 60, **options)
         except WeixinError as exc:
             if exc.code in {"network", "http_rejected"}:
-                metrics = {**exc.metrics, "endpoint": endpoint,
+                metrics = {**exc.metrics, "endpoint": endpoint, "media_type": kind,
                            "alternate_available": distinct}
                 raise WeixinError(exc.code, "cdn_upload", detail=exc.detail, metrics=metrics) from None
             raise
@@ -188,7 +203,7 @@ class WeixinClient:
         if not isinstance(parameter, str) or not parameter.strip():
             raise WeixinError("missing_upload_reference", "cdn_receipt")
         if report is not None:
-            report.update(endpoint=endpoint, alternate_available=distinct, attempt=retry + 1)
+            report.update(endpoint=endpoint, media_type=kind, alternate_available=distinct, attempt=retry + 1)
         media = {"encrypt_query_param": parameter, "aes_key": base64.b64encode(key.hex().encode()).decode(), "encrypt_type": 1}
         if kind == 1:
             return {"type": 2, "image_item": {"media": media, "mid_size": len(encrypted)}}
