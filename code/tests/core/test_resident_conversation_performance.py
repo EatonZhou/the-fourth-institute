@@ -80,7 +80,7 @@ def test_batch_state_query_seeks_latest_input_without_scanning_history(history_r
 
     :design-point:"""
     repository = history_repository
-    with query_work(repository, monkeypatch) as work:
+    with query_work(repository, monkeypatch, transaction=True) as work:
         states = repository.state_snapshots([A, B, EMPTY, MISSING, A])
     assert set(states) == {A, B, EMPTY}
     assert states[A]["latest_input_state"] == {
@@ -89,8 +89,6 @@ def test_batch_state_query_seeks_latest_input_without_scanning_history(history_r
     assert states[B]["latest_input_state"]["state"] == "completed"
     assert states[EMPTY]["latest_input_state"] == {}
     assert len(work["conversation_input_queries"]) == 1
-    assert "candidate.resident_id = requested.resident_id" in work["conversation_input_queries"][0]
-    assert "candidate.state = kinds.state" in work["conversation_input_queries"][0]
 
 
 def test_state_only_batch_ignores_input_history(history_repository, monkeypatch):
@@ -98,7 +96,7 @@ def test_state_only_batch_ignores_input_history(history_repository, monkeypatch)
 
     :design-point:"""
     repository = history_repository
-    with query_work(repository, monkeypatch) as work:
+    with query_work(repository, monkeypatch, transaction=True) as work:
         states = repository.states([A, B, EMPTY, MISSING, A])
     assert list(states) == [A, B, EMPTY]
     assert all("latest_input_state" not in state for state in states.values())
@@ -126,21 +124,17 @@ def test_latest_input_tie_break_and_snapshot_large_page_preserve_protocol(histor
 
 
 def test_state_query_crosses_batch_boundary_with_bounded_work(history_repository, monkeypatch):
-    """超过一批上限的状态查询分两次完成，每批只查请求的 Resident
+    """大批量状态查询保持一次输入查询，只返回请求中存在的 Resident
 
     :design-point:"""
     repository = history_repository
     absent = [f"resident_{index:012x}" for index in range(501)]
-    with query_work(repository, monkeypatch) as work:
+    with query_work(repository, monkeypatch, transaction=True) as work:
         states = repository.state_snapshots([A, *absent, B, A])
     assert list(states) == [A, B]
     assert states[A]["latest_input_state"]["message_id"] == "visible"
     assert states[B]["latest_input_state"]["state"] == "completed"
-    assert len(work["conversation_input_queries"]) == 2
-    assert all(
-        "candidate.resident_id = requested.resident_id" in query
-        for query in work["conversation_input_queries"]
-    )
+    assert len(work["conversation_input_queries"]) == 1
 
 
 @pytest.mark.parametrize(

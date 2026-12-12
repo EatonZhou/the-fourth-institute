@@ -61,7 +61,6 @@ def browser_http(monkeypatch):
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda actor: {"owner": actor})
     monkeypatch.setattr(permission_system, "allows", lambda *a, **kw: False)
     monkeypatch.setattr(permission_system, "user_category", lambda *a: "member")
-    monkeypatch.setattr(permission_system, "mode", lambda: "enabled")
     monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: {})
 
     def provision(actor):

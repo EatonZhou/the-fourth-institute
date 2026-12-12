@@ -362,7 +362,7 @@ def test_resident_query_does_not_wait_for_aggregate_mutation_lock(
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", tmp_path)
     monkeypatch.setattr(
         resident_record_domain,
-        "resolve_resident_runtime_target",
+        "resolve_resident_admission_target",
         lambda resident_id, _actor=None, **_kwargs: type(
             "Target",
             (),
