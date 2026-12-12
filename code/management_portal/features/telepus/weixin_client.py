@@ -93,7 +93,12 @@ class WeixinClient:
         url = trusted_url(base or self.base) + "/ilink/bot/" + operation
         if query:
             url += "?" + urlencode(query)
-        raw, _ = self.transport(url, method, headers, body, timeout)
+        try:
+            raw, _ = self.transport(url, method, headers, body, timeout)
+        except WeixinError as exc:
+            if operation == "getuploadurl" and exc.code == "network":
+                raise WeixinError(exc.code, operation) from None
+            raise
         try:
             result = json.loads(raw)
             codes = [int(result.get(name) or 0) for name in ("ret", "errcode")]
@@ -131,7 +136,12 @@ class WeixinClient:
             "rawfilemd5": hashlib.md5(data).hexdigest(), "filesize": len(encrypted),
             "no_need_thumb": True, "aeskey": key.hex()})
         url = result.get("upload_full_url") or CDN + "/upload?" + urlencode({"encrypted_query_param": result.get("upload_param", ""), "filekey": filekey})
-        _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"}, encrypted, 60)
+        try:
+            _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"}, encrypted, 60)
+        except WeixinError as exc:
+            if exc.code == "network":
+                raise WeixinError(exc.code, "cdn_upload") from None
+            raise
         parameter = {k.lower(): v for k, v in headers.items()}.get("x-encrypted-param")
         if not parameter:
             raise WeixinError("missing_upload_reference", "upload")

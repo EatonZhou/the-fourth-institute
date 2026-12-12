@@ -22,6 +22,7 @@ from management_common.portal.paths import path as portal_path
 
 RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
 ATTACHMENT_MAX_BYTES = int(os.getenv("TELEPUS_ATTACHMENT_MAX_BYTES", "20971520"))
+ATTACHMENT_NAME_LIMIT = 180
 ATTACHMENT_RESOURCE_RE = re.compile(
     r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[0-9a-f]{12}"
     r"(?:/(?:[A-Za-z0-9._~:@+\-]|%[0-9A-Fa-f]{2})+)*$"
@@ -234,8 +235,12 @@ class PortalClient:
             explicit_name = _explicit_attachment_name(label)
             raw_target = str(match.group("target") or "").strip()
             target = raw_target[1:-1].strip() if raw_target.startswith("<") and raw_target.endswith(">") else raw_target.split(None, 1)[0]
-            target = urllib.parse.unquote(target)
             address = target.strip().strip("/")
+            # ReadResource decodes the path itself. Decoding here would turn
+            # escaped spaces and non-ASCII filenames into invalid addresses.
+            if not ATTACHMENT_RESOURCE_RE.fullmatch(address):
+                target = urllib.parse.unquote(target)
+                address = target.strip().strip("/")
             if ATTACHMENT_RESOURCE_RE.fullmatch(address):
                 candidate = _resource_candidate(address, {"title": explicit_name or label})
                 if explicit_name is not None or _automatic(candidate):
@@ -269,19 +274,25 @@ class PortalClient:
             if result.get("download_url") and not (result.get("base64") or result.get("text")):
                 raise ValueError(f"附件超过 Telepus 大小限制：{ATTACHMENT_MAX_BYTES // (1024 * 1024)} MB")
             data = base64.b64decode(result["base64"]) if result.get("base64") else str(result.get("text") or "").encode("utf-8")
-            return {"filename": _filename(attachment.get("filename"), result.get("name"), address.rsplit("/", 1)[-1]),
-                    "content_type": str(result.get("content_type") or attachment.get("content_type") or "application/octet-stream"),
-                    "data": data, "size": len(data), "source_kind": source_kind}
-        if source_kind != "local_file":
+            source_name = urllib.parse.unquote(address.rsplit("/", 1)[-1])
+            names = (attachment.get("filename"), result.get("name"), source_name)
+            content_type = result.get("content_type") or attachment.get("content_type")
+        elif source_kind == "local_file":
+            resident_id = str(attachment.get("resident_id") or "")
+            path = self._validated_local_path(attachment.get("path"), resident=self.resident(actor, resident_id),
+                                              actor=actor, resident_id=resident_id)
+            data = path.read_bytes()
+            names = (attachment.get("filename"), path.name)
+            content_type = attachment.get("content_type") or mimetypes.guess_type(path.name)[0]
+        else:
             raise ValueError("unsupported attachment source")
-        resident_id = str(attachment.get("resident_id") or "")
-        path = self._validated_local_path(attachment.get("path"), resident=self.resident(actor, resident_id),
-                                          actor=actor, resident_id=resident_id)
-        data = path.read_bytes()
         if len(data) > ATTACHMENT_MAX_BYTES:
             raise ValueError(f"附件超过 Telepus 大小限制：{ATTACHMENT_MAX_BYTES // (1024 * 1024)} MB")
-        return {"filename": _filename(attachment.get("filename"), path.name),
-                "content_type": str(attachment.get("content_type") or mimetypes.guess_type(path.name)[0] or "application/octet-stream"),
+        content_type = str(content_type or "application/octet-stream")
+        if content_type.partition(";")[0].strip().lower() == "application/octet-stream" and data.startswith(b"%PDF-"):
+            content_type = "application/pdf"
+        return {"filename": _filename(*names, content_type=content_type),
+                "content_type": content_type,
                 "data": data, "size": len(data), "source_kind": source_kind}
 
     def _local_candidate(self, raw_path: object, *, resident: dict[str, Any], actor: str, resident_id: str,
@@ -294,7 +305,7 @@ class PortalClient:
         if size > ATTACHMENT_MAX_BYTES:
             return None
         return {"source_kind": "local_file", "resident_id": resident_id, "path": str(path),
-                "filename": _filename(filename, path.name),
+                "filename": _filename(filename, path.name, content_type=content_type),
                 "content_type": str(content_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream"),
                 "size": size}
 
@@ -347,17 +358,31 @@ def _automatic(candidate: dict[str, Any]) -> bool:
 
 
 def _resource_candidate(address: str, reference: dict[str, Any]) -> dict[str, Any]:
+    source_name = urllib.parse.unquote(address.rsplit("/", 1)[-1])
+    content_type = str(reference.get("content_type") or reference.get("mime_type")
+                       or mimetypes.guess_type(source_name)[0] or "application/octet-stream")
     return {"source_kind": "resource", "resource_address": address,
-            "filename": _filename(reference.get("filename"), reference.get("title"), address.rsplit("/", 1)[-1]),
-            "content_type": str(reference.get("content_type") or reference.get("mime_type")
-                                or mimetypes.guess_type(address)[0] or "application/octet-stream"),
+            "filename": _filename(reference.get("filename") or reference.get("title"), source_name, content_type=content_type),
+            "content_type": content_type,
             "size": max(0, int(reference.get("size") or 0))}
 
 
-def _filename(*values: object) -> str:
+def _filename(*values: object, content_type: str = "") -> str:
+    """Prefer a display label, but keep the PDF suffix through both naming passes."""
+    name = ""
+    is_pdf = content_type.partition(";")[0].strip().lower() == "application/pdf"
     for value in values:
         text = str(value or "").strip().replace("\r", "").replace("\n", "")
-        name = Path(text).name.strip().replace('"', "") if text else ""
-        if name:
-            return name[:180]
-    return "attachment"
+        candidate = Path(text.replace("\\", "/")).name.replace('"', "").strip()
+        name = name or candidate
+        if candidate.lower().endswith(".pdf"):
+            is_pdf = True
+    name = name or "attachment"
+    if is_pdf and not name.lower().endswith(".pdf"):
+        name = name.rstrip(". ") + ".pdf"
+    if len(name) <= ATTACHMENT_NAME_LIMIT:
+        return name
+    suffix = Path(name).suffix
+    if len(suffix) >= ATTACHMENT_NAME_LIMIT:
+        return name[:ATTACHMENT_NAME_LIMIT]
+    return name[:ATTACHMENT_NAME_LIMIT - len(suffix)] + suffix

@@ -549,6 +549,162 @@ def test_reply_files_auto_send_once_and_can_be_resent(bridge, monkeypatch, filen
     assert len(files()) == 2
 
 
+def _pdf_reply(bridge, monkeypatch, *, labels=("自建样本",)):
+    import base64
+    from io import BytesIO
+    from PIL import Image
+    from management_portal.features.telepus.portal_client import PortalClient
+
+    adapter, server, portal, _ = bridge
+    incoming(adapter, server)
+    pdf = BytesIO()
+    Image.new("RGB", (32, 24), "white").save(pdf, "PDF")
+    data = pdf.getvalue()
+    client = PortalClient("weixin")
+    addresses = [f"workspace_222222222222/file/report%20{i}.pdf" for i in range(len(labels))]
+
+    def call(actor, instruction, arguments):
+        assert actor == ACTOR
+        if instruction == "GetResident":
+            return {"resident": {}}
+        assert instruction == "ReadResource" and arguments["address"] in addresses
+        return {"content_type": "application/pdf", "base64": base64.b64encode(data).decode()}
+
+    monkeypatch.setattr(client, "call", call)
+    monkeypatch.setattr(portal, "attachments", client.attachments)
+    monkeypatch.setattr(portal, "read_attachment", client.read_attachment)
+    links = "\n".join(f"[{label}]({address})" for label, address in zip(labels, addresses))
+    portal.answer(FACADE, portal.delivered[0][2]["message_id"], "test-pdf", links)
+    return data
+
+
+def test_pdf_first_send_and_resend_only_requested_file(bridge, monkeypatch):
+    """两个附件首发各一次，按编号只重发所选附件，重放入站不会追加发送。"""
+    adapter, server, _, _ = bridge
+    data = _pdf_reply(bridge, monkeypatch, labels=("甲", "乙"))
+    adapter.refresh(ACTOR)
+    assert crypt(server.encrypted, server.key, decrypt=True) == data
+    adapter.refresh(ACTOR)
+    incoming(adapter, server, "/file 2", 2)
+    incoming(adapter, server, "/file 2", 2)
+    filenames = [m["item_list"][0]["file_item"]["file_name"] for m in server.sent if m["item_list"][0]["type"] == 4]
+    assert filenames == ["甲.pdf", "乙.pdf", "乙.pdf"]
+    assert crypt(server.encrypted, server.key, decrypt=True) == data
+
+
+def _run_retry(adapter):
+    from tests.support.telepus_bridge_support import make_weixin_retry_due
+    make_weixin_retry_due(adapter.router.store, ACTOR)
+    adapter.flush(ACTOR)
+
+
+@pytest.mark.parametrize("stage", ["getuploadurl", "upload"])
+def test_file_network_retry_keeps_one_ordered_delivery(bridge, monkeypatch, stage):
+    """申请地址和 CDN 上传断线后，原任务在重启后恢复，刷新和重复入站不会多发。"""
+    adapter, server, portal, _ = bridge
+    data = _pdf_reply(bridge, monkeypatch)
+    failed = False
+
+    def transport(url, method, headers, body, timeout):
+        nonlocal failed
+        if not failed and url.split("?")[0].endswith("/" + stage):
+            failed = True
+            raise WeixinError("network", "http")
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    assert failed
+    assert not any("文件发送失败" in str(message) for message in server.sent)
+    [pending] = adapter.store.pending(chat_key("bot"))
+    assert pending["item"]["retry_command"] == "/file 1"
+    from management_portal.features.telepus import outbound_tasks as outbound
+    with adapter.router.store.connect() as c:
+        row = c.execute(f"SELECT last_error FROM {outbound.table()} WHERE kind=? AND task_id=?",
+                        (outbound.WEIXIN, pending["id"])).fetchone()
+    step = "getuploadurl" if stage == "getuploadurl" else "cdn_upload"
+    assert row["last_error"] == f"iLink {step}: network"
+    restarted = WeixinAdapter(RouterCore(store=RouterStore(adapter.router.store.schema), portal=portal),
+                              client_factory=adapter._client_factory)
+    with monkeypatch.context() as patch:
+        patch.setattr(restarted, "_schedule", lambda task_id: None)
+        incoming(restarted, server, "/file 1", 2)
+    assert len(restarted.store.pending(chat_key("bot"))) == 1
+    _run_retry(restarted)
+    restarted.refresh(ACTOR)
+    incoming(restarted, server, "/file 1", 2)
+    [file] = [msg["item_list"][0]["file_item"] for msg in server.sent if msg["item_list"][0]["type"] == 4]
+    assert file["file_name"] == "自建样本.pdf"
+    assert crypt(server.encrypted, server.key, decrypt=True) == data
+    assert not restarted.store.pending(chat_key("bot"))
+
+
+def test_file_retry_exhaustion_and_numbered_resend(bridge, monkeypatch):
+    """耗尽上传重试后提示本附件编号，同一条重发指令只送一次。"""
+    adapter, server, portal, _ = bridge
+    data = _pdf_reply(bridge, monkeypatch)
+    chat = chat_key("bot")
+    adapter.router.store.set_meta("weixin-counter:" + chat + ":/file", "5")
+    attempts = 0
+
+    def transport(url, method, headers, body, timeout):
+        nonlocal attempts
+        if url.split("?")[0].endswith("/upload"):
+            attempts += 1
+            if attempts <= 3:
+                raise WeixinError("network", "http")
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    _run_retry(adapter)
+    _run_retry(adapter)
+    assert attempts == 3
+    assert not adapter.store.pending(chat)
+    assert server.sent[-1]["item_list"][0]["text_item"]["text"] == "文件发送失败，请发送 /file 6 重试。"
+    assert not any(m["item_list"][0]["type"] == 4 for m in server.sent)
+    incoming(adapter, server, "/file 5", 2)
+    assert attempts == 3
+    incoming(adapter, server, "/file 6", 3)
+    incoming(adapter, server, "/file 6", 3)
+    adapter.refresh(ACTOR)
+    assert attempts == 4
+    [file] = [msg["item_list"][0]["file_item"] for msg in server.sent if msg["item_list"][0]["type"] == 4]
+    assert file["file_name"].endswith(".pdf")
+    assert crypt(server.encrypted, server.key, decrypt=True) == data
+
+
+def test_file_notice_retry_does_not_upload_again(bridge, monkeypatch):
+    """失败通知丢失确认时只补发该通知，保留上传失败的回执。"""
+    from management_portal.features.telepus import outbound_tasks as outbound
+
+    adapter, server, portal, _ = bridge
+    _pdf_reply(bridge, monkeypatch)
+    uploads, notices = [], []
+
+    def transport(url, method, headers, body, timeout):
+        if url.split("?")[0].endswith("/getuploadurl"):
+            uploads.append(1)
+            raise WeixinError("too_large", "upload")
+        if url.endswith("/sendmessage") and uploads:
+            notices.append(json.loads(body)["msg"]["client_id"])
+            if len(notices) == 1:
+                raise WeixinError("network", "http")
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    [pending] = adapter.store.pending(chat_key("bot"))
+    _run_retry(adapter)
+    assert len(uploads) == 1 and len(notices) == 2 and notices[0] == notices[1]
+    assert "/file 1" in server.sent[-1]["item_list"][0]["text_item"]["text"]
+    with adapter.router.store.connect() as c:
+        row = c.execute(f"SELECT state, last_error, result_ref FROM {outbound.table()} WHERE kind=? AND task_id=?",
+                        (outbound.WEIXIN, pending["id"])).fetchone()
+    assert row["state"] == "failed" and row["last_error"] == "iLink upload: too_large"
+    assert row["result_ref"]["notice_message_id"]
+
+
 def test_auto_file_survives_budget_pause_and_restart(bridge, monkeypatch):
     adapter, server, portal, _ = bridge
     incoming(adapter, server)

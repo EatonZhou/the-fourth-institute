@@ -24,6 +24,7 @@ from .weixin_store import WeixinStore, chat_key
 
 
 LOGGER = logging.getLogger(__name__)
+UPLOAD_RETRY_DELAYS = (2, 4)
 
 
 
@@ -307,7 +308,8 @@ class WeixinAdapter:
             items.append(response['edit'])  # Weixin has no edit operation.
         if response.get('attachment_delivery'):
             # Persist only the authorized delivery reference, never attachment bytes.
-            items.append({'attachment_token': response['attachment_delivery']['token']})
+            delivery = response['attachment_delivery']
+            items.append({'attachment_token': delivery['token'], 'retry_command': delivery.get('retry_command')})
         with self.router.store.transaction():
             self.enqueue(chat, items)
             if received_id is not None:
@@ -342,6 +344,23 @@ class WeixinAdapter:
 
     def _schedule(self, task_id):
         business_tasks_runtime.advance(outbound.WEIXIN, task_id)
+
+    def _upload_failure(self, job, token, error):
+        """Retry the original task or durably switch it to sending only a failure notice."""
+        progress = job['progress']
+        retries = progress.get('upload_retries', 0)
+        temporary = error.code in {'network', 'invalid_response', 'missing_upload_reference'}
+        with self.router.store.transaction() as c:
+            if temporary and retries < len(UPLOAD_RETRY_DELAYS):
+                outbound.transition(c, job, state='queued', error=str(error), delay=UPLOAD_RETRY_DELAYS[retries],
+                                    progress={**progress, 'upload_retries': retries + 1})
+                return None
+            # Fence the change before sending a notice. Losing its acknowledgement
+            # must not send a file when retrying that same notice.
+            if not outbound.tasks.update_progress(c.raw, job, {**progress, 'upload_error': str(error)}, force=True):
+                raise RuntimeError("Telepus delivery lease expired")
+            self.router.store.mark_attachment_failed(token, str(error))
+        return str(error)
 
     def _advance(self, job):
         with self.router.store.connect() as c:
@@ -384,7 +403,8 @@ class WeixinAdapter:
                 return
             item = outbound.restore_item(self.router, actor, item, chat)
             attachment = None
-            if item.get('attachment_token'):
+            upload_error = job['progress'].get('upload_error')
+            if item.get('attachment_token') and not upload_error:
                 state = self.router.store.get_chat_state(chat)
                 response = self.router._attachment(state, item['attachment_token'])
                 attachment = response.get('attachment_delivery')
@@ -394,21 +414,25 @@ class WeixinAdapter:
                     try:
                         parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'])]
                     except WeixinError as exc:
-                        if exc.code == -14:
+                        if exc.code in {-14, -2}:
                             raise
-                        self.router.store.mark_attachment_failed(item['attachment_token'], str(exc))
-                        attachment = None
-                        retry = item.get('retry_command')
-                        hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
-                        parts = [{'type': 1, 'text_item': {'text': '文件发送失败，' + hint}}]
+                        upload_error = self._upload_failure(job, item['attachment_token'], exc)
+                        if not upload_error:
+                            return
+            if item.get('attachment_token'):
                 segments = []
+                if upload_error:
+                    retry = item.get('retry_command')
+                    hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
+                    parts = [{'type': 1, 'text_item': {'text': '文件发送失败，' + hint}}]
             else:
                 all_segments = item.get('segments') or split_text(item.get('text') or '（无文字）')
                 offset = int(item.get('part', 0)) - int(item.get('base_part', 0))
                 segments = all_segments[offset:]
                 total = int(item.get('segment_total') or len(all_segments))
                 parts = [{'type': 1, 'text_item': {'text': segment_text(segments, total)}}]
-            result = client.send(parts, account['context_token'], client_id=f'telepus-{item.get("send_id", row["id"])}-{item.get("part", 0)}')
+            client_id = f'telepus-{item.get("send_id", row["id"])}-{item.get("part", 0)}'
+            result = client.send(parts, account['context_token'], client_id=client_id + '-error' if upload_error else client_id)
             with self.router.store.transaction() as conn:
                 self.store.budget(chat, spent=True)
                 if item.get('question_session'):
@@ -427,6 +451,10 @@ class WeixinAdapter:
                         self.quotes.remember(chat, local, shown)
                     if item.get('question_session'):
                         self.router.store.update_question_session(item['question_session'], telegram_message_id=local)
+                if upload_error:
+                    outbound.transition(conn, job, state='failed', error=upload_error,
+                                        result={'notice_message_id': str(server_id or '')})
+                    return
                 if item.get('attachment_token') and attachment:
                     self.router.store.mark_attachment_sent(item['attachment_token'], str(server_id or ''))
                 receipt = {"message_id": str(server_id or "")}

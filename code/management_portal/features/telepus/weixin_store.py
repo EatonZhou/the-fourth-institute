@@ -178,6 +178,14 @@ class WeixinStore:
             account = c.execute("SELECT portal_actor FROM weixin_accounts WHERE ilink_bot_id=?", (chat[7:],)).fetchone()
             if not account:
                 raise ValueError("Weixin binding unavailable")
+            if item.get('attachment_token') and not item.get('delivery'):
+                # Under the per-actor lock a numbered retry joins a pending upload.
+                # An explicit resend after success has its own fresh token.
+                if c.execute(f"SELECT 1 FROM {outbound.table()} WHERE kind=? AND order_key=? AND actor=? "
+                             f"AND state IN {ACTIVE} AND cancel_requested_at IS NULL "
+                             "AND payload->'item'->>'attachment_token'=? AND NOT jsonb_exists(progress,'upload_error')",
+                             (outbound.WEIXIN, chat, account[0], item['attachment_token'])).fetchone():
+                    return
             if item.get('notification_actor'):
                 # A notification task renders the current ledger at send time.
                 # One outstanding task covers all events received before dispatch.

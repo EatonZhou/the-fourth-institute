@@ -274,13 +274,16 @@ class WeixinPresentation(TelegramPresentation):
                 delivery = core.store.get_attachment_delivery(
                     chat_id=chat, telegram_user_id=state['telegram_user_id'],
                     portal_actor=state['portal_actor'], token=callback[4:])
-                if delivery and delivery['status'] == 'sent':
-                    token = core.store.create_attachment_delivery(
-                        chat_id=chat, telegram_user_id=state['telegram_user_id'],
-                        portal_actor=state['portal_actor'], source_message_id=delivery['source_message_id'],
-                        attachment=delivery['attachment'])
-                    callback = 'att:' + token
-                    core.store.set_meta(key, callback)
+                if delivery and delivery['status'] in {'sent', 'pending', 'failed'}:
+                    token = callback[4:]
+                    if delivery['status'] == 'sent':
+                        token = core.store.create_attachment_delivery(
+                            chat_id=chat, telegram_user_id=state['telegram_user_id'],
+                            portal_actor=state['portal_actor'], source_message_id=delivery['source_message_id'],
+                            attachment=delivery['attachment'])
+                        core.store.set_meta(key, 'att:' + token)
+                    # Read the bytes with the current binding only when the task runs.
+                    return {'attachment_delivery': {'token': token, 'retry_command': '/file ' + argument.strip()}}
             return core.dispatch_callback(chat_id=chat, telegram_user_id=state['telegram_user_id'],
                                          portal_actor=state['portal_actor'], data=callback)
         if session and not message.startswith('/'):
