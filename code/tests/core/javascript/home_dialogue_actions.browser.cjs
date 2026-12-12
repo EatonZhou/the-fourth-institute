@@ -176,10 +176,13 @@ const server=http.createServer((req,res)=>{
     check('report action uses real adapter',await page.locator('.home-report h2').innerText(),'示例项目的真实组件汇报');
     await homeAction(page,'返回上一展示');
     check('manual history action retains document draft',await page.getByRole('textbox',{name:'文件草稿',exact:true}).inputValue(),'保留未保存的手动草稿');
+    check('returning to the source restores its lock',await page.getByRole('button',{name:'解除当前文件锁定',exact:true}).getAttribute('aria-pressed'),'true');
     // Unknown nonce click is explicit manual navigation, never an automatic ack.
     await page.evaluate(async()=>{window.submitted={resident_id:'resident_0123456789ab'};window.current=JSON.parse((await chatOptions.submissionContext(submitted)).context_text.split('示例结构：')[1].split('\n')[0]);chatOptions.onAcknowledgement({}, {target:submitted});});
     await action('查看汇报').click();await page.locator('.home-report:visible h2').waitFor();
-    check('locked source keeps the new report locked',await page.getByRole('button',{name:'解除当前文件锁定',exact:true}).getAttribute('aria-pressed'),'true');
+    check('manually opened report has its own lock',await page.getByRole('button',{name:'锁定当前文件',exact:true}).getAttribute('aria-pressed'),'false');
+    await homeAction(page,'固定展示');
+    check('report explicitly locked',await page.getByRole('button',{name:'解除当前文件锁定',exact:true}).getAttribute('aria-pressed'),'true');
     const before=await page.locator('.homeDialogueEntry').count();
     await page.evaluate(()=>{snap.messages.push(message('msg_late',displayFence(command(current.request_id,{target:{address:'article_abcdefabcdef'}}))));render();});
     await page.waitForFunction(n=>document.querySelectorAll('.homeDialogueEntry').length===n+1,before);
