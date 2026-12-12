@@ -154,7 +154,7 @@ def test_input_state_reads_follow_the_snapshot_service_actor_rule(monkeypatch, a
 
     def resolve(resident_id, _actor, *, require_visible):
         seen.append(require_visible)
-        return type("Target", (), {"resident_id": resident_id})()
+        return type("Target", (), {"resident_id": resident_id, "record": {"resident_id": resident_id}})()
 
     class Repository:
         from types import SimpleNamespace
@@ -169,7 +169,7 @@ def test_input_state_reads_follow_the_snapshot_service_actor_rule(monkeypatch, a
 
     monkeypatch.setattr(resident_protocol, "get_portal_access_store", lambda: AccessStore())
     monkeypatch.setattr(resident_protocol.resident_input_scope, "permits", lambda *_args: False)
-    monkeypatch.setattr(resident_record_domain, "resolve_resident_runtime_target", resolve)
+    monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target", resolve)
     monkeypatch.setattr(resident_protocol.resident_conversation_stream, "get_repository", lambda: Repository())
 
     state = resident_protocol.get_resident_input_state("resident_aaaaaaaaaaaa", actor, "msg_1")

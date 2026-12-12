@@ -273,7 +273,7 @@ def _model_api_restart(monkeypatch, *, protocol='openai_compatible_chat'):
     monkeypatch.setattr(resident_restart_domain, 'resolve_account_configuration', resolve)
     monkeypatch.setattr(resident_backend, 'resolve_account_configuration', resolve)
     monkeypatch.setattr(resident_restart_domain, 'runtime_configuration_catalog', lambda: {'backends': [
-        {'provider': 'codex', 'label': 'Codex', 'operations': ['fork'], 'routes': [{'backend_route_id': 'zero', 'label': 'zero'}]},
+        {'provider': 'codex', 'label': 'Codex', 'operations': ['fork'], 'routes': [{'account_id': 'codex_zero', 'backend_route_id': 'zero', 'label': 'zero'}]},
         {'provider': 'provider_api', 'label': 'Model API', 'operations': [], 'routes': [{'backend_route_id': 'test-api', 'label': 'test-api', 'account_id': 'test-api'}]},
     ]})
     return record, operations, saved

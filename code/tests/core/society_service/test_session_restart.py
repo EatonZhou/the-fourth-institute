@@ -369,7 +369,10 @@ def test_deferred_restart_is_durable_idempotent_and_cancellable(monkeypatch):
     target = resident_domain.ResidentRuntimeTarget(resident_id=record["resident_id"], record=current)
     monkeypatch.setattr(resident_record_domain, "resolve_resident_runtime_target", lambda *a, **kw: target)
     assert resident_domain.restart_resident_session(record["resident_id"], "alice", payload)["restart_id"] == receipt["restart_id"]
+    resumed = []
+    monkeypatch.setattr(resident_deferred_restart.resident_domain_port, "resume_resident_execution", resumed.append)
     assert resident_deferred_restart.advance(current) is False
+    assert resumed == [record["resident_id"]]
     assert not operations
     cancelled = resident_domain.cancel_resident_session_restart(record["resident_id"], "alice", receipt["restart_id"])
     assert cancelled["status"] == "cancelled"
@@ -396,7 +399,10 @@ def test_deferred_restart_retains_origin_and_runs_only_after_current_turn(monkey
         current["session_restart"] = {**current["session_restart"], "request_id": body["idempotency_key"], "status": "completed"}
         return current["session_restart"]
     monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
+    resumed = []
+    monkeypatch.setattr(resident_deferred_restart.resident_domain_port, "resume_resident_execution", resumed.append)
     assert resident_deferred_restart.advance(current) is False and not calls
+    assert resumed == [record["resident_id"]]
     monkeypatch.setattr(resident_execution_work, "is_active", lambda *a: False)
     assert resident_deferred_restart.advance(current) is False
     assert len(calls) == 1 and calls[0][2] == "alice"
