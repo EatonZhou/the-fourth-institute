@@ -109,7 +109,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                     site_changed |= changed
                     if action['missing_requirements'] and evidence['status'] == 'applied':
                         evidence['status'] = 'needs_configuration'
-                    if evidence['status'] != 'needs_configuration':
+                    if identity not in applied and evidence['status'] != 'needs_configuration':
                         installation_receipts.commit(c, identity, evidence)
                     results.append(evidence)
                     continue

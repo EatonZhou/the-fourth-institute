@@ -59,12 +59,18 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
 
 
     def test_fresh_enabled_readback_and_ledger_retry_preserve_local_pause(self):
+        from management_portal.hatg import installation_receipts
         result = self.initialize(True)
+        with self.c.cursor() as cursor:
+            original_receipts = installation_receipts.completed(cursor)
+        self.assertIn('pulse', original_receipts)
         self.assertTrue(all(f['actual_enabled'] for f in result['features']))
         self.assertTrue(result['lineage_timer_required'])
         with self.native_runtime() as (switches, cr, rt): switches.set_enabled('pulse', False, 'test-admin')
         before = self.checkpoints()
         again = self.initialize(True)
+        with self.c.cursor() as cursor:
+            self.assertEqual(installation_receipts.completed(cursor), original_receipts)
         self.assertEqual(self.checkpoints(), before)
         self.assertEqual(again['features'][0]['status'], 'preserved_existing')
         self.assertFalse(again['lineage_timer_required'])

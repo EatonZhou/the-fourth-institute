@@ -119,7 +119,13 @@ class NativeTargetFixture:
     def native_runtime(self):
         from management_portal.society_service.shared import portal_feature_switches as switches
         from management_portal.society_service.graph import runtime as cr; from management_portal.society_service.lineage import program_runtime as rt, aggregate as lineage_aggregate; from management_portal.society_service import program_work_storage as storage, system_workflow_switches
-        database = _TargetDatabase(self.c, 'society')
+        from management_common.postgres.database import PostgresDatabase
+        from management_common.tasks import schema as task_schema
+
+        database = PostgresDatabase(self.c.info.dsn, schema='society')
+        tasks = PostgresDatabase(self.c.info.dsn, schema=task_schema.schema_name())
+        with tasks.install_schema() as connection:
+            task_schema.install_schema(connection)
         @contextmanager
         def transaction(lid):
             with storage.transaction(database, lid) as state:
