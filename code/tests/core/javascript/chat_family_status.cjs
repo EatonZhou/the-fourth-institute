@@ -119,10 +119,23 @@ const released = [];
 const memberListeners = new Map();
 w.PortalResidentProtocol = {
   ...w.PortalResidentProtocol,
+  stateSnapshot: id => ({latest_input_status: snapshots[id]?.input_states?.at(-1)?.state}),
+  acquireStates(ids, listener, options) {
+    assert.equal(options.includeViewerState, false);
+    assert.equal(options.consumer, 'family_member');
+    const notify = (id, snapshot) => listener({replace: false, changedResidentIds: [id], states: {[id]: snapshot.state}});
+    for (const id of ids) memberListeners.set(id, ({snapshot}) => notify(id, snapshot));
+    return {
+      async load({residentIds = ids}) {
+        calls.push(['states', [...residentIds]]);
+        for (const id of residentIds) notify(id, snapshots[id]);
+      },
+      destroy() { for (const id of ids) { memberListeners.delete(id); released.push(id); } },
+    };
+  },
   acquire: (residentId, listener, options) => {
     calls.push(['acquire', residentId, options.consumer]);
-    memberListeners.set(residentId, listener);
-    return { load: async () => JSON.parse(JSON.stringify(snapshots[residentId])), destroy: () => { memberListeners.delete(residentId); released.push(residentId); } };
+    return { load: async () => JSON.parse(JSON.stringify(snapshots[residentId])), destroy: () => calls.push(['releaseDetail', residentId]) };
   },
 };
 let chatPreference = {muted_member_ids: [], solo_member_id: ''};
@@ -166,9 +179,8 @@ async function membersQuotaAndSummary() {
     await settle();
     assert.equal(root().getAttribute('aria-label'), 'Build Family · 成员状态');
     assert.deepEqual(calls.filter(call => call[0] === 'GetAgentStatusSummary'), [['GetAgentStatusSummary', {}]], 'the quota comes from the Home summary');
-    assert.deepEqual(calls.filter(call => call[0] === 'acquire').map(call => call[2]), nodes.map(() => 'family_member'));
-    assert.deepEqual(calls.filter(call => call[0] === 'GetMessage'), [['GetMessage', { resident_id: 'res_queue', message_id: 'msg_far' }]],
-      'an active message missing from the snapshot is read');
+    assert.deepEqual(calls.filter(call => call[0] === 'states'), [['states', nodes.map(node => node.resident_id)]]);
+    assert.deepEqual(calls.filter(call => ['acquire', 'GetMessage'].includes(call[0])), []);
 
     runtimes.get('res_move').handlers.onState({ restart: { status: 'accepted', phase: 'creating_session', restart_id: 'r1' } });
     runtimes.get('res_wait').handlers.onState({ restart: { status: 'accepted', phase: 'waiting_current_execution', restart_id: 'r2' } });
@@ -244,6 +256,8 @@ async function membersQuotaAndSummary() {
     assert.doesNotMatch(text(settings('res_lead').querySelector('.familyStatusRuntime')), /catalog-model/);
 
     row(root(), 'res_run').querySelector('[data-family-status-detail]').click();
+    await settle();
+    assert.deepEqual(calls.filter(call => call[0] === 'acquire'), [['acquire', 'res_run', 'family_member']]);
     const details = row(root(), 'res_run').nextElementSibling.querySelector('dl');
     const pairs = Object.fromEntries([...details.querySelectorAll('dt')].map(dt => [text(dt), text(dt.nextElementSibling)]));
     assert.deepEqual({ ...pairs }, {
@@ -252,6 +266,7 @@ async function membersQuotaAndSummary() {
     }, 'the details show the member’s work');
     assert.equal(row(root(), 'res_run').querySelector('[data-family-status-detail]').getAttribute('aria-expanded'), 'true');
     row(root(), 'res_fail').querySelector('[data-family-status-detail]').click();
+    await settle();
     const failure = row(root(), 'res_fail').nextElementSibling;
     assert.match(text(failure), /错误model refused/);
     memberListeners.get('res_fail')({snapshot: {...snapshots.res_fail, state: state({work_state: 'finalization_failed', error: 'commit <failed>'})}});
@@ -260,6 +275,8 @@ async function membersQuotaAndSummary() {
     memberListeners.get('res_fail')({snapshot: snapshots.res_fail});
     assert.equal(work(root(), 'res_queue'), '等待执行');
     row(root(), 'res_queue').querySelector('[data-family-status-detail]').click();
+    await settle();
+    assert.deepEqual(calls.filter(call => call[0] === 'GetMessage'), [['GetMessage', { resident_id: 'res_queue', message_id: 'msg_far' }]]);
     assert.match(text(row(root(), 'res_queue').nextElementSibling), /当前任务Fetched task/, 'the fetched active message is the task');
     row(root(), 'res_run').querySelector('[data-family-status-detail]').click();
     assert.equal(row(root(), 'res_run').nextElementSibling.dataset.familyStatusRow, 'res_queue', 'a second click folds the details');
@@ -269,7 +286,9 @@ async function membersQuotaAndSummary() {
     await settle();
     assert.deepEqual(calls.find(call => call[0] === 'setIntake'), ['setIntake', { resident_id: 'res_idle', open: true }],
       'a closed intake is opened');
-    assert.equal(calls.filter(call => call[0] === 'projection').length, projections + 1, 'and the Family is read again');
+    assert.equal(calls.filter(call => call[0] === 'projection').length, projections);
+    assert.deepEqual(calls.filter(call => call[0] === 'states').at(-1), ['states', ['res_idle']]);
+    assert.deepEqual(calls.filter(call => call[0] === 'releaseDetail'), [['releaseDetail', 'res_run']]);
 
     view.close();
     assert.equal(view.isOpen(), false);

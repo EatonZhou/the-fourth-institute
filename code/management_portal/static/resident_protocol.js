@@ -721,11 +721,12 @@
       }
     }
 
-    acceptStateSnapshot(state, cursor, viewerState, controls) {
+    acceptStateSnapshot(state, cursor, viewerState, controls, latestInput) {
       const nextCursor = Number(cursor || 0);
       const older = Number.isFinite(this.stateCursor) && nextCursor < this.stateCursor;
       if (!older) {
         this.stateProjection = mergeEventState(state);
+        if (latestInput !== undefined) this.latestInputStatus = latestInput?.state || "";
         if (controls) this.stateControls = mergeEventControls(controls, state);
         if (this.snapshot && controls && nextCursor >= this.cursor) {
           this.snapshot.state = clone(this.stateProjection);
@@ -760,6 +761,7 @@
       // establish deletion or idle state; clear only this state projection.
       this.stateSnapshotLoaded = false;
       this.stateSnapshotUnavailable = true;
+      this.latestInputStatus = "";
       this.stateProjection = null;
       this.stateControls = null;
       this.viewerState = null;
@@ -794,6 +796,7 @@
       }
       this.stateCursor = cursor;
       this.stateProjection = mergeEventState(event?.payload?.state);
+      if (event.payload.input_state?.state) this.latestInputStatus = event.payload.input_state.state;
       this.stateControls = mergeEventControls(event.payload.controls, event.payload.state);
       if (emit) this.emitState({ type: "event", event: clone(event) });
     }
@@ -909,7 +912,8 @@
             this.snapshot.controls = mergeEventControls(snapshot.controls, snapshot.state);
             this.stateControls = clone(this.snapshot.controls);
           }
-          this.acceptStateSnapshot(this.snapshot.state, this.cursor);
+          this.acceptStateSnapshot(this.snapshot.state, this.cursor, undefined, undefined,
+            this.snapshot.input_states?.at(-1));
           this.reapplyAcknowledgements();
           touchStore(this);
           const pending = this.pendingEvents;
@@ -1552,9 +1556,10 @@
               throw new Error("Resident State Snapshot states are invalid");
             }
             const received = new Set();
+            const requested = new Set(missing);
             for (const item of response.states) {
               const residentId = String(item?.resident_id || "").trim();
-              if (!missing.includes(residentId)) continue;
+              if (!requested.has(residentId)) continue;
               if (!item?.state || typeof item.state !== "object") {
                 throw new Error("Resident State Snapshot state is invalid");
               }
@@ -1562,7 +1567,8 @@
                 throw new Error("Resident State Snapshot viewer state is invalid");
               }
               received.add(residentId);
-              selected.get(residentId).acceptStateSnapshot(item.state, Number(item?.cursor || 0), item.viewer_state, item.controls);
+              selected.get(residentId).acceptStateSnapshot(item.state, Number(item?.cursor || 0),
+                item.viewer_state, item.controls, item.latest_input_state || null);
             }
             const absent = missing.filter(residentId => !received.has(residentId));
             for (const residentId of absent) selected.get(residentId).acceptUnavailableStateSnapshot();
@@ -1645,7 +1651,8 @@
     }
 
     async load({ force = false, reasons = ["explicit_read"], residentIds = this.residentIds } = {}) {
-      const targets = this.residentIds.filter(id => residentIds.includes(id) || this.retryResidentIds.has(id));
+      const requested = residentIds === this.residentIds ? this.residentIdSet : new Set(residentIds);
+      const targets = this.residentIds.filter(id => requested.has(id) || this.retryResidentIds.has(id));
       reasons = [...new Set(Array.isArray(reasons) ? reasons.slice(0, 32) : ["unknown"])];
       if (this.loading) {
         if (force && (!this.loadingForce || targets.some(id => !this.loadingResidentIds.has(id)))) {
@@ -1813,11 +1820,26 @@
     };
   }
 
+  // One-off views may join a live reader without starting a new stream. Never
+  // use the idle LRU as a substitute for a current, authorized state read.
+  async function liveState(residentId) {
+    const id = String(residentId || "").trim();
+    const store = stores.get(id);
+    if (!store || (!store.refCount && !store.stateRefCount)) return null;
+    const revision = actorRevision;
+    if (store.stateLoading) await store.stateLoading;
+    if (revision !== actorRevision) throw new DOMException("Resident identity changed", "AbortError");
+    if (stores.get(id) !== store || (!store.refCount && !store.stateRefCount)
+        || !store.stateSnapshotLoaded) return null;
+    return clone(store.stateProjection);
+  }
+
   function stateSnapshot(residentId) {
     const store = stores.get(String(residentId || "").trim());
     return {
       resident_id: String(residentId || "").trim(),
       ready: Boolean(store?.stateSnapshotLoaded),
+      ...(store?.stateSnapshotLoaded && store.latestInputStatus ? {latest_input_status: store.latestInputStatus} : {}),
       cursor: store?.stateCursor ?? null,
       state: store?.stateProjection ? stateView(clone(store.stateProjection)) : null,
       viewer_state: store?.viewerState ? clone(store.viewerState) : null,
@@ -1872,6 +1894,7 @@
       store.pendingLiveEvents = [];
       store.pendingAcknowledgements = [];
       store.stateProjection = null;
+      store.latestInputStatus = "";
       store.stateControls = null;
       store.viewerState = null;
       store.stateCursor = null;
@@ -2004,6 +2027,7 @@
     stateView,
     finalizationFailureText,
     executionGateView,
+    liveState,
     stateSnapshot,
     subscriptionSnapshot,
     invalidateViewerState,

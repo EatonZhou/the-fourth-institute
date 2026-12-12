@@ -54,11 +54,14 @@ DECLARATIONS = (
     _d("GetLineage", "读取一个 Lineage 规范化后的完整定义；可按 Function Block 读取其定义依赖闭包。", (
         R("lineage_id", description="要读取的 Lineage"),
         P("function_block_id", description="可选；只返回此 Function Block、其成员与持有人节点，以及其引用组件、连线和端点"),
-        P("node_summary", "boolean", "为 true 时只读取 Resident 节点摘要；与 function_block_id、wire_ids 互斥"),
+        P("node_summary", "boolean", "为 true 时只读取 Resident 节点摘要，与其他选择器互斥"),
+        P("node_ids", "array", "仅配合 node_summary 过滤当前可见节点，空数组返回空列表",
+          max_length=128, items={"type": "string"}),
+        P("resident_menu_id", description="只读取本 Lineage 内该 Resident 的菜单信息，与其他选择器互斥"),
         P("wire_ids", "array", "只读取这些连线，不含运行态；缺失、删除及其他 Lineage 的连线不返回。空数组返回空连线。与其他选择器互斥",
           max_length=128, items={"type": "string"}),
     ), (
-        R("lineage", "object", "完整读取为现有视图；切片均含 lineage_id 与同快照 revision。node_summary 含 title 与 nodes；wire_ids 含 program.wires；function_block_id 含 function_blocks、nodes、program。revision 可用于定义修改的 expected_version"),
+        R("lineage", "object", "完整读取为现有视图；切片均含 lineage_id 与同快照 revision。node_summary 含 title 与 nodes；resident_menu_id 含标题、相关节点、职责与 Family 摘要和 edge_counts；wire_ids 含 program.wires；function_block_id 含 function_blocks、nodes、program。revision 可用于定义修改的 expected_version"),
     )),
     _d("UpdateLineage", "修改 Lineage 的名称、说明、所属项目、Leader 或头像。", (
         R("lineage_id", description="要修改的 Lineage"),

@@ -12,6 +12,8 @@ const LINEAGE = 'lineage_aaaaaaaaaaaa', FAMILY = 'family_444444444444';
 
 test('both lists show Which Resident and the assistant facade, follow its title and drop it when unreachable', async t => {
   const assistant = { title: '我的私人助手', available: true, denied: false, resident_id: FACADE };
+  let fullReads = 0;
+  const summaries = [];
   const page = await startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
@@ -25,6 +27,7 @@ test('both lists show Which Resident and the assistant facade, follow its title 
           family_id: FAMILY, presentation: { kind: 'personal-assistant' } } }] };
       },
       GetResidentNavigationTarget: ({resident_id}) => ({resident_id, lineage_id: LINEAGE}),
+      GetResident: () => { fullReads++; throw Error("unnecessary full read"); },
       GetResidentShortcuts: () => ({
         residents: [{resident_id: AMA, title: 'Ask Me Anything', lineage_id: LINEAGE}],
         recommendation_resident: {resident_id: RECOMMENDER, title: 'Recommender', lineage_id: 'lineage_bbbbbbbbbbbb'},
@@ -36,8 +39,9 @@ test('both lists show Which Resident and the assistant facade, follow its title 
         recommendation_status: 'available', principal_hierarchy: { projects: [], user_residents: [] } }),
       GetLineage: args => {
         assert.equal(args.lineage_id, LINEAGE);
+        summaries.push([args.node_summary, ...Array.from(args.node_ids || [])]);
         if (assistant.denied) throw Object.assign(new Error('permission denied'), { code: 'permission.denied' });
-        return { lineage: { lineage_id: LINEAGE, title: assistant.title } };
+        return { lineage: { lineage_id: LINEAGE, title: 'Space', nodes: [{id: FACADE, title: assistant.title}] } };
       },
     },
   });
@@ -64,6 +68,9 @@ test('both lists show Which Resident and the assistant facade, follow its title 
   assistant.title = '改名后的个人空间';
   page.window.dispatchEvent(new page.window.CustomEvent('portal:change', { detail: { changed: { lineage: [LINEAGE] } } }));
   await page.until(() => shows(assistant.title));
+  assert.equal(fullReads, 0);
+  assert.ok(summaries.length);
+  for (const args of summaries) assert.deepEqual(args, [true, FACADE]);
 
   const sidebar = page.parts.PortalLineageWorkbenchSidebar;
   assert.equal(sidebar.dependencies.state.personalAssistant.family_id, FAMILY, 'the facade keeps its Family');

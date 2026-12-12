@@ -2,10 +2,29 @@
 
 from management_portal.society_service.lineage import reads
 from tests.support.family_test_support import create_graph_object
+from tests.support.family_familize_test_support import charters  # noqa: F401
 from tests.support.isa_test_support import ok, run
 from tests.support.lineage_lifecycle_test_support import lineage, resident
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401
 from tests.support.permission_test_support import permissions  # noqa: F401
+
+
+def test_resident_menu_keeps_direct_family_and_router_without_other_members(lineage, charters):  # noqa: F811 - pytest fixtures
+    first = resident(lineage, "Member")
+    other = resident(lineage, "Other")
+    family = ok("Familize", {"lineage_id": lineage, "resident_ids": [first, other]})
+    facade = family["facade_resident_id"]
+    full = ok("GetLineage", {"lineage_id": lineage})["lineage"]
+    menu = ok("GetLineage", {"lineage_id": lineage, "resident_menu_id": facade})["lineage"]
+    block = next(b for b in menu["function_blocks"] if "family" in b)
+    expected = next(b["family"] for b in full["function_blocks"] if b["id"] == block["id"])
+    assert block["family"]["router"] == expected["router"]
+    assert block["family"]["resource_id"] == expected["resource_id"]
+    assert {n["id"] for n in menu["nodes"]} == {facade, expected["router"]}
+    member = ok("GetLineage", {"lineage_id": lineage, "resident_menu_id": first})["lineage"]
+    assert next(b["family"]["members"] for b in member["function_blocks"] if "family" in b) == [first]
+    assert "program" not in member
+    assert run("GetLineage", {"lineage_id": lineage, "resident_menu_id": "resident_000000000000"}).error
 
 
 def test_lineage_demand_read_projects_only_requested_postgres_facts(lineage, monkeypatch):
@@ -57,6 +76,23 @@ def test_lineage_demand_read_projects_only_requested_postgres_facts(lineage, mon
     assert {item["id"]: item["title"] for item in summary["nodes"]} == {first: "Reader", other: "Other"}
     assert any("n.node_type=%s" in sql and args[1] == "resident" for sql, args in executed)
     assert not any("lineage_edges" in sql or "lineage_components" in sql for sql, _ in executed)
+    executed.clear()
+
+    single = ok("GetLineage", {"lineage_id": lineage, "node_summary": True, "node_ids": [first, first]})["lineage"]
+    assert single == {**summary, "nodes": [{"id": first, "title": "Reader"}]}
+    assert sum("FROM lineage_nodes" in sql for sql, _ in executed) == 1
+    assert not any("n.control" in sql for sql, _ in executed)
+    executed.clear()
+    menu = ok("GetLineage", {"lineage_id": lineage, "resident_menu_id": first})["lineage"]
+    assert menu["revision"] == summary["revision"]
+    assert menu["nodes"] == single["nodes"]
+    assert menu["edge_counts"] == {"incoming": 0, "outgoing": 0}  # route is a wire
+    assert not any("lineage_components" in sql or "lineage_handoff_items" in sql or
+                   "n.control" in sql for sql, _ in executed)
+    assert "program" not in menu
+    assert run("GetLineage", {"lineage_id": lineage, "node_ids": [first]}).error["code"] == "instruction.invalid_arguments"
+    assert run("GetLineage", {"lineage_id": lineage, "resident_menu_id": first,
+                              "wire_ids": []}).error["code"] == "instruction.invalid_arguments"
     executed.clear()
 
     selected = ok("GetLineage", {"lineage_id": lineage, "wire_ids": [first_wire, first_wire]})["lineage"]

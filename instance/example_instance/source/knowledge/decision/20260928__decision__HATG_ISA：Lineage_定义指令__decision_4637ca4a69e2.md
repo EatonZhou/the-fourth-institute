@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 63
+  number: 64
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T09:25:57Z"
+  updated_at: "2026-12-12T14:52:10Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -36,7 +36,6 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 ---
-
 # HATG ISA：Lineage 定义指令
 
 Lineage 定义指令创建、读取、修改和删除 Lineage，以及 Lineage 中的组件、连线、候选 Fork和工作区交接；保存画布坐标；检查定义能否编译运行；一次提交多项修改。所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。
@@ -135,7 +134,7 @@ Lineage 不保存待确认的修改方案。需要先让人确认的团队结构
 
 读取 `lineage_id` 指定的 Lineage。同一次授权读取返回同一快照的定义修订号。省略选择器时，返回完整定义，包括元数据、成员节点、组件、连线、工作区交接关系和 Function Block 实例。
 
-调用者每次可使用一个选择器。提供 `function_block_id` 时，结果包括该职责及其成员、持有人、组件、连线和端点。传入 `node_summary=true` 时，只读取 Resident 节点摘要与标题。传入 `wire_ids` 时，只返回本 Lineage 内仍然存在的指定连线，空数组得到空连线列表。修改定义时可以使用这次读取返回的 revision 做并发校验。
+调用者每次可使用一个选择器。提供 `function_block_id` 时，结果包括该职责及其成员、持有人、组件、连线和端点。传入 `node_summary=true` 时，只读取 Resident 节点摘要与标题。此时可附加 `node_ids`，最多 128 项，按当前 Lineage 的节点和引用筛选，重复项只返回一次，空数组返回空列表。Project 引用沿用原节点的可见性检查。传入 `resident_menu_id` 时，目标必须属于本 Lineage。结果仅含菜单使用的 Lineage 信息、目标与关联路由节点标题、直接职责和 Family 角色摘要，以及 `edge_counts` 中的上下游关系数量。该计数排除工作流连线。传入 `wire_ids` 时，只返回本 Lineage 内仍然存在的指定连线，空数组得到空连线列表。修改定义时可以使用这次读取返回的 revision 做并发校验。
 
 ### `UpdateLineage`
 
@@ -291,7 +290,7 @@ Resident、Event Source、Filter、Reducer 的普通出端口为 output；Select
 | 指令名 | arguments 参数名 |
 | --- | --- |
 | `CreateLineage` | `title`、`description`、`project_id`、`leader_resident_id`、`definition` |
-| `GetLineage` | `lineage_id`、`function_block_id`、`node_summary`、`wire_ids` |
+| `GetLineage` | `lineage_id`、`function_block_id`、`node_summary`、`node_ids`、`resident_menu_id`、`wire_ids` |
 | `UpdateLineage` | `lineage_id`、`changes` |
 | `UpdateLineageLayout` | `lineage_id`、`positions` |
 | `DeleteLineage` | `lineage_id` |

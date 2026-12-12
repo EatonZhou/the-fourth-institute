@@ -54,9 +54,12 @@ async function fixture(browser) {
       destroy() {}, close() {},
     })};
     const snapshot = count => ({state: {work_state: 'running', queued_count: count, execution_gate: {state: 'open'}}, messages: []});
-    window.PortalResidentProtocol = {...PortalResidentProtocol, acquire: (id, listener) => {
-      listeners.set(id, listener);
-      return {load: async () => snapshot(0), destroy() { listeners.delete(id); }};
+    window.PortalResidentProtocol = {...PortalResidentProtocol, acquireStates: (ids, listener) => {
+      for (const id of ids) listeners.set(id, ({snapshot}) => listener({replace:false, changedResidentIds:[id], states:{[id]:snapshot.state}}));
+      return {load: async () => listener({states:Object.fromEntries(ids.map(id=>[id,snapshot(0).state]))}),
+        destroy() { ids.forEach(id => listeners.delete(id)); }};
+    }, acquire: () => {
+      return {load: async () => snapshot(0), destroy() {}};
     }};
     window.update = count => listeners.get('resident_333333333333')({snapshot: snapshot(count)});
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));

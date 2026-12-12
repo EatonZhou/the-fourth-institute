@@ -10,6 +10,19 @@ from management_portal.execution.accounts.accounts import resolve_account_config
 from ..domain_ports import execution_port
 
 
+class BoundCapabilityRecord(dict[str, Any]):
+    """Transient Provider input. The session is never a public Resident field.
+
+    Media-aware Providers call execution_account with the record they receive
+    while projecting capabilities. Keep the already read binding (including
+    an empty one) local to this call, without trusting a serialized field.
+    """
+
+    def __init__(self, record: Mapping[str, Any], binding: Mapping[str, Any]) -> None:
+        super().__init__(record)
+        self.binding = binding
+
+
 PERSISTED_SESSION_FIELDS = frozenset({
     "backend_binding",
     "backend_session_id",
@@ -190,6 +203,8 @@ def _stored_session_id(binding_id: str) -> str:
 
 def execution_account(record: Mapping[str, Any], binding: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Resolve public identity through ExecutionService, never infer it from a backend name."""
+    if binding is None and isinstance(record, BoundCapabilityRecord):
+        binding = record.binding
     session = session_record(record) if binding is None else binding
     from .default_backend import configuration
     configured = configuration(record, session)

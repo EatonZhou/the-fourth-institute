@@ -33,9 +33,10 @@ const {mount} = require('./message_state_family.cjs');
       service: window.PortalResidentService,
       dialogs: {settings: () => ({destroy() {}, close() {}}), restart: () => ({destroy() {}, close() {}})},
     });
-    window.PortalResidentProtocol = {...window.PortalResidentProtocol, acquire: id => {
-      active.add(id);
-      return {load: async () => memberSnapshot, destroy: () => active.delete(id)};
+    window.PortalResidentProtocol = {...window.PortalResidentProtocol, acquireStates: (ids, listener) => {
+      ids.forEach(id => active.add(id));
+      return {load: async () => listener({states: Object.fromEntries(ids.map(id => [id, memberSnapshot.state]))}),
+        destroy: () => ids.forEach(id => active.delete(id))};
     }};
     const root = window.document.createElement('section'); window.document.body.append(root);
     panel = window.PortalChatWorkspace.panelPackage.create({root, id: 'liveRoster', autoLoad: false,

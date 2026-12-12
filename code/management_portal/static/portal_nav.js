@@ -131,6 +131,7 @@
   }
 
   function secondaryItems(moduleId) {
+    if (moduleId === "resource") ensureResourceTypes();
     return secondaryNav(moduleId)?.items.map(item => ({ ...item })) || [];
   }
 
@@ -230,6 +231,7 @@
   }
 
   function openSecondaryNav(trigger, moduleId) {
+    if (moduleId === "resource") ensureResourceTypes();
     const definition = secondaryNav(moduleId);
     if (!trigger || !definition) return;
     if (trigger.classList.contains("active")) {
@@ -606,6 +608,7 @@
       secondaryNavLinks.add(link);
       const moduleId = () => String(link.dataset.portalSecondaryTrigger || "").trim();
       link.addEventListener("mouseenter", () => {
+        if (moduleId() === "resource") ensureResourceTypes();
         if (moduleId()) scheduleSecondaryOpen(link, moduleId());
         else scheduleSecondaryClose();
       });
@@ -1383,7 +1386,6 @@
     document.querySelectorAll(".portalUser").forEach(renderUserMenu);
     hydrateItemOrder().catch(console.error);
     hydrateWorkbenches();
-    hydrateResourceTypes();
     loadResourceFavorites().catch(console.error);
     mountAgentInbox();
     document.querySelectorAll("[data-portal-site-header]").forEach(root => window.PortalPageBoot?.ready(root));
@@ -1408,11 +1410,18 @@
   window.addEventListener("portal:workbenches-changed", hydrateWorkbenches);
 
   let resourceTypesRequest = 0;
+  let resourceTypesRequested = false;
+  function ensureResourceTypes() {
+    if (!resourceTypesRequested) void hydrateResourceTypes();
+  }
+
   async function hydrateResourceTypes() {
+    resourceTypesRequested = true;
     const request = ++resourceTypesRequest;
     try {
       const result = await window.PortalInstructionClient.execute("ListResourceTypes", {});
-      if (request !== resourceTypesRequest || !Array.isArray(result.types)) return;
+      if (request !== resourceTypesRequest) return;
+      if (!Array.isArray(result?.types)) { resourceTypesRequested = false; return; }
       const sections = new Map();
       for (const type of result.types) {
         const id = type.catalog_section;
@@ -1428,31 +1437,51 @@
       // Feature pages without a resource type of their own, such as Backup.
       items.push(...featureSectionItems("resource"));
       secondaryNavs.set("resource", {label: window.PortalI18n.t("Resource sections"), items});
-      if (secondaryModuleId === "resource") closeSecondaryNav();
+      if (secondaryModuleId === "resource" && secondaryTrigger && !secondaryPopover.hidden) {
+        const focused = secondaryPopover.contains(document.activeElement)
+          ? document.activeElement.dataset.portalSecondaryItem : "";
+        openSecondaryNav(secondaryTrigger, "resource");
+        if (focused) {
+          const links = [...secondaryPopover.querySelectorAll(".portalSecondaryNavItem")];
+          (links.find(item => item.dataset.portalSecondaryItem === focused) || links[0] || secondaryTrigger)
+            ?.focus({preventScroll: true});
+        }
+      }
       document.querySelectorAll("[data-portal-nav]").forEach(render);
       window.dispatchEvent(new CustomEvent("portal:resource-sections-changed"));
-    } catch { /* Keep the last known categories available when the registry cannot be read. */ }
+    } catch {
+      if (request === resourceTypesRequest) resourceTypesRequested = false;
+    }
   }
-  window.addEventListener("portal:resource-types-changed", hydrateResourceTypes);
+  window.addEventListener("portal:resource-types-changed", () => {
+    if (resourceTypesRequested) void hydrateResourceTypes();
+  });
 
   let personalAssistantRequest = null;
-  function personalAssistantTarget() {
-    if (personalAssistantRequest) return personalAssistantRequest;
-    personalAssistantRequest = (async () => {
+  function personalAssistantTarget({ signal } = {}) {
+    const username = window.PortalIdentity.username?.() || "";
+    if (personalAssistantRequest?.username === username && !personalAssistantRequest.signal?.aborted) {
+      return personalAssistantRequest.promise;
+    }
+    const promise = (async () => {
       const associations = await window.PortalIdentity.listUIAssociations("lineage-workbench.personal-assistant");
       const value = associations?.items?.find(item => item.key === "primary")?.value;
       if (!/^resident_[0-9a-f]{12}$/.test(value?.resident_id || "")) return null;
       const target = await window.PortalResidentService.navigationTarget(value.resident_id);
       if (target.resident_id !== value.resident_id || !/^lineage_[0-9a-f]{12}$/.test(target.lineage_id || "")) return null;
-      const [facade, { lineage }] = await Promise.all([
-        window.PortalInstructionClient.execute("GetResident", { resident_id: value.resident_id })
-          .then(result => String(result?.resident?.title || "").trim(), () => ""),
-        window.PortalInstructionClient.execute("GetLineage", { lineage_id: target.lineage_id, node_summary: true }),
-      ]);
+      const { lineage } = await window.PortalInstructionClient.execute("GetLineage", {
+        lineage_id: target.lineage_id, node_summary: true, node_ids: [target.resident_id],
+      });
+      const node = lineage?.nodes?.find(item => item.id === target.resident_id);
+      if (node?.accessible === false || (Array.isArray(lineage?.nodes) && !node)) return null;
+      const facade = String(node?.title || "").trim();
       return { resident_id: target.resident_id, lineage_id: target.lineage_id,
         family_id: value.family_id, title: facade || lineage?.title || target.lineage_id };
-    })().finally(() => { personalAssistantRequest = null; });
-    return personalAssistantRequest;
+    })().finally(() => {
+      if (personalAssistantRequest?.promise === promise) personalAssistantRequest = null;
+    });
+    personalAssistantRequest = { username, signal, promise };
+    return promise;
   }
 
   // Start both large dependency trees on first use. Preloading the modules

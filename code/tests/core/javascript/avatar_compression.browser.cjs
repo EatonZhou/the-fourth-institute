@@ -58,8 +58,15 @@ const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buf
         window.PortalI18n = {t: value => value, html: tag, text: tag};
         window.PortalUIPrimitives = {loadAsset: async () => {}};
         window.PortalResidentAvatar = {markup: () => '<span>头像</span>'};
-        window.PortalInstructionClient = {execute: async name => {
+        window.spriteReads = 0;
+        window.portraitReads = [];
+        window.PortalInstructionClient = {execute: async (name, args) => {
+          if (name === 'GetDisplayAvatar') {
+            portraitReads.push(args);
+            return args.ids ? {items: args.ids.map(() => ({avatar: null}))} : {avatar: null};
+          }
           if (name !== 'GetPortalAvatarSettings') throw new Error('Unexpected avatar instruction: ' + name);
+          spriteReads++;
           return {sprites: []};
         }, upload: async (file, options) => {
           const bitmap = await createImageBitmap(file);
@@ -77,6 +84,17 @@ const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buf
       });
       await page.addScriptTag({path: path.join(root, 'management_portal/static/portal_avatar_editor.js')});
       await page.evaluate(() => {window.editor = PortalAvatarEditor.mount(document.querySelector('#editor'), options);});
+      await page.waitForFunction(() => !document.querySelector('[data-avatar-open]').disabled);
+      const budget = await page.evaluate(async () => {
+        const ids = Array.from({length: 105}, (_, i) => "resident_" + String(i).padStart(12, "0"));
+        await Promise.all([...ids, ...ids].map(id => PortalAvatarEditor.read("resident", id)));
+        return [spriteReads, portraitReads.length, portraitReads.map(row => row.ids?.length),
+          portraitReads.every(row => row.include_title === false)];
+      });
+      console.log('closed editor sprite reads and portrait RPCs:', budget.slice(0, 2));
+      assert.deepEqual(budget, [0, 2, [100, 5], true]);
+      await page.locator('[data-avatar-open]').click();
+      await page.waitForFunction(() => spriteReads === 1);
       const pick = async file => {
         if (await page.locator('[data-avatar-open]').isVisible()) await page.locator('[data-avatar-open]').click();
         await page.locator('[data-avatar-file]').setInputFiles(file);

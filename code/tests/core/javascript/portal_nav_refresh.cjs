@@ -162,6 +162,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await setup();
     await completeCatalog([app]);
     await page.locator('[data-module-link="workbench_fixture"]').waitFor();
+    assert.equal(await page.evaluate(() => typeReplies.length), 0, 'unopened resource menu needs no type catalog');
+    await page.locator('[data-module-link="resource"]').focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => typeReplies.length), 1, 'first resource interactions share one read');
     await page.locator('[data-module-link="workbenches"]').focus();
     await page.evaluate(() => {
       window.retainedLink = document.activeElement;

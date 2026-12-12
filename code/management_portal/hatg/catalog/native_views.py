@@ -37,6 +37,7 @@ DECLARATIONS += (
     view("GetDisplayAvatar", "读取主体或范围的公开展示头像。",
          (R("kind", description="头像所属对象的种类", enum=("principal", "lineage", "project")),
           P("id", description="单个主体、Lineage 或 Project 标识，与 ids 互斥"),
+          P("include_title", "boolean", "默认为 true，仅读取头像时传 false 可省去个人入口标题查询"),
           P("ids", "array", "仅限 principal，按输入顺序批量读取，最多 100 个", items={"type": "string"}, max_length=100)),
          (P("avatar", "object", "当前选定的头像描述"), P("title", description="显示标题"),
           P("items", "array", "批量时按输入顺序返回单项对象或 null"))),

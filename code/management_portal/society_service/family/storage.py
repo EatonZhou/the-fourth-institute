@@ -269,6 +269,30 @@ def resource_records(connection: Any, *, resource_ids: list[str] | None = None,
     return list(records.values())
 
 
+def resident_menu_blocks(connection: Any, lineage_id: str, resident_id: str) -> list[dict]:
+    """Direct roles only. A nested facade can also belong to its parent as a member."""
+    rows = connection.execute("""
+        SELECT f.family_id, f.resource_id, f.title, f.personal_ama_id, fr.role,
+               router.resident_id AS router
+        FROM family_residents fr JOIN families f USING(family_id)
+        LEFT JOIN family_residents router ON router.family_id=f.family_id AND router.role='router'
+        WHERE f.lineage_id=%s AND fr.resident_id=%s ORDER BY f.family_id
+    """, (lineage_id, resident_id)).fetchall()
+    blocks = []
+    for row in rows:
+        family = {"resource_id": row["resource_id"], "title": row["title"]}
+        if row["role"] == "member":
+            family["members"] = [resident_id]
+        else:
+            family[row["role"]] = resident_id
+        if row["role"] == "facade":
+            family["router"] = row["router"]
+        if row["personal_ama_id"] == resident_id:
+            family["personal_ama_id"] = resident_id
+        blocks.append({"id": row["family_id"], "title": row["title"], "family": family})
+    return blocks
+
+
 def resident_roles(connection: Any, resident_ids: list[str]) -> dict[str, dict]:
     return {r['resident_id']: dict(r) for r in connection.execute('''
         SELECT DISTINCT ON (fr.resident_id) fr.resident_id,fr.role,f.family_id,f.previous_leader_id,f.human_familizer_id,

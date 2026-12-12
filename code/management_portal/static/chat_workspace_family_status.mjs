@@ -266,13 +266,29 @@ export default (() => {
       const rows = new Map();
       let mix;
       let familyError = "";
-      let accounts = [], family = {}, quotaError = "", disposed = false, loading = false, reloadRequested = false;
+      let family = {}, quotaError = "", disposed = false, loading = false, reloadRequested = false;
+      let stateGroup, subscribedIds;
+      const byAccount = new Map(), byRoute = new Map();
+      const indexAccounts = accounts => {
+        byAccount.clear();
+        byRoute.clear();
+        for (const account of accounts) {
+          if (account.account_id && !byAccount.has(account.account_id)) byAccount.set(account.account_id, account);
+          const key = JSON.stringify([account.provider, account.backend_route_id]);
+          if (!byRoute.has(key)) byRoute.set(key, account);
+        }
+      };
+      const releaseRows = () => {
+        stateGroup?.destroy();
+        stateGroup = null;
+        rows.forEach(row => row.stops?.forEach(stop => stop?.()));
+        rows.clear();
+      };
 
       const popoverOptions = { trigger: anchor, panel: root, portal: true,
         placement: "bottom-start", ariaHaspopup: "dialog", closeOnOutside: true, closeOnEscape: true,
         onClose: () => {
-          rows.forEach(row => row.stops?.forEach(stop => stop?.()));
-          rows.clear();
+          releaseRows();
           if (!onSummary) cleanup();
         } };
       const popover = container ? null : window.PortalOverlay.bindPopover(popoverOptions);
@@ -289,16 +305,16 @@ export default (() => {
       const accountOf = row => {
         if (isFacade(row)) return {};
         const d = row.detail || {}, bound = d.execution_account || {};
-        if (bound.account_id) return accounts.find(a => a.account_id === bound.account_id) || {};
+        if (bound.account_id) return byAccount.get(bound.account_id) || {};
         const provider = d.provider_session?.provider || bound.provider || d.resident?.backend;
         const route = bound.backend_route_id || d.provider_session?.account_id;
         // An absent route is not an identity. In particular, a new Resident
         // has no provider session yet; never borrow the first account's quota.
-        return provider && route ? accounts.find(a => a.provider === provider && a.backend_route_id === route) || {} : {};
+        return provider && route ? byRoute.get(JSON.stringify([provider, route])) || {} : {};
       };
       const rowState = row => window.PortalResidentProtocol.stateView(row.snapshot?.state);
       const working = row => rowState(row).working;
-      const failed = row => row.snapshot?.state?.work_state === "finalization_failed" || row.snapshot?.input_states?.some(input => input.state === "failed");
+      const failed = row => row.snapshot?.state?.work_state === "finalization_failed" || row.lastInputFailed;
       const migration = row => sessionRestartActive(row.restart) ? row.restart : null;
       const label = row => row.snapshot?.state?.work_state === "finalization_failed" ? window.PortalI18n.t("收尾失败")
         : migration(row)?.phase === "waiting_current_execution" ? window.PortalI18n.t("等待本轮后迁移")
@@ -369,8 +385,9 @@ export default (() => {
           const knownIntake = ["open", "closed"].includes(snap.state?.intake_state);
           const gate = row.expanded && window.PortalResidentProtocol.executionGateView(snap.state);
           const settings = d.runtime_settings || {}, error = (snap.state?.work_state === "finalization_failed" && snap.state.error) || row.error || snap.input_states?.find(input => input.state === "failed")?.error?.message || row.restart?.error || "";
-          const task = (snap.messages || []).find(m => m.message_id === snap.state?.active_message_id) || (snap.messages || []).find(m => m.role === "user");
-          const taskText = (task?.content_parts || []).filter(p => p.type === "text").map(p => p.text).join("\n");
+          const task = row.expanded && ((snap.messages || []).find(m => m.message_id === snap.state?.active_message_id)
+            || (snap.messages || []).find(m => m.role === "user"));
+          const taskText = row.expanded && (task?.content_parts || []).filter(p => p.type === "text").map(p => p.text).join("\n");
           const week = (q.windows || []).find(w => w.window === "seven_day" || w.window_duration_mins === 10080);
           const reset = week?.resets_at ? footerTime(typeof week.resets_at === "number" ? new Date(week.resets_at * 1000).toISOString() : week.resets_at) : "未知";
           const mix = row.role === 'member' ? memberMixHtml(id, row.title, chatPolicy, mixBusy, facade && chatPolicy?.solo_member_id !== id ? '' : id) : '';
@@ -406,11 +423,11 @@ export default (() => {
         // Home owns quota sampling and freshness. Reads here reuse its cached summary.
         quotaRequest = window.PortalInstructionClient.execute("GetAgentStatusSummary").then(summary => {
           if (disposed) return;
-          accounts = summary.accounts || []; quotaError = ""; scheduleRender();
+          indexAccounts(summary.accounts || []); quotaError = ""; scheduleRender();
         }).catch(error => {
           if (disposed) return;
           quotaBlocked = [401, 403, 404].includes(Number(error.status));
-          accounts = []; quotaError = error.message; scheduleRender();
+          indexAccounts([]); quotaError = error.message; scheduleRender();
         }).finally(() => { quotaRequest = null; });
         return quotaRequest;
       };
@@ -442,6 +459,7 @@ export default (() => {
             let row = rows.get(node.resident_id);
             if (!row) {
               row = { ...node, detail: cache?.peek?.(node.resident_id), stops: [] }; rows.set(node.resident_id, row);
+              row.stops.push(() => row.subscription?.destroy());
             } else Object.assign(row, node);
           }
           render();
@@ -450,7 +468,27 @@ export default (() => {
             await new Promise(resolve => setTimeout(resolve, 0));
             if (disposed || !isOpen()) return;
           }
-          await Promise.all(nodes.map(async node => {
+          // One shared state subscription covers the roster. Only expanded
+          // rows need message content or conversation event history.
+          if (!stateGroup || liveIds.size !== subscribedIds.size || [...liveIds].some(id => !subscribedIds.has(id))) {
+            stateGroup?.destroy();
+            subscribedIds = liveIds;
+            stateGroup = window.PortalResidentProtocol.acquireStates([...liveIds], update => {
+              if (disposed || !isOpen()) return;
+              if (update.type === "error") { familyError = update.error.message; scheduleRender(); return; }
+              familyError = "";
+              for (const id of update.replace === false ? update.changedResidentIds : liveIds) {
+                const row = rows.get(id);
+                if (!row) continue;
+                const state = update.states[id];
+                row.snapshot = state ? {...row.snapshot, state} : {};
+                row.lastInputFailed = state && window.PortalResidentProtocol.stateSnapshot(id).latest_input_status === "failed";
+              }
+              scheduleRender();
+            }, {load: false, consumer: "family_member", delivery: "delta", includeViewerState: false});
+          }
+          const statuses = stateGroup.load({force: refresh}).catch(() => {});
+          await Promise.all([statuses, ...nodes.map(async node => {
             const row = rows.get(node.resident_id);
             try {
               if (!row.runtime) {
@@ -470,31 +508,12 @@ export default (() => {
                 row.stops.push(() => row.runtime.destroy());
               }
               row.error = "";
-              if (!row.subscription) {
-                const subscription = window.PortalResidentProtocol.acquire(node.resident_id, update => {
-                  if (!disposed && rows.get(node.resident_id) === row && update.snapshot) { row.snapshot = update.snapshot; scheduleRender(); }
-                }, { historyLimit: 1, consumer: "family_member", observationRoot: root });
-                row.subscription = subscription;
-                row.stops.push(() => subscription.destroy());
-              }
-              const [memberDetail, snapshot] = await Promise.all([
-                row.runtime.load().then(view => ({ ...view.detail, runtime_settings: view.settings })),
-                row.subscription?.load({ historyLimit: 1 }).then(snapshot => {
-                  if (!disposed && rows.get(node.resident_id) === row) { row.snapshot = snapshot; scheduleRender(); }
-                  return snapshot;
-                }),
-              ]);
+              const view = await row.runtime.load();
               if (disposed || rows.get(node.resident_id) !== row) return;
-              row.detail = memberDetail;
-              if (snapshot) row.snapshot = snapshot;
-              const activeId = row.snapshot?.state?.active_message_id;
-              if (activeId && !row.snapshot.messages?.some(m => m.message_id === activeId)) {
-                const result = await window.PortalInstructionClient.execute("GetMessage", { resident_id: node.resident_id, message_id: activeId });
-                row.snapshot = { ...row.snapshot, messages: [...(row.snapshot.messages || []), result.message] };
-              }
+              row.detail = { ...view.detail, runtime_settings: view.settings };
             } catch (error) { row.error = error.message; }
             scheduleRender();
-          }));
+          })]);
           loading = false; render();
         } catch (error) {
           familyError = error.message;
@@ -509,6 +528,33 @@ export default (() => {
           }
         }
       };
+      async function loadDetails(row) {
+        const id = row.resident_id;
+        const current = () => !disposed && rows.get(id) === row && row.expanded && row.subscription === subscription;
+        let subscription;
+        const display = snapshot => {
+          if (!current()) return;
+          row.snapshot = {...row.snapshot, ...snapshot, state: row.snapshot?.state || snapshot.state};
+          scheduleRender();
+        };
+        subscription = window.PortalResidentProtocol.acquire(id, update => {
+          if (update.snapshot) display(update.snapshot);
+        }, {load: false, consumer: "family_member", observationRoot: root});
+        row.subscription = subscription;
+        try {
+          display(await subscription.load({historyLimit: 1}));
+          if (!current()) return;
+          const activeId = row.snapshot?.state?.active_message_id;
+          if (!activeId || row.snapshot.messages?.some(m => m.message_id === activeId)) return;
+          const result = await window.PortalInstructionClient.execute("GetMessage", {resident_id: id, message_id: activeId});
+          if (current() && result.message && row.snapshot?.state?.active_message_id === activeId
+              && !row.snapshot.messages?.some(m => m.message_id === activeId)) {
+            display({messages: [...(row.snapshot.messages || []), result.message]});
+          }
+        } catch (error) {
+          if (current()) { row.error = error.message; scheduleRender(); }
+        }
+      }
       root.addEventListener("click", async event => {
         try {
           const mixButton = event.target.closest('[data-family-mix]');
@@ -517,7 +563,21 @@ export default (() => {
             return;
           }
           const detail = event.target.closest("[data-family-status-detail]");
-          if (detail) { const row = rows.get(detail.dataset.familyStatusDetail); row.expanded = !row.expanded; render(); return; }
+          if (detail) {
+            const row = rows.get(detail.dataset.familyStatusDetail);
+            if (!row) return;
+            row.expanded = !row.expanded;
+            if (!row.expanded) {
+              row.subscription?.destroy();
+              row.subscription = null;
+              row.snapshot = {state: row.snapshot?.state};
+              render();
+              return;
+            }
+            render();
+            await loadDetails(row);
+            return;
+          }
           const intake = event.target.closest("[data-family-status-intake]");
           if (intake) {
             const row = rows.get(intake.dataset.familyStatusIntake);
@@ -525,7 +585,7 @@ export default (() => {
             row.intakeBusy = true; render();
             try {
               await window.PortalResidentService.setIntake({ resident_id: row.resident_id, open: row.snapshot.state.intake_state === "closed" });
-              await load(true);
+              await stateGroup?.load({force: true, residentIds: [row.resident_id]});
             } finally { row.intakeBusy = false; render(); }
             return;
           }
@@ -551,7 +611,7 @@ export default (() => {
         document.removeEventListener('visibilitychange', refreshVisibleQuota);
         disposed = true;
         mix.release();
-        rows.forEach(row => row.stops?.forEach(stop => stop?.()));
+        releaseRows();
         popover?.destroy(); root.remove();
       }
       return { open() { quotaBlocked = false; if (container) root.hidden = false; else popover.open(); if (!loading) void load(); },

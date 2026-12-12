@@ -155,13 +155,20 @@ def assign_derived_resident_account_route(
     return str(selection["backend_route_id"])
 
 
-def resident_backend_binding(record: dict[str, Any]) -> dict[str, Any]:
-    backend = resident_backend.backend_name(record)
-    binding = resident_backend.session_record(record) if record.get("resident_id") else {}
-    return {"backend": backend, "binding_role": "main",
-            "backend_route_id": str(binding.get("backend_route_id") or record.get("backend_route_id") or ""),
-            "provider_profile": str(record.get("backend_route_id") or ""),
-            "model": str(read_resident_runtime_settings(record).get("model") or "")}
+def resident_backend_binding(
+    record: Mapping[str, Any],
+    *,
+    binding: Mapping[str, Any],
+    runtime_settings: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Project the Chat's public binding from the same reads as its session header."""
+    return {
+        "backend": resident_backend.backend_name(record),
+        "binding_role": "main",
+        "backend_route_id": str(binding.get("backend_route_id") or record.get("backend_route_id") or ""),
+        "provider_profile": str(record.get("backend_route_id") or ""),
+        "model": str(runtime_settings.get("model") or ""),
+    }
 
 
 def _resident_workspace_scope_record(

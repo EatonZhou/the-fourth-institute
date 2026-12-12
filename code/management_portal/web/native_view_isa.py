@@ -68,16 +68,19 @@ def backpack_principals(inv):
 def display_avatar(inv):
     kind = inv.argument("kind")
     args = inv.arguments
+    include_title = args.get("include_title", True)
     if ("id" in args) == ("ids" in args):
         raise ValueError("supply exactly one of id or ids")
     if "ids" in args:
         if kind != "principal":
             raise ValueError("ids requires kind principal")
-        return {"items": account_avatars.principals(args["ids"])}
+        return {"items": account_avatars.principals(args["ids"], include_title=include_title)}
     target = args["id"]
     if not isinstance(target, str) or not target:
         raise ValueError("id must be a nonempty string")
-    return account_avatars.principal(target) if kind == "principal" else account_avatars.scope(kind, target)
+    if kind == "principal":
+        return account_avatars.principal(target, include_title=include_title)
+    return account_avatars.scope(kind, target)
 
 
 def favorite_statuses(inv):

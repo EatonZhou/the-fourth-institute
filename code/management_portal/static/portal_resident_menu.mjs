@@ -117,6 +117,11 @@ export default (() => {
       $id("nodeDescriptionReadout").hidden = false;
       $id("removeNodeBtn").hidden = !resident || Boolean(family);
       $id("nodeMenuFamilySettings").hidden = !family;
+      // Reuse the same roster on confirmation, including its in-flight
+      // subscriptions. The waiting panel remains inert until authorization.
+      if (family && (menuState.options.tab || "identity") === "identity") {
+        renderFamilySettings({residentId});
+      }
     }
     const $id = id => modal.id === id ? modal : modal.querySelector(`#${CSS.escape(id)}`);
     const societyService = window.PortalSocietyService.createClient();
@@ -298,12 +303,21 @@ export default (() => {
         if (isCurrent()) instance.updateLoading(residentId, result);
         return result.resident;
       });
-      const readLineage = lineageId => window.PortalInstructionClient.execute("GetLineage", {lineage_id: lineageId}).then(result => result.lineage);
+      const readLineage = lineageId => window.PortalInstructionClient.execute("GetLineage", {
+        lineage_id: lineageId, resident_menu_id: residentId,
+      }).then(result => result.lineage);
+      const readState = async () => {
+        const state = await window.PortalResidentProtocol?.liveState?.(residentId);
+        if (state) return {state};
+        const result = await window.PortalInstructionClient.execute("ListResidentStates", {
+          resident_ids: [residentId], include_viewer_state: false,
+        });
+        return result.states?.[0] || null;
+      };
       const [node, lineage, runtime] = await Promise.all([
         nodeRead,
         options.lineage || Promise.resolve(nodeRead).then(node => readLineage(node.lineage_id || options.lineageId)),
-        options.node ? null : window.PortalInstructionClient.execute("ListResidentStates", {resident_ids: [residentId], include_viewer_state: false})
-          .then(result => result.states?.[0] || null),
+        options.node ? null : readState(),
       ]);
       if (!isCurrent()) return null;
       openingResidentId = "";

@@ -73,6 +73,42 @@
     return spriteList;
   }
 
+  // Sidebar and member lists bind marks synchronously, sometimes in several
+  // containers. Group only new principal reads from this turn.
+  const pendingPrincipals = new Map();
+  function queuePrincipal(id) {
+    if (pendingPrincipals.has(id)) return pendingPrincipals.get(id).promise;
+    const entry = {id};
+    entry.promise = new Promise((resolve, reject) => Object.assign(entry, {resolve, reject}));
+    if (!pendingPrincipals.size) queueMicrotask(flushPrincipals);
+    pendingPrincipals.set(id, entry);
+    return entry.promise;
+  }
+
+  function flushPrincipals() {
+    const entries = [...pendingPrincipals.values()];
+    pendingPrincipals.clear();
+    for (let i = 0; i < entries.length; i += 100) void loadPrincipals(entries.slice(i, i + 100));
+  }
+
+  async function loadPrincipals(entries) {
+    const single = entries.length === 1;
+    const query = single ? {id: entries[0].id} : {ids: entries.map(row => row.id)};
+    try {
+      const result = await window.PortalInstructionClient.execute("GetDisplayAvatar", {
+        kind: "principal", include_title: false, ...query,
+      });
+      const rows = single ? [result] : result?.items;
+      if (!Array.isArray(rows) || rows.length !== entries.length) throw new Error("Invalid avatar batch");
+      entries.forEach((entry, index) => {
+        if (rows[index]) entry.resolve(rows[index]);
+        else entry.reject(new Error("Missing avatar result"));
+      });
+    } catch (error) {
+      for (const entry of entries) entry.reject(error);
+    }
+  }
+
   // A saved avatar: kind is user, resident, lineage or project; null when it has none.
   // Users and Residents are both principals. Lists reuse what this page read
   // before; an editor asks again ({fresh: true}).
@@ -80,12 +116,14 @@
     const key = `${kind}:${id}`;
     const field = kind === "resident" || kind === "user" ? "principal" : kind;
     if (fresh || !reads.has(key)) {
-      reads.set(key, window.PortalInstructionClient.execute("GetDisplayAvatar", { kind: field, id })
-        .then(result => result?.avatar || null, error => {
-          if (error?.status === 404) return null;
-          reads.delete(key);
-          throw error;
-        }));
+      const request = field === "principal" && !fresh ? queuePrincipal(id)
+        : window.PortalInstructionClient.execute("GetDisplayAvatar", {kind: field, id, include_title: false});
+      const value = request.then(result => result?.avatar || null, error => {
+        if (error?.status === 404) return null;
+        if (reads.get(key) === value) reads.delete(key);
+        throw error;
+      });
+      reads.set(key, value);
       if (reads.size > 400) reads.delete(reads.keys().next().value);
     }
     return reads.get(key);
@@ -116,8 +154,16 @@
     const marks = [...(root?.querySelectorAll?.(MARK) || [])];
     if (root?.matches?.(MARK)) marks.unshift(root);
     if (!marks.length) return Promise.resolve();
-    return loadAssets().then(() => Promise.all(marks.map(mark => read(mark.dataset.avatarKind, mark.dataset.avatarId)
-      .then(avatar => showMark(mark, avatar), () => {}))));
+    return loadAssets().then(() => Promise.all(marks.filter(mark => mark.isConnected).map(mark => {
+      const {avatarKind: kind, avatarId: id} = mark.dataset;
+      const request = read(kind, id);
+      return request.then(avatar => {
+        if (mark.dataset.avatarKind !== kind || mark.dataset.avatarId !== id) return;
+        const current = reads.get(`${kind}:${id}`);
+        if (current && current !== request) return current.then(value => showMark(mark, value), () => {});
+        showMark(mark, avatar);
+      }, () => {});
+    })));
   }
   window.addEventListener("portal:avatar-changed", event => {
     const {kind, id, avatar} = event.detail || {};
@@ -202,10 +248,12 @@
       editor.hidden = true;
       open.hidden = false;
     }
+    let spriteRequest;
     open.addEventListener("click", () => {
       editor.hidden = false;
       open.hidden = true;
       (grid.querySelector('[aria-pressed="true"]') || grid.querySelector("button") || cancel).focus();
+      spriteRequest ||= loadSprites();
     });
     cancel.addEventListener("click", () => { if (!saving) close(); });
     clear.addEventListener("click", () => {
@@ -271,12 +319,10 @@
       }
     });
 
-    void (async () => {
+    async function loadSprites() {
       try {
-        await loadAssets();
-        const [avatar, list] = await Promise.all([options.load(), sprites()]);
+        const list = await sprites();
         if (destroyed) return;
-        current = avatar || null;
         for (const item of list) {
           const button = document.createElement("button");
           button.type = "button"; button.className = "portalButton";
@@ -285,6 +331,23 @@
           button.innerHTML = window.PortalResidentAvatar.markup(item, {label: window.PortalI18n.text`海洋头像 ${item.sprite_index + 1}`, size: 34});
           grid.append(button);
         }
+        render();
+        if (!editor.hidden && document.activeElement === cancel) {
+          (grid.querySelector('[aria-pressed="true"]') || grid.querySelector("button"))?.focus();
+        }
+      } catch (error) {
+        spriteRequest = null;
+        if (!destroyed && !editor.hidden && draft === undefined) message(error.message || t("头像加载失败"), "error");
+      }
+    }
+
+    void (async () => {
+      try {
+        await loadAssets();
+        if (destroyed) return;
+        const avatar = await options.load();
+        if (destroyed) return;
+        current = avatar || null;
         loaded = true;
         render();
       } catch (error) {

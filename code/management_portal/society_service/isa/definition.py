@@ -54,11 +54,17 @@ def get_lineage(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     block_id = inv.argument("function_block_id")
     node_summary = inv.argument("node_summary") is True
+    node_ids = inv.argument("node_ids")
+    menu_id = inv.argument("resident_menu_id")
     wire_ids = inv.argument("wire_ids")
-    if sum((block_id is not None, node_summary, wire_ids is not None)) > 1:
+    if node_ids is not None and not node_summary:
+        raise invalid("node_ids 仅用于 node_summary")
+    if sum((block_id is not None, node_summary, wire_ids is not None, menu_id is not None)) > 1:
         raise invalid("GetLineage 只接受一种读取选择器")
-    if node_summary or wire_ids is not None:
-        return {"lineage": lineage_reads().get_lineage_slice(lineage_id, inv.caller, wire_ids=wire_ids)}
+    if node_summary or wire_ids is not None or menu_id is not None:
+        return {"lineage": lineage_reads().get_lineage_slice(
+            lineage_id, inv.caller, wire_ids=wire_ids, node_ids=node_ids, resident_menu_id=menu_id,
+        )}
     return {"lineage": lineage_reads().get_lineage(lineage_id, inv.caller, block_id)}
 
 

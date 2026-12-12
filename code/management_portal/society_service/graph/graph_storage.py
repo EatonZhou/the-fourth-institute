@@ -270,16 +270,46 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
     return result
 
 
-def resident_summary_rows(connection: Any, lineage_id: str) -> list:
-    nodes = active_nodes(connection, [lineage_id], node_type="resident")
-    if not nodes:
+def resident_summary_rows(connection: Any, lineage_id: str, node_ids: list[str] | None = None) -> list:
+    """Project names in SQL. Keep the home Lineage for Project permission checks."""
+    if node_ids == []:
         return []
+    selected = " AND n.node_id=ANY(%s)" if node_ids is not None else ""
+    params = (lineage_id, "resident") if node_ids is None else (lineage_id, "resident", node_ids)
     return connection.execute(
-        "SELECT r.resident_id,n.lineage_id,r.title FROM residents r "
-        "JOIN lineage_nodes n ON n.node_id=r.resident_id "
-        "WHERE r.resident_id=ANY(%s) ORDER BY r.resident_id",
-        ([node["node_id"] for node in nodes],),
+        f"""SELECT n.node_id AS resident_id,n.lineage_id,r.title FROM lineage_nodes n
+            JOIN residents r ON r.resident_id=n.node_id
+            WHERE n.lineage_id=%s AND n.node_type=%s{selected}
+            UNION ALL
+            SELECT n.node_id,n.lineage_id,r.title FROM lineage_node_references ref
+            JOIN lineage_nodes n USING(node_id) JOIN residents r ON r.resident_id=n.node_id
+            WHERE ref.lineage_id=%s AND n.node_type=%s{selected} AND n.lineage_id<>ref.lineage_id
+            ORDER BY resident_id""",
+        params * 2,
     ).fetchall()
+
+
+def resident_menu_facts(connection: Any, lineage_id: str, resident_id: str) -> dict:
+    """Only direct duties and relation counts. Workflow wires are not graph edges."""
+    from . import duty_storage
+
+    duties = connection.execute(
+        f"""SELECT b.function_block_id,b.title FROM {duty_storage.TABLE} d
+            JOIN function_blocks b USING(function_block_id)
+            WHERE b.lineage_id=%s AND d.holder_id=%s ORDER BY b.function_block_id""",
+        (lineage_id, resident_id),
+    ).fetchall()
+    counts = connection.execute(
+        """SELECT count(*) FILTER (WHERE target_node_id=%s) AS incoming,
+                  count(*) FILTER (WHERE source_node_id=%s) AS outgoing
+           FROM lineage_edges WHERE lineage_id=%s AND edge_type=ANY(%s)
+           AND (target_node_id=%s OR source_node_id=%s)""",
+        (resident_id, resident_id, lineage_id, list(RELATION_TYPES), resident_id, resident_id),
+    ).fetchone()
+    return {"edge_counts": dict(counts), "function_blocks": [
+        {"id": row["function_block_id"], "title": row["title"], "duty": {"holder_id": resident_id}}
+        for row in duties
+    ]}
 
 
 def selected_wires(connection: Any, lineage_id: str, wire_ids: list[str]) -> list[dict]:

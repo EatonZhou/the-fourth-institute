@@ -263,6 +263,48 @@ function response(wanted, options = {}) {
   }))};
 }
 
+test('live state joins a pending batch and refuses invalidated or released rows', async t => {
+  const f = fixture(t), target = ids[0], sub = f.acquire([target]), read = deferred();
+  assert.equal(await f.p.liveState(target), null);
+  f.w.PortalResidentService.loadStates = () => read.promise;
+  const batch = sub.load();
+  await tick();
+  const pending = f.p.liveState(target);
+  read.resolve(response([target]));
+  const value = await pending;
+  assert.equal(value.work_state, 'idle');
+  value.work_state = 'running';
+  await batch;
+  assert.equal((await f.p.liveState(target)).work_state, 'idle');
+  f.p.invalidateViewerState(target);
+  assert.equal(await f.p.liveState(target), null);
+  await tick();
+  sub.destroy();
+  assert.equal(await f.p.liveState(target), null);
+});
+
+test('Family reads latest outcomes together, refreshes one member and clears a missing peer', async t => {
+  const f = fixture(t), wanted = ids.slice(0, 80);
+  const sub = f.acquire(wanted, {consumer: 'family_member', delivery: 'delta', includeViewerState: false});
+  f.w.PortalResidentService.loadStates = async (selected, options) => {
+    f.calls.push({ids: [...selected], options});
+    const visible = f.calls.length === 3 ? [] : selected;
+    return {states: response(visible, options).states.map(item => ({...item,
+      latest_input_state: {state: f.calls.length === 1 ? 'failed' : 'completed'},
+    }))};
+  };
+  await sub.load();
+  assert.equal(f.calls[0].options.includeViewerState, false);
+  assert.equal(f.p.stateSnapshot(wanted[0]).latest_input_status, 'failed');
+  await sub.load({force: true, residentIds: [wanted[0]]});
+  assert.equal(f.p.stateSnapshot(wanted[0]).latest_input_status, 'completed');
+  assert.equal(f.p.stateSnapshot(wanted[1]).latest_input_status, 'failed');
+  await sub.load({force: true, residentIds: [wanted[1]]});
+  assert.equal(f.p.stateSnapshot(wanted[1]).latest_input_status, undefined);
+  assert.equal(f.p.stateSnapshot(wanted[1]).ready, false);
+  assert.deepEqual(f.calls.map(call => call.ids), [wanted, [wanted[0]], [wanted[1]]]);
+});
+
 test('one invalid Resident refreshes only its projection and preserves its peers', async t => {
   const f = fixture(t), wanted = ids.slice(0, 3), sub = f.acquire(wanted);
   await sub.load();

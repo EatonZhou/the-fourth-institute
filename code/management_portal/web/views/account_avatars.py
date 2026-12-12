@@ -20,20 +20,20 @@ def settings(actor: str) -> dict:
     }
 
 
-def principal(target: str) -> dict:
+def principal(target: str, *, include_title: bool = True) -> dict:
     kind = actor_principal(target).kind
     if kind == "user":
         return {"avatar": user_avatar.get_user_avatar(target)}
     if kind != "resident":
         raise ValueError("Avatar principal must be a User or Resident")
     result = {"avatar": resident_avatar.get_existing_avatar(target)}
-    title = public_entry_title(target)
+    title = public_entry_title(target) if include_title else ""
     if title:
         result["title"] = title
     return result
 
 
-def principals(ids):
+def principals(ids, *, include_title: bool = True):
     if not isinstance(ids, list) or len(ids) > 100:
         raise ValueError("ids must be an array of at most 100 principal IDs")
     groups = {"user": set(), "resident": set()}
@@ -55,7 +55,7 @@ def principals(ids):
         try:
             store = user_avatar.user_avatar_store() if kind == "user" else resident_avatar.resident_avatar_store()
             items = store.display_many(targets)
-            if kind == "resident":
+            if kind == "resident" and include_title:
                 for target, title in public_entry_titles(targets).items():
                     if target in items and title:
                         items[target]["title"] = title

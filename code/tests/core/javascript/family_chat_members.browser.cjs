@@ -106,10 +106,11 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
             panel.updateFamilyStatus(facadeDetail());
           }
         },
-        acquire: (id, listener) => {
-          memberListeners.set(id, listener);
-          return {load: async () => ({state: {...memberStates[id], intake_state: intake[id] || 'open'}, messages: []}),
-            destroy() { memberListeners.delete(id); }};
+        acquireStates: (ids, listener) => {
+          for (const id of ids) memberListeners.set(id, ({snapshot}) => listener({replace:false, changedResidentIds:[id], states:{[id]:snapshot.state}}));
+          return {load: async ({residentIds = ids}) => {
+            for (const id of residentIds) memberListeners.get(id)({snapshot: {state: {...memberStates[id], intake_state: intake[id] || 'open'}}});
+          }, destroy() { ids.forEach(id => memberListeners.delete(id)); }};
         },
       };
       window.panel = PortalChatWorkspace.panelPackage.create({root: document.getElementById('chat'), id: 'chat', title: 'Chat Workspace · 架构与实现', autoLoad: false, target: {resident_id: 'member_0'}});

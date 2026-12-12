@@ -471,7 +471,8 @@ def _function_block_definition_projection(
     }
 
 
-def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None) -> dict[str, Any]:
+def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None,
+                      node_ids: list[str] | None = None, resident_menu_id: str | None = None) -> dict[str, Any]:
     """Read a narrow authorized definition and its revision from one snapshot."""
     from management_common.principal.principal_core import is_user_or_resident
     from ..graph import graph_storage
@@ -483,6 +484,8 @@ def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None
         ", l.title, l.is_project_entry AS is_project_entry"
         if wire_ids is None else ""
     )
+    if resident_menu_id is not None:
+        summary_fields += ", l.project_id, l.leader_resident_id"
     with state_store.database.snapshot() as connection:
         row = connection.execute(
             f"""SELECT l.lineage_id,l.revision,l.created_by,l.lineage_membership{summary_fields}
@@ -494,7 +497,18 @@ def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None
         result = {"lineage_id": lineage_id, "revision": row["revision"]}
         if wire_ids is not None:
             return {**result, "program": {"wires": graph_storage.selected_wires(connection, lineage_id, wire_ids)}}
-        residents = graph_storage.resident_summary_rows(connection, lineage_id)
+        if resident_menu_id is not None:
+            from ..family import storage as family_storage
+
+            blocks = family_storage.resident_menu_blocks(connection, lineage_id, resident_menu_id)
+            node_ids = [resident_menu_id] + [b["family"]["router"] for b in blocks if b["family"].get("router")]
+        residents = graph_storage.resident_summary_rows(connection, lineage_id, node_ids)
+        if resident_menu_id is not None:
+            if not any(item["resident_id"] == resident_menu_id and item["lineage_id"] == lineage_id for item in residents):
+                raise KeyError("Resident not found in Lineage")
+            result.update(project_id=row["project_id"], leader_resident_id=row["leader_resident_id"])
+            result.update(graph_storage.resident_menu_facts(connection, lineage_id, resident_menu_id))
+            result["function_blocks"].extend(blocks)
         result.update(title=row["title"], nodes=[{"id": item["resident_id"], "title": item["title"]} for item in residents])
         if row["is_project_entry"]:
             view = {**result, "principal_hierarchy": {"level": "project"}}

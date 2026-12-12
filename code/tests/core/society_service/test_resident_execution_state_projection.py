@@ -654,6 +654,101 @@ def test_resident_session_projection_skips_lineage_lock_and_family_scan(
     )
 
 
+def test_resident_session_projection_reads_each_source_once_per_request(
+    resident_record: dict[str, object],  # noqa: F811 - pytest fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """一次打开 Chat 共用会话绑定、设置与能力，下一次打开重新取值并核验权限。
+
+    :module: resident.identity
+    :importance: P1
+    :aspects: functional, performance
+    """
+    from collections import Counter
+    from management_portal.execution.accounts.accounts import ExecutionAccounts
+    from management_portal.society_service.resident import access, backend as bindings, watchboard_domain
+
+    calls = Counter()
+
+    def observe(owner, name):
+        original = getattr(owner, name)
+
+        def counted(*args, **kwargs):
+            calls[name] += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, counted)
+
+    for owner, name in (
+        (bindings, "session_record"),
+        (resident_runtime_domain, "read_resident_runtime_settings"),
+        (resident_runtime_domain, "resident_backend_capabilities"),
+        (ExecutionAccounts, "resident_selection"),
+        (watchboard_domain, "has_watchboard"),
+        (access, "resident_allows"),
+    ):
+        observe(owner, name)
+
+    rid = str(resident_record["resident_id"])
+    for model in ("gpt-5.6-sol", "gpt-5.6"):
+        resident_runtime_domain.write_resident_runtime_settings(resident_record, {"model": model})
+        calls.clear()
+        detail = backend.get_resident_session_projection(rid, "CASE-A")
+        assert calls == {
+            "session_record": 1, "read_resident_runtime_settings": 1,
+            "resident_backend_capabilities": 1, "resident_selection": 1,
+            "has_watchboard": 1, "resident_allows": 1,
+        }
+        node = detail["lineage_resident"]
+        assert node["backend_binding"]["model"] == detail["runtime_settings"]["model"] == model
+        assert node["backend_binding"]["backend_route_id"] == "zero"
+        assert detail["backend_capabilities"] == node["backend_capabilities"]
+        assert detail["watchboard"]["enabled"] == detail["watchboard_capabilities"]["installed"]
+        assert detail["account_selection"]["source_account_id"] == "codex_zero"
+
+    calls.clear()
+    monkeypatch.setattr(resident_record_domain, "_resident_visible_to_actor", lambda *_: False)
+    with pytest.raises(KeyError, match="resident not found"):
+        backend.get_resident_session_projection(rid, "CASE-A")
+    assert not calls
+
+
+@pytest.mark.parametrize("route", ["claude-test", ""])
+def test_resident_session_projection_media_capabilities_use_the_session_binding(
+    resident_record: dict[str, object],  # noqa: F811 - pytest fixture
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+) -> None:
+    """媒体能力跟随本次绑定，空绑定也不重读，私有路由和会话字段不进入公共身份。"""
+    from management_portal.society_service.resident import backend as bindings
+
+    record = {**resident_record, "backend": "claude", "backend_route_id": "private-route"}
+    binding = {"backend_route_id": route, "provider_session_ref": "internal"} if route else {}
+    monkeypatch.setattr(bindings, "session_record", lambda *_: pytest.fail("second binding lookup"))
+    monkeypatch.setattr(bindings, "resolve_account_configuration",
+                        lambda provider, selected, **_: {"backend_route_id": selected})
+    catalog_routes = []
+
+    def catalog(_definition, selected):
+        # Runtime settings also request the Provider's unqualified capabilities.
+        # Only the media lookup resolves a concrete account route.
+        if selected:
+            catalog_routes.append(selected)
+        return {"capabilities": {"media": True}}
+
+    provider = bindings.AGENT_PROVIDERS.get("claude")
+    monkeypatch.setattr(type(provider), "capability_catalog", catalog)
+    public = resident_directory_domain._resident_workspace_public_record(
+        record, binding=binding, runtime_settings={"model": "test-model"},
+    )
+    assert catalog_routes == ([route] if route else [])
+    assert "backend_route_id" not in public and "provider_session_ref" not in public
+    assert public["lineage_resident"]["backend_binding"] == {
+        "backend": "claude", "binding_role": "main", "backend_route_id": route,
+        "provider_profile": "", "model": "test-model",
+    }
+
+
 def test_lineage_node_metadata_does_not_build_chat_or_workspace_projection(
     resident_record: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,

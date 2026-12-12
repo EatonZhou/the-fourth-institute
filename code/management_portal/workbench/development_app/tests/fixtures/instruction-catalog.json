@@ -1974,6 +1974,18 @@
         "streaming": false
       },
       {
+        "instruction": "GetProviderAccountDeletionPlan",
+        "category": "environment",
+        "category_title": "运行环境",
+        "surface": "instruction",
+        "discovery_group": "operations",
+        "owner": "execution",
+        "owner_title": "ExecutionService",
+        "description": "查看删除前的 Resident、会话及执行引用，只列出可迁移的 Resident ID。",
+        "mutates": false,
+        "streaming": false
+      },
+      {
         "instruction": "GetProviderAccountLogin",
         "category": "environment",
         "category_title": "运行环境",
@@ -6520,6 +6532,12 @@
             "type": "string",
             "required": true,
             "description": "候选成员"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": false,
+            "description": "可选的门面原请求 ID，用于核对该输入受理时的 Solo 目标能否进入额度等待队列"
           }
         ],
         "result": [
@@ -6786,6 +6804,12 @@
             "type": "boolean",
             "required": false,
             "description": "默认false；true重建缓存"
+          },
+          {
+            "name": "active_file",
+            "type": "string",
+            "required": false,
+            "description": "编辑器当前 TeX 文件的项目相对路径；独立文档直接编译，章节沿用主文档"
           }
         ],
         "result": [
@@ -7427,6 +7451,12 @@
             "description": "新模型接口的 ID"
           },
           {
+            "name": "label",
+            "type": "string",
+            "required": false,
+            "description": "连接显示名称"
+          },
+          {
             "name": "base_url",
             "type": "string",
             "required": true,
@@ -7441,8 +7471,8 @@
           {
             "name": "default_model",
             "type": "string",
-            "required": true,
-            "description": "调用时未指定 model 所用的模型"
+            "required": false,
+            "description": "默认模型。与 models 同时省略时从服务商读取模型目录"
           },
           {
             "name": "secret_file",
@@ -8179,7 +8209,7 @@
               },
               "switch_on_quota_close": {
                 "type": "boolean",
-                "description": "因额度不足暂停接单且有任务正在执行或排队时，按候选顺序换号。默认关闭。"
+                "description": "额度暂停且仅有正在运行的任务时也准备换号。已有额度阻塞的排队输入由自动账号切换总开关控制。默认关闭。"
               },
               "quota_alert_percent": {
                 "type": "integer",
@@ -9547,6 +9577,12 @@
             "type": "string",
             "required": true,
             "description": "执行账号 ID"
+          },
+          {
+            "name": "registration_version",
+            "type": "integer",
+            "required": false,
+            "description": "确认删除时看到的登记版本"
           }
         ],
         "result": [
@@ -10416,7 +10452,7 @@
               },
               "switch_on_quota_close": {
                 "type": "boolean",
-                "description": "因额度不足暂停接单且有任务正在执行或排队时，按候选顺序换号。默认关闭。"
+                "description": "额度暂停且仅有正在运行的任务时也准备换号。已有额度阻塞的排队输入由自动账号切换总开关控制。默认关闭。"
               },
               "quota_alert_percent": {
                 "type": "integer",
@@ -11725,6 +11761,12 @@
             "description": "单个主体、Lineage 或 Project 标识，与 ids 互斥"
           },
           {
+            "name": "include_title",
+            "type": "boolean",
+            "required": false,
+            "description": "默认为 true，仅读取头像时传 false 可省去个人入口标题查询"
+          },
+          {
             "name": "ids",
             "type": "array",
             "required": false,
@@ -12650,7 +12692,23 @@
             "name": "node_summary",
             "type": "boolean",
             "required": false,
-            "description": "为 true 时只读取 Resident 节点摘要；与 function_block_id、wire_ids 互斥"
+            "description": "为 true 时只读取 Resident 节点摘要，与其他选择器互斥"
+          },
+          {
+            "name": "node_ids",
+            "type": "array",
+            "required": false,
+            "description": "仅配合 node_summary 过滤当前可见节点，空数组返回空列表",
+            "max_length": 128,
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resident_menu_id",
+            "type": "string",
+            "required": false,
+            "description": "只读取本 Lineage 内该 Resident 的菜单信息，与其他选择器互斥"
           },
           {
             "name": "wire_ids",
@@ -12668,7 +12726,7 @@
             "name": "lineage",
             "type": "object",
             "required": true,
-            "description": "完整读取为现有视图；切片均含 lineage_id 与同快照 revision。node_summary 含 title 与 nodes；wire_ids 含 program.wires；function_block_id 含 function_blocks、nodes、program。revision 可用于定义修改的 expected_version"
+            "description": "完整读取为现有视图；切片均含 lineage_id 与同快照 revision。node_summary 含 title 与 nodes；resident_menu_id 含标题、相关节点、职责与 Family 摘要和 edge_counts；wire_ids 含 program.wires；function_block_id 含 function_blocks、nodes、program。revision 可用于定义修改的 expected_version"
           }
         ],
         "target": "lineage_id"
@@ -14410,10 +14468,39 @@
             "name": "configuration",
             "type": "object",
             "required": true,
-            "description": "账号标识、配置版本与 Provider 声明的可公开字段"
+            "description": "当前配置快照含账号标识、配置版本与可公开字段；status 为 loading 或 unavailable 时可稍后重读"
           }
         ],
         "target": ""
+      },
+      "GetProviderAccountDeletionPlan": {
+        "instruction": "GetProviderAccountDeletionPlan",
+        "category": "environment",
+        "category_title": "运行环境",
+        "surface": "instruction",
+        "discovery_group": "operations",
+        "owner": "execution",
+        "owner_title": "ExecutionService",
+        "description": "查看删除前的 Resident、会话及执行引用，只列出可迁移的 Resident ID。",
+        "mutates": false,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "account_id",
+            "type": "string",
+            "required": true,
+            "description": "执行账号 ID"
+          }
+        ],
+        "result": [
+          {
+            "name": "plan",
+            "type": "object",
+            "required": true,
+            "description": "迁移范围与阻塞项"
+          }
+        ],
+        "target": "account_id"
       },
       "GetProviderAccountLogin": {
         "instruction": "GetProviderAccountLogin",
@@ -14445,7 +14532,7 @@
             "name": "login_state",
             "type": "string",
             "required": true,
-            "description": "账号认证状态：logged_in、login_expired 或 logged_out"
+            "description": "账号认证观察：logged_in、login_expired、logged_out 或 unavailable（尚无观察）"
           },
           {
             "name": "login_options",
@@ -14480,7 +14567,7 @@
             "name": "setup",
             "type": "object",
             "required": true,
-            "description": "运行环境、准备进度、授权状态、模型目录与工具能力；尚未执行测试"
+            "description": "运行环境、准备进度、授权状态、模型目录与工具能力；preparation.status 为 checking 时稍后重读"
           }
         ],
         "target": ""
@@ -18298,7 +18385,7 @@
             "name": "refresh",
             "type": "boolean",
             "required": false,
-            "description": "检查可用版本并保存观察；不安装或激活运行时"
+            "description": "请求后台检查可用版本，本次返回已发布的版本观察"
           },
           {
             "name": "include_runtime",
@@ -18312,7 +18399,7 @@
             "name": "providers",
             "type": "array",
             "required": true,
-            "description": "Provider：provider、title、kinds（当前主机可新增的账号种类）、capabilities、runtime（已装与可用版本）、default_route_id、account_count；capabilities.account 列出按账号类型声明的操作和字段 schema；允许新增账号时附订阅账号的 account_directory_prefix（含末尾路径分隔符）"
+            "description": "Provider：provider、title、kinds（当前主机可新增的账号种类）、capabilities、runtime（已发布的已装与可用版本，refreshing 为 true 时可再次读取）、default_route_id、account_count；capabilities.account 列出按账号类型声明的操作和字段 schema；允许新增账号时附订阅账号的 account_directory_prefix（含末尾路径分隔符）"
           }
         ],
         "target": ""
@@ -21823,6 +21910,18 @@
             "type": "string",
             "required": false,
             "description": "固定目标 Provider 账号；按额度自动选择时省略"
+          },
+          {
+            "name": "retiring_account_id",
+            "type": "string",
+            "required": false,
+            "description": "仅用于自动迁移：源账号必须仍是此账号，可在删除前主动迁移"
+          },
+          {
+            "name": "auto_recover_account",
+            "type": "boolean",
+            "required": false,
+            "description": "为阻塞的 Resident 自动选择可用账号并保留上下文；不改变日常选号策略，不能同时指定目标"
           },
           {
             "name": "account_selection",
@@ -26390,7 +26489,7 @@
               },
               "switch_on_quota_close": {
                 "type": "boolean",
-                "description": "因额度不足暂停接单且有任务正在执行或排队时，按候选顺序换号。默认关闭。"
+                "description": "额度暂停且仅有正在运行的任务时也准备换号。已有额度阻塞的排队输入由自动账号切换总开关控制。默认关闭。"
               },
               "quota_alert_percent": {
                 "type": "integer",

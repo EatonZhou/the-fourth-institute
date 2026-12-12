@@ -33,7 +33,7 @@ export default window.PortalUserAvatar ??= (() => {
     function read(ids) {
       const single = ids.length === 1;
       const args = single ? {id: ids[0]} : {ids};
-      const result = window.PortalInstructionClient.execute("GetDisplayAvatar", {kind: "principal", ...args});
+      const result = window.PortalInstructionClient.execute("GetDisplayAvatar", {kind: "principal", include_title: false, ...args});
       ids.forEach((id, index) => {
         const entry = {at: Date.now(), avatar: portraits.get(id)?.avatar};
         entry.promise = result.then(response => {

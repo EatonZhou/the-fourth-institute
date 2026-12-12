@@ -25,6 +25,18 @@ def read(**arguments):
     return native_view_isa.display_avatar(SimpleNamespace(arguments=arguments, argument=arguments.get))
 
 
+def test_portrait_only_never_resolves_entry_titles(monkeypatch):
+    def unexpected(*args):
+        pytest.fail("avatar-only read requested entry title metadata")
+
+    monkeypatch.setattr(native_view_isa.account_avatars, "public_entry_title", unexpected)
+    monkeypatch.setattr(native_view_isa.account_avatars, "public_entry_titles", unexpected)
+    rid = "resident_000000000007"
+    single = read(kind="principal", id=rid, include_title=False)
+    assert single == {"avatar": None}
+    assert read(kind="principal", ids=[rid, rid], include_title=False)["items"] == [single, single]
+
+
 def test_public_author_batch_queries_and_freshness(monkeypatch):
     first, second, unassigned = [f"resident_{i:012x}" for i in (1, 2, 3)]
     registry = CollaborationDescriptorStore()

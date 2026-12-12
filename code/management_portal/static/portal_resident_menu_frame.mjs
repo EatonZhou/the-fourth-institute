@@ -120,7 +120,10 @@ export default (() => {
       row("所属 Lineage", lineage?.title || projection?.lineage?.title);
       row("自有 Workspace", node?.workspace_path || node?.owned_workspace?.path);
       if (blocks) row("职责", titles ? blocks.length + " · " + titles : blocks.length);
-      if (Array.isArray(lineage?.edges)) {
+      if (lineage?.edge_counts) {
+        row("上游连线", lineage.edge_counts.incoming);
+        row("下游连线", lineage.edge_counts.outgoing);
+      } else if (Array.isArray(lineage?.edges)) {
         row("上游连线", lineage.edges.filter(edge => edge.target === id).length);
         row("下游连线", lineage.edges.filter(edge => edge.source === id).length);
       }

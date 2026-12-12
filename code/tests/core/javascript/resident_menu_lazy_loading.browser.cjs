@@ -172,9 +172,16 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const duration = await page.evaluate(async () => {
       window.PortalResidentProjection.peek = id => id !== "resident_fixture" ? null : ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: Array.from({length: 80}, (_, i) => ({resident_id: "member_" + i, role: "member", title: "Fixture member"}))}});
       window.PortalResidentProjection.load = async id => window.PortalResidentProjection.peek(id) || new Promise(() => {});
-      window.PortalInstructionClient = {execute: name => {
-        if (name === "GetLineage") return new Promise(resolve => { window.finishResidentRead = resolve; });
-        if (name === "ListResidentStates") return Promise.resolve({states: []});
+      window.directStateReads = [];
+      window.PortalResidentProtocol = {...PortalResidentProtocol, liveState: async id =>
+        id === "resident_fixture" ? {work_state: "idle", intake_state: "open"} : null};
+      window.PortalInstructionClient = {execute: (name, args) => {
+        if (name === "GetLineage") return new Promise(resolve => {
+          window.menuReads ||= [];
+          window.menuReads.push(args);
+          window.finishResidentRead = resolve;
+        });
+        if (name === "ListResidentStates") { window.directStateReads.push(args.resident_ids); return Promise.resolve({states: []}); }
         return new Promise(() => {});
       }};
       const start = performance.now();
@@ -192,6 +199,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       return performance.now() - start;
     });
     assert.ok(duration < 100, `warm dialog took ${duration}ms`);
+    assert.deepEqual(await page.evaluate(() => menuReads), [{lineage_id: 'fixture', resident_menu_id: 'resident_fixture'}]);
+    const batches = await page.evaluate(() => directStateReads);
+    assert.deepEqual(batches, [Array.from({length: 80}, (_, i) => "member_" + i)],
+      'one batch for the roster, no second state read for the live facade');
     assert.equal(await page.locator('#nodeSettingsModal .nodeSettingsBody').isVisible(), true);
     const desktop = page.viewportSize();
     for (const width of [desktop.width, 480]) {

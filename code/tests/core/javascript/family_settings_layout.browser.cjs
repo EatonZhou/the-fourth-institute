@@ -63,7 +63,11 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         state: () => ({ canEdit: true }), destroy() {},
         load: async () => ({ detail: { resident: { backend: 'codex' }, backend_capabilities: {runtime_capabilities: {settings: ['service_tier']}} }, settings: { model: 'gpt-model-long-name', reasoning_effort: '' } }),
       }); } };
-      window.PortalResidentProtocol = { ...PortalResidentProtocol, loadSnapshot: async () => ({}), acquire: () => ({
+      window.PortalResidentProtocol = { ...PortalResidentProtocol, loadSnapshot: async () => ({}),
+        acquireStates: (ids, listener) => ({
+          destroy() {}, load: async () => listener({states: Object.fromEntries(ids.map(id => [id,
+            {work_state: 'idle', execution_gate: {state: 'open'}}]))}),
+        }), acquire: () => ({
         destroy() {}, load: async () => ({ state: { work_state: 'idle', execution_gate: { state: 'open' } }, messages: [] }),
       }) };
       const status = PortalChatWorkspaceFamilyStatus.createFamilyStatus({

@@ -16,7 +16,7 @@ from management_portal.permission_system.access.portal_access_control import is_
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 import copy
-from management_portal.execution.resident import runtime_settings as resident_runtime_settings
+from management_portal.execution.harness.settings import normalize_agent_harness_settings
 from management_portal.resources import get_resource_service
 
 from . import domain_common as resident_domain_common
@@ -48,8 +48,7 @@ CONTEXT_PRESSURE_HOT_FALLBACK_TOKENS = max(
 )
 
 
-def _lineage_summary(record: dict[str, Any], registry: dict[str, Any] | None = None) -> dict[str, Any]:
-    del registry
+def _lineage_summary(record: dict[str, Any]) -> dict[str, Any]:
     identity = resident_runtime_domain.lineage_identity_record(record)
     lineage_node_ids = list(
         identity.get("lineage_node_ids")
@@ -62,18 +61,6 @@ def _lineage_summary(record: dict[str, Any], registry: dict[str, Any] | None = N
         "lineage_node_ids": lineage_node_ids,
         "residents_preview": [],
     }
-
-
-def _annotate_resident_lineage_fields(
-    record: dict[str, Any],
-    registry: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    lineage_id = resident_lineage.lineage_id(record)
-    record["lineage_id"] = lineage_id
-    record["backend_capabilities"] = resident_runtime_domain.resident_backend_capabilities(record)
-    record["lineage_resident"] = resident_lineage_resident(record)
-    record["lineage"] = _lineage_summary(record, registry)
-    return record
 
 
 def _engaged_conversation_records(
@@ -776,7 +763,9 @@ def get_resident_resource_projection(resident_id: str) -> dict[str, Any]:
 
 def _resident_workspace_public_record(
     record: dict[str, Any],
-    actor: str,
+    *,
+    binding: Mapping[str, Any],
+    runtime_settings: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Project only Resident identity and workspace fields used by the Portal UI."""
 
@@ -785,13 +774,12 @@ def _resident_workspace_public_record(
         key: copy.deepcopy(record.get(key))
         for key in (
             "principal_hierarchy",
-            "title",
             "description",
             "project_id",
             "workspace_path",
             "workspace_bindings",
             "workspace_root",
-                "workspace_paths",
+            "workspace_paths",
             "family",
             "registration_state",
             "created_at",
@@ -806,13 +794,17 @@ def _resident_workspace_public_record(
         "title": str(record.get("title") or resident_id),
         "lineage_id": resident_lineage.lineage_id(record),
         "backend": resident_backend.execution_backend(record),
-        "backend_capabilities": resident_runtime_domain.resident_backend_capabilities(record),
         "workspace_roots": resident_record_domain.resident_workspace_roots(record),
     })
-    _annotate_resident_lineage_fields(
-        public,
-        resident_lineage.new_snapshot(record),
+    # The public node intentionally omits private route/profile fields. Both
+    # capability views have always described this filtered identity.
+    public["backend_capabilities"] = resident_runtime_domain.resident_backend_capabilities(
+        resident_backend.BoundCapabilityRecord(public, binding),
     )
+    public["lineage_resident"] = resident_lineage_resident(
+        public, binding=binding, runtime_settings=runtime_settings,
+    )
+    public["lineage"] = _lineage_summary(public)
     return public
 
 
@@ -858,14 +850,13 @@ def _resident_session_projection_from_record(
     runtime_settings = resident_runtime_domain.read_resident_runtime_settings(record)
     exact_session_record = resident_backend.session_record(record)
     provider_session = _resident_provider_session(record, exact_session_record)
-    session_account_id = resident_runtime_domain.resident_session_account_id(
-        record,
-        session_record=exact_session_record,
-    )
     resident_public = _resident_workspace_public_record(
-        record,
-        actor_id,
+        record, binding=exact_session_record, runtime_settings=runtime_settings,
     )
+    # The selection adapter normalizes its source route and handles disabled
+    # selection itself. No job lookup or preliminary account list is needed.
+    source_route = str(exact_session_record.get("backend_route_id") or record.get("backend_route_id") or "")
+    watchboard = resident_watchboard_domain.watchboard_capabilities(record, actor_id)
     return {
         "schema": "tfi.resident-session-projection",
         "revision": resident_domain_common.resident_status_signature({
@@ -880,17 +871,14 @@ def _resident_session_projection_from_record(
         "backend_capabilities": resident_public.get("backend_capabilities") or {},
         "provider_session": provider_session,
         "execution_account": resident_backend.execution_account_projection(record, exact_session_record),
-        "account_selection": resident_runtime_domain.account_selection_payload(
-            record,
-            session_account_id,
-        ),
+        "account_selection": resident_runtime_domain.account_selection_payload(record, source_route),
         "runtime_settings": runtime_settings,
-        "agent_harness_defaults": resident_runtime_settings.normalize_settings({})["agent_harness"]["features"],
+        "agent_harness_defaults": normalize_agent_harness_settings(None)["features"],
         "watchboard": {
-            "enabled": resident_watchboard_domain.has_watchboard(record),
+            "enabled": watchboard["installed"],
             "resident_id": exact_resident_id,
         },
-        "watchboard_capabilities": resident_watchboard_domain.watchboard_capabilities(record, actor_id),
+        "watchboard_capabilities": watchboard,
         "family_facade": family_facade.chat_presentation(record),
         "allows": resident_access.resident_allows(record, actor_id),
     }
@@ -967,14 +955,21 @@ def load_projects_registry() -> list[dict[str, Any]]:
     return get_resource_service().registered_projects()
 
 
-def resident_lineage_resident(record: dict[str, Any]) -> dict[str, Any]:
+def resident_lineage_resident(
+    record: dict[str, Any],
+    *,
+    binding: Mapping[str, Any],
+    runtime_settings: Mapping[str, Any],
+) -> dict[str, Any]:
     resident_id = resident_domain_common.record_resident_id(record)
     return {
         "lineage_id": resident_lineage.lineage_id(record),
         "resident_id": resident_id,
         "title": str(record.get("title") or ""),
-        "backend_binding": resident_runtime_domain.resident_backend_binding(record),
-        "backend_capabilities": resident_runtime_domain.resident_backend_capabilities(record),
+        "backend_binding": resident_runtime_domain.resident_backend_binding(
+            record, binding=binding, runtime_settings=runtime_settings,
+        ),
+        "backend_capabilities": copy.deepcopy(record["backend_capabilities"]),
         "created_at": str(record.get("created_at") or ""),
         "updated_at": str(record.get("updated_at") or ""),
     }
