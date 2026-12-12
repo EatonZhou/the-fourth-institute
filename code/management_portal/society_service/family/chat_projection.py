@@ -179,7 +179,7 @@ def project_messages(
                 and message["message_id"] not in links
                 and (message["message_id"] not in states or states[message["message_id"]] == "failed")
                 and not any(message.get(mark) for mark in INFO_MARKS)]
-    state_details = repository.input_states_by_id(unlinked) if unlinked else {}
+    state_details = repository.input_statuses_by_id(unlinked) if unlinked else {}
     if unlinked:
         states.update({message_id: value.get("state", "")
                        for (_, message_id), value in state_details.items()})

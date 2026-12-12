@@ -315,29 +315,25 @@ def project_messages(
 ) -> list[dict[str, Any]]:
     """Expand group references for snapshots, history and live events, without persisting text copies."""
 
-    sources: dict[str, dict[str, Any] | None] = {}
+    groups = []
     for message in messages:
         parts = [part for part in message.get("content_parts") or []
                  if isinstance(part, Mapping) and part.get("type") == "mailbox"]
-        if not parts:
-            continue
-        if repository is None:
-            repository = resident_conversation_stream.get_repository()
-        members = []
-        for part in parts:
-            for member in part.get("members") or []:
-                member_id = str(member.get("message_id") or "")
-                if member_id not in sources:
-                    # Delivered members live in the group's source records, outside the linear trace.
-                    sources[member_id] = repository.message(resident_id, member_id)
-                stored = sources[member_id]
-                if stored is not None:
-                    members.append({
-                        key: copy.deepcopy(stored[key])
-                        for key in ("message_id", "author_id", "origin", "created_at", "content_parts")
-                        if key in stored
-                    })
-        message["expanded_members"] = members
+        if parts:
+            groups.append((message, [str(member.get("message_id") or "")
+                                     for part in parts for member in part.get("members") or []]))
+    if not groups:
+        return messages
+    if repository is None:
+        repository = resident_conversation_stream.get_repository()
+    wanted = list(dict.fromkeys(mid for _, ids in groups for mid in ids if mid))
+    sources = repository.selected_messages(resident_id, wanted)
+    for message, ids in groups:
+        message["expanded_members"] = [
+            {key: copy.deepcopy(stored[key])
+             for key in ("message_id", "author_id", "origin", "created_at", "content_parts") if key in stored}
+            for mid in ids if (stored := sources.get(mid)) is not None
+        ]
     return messages
 
 

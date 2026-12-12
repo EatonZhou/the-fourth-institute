@@ -52,8 +52,13 @@ const server = http.createServer(async (request, response) => {
       page.setDefaultTimeout(5000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      const pulseRequests = [];
-      page.on('request', request => { if (new URL(request.url()).pathname === '/static/home_pulse.js') pulseRequests.push(request.url()); });
+      const pulseRequests = [], newsRequests = [], pulseReads = [];
+      page.on('request', request => {
+        const pathname = new URL(request.url()).pathname;
+        if (pathname.endsWith('/home_pulse.js')) pulseRequests.push(request.url());
+        if (pathname.endsWith('/home_daily_news.js')) newsRequests.push(request.url());
+        if (pathname === '/api/tools/execute' && request.postDataJSON()?.operation === 'GetPulse') pulseReads.push(request.url());
+      });
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.waitForFunction(() => window.PortalWorkbench?.get('home-get-me-aligned'));
       assert.equal(await page.evaluate(() => !!PortalWorkbench.get('home-my-pulse')), !withoutPulse);
@@ -62,6 +67,11 @@ const server = http.createServer(async (request, response) => {
         assert.deepEqual(pulseRequests, []);
       }
       await page.waitForFunction(() => window.PortalIdentity?.username?.() === 'aligned-fixture');
+      if (viewport.width > 600) {
+        await page.waitForFunction(() => PortalHome.snapshot().components.some(item => item.id === 'agent-accounts' && item.status === 'ready'));
+        assert.deepEqual(newsRequests, []);
+        assert.deepEqual(pulseRequests, []);
+      }
       await page.evaluate(() => {
         const {stack} = PortalWorkbench.model;
         PortalWorkbench.get('home').applyWorkspace({
@@ -74,6 +84,8 @@ const server = http.createServer(async (request, response) => {
       });
       const aligned = page.locator('#getMeAlignedWorkbench');
       await aligned.locator('[data-home-component="daily-news"]').waitFor({state: 'visible'});
+      await page.waitForFunction(() => PortalHome.snapshot().components.some(item => item.id === 'daily-news' && item.status === 'ready'));
+      assert.equal(newsRequests.length, 1);
       assert.equal(await page.locator('[data-agent-access], [data-home-component="agent-access"]').count(), 0);
       assert.equal(await page.locator('script[src*="home_agent_access"]').count(), 0);
       const state = await page.evaluate(() => PortalWorkbench.get('home-get-me-aligned').getState());
@@ -101,6 +113,12 @@ const server = http.createServer(async (request, response) => {
       assert.equal(JSON.stringify(restored).includes('agent-access'), false);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (evidence) await page.screenshot({path: path.join(evidence, `aligned-${viewport.width}.png`)});
+      if (!withoutPulse) {
+        await page.evaluate(() => PortalWorkbench.get('home').focusPanel('my-pulse-publish'));
+        await page.waitForFunction(() => PortalHome.snapshot().components.some(item => item.id === 'knowledge-pulse' && item.status === 'ready'));
+        assert.ok(pulseRequests.length > 0);
+        assert.equal(pulseReads.length, 1);
+      }
       assert.deepEqual(errors, []);
       results.push({viewport, panels: state.panelIds, restoredLayout: restored});
       await page.close();

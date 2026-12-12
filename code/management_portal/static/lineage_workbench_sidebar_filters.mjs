@@ -7,8 +7,8 @@ export default (() => {
 
   const DEPENDENCIES = Object.freeze([
     "$id", "currentAgentFilterDropdown", "currentAgentFilterSummary", "esc", "lineageIdForResident",
-    "normalizeProjectOptions", "normalizedProjectDisplayFilter", "projectOptionById",
-    "refreshOpenResidentRegistrationOptions", "renderActivityRecentRail", "renderAgentList", "renderFavoriteList",
+    "normalizeProjectOptions", "normalizedProjectDisplayFilter",
+    "refreshOpenResidentRegistrationOptions", "renderAgentList",
     "state", "writeLineageUiState",
   ]);
 
@@ -17,8 +17,8 @@ export default (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchSidebarFilters is missing: ${missing.join(", ")}`);
     const {
       $id, currentAgentFilterDropdown, currentAgentFilterSummary, esc, lineageIdForResident, normalizeProjectOptions,
-      normalizedProjectDisplayFilter, projectOptionById, refreshOpenResidentRegistrationOptions,
-      renderActivityRecentRail, renderAgentList, renderFavoriteList, state, writeLineageUiState,
+      normalizedProjectDisplayFilter, refreshOpenResidentRegistrationOptions,
+      renderAgentList, state, writeLineageUiState,
     } = dependencies;
 
     function updateProjectOptions({ render = false } = {}) {
@@ -28,21 +28,17 @@ export default (() => {
       state.projectOptionsSignature = signature;
       state.projects = projects;
       refreshOpenResidentRegistrationOptions();
-      if (render) {
-        renderAgentList();
-        renderFavoriteList();
-        renderActivityRecentRail();
-      }
+      if (render) renderAgentList({ includeFavorites: true });
       return true;
     }
 
     function projectFilterOptions() {
+      const projects = new Map((state.projects || []).map(project => [project.id, project.name]));
       const seen = new Map();
       for (const lineage of state.lineages || []) {
         const value = String(lineage?.project_id || "").trim();
         if (!value || seen.has(value)) continue;
-        const project = projectOptionById(value);
-        seen.set(value, project?.name || value);
+        seen.set(value, projects.get(value) || value);
       }
       for (const item of state.residents) {
         if (lineageIdForResident(item)) continue;

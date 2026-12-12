@@ -14,7 +14,7 @@ from . import read_cache as lineage_read_cache
 from .program_runtime_projection import _program_invoke_wire_runtime_view, _program_event_source_runtime_view, _program_effect_runtime_view
 from .values import _clone_json, _safe_actor, _text
 from . import access_policy as lineage_access_policy, view_projection as lineage_view_projection
-from .access_policy import actor_can_manage_lineage as _actor_can_manage_lineage, actor_can_manage_lineages as _actor_can_manage_lineages
+from .access_policy import actor_can_manage_lineages as _actor_can_manage_lineages
 from .view_projection import node_resident_id as _node_resident_id
 from ...identity import resource_ids as identity_contract; from . import execution_explanation as lineage_execution_explanation, program_addresses as lineage_program_addresses; from ..resident import catalog as resident_catalog, conversation_stream
 from . import aggregate as lineage_aggregate
@@ -157,7 +157,7 @@ def _lineage_snapshot_for_read(
     """Capture canonical Lineage facts and add the authenticated read projection."""
 
     actor_id = _safe_actor(actor)
-    lineage = _clone_json(lineage_aggregate.read_lineage_state(lineage_id))
+    lineage = lineage_aggregate.read_lineage_state(lineage_id)
     lineage = business_fact_views.canonical_view(
         lineage,
         resource_id=lineage_id,
@@ -190,23 +190,28 @@ def _current_lineage_view_for_read(lineage_id: str, actor: str) -> tuple[dict[st
     return lineage_read_cache.current_lineage_view_for_read(lineage_id, actor, ports=_read_projection_ports())
 
 
+def _visible_lineages(actor_id: str, hydrated: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not _actor_can_manage_lineages(actor_id):
+        return []
+    from management_portal import permission_system
+    candidates = [row for row in hydrated
+                  if lineage_access_policy.personal_scope_allows(row, actor_id, operation="read")]
+    decisions = permission_system.allows_calls(actor_id, "GetLineage", [
+        {"lineage_id": row["lineage_id"]} for row in candidates
+    ])
+    return [row for row, allowed in zip(candidates, decisions, strict=True) if allowed]
+
+
 @track("lineage", "GetResidentSidebar", scope="lineage_catalog")
 def list_lineages(actor: str) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
-    can_manage = _actor_can_manage_lineages(actor_id)
     catalog = lineage_aggregate.lineage_catalog_store()
     hydrated = business_fact_views.canonical_views(
         catalog.listing_records(),
         id_field="lineage_id",
         actor=actor_id,
     )
-    from management_portal import permission_system
-    candidates = [row for row in hydrated
-                  if can_manage and lineage_access_policy.personal_scope_allows(row, actor_id, operation="read")]
-    decisions = permission_system.allows_calls(actor_id, "GetLineage", [
-        {"lineage_id": row["lineage_id"]} for row in candidates
-    ])
-    visible = [row for row, allowed in zip(candidates, decisions, strict=True) if allowed]
+    visible = _visible_lineages(actor_id, hydrated)
     graph_summaries = catalog.listing_graph_summaries([
         str(payload["lineage_id"]) for payload in visible
     ])
@@ -234,49 +239,9 @@ def list_resident_discovery_catalog(actor: str) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
     if not get_portal_access_store().is_service_actor(actor_id):
         raise PermissionError("Resident Discovery catalog requires a service actor")
-    records: dict[str, dict[str, dict[str, Any]]] = {}
-    for catalog_item in lineage_aggregate.lineage_catalog_store().snapshot():
-        lineage_id = str(catalog_item.get("lineage_id") or "").strip()
-        if not lineage_id:
-            continue
-        try:
-            lineage = lineage_aggregate.read_lineage_state(lineage_id)
-        except (KeyError, ValueError):
-            continue
-        lineage_title = str(lineage.get("title") or lineage_id)
-        for node in lineage.get("nodes") or []:
-            if not isinstance(node, Mapping):
-                continue
-            resident_id = _node_resident_id(node)
-            if not resident_id:
-                continue
-            records.setdefault(resident_id, {})[lineage_id] = {
-                "resident_id": resident_id,
-                "lineage_id": lineage_id,
-                "lineage_title": lineage_title,
-                "lineage_description": str(lineage.get("description") or ""),
-                "project_id": str(lineage.get("project_id") or ""),
-                "title": str(node.get("title") or resident_id),
-                "status": str(node.get("status") or ""),
-                "backend": str(node.get("backend") or ""),
-                "created_at": str(node.get("created_at") or ""),
-                "updated_at": str(node.get("updated_at") or ""),
-                "lineage_revision": int(lineage.get("revision") or 0),
-                "lineage_refresh_signature": str(lineage.get("updated_at") or ""),
-            }
-    # Project canvases also contain references to other Lineages' Leaders.
-    # A discovery projection must select the member's canonical home, never
-    # whichever canvas happened to be traversed last.
-    active = []
-    for record in resident_catalog.get_catalog().get_many(records):
-        if not resident_catalog.registration_ready(record):
-            continue
-        projected = records[record["resident_id"]].get(record["lineage_id"])
-        if projected is not None:
-            active.append(projected)
     return {
         "schema": "tfi.resident-discovery-catalog",
-        "residents": sorted(active, key=lambda item: item["resident_id"]),
+        "residents": resident_catalog.get_catalog().state_store.residents.discovery_records(),
     }
 
 
@@ -345,29 +310,11 @@ def actor_lineage_access_records(
 
     actor_id = _safe_actor(actor)
     catalog = lineage_aggregate.lineage_catalog_store()
-    definitions = (
-        catalog.snapshot()
-        if lineage_ids is None
-        else catalog.get_access_records(lineage_ids)
-    )
+    definitions = catalog.get_access_records(lineage_ids)
     records: list[dict[str, Any]] = []
-    for lineage in definitions:
+    for lineage in _visible_lineages(actor_id, definitions):
         lineage_id = str(lineage.get("lineage_id") or "")
-        if not _actor_can_manage_lineage(lineage, actor_id, operation="read"):
-            continue
-        node_ids = (
-            list(dict.fromkeys(
-                str(item or "").strip()
-                for item in lineage.get("lineage_node_ids") or []
-                if str(item or "").strip()
-            ))
-            if lineage_ids is not None
-            else list(dict.fromkeys(
-                _node_resident_id(node)
-                for node in lineage.get("nodes") or []
-                if isinstance(node, Mapping) and _node_resident_id(node)
-            ))
-        )
+        node_ids = list(lineage.get("lineage_node_ids") or [])
         records.append({
             "lineage_id": lineage_id,
             "lineage_membership": lineage_state._lineage_membership(lineage),

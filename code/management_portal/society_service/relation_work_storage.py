@@ -57,6 +57,10 @@ def put(connection, lineage_id, before, after):
                 schedule_program(connection, lineage_id)
 
 
+def observation_status(status):
+    return status if status in {"preparing", "queued", "running"} else "idle"
+
+
 def resident_observations(connection, lineage_id):
     from management_portal.execution import transaction_facts
     rows = connection.execute(f"""
@@ -71,6 +75,6 @@ def resident_observations(connection, lineage_id):
         WHERE n.lineage_id=%s AND n.node_type='resident'
     """, (lineage_id,)).fetchall()
     return {row["node_id"]: {
-        "status": row["status"] if row["status"] in {"preparing", "queued", "running"} else "idle",
+        "status": observation_status(row["status"]),
         "last_execution": decode_times({key: row[key] for key in ("execution_id", "status", "created_at", "started_at", "finished_at", "message_id", "error", "error_code")}, {"created_at", "started_at", "finished_at"}),
     } for row in rows}

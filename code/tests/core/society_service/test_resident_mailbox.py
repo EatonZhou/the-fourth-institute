@@ -122,6 +122,20 @@ def test_batch_group_members_keep_waiting_and_consumed_sources_isolated(team, de
     repo = resident_conversation_stream.get_repository()
     if delivered:
         repo.append_message(resident_id, repo.state_store.mailbox_entry(resident_id, group)['message'])
+    group_message = repo.message(resident_id, group)
+    with monkeypatch.context() as patch:
+        batches = []
+        selected = repo.messages.stored_messages_many
+
+        def read_batch(keys):
+            batches.append(keys)
+            return selected(keys)
+
+        patch.setattr(repo.messages, "stored_messages_many", read_batch)
+        patch.setattr(repo, "message", lambda *_: pytest.fail("one lookup per group member"))
+        shown = resident_mailbox.project_messages(resident_id, [group_message], repository=repo)
+        assert [row["message_id"] for row in shown[0]["expanded_members"]] == [a, b]
+        assert batches == [[(resident_id, a), (resident_id, b)]]
     missing = ('resident_eeeeeeeeeeee', group)
     assert resident_mailbox.members_of_many([(resident_id, group), (resident_id, head), missing]) == {
         (resident_id, group): [a, b], (resident_id, head): [], missing: []}

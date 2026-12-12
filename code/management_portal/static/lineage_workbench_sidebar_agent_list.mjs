@@ -30,10 +30,10 @@ export default (() => {
 
     let personalAssistantRead = 0;
 
-    function residentGroups() {
+    function residentGroups(roots) {
       const projectGroups = window.PortalPrincipalNavigation.projectGroups(
         state.principalHierarchy,
-        lineageSidebarRoots("", { respectFilters: false }),
+        roots,
         {
           query: state.query,
           projectFilter: state.projectFilter, nonEmptyOnly: state.projectDisplayFilter === "non-empty",
@@ -60,7 +60,7 @@ export default (() => {
       const queryActive = !!state.query.trim();
       const open = queryActive || state.residentGroups[group.id] !== false;
       const hasProjectGroups = state.residentSidebarReady && Array.isArray(group.projectGroups) && group.projectGroups.length;
-      const bodyHtml = hasProjectGroups
+      const bodyHtml = !open ? "" : hasProjectGroups
         ? renderProjectSubgroups(group)
         : group.items.length
           ? group.items.map(renderRegisteredResidentItem).join("")
@@ -286,8 +286,7 @@ export default (() => {
       const target = await window.PortalNav.personalAssistantTarget().catch(() => null);
       if (request !== personalAssistantRead) return;
       state.personalAssistant = target;
-      renderAgentList();
-      renderFavoriteList();
+      renderAgentList({ includeFavorites: true });
     }
 
     function residentNavigationShortcutsHtml() {
@@ -300,11 +299,12 @@ export default (() => {
       return `<section class="portalNavSection residentEntries"><div class="portalNavSectionBody">${assistantHtml}<div class="whichResidentWrap">${whichResidentCardHtml()}</div></div></section>`;
     }
 
-    function renderAgentList() {
+    function renderAgentList({ includeFavorites = false } = {}) {
       renderProjectFilterOptions();
       syncAgentTools();
       const list = $id("agentList");
-      const groups = residentGroups();
+      const roots = lineageSidebarRoots("", { respectFilters: false });
+      const groups = residentGroups(roots);
       list.innerHTML = window.PortalI18n.html`<div class="agentList">${residentNavigationShortcutsHtml()}${groups.map(renderResidentGroup).join("")}</div>`;
       void window.PortalUIPrimitives.paintAvatars(list);
       list.querySelectorAll("[data-sidebar-search-clear], [data-sidebar-show-all]").forEach(button => {
@@ -338,6 +338,7 @@ export default (() => {
       bindAgentCardControls(list);
       bindProjectCreateButton();
       bindWhichResidentControls(list);
+      if (includeFavorites) renderFavoriteList({ roots });
       refreshRecommendationChats();
       renderAgentFloatingMenu();
     }

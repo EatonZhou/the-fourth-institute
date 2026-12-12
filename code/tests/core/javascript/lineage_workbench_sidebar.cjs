@@ -160,3 +160,98 @@ test('a Project without its conversation is not shown as denied, and only a reac
   assert.equal(await opens('3'), true);
   assert.deepEqual(page.errors, []);
 });
+
+test('sidebar applies each catalog or shortcut change once and defers events during a mutation', () => {
+  const {loadWorkbenchModule, createWorkbenchModule} = require('./lineage_workbench_modules.cjs');
+  const module = loadWorkbenchModule('lineage_workbench_sidebar_snapshot.mjs', {
+    PortalRefreshCoordinator: {create: options => options},
+  });
+  const state = {lineages: [], sidebarShortcutResidents: [], residentSidebarMutationDepth: 0};
+  let renders = 0, chatRefreshes = 0;
+  const sidebar = createWorkbenchModule(module, 'createSidebarSnapshot', {
+    state, renderAgentList() { renders++; },
+    currentAgentChatPanel: () => ({refreshView() { chatRefreshes++; }}),
+  });
+  const apply = sidebar.residentSidebarRefreshCoordinator.apply;
+  const snapshot = allowed => ({
+    ready: true, lineages: [{lineage_id: LINEAGE, allows: {edit: allowed}}],
+    residents: [{resident_id: AMA, lineage_id: LINEAGE}],
+  });
+  assert.equal(apply(snapshot(true)), true);
+  assert.equal(apply(snapshot(true)), false);
+  assert.equal(renders, 1);
+  sidebar.beginResidentSidebarMutation();
+  apply(snapshot(true));
+  apply(snapshot(false));
+  assert.equal(renders, 1);
+  sidebar.endResidentSidebarMutation();
+  assert.equal(state.lineages[0].allows.edit, false);
+  assert.equal(apply(snapshot(false)), false);
+  assert.equal(renders, 2);
+  const shortcuts = {residents: [{resident_id: AMA, title: 'Assistant'}],
+    recommendation_resident: {resident_id: RECOMMENDER}, recommendation_status: 'available'};
+  sidebar.applyResidentSidebarShortcuts(shortcuts);
+  sidebar.applyResidentSidebarShortcuts(shortcuts);
+  assert.equal(state.residents.length, 1);
+  assert.equal(state.residents[0].lineage_id, LINEAGE);
+  assert.equal(state.residents[0].title, 'Assistant');
+  assert.equal(renders, 3);
+  assert.equal(chatRefreshes, 1);
+});
+
+test('sidebar sorts by newest visible member, keeps leaders first and reads each time once per build', () => {
+  const {loadWorkbenchModule, createWorkbenchModule} = require('./lineage_workbench_modules.cjs');
+  let deleting = true, reads = 0;
+  const module = loadWorkbenchModule('lineage_workbench_sidebar_targets.mjs', {
+    PortalResidentService: {deletionState: id => ({deletion_pending: deleting && id === FACADE})},
+  });
+  const other = 'lineage_bbbbbbbbbbbb';
+  const state = {query: '', projectFilter: 'all', lineages: [
+    {lineage_id: LINEAGE, leader_resident_id: AMA}, {lineage_id: other},
+  ], residents: [
+    {resident_id: FACADE, lineage_id: LINEAGE, last_interaction_at: 30},
+    {resident_id: AMA, lineage_id: LINEAGE, last_interaction_at: 10},
+    {resident_id: RECOMMENDER, lineage_id: other, last_interaction_at: 20},
+  ]};
+  const {lineageSidebarRoots} = createWorkbenchModule(module, 'createSidebarTargets', {
+    state, recentTimeMs: time => { reads++; return time; },
+    isLineageLeaderResident: item => item.resident_id === AMA,
+    residentExactId: item => item.resident_id, lineageIdForResident: item => item.lineage_id,
+  });
+  assert.equal(lineageSidebarRoots()[0].lineage_id, other);
+  assert.equal(reads, 2);
+  deleting = false;
+  const first = lineageSidebarRoots()[0];
+  assert.equal(first.lineage_id, LINEAGE);
+  assert.deepEqual(Array.from(first._lineageSidebarResidents, member => member.resident_id), [AMA, FACADE]);
+  assert.equal(reads, 5);
+});
+
+test('combined navigation and favorites share one grouping and rail update per refresh', async t => {
+  const page = await startWorkbenchPage({answers: {'/api/me': {username: 'fixture'}},
+    instructions: {GetResidentSidebar: () => ({ready: true, lineages: [], residents: []})}});
+  t.after(page.close);
+  const dependencies = page.parts.PortalLineageWorkbenchSidebar.dependencies;
+  const {state} = dependencies;
+  await page.until(() => state.loadAllComplete);
+  const child = {lineage_id: LINEAGE, title: 'Shared', leader_resident_id: AMA, resident_id: AMA};
+  state.lineages = [child];
+  state.residents = [{lineage_id: LINEAGE, resident_id: AMA}];
+  state.principalHierarchy = {projects: [{project_id: 'alpha', title: 'Alpha', lineages: [child]}]};
+  state.residentProjectGroups['lineage:alpha'] = true;
+  state.favoriteAgentIds = new Set(['lineage:' + LINEAGE]);
+  let times = 0, rails = 0;
+  const {namespace: {default: factory}} = await page.importFeatureModule('/static/lineage_workbench_sidebar.mjs');
+  const sidebar = factory.createSidebar({...dependencies,
+    recentTimeMs: () => ++times, renderActivityRecentRail: () => { rails++; }});
+  sidebar.renderAgentList({includeFavorites: true});
+  for (const id of ['agentList', 'favoriteAgentList']) {
+    assert.ok(page.document.querySelector('#' + id + ' [data-lineage-card="' + LINEAGE + '"]'));
+  }
+  assert.equal(times, 1);
+  assert.equal(rails, 1);
+  state.favoriteAgentIds.clear();
+  sidebar.renderFavoriteList();
+  assert.equal(times, 1, 'empty favorites need no Lineage grouping');
+  assert.equal(rails, 2, 'a standalone render still updates the rail');
+});

@@ -6,8 +6,11 @@ from __future__ import annotations
 import pytest
 
 from management_portal.society_service.lineage import domain as lineage_domain
-from management_portal.society_service.lineage import reads as lineage_reads, state as lineage_state; from management_portal.society_service.resident import access as resident_access, protocol as resident_protocol, record_domain as resident_record_domain
+from management_portal.society_service.lineage import reads as lineage_reads, state as lineage_state
+from management_portal.society_service.resident import access as resident_access, protocol as resident_protocol, record_domain as resident_record_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
+from tests.support.lineage_lifecycle_test_support import future_creation_store, lineage, resident  # noqa: F401
+from tests.support.isa_test_support import ok
 
 
 def test_internal_discovery_methods_are_service_only() -> None:
@@ -110,95 +113,33 @@ def test_resident_principal_requires_active_matching_lineage(
         lineage_state.authorize_lineage_resident_principal(lineage_id, resident_id)
 
 
-def test_internal_discovery_catalog_contains_all_formal_lineage_residents(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """内部发现目录列出所有正式 Lineage 中未删除的 Resident"""
-    class AccessStore:
-        @staticmethod
-        def is_service_actor(actor: str) -> bool:
-            return actor == "portal"
-
-    class Catalog:
-        @staticmethod
-        def snapshot() -> list[dict[str, str]]:
-            return [
-                {"lineage_id": "lineage_aaaaaaaaaaaa"},
-                {"lineage_id": "lineage_bbbbbbbbbbbb"},
-            ]
-
-    lineages = {
-        "lineage_aaaaaaaaaaaa": {
-            "lineage_id": "lineage_aaaaaaaaaaaa",
-            "lineage_membership": "formal",
-            "title": "小白皮书",
-            "project_id": "AI员工",
-            "revision": 3,
-            "nodes": [
-                {
-                    "id": "resident_ce3e24fc60e0",
-                    "title": "小白皮书",
-                    "goal": "维护小白皮书",
-                },
-                {
-                    "id": "resident_940bafd3df55",
-                    "title": "小白皮书 · 分支",
-                    "goal": "更新推理测试表格",
-                },
-            ],
-        },
-        "lineage_bbbbbbbbbbbb": {
-            "lineage_id": "lineage_bbbbbbbbbbbb",
-            "lineage_membership": "formal",
-            "title": "私人会话",
-            "revision": 1,
-            "nodes": [{"id": "resident_bbbbbbbbbbbb"},
-                      {"id": "resident_ce3e24fc60e0", "title": "project canvas reference"}],
-        },
-    }
-
-    monkeypatch.setattr(lineage_reads, "get_portal_access_store", lambda: AccessStore())
-    monkeypatch.setattr(lineage_aggregate, "lineage_catalog_store", lambda: Catalog())
-    monkeypatch.setattr(
-        lineage_aggregate,
-        "read_lineage_state",
-        lambda lineage_id: lineages[lineage_id],
-    )
-    deleted_ids = set()
-
-    class ResidentCatalog:
-        @staticmethod
-        def get_many(resident_ids):
-            return [
-                {"resident_id": resident_id, "registration_state": "ready",
-                 "lineage_id": ("lineage_bbbbbbbbbbbb" if resident_id == "resident_bbbbbbbbbbbb"
-                                else "lineage_aaaaaaaaaaaa")}
-                for resident_id in resident_ids if resident_id not in deleted_ids
-            ]
-
-    monkeypatch.setattr(lineage_state.resident_catalog, "get_catalog", lambda: ResidentCatalog())
-
-    result = lineage_reads.list_resident_discovery_catalog("portal")
-
+def test_internal_discovery_catalog_contains_all_formal_lineage_residents(lineage, monkeypatch):
+    """发现目录保留正式归属，跳过未就绪和已删除身份，不逐个组装运行图。"""
+    first = resident(lineage, "Leader")
+    second = resident(lineage, "Member")
+    other = ok("CreateLineage", {"title": "Other", "project_id": "project_test"}, key="other")["lineage_id"]
+    third = resident(other, "Other member")
+    store = lineage_aggregate.lineage_catalog_store().state_store
+    expected = lineage_aggregate.read_lineage_state(lineage)
+    node = next(n for n in expected["nodes"] if n["id"] == first)
+    with store.database.transaction() as connection:
+        connection.execute("INSERT INTO lineage_node_references(lineage_id,node_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                           (other, first))
+        connection.execute("UPDATE residents SET registration_state='initializing' WHERE resident_id=%s", (second,))
+    with monkeypatch.context() as patch:
+        patch.setattr(lineage_aggregate, "read_lineage_state", lambda *_: pytest.fail("loaded a graph"))
+        result = lineage_reads.list_resident_discovery_catalog("portal")
     assert result["schema"] == "tfi.resident-discovery-catalog"
-    home = next(r for r in result['residents'] if r['resident_id'] == 'resident_ce3e24fc60e0')
-    assert home['lineage_id'] == 'lineage_aaaaaaaaaaaa'
-    assert home['lineage_title'] == '小白皮书'
-    assert home['title'] == '小白皮书'
-    assert [item["resident_id"] for item in result["residents"]] == [
-        "resident_940bafd3df55",
-        "resident_bbbbbbbbbbbb",
-        "resident_ce3e24fc60e0",
-    ]
-    # Historical identity remains stored, while the active catalog excludes it.
-    deleted_ids.add("resident_940bafd3df55")
-    assert [item["resident_id"] for item in lineage_reads.list_resident_discovery_catalog("portal")["residents"]] == [
-        "resident_bbbbbbbbbbbb",
-        "resident_ce3e24fc60e0",
-    ]
-    assert {item["lineage_id"] for item in result["residents"]} == {
-        "lineage_aaaaaaaaaaaa", "lineage_bbbbbbbbbbbb"
-    }
+    rows = result["residents"]
+    assert [r["resident_id"] for r in rows if r["resident_id"] in (first, second, third)] == sorted([first, third])
+    home = next(r for r in rows if r["resident_id"] == first)
+    assert home["lineage_id"] == lineage and home["lineage_title"] == "Team"
+    assert home["lineage_revision"] == expected["revision"]
+    assert home["lineage_refresh_signature"] == expected["updated_at"]
+    for key in ("title", "backend", "status", "created_at", "updated_at"):
+        assert home[key] == node[key]
+    ok("ApplyLineageChanges", {"lineage_id": other, "operations": [{"op": "delete", "kind": "resident", "id": third}]})
+    assert all(r["resident_id"] != third for r in lineage_reads.list_resident_discovery_catalog("portal")["residents"])
 
 
 @pytest.mark.parametrize(("actor", "require_visible"), [("portal", False), ("ordinary-user", True)])

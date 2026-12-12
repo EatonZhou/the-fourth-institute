@@ -43,7 +43,9 @@ def test_activity_snapshot_reads_canonical_resident_state_and_queue_contracts(mo
     :aspects: functional"""
     with subtests.test(contract='test_activity_snapshot_reads_canonical_resident_state_and_queue'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
-            monkeypatch.setattr(resident_protocol.resident_lineage, 'all', lambda: [{'resident_id': rid, 'registration_state': 'ready'} for rid in (ROOT, RUNNING, IDLE, DEFERRED)] + [{'resident_id': 'resident_ffffffffffff', 'session_state': 'deleted', 'registration_state': 'ready'}])
+            catalog = mock.Mock()
+            catalog.state_store.residents.registered_ids.return_value = {ROOT, RUNNING, IDLE, DEFERRED}
+            monkeypatch.setattr(resident_catalog, "get_catalog", lambda: catalog)
             repository = _repository({ROOT: {'state': {'work_state': 'queued', 'active_message_id': 'message_root'}, 'queue': {'items': []}}, RUNNING: {'state': {'work_state': 'running', 'active_message_id': 'message_running'}, 'queue': {'items': [{'message_id': 'message_later', 'created_at': '2026-08-02T10:03:00Z'}, {'message_id': 'message_oldest', 'created_at': '2026-08-02T10:01:00Z'}]}}, IDLE: {'state': {'work_state': 'idle', 'active_message_id': ''}, 'queue': {'items': []}}, DEFERRED: {'state': {'work_state': 'queued', 'active_message_id': ''}, 'queue': {'items': [{'message_id': 'message_deferred', 'created_at': '2026-08-02T10:04:00Z'}]}}})
             monkeypatch.setattr(resident_protocol.resident_conversation_stream, 'get_repository', lambda: repository)
             snapshot = resident_protocol.get_resident_activity_snapshot()
@@ -58,7 +60,9 @@ def test_activity_snapshot_reads_canonical_resident_state_and_queue_contracts(mo
             assert snapshot['residents'][DEFERRED]['queued_messages'] == [{'message_id': 'message_deferred', 'created_at': '2026-08-02T10:04:00Z'}]
     with subtests.test(contract='test_activity_snapshot_filters_and_reports_missing'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
-            monkeypatch.setattr(resident_catalog, 'get_catalog', lambda: mock.Mock(get_many=lambda _ids: [{'resident_id': RUNNING, 'registration_state': 'ready'}]))
+            catalog = mock.Mock()
+            catalog.state_store.residents.registered_ids.return_value = {RUNNING}
+            monkeypatch.setattr(resident_catalog, "get_catalog", lambda: catalog)
             monkeypatch.setattr(resident_protocol.resident_conversation_stream, 'get_repository', lambda: _repository({RUNNING: {'state': {'work_state': 'running', 'active_message_id': 'message_running'}, 'queue': {'items': []}}}))
             snapshot = resident_protocol.get_resident_activity_snapshot([RUNNING, MISSING])
             assert snapshot['resident_ids'] == [RUNNING]
@@ -213,7 +217,8 @@ def test_selected_activity_uses_bounded_canonical_reads(tmp_path, monkeypatch) -
 
     monkeypatch.setattr(catalog, "all", forbidden)
     monkeypatch.setattr(resident_protocol.resident_lineage, "all", forbidden)
-    with mock.patch.object(catalog, "get_many", wraps=catalog.get_many) as reads:
+    monkeypatch.setattr(catalog, "get_many", forbidden)
+    with mock.patch.object(store.residents, "registered_ids", wraps=store.residents.registered_ids) as reads:
         snapshot = resident_protocol.get_resident_activity_snapshot([IDLE, IDLE.upper(), deleted, MISSING])
         assert reads.call_count == 1
         assert set(reads.call_args.args[0]) == {IDLE, deleted, MISSING}
@@ -222,4 +227,5 @@ def test_selected_activity_uses_bounded_canonical_reads(tmp_path, monkeypatch) -
     assert snapshot["missing_resident_ids"] == sorted([deleted, MISSING])
     assert not snapshot["active_resident_ids"]
     assert resident_protocol.get_resident_activity_snapshot([])["residents"] == {}
+    assert store.residents.registered_ids(None) == set(resident_ids) - {deleted}
     repository.agent_data.database.close()

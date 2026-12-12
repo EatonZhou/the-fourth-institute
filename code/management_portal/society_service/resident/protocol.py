@@ -730,22 +730,8 @@ def get_resident_activity_snapshot(
                 )
             requested.add(resident_id)
 
-    # Trusted runtime queries need canonical membership, not permission checks.
-    # In particular, a selected graph condition must not hydrate every Resident
-    # in the installation before filtering down to its actual subjects.
-    records = (
-        resident_lineage.all()
-        if requested is None
-        else resident_catalog.get_catalog().get_many(sorted(requested))
-    )
-    resident_records = {
-        str(record.get("resident_id") or "").strip(): record
-        for record in records
-        if isinstance(record, Mapping)
-        and resident_catalog.registration_ready(record)
-        and str(record.get("resident_id") or "").strip()
-    }
-    residents = read_resident_activity(resident_records)
+    registered = resident_catalog.get_catalog().state_store.residents.registered_ids(requested)
+    residents = read_resident_activity(registered)
     active_resident_ids = [
         resident_id
         for resident_id, state in residents.items()
@@ -1102,21 +1088,18 @@ def get_resident_message(
     actor: str,
     message_id: str,
 ) -> dict[str, Any]:
-    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not resident_input_scope.permits_message(resident_conversation_stream.get_repository(), resident_id, actor, message_id))
-    try:
-        return resident_conversation_stream.get_repository().public_message(
-            target.resident_id,
-            message_id,
-        )
-    except KeyError:
-        # A facade's replies are its members' replies, projected (decision_44cf587c1721).
-        projected = (
-            family_facade.projected_reply(target.record, message_id)
-            if family_facade.is_facade(target.record) else None
-        )
-        if projected is None:
-            raise
-        return projected
+    repository = resident_conversation_stream.get_repository()
+    message = repository.message(resident_id, message_id)
+    scoped = resident_input_scope.permits_message(repository, resident_id, actor, message_id, message=message or {})
+    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not scoped)
+    if message is not None:
+        return message
+    # A facade's replies are its members' replies, projected (decision_44cf587c1721).
+    if family_facade.is_facade(target.record):
+        projected = family_facade.projected_reply(target.record, message_id)
+        if projected is not None:
+            return projected
+    raise KeyError(str(message_id or ""))
 
 
 # A round is read for its topic, so its texts are cut short; the rounds are

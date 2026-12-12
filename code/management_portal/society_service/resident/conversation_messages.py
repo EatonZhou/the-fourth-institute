@@ -436,6 +436,14 @@ class ConversationMessages:
 
         return self.state_store.mailbox_entry(required_resident_id(resident_id), str(message_id or "").strip()) is not None
 
+    def selected_messages(self, resident_id: object, message_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """Public projection for an exact set of IDs in one conversation."""
+        if not message_ids:
+            return {}
+        owner = required_resident_id(resident_id)
+        stored = self.stored_messages_many([(owner, mid) for mid in message_ids])
+        return {mid: message_from_storage(item) for (_, mid), item in stored.items()}
+
     def stored_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
         """Selected stored messages across holders; trace, Mailbox and consumed-group precedence is preserved."""
         wanted = list(dict.fromkeys(requests))

@@ -135,6 +135,9 @@ class ResidentConversationRepository:
     def announce_message_changed(self, resident_id: object, message_id: object, *, closed_slot: str = "") -> None:
         return self.messages.announce_message_changed(resident_id, message_id, closed_slot=closed_slot)
 
+    def selected_messages(self, resident_id: object, message_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return self.messages.selected_messages(resident_id, message_ids)
+
     def stored_message(self, resident_id: object, message_id: object) -> dict[str, Any] | None:
         return self.messages.stored_message(resident_id, message_id)
 

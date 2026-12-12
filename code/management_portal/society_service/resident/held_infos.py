@@ -116,11 +116,10 @@ def project_snapshot(
         if handed_to_steward:
             present = {str(item.get("message_id") or "") for item in messages if isinstance(item, Mapping)}
             repository = resident_conversation_stream.get_repository()
-            for item in held:
-                if item["message_id"] not in present:
-                    message = repository.message(_resident(record), item["message_id"])
-                    if message is not None:
-                        messages.append(message)
+            missing = [item["message_id"] for item in held if item["message_id"] not in present]
+            if missing:
+                found = repository.selected_messages(_resident(record), missing)
+                messages.extend(found[mid] for mid in missing if mid in found)
         for message in messages:
             if isinstance(message, dict) and str(message.get("message_id") or "") in waiting:
                 message["held_info"] = True

@@ -100,3 +100,14 @@ main.innerHTML = context.agentStatusRunboard({running:2,queued:0,account_groups:
 assert.equal(main.querySelectorAll('[data-agent-account-group="shared"]').length,1);
 assert.equal(main.querySelectorAll('a.agent-status-creature').length,2);
 assert.equal(main.querySelector('[data-agent-account-group="dsh"]'),null);
+
+// Only displayed running/queued icons subscribe. Aliases share a display cap.
+const visible = new Set();
+const runs = Array.from({length: 48}, (_, i) => ({...run, resident_id: 'worker-' + i}));
+main.innerHTML = context.agentStatusRunboard({running:48, running_runs:runs, account_groups:[
+  {account_id:'direct',running:10,running_runs:runs.slice(0,10)},
+  {account_id:'dsh',running:38,running_runs:runs.slice(10),queued_display_count:2,
+    queued_runs:[{type:'resident', title:'Agent'}, runs[0]]},
+]}, visible);
+assert.deepEqual([...visible], runs.slice(0,18).map(item => item.resident_id));
+assert.match(main.textContent, /\+30/);

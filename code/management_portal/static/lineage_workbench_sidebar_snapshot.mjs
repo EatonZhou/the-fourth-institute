@@ -7,16 +7,16 @@ export default (() => {
   // ready snapshot, and holding snapshots back while a change is under way.
 
   const DEPENDENCIES = Object.freeze([
-    "currentAgentChatPanel", "refreshOpenResidentRegistrationOptions", "renderActivityRecentRail", "renderAgentList",
-    "renderFavoriteList", "residentService", "state", "subscribeResidentSidebar",
+    "currentAgentChatPanel", "refreshOpenResidentRegistrationOptions", "renderAgentList",
+    "residentService", "state", "subscribeResidentSidebar",
   ]);
 
   function createSidebarSnapshot(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchSidebarSnapshot is missing: ${missing.join(", ")}`);
     const {
-      currentAgentChatPanel, refreshOpenResidentRegistrationOptions, renderActivityRecentRail, renderAgentList,
-      renderFavoriteList, residentService, state, subscribeResidentSidebar,
+      currentAgentChatPanel, refreshOpenResidentRegistrationOptions, renderAgentList,
+      residentService, state, subscribeResidentSidebar,
     } = dependencies;
 
     const residentSidebarRefreshCoordinator = window.PortalRefreshCoordinator.create({
@@ -33,52 +33,39 @@ export default (() => {
       onError: () => {},
     });
 
-    function residentSidebarSignature(residents) {
-      return JSON.stringify([
-        (Array.isArray(state.lineages) ? state.lineages : []).map(item => [
-          item?.lineage_id || "",
-          item?.title || "",
-          item?.description || "",
-          item?.project_id || "",
-          item?.leader_resident_id || "",
-          item?.allows || {},
-          String(item?.created_by || ""),
-          Array.isArray(item?.lineage_node_ids) ? item.lineage_node_ids : [],
-          item?.resident_count || 0,
-        ]),
-        (Array.isArray(residents) ? residents : []).map(item => [
-        item?.resident_id || "",
-        item?.title || "",
-        item?.lineage_id || "",
-        String(item?.created_by || ""),
-        item?.last_token_usage_at || "",
-        item?.last_user_actor || "",
-        item?.unread_signature || null,
-        item?.conversation_signature || "",
-      ]),
-      ]);
+    // Only compare incoming data. Including the previous Lineages makes a
+    // second identical snapshot look different after every catalog change.
+    function residentSidebarSignature(residents, lineages) {
+      return JSON.stringify([lineages, residents.map(item => [
+        item.resident_id, item.title || "", item.lineage_id || "", String(item.created_by || ""),
+        item.last_token_usage_at || "", item.last_user_actor || "",
+        item.unread_signature || null, item.conversation_signature || "",
+        item.allows, item.last_interaction_at, item.updated_at, item.created_at,
+      ])]);
     }
 
     // The navigation lists every Lineage and Resident the user can access;
     // favorites only add the "我的收藏" view.
-    function applyResidentSidebarResidents(residents, lineages = []) {
+    function applyResidentSidebarResidents(lineages, viewChanged) {
       const uniqueResidents = new Map();
-      for (const item of Array.isArray(residents) ? residents : []) {
-        const residentId = String(item?.resident_id || "");
-        if (!residentId) continue;
-        uniqueResidents.set(residentId, { ...uniqueResidents.get(residentId), ...item });
+      for (const source of [state.sidebarNavigationResidents, state.sidebarShortcutResidents]) {
+        for (const item of source) {
+          const residentId = String(item?.resident_id || "");
+          if (!residentId) continue;
+          uniqueResidents.set(residentId, { ...uniqueResidents.get(residentId), ...item });
+        }
       }
       const nextResidents = [...uniqueResidents.values()];
       const nextLineages = Array.isArray(lineages) ? lineages : [];
-      const nextSignature = JSON.stringify([residentSidebarSignature(nextResidents), nextLineages]);
-      const changed = nextSignature !== state.residentSidebarSignature;
-      state.residentSidebarSignature = nextSignature;
-      if (!changed) return false;
-      state.lineages = nextLineages;
-      state.residents = nextResidents;
-      renderAgentList();
-      renderFavoriteList();
-      renderActivityRecentRail();
+      const nextSignature = residentSidebarSignature(nextResidents, nextLineages);
+      if (nextSignature !== state.residentSidebarSignature || state.lineages.length !== nextLineages.length) {
+        state.residentSidebarSignature = nextSignature;
+        state.lineages = nextLineages;
+        state.residents = nextResidents;
+      } else if (!viewChanged) {
+        return false;
+      }
+      renderAgentList({ includeFavorites: true });
       return true;
     }
 
@@ -90,51 +77,46 @@ export default (() => {
       });
     }
 
-    function applyResidentSidebarSnapshotNow(payload) {
-      const data = payload && typeof payload === "object" ? payload : {};
-      state.residentSidebarReady = data.ready !== false;
-      state.residentSidebarError = String(data.error || "");
-      if (data.account_selection
-        && JSON.stringify(data.account_selection) !== JSON.stringify(state.accountSelection)) {
-        state.accountSelection = data.account_selection;
-        refreshOpenResidentRegistrationOptions();
-      }
-      if (!state.residentSidebarReady) return false;
-
-      const hierarchyChanged = JSON.stringify(state.principalHierarchy) !== JSON.stringify(data.principal_hierarchy);
-      state.principalHierarchy = data.principal_hierarchy || { projects: [], user_residents: [] };
-      if (Object.prototype.hasOwnProperty.call(data, "recommendation_resident")) {
-        state.recommendationResident = data.recommendation_resident || null;
-        state.recommendationStatus = data.recommendation_status || "unavailable";
-      }
-      state.sidebarNavigationResidents = data.residents || [];
-      const changed = applyResidentSidebarResidents(
-        [...state.sidebarNavigationResidents, ...state.sidebarShortcutResidents],
-        data.lineages || [],
-      );
-      if (hierarchyChanged && !changed) renderAgentList();
-      return changed || hierarchyChanged;
-    }
-
-    function applyResidentSidebarShortcuts(data) {
-      state.sidebarShortcutResidents = Array.isArray(data?.residents) ? data.residents : [];
+    function applyAccountSelection(data) {
       if (data?.account_selection
         && JSON.stringify(data.account_selection) !== JSON.stringify(state.accountSelection)) {
         state.accountSelection = data.account_selection;
         refreshOpenResidentRegistrationOptions();
       }
-      const recommendationChanged = JSON.stringify(state.recommendationResident) !== JSON.stringify(data?.recommendation_resident || null)
-        || state.recommendationStatus !== (data?.recommendation_status || "unavailable");
-      state.recommendationResident = data?.recommendation_resident || null;
-      state.recommendationStatus = data?.recommendation_status || "unavailable";
-      applyResidentSidebarResidents(
-        [...state.sidebarNavigationResidents, ...state.sidebarShortcutResidents],
-        state.lineages,
-      );
-      if (recommendationChanged) {
-        renderAgentList();
-        currentAgentChatPanel()?.refreshView?.();
-      }
+    }
+
+    function applyRecommendation(data) {
+      const resident = data?.recommendation_resident || null;
+      const status = data?.recommendation_status || "unavailable";
+      const changed = state.recommendationStatus !== status
+        || JSON.stringify(state.recommendationResident) !== JSON.stringify(resident);
+      state.recommendationResident = resident;
+      state.recommendationStatus = status;
+      return changed;
+    }
+
+    function applyResidentSidebarSnapshotNow(payload) {
+      const data = payload && typeof payload === "object" ? payload : {};
+      const wasReady = state.residentSidebarReady;
+      state.residentSidebarReady = data.ready !== false;
+      state.residentSidebarError = String(data.error || "");
+      applyAccountSelection(data);
+      if (!state.residentSidebarReady) return false;
+
+      const hierarchy = data.principal_hierarchy || { projects: [], user_residents: [] };
+      const hierarchyChanged = JSON.stringify(state.principalHierarchy) !== JSON.stringify(hierarchy);
+      state.principalHierarchy = hierarchy;
+      const recommendationChanged = Object.hasOwn(data, "recommendation_resident") && applyRecommendation(data);
+      state.sidebarNavigationResidents = Array.isArray(data.residents) ? data.residents : [];
+      return applyResidentSidebarResidents(data.lineages, !wasReady || hierarchyChanged || recommendationChanged);
+    }
+
+    function applyResidentSidebarShortcuts(data) {
+      state.sidebarShortcutResidents = Array.isArray(data?.residents) ? data.residents : [];
+      applyAccountSelection(data);
+      const recommendationChanged = applyRecommendation(data);
+      applyResidentSidebarResidents(state.lineages, recommendationChanged);
+      if (recommendationChanged) currentAgentChatPanel()?.refreshView?.();
     }
 
     function applyResidentSidebarSnapshot(payload) {

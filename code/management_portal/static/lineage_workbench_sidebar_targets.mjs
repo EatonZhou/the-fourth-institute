@@ -24,17 +24,12 @@ export default (() => {
       return recentTimeMs(item?.last_interaction_at, item?.updated_at, item?.created_at);
     }
 
-    function sortLineageResidents(items) {
-      return [...(items || [])].sort((left, right) => {
-        const leftLeader = isLineageLeaderResident(left) ? 1 : 0;
-        const rightLeader = isLineageLeaderResident(right) ? 1 : 0;
-        if (leftLeader !== rightLeader) return rightLeader - leftLeader;
-        return residentTimeValue(right) - residentTimeValue(left);
-      });
-    }
-
     function lineageSidebarRoots(_kind = "", { respectFilters = true } = {}) {
+      const query = respectFilters ? state.query.trim().toLowerCase() : "";
       const groups = new Map();
+      // The leader comes first, but the newest member determines the
+      // Lineage order. Parse timestamps once, outside the sort comparisons.
+      const times = new Map();
       for (const item of state.residents || []) {
         const deletion = window.PortalResidentService?.deletionState?.(residentExactId(item));
         if (deletion?.deletion_pending || deletion?.deleted) continue;
@@ -48,21 +43,26 @@ export default (() => {
       for (const lineage of lineageCards) {
         const lineageId = String(lineage?.lineage_id || "").trim();
         if (!lineageId) continue;
-        const allMembers = sortLineageResidents(groups.get(lineageId) || []);
         const projectId = String(lineage?.project_id || "").trim();
         if (
           respectFilters
           && state.projectFilter !== "all"
           && state.projectFilter !== projectId
         ) continue;
-        const query = state.query.trim().toLowerCase();
-        const visibleMembers = respectFilters
-          ? allMembers.filter(item => !query || residentSearchText(item).includes(query))
+        const allMembers = groups.get(lineageId) || [];
+        let latest = 0;
+        for (const member of allMembers) {
+          const time = residentTimeValue(member);
+          times.set(member, time);
+          latest = Math.max(latest, time);
+        }
+        allMembers.sort((left, right) => Number(isLineageLeaderResident(right)) - Number(isLineageLeaderResident(left))
+          || times.get(right) - times.get(left));
+        const visibleMembers = query
+          ? allMembers.filter(item => residentSearchText(item).includes(query))
           : allMembers;
-        const lineageMatches = !query
-          || [lineage?.title, lineage?.description, lineageId]
-            .some(value => String(value || "").toLowerCase().includes(query));
-        if (respectFilters && !visibleMembers.length && !lineageMatches) continue;
+        if (query && !visibleMembers.length && ![lineage?.title, lineage?.description, lineageId]
+          .some(value => String(value || "").toLowerCase().includes(query))) continue;
         const leaderId = String(lineage?.leader_resident_id || "").trim();
         const carrier = allMembers.find(item => String(item?.resident_id || "") === leaderId)
           || allMembers[0]
@@ -91,19 +91,10 @@ export default (() => {
           _lineageSidebarResidentCount: Number(lineage?.resident_count || allMembers.length),
           _lineageSidebarMatchedResidentIds: new Set(visibleMembers.map(item => String(item?.resident_id || ""))),
         };
+        times.set(root, allMembers.length ? latest : residentTimeValue(root));
         roots.push(root);
       }
-      return roots.sort((left, right) => {
-        const leftMembers = left._lineageSidebarResidents || [];
-        const rightMembers = right._lineageSidebarResidents || [];
-        const leftTime = leftMembers.length
-          ? Math.max(...leftMembers.map(residentTimeValue))
-          : residentTimeValue(left);
-        const rightTime = rightMembers.length
-          ? Math.max(...rightMembers.map(residentTimeValue))
-          : residentTimeValue(right);
-        return rightTime - leftTime;
-      });
+      return roots.sort((left, right) => times.get(right) - times.get(left));
     }
 
     function lineageSidebarRootByResidentId(residentId) {

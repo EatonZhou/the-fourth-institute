@@ -16,6 +16,7 @@ async function scenario(visible, failure = false) {
   const c = vm.createContext({document, window: {PortalI18n: {t: x => x, html: tag}},
     agentStatusData: {}, diskStatusData: {}, gpuStatusData: {}, driveStatusRefresh: null, activeAgentStatus: {}, agentStatusSummaryLoaded: true, agentStatusRunboardHtml: '',
     currentScheduledTriggeredStatus: () => ({}), executionAccounts: () => [], agentStatusRunboard: () => '', focusedResidentIcon: () => null,
+    bindActiveResidentStates() {},
     accountManagementActions: () => '', accountEmptyState: () => '', esc: String,
     gpuResourceHtml: () => '', diskResourceHtml: () => '', gpuDetailsHtml: () => '', diskDetailsHtml: () => '',
     renderScheduledTriggeredStatus() {}, restoreResidentIconFocus() {}, syncAccountDetailsButtons() {}, refreshAccountQuotaWindows() {},

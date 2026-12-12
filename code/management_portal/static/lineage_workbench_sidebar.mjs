@@ -133,7 +133,7 @@ export default (() => {
     const {
       derivedResidentForSidebar, favoriteLineageRootByResidentId, isFavoriteAgent, isFavoriteLineageSidebarItem,
       isPersonalAmaResident, knownUsers, lineageContainsPersonalAmaLeader, lineageFavoriteSelectionId,
-      lineageSidebarRootByResidentId, lineageSidebarRoots, menuTargetById, projectMetaForAgent, projectOptionById,
+      lineageSidebarRootByResidentId, lineageSidebarRoots, menuTargetById, projectMetaForAgent,
       residentByMenuId,
     } = PortalLineageWorkbenchSidebarTargets.createSidebarTargets({
       isLineageLeaderResident, lineageIdForResident, lineageSidebarResidentsForItem, recentTimeMs, residentExactId,
@@ -144,17 +144,15 @@ export default (() => {
       syncAgentTools, updateProjectOptions,
     } = PortalLineageWorkbenchSidebarFilters.createSidebarFilters({
       $id, currentAgentFilterDropdown, currentAgentFilterSummary, esc, lineageIdForResident, normalizeProjectOptions,
-      normalizedProjectDisplayFilter, projectOptionById, refreshOpenResidentRegistrationOptions,
-      renderActivityRecentRail, renderAgentList: (...args) => renderAgentList(...args),
-      renderFavoriteList: (...args) => renderFavoriteList(...args), state, writeLineageUiState,
+      normalizedProjectDisplayFilter, refreshOpenResidentRegistrationOptions,
+      renderAgentList: (...args) => renderAgentList(...args), state, writeLineageUiState,
     });
     const {
       applyResidentSidebarShortcuts, beginResidentSidebarMutation, endResidentSidebarMutation,
       fetchResidentSidebarSnapshot, residentSidebarRefreshCoordinator, waitForResidentSidebarProjection,
     } = PortalLineageWorkbenchSidebarSnapshot.createSidebarSnapshot({
-      currentAgentChatPanel, refreshOpenResidentRegistrationOptions, renderActivityRecentRail,
-      renderAgentList: (...args) => renderAgentList(...args),
-      renderFavoriteList: (...args) => renderFavoriteList(...args), residentService, state, subscribeResidentSidebar,
+      currentAgentChatPanel, refreshOpenResidentRegistrationOptions, renderAgentList: (...args) => renderAgentList(...args),
+      residentService, state, subscribeResidentSidebar,
     });
     const {
       favoriteStar, projectCardHtml, refreshPersonalAssistantShortcut, renderAgentList, renderRegisteredResidentItem,

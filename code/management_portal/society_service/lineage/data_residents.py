@@ -113,6 +113,33 @@ class ResidentRecords:
         self._record_cache = OrderedDict()
         self._record_cache_lock = Lock()
 
+    def discovery_records(self) -> list[dict[str, Any]]:
+        """Read only registered home nodes, without hydrating graph references or workspaces."""
+        from management_common.database.time import iso_time
+        from management_portal.execution import transaction_facts
+        from ..relation_work_storage import observation_status
+
+        with self.database.read() as connection:
+            rows = connection.execute(f"""
+                SELECT r.resident_id, n.lineage_id, l.title AS lineage_title,
+                       l.description AS lineage_description, l.project_id, r.title,
+                       e.status, r.backend, r.created_at, r.updated_at,
+                       l.revision AS lineage_revision, l.updated_at AS lineage_refresh_signature
+                FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id
+                JOIN lineages l ON l.lineage_id=n.lineage_id
+                LEFT JOIN {transaction_facts.current_execution_facts()} e ON e.agent_id=r.resident_id
+                WHERE n.node_type='resident' AND r.registration_state='ready'
+                ORDER BY r.resident_id
+            """).fetchall()
+        return [{
+            **row, "lineage_title": row["lineage_title"] or row["lineage_id"],
+            "lineage_description": row["lineage_description"] or "", "project_id": row["project_id"] or "",
+            "title": row["title"] or row["resident_id"], "status": observation_status(row["status"]),
+            "backend": row["backend"] or "", "created_at": iso_time(row["created_at"]) or "",
+            "updated_at": iso_time(row["updated_at"]) or "", "lineage_revision": int(row["lineage_revision"] or 0),
+            "lineage_refresh_signature": iso_time(row["lineage_refresh_signature"]) or "",
+        } for row in rows]
+
     def all_residents(self) -> list[dict[str, Any]]:
         with self.database.snapshot() as connection:
             rows = connection.execute(
@@ -266,16 +293,28 @@ class ResidentRecords:
 
     def live_resident_ids(self, resident_ids: Iterable[str]) -> set[str]:
         """Residents not deleted that are still a node of a Lineage that is not deleted."""
-        requested = list(dict.fromkeys(str(item) for item in resident_ids if str(item)))
-        if not requested:
-            return set()
+        return self._live_ids(resident_ids, ready_only=False)
+
+    def registered_ids(self, resident_ids: Iterable[str] | None) -> set[str]:
+        """Activity needs only registered identities, never a session or workspace."""
+        return self._live_ids(resident_ids, ready_only=True)
+
+    def _live_ids(self, resident_ids: Iterable[str] | None, *, ready_only: bool) -> set[str]:
+        filters = ["r.registration_state='ready'"] if ready_only else []
+        parameters = []
+        if resident_ids is not None:
+            requested = list(dict.fromkeys(str(item) for item in resident_ids if str(item)))
+            if not requested:
+                return set()
+            filters.append("r.resident_id = ANY(%s)")
+            parameters.append(requested)
         with self.database.read() as connection:
             rows = connection.execute(
                 "SELECT r.resident_id FROM residents r "
                 "JOIN lineage_nodes n ON n.node_id=r.resident_id AND n.node_type='resident' "
                 "JOIN lineages l ON l.lineage_id=n.lineage_id "
-                "WHERE r.resident_id = ANY(%s)",
-                (requested,),
+                "WHERE " + " AND ".join(filters),
+                tuple(parameters),
             ).fetchall()
         return {row['resident_id'] for row in rows}
 

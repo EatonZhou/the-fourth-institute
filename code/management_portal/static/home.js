@@ -1,4 +1,4 @@
-(async () => {
+(() => {
 const homeApi = window.PortalAPI.createClient({ cache: "no-store" });
 const ACTIVE_AGENT_STATUS_LOADING_RETRY_MS = 750;
 const ACTIVE_AGENT_STATUS_RETRY_BASE_MS = 1000;
@@ -31,13 +31,10 @@ let awaitingFirstActivitySnapshot = false;
 let agentStatusRunboardHtml = "";
 const homeRoute = window.PortalHomeComponents.resolveRoute(window.location.search);
 
-// Home's panels are parts that the home_*.js scripts index.html loads before
-// this one register; the root creates them here, after its shared state.
-const {createDailyNews} = await import("/static/home_daily_news.js");
-const loadDailyNews = createDailyNews({esc, formatPortalTime, homeApi});
-const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
-const pulse = await loadFeatureModule("pulse", {optional: true});
-const loadPortalPulseOnce = pulse?.createPulse({esc, formatPortalTime, homeApi}).loadPortalPulseOnce || (() => {});
+// The installed feature supplies its panel host. Its code can wait for visibility.
+const hasPulse = Boolean(document.querySelector('[data-home-component="my-pulse-publish"]'));
+let loadDailyNews;
+let pulsePanel;
 
 const {
   driveMetricsHtml, driveStorageHtml, gpuResourceHtml, gpuDetailsHtml, diskResourceHtml, diskDetailsHtml, renderLocalDiskWarning,
@@ -202,17 +199,21 @@ function activeAgentStatusNextDelay(_data, error) {
 
 function activeRunboardHtml(active) {
   if (active?.error && active.ready === false) {
+    bindActiveResidentStates([]);
     return window.PortalI18n.html`<span class="agent-status-error" role="status">Agent status unavailable: ${esc(active.error)}</span>`;
   }
   if (!active || active.status === "loading") {
+    bindActiveResidentStates([]);
     return window.PortalI18n.html`<span class="agent-status-muted">Loading agent status…</span>`;
   }
-  return agentStatusRunboard(active);
+  const visibleResidents = new Set();
+  const html = agentStatusRunboard(active, visibleResidents);
+  if (html !== agentStatusRunboardHtml) bindActiveResidentStates([...visibleResidents].sort());
+  return html;
 }
 
 function renderActiveAgentStatus(active) {
   activeAgentStatus = active || {};
-  bindActiveResidentStates(activeAgentStatus);
   if (!agentStatusData || activeAgentStatus.status === "loading") {
     renderAgentStatus(agentStatusData);
     return;
@@ -236,12 +237,7 @@ function renderActiveAgentStatus(active) {
   agentStatusRunboardHtml = nextHtml;
 }
 
-function bindActiveResidentStates(active) {
-  const groups = [active, ...(Array.isArray(active.account_groups) ? active.account_groups : [])];
-  const residentIds = [...new Set(groups.flatMap(group => [
-    ...(Array.isArray(group.running_runs) ? group.running_runs : []),
-    ...(Array.isArray(group.queued_runs) ? group.queued_runs : []),
-  ]).filter(run => run?.type === "resident" && run.resident_id).map(run => run.resident_id))].sort();
+function bindActiveResidentStates(residentIds) {
   const signature = JSON.stringify([portalUsername, residentIds]);
   if (signature === activeResidentStateSignature) return;
   activeResidentStateSignature = signature;
@@ -397,14 +393,19 @@ function connectHomeShell({ context, signal }) {
   return () => capacity.destroy();
 }
 
-function connectDailyNews() {
-  loadDailyNews();
+async function connectDailyNews({signal}) {
+  const {createDailyNews} = await import("/static/home_daily_news.js");
+  if (signal.aborted) return;
+  loadDailyNews ??= createDailyNews({esc, formatPortalTime, homeApi});
+  return loadDailyNews();
 }
 
-function connectPulse({ context, signal }) {
-  context.currentUserReady.catch(() => {}).then(() => {
-    if (!signal.aborted) loadPortalPulseOnce();
-  });
+async function connectPulse({signal}) {
+  const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
+  const pulse = await loadFeatureModule("pulse", {optional: true});
+  if (signal.aborted || !pulse) return;
+  pulsePanel ??= pulse.createPulse({esc, formatPortalTime, homeApi});
+  return pulsePanel.loadPortalPulseOnce();
 }
 
 function connectAgentStatus({ context, signal }) {
@@ -420,6 +421,12 @@ function connectAgentStatus({ context, signal }) {
     destroyAccountDetails();
     agentStatusRefresh?.destroy?.();
     activeAgentStatusRefresh?.destroy?.();
+    activeResidentStateCollection?.destroy();
+    activeResidentStateCollection = null;
+    activeResidentStateSignature = "";
+    if (activeResidentStateFrame) window.cancelAnimationFrame(activeResidentStateFrame);
+    activeResidentStateFrame = 0;
+    agentStatusRunboardHtml = "";
     agentStatusRefresh = null;
     activeAgentStatus = null;
     awaitingFirstActivitySnapshot = false;
@@ -561,7 +568,7 @@ const homeComponentTree = Object.freeze({
       root: "#homeOverviewCard",
       children: groupComponents("get-me-aligned"),
     },
-    ...(pulse ? [{
+    ...(hasPulse ? [{
       id: "my-pulse-publish",
       root: '[data-home-component="my-pulse-publish"]',
       children: groupComponents("my-pulse-publish"),
@@ -617,7 +624,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       ],
       defaultPreset: "overview",
     },
-    ...(pulse ? [{
+    ...(hasPulse ? [{
       id: "home-my-pulse",
       root: "#myPulseWorkbench",
       staging: "#myPulseStaging",
@@ -659,7 +666,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       panels: [
         { id: "dialogue-display", defaultHidden: true, title: window.PortalI18n.t("对话与展示"), icon: "chat", source: '[data-home-component="dialogue-display"]', minHeight: 440 },
         { id: "get-me-aligned", title: window.PortalI18n.t("Get Me Aligned"), icon: "semantic", source: '#homeOverviewCard', minHeight: 320 },
-        ...(pulse ? [{ id: "my-pulse-publish", title: window.PortalI18n.t("My Pulse / Publish"), icon: "send", source: '[data-home-component="my-pulse-publish"]', minHeight: 240 }] : []),
+        ...(hasPulse ? [{ id: "my-pulse-publish", title: window.PortalI18n.t("My Pulse / Publish"), icon: "send", source: '[data-home-component="my-pulse-publish"]', minHeight: 240 }] : []),
         { id: "agent-status", title: window.PortalI18n.t("Agent Status"), icon: "pulse", source: '[data-home-component="agent-status"]', minHeight: 420 },
       ],
       defaultLayout: homeMainLayout,

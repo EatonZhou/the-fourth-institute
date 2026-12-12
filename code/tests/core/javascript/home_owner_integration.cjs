@@ -53,7 +53,7 @@ async function main() {
     executionAccounts: () => [], agentStatusRunboard: () => '', focusedResidentIcon: () => null,
     gpuResourceHtml: () => '', diskResourceHtml: () => '', gpuDetailsHtml: () => '', diskDetailsHtml: () => '',
     renderScheduledTriggeredStatus() {}, restoreResidentIconFocus() {}, syncAccountDetailsButtons() {},
-    refreshAccountQuotaWindows() {},
+    refreshAccountQuotaWindows() {}, bindActiveResidentStates() {},
   });
   const wanted = new Set(['activeRunboardHtml', 'ensureAgentStatusComponentHosts', 'accountManagementActions', 'accountEmptyState', 'renderAgentStatus']);
   for (const {node, source} of homeStatements(input.static)) {

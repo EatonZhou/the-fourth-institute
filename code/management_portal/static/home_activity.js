@@ -74,12 +74,13 @@
         : window.PortalI18n.html`<span ${attrs} role="img" aria-label="${esc(accessibleLabel)}">${content}</span>`;
     }
 
-    function agentStatusCreatureGroup(count, state, offset, runs = []) {
+    function agentStatusCreatureGroup(count, state, offset, runs = [], visibleResidents) {
       const total = Math.max(0, Number(count || 0));
       const visible = Math.min(total, runs.length, 18);
       const icons = [];
       for (let i = 0; i < visible; i += 1) {
         const run = runs[i];
+        if (run?.type === "resident" && run.resident_id) visibleResidents?.add(run.resident_id);
         const fullTitle = String(run?.title || "").trim();
         const label = String(run?.session_title || fullTitle || "Agent").trim();
         icons.push(agentStatusCreature(offset + i, state, label, run));
@@ -98,7 +99,7 @@
   `;
     }
 
-    function agentStatusRunboard(active) {
+    function agentStatusRunboard(active, visibleResidents) {
       const running = Math.max(0, Number(active?.running || 0));
       const queued = Math.max(0, Number(active?.queued || 0));
       const maxConcurrency = Math.max(1, Number(active?.max_concurrency || 8));
@@ -132,7 +133,8 @@
           status: "unread",
         }));
       const aliases = new Map();
-      for (const account of executionAccounts(currentAgentStatusData())) {
+      const accounts = executionAccounts(currentAgentStatusData());
+      for (const account of accounts) {
         for (const id of account.execution_account_ids || []) aliases.set(id, account.account_id);
       }
       const homeAccount = id => aliases.get(id) || id;
@@ -152,7 +154,7 @@
         if (!groupsByAccount.has(accountId)) groupsByAccount.set(accountId, { account_id: accountId, unread_runs: [] });
         groupsByAccount.get(accountId).unread_runs.push(run);
       }
-      const catalogOrder = new Map(executionAccounts(currentAgentStatusData()).map((account, index) => [account.account_id, index]));
+      const catalogOrder = new Map(accounts.map((account, index) => [account.account_id, index]));
       const groups = [...groupsByAccount.values()].sort((left, right) =>
         (catalogOrder.get(left.account_id) ?? Number.MAX_SAFE_INTEGER)
           - (catalogOrder.get(right.account_id) ?? Number.MAX_SAFE_INTEGER));
@@ -165,8 +167,8 @@
         const runningRuns = Array.isArray(group?.running_runs) ? group.running_runs : [];
         const queuedRuns = Array.isArray(group?.queued_runs) ? group.queued_runs : [];
         const icons = [
-          agentStatusCreatureGroup(groupRunning, "running", offset, runningRuns),
-          agentStatusCreatureGroup(groupQueued, "queued", offset + groupRunning, queuedRuns),
+          agentStatusCreatureGroup(groupRunning, "running", offset, runningRuns, visibleResidents),
+          agentStatusCreatureGroup(groupQueued, "queued", offset + groupRunning, queuedRuns, visibleResidents),
           agentStatusCreatureGroup(group.unread_runs.length, "unread", offset + groupRunning + groupQueued, group.unread_runs),
         ].filter(Boolean).join("");
         if (!icons) continue;

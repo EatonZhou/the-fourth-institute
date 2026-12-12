@@ -66,7 +66,13 @@ def permits_message(repository, resident_id: str, actor: str, message_id: str, *
 def select_snapshot(snapshot: dict, message_id: str, repository, resident_id: str, *, history_limit: int = 200) -> dict:
     from .conversation_records import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT
 
-    value = copy.deepcopy(snapshot)
+    # Do not copy unrelated history or queue entries only to discard them.
+    value = copy.deepcopy({key: item for key, item in snapshot.items()
+                           if key not in {"messages", "input_states", "activities", "queue"}})
+    queue = snapshot["queue"]
+    value["queue"] = copy.deepcopy({**queue, "items": [
+        item for item in queue.get("items", []) if item.get("message_id") == message_id
+    ]})
     state = repository.input_state(resident_id, message_id)
     final_ids = state.get("reply_message_ids", [])
     # Input state records terminal replies only. Query the durable reply relation
@@ -76,11 +82,12 @@ def select_snapshot(snapshot: dict, message_id: str, repository, resident_id: st
         limit=max(1, min(int(history_limit or DEFAULT_HISTORY_LIMIT), MAX_HISTORY_LIMIT)),
     )
     seen = {item["message_id"] for item in replies}
-    replies.extend(repository.public_message(resident_id, mid) for mid in final_ids if mid not in seen)
-    value["messages"] = [repository.public_message(resident_id, message_id), *replies]
+    missing = [mid for mid in final_ids if mid not in seen]
+    selected = repository.selected_messages(resident_id, [message_id, *missing])
+    replies.extend(selected[mid] for mid in missing)
+    value["messages"] = [selected[message_id], *replies]
     value["input_states"] = [state]
     value["activities"] = []
-    value["queue"]["items"] = [item for item in value["queue"].get("items", []) if item.get("message_id") == message_id]
     if value["state"].get("active_message_id") != message_id:
         value["state"]["active_message_id"] = ""
     value["next_page_token"] = ""

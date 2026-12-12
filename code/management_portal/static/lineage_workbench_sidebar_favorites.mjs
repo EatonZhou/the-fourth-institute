@@ -24,17 +24,23 @@ export default (() => {
       writeLineageUiState,
     } = dependencies;
 
-    function favoriteTargets() {
+    function favoriteTargets(roots) {
       const targets = [];
       const representedSelections = new Set();
-      const projects = window.PortalPrincipalNavigation.projectGroups(state.principalHierarchy, state.residents || []);
+      const ids = [...state.favoriteAgentIds];
+      const projects = ids.some(id => id.startsWith("project:"))
+        ? window.PortalPrincipalNavigation.projectGroups(state.principalHierarchy, state.residents || [])
+        : [];
       for (const project of projects) {
         const selectionId = projectFavoriteSelectionId(project);
         if (!isFavoriteAgent(selectionId)) continue;
         representedSelections.add(selectionId);
         targets.push({ selectionId, target: { type: "project", item: { ...project, favoriteSelectionId: selectionId } } });
       }
-      for (const item of lineageSidebarRoots("", { respectFilters: false })) {
+      const lineages = ids.some(id => id.startsWith("lineage:"))
+        ? roots ?? lineageSidebarRoots("", { respectFilters: false })
+        : [];
+      for (const item of lineages) {
         const selectionId = lineageFavoriteSelectionId(item);
         if (!selectionId || representedSelections.has(selectionId) || !isFavoriteLineageSidebarItem(item)) continue;
         representedSelections.add(selectionId);
@@ -43,7 +49,7 @@ export default (() => {
           target: { type: "resident", item },
         });
       }
-      for (const selectionId of state.favoriteAgentIds) {
+      for (const selectionId of ids) {
         if (representedSelections.has(selectionId)) continue;
         if (selectionId.startsWith("resident:")) continue;
         const status = state.favoriteStatuses[selectionId] || { status: "unavailable" };
@@ -85,8 +91,8 @@ export default (() => {
       });
     }
 
-    function favoriteResidentGroups() {
-      const rows = favoriteTargets();
+    function favoriteResidentGroups(roots) {
+      const rows = favoriteTargets(roots);
       return [
         {
           id: "favorite_lineage",
@@ -133,15 +139,16 @@ export default (() => {
       renderFavoriteList();
     }
 
-    function renderFavoriteList() {
+    // A combined render shares roots and updates the rail and menu once.
+    function renderFavoriteList({ roots } = {}) {
       const root = $id("favoriteAgentList");
       if (!root) return;
       const content = state.favoriteLoadError
         ? consoleStateHtml("收藏加载失败，请点击刷新重试。", { state: "error" })
-        : favoriteResidentGroups().map(renderFavoriteResidentGroup).join("");
+        : favoriteResidentGroups(roots).map(renderFavoriteResidentGroup).join("");
       root.innerHTML = window.PortalI18n.html`<div class="agentList favoriteAgentList">${residentNavigationShortcutsHtml()}${content}<div data-resource-favorites="resident" data-active-resident="${esc(state.favoriteNavigationAddress || state.chatTarget?.id || "")}"></div><div data-resource-favorites></div></div>`;
       void window.PortalUIPrimitives.paintAvatars(root);
-      renderActivityRecentRail();
+      if (!roots) renderActivityRecentRail();
       root.querySelectorAll("details[data-favorite-group]").forEach(section => {
         section.addEventListener("toggle", () => {
           const groupId = section.dataset.favoriteGroup;
@@ -165,7 +172,7 @@ export default (() => {
         });
       });
       bindAgentCardControls(root);
-      renderAgentFloatingMenu();
+      if (!roots) renderAgentFloatingMenu();
     }
 
     return {

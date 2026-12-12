@@ -16,13 +16,15 @@ from management_portal.society_service.resident import runtime_domain as residen
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 
 class _Catalog:
-    def snapshot(self):
+    def get_access_records(self, lineage_ids):
+        assert lineage_ids is None
         return [{
             "lineage_id": LINEAGE_ID,
             "lineage_membership": "formal",
             "project_id": "project_test",
             "title": "Fixture Lineage",
             "leader_resident_id": LEADER_ID,
+            "lineage_node_ids": [LEADER_ID, MEMBER_ID],
             "nodes": [
                 {"id": LEADER_ID, "title": "Leader"},
                 {"id": MEMBER_ID, "title": "Member"},
