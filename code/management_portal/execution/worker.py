@@ -484,6 +484,7 @@ class _ClaimedExecution:
         status = self._worker.scheduler.prepare_handover(self.execution_id, self.claim_token)
         if status.get("cancel_requested"):
             self.cancelled.set()
+            self._interrupt_cancelled_turn()
             return False
         if not status.get("ready"):
             self.heartbeat_stop.wait(0.25)

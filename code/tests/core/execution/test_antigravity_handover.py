@@ -144,12 +144,16 @@ def test_draining_acp_worker_finishes_original_call(tmp_path, cancel):
             release.set()
 
     worker_client = SchedulerClient(worker_id="old", build_id="old", capabilities=["agent_session:antigravity"], service_client=client)
+    cancel_committed = threading.Event()
     original_prepare = worker_client.prepare_handover
 
     def prepare(*args, **kwargs):
-        result = original_prepare(*args, **kwargs)
         prepared.set()
-        return result
+        if cancel:
+            # The draining worker learns about cancellation from the handover
+            # response before its next scheduled lease renewal.
+            assert cancel_committed.wait(3)
+        return original_prepare(*args, **kwargs)
 
     worker_client.prepare_handover = prepare
     worker = ExecutionWorker(build_id="old", worker_id="old", scheduler=worker_client, runtime=Runtime(), shutdown_requested=draining.is_set)
@@ -169,6 +173,7 @@ def test_draining_acp_worker_finishes_original_call(tmp_path, cancel):
         assert scheduler.snapshot(request.execution_id)["scheduler"]["owner_worker_id"] == "old"
         if cancel:
             scheduler.cancel(request.execution_id, actor="sample_admin")
+            cancel_committed.set()
         else:
             release.set()
         runner.join(5)
