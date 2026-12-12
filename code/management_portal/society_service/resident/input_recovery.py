@@ -396,12 +396,6 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
         in_lineage = False
     repository = resident_conversation_stream.get_repository()
 
-    def message(message_id: str) -> dict[str, Any]:
-        try:
-            return dict(repository.message(target.resident_id, message_id) or {})
-        except (KeyError, ValueError):
-            return {}
-
     projection = repository.current_projection(target.resident_id)
     state = repository.current_state(target.resident_id)
     job = resident_execution_work.read(record) if in_lineage else {}
@@ -435,12 +429,52 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
     pending_ids.extend(info.get("message_id") for info in held_infos)
     for members in member_ids.values():
         pending_ids.extend(members)
+    # Use one current receipt query, without the replies and execution work
+    # that input_state would load for every historical round.
+    active_id = str(state.get("active_message_id") or "")
+    recorded = resident_input_checkpoints.recent_executions(resident_id)
+    statuses = repository.input_statuses_by_id([
+        (resident_id, mid) for entry in recorded
+        if (mid := str(entry.get("message_id") or "")) and mid != active_id
+    ], fresh=True)
+    active_entry = next((item for item in recorded if item.get("message_id") == active_id), {})
+    recent_entries = []
+    rounds = [(active_id, active_entry)] if active_id else []
+    for entry in reversed(recorded):
+        mid = str(entry.get("message_id") or "")
+        receipt = statuses.get((resident_id, mid))
+        if receipt and receipt.get("state") in resident_input_checkpoints.FINISHED_STATES:
+            recent_entries.append((mid, entry, receipt))
+            rounds.append((mid, entry))
+
     wanted = [(resident_id, str(mid)) for mid in pending_ids if mid]
+    for mid, entry in rounds:
+        wanted.append((resident_id, mid))
+        wanted.extend((resident_id, str(info["message_id"])) for info in entry.get("infos") or []
+                      if isinstance(info, Mapping) and info.get("message_id"))
     stored_messages = repository.messages.stored_messages_many(wanted) if wanted else {}
+    round_groups = [
+        (resident_id, mid) for mid, entry in rounds
+        if entry.get("kind") == "group" or (not entry.get("kind")
+            and stored_messages.get((resident_id, mid), {}).get("author_id") == "mailbox")
+    ]
+    round_members = resident_mailbox.members_of_many(round_groups) if round_groups else {}
+    missing = {(resident_id, mid) for ids in round_members.values() for mid in ids} - stored_messages.keys()
+    if missing:
+        stored_messages.update(repository.messages.stored_messages_many(list(missing)))
+
     pending_messages = {
-        mid: resident_conversation_records.message_from_storage(stored)
-        for (_, mid), stored in stored_messages.items()
+        str(mid): resident_conversation_records.message_from_storage(stored)
+        for mid in pending_ids if mid and (stored := stored_messages.get((resident_id, str(mid)))) is not None
     }
+
+    def message(message_id: str) -> dict[str, Any]:
+        stored = stored_messages.get((resident_id, message_id))
+        try:
+            return resident_conversation_records.message_from_storage(stored) if stored is not None else {}
+        except (KeyError, ValueError):
+            return {}
+
     for item in visible_queue:
         item_id = str(item.get("message_id") or "")
         stored = pending_messages.get(item_id, {})
@@ -473,11 +507,6 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
         (str(item.get("message_id") or ""), str(item.get("execution_id") or "")): item.get("item")
         for item in resident_input_checkpoints.checkpoints(record)
     }
-    recorded = [
-        {**entry, **({"item": requeueable[key]} if isinstance(requeueable.get(key), dict) else {})}
-        for entry in resident_input_checkpoints.recent_executions(target.resident_id)
-        for key in [(str(entry.get("message_id") or ""), str(entry.get("execution_id") or ""))]
-    ]
 
     def round_infos(entry: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [
@@ -491,34 +520,26 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
         kind = str(entry.get("kind") or ("group" if stored.get("author_id") == "mailbox" else "request"))
         result = {"kind": kind, **_summary(stored, message_id), "infos": round_infos(entry)}
         if kind == "group":
-            members = resident_mailbox.members_of(record, message_id)
+            members = round_members.get((resident_id, message_id), [])
             result["preview"] = f"Mailbox · {len(members)} 条消息"
             result["members"] = [_summary(message(member_id), member_id) for member_id in members]
         return result
 
-    active_id = str(state.get("active_message_id") or "")
     active = None
     if active_id:
-        entry = next((item for item in recorded if item.get("message_id") == active_id), {})
-        active = {**round_view(active_id, entry), "started_at": str(entry.get("started_at") or "")}
+        active = {**round_view(active_id, active_entry), "started_at": str(active_entry.get("started_at") or "")}
     recent: list[dict[str, Any]] = []
-    for entry in reversed(recorded):
-        round_id = str(entry.get("message_id") or "")
-        if not round_id or round_id == active_id:
-            continue
-        try:
-            input_state = repository.input_state(target.resident_id, round_id)
-        except KeyError:
-            continue
+    for round_id, entry, input_state in recent_entries:
         status = str(input_state.get("state") or "")
-        if status not in resident_input_checkpoints.FINISHED_STATES:
-            continue
+        checkpoint = requeueable.get((round_id, str(entry.get("execution_id") or "")))
         view_entry = {
             **round_view(round_id, entry),
             "state": status,
             "finished_at": str(input_state.get("updated_at") or ""),
             "started_at": str(entry.get("started_at") or ""),
-            "can_requeue": status in REQUEUEABLE_STATES and isinstance(entry.get("item"), dict),
+            "can_requeue": status in REQUEUEABLE_STATES and (
+                isinstance(checkpoint, dict) or isinstance(entry.get("item"), dict)
+            ),
         }
         error = input_state.get("error") if isinstance(input_state.get("error"), Mapping) else {}
         if error.get("message") or error.get("code"):

@@ -518,7 +518,7 @@ class ConversationInputs:
         return result
 
     def input_statuses_by_id(
-        self, requests: Sequence[tuple[str, str]],
+        self, requests: Sequence[tuple[str, str]], *, fresh: bool = False,
     ) -> dict[tuple[str, str], dict[str, Any]]:
         """Delivery outcomes without loading display replies or work details."""
         requested = list(dict.fromkeys(requests))
@@ -527,7 +527,7 @@ class ConversationInputs:
         from management_common.state.notifications import generations
         from copy import deepcopy
         db = self.state_store.database
-        if db._current_connection() is not None:
+        if fresh or db._current_connection() is not None:
             return self._input_statuses(requested)
         keys = tuple(f"{db.schema}:input_status:{rid}" for rid in sorted({r for r, _ in requested}))
         return deepcopy(self.status_cache.read(tuple(requested), keys, lambda: self._input_statuses(requested),

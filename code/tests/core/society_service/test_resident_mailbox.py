@@ -248,7 +248,8 @@ def test_closed_idle_mailbox_reads_and_merges_waiting_groups(team, monkeypatch):
     ]
     assert [item["message_id"] for item in receipt["items"]] == [group, c, scoped]
     assert receipt["revision"] == view["revision"]
-    assert batches == [[(resident_id, mid) for mid in [group, c, scoped]]]
+    # The completed head is read with the waiting items, not in a separate RPC.
+    assert batches == [[(resident_id, mid) for mid in [group, c, scoped, head]]]
     members = view["pending"][0]["members"]
     assert [(item["message_id"], item["author_id"]) for item in members] == [(a, ACTOR), (b, ACTOR)]
     assert all(item["preview"] and item["created_at"] for item in members)

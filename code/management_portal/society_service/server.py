@@ -22,6 +22,7 @@ from management_common.service.shutdown import DrainingStreamServer, serve_until
 from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
 import threading
 import time
+from collections import deque
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
 from pathlib import Path
@@ -124,6 +125,9 @@ DEFAULT_READ_WORKERS = 12
 CONVERSATION_INDEX_WORKERS = 3
 # A restarted read pool holds its lock while the new workers start.
 READ_POOL_START_SECONDS = 60.0
+# Absorb short page-load bursts without letting a slow dependency queue
+# arbitrary amounts of work in ProcessPoolExecutor.
+READ_QUEUE_SECONDS = 0.5
 
 
 def _read_domain_response(params: dict[str, Any]) -> dict[str, Any]:
@@ -163,12 +167,74 @@ def _read_instruction_response(params: dict[str, Any], request_id: str, verified
     return responses[0]
 
 
+class _ReadAdmission:
+    """One bounded FIFO per pool. Wait in the caller, before submission."""
+
+    def __init__(self, workers):
+        self.workers = workers
+        self.limit = workers * 2
+        self.lock = threading.Lock()
+        self.waiters = deque()
+        self.closed = False
+        self.active = self.queued = self.timeouts = self.overflow = 0
+
+    def acquire(self):
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("Lineage read pool is stopping")
+            if not self.waiters and self.active < self.workers:
+                self.active += 1
+                return True
+            if len(self.waiters) >= self.limit:
+                self.overflow += 1
+                return False
+            deadline = time.monotonic() + READ_QUEUE_SECONDS
+            ticket = threading.Condition(self.lock)
+            self.waiters.append(ticket)
+            self.queued += 1
+            try:
+                while not self.closed:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self.timeouts += 1
+                        return False
+                    if self.waiters[0] is ticket and self.active < self.workers:
+                        self.active += 1
+                        return True
+                    ticket.wait(remaining)
+                raise RuntimeError("Lineage read pool is stopping")
+            finally:
+                self.waiters.remove(ticket)
+                # Several workers may have finished before this caller woke.
+                self._wake_next()
+
+    def _wake_next(self):
+        if self.waiters and self.active < self.workers:
+            self.waiters[0].notify()
+
+    def release(self, _future=None):
+        with self.lock:
+            self.active -= 1
+            self._wake_next()
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            for ticket in self.waiters:
+                ticket.notify()
+
+    def snapshot(self):
+        with self.lock:
+            return {"active": self.active, "waiting": len(self.waiters), "max_waiting": self.limit,
+                    "queued": self.queued, "timeouts": self.timeouts, "overflow": self.overflow}
+
+
 class LineageReadProcessPool:
     """Fixed multi-process execution boundary for canonical read projections."""
 
     def __init__(self, workers: int, *, role: str = 'read') -> None:
         self.workers = max(0, int(workers))
-        self._slots = threading.BoundedSemaphore(self.workers)
+        self._admission = _ReadAdmission(self.workers)
         self._restart = threading.Lock()
         self._role = role
         self._lock = threading.Lock()
@@ -241,20 +307,28 @@ class LineageReadProcessPool:
     def _submit(self, function, *args) -> Any:
         if self._closed or self._stopping.is_set():
             raise RuntimeError("Lineage read pool is stopping")
-        executor = self._executor
-        if executor is None:
+        if not self.workers:
             return function(*args)
-        if not self._slots.acquire(blocking=False):
+        if not self._admission.acquire():
             raise SocietyServiceUnavailable("Lineage read workers are busy", retryable=True,
                                            commit_state="not_committed")
+        executor = self._executor
         try:
-            return executor.submit(function, *args).result()
+            try:
+                if executor is None or self._stopping.is_set():
+                    raise RuntimeError("Lineage read pool is stopping")
+                future = executor.submit(function, *args)
+            except BaseException:
+                self._admission.release()
+                raise
+            # The reader is available when the future completes, even if the
+            # request thread hasn't resumed or has already gone away.
+            future.add_done_callback(self._admission.release)
+            return future.result()
         except BrokenProcessPool as exc:
             self._schedule_replacement(executor)
             raise SocietyServiceUnavailable("Lineage read workers are restarting", retryable=True,
                                            commit_state="not_committed") from exc
-        finally:
-            self._slots.release()
 
     def call_instruction(self, params: dict[str, Any], request_id: str, verified_caller: str) -> dict[str, Any]:
         return self._submit(_read_instruction_response, params, request_id, verified_caller)
@@ -275,11 +349,13 @@ class LineageReadProcessPool:
         return {
             "enabled": bool(self.workers),
             "workers": self.workers,
+            "admission": self._admission.snapshot(),
             "worker_pids": sorted({process.pid for process in processes if process.pid is not None}),
         }
 
     def close(self) -> None:
         self._stopping.set()
+        self._admission.close()
         with self._lock:
             self._closed = True
             executor = self._executor

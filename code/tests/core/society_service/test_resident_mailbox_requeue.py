@@ -384,6 +384,10 @@ def test_a_stopped_group_goes_back_with_its_members(team):
     job["queue"] = []
     resident_execution_work.write(record, job)
     assert [repository.input_state(resident_id, member)["state"] for member in (a, b)] == ["cancelled", "cancelled"]
+    recent = instruction(team, "GetMailbox", {"resident_id": resident_id}).result["recent"]
+    stopped = next(row for row in recent if row["message_id"] == group_id)
+    assert stopped["can_requeue"] and stopped["kind"] == "group"
+    assert [member["message_id"] for member in stopped["members"]] == [a, b]
 
     result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": group_id})
     member = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": a})
@@ -634,7 +638,13 @@ def test_the_mailbox_lists_what_waits_what_runs_and_the_recent_rounds(team, monk
         **dict(projection.get("state") or {}), "active_message_id": head,
     })
 
-    view = instruction(team, "GetMailbox", {"resident_id": resident_id}).result
+    from unittest.mock import patch
+
+    with (patch.object(repository.inputs, "_input_statuses", wraps=repository.inputs._input_statuses) as receipts,
+          patch.object(repository, "message", wraps=repository.message) as single,
+          patch.object(repository.messages, "stored_messages_many",
+                       wraps=repository.messages.stored_messages_many) as batches):
+        view = instruction(team, "GetMailbox", {"resident_id": resident_id}).result
 
     assert [(item["kind"], item["message_id"]) for item in view["pending"]] == [("request", waiting), ("info", info)]
     assert view["pending"][1]["author_id"] == STEWARD and view["pending"][1]["preview"] == "等待中的 info"
@@ -645,6 +655,9 @@ def test_the_mailbox_lists_what_waits_what_runs_and_the_recent_rounds(team, monk
     ]
     assert [(item["author_id"], item["preview"]) for item in view["recent"][0]["infos"]] == [(STEWARD, "随停止的一轮送达")]
     assert view["can_organize"] is True and view["revision"].startswith("queue-")
+    assert (receipts.call_count, single.call_count, batches.call_count) == (1, 0, 1)
+    assert set(receipts.call_args.args[0]) == {(resident_id, stopped), (resident_id, finished)}
+    assert {head, waiting, stopped, finished, info, running_info} <= {mid for _, mid in batches.call_args.args[0]}
 
 
 def test_rounds_keep_the_last_ten_and_drop_what_completed_rounds_no_longer_need(team):

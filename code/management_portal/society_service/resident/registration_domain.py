@@ -1,5 +1,6 @@
 """Resident domain responsibilities: registration."""
 from __future__ import annotations
+from management_common.directory.paths import case_probe_scope
 from management_common.resource.lifecycle import record_allocation
 
 from management_common.principal.principal_core import is_user_or_resident
@@ -448,6 +449,7 @@ def _stage_registration(record, payload, workspace_path, runtime_settings, actor
         yield creation, operations, preparation_id
 
 
+@case_probe_scope()
 def _commit_registration(
     record: dict[str, Any],
     actor_id: str,

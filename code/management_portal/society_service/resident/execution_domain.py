@@ -1070,6 +1070,10 @@ def _active_resident_continuations() -> int:
     return resident_execution_work.active_continuation_count()
 
 
+def _can_promote_waiting_input(record, job) -> bool:
+    return not job.get("execution_id") and bool(job.get("queue")) and record.get("intake_open") is not False
+
+
 def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | None:
     resident_id = str(record.get("resident_id") or "")
     if not resident_id:
@@ -1084,7 +1088,7 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
     from .deferred_restart import blocks_new_execution
     if resident_restart_handoff.pending(record, job) or blocks_new_execution(record, job):
         return None
-    if not job.get("execution_id") and job.get("queue") and record.get("intake_open") is not False:
+    if _can_promote_waiting_input(record, job):
         job["intake_state"] = "open"
         if resident_execution_work.advance_waiting(job, resident_execution_work.normalized_queue(job),
                                                   resident_domain_common.now_iso()):
@@ -1161,7 +1165,9 @@ def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int | float
         if wait is not None:
             started["retry_at"] = control["finalization_retry"]["retry_at"]
         return started
-    if not control.get("queue") and not resident_execution_work.continuation_needed(record, control) and not (
+    # Followers of an active execution and a closed idle Mailbox cannot
+    # advance here. A missing waiter or stale error still requires the lock.
+    if not _can_promote_waiting_input(record, control) and not resident_execution_work.continuation_needed(record, control) and not (
         resident_execution_work.is_active(control) and str(record.get("last_error") or "")
     ):
         return started

@@ -14,16 +14,14 @@ CONTENT_FIELDS = (
 def execution_control_state(value: Mapping[str, Any]) -> dict[str, Any]:
     """Return a Job's content-free scheduling projection; queue items keep a preview."""
 
-    control = copy.deepcopy(dict(value))
-    for field in CONTENT_FIELDS:
-        control.pop(field, None)
+    # Project before copying. The queue is rebuilt below and input bodies
+    # can contain large execution requests that scheduling never consumes.
+    control = copy.deepcopy({k: v for k, v in value.items() if k != "queue" and k not in CONTENT_FIELDS})
     queue = []
     for raw in value.get("queue") or []:
         if not isinstance(raw, Mapping):
             continue
-        item = copy.deepcopy(dict(raw))
-        for field in CONTENT_FIELDS:
-            item.pop(field, None)
+        item = copy.deepcopy({k: v for k, v in raw.items() if k not in CONTENT_FIELDS})
         input_message = raw.get("input_message")
         if isinstance(input_message, Mapping):
             text_parts: list[str] = []

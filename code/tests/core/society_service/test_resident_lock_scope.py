@@ -116,6 +116,37 @@ def test_resume_with_an_attached_waiter_takes_no_resident_state_scope(bound_job,
     assert started["residents"] == 0
 
 
+@pytest.mark.parametrize("running,intake_open,error,expects_lock", [
+    (True, True, "", False),
+    (True, False, "", False),
+    (False, False, "", False),
+    (False, True, "", True),
+    (True, True, "stale", True),
+])
+def test_resume_with_waiting_mail_only_locks_for_a_possible_change(
+    monkeypatch, running, intake_open, error, expects_lock,
+):
+    from contextlib import nullcontext
+
+    domain = resident_execution_domain
+    engine = domain.resident_execution_engine_domain
+    record = {"resident_id": "resident_aabbccddeeff", "intake_open": intake_open, "last_error": error}
+    control = {"queue": [{"user_message_id": "waiting"}]}
+    if running:
+        control["execution_id"] = "running"
+    monkeypatch.setattr(domain, "_active_resident_continuations", lambda: 1)
+    monkeypatch.setattr(engine, "resident_record_for_execution", lambda rid: record)
+    monkeypatch.setattr(domain.resident_catalog, "registration_ready", lambda r: True)
+    monkeypatch.setattr(engine, "read_resident_execution_control", lambda rid: control)
+    monkeypatch.setattr(resident_execution_work, "continuation_running", lambda r: running)
+    lock = mock.Mock(side_effect=lambda rid: nullcontext())
+    monkeypatch.setattr(domain.resident_record_domain, "state_lock", lock)
+    prepare = mock.Mock(return_value=None)
+    monkeypatch.setattr(domain, "_prepare_resident_continuation", prepare)
+    assert domain.resume_resident_execution(record["resident_id"])["residents"] == 0
+    assert lock.call_count == prepare.call_count == int(expects_lock)
+
+
 def test_open_resident_resumes_without_account_observations(resident_record, monkeypatch):
     from management_portal.society_service.domain_ports import execution_port
 

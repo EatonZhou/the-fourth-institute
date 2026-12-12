@@ -180,6 +180,25 @@ def test_relay_uses_committed_sequence_and_never_reuses_deleted_tail(conversatio
 
 
 
+def test_control_projection_skips_discarded_payloads_and_isolates_retained_fields():
+    from management_portal.society_service.runtime_read_models import (
+        execution_control_state,
+    )
+
+    class Payload:
+        def __deepcopy__(self, memo):
+            raise AssertionError("discarded content was copied")
+
+    raw = {"execution_request": Payload(), "state": {"count": 1}, "queue": [{
+        "message": Payload(), "metadata": {"count": 1},
+        "input_message": {"content_parts": [{"type": "text", "text": "preview"}]},
+    }]}
+    control = execution_control_state(raw)
+    assert control["queue"][0]["conversation_queue_preview"]["content_preview"] == "preview"
+    control["state"]["count"] = control["queue"][0]["metadata"]["count"] = 2
+    assert raw["state"]["count"] == raw["queue"][0]["metadata"]["count"] == 1
+
+
 def test_control_queue_keeps_bounded_preview_but_chat_restores_full_message_body(tmp_path):
     """控制态预览有界，但 Chat 队列返回完整正文及附件
 
