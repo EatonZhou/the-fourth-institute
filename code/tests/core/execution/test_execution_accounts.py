@@ -295,7 +295,8 @@ def test_completion_account_is_shared_by_rpc_resident_query_and_chat(monkeypatch
                                   "path": str(lineage_folder / "residents" / "resident_123456789abc" / "workspace")},
               "workspace_bindings": []}
     monkeypatch.setattr(resident_backend, "session_record", lambda record: {})
-    monkeypatch.setattr(resident_protocol, "_target", lambda rid, actor: SimpleNamespace(resident_id=rid, record=record))
+    monkeypatch.setattr(resident_protocol.resident_record_domain, "resolve_resident_runtime_target",
+                        lambda rid, actor, *, require_visible: SimpleNamespace(resident_id=rid, record=record))
     server = object.__new__(ExecutionServiceServer)
     server.accounts = accounts
     expected = {"account_id": "future_primary", "provider": "future_primary",

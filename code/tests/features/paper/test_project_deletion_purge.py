@@ -197,12 +197,11 @@ def test_delete_project_reads_package_manifests_and_reports_inflight_attempt(tmp
     record_property('cleanup_id', item['cleanup_id'])
 
 
-def test_project_provider_refuses_unregistration_of_live_project(monkeypatch):
+def test_project_provider_refuses_unregistration_of_live_project(deletion):
     from management_portal.resources.providers import project as provider
     providers = {}
     provider.install_mutation_provider(SimpleNamespace(
         register_mutation_provider=lambda resource_type, **handlers: providers.update({resource_type: handlers})))
-    monkeypatch.setattr(provider, 'load_projects_payload', lambda: {'projects': [{'id': 'Example'}]})
     with pytest.raises(ValueError, match='DeleteProject'):
         providers['project']['unregister']('Example', actor='alice')
     assert providers['project']['unregister']('Gone', actor='alice') == {'resource_id': 'Gone', 'deleted': True}

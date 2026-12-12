@@ -31,7 +31,7 @@ def test_provider_catalog_does_not_probe_runtime(monkeypatch, platform, antigrav
     monkeypatch.setattr(antigravity_platform, "identify_host", lambda: {"architecture": "aarch64"})
     monkeypatch.setattr(kimi_code_server, "service_configured", lambda: False)
     monkeypatch.setattr(provider_updates, "provider_runtime_status", unexpected)
-    monkeypatch.setattr(provider_updates, "preparation_status", unexpected)
+    monkeypatch.setattr(provider_updates, "observed_preparation", unexpected)
     result = isa.list_providers(SimpleNamespace(argument={"include_runtime": False, "refresh": True}.get))
     providers = {p["provider"]: p for p in result["providers"]}
     assert "subscription_login" in providers["codex"]["kinds"]
@@ -42,7 +42,7 @@ def test_provider_catalog_does_not_probe_runtime(monkeypatch, platform, antigrav
     observations = []
     monkeypatch.setattr(provider_updates, "provider_runtime_status",
                         lambda **kwargs: observations.append(kwargs) or {"codex": {"installed_version": "fixture"}})
-    monkeypatch.setattr(provider_updates, "preparation_status", lambda provider: {"status": "ready"})
+    monkeypatch.setattr(provider_updates, "observed_preparation", lambda provider: {"status": "ready"})
     full = isa.list_providers(SimpleNamespace(argument={"refresh": True}.get))["providers"]
     assert observations == [{"refresh": True}]
     assert next(p for p in full if p["provider"] == "codex")["runtime"]["installed_version"] == "fixture"
