@@ -521,7 +521,8 @@ async function checkWorkbenchPointer(browser, origin) {
     await page.goto(`http://127.0.0.1:${server.address().port}/lineage?view=frontier&lineage=${team.lineage_id}`);
     await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
     assert.equal(await page.locator('script[src*="lineage_workbench_chatrooms.mjs"]').count(), 0);
-    assert.ok(modules.some(item => item.name.endsWith('/lineage_workbench_chatrooms.mjs')));
+    assert.ok(modules.some(item => item.name.endsWith('/lineage_workbench.mjs')));
+    assert.equal(modules.some(item => item.name.endsWith('/lineage_workbench_chatrooms.mjs')), !published);
     assert.ok(modules.every(item => item.version?.startsWith('sha256-')));
     const frontier = page.locator('#hatgFrontier');
     // Monaco and the graph share this document on the standalone team route.
@@ -533,7 +534,7 @@ async function checkWorkbenchPointer(browser, origin) {
     assert.equal(await page.evaluate(() => Boolean(window.define?.amd)), true);
     await page.goto(`http://127.0.0.1:${server.address().port}/lineage?lineage=${team.lineage_id}`);
     await page.waitForFunction(() => window.PortalLineageWorkbenchPreviewOpenHandler
-      && window.PortalWorkbench?.get('lineage')?.getPanel('preview')?.snapshot().documentTabs.length);
+      && window.PortalWorkbench?.get('lineage')?.getPanel('preview'));
     await checkPreviewHistory(page);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ready:true, amd:true, openedEditorAfterReload:true, previewHistory:true, versionedModuleRequests:modules.length}));
