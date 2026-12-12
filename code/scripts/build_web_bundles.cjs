@@ -47,7 +47,7 @@ async function compile(group, name) {
   const bytes = Buffer.concat([Buffer.from('// Portal ' + JSON.stringify(header) + '\n'), result.outputFiles[0].contents]);
   const target = path.join(root, 'web', group + '_bundle.mjs');
   if (process.argv.includes('--check')) {
-    if (!fs.readFileSync(target).equals(bytes)) throw new Error('Rebuild ' + name + ' with npm run build:web');
+    if (!fs.readFileSync(target).equals(bytes)) throw new Error('Rebuild ' + name + ' with node scripts/build_web_bundles.cjs');
   } else fs.writeFileSync(target, bytes);
 }
 
