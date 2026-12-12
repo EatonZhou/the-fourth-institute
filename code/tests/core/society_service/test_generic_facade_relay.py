@@ -77,6 +77,7 @@ def test_generic_relay_keeps_the_real_author_content_and_receipt(team):
     context = family_routing_context.read(facade, source, ACTOR, section="request")
     assert context["request"]["content_parts"] == original["content_parts"]
     assert context["request"]["input_state"]["state"] == "queued"
+    context = family_routing_context.read(facade, source, ACTOR, section="members")
     assert [entry["resident_id"] for entry in context["members"]] == [MEMBER, SPARE]
     assert not store.family_relays.get("lineage_000000000001", facade).get("links")
 
