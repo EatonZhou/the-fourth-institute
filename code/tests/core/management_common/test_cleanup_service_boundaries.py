@@ -81,7 +81,7 @@ def socket_worker(config, pipe):
 
             local = ResourceService.__new__(ResourceService)
             local._identity = get_resource_type_registry()
-            fixture.enter_context(patch.object(resources, "_SERVICE", local))
+            fixture.enter_context(patch.dict(resources._SERVICES, {"process": local}))
         path = config.service_socket(service)
         with socketserver.UnixStreamServer(str(path), handler) as server:
             server.rpc_auth = RpcAuthenticator(path)

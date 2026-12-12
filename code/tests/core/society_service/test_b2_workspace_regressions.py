@@ -79,9 +79,11 @@ def test_fork_watchboard_survives_source_removal(tmp_path, monkeypatch):
     from management_portal.society_service.resident import record_domain as resident_record_domain
 
     monkeypatch.setattr(resident_record_domain, 'resident_owned_workspace_path', lambda record: Path(record['folder']) / 'workspace')
-    monkeypatch.setattr(watchboard.watchboard_lineage, 'installed', lambda record: record['folder'].endswith('/source'))
-    source = {'folder': str(tmp_path / 'source')}
-    child = {'folder': str(tmp_path / 'child')}
+    source = {'resident_id': 'resident_aaaaaaaaaaaa', 'folder': str(tmp_path / 'source')}
+    child = {'resident_id': 'resident_bbbbbbbbbbbb', 'folder': str(tmp_path / 'child')}
+    graph = {'program': {'components': [{'client_key': 'watchboard.resident_aaaaaaaaaaaa.view'}]}}
+    monkeypatch.setattr(watchboard.watchboard_lineage, 'definition', lambda record: graph)
+    assert watchboard.has_watchboard(source)
     root = watchboard._watchboard_root(source)
     root.mkdir(parents=True)
     (root / 'script.py').write_text('fixture')
