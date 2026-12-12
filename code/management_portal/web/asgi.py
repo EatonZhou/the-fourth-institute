@@ -753,6 +753,8 @@ def memory_diagnostics() -> dict:
 
 @asynccontextmanager
 async def lifespan(_app: Starlette):
+    from . import frontend_publication
+    frontend_publication.start()
     # Features run their background work while Web runs (``web.lifespan``).
     feature_stops = [stop for _feature, start in contributions("web.lifespan") if (stop := start())]
     notification_fanout = AsyncNotificationFanout(

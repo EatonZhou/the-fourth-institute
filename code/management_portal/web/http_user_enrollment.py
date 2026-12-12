@@ -1,7 +1,7 @@
 """Pre-authentication invitation redemption; account operations live in User ISA."""
 from pathlib import Path
 
-from management_portal.web import frontend_assets
+from management_portal.web import frontend_publication
 from management_portal.web import http_auth, http_documents, http_instance, http_request_body, http_responses, web_accounts
 from management_portal.web.http_routes import RouteDefinition
 
@@ -16,7 +16,7 @@ def setup_status(request, parsed, actor):
 
 
 def join_page(request, parsed, actor):
-    return http_documents._serve_bytes(request, 200, frontend_assets.catalog().template("join.html").read_bytes(),
+    return http_documents._serve_bytes(request, 200, frontend_publication.template("join.html"),
                                        "text/html; charset=utf-8", extra_headers={"Referrer-Policy": "no-referrer"})
 
 

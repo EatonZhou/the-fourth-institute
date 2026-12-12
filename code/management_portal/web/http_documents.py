@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from http.server import SimpleHTTPRequestHandler
 
-from management_portal.web import frontend_assets
+from management_portal.web import frontend_assets, frontend_manifest
 from management_portal.web import http_auth, http_responses, http_static_files, user_preferences
 from management_portal.web.page_renderers import render_knowledge_html
 
@@ -38,6 +38,35 @@ def _inject_portal_identity_bootstrap(data: bytes, username: str) -> bytes:
     return data.replace(b"</head>", bootstrap + b"</head>", 1)
 
 
+def _page_inputs(data: bytes, path: str, appearance: dict) -> bytes:
+    data = frontend_manifest.expand_feature_pages(data)
+    data = frontend_manifest.declare_workbench_entry(data, path)
+    if b"/static/portal_themes.css" in data:
+        # Only the appearance fields needed to paint this actor's document.
+        palette = {key: appearance[key] for key in ("auto_colors", "motion") if key in appearance}
+        encoded = json.dumps(palette, ensure_ascii=True).replace("<", "\\u003c")
+        paint = (
+            '<script>window.__PORTAL_INITIAL_APPEARANCE__=' + encoded + ';</script>'
+            '<script src="/static/portal_state.js"></script>'
+            '<script data-portal-first-paint blocking="render" src="/static/portal_theme.js"></script>'
+        ).encode("ascii")
+        data = data.replace(b"</head>", paint + b"</head>", 1)
+    return data
+
+
+def prepare_static_page(data: bytes, publication) -> None:
+    """Warm both ordinary and workbench entries without binding any actor."""
+    base = _page_inputs(data, "", {})
+    publication.plan(http_static_files._document_key(base))
+    if frontend_manifest.uses_navigation(base):
+        for item in frontend_manifest.manifest()["workbenches"].values():
+            if item["initialize"]:
+                page = _page_inputs(data, item["path"], {})
+                if page != base:
+                    publication.plan(http_static_files._document_key(page))
+                break
+
+
 def _serve_bytes(
     handler: SimpleHTTPRequestHandler,
     status: int,
@@ -60,19 +89,7 @@ def _serve_bytes(
             data,
             username,
         )
-        from management_portal.web import frontend_manifest
-        data = frontend_manifest.expand_feature_pages(data)
-        data = frontend_manifest.declare_workbench_entry(data, getattr(handler, "path", ""))
-        if b"/static/portal_themes.css" in data:
-            # Only the appearance fields needed to paint this actor's document.
-            palette = {key: appearance[key] for key in ("auto_colors", "motion") if key in appearance}
-            encoded = json.dumps(palette, ensure_ascii=True).replace("<", "\\u003c")
-            paint = (
-                '<script>window.__PORTAL_INITIAL_APPEARANCE__=' + encoded + ';</script>'
-                '<script src="/static/portal_state.js"></script>'
-                '<script data-portal-first-paint blocking="render" src="/static/portal_theme.js"></script>'
-            ).encode("ascii")
-            data = data.replace(b"</head>", paint + b"</head>", 1)
+        data = _page_inputs(data, getattr(handler, "path", ""), appearance)
         data = http_static_files._version_static_asset_urls(data)
         from management_portal.web.page_bootstrap import inject_page_bootstrap
         data = inject_page_bootstrap(frontend_manifest.inject(data))
@@ -102,6 +119,12 @@ def _serve_authenticated_document(
         cache_control=http_responses._AUTHENTICATED_DOCUMENT_CACHE_CONTROL,
         extra_headers=extra_headers,
     )
+
+
+def serve_template(request, name: str, **options):
+    """Authenticated page from the installed features' shared template catalog."""
+    from management_portal.web import frontend_publication
+    return _serve_authenticated_document(request, 200, frontend_publication.template(name), **options)
 
 
 def _prepare_knowledge_html(

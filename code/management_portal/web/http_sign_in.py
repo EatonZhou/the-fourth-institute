@@ -11,7 +11,7 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler
 
-from management_portal.web import frontend_assets
+from management_portal.web import frontend_publication
 from management_portal.web import http_auth, web_accounts
 from management_portal.identity.portal_session_auth import login_challenge_cookie_name
 from management_portal.identity.portal_two_factor import generate_totp_secret, match_totp, otpauth_uri
@@ -162,7 +162,7 @@ def _totp_qr_data_url(uri: str) -> str:
 
 
 def _prepare_login_html(error: bool = False) -> bytes:
-    html = frontend_assets.catalog().template("login.html").read_text(encoding="utf-8")
+    html = frontend_publication.template("login.html").decode("utf-8")
     if error:
         html = html.replace(
             "<!--ERROR-->",
@@ -174,7 +174,7 @@ def _prepare_login_html(error: bool = False) -> bytes:
 
 
 def _prepare_login_verify_html(error: bool = False) -> bytes:
-    html = frontend_assets.catalog().template("login_verify.html").read_text(encoding="utf-8")
+    html = frontend_publication.template("login_verify.html").decode("utf-8")
     if error:
         html = html.replace(
             "<!--ERROR-->",

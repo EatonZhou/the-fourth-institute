@@ -1,0 +1,103 @@
+"""Release HTML reads the installed artifact once, without binding a user.
+
+:module: web
+:design: decision_f25266e5a0e7
+:importance: P1
+"""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+from management_portal.web import frontend_assets, frontend_publication as delivery
+from management_portal.web import http_auth, http_portal_pages, http_responses, http_static_files
+from management_portal.web import user_preferences
+from scripts.build_portal_module_graph import output
+
+
+def test_release_first_document_uses_only_one_publication_probe(monkeypatch):
+    """首个请求就命中启动准备的静态信息。两个访问者不共享身份或偏好。"""
+    root = frontend_assets.ROOT
+    monkeypatch.setattr(delivery, '_release', delivery.Publications(root))
+    publication = delivery._release.current()
+    probes = []
+    original = os.stat
+
+    def probe(path, *args, **kw):
+        if isinstance(path, (str, Path)) and Path(path).is_relative_to(root):
+            probes.append(Path(path))
+        return original(path, *args, **kw)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError('Release must not discover files or compute dependencies per page')
+
+    monkeypatch.setattr(http_auth, '_get_request_actor', lambda handler: handler.actor)
+    monkeypatch.setattr(user_preferences, '_portal_user_preferences',
+                        lambda name: {'appearance': {'language': 'en' if name == 'alice' else 'zh-CN'}})
+    monkeypatch.setattr(http_responses, '_serve_payload', lambda *args, **kwargs: args[2])
+    monkeypatch.setattr(http_static_files, '_document_plan', unexpected)
+    monkeypatch.setattr(frontend_assets, '_existing', unexpected)
+    monkeypatch.setattr(Path, 'read_bytes', unexpected)
+    monkeypatch.setattr(os, 'stat', probe)
+    for route in (http_portal_pages.lineage, http_portal_pages.home, http_portal_pages.workbenches):
+        for actor, other, language in [('alice', 'bob', 'en'), ('bob', 'alice', 'zh-CN')]:
+            probes.clear()
+            with delivery.request():
+                request = SimpleNamespace(path='/' + route.__name__, actor=actor)
+                result = route(request, None, actor).decode()
+            assert f'"username":"{actor}"' in result
+            assert f'"username":"{other}"' not in result
+            assert f'__PORTAL_LANGUAGE__="{language}"' in result
+            assert 'portalStaticAssetVersions' in result
+            assert probes == [root / 'web/module_graph.json']
+    assert publication.plan.cache_info().hits >= 6
+
+
+def test_publish_during_request_keeps_old_page_and_switches_next_request(tmp_path, monkeypatch):
+    """切换时模板和依赖同批生效，在途读者仍用同一份清单。"""
+    assets = tmp_path / 'static'
+    templates = tmp_path / 'web/templates'
+    assets.mkdir()
+    templates.mkdir(parents=True)
+    script = assets / 'entry.mjs'
+    page = templates / 'fixture.html'
+
+    def build(label):
+        page.write_text(f'<head><script type="module" src="/static/entry.mjs"></script></head>{label}')
+        script.write_text(f'import "./{label}.mjs";')
+        (assets / f'{label}.mjs').write_text('export const loaded = true;')
+        manifest, data = output(tmp_path, {})
+        staged = manifest.with_suffix('.tmp')
+        staged.write_bytes(data)
+        staged.replace(manifest)
+
+    build('first')
+    monkeypatch.setattr(delivery, '_release', delivery.Publications(tmp_path))
+
+    def read():
+        with delivery.request():
+            return http_static_files._version_static_asset_urls(delivery.template('fixture.html'))
+
+    with delivery.request():
+        first = read()
+        in_progress = delivery.template('fixture.html')
+        build('second')
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            following = list(pool.map(lambda _: read(), range(8)))
+        assert http_static_files._version_static_asset_urls(in_progress) == first
+    assert first.endswith(b'first') and b'first.mjs?portal_v=' in first and b'second.mjs' not in first
+    assert all(x.endswith(b'second') and b'second.mjs?portal_v=' in x and b'first.mjs' not in x for x in following)
+    outside = tmp_path / 'outside.js'
+    outside.write_text('must not be served')
+    script.unlink()
+    script.symlink_to(outside)
+    with delivery.request():
+        assert http_static_files._static_fallback_file('/static/entry.mjs') is None
+
+
+def test_api_and_release_bypass_without_page_reads(monkeypatch):
+    """未触及页面和静态文件的请求不应读取发布清单。"""
+    monkeypatch.setattr(delivery, '_release', delivery.Publications(Path('no-such-release')))
+    with delivery.request():
+        pass
+    assert delivery.current() is None

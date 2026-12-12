@@ -1,14 +1,12 @@
 """Repository automation and workspace HTTP routes."""
 
 import re
-from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources; from management_portal import permission_system; from management_portal.features.repo import workspace_ai as repo_workspace_ai, workspace_auto_commit as repo_workspace_auto_commit, workspace_descriptions as repo_workspace_descriptions, workspace_files as repo_workspace_files, workspace_operations as repo_workspace_operations, workspace_overview as repo_workspace_overview, workspace_statistics as repo_workspace_statistics, workspace_latex as repo_workspace_latex; from management_portal.resources.git import checkout as repo_workspace_checkout, git as repo_workspace_git, history as repo_workspace_history, network as repo_workspace_network
 from management_portal.web.http_routes import ROUTE_NOT_FOUND
 from management_portal.resources import get_resource_service
 
-ROOT = Path(__file__).resolve().parent
 
 
 class RepoHttp:
@@ -218,7 +216,7 @@ def routes(portal):
     )
 
     def page(request, parsed, actor):
-        return http_documents._serve_authenticated_document(request, 200, (ROOT / "templates" / 'repo_workspace.html').read_bytes())
+        return http_documents.serve_template(request, "repo_workspace.html")
 
     return (
         http_auth._principal_route('GET', '/api/repos/automation/status', http.automation_status, 'portal-repo'),

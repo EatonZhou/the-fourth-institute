@@ -22,10 +22,10 @@ class _SiteAttributes(HTMLParser):
         self.attributes = dict(attributes)
 
 
-def _public_paths() -> dict[str, str]:
+def _public_paths(instance=None) -> dict[str, str]:
     """Project only the native file-preview roots from deployment owners."""
-    from management_common.instance.manifest import AREAS, load
-    instance = load()
+    from management_common.instance.manifest import AREAS, current_instance
+    instance = instance or current_instance()
     return {**{area: instance.area(area).as_posix() for area in AREAS},
             "test_results_root": (instance.directory("cache") / "test-results").as_posix()}
 
@@ -37,9 +37,11 @@ def inject_site_name(data: bytes) -> bytes:
     head = re.search(rb"<head\b[^>]*>", data, re.IGNORECASE)
     if head is None:
         return data
+    from management_common.instance.manifest import current_instance
     from management_common.site.config import site_name, browser_storage_namespace
 
-    name = site_name()
+    instance = current_instance()
+    name = site_name(instance=instance)
 
     def render_field(match):
         opening, tag, _, closing = match.groups()
@@ -63,14 +65,20 @@ def inject_site_name(data: bytes) -> bytes:
     rendered = re.sub(r"(<(title|a|span)\b[^>]*>)([^<]*)(</\2>)", render_field, data.decode("utf-8"))
     data = rendered.encode("utf-8")
     config = json.dumps({
-        "site_name": name, "paths": _public_paths(),
-        "storage_namespace": browser_storage_namespace(),
+        "site_name": name, "paths": _public_paths(instance),
+        "storage_namespace": browser_storage_namespace(instance=instance),
     }, ensure_ascii=True)
     for character, escaped in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026")):
         config = config.replace(character, escaped)
     config = config.encode("ascii")
-    stat = _SITE_SCRIPT.stat()
-    source = _site_source(stat.st_mtime_ns, stat.st_size).replace(b"</script", b"<\\/script")
+    from . import frontend_publication
+    publication = frontend_publication.current()
+    if publication:
+        source = publication.inline["static/portal_site.js"]
+    else:
+        stat = _SITE_SCRIPT.stat()
+        source = _site_source(stat.st_mtime_ns, stat.st_size)
+    source = source.replace(b"</script", b"<\\/script")
     script = b'<script id="portalSiteScript">' + source + b"(" + config + b");</script>"
     return data[:head.end()] + script + data[head.end():]
 
@@ -117,7 +125,13 @@ def inject_page_bootstrap(data: bytes) -> bytes:
         "checks": manifest.checks,
         "navigation": manifest.has_navigation,
     }, ensure_ascii=True).replace("<", "\\u003c").encode("ascii")
-    stat = _SCRIPT.stat()
-    source = _boot_source(stat.st_mtime_ns, stat.st_size).replace(b"</script", b"<\\/script")
+    from . import frontend_publication
+    publication = frontend_publication.current()
+    if publication:
+        source = publication.inline["static/portal_page_boot.js"]
+    else:
+        stat = _SCRIPT.stat()
+        source = _boot_source(stat.st_mtime_ns, stat.st_size)
+    source = source.replace(b"</script", b"<\\/script")
     script = b'<script id="portalPageBootScript">(' + source + b")(" + config + b");</script>"
     return data[:head.end()] + script + data[head.end():]

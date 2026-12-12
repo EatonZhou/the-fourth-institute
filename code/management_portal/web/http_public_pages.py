@@ -5,7 +5,7 @@ from __future__ import annotations
 from urllib.parse import parse_qs
 
 from management_portal.resources.portal import portal_route_script
-from management_portal.web import frontend_assets, http_auth, http_documents, http_sign_in
+from management_portal.web import frontend_publication, http_auth, http_documents, http_sign_in
 from management_portal.web.http_routes import RouteDefinition
 
 
@@ -37,7 +37,7 @@ def _login_verify(request, parsed, _actor):
 
 
 def _password_page(request, template):
-    data = frontend_assets.catalog().template(template).read_bytes()
+    data = frontend_publication.template(template)
     return http_documents._serve_bytes(request, 200, data, "text/html; charset=utf-8",
                                        extra_headers={"Referrer-Policy": "no-referrer"})
 

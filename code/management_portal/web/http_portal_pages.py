@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 from management_common.operation.errors import OperationError
-from management_portal.web import frontend_assets, http_documents, http_responses, web_accounts
+from management_portal.web import frontend_assets, frontend_publication, http_documents, http_responses, web_accounts
 from management_portal.web.views import resident_workspace_adapter
 from management_portal.web.http_errors import instruction_error_payload
 from management_portal.web.http_routes import RouteDefinition
@@ -30,18 +30,20 @@ _HOME_SCRIPT = b'<script defer src="/static/home.js"></script>'
 def home_page(root: Path) -> bytes:
     """Home with the installed features' panels (web.home_panel) before Home's own script."""
     catalog = frontend_assets.catalog(frontend_assets.ROOT if root == frontend_assets.ROOT / "web" else root)
-    page = catalog.template("index.html").read_bytes()
+    publication = frontend_publication.current() if catalog.root == frontend_assets.ROOT else None
+    if publication:
+        return publication.home
+    return assemble_home(catalog, Path.read_bytes)
+
+
+def assemble_home(catalog, read):
+    page = read(catalog.template("index.html"))
     fragments = dict.fromkeys([
         *(Path(fragment) for _feature, fragment in contributions("web.home_panel")),
         *catalog.home_panels(),
     ])
-    panels = b"".join(fragment.read_bytes().strip() + b"\n    " for fragment in fragments)
+    panels = b"".join(read(fragment).strip() + b"\n    " for fragment in fragments)
     return page.replace(_HOME_SCRIPT, panels + _HOME_SCRIPT, 1)
-
-
-def _document(request, template, **options):
-    content = frontend_assets.catalog().template(template).read_bytes()
-    return http_documents._serve_authenticated_document(request, 200, content, **options)
 
 
 def _redirect(request, location):
@@ -63,7 +65,7 @@ def workbenches_edit(request, parsed, actor):
 
 
 def workbenches(request, parsed, actor):
-    return _document(request, "workbenches.html", extra_headers={"Content-Security-Policy": "frame-src 'self'; object-src 'none'"})
+    return http_documents.serve_template(request, "workbenches.html", extra_headers={"Content-Security-Policy": "frame-src 'self'; object-src 'none'"})
 
 
 def wall(request, parsed, actor):
@@ -93,19 +95,19 @@ def home(request, parsed, actor):
 
 
 def lineage(request, parsed, actor):
-    return _document(request, "lineage.html")
+    return http_documents.serve_template(request, "lineage.html")
 
 
 def frontier(request, parsed, actor):
-    return _document(request, "frontier.html")
+    return http_documents.serve_template(request, "frontier.html")
 
 
 def hatg_panel(request, parsed, actor):
-    return _document(request, "hatg-panel.html")
+    return http_documents.serve_template(request, "hatg-panel.html")
 
 
 def template_workshop(request, parsed, actor):
-    return _document(request, "template_workshop.html")
+    return http_documents.serve_template(request, "template_workshop.html")
 
 
 def chat_workspace_session(request, parsed, actor):
@@ -132,11 +134,11 @@ def chat_workspace_session(request, parsed, actor):
 
 
 def principal_backpack(request, parsed, actor):
-    return _document(request, "principal_backpack.html")
+    return http_documents.serve_template(request, "principal_backpack.html")
 
 
 def settings(request, parsed, actor):
-    return _document(request, "settings.html")
+    return http_documents.serve_template(request, "settings.html")
 
 
 def portal_management(request, parsed, actor):
@@ -144,7 +146,7 @@ def portal_management(request, parsed, actor):
         web_accounts._require_authenticated_actor(actor or "")
     except PermissionError as exc:
         return http_responses._serve_json(request, 403, {"error": str(exc)})
-    return _document(request, "portal_management.html")
+    return http_documents.serve_template(request, "portal_management.html")
 
 
 def routes():

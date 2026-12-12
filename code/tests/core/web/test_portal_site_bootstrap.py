@@ -14,9 +14,9 @@ from tests.support.instance_test_support import select_instance
 def test_site_name_on_public_page_is_safe_and_read_per_response(monkeypatch):
     source = ModuleType('management_common.site.config')
     names = iter(['Research "A" <Lab> & </script><script>bad()</script> {p0}', "Other Institute"])
-    source.site_name = lambda: next(names)
+    source.site_name = lambda *, instance: next(names)
     source.read_site_config = lambda: {}
-    source.browser_storage_namespace = lambda: "installation-fixture"
+    source.browser_storage_namespace = lambda *, instance: "installation-fixture"
     monkeypatch.setitem(sys.modules, source.__name__, source)
     document = b'''<html><head><title data-portal-site-title='["Login"]'>Login</title>
       <script src="/static/portal_i18n.js"></script></head><body>

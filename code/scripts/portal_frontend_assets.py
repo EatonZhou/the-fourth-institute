@@ -28,7 +28,9 @@ def prepared_snapshot(repo, reference, code_directory='code'):
 
 def install_generated(snapshot, destination):
     code, generated = snapshot
-    for relative in generated:
+    # Publish the complete document inputs only after all referenced generated
+    # files are in place. Each Web process observes a single atomic replacement.
+    for relative in sorted(generated, key=lambda path: path.as_posix() == 'management_portal/web/module_graph.json'):
         target = Path(destination) / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:

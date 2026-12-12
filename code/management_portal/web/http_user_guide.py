@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
-from management_portal.web import frontend_assets
+from management_portal.web import frontend_assets, frontend_publication
 from management_common.site.config import site_name
 from management_portal.web import http_documents, http_responses
 from management_portal.web.http_routes import RouteDefinition
@@ -105,7 +105,7 @@ def _render(name: str, markdown: str) -> tuple[str, list[tuple[str, str]]]:
 
 
 def render_guide_page(language: str = "zh-CN") -> bytes:
-    template = frontend_assets.catalog().template("user_guide.html").read_text(encoding="utf-8")
+    template = frontend_publication.template("user_guide.html").decode("utf-8")
     tabs, panels = [], []
     for name in GUIDES:
         body, outline = _render(name, guide_source(name, language))

@@ -1597,6 +1597,7 @@ modules:
   - management_portal/runtime/portal_changes.py
   - management_portal/web/asgi.py
   - management_portal/web/frontend_manifest.py
+  - management_portal/web/frontend_publication.py
   - management_portal/web/http_account_directories.py
   - management_portal/web/http_agent_status.py
   - management_portal/web/http_agent_workbench.py
@@ -6428,6 +6429,7 @@ modules:
   - tests/core/web/test_chat_workspace_hosts.py
   - tests/core/web/test_discussion_lifecycle.py
   - tests/core/web/test_frontend_manifest_installation.py
+  - tests/core/web/test_frontend_publication.py
   - tests/core/web/test_home_conversation_performance.py
   - tests/core/web/test_home_news_pulse_notice_contracts.py
   - tests/core/web/test_http_revalidation_order.py

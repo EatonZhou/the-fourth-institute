@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from management_common.feature_contributions import contribution, contributions
 from management_portal.web import (
+    frontend_publication,
     http_agent_status,
     http_auth,
     http_overview,
@@ -188,7 +189,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         try:
-            return self._do_GET()
+            with frontend_publication.request():
+                return self._do_GET()
         except Exception as exc:
             if not http_responses._is_json_api_path(urlparse(self.path).path):
                 raise

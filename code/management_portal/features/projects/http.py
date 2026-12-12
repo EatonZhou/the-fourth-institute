@@ -7,12 +7,10 @@ existing discussion bindings through their authorized readers.
 """
 from __future__ import annotations
 
-from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_portal.web.http_routes import RouteDefinition
 
-PAGE = (Path(__file__).resolve().parents[3] / 'management_portal/features/projects/templates/projects.html')
 NAVIGATION = ({"id": "projects", "label": "Project", "href": "/projects", "order": 20},)
 # Project links open the Project page instead of the knowledge filtered by it;
 # a research direction opens at its place on its Project's research map.
@@ -26,7 +24,7 @@ def routes(portal):
     from management_portal.web import http_documents
 
     def page(request, _parsed, _actor):
-        return http_documents._serve_authenticated_document(request, 200, PAGE.read_bytes())
+        return http_documents.serve_template(request, "projects.html")
 
     def discussions(request, parsed, actor):
         from ...web import http_responses, project_resource_discussions

@@ -2,7 +2,6 @@
 
 import logging
 import re
-from pathlib import Path
 from .page_access import authorize_write, payload_project_ids
 from management_portal.features.paper.http_reader import production_routes as reader_routes
 from urllib.parse import parse_qs
@@ -11,7 +10,6 @@ from management_portal.web import http_auth, http_documents, http_files, http_re
 from management_portal.web.http_errors import failure_frames
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 
-ROOT = Path(__file__).resolve().parent
 
 
 def authorize_api(request, auth, *, respond):
@@ -283,7 +281,7 @@ def routes(portal):
         return http_responses._serve_http_error(request, 404, "API route not found")
 
     def page(request, parsed, actor):
-        return http_documents._serve_authenticated_document(request, 200, (ROOT / "templates" / "paper.html").read_bytes())
+        return http_documents.serve_template(request, "paper.html")
 
     get, post, backend = http.get_route, http.post_route, http.post_backend
 

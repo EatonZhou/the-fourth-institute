@@ -9,7 +9,6 @@ from management_portal import resources
 from management_portal.resources.content_payload import resolved_media_type
 from management_portal.society_service import SocietyServiceUnavailable
 from management_portal.web import (
-    frontend_assets,
     http_auth,
     http_documents,
     http_files,
@@ -172,13 +171,13 @@ class ResourceHttp:
         embedded_detail = str((qs.get('embedded') or [''])[0]).strip() == '1'
         if item_id and embedded_detail:
             return http_documents._serve_authenticated_document(request, 200, http_documents._prepare_knowledge_html(resource_category=resource_category, hide_detail_graph=resource_category == 'article'))
-        return http_documents._serve_authenticated_document(request, 200, frontend_assets.catalog().template('resource_catalog.html').read_bytes())
+        return http_documents.serve_template(request, 'resource_catalog.html')
 
     def device_page(self, request, parsed, actor):
         return self.catalog_page(request, parsed, actor)
 
     def catalog_page(self, request, parsed, actor):
-        return http_documents._serve_authenticated_document(request, 200, frontend_assets.catalog().template('resource_catalog.html').read_bytes())
+        return http_documents.serve_template(request, 'resource_catalog.html')
 
     def semantic_search(self, request, parsed, actor, operation):
         payload = http_request_body._read_request_json(request)

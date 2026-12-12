@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 26
+  number: 27
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:28:49Z"
+  updated_at: "2026-12-12T17:52:56Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -136,6 +136,8 @@ Portal Web 是 Portal 的浏览器应用层，位于浏览器与后台领域服�
 - `/lineage/api/node-metadata` 需要 `lineage_id` 和 `resident_id`；
 
 ## 一次普通请求
+
+对于页面请求，Release 在首次使用静态输入时选定一次发布清单。模板、依赖和引导脚本来自同一次发布。常见页面预先生成资源声明，按请求注入经过转义的身份、语言和外观设置。页面生成不扫描资源目录。真实静态文件请求仍需经过路由授权和路径校验。预览用户文件走独立的资源内容接口。详见 decision_f25266e5a0e7。
 
 ```mermaid
 sequenceDiagram

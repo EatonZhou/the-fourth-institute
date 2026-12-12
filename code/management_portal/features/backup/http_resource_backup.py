@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from management_portal.web import http_documents, http_responses
 from management_portal.features.backup import backend as resource_backup_backend
 from management_portal.web.http_routes import RouteDefinition
 
-ROOT = Path(__file__).resolve().parent
 # Backup is a maintenance page in the Resource menu, with no resource type of its own (web.navigation).
 NAVIGATION = ({"id": "backup", "label": "Backup", "href": "/resource/backup", "section": "resource"},)
 
@@ -22,7 +20,7 @@ def routes(portal):
             return http_responses._serve_exception_json(request, exc)
 
     def page(request, parsed, actor):
-        return http_documents._serve_authenticated_document(request, 200, (ROOT / "templates" / 'resource_backup.html').read_bytes())
+        return http_documents.serve_template(request, "resource_backup.html")
 
     return (
         RouteDefinition('GET', '/api/resource-backup/overview', overview, 'portal-catalog-get'),

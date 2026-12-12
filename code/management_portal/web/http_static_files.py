@@ -18,7 +18,7 @@ from threading import Lock
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
 
 from management_common.frontend_module_edges import module_edges as scan_module_edges
-from management_portal.web import frontend_assets, http_files
+from management_portal.web import frontend_assets, frontend_publication, http_files
 from management_portal.web import http_auth, http_instance, http_responses
 from management_portal.web.http_routes import RouteDefinition
 from management_portal.web.http_validators import if_none_match_matches
@@ -55,11 +55,67 @@ def _translation_asset_scopes(payload: bytes) -> dict[str, str]:
     return json.loads(payload)['assets']
 
 
+def _reference_path(match: re.Match[bytes]) -> str:
+    return urlparse(unescape(match.group(2).decode("utf-8"))).path
+
+
+def _document_key(document: bytes) -> tuple:
+    from management_portal.web import frontend_manifest
+
+    paths = tuple(dict.fromkeys(_reference_path(m) for m in _STATIC_HTML_REFERENCE_RE.finditer(document)))
+    roots = {
+        match[1].decode()
+        for tag in _SCRIPT_TAG_RE.finditer(document)
+        if _MODULE_TAG_RE.search(tag[0]) and (match := _SOURCE_RE.search(tag[0]))
+    }
+    roots.update(path.decode() for path in _PAGE_MODULE_RE.findall(document))
+    native = any(b"data-portal-native-views" in tag[0] for tag in _SCRIPT_TAG_RE.finditer(document))
+    return (paths, frozenset(roots), frontend_manifest.uses_navigation(document), native,
+            b'data-portal-public-language' in document, bool(re.search(rb"<head\b[^>]*>", document, re.IGNORECASE)))
+
+
+def _rewrite_references(data: bytes, assets: dict) -> bytes:
+    def replace(match: re.Match[bytes]) -> bytes:
+        url = urlparse(unescape(match.group(2).decode("utf-8")))
+        entry = assets.get(url.path)
+        if entry is None:
+            return match.group(0)
+        _, version = entry
+        query = [(key, value) for key, value in parse_qsl(url.query, keep_blank_values=True) if key != "portal_v"]
+        query.append(("portal_v", version))
+        versioned = urlunparse(url._replace(query=urlencode(query)))
+        return match.group(1) + escape(versioned, quote=True).encode("utf-8") + match.group(3)
+
+    return _STATIC_HTML_REFERENCE_RE.sub(replace, data)
+
+
 def _version_static_asset_urls(data: bytes) -> bytes:
-    # Resolve dependencies from the same bytes used to compute each URL.
+    key = _document_key(data)
+    publication = frontend_publication.current()
+    assets, tags = publication.plan(key) if publication else _document_plan(key)
+    document = _rewrite_references(data, assets)
+    if not tags:
+        return document
+    head = re.search(rb"<head\b[^>]*>", document, re.IGNORECASE)
+    if head is None:
+        return document
+    insertion = head.end()
+    # _serve_bytes supplies the actor's preference before any consumers.
+    # Keep it ahead of the parser-blocking dictionary bootstrap as well.
+    language_bootstrap = re.match(rb'\s*<script>window\.__PORTAL_LANGUAGE__="(?:original|auto|zh-CN|en)";</script>', document[insertion:])
+    if language_bootstrap:
+        insertion += language_bootstrap.end()
+    return document[:insertion] + tags + document[insertion:]
+
+
+def _document_plan(key: tuple, publication=None) -> tuple[dict, bytes]:
+    """Only Dev reads live source files. Release binds the private build index."""
+    from management_portal.web import frontend_manifest
+
+    paths, roots, navigation, native_views, public_language, has_head = key
     native_assets: dict[str, Path] = {}
     assets: dict[str, tuple[bytes, str]] = {}
-    graph = None
+    graph = publication.modules if publication else None
     live_edges = {}
 
     @lru_cache(maxsize=1)
@@ -82,7 +138,17 @@ def _version_static_asset_urls(data: bytes) -> bytes:
 
     def asset(url_path: str) -> tuple[bytes, str] | None:
         if url_path not in assets:
-            path = native_assets.get(url_path) or _static_fallback_file(url_path, candidates=candidates())
+            path = native_assets.get(url_path)
+            if publication:
+                if path is not None:
+                    relative = path.relative_to(publication.root).as_posix()
+                else:
+                    relative = publication.asset_name(url_path)
+                if relative is None or relative not in publication.files:
+                    return None
+                assets[url_path] = publication.inline.get(relative, b""), publication.files[relative]
+                return assets[url_path]
+            path = path or _static_fallback_file(url_path, candidates=candidates())
             if path is None:
                 return None
             try:
@@ -92,141 +158,120 @@ def _version_static_asset_urls(data: bytes) -> bytes:
             assets[url_path] = payload, version
         return assets[url_path]
 
-    def replace(match: re.Match[bytes]) -> bytes:
-        url = urlparse(unescape(match.group(2).decode("utf-8")))
-        entry = asset(url.path)
-        if entry is None:
-            return match.group(0)
-        _, version = entry
-        query = [(key, value) for key, value in parse_qsl(url.query, keep_blank_values=True) if key != "portal_v"]
-        query.append(("portal_v", version))
-        versioned = urlunparse(url._replace(query=urlencode(query)))
-        return match.group(1) + escape(versioned, quote=True).encode("utf-8") + match.group(3)
+    for path in paths:
+        asset(path)
+    if not has_head:
+        return assets, b""
+    initial_paths = set(assets)
+    lazy = set(frontend_manifest.manifest()["modules"].values()) if navigation else set()
+    pending = set(roots | lazy)
+    if native_views:
+        from management_common.feature_contributions import contributions
 
-    def with_module_versions(document: bytes) -> bytes:
-        head = re.search(rb"<head\b[^>]*>", document, re.IGNORECASE)
-        if head is None:
-            return document
-        insertion = head.end()
-        # _serve_bytes supplies the actor's preference before any consumers.
-        # Keep it ahead of the parser-blocking dictionary bootstrap as well.
-        language_bootstrap = re.match(rb'\s*<script>window\.__PORTAL_LANGUAGE__="(?:original|auto|zh-CN|en)";</script>', document[insertion:])
-        if language_bootstrap:
-            insertion += language_bootstrap.end()
-        initial_paths = set(assets)
-        roots = {
-            match[1].decode()
-            for tag in _SCRIPT_TAG_RE.finditer(document)
-            if _MODULE_TAG_RE.search(tag[0]) and (match := _SOURCE_RE.search(tag[0]))
-        }
-        roots.update(path.decode() for path in _PAGE_MODULE_RE.findall(document))
-        from management_portal.web import frontend_manifest
+        for _, view in contributions("web.native_view"):
+            lazy.add(view["module"])
+            pending.add(view["module"])
+            native_assets.update(view.get("asset_paths", {}))
 
-        lazy = set(frontend_manifest.manifest()["modules"].values()) if frontend_manifest.uses_navigation(document) else set()
-        pending = set(roots | lazy)
-        if any(b"data-portal-native-views" in tag[0] for tag in _SCRIPT_TAG_RE.finditer(document)):
-            from management_common.feature_contributions import contributions
+    loader_entries = {}
 
-            for _, view in contributions("web.native_view"):
-                lazy.add(view["module"])
-                pending.add(view["module"])
-                native_assets.update(view.get("asset_paths", {}))
-
-        loader_entries = {}
-
-        def loader_entry(path: str) -> dict | None:
-            if not path.endswith(("_loader.js", "_loader.mjs", "_vendor.mjs")):
+    def loader_entry(path: str) -> dict | None:
+        if not path.endswith(("_loader.js", "_loader.mjs", "_vendor.mjs")):
+            return None
+        sidecar = path.rsplit(".", 1)[0] + ".entry.json"
+        if sidecar not in loader_entries:
+            source = asset(sidecar)
+            if source is None:
                 return None
-            sidecar = path.rsplit(".", 1)[0] + ".entry.json"
-            if sidecar not in loader_entries:
-                source = asset(sidecar)
-                if source is None:
-                    return None
-                loader_entries[sidecar] = json.loads(source[0])
-            return loader_entries[sidecar]
+            loader_entries[sidecar] = json.loads(source[0])
+        return loader_entries[sidecar]
 
-        def walk(path: str, found: set[str]) -> None:
-            if path in found or (entry := asset(path)) is None:
-                return
-            found.add(path)
-            if not path.endswith((".js", ".mjs")):
-                return
-            declaration = loader_entry(path)
-            if declaration is None:
-                pending.update(module_edges(entry)['dynamic'])
-            elif "bundles" in declaration:
-                for bundle in declaration["bundles"].values():
-                    asset(bundle)
-            else:
-                lazy.add(declaration["entry"])
-                pending.add(declaration["entry"])
-                if vendor := declaration.get("vendor"):
-                    pending.add(vendor)
-                for style in declaration["styles"]:
-                    asset(style)
-                if markup := declaration.get("markup"):
-                    asset(markup)
-            for target in module_edges(entry)['imports']:
-                dependency = urljoin(path, target)
-                if dependency.startswith("/static/"):
-                    walk(dependency, found)
-
-        for url, entry in tuple(assets.items()):
-            if loader_entry(url) is not None:
-                pending.add(url)
-            elif url.endswith((".js", ".mjs")):
-                pending.update(module_edges(entry)['dynamic'])
-
-        modules: dict[str, set[str]] = {}
-        seen = set()
-        while pending:
-            path = min(pending)
-            pending.remove(path)
-            if path in seen:
-                continue
-            seen.add(path)
-            files: set[str] = set()
-            walk(path, files)
-            if files:
-                modules[path] = files
-        needed = initial_paths | set().union(*(modules.get(path, set()) for path in roots))
-        manifest_path = ROOT / 'static/portal_translation_manifest.json'
-        translation_tags = b''
-        try:
-            manifest_bytes, _, _ = _cached_static_payload(manifest_path, gzip_variant=False)
-        except FileNotFoundError:
-            pass
+    def walk(path: str, found: set[str]) -> None:
+        if path in found or (entry := asset(path)) is None:
+            return
+        found.add(path)
+        if not path.endswith((".js", ".mjs")):
+            return
+        declaration = loader_entry(path)
+        if declaration is None:
+            pending.update(module_edges(entry)['dynamic'])
+        elif "bundles" in declaration:
+            for bundle in declaration["bundles"].values():
+                asset(bundle)
         else:
-            asset_scopes = _translation_asset_scopes(manifest_bytes)
-            public = bool(needed & {'/static/portal_public_login.mjs', '/static/portal_user_guide.mjs'})
-            public = public or b'data-portal-public-language' in document
-            scopes = {'public' if public else 'core'}
-            scopes.update(asset_scopes[path] for path in needed if path in asset_scopes)
-            translation_tags = (
-                b'<script src="/static/portal_translation_manifest.js"></script>'
-                b'<script src="/static/portal_translation_loader.js"></script>'
-                + ('<script>window.PortalTranslationLoader?.bootstrap('+json.dumps({'scopes': sorted(scopes)})+');</script>').encode()
+            lazy.add(declaration["entry"])
+            pending.add(declaration["entry"])
+            if vendor := declaration.get("vendor"):
+                pending.add(vendor)
+            for style in declaration["styles"]:
+                asset(style)
+            if markup := declaration.get("markup"):
+                asset(markup)
+        for target in module_edges(entry)['imports']:
+            dependency = urljoin(path, target)
+            if dependency.startswith("/static/"):
+                walk(dependency, found)
+
+    for url, entry in tuple(assets.items()):
+        if loader_entry(url) is not None:
+            pending.add(url)
+        elif url.endswith((".js", ".mjs")):
+            pending.update(module_edges(entry)['dynamic'])
+
+    modules: dict[str, set[str]] = {}
+    seen = set()
+    while pending:
+        path = min(pending)
+        pending.remove(path)
+        if path in seen:
+            continue
+        seen.add(path)
+        files: set[str] = set()
+        walk(path, files)
+        if files:
+            modules[path] = files
+    needed = initial_paths | set().union(*(modules.get(path, set()) for path in roots))
+    translation_tags = b''
+    if publication:
+        manifest_bytes = publication.inline.get('static/portal_translation_manifest.json')
+    else:
+        try:
+            manifest_bytes, _, _ = _cached_static_payload(
+                ROOT / 'static/portal_translation_manifest.json', gzip_variant=False,
             )
-            translation_tags = _STATIC_HTML_REFERENCE_RE.sub(replace, translation_tags)
-        if not modules:
-            return document[:insertion] + translation_tags + document[insertion:]
-        versions = {path: entry[1] for path, entry in sorted(assets.items())}
-        dependencies = set().union(*modules.values())
-        imports = {path: path + "?" + urlencode({"portal_v": versions[path]}) for path in sorted(dependencies)}
-        graphs = {path: sorted(modules[path]) for path in sorted(lazy & modules.keys())}
+        except FileNotFoundError:
+            manifest_bytes = None
+    if manifest_bytes is not None:
+        asset_scopes = _translation_asset_scopes(manifest_bytes)
+        public = bool(needed & {'/static/portal_public_login.mjs', '/static/portal_user_guide.mjs'})
+        public = public or public_language
+        scopes = {'public' if public else 'core'}
+        scopes.update(asset_scopes[path] for path in needed if path in asset_scopes)
+        translation_tags = (
+            b'<script src="/static/portal_translation_manifest.js"></script>'
+            b'<script src="/static/portal_translation_loader.js"></script>'
+            + ('<script>window.PortalTranslationLoader?.bootstrap('+json.dumps({'scopes': sorted(scopes)})+');</script>').encode()
+        )
+        for match in _STATIC_HTML_REFERENCE_RE.finditer(translation_tags):
+            asset(_reference_path(match))
+        translation_tags = _rewrite_references(translation_tags, assets)
+    if not modules:
+        return assets, translation_tags
+    versions = {path: entry[1] for path, entry in sorted(assets.items())}
+    dependencies = set().union(*modules.values())
+    imports = {path: path + "?" + urlencode({"portal_v": versions[path]}) for path in sorted(dependencies)}
+    graphs = {path: sorted(modules[path]) for path in sorted(lazy & modules.keys())}
 
-        def script(kind: str, values: dict, id_attr: str = "") -> bytes:
-            payload = json.dumps(values, separators=(",", ":")).replace("<", "\\u003c")
-            return f'<script type="{kind}"{id_attr}>{payload}</script>'.encode("ascii")
+    def script(kind: str, values: dict, id_attr: str = "") -> bytes:
+        payload = json.dumps(values, separators=(",", ":")).replace("<", "\\u003c")
+        return f'<script type="{kind}"{id_attr}>{payload}</script>'.encode("ascii")
 
-        tags = script("importmap", {"imports": imports})
-        tags += script("application/json", versions, ' id="portalStaticAssetVersions"')
-        tags += script("application/json", graphs, ' id="portalLazyModuleGraphs"')
-        if loader_entries:
-            tags += script("application/json", loader_entries, ' id="portalLazyEntries"')
-        return document[:insertion] + tags + translation_tags + document[insertion:]
-
-    return with_module_versions(_STATIC_HTML_REFERENCE_RE.sub(replace, data))
+    tags = script("importmap", {"imports": imports})
+    tags += script("application/json", versions, ' id="portalStaticAssetVersions"')
+    tags += script("application/json", graphs, ' id="portalLazyModuleGraphs"')
+    if loader_entries:
+        tags += script("application/json", loader_entries, ' id="portalLazyEntries"')
+    return assets, tags + translation_tags
 
 
 def _static_cache_control(handler: SimpleHTTPRequestHandler, version: str) -> str:
@@ -316,6 +361,15 @@ def _static_fallback_file(path: str, *, candidates: dict[str, list[Path]] | None
         if prefix == "assets" and not http_files._media_content_type(file):
             return None
         return file
+    publication = frontend_publication.current()
+    if publication:
+        # The index selects an owner. Keep the real path-containment check
+        # for the one file being served, including replacements by symlinks.
+        relative = publication.asset_name(path)
+        if relative is None:
+            return None
+        name = unquote(path.removeprefix('/static/'))
+        return frontend_assets._existing(publication.root / relative.removesuffix(name), name)
     return frontend_assets.catalog(ROOT).static(path, candidates=candidates)
 
 

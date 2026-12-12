@@ -3,7 +3,6 @@
 import os
 import re
 import time
-from pathlib import Path
 from urllib.parse import parse_qs, quote
 
 from management_portal.features.article import build as article_build, build_profile as article_build_profile, build_results as article_build_results, dependencies as article_dependencies, files as article_files, git as article_git, registry as article_registry, semantic_index as article_semantic_index, settings as article_settings, synctex as article_synctex, texlab_backend as article_texlab_backend; from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources
@@ -13,7 +12,6 @@ from management_portal.resources.git.git import GitAuthenticationRequired, GitOp
 from management_portal.resources import get_resource_service
 from management_portal.features.article import comments as article_comments; from management_portal import permission_system
 
-ROOT = Path(__file__).resolve().parent
 
 
 class ArticlesHttp:
@@ -357,7 +355,7 @@ def routes(_portal):
     )
 
     def page(request, parsed, actor):
-        return http_documents._serve_authenticated_document(request, 200, (ROOT / "templates" / "article_workspace.html").read_bytes())
+        return http_documents.serve_template(request, "article_workspace.html")
 
     read, write, git = http.workspace_read, http.workspace, http.git_read
     templates = (
