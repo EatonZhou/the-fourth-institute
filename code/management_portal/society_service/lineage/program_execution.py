@@ -333,6 +333,31 @@ class _PacketDispatch:
             include_envelope=_bool(batch.config.get("include_envelope"), True),
             argument_mapping=_program_compiled_invocation(self.plan, batch.wire_id)["arguments"],
         )
+        if (self.source_node_id.startswith("resident_")
+                and str(event.payload.get("input_business_ref") or "").startswith("family-route/")):
+            # The Router turn is already complete. Keep its exact decision available
+            # to wire recovery until the relay Effect reaches a terminal outcome.
+            saved = invocation.to_dict()
+            del saved["activation"]  # the delivery already stores the event
+            staged = lineage_program_wire_queue.stage_event_delivery(
+                self.lineage_id, self.source_node_id, batch.wire_id, invocation.id,
+                event.to_dict(), invocation=saved,
+            )
+            if staged["status"] != "staged":
+                return staged
+            claimed = lineage_program_wire_queue.claim_pending_event(
+                self.lineage_id, batch.wire_id, cursor=invocation.id,
+                event_source_id=self.source_node_id, target_id=batch.target_id,
+            )
+            if not claimed or not claimed.get("dispatch_token"):
+                return {"status": "queued", "wire_id": batch.wire_id}
+            return lineage_event_delivery.deliver_and_settle(
+                self.lineage_id, batch.wire_id, batch.target_id, claimed["dispatch_token"],
+                lambda: {"wire_id": batch.wire_id, **lineage_program_effect_execution._execute_program_effect_component(
+                    self.lineage, self.plan, batch.target_id, invocation, self.actor,
+                    host=self.ports.flow.effect_authority(),
+                )},
+            ).result
         return lineage_program_effect_execution._execute_program_effect_component(
             self.lineage, self.plan, batch.target_id, invocation, self.actor,
             host=self.ports.flow.effect_authority(),

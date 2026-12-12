@@ -41,7 +41,8 @@ def select_route(
             continue
         target_id = str(wire.get("target") or "")
         target = nodes_by_id.get(target_id)
-        if not target:
+        effect = target_id in (plan.get("effects") or {})
+        if not target and not effect:
             continue
         if str(wire["id"]) in routes_by_wire:
             continue
@@ -49,7 +50,7 @@ def select_route(
             str(wire.get("source") or ""),
             {
                 "wire_id": str(wire["id"]), "target_id": target_id,
-                "target_kind": "agent",
+                "target_kind": "effect" if effect else "agent",
                 "config": dict(wire.get("config") or {}),
             },
         )
@@ -291,6 +292,21 @@ def drain_event_backlog(
                 _ensure_manager(current, replay_actor)
                 return current
 
+        def replay_packet(current, target_id, event, saved, actor):
+            ports = _program_execution_ports()
+            if selected_route["target_kind"] == "effect":
+                from . import program_effect_execution
+                if "prompt" in saved:
+                    saved["arguments"] = {**saved["arguments"], "prompt": saved.pop("prompt")}
+                invocation = lineage_primitives.EffectInvocation(activation=event, **saved)
+                return program_effect_execution._execute_program_effect_component(
+                    current, _compiled_program(current), target_id, invocation, actor,
+                    host=ports.flow.effect_authority(),
+                )
+            return lineage_program_execution._dispatch_program_packet_to_agent(
+                current, target_id, event, saved, actor, ports=ports,
+            )
+
         settled = lineage_event_delivery.deliver_and_settle(
             lineage_id, wire_id, str(selected_route.get("target_id") or ""), dispatch_token,
             lambda: deliver_claimed(
@@ -300,8 +316,7 @@ def drain_event_backlog(
                     has_registered_invocation=lambda wire, target, occurrence: (
                         _pending_event_has_registered_invocation(lineage_id, wire, target, occurrence)
                     ),
-                    packet=lambda *args: lineage_program_execution._dispatch_program_packet_to_agent(
-                        *args, ports=_program_execution_ports()),
+                    packet=replay_packet,
                     event=functools.partial(dispatch_lineage_program_event, lineage_id),
                 ),
             ),

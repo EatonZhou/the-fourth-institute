@@ -21,13 +21,31 @@ RELAY = '''DeliverMessage resident_id="${packet.message.data.target}" message="$
 output target="${packet.message.data.target}" confidence="${packet.message.data.confidence}" reason="${packet.message.text}"'''
 
 
-@pytest.mark.parametrize("closing_tag", ["</packet>", ""], ids=["closed", "missing-closing-tag"])
+@pytest.mark.parametrize("closing_tag", ["</packet>", "", "retry"], ids=["closed", "missing-closing-tag", "relay-retry"])
 def test_resident_packet_starts_a_new_path_with_explicit_payload(
     runtime_store: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811 - fixture
     closing_tag: str,
 ) -> None:
     """Resident 回复的 packet 开启新路径并显式携带业务输入，缺闭合标签时同样生效"""
     del runtime_store
+    retry = closing_tag == "retry"
+    if retry:
+        closing_tag = "</packet>"
+        from management_portal.society_service.lineage import program_effect_execution
+        from management_portal.society_service.resident.conversation_stream import get_repository
+        monkeypatch.setattr(type(get_repository()), "message_business_ref", lambda *args: "family-route/demo")
+        original = program_effect_execution._execute_program_effect_component
+        attempts = []
+
+        def fail_first_relay(lineage, plan, target, invocation, actor, **kwargs):
+            if target == "effect_relay":
+                attempts.append(invocation.to_dict())
+                if len(attempts) == 1:
+                    return {"status": "failed", "error": "database busy", "retryable": True,
+                            "typed_outputs": {"commit_state": "not_committed", "retryable": True}}
+            return original(lineage, plan, target, invocation, actor, **kwargs)
+
+        monkeypatch.setattr(program_effect_execution, "_execute_program_effect_component", fail_first_relay)
     sent: list[tuple[str, str, str]] = []
 
     def send(node: dict, prompt: str, _actor: str) -> dict:
@@ -73,6 +91,14 @@ def test_resident_packet_starts_a_new_path_with_explicit_payload(
     lineage_test_support.record_terminal_execution(ROUTER, "job_1", ACTOR)
     completed = lineage_domain.handle_resident_message_completion(ROUTER, ACTOR, "job_1", lineage_id=lineage_id)
 
+    if retry:
+        from datetime import datetime, timedelta, timezone
+        from management_portal.society_service.lineage import program_wire_queue
+        monkeypatch.setattr(program_wire_queue, "_utc_now", lambda: datetime.now(timezone.utc) + timedelta(hours=1))
+        lineage_domain.reconcile_lineage_system_events_as_service(lineage_id)
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
+        assert [item[0] for item in sent] == [ROUTER, MEMBER]
+        return
     # Business context is explicitly carried by the packet.
     assert sent[1][0] == MEMBER and sent[1][2] == "登录页 500 了"
     packet_results = completed["agent_results"][0]["packet_results"]

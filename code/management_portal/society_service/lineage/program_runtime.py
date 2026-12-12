@@ -35,9 +35,12 @@ def _normalize_pending_delivery(raw: dict[str, Any]) -> dict[str, Any]:
     item = deepcopy(raw)
     prompt = item.pop("prompt", None)
     packet = item.pop("packet", None)
+    arguments = item.pop("arguments", None)
     # A packet owns its content budgets, including text inside carried facts.
     # Delivery metadata must not impose a second, smaller budget on that content.
     result = lineage_primitives.normalize_argument_object(item)
+    if "arguments" in raw:
+        result["arguments"] = lineage_primitives.normalize_invocation_arguments(arguments)
     if "prompt" in raw:
         result["prompt"] = lineage_primitives.normalize_invocation_prompt(prompt)
     if packet:
