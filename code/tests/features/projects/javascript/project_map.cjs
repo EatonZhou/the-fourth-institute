@@ -107,7 +107,7 @@ const HISTORY = [
     assert.equal((await nodes()).length, 3);
     assert.equal(await page.$('[data-node="direction_aaaaaaaaaaaa"] .mapNodeCount'), null);
     assert.deepEqual(await page.evaluate(() => f.calls.filter(([name]) => name === 'GetProject').map(([, args]) => args)),
-      [{ project_id: 'Alpha', include_resources: false }]);
+      [{ project_id: 'Alpha', view: 'team' }]);
     await page.evaluate(() => f.release());
     await page.waitForFunction(() => f.team === 'resident_aaaaaaaaaaaa');
 

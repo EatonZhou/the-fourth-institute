@@ -76,7 +76,7 @@ const ALPHA = {
         }
         if (name === 'ListProjects') await f.gate;
         if (name === 'ListProjects') return { projects: JSON.parse(JSON.stringify(projects)), status_vocab: ['not_started', 'active', 'paused', 'done', 'archived'] };
-        if (name === 'GetProject' && args.include_resources !== false) await f.countGate;
+        if (name === 'GetProject' && args.view === 'resources') await f.countGate;
         if (name === 'GetProject') return JSON.parse(JSON.stringify(alpha));
         if (name === 'GetResearchMap') return { project_id: args.project_id, revision: 4, updated_at: '2026-10-20T10:00:00Z', relations: [], layout: {}, notes: [], outputs: {},
           directions: [{ direction_id: 'direction_aaaaaaaaaaaa', parent_id: '', title: 'Grasping', stance: 'focus', teams: [] },
@@ -149,7 +149,7 @@ const ALPHA = {
     assert.equal(await page.$eval('.projectHero h1', node => node.textContent), 'Alpha');
     assert.equal(await page.$eval('#projectResources .projectEmpty', node => node.textContent), '正在统计资源…');
     assert.deepEqual(await page.evaluate(() => f.calls.filter(([name]) => ['GetProject', 'ListProjects'].includes(name)).map(([name, args]) => [name, args])),
-      [['GetProject', { project_id: 'Alpha' }], ['GetProject', { project_id: 'Alpha', include_resources: false }]]);
+      [['GetProject', { project_id: 'Alpha', view: 'resources' }], ['GetProject', { project_id: 'Alpha', include_resources: false }]]);
     await page.evaluate(() => f.releaseCount());
     await page.waitForSelector('.projectResourceTile');
     assert.equal(await page.$eval('#projectSummary .projectSummaryBody', node => node.textContent), '# Goal\n\nShip it');
