@@ -79,6 +79,34 @@ load('markdown');
   const source = w.PortalAgentPreviewSource.create({
     apiGet: assert.fail, apiPost: assert.fail, residentService: resident,
   });
+  // ReadResource reports large videos as binary, with no inline file bytes.
+  const directoryId = 'workspace_0123456789ab';
+  for (const [path, type, expected] of [
+    ['研究站_中文.mp4', 'video/mp4', 'video'],
+    ['clips/REVIEW.WEBM', 'application/octet-stream', 'video'],
+    ['recording', 'video/mp4', 'video'],
+    ['unknown.bin', 'application/octet-stream', 'binary'],
+  ]) {
+    const contentUrl = '/api/resources/content?address=' + encodeURIComponent(directoryId + '/file/' + path);
+    const client = w.PortalResidentService.createClient({execute: async (name, args) => {
+      assert.equal(name, 'ReadResource');
+      assert.equal(args.preview, true);
+      return {name: path.split('/').at(-1), kind: 'binary', content_type: type,
+        binary: true, truncated: true, content_url: contentUrl, text: ''};
+    }});
+    const doc = source.normalize(await client.file({directoryId, path}), {source: 'lineage-workspace'});
+    assert.equal(doc.contentKind, expected, path);
+    assert.equal(doc.rawUrl, contentUrl);
+    assert.equal(doc.downloadUrl, contentUrl + '&download=1');
+    assert.equal(doc.capabilities.edit, false);
+  }
+  const clip = await w.PortalResourceChips.loadPreview(directoryId + '/file/clip.mp4', {
+    reference: {filename: 'clip.mp4', content_kind: 'binary'},
+  });
+  assert.equal(clip.kind, 'video');
+  assert.equal(clip.preview_url, '');
+  assert.equal(source.normalize({...upload, name: 'clip.mp4', preview_url: ''}).contentKind, 'video');
+  assert.equal(source.normalize({kind: 'directory', path: 'clip.mp4'}).contentKind, 'directory');
   const lineageWrites = [];
   w.PortalInstructionClient = {execute: async (name, args, options) => {
     if (name === 'ReadLinkedWorkspaceFile') {

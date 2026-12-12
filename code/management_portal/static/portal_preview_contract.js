@@ -77,11 +77,13 @@
     const explicit = String(document.contentKind || document.kind || "").trim().toLowerCase();
     if (explicit === "step") return "step";
     const media = kindFromMediaType(document.mediaType || document.mime_type || document.content_type);
-    if (["", "binary"].includes(explicit) && (media === "step"
-      || (!media && [document.filename, document.name, document.path, document.rel_path, document.downloadName]
-        .some(path => kindFromPath(path) === "step")))) return "step";
-    // File metadata uses binary for unparsed Office containers, not a format decision.
-    if ((!explicit || explicit === "binary") && supportsOfficePreview(document)) return "office";
+    // ReadResource uses binary when the bytes must be fetched separately.
+    if (!explicit || explicit === "binary") {
+      const format = media || [document.filename, document.name, document.path, document.rel_path, document.downloadName]
+        .map(kindFromPath).find(Boolean);
+      if (format === "video" || format === "step") return format;
+      if (supportsOfficePreview(document)) return "office";
+    }
     if (explicit === "directory" || explicit === "remote-link" || explicit === "office" || explicit === "binary") return explicit;
     if (["xml", "yaml", "yml"].includes(explicit)) return "code";
     if (mediaKinds.has(explicit) || textKinds.has(explicit)) return explicit;

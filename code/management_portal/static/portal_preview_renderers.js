@@ -632,7 +632,15 @@
           },
         };
       } else if (document.contentKind === "video") {
-        root.innerHTML = window.PortalI18n.html`<video class="previewMedia previewVideo" src="${esc(url)}" controls preload="metadata"></video>`;
+        root.innerHTML = window.PortalI18n.html`<video class="previewMedia previewVideo" src="${esc(url)}" controls playsinline preload="metadata"></video>`;
+        const video = root.querySelector("video");
+        return {
+          dispose() {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+          },
+        };
       } else {
         root.innerHTML = window.PortalI18n.html`<audio class="previewMedia previewAudio" src="${esc(url)}" controls preload="metadata"></audio>`;
       }
