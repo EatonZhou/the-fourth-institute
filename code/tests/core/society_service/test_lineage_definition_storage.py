@@ -110,6 +110,7 @@ def test_deleted_lineage_rejects_late_definition_write(lineage):
 
 def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_workspace(lineage, tmp_path):
     """删除 created 所有者注销嵌套工作区及引用，外部绑定与读者执行保持不变。"""
+    from management_portal.resources.workspace.dependencies import require_active_workspaces
     from management_portal.resources.workspace.store import get_workspace_store
     state = get_lineage_data_store()
     owner, member = resident(lineage, 'Workspace owner'), resident(lineage, 'Workspace reader')
@@ -125,6 +126,7 @@ def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_wor
     ws.ensure(unused, record['owned_workspace']['path'] + '/unused', owner_id=owner)
     ws.ensure(external, str(tmp_path / 'shared'))
     with state.database.transaction() as c:
+        require_active_workspaces([nested, external], connection=c)
         c.execute('INSERT INTO resident_workspace_bindings(resident_id,workspace_id,purpose) VALUES(%s,%s,%s),(%s,%s,%s)',
                   (member, nested, 'Family memory', member, external, 'Shared work'))
     before = ws.rows([nested, external])
