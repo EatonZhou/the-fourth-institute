@@ -9,13 +9,14 @@ import hashlib
 import json
 import secrets
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from .weixin_http import HTTP
+from .weixin_http import HTTP, TransportFailure
 
 API = "https://ilinkai.weixin.qq.com"
 CDN = "https://novac2c.cdn.weixin.qq.com/c2c"
@@ -24,9 +25,11 @@ MAX_MEDIA_BYTES = 50 * 1024 * 1024
 
 
 class WeixinError(RuntimeError):
-    def __init__(self, code, operation):
+    def __init__(self, code, operation, *, detail=""):
         self.code = code
-        super().__init__(f"iLink {operation}: {code}")
+        self.operation = operation
+        self.detail = detail
+        super().__init__(f"iLink {operation}: {code}" + (f" ({detail})" if detail else ""))
 
 
 def trusted_url(value: str) -> str:
@@ -59,16 +62,24 @@ class WeixinClient:
         self.transport = transport or self._http
 
     @staticmethod
-    def _http(url, method, headers, body, timeout):
+    def _http(url, method, headers, body, timeout, *, retry=0):
         def fallback(url, method, headers, body, timeout):
             with urlopen(Request(url, data=body, headers=headers, method=method), timeout=timeout) as response:
+                if headers.get("Content-Type") == "application/octet-stream":
+                    if response.status != 200:
+                        raise HTTPError(url, response.status, "", None, None)
+                    return b"", dict(response.headers)
                 return response.read(MAX_MEDIA_BYTES + 1), dict(response.headers)
         try:
             data, response_headers = HTTP.request(url, method, headers, body, timeout,
-                                                 limit=MAX_MEDIA_BYTES, fallback=fallback)
+                                                 limit=MAX_MEDIA_BYTES, fallback=fallback, retry=retry)
             if len(data) > MAX_MEDIA_BYTES:
                 raise WeixinError('too_large', 'http')
             return data, response_headers
+        except TransportFailure as exc:
+            rejected = headers.get("Content-Type") == "application/octet-stream" and 400 <= (exc.status or 0) < 500
+            code = "http_rejected" if rejected else "network"
+            raise WeixinError(code, "http", detail=exc.reason) from None
         except WeixinError:
             raise
         except Exception:
@@ -96,8 +107,8 @@ class WeixinClient:
         try:
             raw, _ = self.transport(url, method, headers, body, timeout)
         except WeixinError as exc:
-            if operation == "getuploadurl" and exc.code == "network":
-                raise WeixinError(exc.code, operation) from None
+            if operation in {"getuploadurl", "sendmessage"} and exc.code == "network":
+                raise WeixinError(exc.code, operation, detail=exc.detail) from None
             raise
         try:
             result = json.loads(raw)
@@ -125,7 +136,7 @@ class WeixinClient:
                 key = bytes.fromhex(key.decode("ascii"))
         return crypt(raw, key, decrypt=True) if key else raw
 
-    def upload(self, data, filename, content_type):
+    def upload(self, data, filename, content_type, *, retry=0):
         if len(data) > MAX_MEDIA_BYTES:
             raise WeixinError("too_large", "upload")
         key, filekey = secrets.token_bytes(16), secrets.token_hex(16)
@@ -135,16 +146,25 @@ class WeixinClient:
             "to_user_id": self.account["ilink_user_id"], "rawsize": len(data),
             "rawfilemd5": hashlib.md5(data).hexdigest(), "filesize": len(encrypted),
             "no_need_thumb": True, "aeskey": key.hex()})
-        url = result.get("upload_full_url") or CDN + "/upload?" + urlencode({"encrypted_query_param": result.get("upload_param", ""), "filekey": filekey})
+        url = result.get("upload_full_url")
+        if not url:
+            ticket = result.get("upload_param")
+            if not isinstance(ticket, str) or not ticket.strip():
+                raise WeixinError("invalid_response", "getuploadurl")
+            url = CDN + "/upload?" + urlencode({"encrypted_query_param": ticket, "filekey": filekey})
+        if not isinstance(url, str):
+            raise WeixinError("invalid_response", "getuploadurl")
         try:
-            _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"}, encrypted, 60)
+            options = {"retry": retry} if self.transport is self._http else {}
+            _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"},
+                                        encrypted, 60, **options)
         except WeixinError as exc:
-            if exc.code == "network":
-                raise WeixinError(exc.code, "cdn_upload") from None
+            if exc.code in {"network", "http_rejected"}:
+                raise WeixinError(exc.code, "cdn_upload", detail=exc.detail) from None
             raise
         parameter = {k.lower(): v for k, v in headers.items()}.get("x-encrypted-param")
-        if not parameter:
-            raise WeixinError("missing_upload_reference", "upload")
+        if not isinstance(parameter, str) or not parameter.strip():
+            raise WeixinError("missing_upload_reference", "cdn_receipt")
         media = {"encrypt_query_param": parameter, "aes_key": base64.b64encode(key.hex().encode()).decode(), "encrypt_type": 1}
         if kind == 1:
             return {"type": 2, "image_item": {"media": media, "mid_size": len(encrypted)}}

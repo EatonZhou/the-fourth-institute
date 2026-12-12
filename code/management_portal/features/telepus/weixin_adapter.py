@@ -349,6 +349,7 @@ class WeixinAdapter:
         """Retry the original task or durably switch it to sending only a failure notice."""
         progress = job['progress']
         retries = progress.get('upload_retries', 0)
+        progress = {**progress, 'upload_failures': [*progress.get('upload_failures', []), str(error)]}
         temporary = error.code in {'network', 'invalid_response', 'missing_upload_reference'}
         with self.router.store.transaction() as c:
             if temporary and retries < len(UPLOAD_RETRY_DELAYS):
@@ -412,7 +413,9 @@ class WeixinAdapter:
                     parts = [{'type': 1, 'text_item': {'text': '\n'.join(x['text'] for x in response['messages'])}}]
                 else:
                     try:
-                        parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'])]
+                        retries = job['progress'].get('upload_retries', 0)
+                        parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'],
+                                               retry=retries)]
                     except WeixinError as exc:
                         if exc.code in {-14, -2}:
                             raise
@@ -472,7 +475,10 @@ class WeixinAdapter:
             elif exc.code == -14:
                 settle('failed', error='Weixin binding expired')
             else:
-                settle('queued', error=failure_label(exc), delay=min(300, 2 ** min(job['attempts'], 8)))
+                error = failure_label(exc)
+                if item.get('attachment_token') and exc.operation == 'sendmessage':
+                    error = str(exc)
+                settle('queued', error=error, delay=min(300, 2 ** min(job['attempts'], 8)))
 
     PAUSE_NOTICE = '⏸ 微信提醒已暂停：机器人连续发送已达上限。回复任意消息即可继续接收，期间的提醒会合并补发。'
 

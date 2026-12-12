@@ -2,7 +2,7 @@
 
 :module: platform.core
 """
-from tests.support.telepus_weixin_test_support import ACCOUNT, ILinkServer, bridge, incoming
+from tests.support.telepus_weixin_test_support import ACCOUNT, ILinkServer, bridge as bridge, incoming
 import json
 from urllib.parse import parse_qs
 import pytest
@@ -728,7 +728,7 @@ def test_auto_file_upload_failure_gives_exact_retry_command(bridge, monkeypatch)
     original = adapter.client_factory
     def failing(account=None):
         client = original(account)
-        client.upload = lambda *a: (_ for _ in ()).throw(WeixinError('upload unavailable', 'http'))
+        client.upload = lambda *a, **kw: (_ for _ in ()).throw(WeixinError('upload unavailable', 'http'))
         return client
     adapter.client_factory = failing
     portal.answer(FACADE, portal.delivered[0][2]['message_id'], 'failed-pdf', 'Your PDF')
@@ -780,3 +780,269 @@ def test_outbound_generation_survives_reopen_and_advances_after_definite_failure
     again = adapter.store.enqueue(chat, {**item, "generation": next_gen})
     assert again != task and again.endswith(".1.text.0")
     assert outbound.delivery_generation(store, chat, "m") is None
+
+
+def test_pdf_cdn_header_receipt_survives_body_disconnect(bridge, monkeypatch):
+    """CDN returned the encrypted reference, then closed its unused response body."""
+    from management_portal.features.telepus import weixin_http
+
+    adapter, server, _, _ = bridge
+    data = _pdf_reply(bridge, monkeypatch)
+    seen = []
+
+    class Response:
+        status = 200
+        def __init__(self):
+            self.headers = {"X-Encrypted-Param": "test-download"}
+
+        def read(self, size):
+            raise ConnectionResetError("private URL must not escape")
+
+    class Connection:
+        sock = None
+
+        def __init__(self, host, port, timeout):
+            pass
+
+        def connect(self):
+            pass
+
+        def request(self, method, path, body, headers):
+            seen.append((method, bytes(body)))
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            seen.append("closed")
+
+    monkeypatch.setattr(weixin_http, "HTTPSConnection", Connection)
+    monkeypatch.setattr(weixin_http, "getproxies", dict)
+    monkeypatch.setattr("management_portal.features.telepus.weixin_client.HTTP", weixin_http.WeixinHTTP())
+
+    def transport(url, method, headers, body, timeout):
+        if headers.get("Content-Type") == "application/octet-stream":
+            return WeixinClient._http(url, method, headers, body, timeout)
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    [file] = [m["item_list"][0]["file_item"] for m in server.sent if m["item_list"][0]["type"] == 4]
+    assert file["file_name"].endswith(".pdf")
+    assert len(seen) == 2 and seen[0][0] == "POST" and seen[1] == "closed"
+    assert crypt(seen[0][1], server.key, decrypt=True) == data
+    assert not adapter.store.pending(chat_key("bot"))
+
+
+def test_pdf_number_eight_failures_retain_stages_and_recover(bridge, monkeypatch):
+    from management_portal.features.telepus import outbound_tasks as outbound
+
+    adapter, server, _, _ = bridge
+    chat = chat_key("bot")
+    data = _pdf_reply(bridge, monkeypatch)
+    adapter.router.store.set_meta("weixin-counter:" + chat + ":/file", "7")
+    failures = ["getuploadurl", "upload", "upload"]
+
+    def transport(url, method, headers, body, timeout):
+        if failures and url.split("?")[0].endswith("/" + failures[0]):
+            failures.pop(0)
+            raise WeixinError("network", "http")
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    [pending] = adapter.store.pending(chat)
+    _run_retry(adapter)
+    _run_retry(adapter)
+    assert not failures and not adapter.store.pending(chat)
+    assert server.sent[-1]["item_list"][0]["text_item"]["text"] == "文件发送失败，请发送 /file 8 重试。"
+    with adapter.router.store.connect() as c:
+        row = c.execute(f"SELECT state,progress,result_ref FROM {outbound.table()} WHERE kind=? AND task_id=?",
+                        (outbound.WEIXIN, pending["id"])).fetchone()
+    assert row["state"] == "failed" and row["result_ref"]["notice_message_id"]
+    assert row["progress"]["upload_failures"] == [
+        "iLink getuploadurl: network", "iLink cdn_upload: network", "iLink cdn_upload: network"]
+    assert not any(m["item_list"][0]["type"] == 4 for m in server.sent)
+    incoming(adapter, server, "/file 8", 3)
+    incoming(adapter, server, "/file 8", 3)
+    [file] = [m["item_list"][0]["file_item"] for m in server.sent if m["item_list"][0]["type"] == 4]
+    assert file["file_name"].endswith(".pdf")
+    assert crypt(server.encrypted, server.key, decrypt=True) == data
+
+
+def test_cdn_retry_changes_peer_and_classifies_transport_without_leaking_urls(monkeypatch):
+    from management_portal.features.telepus import weixin_http
+
+    client = WeixinClient(ACCOUNT)
+    monkeypatch.setattr(client, "request", lambda *args: {"upload_param": "private-query"})
+    monkeypatch.setattr(weixin_http, "getproxies", dict)
+    peers = ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+    dialed, written = [], []
+
+    def addresses(host, port, **kwargs):
+        assert host == "novac2c.cdn.weixin.qq.com"
+        return [(2, 1, 6, "", (peer, port)) for peer in peers]
+
+    def dial(addr, timeout, source_address):
+        dialed.append(addr[0])
+
+    class Connection:
+        sock = None
+
+        def __init__(self, host, port, timeout):
+            self.address = (host, port)
+
+        def connect(self):
+            self._create_connection(self.address, self.timeout, None)
+
+        def request(self, method, path, body, headers):
+            written.append(method)
+            if len(written) == 1:
+                raise TimeoutError("private-query")
+
+        def getresponse(self):
+            from types import SimpleNamespace
+            return SimpleNamespace(status=503 if len(written) == 2 else 200,
+                                   headers={"X-Encrypted-Param": "receipt"})
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(weixin_http.socket, "getaddrinfo", addresses)
+    monkeypatch.setattr(weixin_http.socket, "create_connection", dial)
+    monkeypatch.setattr(weixin_http, "HTTPSConnection", Connection)
+    for retry, reason in enumerate(("write_timeout", "response_http_503")):
+        with pytest.raises(WeixinError) as caught:
+            client.upload(b"test", "test.pdf", "application/pdf", retry=retry)
+        assert str(caught.value) == f"iLink cdn_upload: network ({reason})"
+    assert client.upload(b"test", "test.pdf", "application/pdf", retry=2)["type"] == 4
+    assert dialed == peers and written == ["POST"] * 3
+
+
+def test_upload_requires_ticket_then_cdn_receipt_before_sending():
+    calls = []
+
+    def transport(url, method, headers, body, timeout):
+        calls.append(method)
+        if len(calls) == 1:
+            return b'{"ret":0}', {}
+        if len(calls) == 2:
+            return b'{"upload_param":"private"}', {}
+        return b"", {}
+
+    client = WeixinClient(ACCOUNT, transport=transport)
+    with pytest.raises(WeixinError, match="getuploadurl: invalid_response"):
+        client.upload(b"test", "test.pdf", "application/pdf")
+    assert len(calls) == 1
+    with pytest.raises(WeixinError, match="cdn_receipt: missing_upload_reference"):
+        client.upload(b"test", "test.pdf", "application/pdf")
+    assert len(calls) == 3
+
+
+def test_large_pdf_loopback_fixed_length_and_status(monkeypatch):
+    from http.client import HTTPConnection
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from io import BytesIO
+    from threading import Thread
+
+    from PIL import Image
+
+    from management_portal.features.telepus import weixin_http
+
+    pdf = BytesIO()
+    Image.effect_noise((800, 800), 100).convert("RGB").save(pdf, "PDF")
+    data = pdf.getvalue()
+    assert len(data) > 65536
+    received = []
+    statuses = iter([403, 202, 200])
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received.append((self.headers.get("Transfer-Encoding"), self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(next(statuses))
+            self.send_header("X-Encrypted-Param", "reference")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    monkeypatch.setattr(weixin_http, "getproxies", dict)
+    monkeypatch.setattr(weixin_http, "HTTPSConnection",
+                        lambda host, port, timeout: HTTPConnection("127.0.0.1", server.server_port, timeout=timeout))
+    client = WeixinClient(ACCOUNT)
+    tickets = []
+
+    def ticket(operation, payload):
+        tickets.append(bytes.fromhex(payload["aeskey"]))
+        return {"upload_param": "private-param"}
+
+    monkeypatch.setattr(client, "request", ticket)
+    try:
+        for code, status in (("http_rejected", 403), ("network", 202)):
+            with pytest.raises(WeixinError) as caught:
+                client.upload(data, "large.pdf", "application/pdf")
+            assert caught.value.code == code and caught.value.detail == f"response_http_{status}"
+        item = client.upload(data, "large.pdf", "application/pdf")
+        assert item["file_item"]["file_name"] == "large.pdf"
+        assert len(received) == len(tickets) == 3
+        for (encoding, body), key in zip(received, tickets):
+            assert encoding is None and crypt(body, key, decrypt=True) == data
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(2)
+
+
+def test_file_send_receipt_loss_keeps_client_id_and_distinct_stage(bridge, monkeypatch):
+    from management_portal.features.telepus import outbound_tasks as outbound
+
+    adapter, server, _, _ = bridge
+    _pdf_reply(bridge, monkeypatch)
+    ids = []
+
+    def transport(url, method, headers, body, timeout):
+        if url.endswith("/sendmessage"):
+            message = json.loads(body)["msg"]
+            if message["item_list"][0]["type"] == 4:
+                ids.append(message["client_id"])
+                if len(ids) == 1:
+                    server(url, method, headers, body, timeout)
+                    raise WeixinError("network", "http", detail="response_disconnect")
+                # Simulate the server recognizing the earlier client_id.
+                return b'{"ret":0,"message_id":42}', {}
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    [pending] = adapter.store.pending(chat_key("bot"))
+    with adapter.router.store.connect() as c:
+        row = c.execute(f"SELECT last_error,progress FROM {outbound.table()} WHERE kind=? AND task_id=?",
+                        (outbound.WEIXIN, pending["id"])).fetchone()
+    assert row["last_error"] == "iLink sendmessage: network (response_disconnect)"
+    assert "upload_error" not in row["progress"]
+    _run_retry(adapter)
+    assert len(ids) == 2 and ids[0] == ids[1]
+    assert len([m for m in server.sent if m["item_list"][0]["type"] == 4]) == 1
+    assert not adapter.store.pending(chat_key("bot"))
+
+
+def test_cdn_proxy_upload_keeps_proxy_and_skips_unused_body(monkeypatch):
+    from io import BytesIO
+
+    from management_portal.features.telepus import weixin_client, weixin_http
+
+    monkeypatch.setattr(weixin_http, "proxy_bypass", lambda host: False)
+    monkeypatch.setattr(weixin_http, "getproxies", lambda: {"https": "https://proxy.invalid"})
+    monkeypatch.setattr(weixin_http, "HTTPSConnection", lambda *a, **kw: pytest.fail("bypassed proxy"))
+    client = WeixinClient(ACCOUNT)
+    monkeypatch.setattr(client, "request", lambda *a: {"upload_param": "private"})
+    response = BytesIO(b"unused")
+    response.status = 200
+    response.headers = {"x-encrypted-param": "receipt"}
+    monkeypatch.setattr(response, "read", lambda *a: pytest.fail("read unused body"))
+    monkeypatch.setattr(weixin_client, "urlopen", lambda *a, **kw: response)
+    assert client.upload(b"test", "test.pdf", "application/pdf")["type"] == 4
+    assert response.closed
