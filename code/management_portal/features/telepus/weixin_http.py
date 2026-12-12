@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import socket
 import ssl
 import time
@@ -53,7 +54,12 @@ def _upload_chunks(body, deadline, metrics):
         metrics["completed_bytes"] += len(chunk)
 
 
-def _dial_upload(address, timeout, source_address, *, retry):
+def _node_tag(scope, address):
+    """Comparable only within this delivery. Keep raw network addresses out of tasks."""
+    return hashlib.sha256(f"{scope}\0{address}".encode()).hexdigest()[:16]
+
+
+def _dial_upload(address, timeout, source_address, *, retry, scope="", previous=()):
     """Vary the first CDN peer on retries. HTTPS still verifies the original hostname."""
     host, port = address
     # A whole family can be unreachable. Rotating a flat DNS answer may
@@ -68,10 +74,13 @@ def _dial_upload(address, timeout, source_address, *, retry):
         peers = sorted(addresses)
         start = retry % len(peers)
         routes.append(peers[start:] + peers[:start])
+    # DNS membership may change, or an earlier TCP dial may have fallen
+    # through to the next address. Prefer nodes not yet failed by this task.
+    candidates = [ip for group in zip_longest(*routes) for ip in group if ip is not None]
+    if scope and previous:
+        candidates.sort(key=lambda ip: _node_tag(scope, ip) in previous)
     deadline = time.monotonic() + timeout
-    for peer in (ip for group in zip_longest(*routes) for ip in group):
-        if peer is None:
-            continue
+    for peer in candidates:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError()
@@ -110,7 +119,7 @@ class WeixinHTTP:
     def __init__(self):
         self.local = local()
 
-    def request(self, url, method, headers, body, timeout, *, limit, fallback, retry=0):
+    def request(self, url, method, headers, body, timeout, *, limit, fallback, retry=0, scope="", previous=()):
         target = urlsplit(url)
         proxy = getproxies().get('https') if not proxy_bypass(target.hostname) else None
         parsed_proxy = urlsplit(proxy) if proxy else None
@@ -146,7 +155,8 @@ class WeixinHTTP:
                 pool[key] = connection
             elif not parsed_proxy:
                 # Change only the TCP dialer, never Host, SNI, TLS checks or proxy routing.
-                connection._create_connection = lambda addr, t, src: _dial_upload(addr, t, src, retry=retry)
+                connection._create_connection = lambda addr, t, src: _dial_upload(
+                    addr, t, src, retry=retry, scope=scope, previous=previous)
             if parsed_proxy:
                 tunnel_headers = {}
                 if parsed_proxy.username:
@@ -165,6 +175,13 @@ class WeixinHTTP:
             connected = time.monotonic()
             if upload:
                 metrics["connect_ms"] = round((connected - started) * 1000)
+                if scope and isinstance(connection.sock, socket.socket):
+                    try:
+                        metrics["local_tag"] = _node_tag(scope, connection.sock.getsockname()[0])
+                        peer = _node_tag(scope, connection.sock.getpeername()[0])
+                        metrics["proxy_tag" if parsed_proxy else "peer_tag"] = peer
+                    except OSError:
+                        pass  # A lost connection can already have no peer.
                 family = getattr(connection.sock, "family", None)
                 metrics["socket_family"] = {socket.AF_INET: "ipv4", socket.AF_INET6: "ipv6"}.get(family, "unknown")
             path = target.path or '/'

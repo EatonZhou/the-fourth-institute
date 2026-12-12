@@ -439,7 +439,8 @@ class WeixinAdapter:
                     try:
                         retries = job['progress'].get('upload_retries', 0)
                         parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'],
-                                               retry=retries)]
+                                               retry=retries, scope=job['task_id'],
+                                               history=job['progress'].get('upload_diagnostics', ()))]
                     except WeixinError as exc:
                         if exc.code in {-14, -2}:
                             raise

@@ -63,7 +63,7 @@ class WeixinClient:
         self.transport = transport or self._http
 
     @staticmethod
-    def _http(url, method, headers, body, timeout, *, retry=0):
+    def _http(url, method, headers, body, timeout, *, retry=0, scope="", previous=()):
         def fallback(url, method, headers, body, timeout):
             with urlopen(Request(url, data=body, headers=headers, method=method), timeout=timeout) as response:
                 if headers.get("Content-Type") == "application/octet-stream":
@@ -73,7 +73,8 @@ class WeixinClient:
                 return response.read(MAX_MEDIA_BYTES + 1), dict(response.headers)
         try:
             data, response_headers = HTTP.request(url, method, headers, body, timeout,
-                                                 limit=MAX_MEDIA_BYTES, fallback=fallback, retry=retry)
+                                                 limit=MAX_MEDIA_BYTES, fallback=fallback, retry=retry,
+                                                 scope=scope, previous=previous)
             if len(data) > MAX_MEDIA_BYTES:
                 raise WeixinError('too_large', 'http')
             return data, response_headers
@@ -137,7 +138,7 @@ class WeixinClient:
                 key = bytes.fromhex(key.decode("ascii"))
         return crypt(raw, key, decrypt=True) if key else raw
 
-    def upload(self, data, filename, content_type, *, retry=0):
+    def upload(self, data, filename, content_type, *, retry=0, scope="", history=()):
         if len(data) > MAX_MEDIA_BYTES:
             raise WeixinError("too_large", "upload")
         key, filekey = secrets.token_bytes(16), secrets.token_hex(16)
@@ -147,21 +148,37 @@ class WeixinClient:
             "to_user_id": self.account["ilink_user_id"], "rawsize": len(data),
             "rawfilemd5": hashlib.md5(data).hexdigest(), "filesize": len(encrypted),
             "no_need_thumb": True, "aeskey": key.hex()})
-        url = result.get("upload_full_url")
-        if not url:
-            ticket = result.get("upload_param")
-            if not isinstance(ticket, str) or not ticket.strip():
-                raise WeixinError("invalid_response", "getuploadurl")
-            url = CDN + "/upload?" + urlencode({"encrypted_query_param": ticket, "filekey": filekey})
-        if not isinstance(url, str):
+        full = result.get("upload_full_url")
+        ticket = result.get("upload_param")
+        if full and not isinstance(full, str):
             raise WeixinError("invalid_response", "getuploadurl")
+        if full:
+            full = trusted_url(full)
+        # Use only the current response's independent ticket and filekey.
+        # Never rewrite a signed URL or copy its query to another hostname.
+        alternate = None
+        if isinstance(ticket, str) and ticket.strip():
+            alternate = CDN + "/upload?" + urlencode({"encrypted_query_param": ticket, "filekey": filekey})
+        if not (full or alternate):
+            raise WeixinError("invalid_response", "getuploadurl")
+        distinct = bool(full and alternate and urlsplit(full).hostname != urlsplit(CDN).hostname)
+        last = history[-1] if history else {}
+        switch = (distinct and last.get("endpoint") == "full" and last.get("phase") == "write"
+                  and 500 <= (last.get("http_status") or 0) < 600)
+        use_ticket = not full or switch
+        url = alternate if use_ticket else full
         try:
-            options = {"retry": retry} if self.transport is self._http else {}
+            options = {}
+            if self.transport is self._http:
+                options = {"retry": retry, "scope": scope,
+                           "previous": tuple(m["peer_tag"] for m in history if m.get("peer_tag"))}
             _, headers = self.transport(trusted_url(url), "POST", {"Content-Type": "application/octet-stream"},
                                         encrypted, 60, **options)
         except WeixinError as exc:
             if exc.code in {"network", "http_rejected"}:
-                raise WeixinError(exc.code, "cdn_upload", detail=exc.detail, metrics=exc.metrics) from None
+                metrics = {**exc.metrics, "endpoint": "ticket" if use_ticket else "full",
+                           "alternate_available": distinct}
+                raise WeixinError(exc.code, "cdn_upload", detail=exc.detail, metrics=metrics) from None
             raise
         parameter = {k.lower(): v for k, v in headers.items()}.get("x-encrypted-param")
         if not isinstance(parameter, str) or not parameter.strip():

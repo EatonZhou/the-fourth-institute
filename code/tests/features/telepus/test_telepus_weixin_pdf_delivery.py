@@ -242,7 +242,8 @@ def test_tls_write_failure_preserves_early_cdn_rejection(monkeypatch):
     assert "sensitive" not in str(error) + str(error.metrics)
 
 
-def test_pdf_tls_partial_disconnect_and_recovery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("cutoff", [131072, 458752, 655360])
+def test_pdf_tls_partial_disconnect_and_recovery(tmp_path, monkeypatch, cutoff):
     """Exercise a real TLS socket with a local test certificate and no Internet requests."""
     import datetime
     import json
@@ -270,12 +271,17 @@ def test_pdf_tls_partial_disconnect_and_recovery(tmp_path, monkeypatch):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert_file, key_file)
     trust = ssl.create_default_context(cafile=str(cert_file))
-    received = []
+    received, hosts = [], []
+    reject = cutoff != 131072
 
     class Peer(BaseHTTPRequestHandler):
         def do_POST(self):
             if not received:
-                received.append(self.rfile.read(131072))
+                received.append(self.rfile.read(cutoff))
+                if reject:
+                    self.send_response(500)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
                 self.close_connection = True
                 return
             received.append(self.rfile.read(int(self.headers["Content-Length"])))
@@ -296,31 +302,36 @@ def test_pdf_tls_partial_disconnect_and_recovery(tmp_path, monkeypatch):
 
     def ticket(operation, payload):
         keys.append(bytes.fromhex(payload["aeskey"]))
-        return {"upload_param": "test-only"}
+        return {"upload_param": "test-only", "upload_full_url": "https://test-edge.weixin.qq.com/upload"}
 
-    def dial(address, timeout, source, *, retry):
+    def dial(address, timeout, source, *, retry, scope, previous):
         sock = socket.create_connection(server.server_address, timeout)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
         return sock
 
     monkeypatch.setattr(client, "request", ticket)
-    monkeypatch.setattr(weixin_http, "HTTPSConnection",
-                        lambda host, port, timeout: HTTPSConnection("localhost", server.server_port,
-                                                                   timeout=timeout, context=trust))
+    def connect(host, port, timeout):
+        hosts.append(host)
+        return HTTPSConnection("localhost", server.server_port, timeout=timeout, context=trust)
+
+    monkeypatch.setattr(weixin_http, "HTTPSConnection", connect)
     monkeypatch.setattr(weixin_http, "_dial_upload", dial)
     monkeypatch.setattr(weixin_http, "getproxies", dict)
     try:
         with pytest.raises(WeixinError) as raised:
-            client.upload(data, "local.pdf", "application/pdf")
+            client.upload(data, "local.pdf", "application/pdf", scope="controlled")
         metrics = raised.value.metrics
         print("loopback TLS:", json.dumps(metrics, sort_keys=True))
         assert metrics["phase"] == "write" and not metrics["timed_out"]
+        assert metrics["peer_tag"] == metrics["local_tag"] == weixin_http._node_tag("controlled", "127.0.0.1")
+        assert "127.0.0.1" not in str(metrics)
         assert 0 < metrics["completed_bytes"] < metrics["total_bytes"] == 1198544
         assert metrics["io_timeout_s"] == 60 and metrics["write_budget_s"] == 180
-        assert metrics["http_status"] is None and metrics["socket_family"] == "ipv4"
-        item = client.upload(data, "local.pdf", "application/pdf", retry=1)
+        assert metrics["http_status"] == (500 if reject else None) and metrics["socket_family"] == "ipv4"
+        item = client.upload(data, "local.pdf", "application/pdf", retry=1, history=[metrics], scope="controlled")
+        assert hosts == ["test-edge.weixin.qq.com", "novac2c.cdn.weixin.qq.com" if reject else "test-edge.weixin.qq.com"]
         assert item["file_item"]["file_name"] == "local.pdf"
-        assert [len(body) for body in received] == [131072, 1198544]
+        assert [len(body) for body in received] == [cutoff, 1198544]
         assert crypt(received[1], keys[1], decrypt=True) == data
     finally:
         server.shutdown()
@@ -346,3 +357,83 @@ def test_cdn_proxy_timeout_reports_unknown_byte_count(monkeypatch):
     assert sample["route"] == "proxy" and sample["phase"] == "proxy" and sample["timed_out"]
     assert sample["completed_bytes"] is None and sample["exception"] == "TimeoutError"
     assert "private-ticket" not in str(sample) + str(failure.value)
+
+
+def test_write_500_switches_ticket_route_without_replaying_message(bridge, monkeypatch):
+    import json
+
+    adapter, server, portal, _ = bridge
+    incoming(adapter, server)
+    chat = chat_key("bot")
+    adapter.router.store.set_meta("weixin-counter:" + chat + ":/file", "10")
+    data = pdf_bytes()
+    source = {"filename": "sample.pdf", "content_type": "application/pdf"}
+    monkeypatch.setattr(portal, "attachments", lambda *args: [source])
+    monkeypatch.setattr(portal, "read_attachment", lambda *args: dict(source, data=data))
+    portal.answer(FACADE, portal.delivered[0][2]["message_id"], "example", "PDF")
+    hosts, tickets = [], []
+
+    def transport(url, method, headers, body, timeout):
+        target = urlsplit(url)
+        if target.path.endswith("/getuploadurl"):
+            raw, _ = server(url, method, headers, body, timeout)
+            tickets.append(json.loads(body)["filekey"])
+            ticket = json.loads(raw)
+            ticket["upload_full_url"] = "https://test-edge.weixin.qq.com/upload?opaque=private"
+            return json.dumps(ticket).encode(), {}
+        if target.path.endswith("/upload"):
+            hosts.append(target.hostname)
+            assert len(body) == 1198544 and crypt(body, server.key, decrypt=True) == data
+            if target.hostname == "test-edge.weixin.qq.com":
+                raise WeixinError("network", "http", detail="write_http_500", metrics={
+                    "phase": "write", "http_status": 500, "exception": "SSLEOFError",
+                    "completed_bytes": 655360, "total_bytes": len(body), "timed_out": False,
+                })
+            assert "encrypted_query_param=test-upload" in target.query and tickets[-1] in target.query
+        return server(url, method, headers, body, timeout)
+
+    adapter._client_factory = lambda account: WeixinClient(account, transport=transport)
+    adapter.refresh(ACTOR)
+    [pending] = adapter.store.pending(chat)
+    assert pending["item"]["retry_command"] == "/file 11"
+    make_weixin_retry_due(adapter.router.store, ACTOR)
+    adapter.flush(ACTOR)
+    assert hosts == ["test-edge.weixin.qq.com", "novac2c.cdn.weixin.qq.com"]
+    assert len(set(tickets)) == 2
+    [file] = [m["item_list"][0]["file_item"] for m in server.sent if m["item_list"][0]["type"] == 4]
+    assert file["file_name"] == "sample.pdf" and not adapter.store.pending(chat)
+    assert "文件发送失败" not in str(server.sent)
+
+
+def test_changed_dns_prioritizes_untried_peer_within_same_task(monkeypatch):
+    # After DNS reorder or a failed TCP dial, the normal second choice is
+    # precisely the node which just aborted the first write.
+    addresses = ["192.0.2.1", "192.0.2.2"]
+    failed = weixin_http._node_tag("job", addresses[1])
+    assert failed != weixin_http._node_tag("other", addresses[1])
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
+        (socket.AF_INET, 1, 6, "", (ip, 443)) for ip in addresses])
+    monkeypatch.setattr(socket, "create_connection", lambda addr, *a: addr[0])
+    assert weixin_http._dial_upload(("cdn.weixin.qq.com", 443), 15, None, retry=1,
+                                    scope="job", previous=[failed]) == addresses[0]
+
+
+def test_no_alternate_when_ticket_absent_or_untrusted(monkeypatch):
+    import json
+
+    calls = []
+    reply = {"upload_full_url": "https://test-edge.weixin.qq.com/upload?private=one"}
+
+    def transport(url, method, headers, body, timeout):
+        if url.endswith("/getuploadurl"):
+            return json.dumps(reply).encode(), {}
+        calls.append(urlsplit(url).hostname)
+        return b"", {"x-encrypted-param": "reference"}
+
+    client = WeixinClient(ACCOUNT, transport=transport)
+    prior = [{"endpoint": "full", "phase": "write", "http_status": 500}]
+    client.upload(b"test", "sample.pdf", "application/pdf", retry=1, history=prior)
+    reply.update(upload_full_url="https://outside.invalid/upload", upload_param="new")
+    with pytest.raises(WeixinError, match="invalid_host"):
+        client.upload(b"test", "sample.pdf", "application/pdf", retry=1, history=prior)
+    assert calls == ["test-edge.weixin.qq.com"]
