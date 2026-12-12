@@ -29,8 +29,8 @@ def test_constructed_ports_keep_domain_authorization_and_scope_lifetime(monkeypa
         finally:
             calls.append(("exit", lineage_id, operation))
 
-    def read(lineage_id, *, actor):
-        calls.append(("read", lineage_id, actor))
+    def read(lineage_id, *, actor, include_runtime):
+        calls.append(("read", lineage_id, actor, include_runtime))
         return {"lineage_id": lineage_id}
 
     def ensure_manager(lineage, actor):
@@ -47,7 +47,7 @@ def test_constructed_ports_keep_domain_authorization_and_scope_lifetime(monkeypa
     assert error.value is denied
     assert calls == [
         ("enter", "lineage_exact", "delivery.check"),
-        ("read", "lineage_exact", "viewer"),
+        ("read", "lineage_exact", "viewer", True),
         ("authorize", "lineage_exact", "viewer"),
         ("exit", "lineage_exact", "delivery.check"),
     ]

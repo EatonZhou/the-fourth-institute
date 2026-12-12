@@ -24,10 +24,16 @@ class OwnerUnregistration(unittest.TestCase):
                 service = ResourceService(index_provider=SimpleNamespace(),
                                           mutation_provider_loader=collaboration.install_mutation_provider)
                 identity = SimpleNamespace(resource_id=rid, resource_type=kind)
+                from management_common.state import deletions
+                from management_portal.resources.registry_store import get_registry_store
+
+                database = get_registry_store().database
                 published = threading.Event()
                 threads = []
                 def publish():
                     with mutation_projection_scope(rid):
+                        with database.transaction() as conn:
+                            deletions.record(conn, kind, rid, cause=f"unregister:{rid}", deleted_by="test-actor")
                         published.set()
                 def owner_delete(**_):
                     thread = threading.Thread(target=publish, daemon=True)
@@ -37,8 +43,7 @@ class OwnerUnregistration(unittest.TestCase):
                         raise RuntimeError('ResourceService locks out the owner tombstone RPC')
                 def call(actor, name, args, **_):
                     if name in ('GetResident', 'GetLineage'):
-                        return {kind: {'status': 'deleted' if published.is_set() else 'active',
-                                       'lineage_id': 'lineage_222222222222'}}
+                        return {kind: {'lineage_id': 'lineage_222222222222'}}
                     if name == 'DeleteLineage':
                         owner_delete()
                         return {}
