@@ -340,7 +340,7 @@ export default (() => {
       const range = !rowsReusable ? null
         : prependOnly && !runtimeChanged ? prependedMessageRange(previousMessages, foldChanges)
         : changedMessageRange(previousMessages, previousSignatures, signatures, foldChanges);
-      rememberSubagentPlaces(els.messages);
+      if (!scopeChanged) rememberSubagentPlaces(els.messages);
       const messageHtml = messageListHtml(items, {
         ...options,
         ...renderOptions,
@@ -358,7 +358,7 @@ export default (() => {
       const reconciled = reconcileMessageList(els.messages, messageHtml, range ? {
         prefixKey: range.start > 0 ? messageInstanceKey(items[range.start - 1]) : "",
         replacedKeys: range.replacedKeys,
-      } : {});
+      } : { replace: scopeChanged });
       // Only new/replaced message subtrees need binding and measurement. The
       // host still hears of a whole render, so it redraws what it keeps for
       // the whole conversation, such as a Resident Chat's question cards.

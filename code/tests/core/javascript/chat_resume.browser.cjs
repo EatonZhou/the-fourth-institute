@@ -11,19 +11,33 @@ module.exports = async ({ page, output }) => {
       snapshot: async (id, { historyLimit }) => {
         calls.push({ id, historyLimit });
         const value = { resident: { resident_id: id }, cursor: 1, state: { work_state: 'idle' }, controls: { can_send: true },
-          messages: Array.from({ length: 20 }, (_, n) => ({ message_id: id + '-message' + (n || ''), role: 'user', content_parts: [{ type: 'text', text: '已打开的会话 ' + id + '\n' + '可恢复的阅读位置\n'.repeat(6) }] })),
-          input_states: [], queue: { items: [] }, activities: [], next_page_token: '' };
+          messages: Array.from({ length: Math.min(historyLimit, 20) }, (_, n) => ({ message_id: id + '-message' + (n || ''), role: 'user', content_parts: [{ type: 'text', text: '已打开的会话 ' + id + '\n' + '可恢复的阅读位置\n'.repeat(6) }] })),
+          input_states: [], queue: { items: [] }, activities: [], next_page_token: id === 'resident_222222222222' ? 'opaque-page' : '' };
         return gated ? new Promise((resolve, reject) => pending.push({ resolve, reject, value })) : value;
-      }, inputHistory: async () => ({ entries: [] }), runtimeSettings: async () => ({ settings: {} }), runtimeCatalog: async () => ({})
+      },
+      conversationMessages: async (id, { pageToken, limit }) => {
+        window.olderRequest = { id, pageToken, limit };
+        return { resident_id: id, next_page_token: '', input_states: [], messages: Array.from({ length: limit },
+          (_, i) => ({ message_id: 'earlier-' + i, role: 'user', content_parts: [{ type: 'text', text: '更早的消息 ' + i }] })) };
+      },
+      inputHistory: async () => ({ entries: [] }), runtimeSettings: async () => ({ settings: {} }), runtimeCatalog: async () => ({})
     };
     window.panel = PortalChatWorkspace.panelPackage.create({ root: document.getElementById('chat'), id: 'resume', autoLoad: false });
     window.open = id => panel.setResident({ resident_id: id }, { load: true });
   });
-  await page.evaluate(() => open('resident_111111111111'));
+  await page.evaluate(async () => {
+    const reader = PortalChatWorkspace.prepareResidentConversation('resident_111111111111');
+    try { await open('resident_111111111111'); } finally { reader.destroy(); }
+  });
+  assert.deepEqual(await page.evaluate(() => calls), [{ id: 'resident_111111111111', historyLimit: 16 }]);
   await page.locator('[data-message-key="resident_111111111111-message8"]').scrollIntoViewIfNeeded();
   await page.locator('.paneBody').first().hover(); await page.mouse.wheel(0, -20); await page.waitForTimeout(100);
   const anchorY = await page.locator('[data-message-key="resident_111111111111-message8"]').evaluate(n => n.getBoundingClientRect().top);
   await page.evaluate(() => open('resident_222222222222'));
+  assert.equal(await page.evaluate(() => panel.protocol.snapshot().messages.length), 16);
+  await page.evaluate(async () => { await panel.loadOlder(); });
+  assert.deepEqual(await page.evaluate(() => olderRequest), { id: 'resident_222222222222', pageToken: 'opaque-page', limit: 50 });
+  assert.equal(await page.evaluate(() => panel.protocol.snapshot().messages.length), 66);
   await page.evaluate(() => open('resident_333333333333'));
   const restored = await page.evaluate(async () => {
     gated = true; const start = performance.now(); await open('resident_111111111111');

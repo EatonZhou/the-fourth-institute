@@ -691,15 +691,16 @@ export default (() => {
 
     function reconcileMessageList(container, html, options = {}) {
       if (!container) return false;
-      const selectionRanges = messageSelectionRanges();
       const template = document.createElement("template");
       template.innerHTML = String(html || "").trim();
       const nextRoot = template.content.firstElementChild;
       const currentRoot = container.firstElementChild;
-      if (!nextRoot?.classList.contains("messageList") || !currentRoot?.classList.contains("messageList")) {
+      // Row keys, open menus and selections only belong to this conversation.
+      if (options.replace || !nextRoot?.classList.contains("messageList") || !currentRoot?.classList.contains("messageList")) {
         container.replaceChildren(...template.content.childNodes);
         return { changedRoots: [container] };
       }
+      const selectionRanges = messageSelectionRanges();
       const currentByKey = new Map();
       for (let node = options.currentStartNode || currentRoot.firstElementChild;
         node; node = node.nextElementSibling) {

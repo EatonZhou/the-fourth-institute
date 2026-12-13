@@ -69,8 +69,8 @@ export default (() => {
       expectMessageScrollFromGesture();
     };
     const handleMessageViewportScroll = () => {
-      if (!messageViewportMeasurable()) return;
       if (!messageScrollGesturePending && !messageScrollPointerActive && !messageScrollTouchActive) return;
+      if (!messageViewportMeasurable()) return;
       // A user scroll supersedes the viewport captured before a panel layout.
       // Otherwise its delayed restoration can snap a new reading position back.
       dropPendingWorkbenchViewport();
@@ -94,11 +94,13 @@ export default (() => {
       pendingWorkbenchViewport = null;
     };
     const captureReadingPosition = ({ reflow = false } = {}) => {
-      if (!messageViewportMeasurable()) return null;
+      // Tail following is restored against the new content height. Measuring
+      // the outgoing view here forces layout after navigation changed its DOM.
       if (followingTail) {
         workbenchAnchorKey = "";
-        return { followTail: true, scrollTop: els.messages.scrollTop };
+        return { followTail: true };
       }
+      if (!messageViewportMeasurable()) return null;
       const viewportBox = els.messages.getBoundingClientRect();
       const rows = [...els.messages.querySelectorAll("[data-message-key]")]
         .filter(row => row.dataset.messageKey !== "__scroll_anchor__");

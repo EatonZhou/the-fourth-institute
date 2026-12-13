@@ -195,9 +195,14 @@ const assertFresh = (workspace, label, contract = null) => {
     const sharedStart = [ask('s0'), answer('s1')];
     scoped.setMessages([...sharedStart, ask('s2')]);
     drawn();
+    const previousRow = scoped.els.messages.querySelector('[data-message-key="s0"]');
+    previousRow.classList.add('menuOpen');
     scope = 'two';
     scoped.setMessages([...sharedStart, ask('s3')]);
     assert.deepEqual(drawn(), ['s0', 's1', 's3'], 'another conversation renders every message');
+    const currentRow = scoped.els.messages.querySelector('[data-message-key="s0"]');
+    assert.notEqual(currentRow, previousRow, 'a matching message key in a different conversation owns a new row');
+    assert(!currentRow.classList.contains('menuOpen'));
 
     // Appending renders the new message with its reply group.
     const appending = makeWorkspace('appending');
