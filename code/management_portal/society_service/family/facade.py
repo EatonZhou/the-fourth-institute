@@ -17,6 +17,7 @@ from .roster import (
     family_steward_id as family_steward_id,
     is_relay_target as is_relay_target,
     families_around as families_around,
+    nested_relay_facade as nested_relay_facade,
     identities_of as identities_of,
     speaks_for as speaks_for,
 )

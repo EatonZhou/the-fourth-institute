@@ -330,7 +330,7 @@ def routing_nodes(connection: Any, family_id: str) -> set[str]:
     ).fetchall()}
 
 
-def families_around(connection: Any, resident_id: str, *, max_hops: int = 4) -> list[dict]:
+def families_around(connection: Any, resident_id: str, *, max_hops: int = 4, members_only=False) -> list[dict]:
     """Follow indexed direct membership toward the outermost facade."""
     chain = []
     seen = set()
@@ -340,9 +340,9 @@ def families_around(connection: Any, resident_id: str, *, max_hops: int = 4) -> 
             SELECT f.family_id, facade.resident_id AS facade_id
             FROM family_residents fr JOIN families f USING(family_id)
             JOIN family_residents facade ON facade.family_id=f.family_id AND facade.role='facade'
-            WHERE fr.resident_id=%s AND fr.role<>'facade'
+            WHERE fr.resident_id=%s AND fr.role<>'facade' AND (NOT %s OR fr.role='member')
             ORDER BY f.family_id LIMIT 1
-        ''', (current,)).fetchone()
+        ''', (current, members_only)).fetchone()
         if row is None or row['family_id'] in seen:
             break
         chain.append(dict(row))

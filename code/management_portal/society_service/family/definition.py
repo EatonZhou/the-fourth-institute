@@ -156,6 +156,12 @@ if [ -z "$target" ]; then
 fi
 chosen="$target"
 target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen")
+# A Router may name a descendant. Only the direct child facade may receive
+# this request. Recheck that facade and let its own Router choose the next hop.
+if [ -n "${target_state.via_facade_id}" ]; then
+  chosen="${target_state.via_facade_id}"
+  target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen")
+fi
 if [ "${target_state.reason}" = "not_member" ]; then
   brief="复核 Family 路由。门面 $facade 原请求 $mid。Router 所选成员已不在名册。"
   DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${review_id},"content_parts":[{"type":"text","text":${brief}}]}

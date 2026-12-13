@@ -8,7 +8,7 @@ from typing import Mapping
 
 from management_common.actor_identity import canonical_actor_id
 from ..family import familize as facts, review_duty as family_review_duty, role_composition as family_role_composition, tasks as family_tasks
-from ..family.definition import FAMILY_ROUTER_SCRIPT, family_elements
+from ..family.definition import FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT, family_elements
 from . import family_duty_sources
 from .registry import TemplateError
 
@@ -86,19 +86,26 @@ _PREVIOUS_ROUTER_SCRIPTS = {
 }
 
 
+_PREVIOUS_RELAY_SCRIPTS = {
+    "49e15c731ec4cfe8be6632c3d10199ecc043fbbea3ebc038763f4f46da50c339",
+}
+
+
 def _upgrade_installed_router(body, block):
-    router = next((e["id"] for e in family_elements(body, block)
-                   if e.get("key") == "router" and e["kind"] == "component"), None)
-    if not router:
-        return
+    upgrades = {
+        "router": (_PREVIOUS_ROUTER_SCRIPTS, FAMILY_ROUTER_SCRIPT),
+        "route_relay": (_PREVIOUS_RELAY_SCRIPTS, FAMILY_ROUTE_RELAY_SCRIPT),
+    }
+    installed = {e["id"]: upgrades[e["key"]] for e in family_elements(body, block)
+                 if e["kind"] == "component" and e.get("key") in upgrades}
     for component in body["program"]["components"]:
-        if component["id"] != router or component["kind"] != "effect":
+        if component["id"] not in installed or component["kind"] != "effect":
             continue
+        previous, latest = installed[component["id"]]
         config = component["config"]
         script = config.get("script") or ""
-        if hashlib.sha256(script.encode()).hexdigest() in _PREVIOUS_ROUTER_SCRIPTS:
-            config["script"] = FAMILY_ROUTER_SCRIPT
-        return
+        if hashlib.sha256(script.encode()).hexdigest() in previous:
+            config["script"] = latest
 
 
 def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) -> None:

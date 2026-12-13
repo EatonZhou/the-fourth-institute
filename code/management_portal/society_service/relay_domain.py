@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+from management_common.actor_identity import same_actor
 from management_common.async_questions import answered_set
 from management_common.operation.identity import operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity
@@ -32,7 +33,14 @@ def check_target(resident_id, member_id, actor, *, message_id=None):
     facade = visible_facade(resident_id, actor)
     with family_facade.membership_projection([resident_id]):
         if not family_facade.is_relay_target(facade, member_id):
-            return _readiness("unavailable", "not_member")
+            result = _readiness("unavailable", "not_member")
+            # Only the facade can resolve a Router nomination. Never expose
+            # membership to other viewers or redirect an addressed input.
+            if not message_id and same_actor(actor, resident_id):
+                via = family_facade.nested_relay_facade(resident_id, member_id)
+                if via:
+                    result["via_facade_id"] = via
+            return result
         message = (resident_conversation_stream.get_repository().message(resident_id, message_id)
                    if message_id else None)
         return target_status(facade, member_id, message=message)

@@ -869,3 +869,47 @@ def test_member_updates_compare_only_touched_members(lineage, charters):
     assert conflict.error['code'] == 'instruction.conflict'
     facade = _find_resident(family['facade_resident_id'])
     assert set(family_facade.family_members(facade)) == {first, second, third}
+
+
+def test_nested_router_nomination_relays_only_to_checked_direct_facade(lineage, charters):
+    """A nested nomination keeps the original request and never bypasses either facade."""
+    from management_portal.society_service import relay_domain
+    from management_portal.society_service.family.definition import FAMILY_ROUTE_RELAY_SCRIPT
+    from management_portal.society_service.lineage.effect_script import CallResult, Interpreter, parse
+
+    specialist, sibling = (resident(lineage, title) for title in ("Design", "Development"))
+    outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [specialist, sibling]})
+    child = ok("Familize", {"lineage_id": lineage, "resident_ids": [specialist]})
+    facade = outer["facade_resident_id"]
+    child_id = child["facade_resident_id"]
+    mid = "msg_" + "a" * 32
+    denied = {"status": "unavailable", "reason": "not_member"}
+    assert relay_domain.check_target(facade, specialist, ACTOR) == denied
+    assert relay_domain.check_target(facade, specialist, facade, message_id=mid) == denied
+    assert relay_domain.check_target(facade, child["router_resident_id"], facade) == denied
+    assert relay_domain.check_target(facade, child["steward_resident_id"], facade) == denied
+    assert relay_domain.check_target(child_id, sibling, child_id) == denied
+    assert relay_domain.check_target(facade, specialist, facade) == {**denied, "via_facade_id": child_id}
+    wrapper = ok("Familize", {"lineage_id": lineage, "resident_ids": [child_id]})
+    direct = wrapper["facade_resident_id"]
+    inputs = {"event": {"id": "event_fedcba9876543210", "payload": {
+        "input_business_ref": f"family-route/{facade}/message/{mid}"}},
+        "packet": {"message": {"text": "Design", "data": {
+            "target": specialist, "scope": "in", "confidence": 98, "continue_previous": True}}},
+        "arguments": {"steward": outer["steward_resident_id"], "threshold": 60}, "endpoint": {}}
+    calls = []
+
+    def execute(request):
+        calls.append((request.instruction, request.arguments))
+        if request.instruction == "CheckRelayTarget":
+            return CallResult(True, relay_domain.check_target(actor=facade, **request.arguments))
+        return CallResult(True, {"status": "relayed"})
+
+    result = Interpreter(parse(FAMILY_ROUTE_RELAY_SCRIPT), inputs, execute).run()
+    assert result.status == "succeeded", (result, calls)
+    assert calls == [
+        ("CheckRelayTarget", {"resident_id": facade, "member_id": specialist}),
+        ("CheckRelayTarget", {"resident_id": facade, "member_id": direct}),
+        ("RelayRequest", {"resident_id": facade, "message_id": mid, "member_id": direct,
+                          "continue_previous": True}),
+    ]

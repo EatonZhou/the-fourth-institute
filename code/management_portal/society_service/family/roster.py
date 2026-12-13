@@ -177,6 +177,18 @@ def identities_of(resident_id: str) -> list[str]:
     return [resident_id, *(family["facade_id"] for family in families_around(resident_id))]
 
 
+def nested_relay_facade(facade_id: str, target: str) -> str:
+    """Only a chain of business memberships can point to a direct child facade."""
+    if not RESIDENT_REF.fullmatch(target) or target == facade_id:
+        return ""
+    with get_lineage_data_store().database.read() as connection:
+        chain = family_storage.families_around(connection, target, max_hops=MAX_RELAY_HOPS, members_only=True)
+    for child, parent in zip(chain, chain[1:]):
+        if parent["facade_id"] == facade_id:
+            return child["facade_id"]
+    return ""
+
+
 def speaks_for(facade_id: str, member_id: str) -> bool:
     """Whether ``facade_id`` is the facade of a Family that holds ``member_id``."""
 
