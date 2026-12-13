@@ -73,7 +73,8 @@ class ServiceControl:
         if self.platform == "macos":
             result = self.run("launchctl", "print-disabled", self._launch_domain())
             match = re.search(r'"' + re.escape(self.label(service)) + r'"\s*=>\s*(true|false)', result.stdout or "")
-            return (self.agent_root / f"{self.label(service)}.plist").is_file() and not (match and match[1] == "true")
+            # A missing plist is an installation state, not a launchd disable policy.
+            return not (match and match[1] == "true")
         raise RuntimeError("Persistent service switches require Linux or macOS")
 
     def set_enabled(self, service: str, enabled: bool, *, converge: bool = True) -> None:
