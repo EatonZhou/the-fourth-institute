@@ -212,6 +212,10 @@ function requestProgress() {
   assert.equal(stopping.dataset.familyRequestState, 'stopping');
   assert.equal(words(stopping.querySelector('.familyRequestLabel')), 'Member · 正在停止当前任务');
   assert.deepEqual(actions(stopping), [], 'a request already stopping offers no Stop');
+  const finalizing = progress({ state: 'running', work_phase: 'finalizing',
+    activities: [{kind: 'tool', title: 'late activity', status: 'running'}] });
+  assert.equal(words(finalizing.querySelector('.familyRequestLabel')), 'Member · 正在收尾');
+  assert.doesNotMatch(words(finalizing), /late activity|等待活动事件/);
   assert.deepEqual(actions(progress({ state: 'running' })), ['family-request-stop']);
   assert.deepEqual(actions(progress({ state: 'queued', ahead: 1 }, { actions: false })), [], 'a Chatroom shows the progress without actions');
   assert.equal(chat.requestProgressHtml({ state: 'completed' }), '', 'a finished request shows no progress');

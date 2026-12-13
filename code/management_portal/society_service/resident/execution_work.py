@@ -388,6 +388,10 @@ def conversation_state(
         }
     elif not submitted_execution_id(active_job):
         execution_state = {"status": "submitting", "queue_reason": ""}
+    elif active_job.get("execution_terminal_status") in TERMINAL_STATUSES:
+        # The bound execution has ended. A late snapshot (or a missing one
+        # during recovery) must not announce another start before delivery.
+        execution_state = {**execution_state, "status": active_job["execution_terminal_status"]}
     elif not execution_state:
         # A binding is a submission receipt, not evidence that a worker began.
         execution_state = {"status": "submitting", "queue_reason": ""}
@@ -413,7 +417,9 @@ def conversation_state(
     if state["work_state"] == "stopping":
         return state
     queue_reason = str(execution_state.get("queue_reason") or "").lower()
-    if status in {"submitting", "claimed"} or (
+    if status in TERMINAL_STATUSES:
+        state["work_phase"] = "finalizing"
+    elif status in {"submitting", "claimed"} or (
         status == "queued" and queue_reason == "ready"
     ):
         state["work_phase"] = "starting_session"
@@ -454,6 +460,8 @@ def publish_conversation_state(
     if (
         job
         and is_active(job)
+        and not completion_applied(job)
+        and projected_state.get("work_phase") != "finalizing"
         and not execution_state_projection(snapshot)
         and submitted_execution_id(job)
         and str(current_state.get("active_message_id") or "")

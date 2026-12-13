@@ -43,6 +43,10 @@
   "回读值与提交值不一致，请刷新后核对。": {"en":"The saved value differs from the submitted value. Refresh to check.","zh-CN":"回读值与提交值不一致，请刷新后核对。"},
   "共 {p0} 位，已更新 {p1} 位，{p2} 位原设置已符合，{p3} 位未确认更新。": {"en":"{p0} members: {p1} updated, {p2} already matched, {p3} updates unconfirmed.","zh-CN":"共 {p0} 位，已更新 {p1} 位，{p2} 位原设置已符合，{p3} 位未确认更新。"},
   "设置正在保存，请稍后再试。": {"en":"Settings are being saved. Try again shortly.","zh-CN":"设置正在保存，请稍后再试。"},
+  "正在收尾": {
+    "en": "Finalizing",
+    "zh-CN": "正在收尾"
+  },
   "收尾失败": {
     "en": "Finalization failed",
     "zh-CN": "收尾失败"
@@ -20359,17 +20363,9 @@
     "en": "{p0} already exists, not merged",
     "zh-CN": "{p0} 已存在，未合并"
   },
-  "{p0} 已开始处理，等待活动事件。": {
-    "en": "{p0} has started processing, waiting for activity events.",
-    "zh-CN": "{p0} 已开始处理，等待活动事件。"
-  },
   "{p0} 已开始执行吸收工作": {
     "en": "{p0} has started executing absorption work",
     "zh-CN": "{p0} 已开始执行吸收工作"
-  },
-  "{p0} 已开始运行，等待活动事件。": {
-    "en": "{p0} has started running, waiting for activity events.",
-    "zh-CN": "{p0} 已开始运行，等待活动事件。"
   },
   "{p0} 已收到包含 {p1} 统一 ID 的普通 Prompt。": {
     "en": "{p0} received a normal Prompt containing {p1} unified ID.",

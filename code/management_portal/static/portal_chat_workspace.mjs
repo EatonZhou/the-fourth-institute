@@ -44,7 +44,7 @@ export default (function () {
 
   const {
     residentHandoffCards, residentHandoffParts, renderResidentHandoffs, parseForwardReference,
-    requireImageEditor, runtimeStatusLabel, RUNTIME_PHASE_STATUS, PRE_PROVIDER_RUNTIME_PHASES,
+    requireImageEditor, runtimeStatusLabel, RUNTIME_PHASE_STATUS, STATUS_ONLY_RUNTIME_PHASES,
     runtimeActivityPhase, runtimePhaseStatusHtml, runtimeDetailsHtml, responseSourcesHtml,
     requestWorkspacePreview, bindResponseSourcePaths, messageAttachmentRefHtml, resourceSupportsTextPreview,
     loadResourcePreview, bindResourceChips, linkifyResourceAddresses, renderMarkdownWithAttachmentRefs, renderMessageContent, renderMessageAttachments,
@@ -133,7 +133,7 @@ export default (function () {
     messageAuthoredByViewer, messageAuthorHeaderHtml, messageContextRefsHtml, messageFoldBodyHtml,
     foldPolicy, messageInstanceKey, messageNodeKey, messageQuoteHtml,
     messageRenderKey, messageRole, messageSenderIdentity, messageSystemPresentation, messageTitle,
-    normalizeMessageStream, PRE_PROVIDER_RUNTIME_PHASES, renderMarkdownWithAttachmentRefs,
+    normalizeMessageStream, STATUS_ONLY_RUNTIME_PHASES, renderMarkdownWithAttachmentRefs,
     renderResidentHandoffs, residentHandoffParts, responseSourcesHtml, runtimeDetailsHtml,
     runtimePhaseStatusHtml, subagentLiveHtml,
     nativePlanLiveHtml: (...args) => nativePlanLiveHtml(...args),
@@ -154,7 +154,7 @@ export default (function () {
     requestProgressHtml, formatTokenCount, nativePlanLiveHtml,
   } = PortalChatWorkspaceResidentMessages.createResidentMessages({
     escapeHtml, footerTime, messageQuotable, messageRole, messageSubmenuHtml, nativeInteractionNames,
-    outwardToResidents, parseForwardReference, PRE_PROVIDER_RUNTIME_PHASES, resourceChips,
+    outwardToResidents, parseForwardReference, STATUS_ONLY_RUNTIME_PHASES, resourceChips,
     RUNTIME_PHASE_STATUS, runtimeDetailsHtml, subagentLiveHtml, subagentRunCard, turnArtifactDisplay,
   });
 

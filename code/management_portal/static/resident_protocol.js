@@ -370,7 +370,7 @@
     const intakeState = executionGate(source).state;
     const activeMessageId = String(source.active_message_id || "").trim();
     const rawWorkPhase = String(source.work_phase || "").trim().toLowerCase();
-    const workPhase = ["starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota", "family_routing", "family_waiting"].includes(rawWorkPhase)
+    const workPhase = ["starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota", "finalizing", "family_routing", "family_waiting"].includes(rawWorkPhase)
       ? rawWorkPhase
       : "";
     const familyState = source.family_activity?.work_state;

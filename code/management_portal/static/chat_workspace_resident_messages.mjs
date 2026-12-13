@@ -5,7 +5,7 @@ export default (() => {
   const DEPENDENCIES = Object.freeze([
     "escapeHtml", "footerTime", "messageQuotable", "messageRole", "messageSubmenuHtml",
     "nativeInteractionNames", "outwardToResidents", "parseForwardReference",
-    "PRE_PROVIDER_RUNTIME_PHASES", "resourceChips", "RUNTIME_PHASE_STATUS", "runtimeDetailsHtml",
+    "STATUS_ONLY_RUNTIME_PHASES", "resourceChips", "RUNTIME_PHASE_STATUS", "runtimeDetailsHtml",
     "subagentLiveHtml", "subagentRunCard", "turnArtifactDisplay",
   ]);
 
@@ -82,7 +82,7 @@ export default (() => {
     const {
       escapeHtml, footerTime, messageQuotable, messageRole, messageSubmenuHtml,
       nativeInteractionNames, outwardToResidents, parseForwardReference,
-      PRE_PROVIDER_RUNTIME_PHASES, resourceChips, RUNTIME_PHASE_STATUS, runtimeDetailsHtml,
+      STATUS_ONLY_RUNTIME_PHASES, resourceChips, RUNTIME_PHASE_STATUS, runtimeDetailsHtml,
       subagentLiveHtml, subagentRunCard, turnArtifactDisplay,
     } = dependencies;
 
@@ -307,7 +307,7 @@ export default (() => {
       const state = String(status?.state || "");
       const member = `${String(status.title || status.resident_id || "成员")}${familyRelayRoute(status)}`;
       const phase = String(status.work_phase || "");
-      const phaseLabel = PRE_PROVIDER_RUNTIME_PHASES.has(phase) ? RUNTIME_PHASE_STATUS[phase]?.label || "" : "";
+      const phaseLabel = STATUS_ONLY_RUNTIME_PHASES.has(phase) ? RUNTIME_PHASE_STATUS[phase]?.label || "" : "";
       const stopping = status.work_state === "stopping";
       const button = (action, label, unavailable = "", title = "") => window.PortalI18n.html`<button class="portalButton is-compact familyRequestAction" type="button" data-portal-message-action="${action}"${unavailable ? ' disabled data-action-unavailable="true"' : ""}${unavailable || title ? ` title="${escapeHtml(unavailable || title)}"` : ""}>${escapeHtml(label)}</button>`;
       let label = "";
@@ -373,7 +373,6 @@ export default (() => {
           live: !stopping,
           formatTime: value => window.PortalUI?.formatDateTime?.(value, { style: "compact" }) || String(value || ""),
           assistantName: String(status.title || "成员"),
-          emptyLiveHtml: window.PortalI18n.html`<div class="paneNote">${escapeHtml(member)} 已开始处理，等待活动事件。</div>`,
         });
       } else if (state === "completed" && status.routing_retry_at) {
         label = window.PortalI18n.t("已恢复并完成");

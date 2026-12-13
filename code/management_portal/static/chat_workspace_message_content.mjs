@@ -125,10 +125,10 @@ export default (() => {
 
   function runtimeActivityPhase(details, live = false, requestedPhase = "") {
     const requested = String(requestedPhase || "").trim().toLowerCase();
-    const canonicalPhase = ["starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota", "stopping", "family_routing", "family_waiting"].includes(requested)
+    const canonicalPhase = ["starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota", "finalizing", "stopping", "family_routing", "family_waiting"].includes(requested)
       ? requested
       : "";
-    if (!live || canonicalPhase === "stopping") return canonicalPhase;
+    if (!live || canonicalPhase === "stopping" || canonicalPhase === "finalizing") return canonicalPhase;
     const items = Array.isArray(details) ? details : [];
     const latest = items.length && items[items.length - 1] && typeof items[items.length - 1] === "object"
       ? items[items.length - 1]
@@ -334,6 +334,7 @@ export default (() => {
       waiting_capacity: { label: window.PortalI18n.t("等待 Worker/账号并发容量"), className: "waitingCapacity" },
       waiting_dispatch: { label: window.PortalI18n.t("等待账号派发间隔"), className: "waitingCapacity" },
       waiting_quota: { label: window.PortalI18n.t("自动任务已暂停：账号额度已用尽、达到配置的保护阈值或尚未确认"), className: "waitingCapacity" },
+      finalizing: { label: window.PortalI18n.t("正在收尾"), className: "finalizing" },
       stopping: { label: window.PortalI18n.t("正在停止当前任务"), className: "stopping" },
       reconnecting: { label: window.PortalI18n.t("正在重新连接"), className: "reconnecting" },
       compacting: { label: window.PortalI18n.t("正在压缩上下文"), className: "compacting" },
@@ -342,11 +343,12 @@ export default (() => {
       family_waiting: { label: window.PortalI18n.t("已转交成员，等待成员开始处理"), className: "waitingCapacity" },
     });
 
-    const PRE_PROVIDER_RUNTIME_PHASES = new Set([
+    const STATUS_ONLY_RUNTIME_PHASES = new Set([
       "starting_session",
       "waiting_capacity",
       "waiting_dispatch",
       "waiting_quota",
+      "finalizing",
       "family_routing",
       "family_waiting",
     ]);
@@ -812,7 +814,7 @@ export default (() => {
 
     return Object.freeze({
       residentHandoffCards, residentHandoffParts, renderResidentHandoffs, parseForwardReference,
-      requireImageEditor, runtimeStatusLabel, RUNTIME_PHASE_STATUS, PRE_PROVIDER_RUNTIME_PHASES,
+      requireImageEditor, runtimeStatusLabel, RUNTIME_PHASE_STATUS, STATUS_ONLY_RUNTIME_PHASES,
       runtimeActivityPhase, runtimePhaseStatusHtml, runtimeDetailsHtml, responseSourcesHtml,
       requestWorkspacePreview, bindResponseSourcePaths, messageAttachmentRefHtml,
       resourceSupportsTextPreview, loadResourcePreview, bindResourceChips,

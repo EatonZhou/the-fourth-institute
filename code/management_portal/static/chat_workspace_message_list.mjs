@@ -8,7 +8,7 @@ export default (() => {
     "messageContextRefsHtml", "messageFoldBodyHtml", "foldPolicy",
     "messageInstanceKey", "messageNodeKey", "messageQuoteHtml", "messageRenderKey",
     "messageRole", "messageSenderIdentity", "messageSystemPresentation", "messageTitle",
-    "normalizeMessageStream", "PRE_PROVIDER_RUNTIME_PHASES", "renderMarkdownWithAttachmentRefs",
+    "normalizeMessageStream", "STATUS_ONLY_RUNTIME_PHASES", "renderMarkdownWithAttachmentRefs",
     "renderResidentHandoffs", "residentHandoffParts", "responseSourcesHtml",
     "runtimeDetailsHtml", "runtimePhaseStatusHtml", "subagentLiveHtml", "nativePlanLiveHtml",
   ]);
@@ -201,7 +201,7 @@ export default (() => {
       messageFoldBodyHtml, foldPolicy, messageInstanceKey,
       messageNodeKey, messageQuoteHtml, messageRenderKey, messageRole, messageSenderIdentity,
       messageSystemPresentation, messageTitle, normalizeMessageStream,
-      PRE_PROVIDER_RUNTIME_PHASES, renderMarkdownWithAttachmentRefs, renderResidentHandoffs,
+      STATUS_ONLY_RUNTIME_PHASES, renderMarkdownWithAttachmentRefs, renderResidentHandoffs,
       residentHandoffParts, responseSourcesHtml, runtimeDetailsHtml, runtimePhaseStatusHtml,
       subagentLiveHtml, nativePlanLiveHtml,
     } = dependencies;
@@ -565,7 +565,7 @@ export default (() => {
         runtimeLive: live,
         runtimePhase: options.runtimePhase,
       });
-      const showRuntimeActivity = !PRE_PROVIDER_RUNTIME_PHASES.has(stream.runtimePhase)
+      const showRuntimeActivity = !STATUS_ONLY_RUNTIME_PHASES.has(stream.runtimePhase)
         && (stream.runtimeLive || stream.runtimeDetails.length);
       const activity = stream.runtimeDetails.filter(item => item.kind !== "assistant_preview");
       const preview = showRuntimeActivity && stream.runtimeLive
@@ -584,7 +584,7 @@ export default (() => {
             live: stream.runtimeLive,
             formatTime: options.formatTime,
             assistantName: options.assistantName,
-            emptyLiveHtml: preview ? "" : options.emptyLiveHtml || window.PortalI18n.html`<div class="paneNote">${escapeHtml(options.assistantName || "Agent")} 已开始运行，等待活动事件。</div>`,
+            emptyLiveHtml: preview ? "" : options.emptyLiveHtml,
           })}
         </article>`
         : "";

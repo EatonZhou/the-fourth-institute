@@ -61,7 +61,7 @@ INPUT_STATES = TERMINAL_INPUT_STATES | {"queued", "running"}
 WORK_STATES = frozenset({"idle", "queued", "running", "stopping", "finalization_failed"})
 
 
-WORK_PHASES = frozenset({"starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota"})
+WORK_PHASES = frozenset({"starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota", "finalizing"})
 
 
 INTAKE_STATES = frozenset({"open", "closed"})
@@ -553,6 +553,8 @@ def normalized_state(
             raise ValueError(f"Unsupported Resident work_phase: {work_phase}")
         work_phase = ""
     if work_phase in {"waiting_capacity", "waiting_dispatch", "waiting_quota"} and work_state != "queued":
+        work_phase = ""
+    if work_phase == "finalizing" and work_state != "running":
         work_phase = ""
     if work_phase == "starting_session" and work_state not in {"queued", "running"}:
         work_phase = ""

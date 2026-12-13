@@ -261,9 +261,14 @@ def test_applied_completion_projects_completed_input_and_idle_resident(
         "completion_applied_execution_id": execution_id,
      "submitted_at": "2026-10-14T00:00:00Z"}
 
+    pending = {**job, "execution_terminal_status": "completed"}
+    pending.pop("completion_applied_at")
+    resident_execution_work.publish_conversation_state(resident_record, pending)
+    assert repository.published_state(resident_id)["work_phase"] == "finalizing"
     resident_execution_work.publish_conversation_state(resident_record, job)
 
     projection = repository.current_projection(resident_id)
+    assert "work_phase" not in projection["state"]
     assert projection["state"]["work_state"] == "idle"
     assert repository.input_state(resident_id, message_id)["state"] == "completed"
 
@@ -305,6 +310,7 @@ def test_terminal_execution_snapshot_waits_for_resident_delivery(
     )
 
     projection = repository.current_projection(resident_id)
+    assert projection["state"]["work_phase"] == "finalizing"
     assert projection["state"]["work_state"] == "running"
     assert repository.input_state(
         resident_id,
@@ -449,6 +455,7 @@ def test_terminal_execution_snapshot_latches_provider_status_until_delivery(
     )
 
     projection = repository.current_projection(resident_id)
+    assert projection["state"]["work_phase"] == "finalizing"
     assert projection["state"]["work_state"] == "running"
     assert projection["activities"] == []
     assert repository.input_state(

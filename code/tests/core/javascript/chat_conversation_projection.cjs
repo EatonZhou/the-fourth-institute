@@ -345,6 +345,29 @@ async function eventProjectionBudget() {
   assert.equal(w.document.querySelector(selector),null);
   send(16,'resident.queue.changed',{queue:{items:[{message_id:'budget0'}]}});
   assert.equal(panel.detail.messages.find(m=>m.id==='budget0').input_delivery,'queued');
+  // Completed provider, result still being delivered, another input waiting.
+  const runtime = () => w.document.querySelector('[data-message-key="__runtime__"]');
+  const phase = () => w.document.querySelector('[data-message-key="__runtime_phase__"]');
+  const change = (cursor, work_state, work_phase = '') => send(cursor,'resident.state.changed',
+    {state:{work_state,work_phase,queued_count:1}, controls});
+  change(17,'running');
+  send(null,'resident.activity.changed',{activities:[]},true);
+  assert.ok(runtime(), 'a real start remains visible before the first event');
+  assert.doesNotMatch(runtime().textContent, /已开始运行|等待活动事件/);
+  change(18,'running','finalizing');
+  assert.match(phase().textContent, /正在收尾/);
+  assert.equal(runtime(), null);
+  send(null,'resident.activity.changed',{activities:[{kind:'compact',status:'running'}]},true);
+  assert.match(phase().textContent, /正在收尾/, 'late activity cannot reopen a finished provider');
+  send(null,'resident.activity.changed',{activities:[]},true);
+  assert.equal(runtime(), null);
+  change(19,'queued');
+  assert.equal(phase(), null);
+  assert.equal(runtime(), null);
+  change(20,'running');
+  assert.ok(runtime(), 'next turn can start');
+  change(21,'idle');
+  assert.equal(runtime(), null);
   last.snapshot.messages[0].content_parts[0].text='subscriber changed';
   assert.equal(sub.snapshot().messages[0].content_parts[0].text,'history 0','emissions remain isolated from store');
   sub.destroy();panel.destroy();w.JSON.stringify=stringify;
