@@ -140,6 +140,10 @@ def run(instance, *, prepare, child, observe, base_python=None, offline=False, p
             for code in sorted({Path(r['code_root']) for r in instance.deployments.values()}):
                 prepare(code, base_python=base_python, offline=offline)
         services.verify_definitions(instance, exact=False)
+        # Updating a stopped instance still needs PostgreSQL for domain planning.
+        # Restore its owned definitions before the preflight attempts to start it;
+        # otherwise an instance whose launchd/unit file is missing cannot recover.
+        services.install_definitions(instance)
         # Domain inspection needs its database, even on a stopped instance.
         if control.status(services.unit_name(instance, 'postgres'))['active'] != 'active':
             control.start(services.unit_name(instance, 'postgres'))
