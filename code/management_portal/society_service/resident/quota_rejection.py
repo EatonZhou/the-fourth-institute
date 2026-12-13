@@ -1,6 +1,7 @@
 """Retain the accepted input and retry its quota gate against account observations."""
 import time
 
+from management_portal.execution.accounts.quota import model_quota_recovered
 from management_portal.execution.quota_reset_time import reset_epoch_seconds
 
 from .. import background_tasks as tasks
@@ -141,15 +142,18 @@ def _recover(payload, *, release_only):
     observed = reset_epoch_seconds(quota.get("observed_at"))
     route_changed = (account and (payload["provider"], payload["route"]) !=
                      (account["provider"], account.get("backend_route_id") or "") and payload["route"])
+    model = (current.get("execution_settings") or {}).get("model")
     if account and observer._observed_intake(account, now) == "open" and (
-            route_changed or (observed and rejected and observed > rejected and quota.get("fresh")) or
+            route_changed or model_quota_recovered(account, model, rejected_at=rejected, now=now) or
+            (observed and rejected and observed > rejected and quota.get("fresh")) or
             any(value and rejected and rejected < value <= now for value in resets)):
         with record_domain.state_lock(rid):
             record = record_domain.find_resident(rid)
             if not record or record.get("intake_transition_id") != payload["transition"]:
                 return
             latest_binding = backend.session_record(record)
-            if latest_binding != binding or resolve(record, latest_binding) != account_id:
+            if (latest_binding != binding or resolve(record, latest_binding) != account_id
+                    or (record.get("execution_settings") or {}).get("model") != model):
                 return 1  # Retry the still-owned rejection against the new route.
             input_queue_domain.commit_resident_intake_state(record, "open")
         wake_execution_binding(rid)

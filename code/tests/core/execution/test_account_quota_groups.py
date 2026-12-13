@@ -134,3 +134,35 @@ def test_antigravity_uses_native_sections_to_keep_model_pools_independent():
     assert [w["quota_group"] for w in windows] == [
         "Gemini Models", "Gemini Models", "Gemini 4 Argon", "Claude and GPT models"]
     assert [w["remaining_percent"] for w in windows] == [100, 0, 50, 0]
+
+
+def test_native_quota_recovery_requires_new_positive_windows_for_the_selected_model():
+    """Antigravity 的用量拒绝须由同模型组的新读数恢复。"""
+    from management_portal.execution.accounts.quota import model_quota_recovered
+
+    weekly = dict(quota_group="Gemini Models", observed_at=101, remaining_percent=100, resets_at=400)
+    short = dict(weekly, resets_at=250)
+    shared = dict(weekly, quota_group="Claude and GPT models", remaining_percent=0)
+    special = dict(weekly, quota_group="Gemini 4 Argon", remaining_percent=0)
+    account = dict(provider="antigravity", status="ok", quota_reserve={},
+                   rate_limits=[weekly, short, shared, special])
+
+    def recovered(model="gemini-4-neon-high", **changes):
+        return model_quota_recovered({**account, **changes}, model, rejected_at=100, now=200)
+
+    assert recovered()
+    assert not recovered("gemini-4-argon-high")
+    assert not recovered("claude-opus")
+    assert not recovered("gpt-5")
+    assert not recovered("")
+    assert not recovered("unknown")
+    assert not recovered(enabled=False)
+    assert not recovered(status="unavailable")
+    assert not recovered(provider="codex")
+    assert not recovered(quota_reserve={"used_up": True})
+    assert not recovered(rate_limits=[shared, special])
+    for invalid in (dict(observed_at=100), dict(observed_at=201), dict(observed_at=None),
+                    dict(remaining_percent=0), dict(remaining_percent=None), dict(remaining_percent=True),
+                    dict(stale=True), dict(resets_at=200), dict(resets_at="invalid")):
+        assert not recovered(rate_limits=[weekly, {**short, **invalid}, shared]), invalid
+    assert recovered("claude-opus", rate_limits=[dict(shared, remaining_percent=1)])

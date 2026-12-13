@@ -1,9 +1,12 @@
 """Shared quota freshness and Close policy for all execution accounts."""
 import math
+import re
 import time
 from typing import Any
 
 from ..contracts import BINDING_RE
+from ..quota_reset_time import reset_epoch_seconds
+from .selection import available
 from ..providers.declarations import DECLARATIONS
 
 RESERVE_PERCENT = 2.0
@@ -64,6 +67,45 @@ def normalize_credits_scope(scope):
 
 def finite_number(value):
     return type(value) in (int, float) and math.isfinite(value)
+
+
+def model_quota_recovered(account, model, *, rejected_at, now):
+    """A native pool reading can release a rejection, never set an account-wide threshold."""
+    if (account.get("provider") != "antigravity" or account.get("quota_reserve")
+            or not rejected_at or not available(account) or account.get("status") != "ok"):
+        return False
+    # Antigravity reports independent model pools. A named subpool such as
+    # Gemini 4 Argon takes precedence over the general Gemini bucket.
+    def words(value):
+        return re.findall(r"[a-z0-9]+", str(value or "").lower())
+
+    tokens = words(model)
+    if not tokens:
+        return False
+    pools = {}
+    for window in account.get("rate_limits") or []:
+        if isinstance(window, dict) and window.get("quota_group"):
+            group = tuple(words(window["quota_group"]))
+            pools.setdefault(group, []).append(window)
+    group = max((key for key in pools if len(key) > 1 and list(key) == tokens[:len(key)]),
+                key=len, default=None)
+    if not group:
+        if tokens[0] == "gemini":
+            group = ("gemini", "models")
+        elif tokens[0] in {"claude", "gpt"}:
+            group = ("claude", "and", "gpt", "models")
+    windows = pools.get(group)
+    if not windows:
+        return False
+    for window in windows:
+        observed = reset_epoch_seconds(window.get("observed_at"))
+        remaining = window.get("remaining_percent")
+        reset = reset_epoch_seconds(window.get("resets_at"))
+        if (window.get("stale") or not observed or not rejected_at < observed <= now
+                or not finite_number(remaining) or not 0 < remaining <= 100
+                or (window.get("resets_at") is not None and (not reset or reset <= now))):
+            return False
+    return True
 
 
 def close_threshold(account, sample, setting=None):

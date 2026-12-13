@@ -238,3 +238,35 @@ def test_unrelated_transition_is_left_alone(rejected):
     input_queue_domain.commit_resident_intake_state(record, "closed")
     assert quota_rejection.recover(f.task["task_id"], f.task["payload"]) is None
     assert f.calls == []
+
+
+def test_native_usage_after_rejection_wakes_original_queue_without_switching(rejected, monkeypatch):
+    """真实拒绝后按原消息恢复，其他模型组仍耗尽不阻塞当前模型。"""
+    from management_portal.society_service import lifecycle
+    from management_portal.society_service.resident import execution_work
+    from management_portal.execution.quota_reset_time import reset_epoch_seconds
+
+    f = rejected
+    record = _record(f.rid)
+    record["backend"] = "antigravity"
+    record["execution_settings"].update(model="gemini-4-neon-high", auto_switch_on_quota=False)
+    records.save_resident_record(record, commit_configuration=True)
+    f.task["payload"]["provider"] = "antigravity"
+    rejected_at = reset_epoch_seconds(f.task["payload"]["rejected_at"])
+    window = dict(quota_group="Gemini Models", remaining_percent=100, observed_at=rejected_at)
+    f.accounts[:] = [dict(account_id="antigravity_one", backend_route_id="one", provider="antigravity",
+                          status="ok", quota_reserve={}, rate_limits=[
+                              window, dict(window, quota_group="Claude and GPT models", remaining_percent=0)])]
+    wakes = []
+    monkeypatch.setattr(lifecycle, "wake_execution_binding", wakes.append)
+    def waiting():
+        return [item["user_message_id"] for item in execution_work.read(_record(f.rid))["queue"]]
+    original = waiting()
+    assert original[0] == f.mid
+    assert recover(f) == 60
+    assert not wakes and _record(f.rid)["intake_open"] is False
+    window["observed_at"] += 1
+    assert recover(f) is None
+    assert _record(f.rid)["intake_open"] is True
+    assert recover(f) is None
+    assert wakes == [f.rid] and not f.calls and waiting() == original
