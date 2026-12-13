@@ -8,7 +8,7 @@ export default (() => {
   // Lineage from the workbench.
   const DEPENDENCIES = Object.freeze([
     "$id", "activeChatTargetId", "beginChatWorkspaceNavigation", "clearDeletedLineageLocation",
-    "clearDeletedResidentLocation", "closeNavigationFlyout", "commitChatTarget", "currentAgentChatPanel",
+    "closeNavigationFlyout", "commitChatTarget", "currentAgentChatPanel",
     "currentChatTarget", "currentLineageWorkbench", "derivedResidentForSidebar",
     "dismissRecentAgentSession", "esc", "firstAvailableResidentChatTarget",
     "handleResidentCardClick", "handleResidentMemberCardAction", "isFavoriteAgent",
@@ -21,7 +21,7 @@ export default (() => {
     "residentService", "removeDeletedResidentSurfaces", "selectDerivedResident",
     "selectedResidentId", "selectResident", "societyService", "state", "syncChatTargetLocation",
     "syncLineageHatgPanel", "syncSelectedResidentSurface", "unavailableResidentBindings",
-    "writeLastSelection", "writeLineageUiState",
+    "writeLastSelection",
   ]);
 
   function residentMemberMenuKey(residentId, derivedResidentId) {
@@ -73,7 +73,7 @@ export default (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchCardMenus is missing: ${missing.join(", ")}`);
     const {
       $id, activeChatTargetId, beginChatWorkspaceNavigation, clearDeletedLineageLocation,
-      clearDeletedResidentLocation, closeNavigationFlyout, commitChatTarget, currentAgentChatPanel, currentChatTarget,
+      closeNavigationFlyout, commitChatTarget, currentAgentChatPanel, currentChatTarget,
       currentLineageWorkbench, derivedResidentForSidebar, dismissRecentAgentSession, esc,
       firstAvailableResidentChatTarget, handleResidentCardClick, handleResidentMemberCardAction,
       isFavoriteAgent, isLineageLeaderResident, isPersonalAmaResident,
@@ -85,7 +85,7 @@ export default (() => {
       residentExactId, residentService, removeDeletedResidentSurfaces, selectDerivedResident,
       selectedResidentId, selectResident, societyService, state, syncChatTargetLocation,
       syncLineageHatgPanel, syncSelectedResidentSurface, unavailableResidentBindings,
-      writeLastSelection, writeLineageUiState,
+      writeLastSelection,
     } = dependencies;
 
     let agentFloatingMenuOverlay = null;

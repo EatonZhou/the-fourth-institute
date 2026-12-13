@@ -8,14 +8,14 @@ export default (function () {
   // pane, and the tabs the caller may open.
 
   const DEPENDENCIES = Object.freeze([
-    "$", "allows", "me", "panelState", "portalAdmin", "root",
+    "allows", "me", "portalAdmin", "root",
   ]);
 
   function createLayout(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalManagementLayout is missing: ${missing.join(", ")}`);
     const {
-      $, allows, me, panelState, portalAdmin, root,
+      allows, me, portalAdmin, root,
     } = dependencies;
 
     const entries = new Map();
@@ -48,7 +48,7 @@ export default (function () {
     tabs.querySelector('[data-management-tab="instances"]').hidden = !portalAdmin;
 
     return {
-      entries, executionSection, tabs,
+      entries, executionSection,
     };
   }
 

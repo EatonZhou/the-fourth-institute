@@ -61,11 +61,11 @@ def _lineage_summary(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _engaged_conversation_records(
+def list_resident_mailbox_identities(
     resident_ids: Iterable[str],
     actor: str,
 ) -> list[dict[str, Any]]:
-    """Return visible identity facts for Residents engaged by the actor."""
+    """Project visible identities for conversation rows and pre-conversation pins."""
 
     requested = list(dict.fromkeys(
         str(resident_id or "").strip()
@@ -132,7 +132,7 @@ def _list_actor_conversation_records(
         ]
     )
     with resident_lineage.access_snapshot_scope():
-        residents = _engaged_conversation_records(
+        residents = list_resident_mailbox_identities(
             requested,
             actor_id,
         )
@@ -196,7 +196,7 @@ def list_resident_conversation_activity(
                     if resident_id not in hidden or instant(at) > hidden[resident_id]
                 ]
                 with resident_lineage.access_snapshot_scope():
-                    residents.extend(_engaged_conversation_records(shown, actor_id))
+                    residents.extend(list_resident_mailbox_identities(shown, actor_id))
                 next_token = page["next_page_token"]
                 if len(residents) >= size or not next_token:
                     break

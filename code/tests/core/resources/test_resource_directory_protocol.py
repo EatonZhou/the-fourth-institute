@@ -12,6 +12,51 @@ from management_portal.resources.registry_store import get_registry_store
 from tests.support.resource_identity_backend_test_support import _make_repo
 
 
+def test_scan_prunes_nested_exclusions_and_checks_only_possible_markers(tmp_path, monkeypatch):
+    excluded = tmp_path / 'excluded'
+    nested = excluded / 'child'
+    nested.mkdir(parents=True)
+    (nested / '.git').mkdir()
+    ordinary = tmp_path / 'ordinary'
+    ordinary.mkdir()
+    sibling = tmp_path / 'excluded-sibling'
+    sibling.mkdir()
+    marker = sibling / '.git'
+    marker.write_text('invalid gitfile')
+    probes = []
+    original = Path.stat
+
+    def stat(path, *args, **kwargs):
+        if path.name == '.git':
+            probes.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'stat', stat)
+    checkouts, errors = repos.discover_git_checkouts([tmp_path, nested], excluded_roots=[excluded])
+    assert checkouts == []
+    assert [item['path'] for item in errors] == [str(marker)]
+    assert set(probes) == {marker}
+
+
+def test_repeat_registration_uses_matched_id_without_reloading_collection(tmp_path, monkeypatch):
+    root = tmp_path / 'checkout'
+    root.mkdir()
+    repos.initialize_git_checkout(root)
+    first = repos.register_repo_checkout(root)
+    store = get_registry_store()
+    original = store.documents
+    reads = []
+
+    def documents(collection):
+        if collection == repos.REPO_COLLECTION:
+            reads.append(collection)
+        return original(collection)
+
+    monkeypatch.setattr(store, 'documents', documents)
+    assert repos.register_repo_checkout(root) == first
+    assert len(reads) <= 1
+
+
 def test_repo_scan_records_owner_and_delete_is_durable(tmp_path):
     root = tmp_path / 'repo'
     _make_repo(root, 'https://example.invalid/protocol.git')

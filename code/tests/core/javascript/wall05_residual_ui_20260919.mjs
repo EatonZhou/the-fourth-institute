@@ -11,7 +11,7 @@ const spans = [];
 // Follow the native page's module entrypoints to find the declarations the
 // VM exercises. The declarations can live in either entry or a module part.
 const PARTS = {
-  lineage: /^lineage_workbench(?:_[a-z_]+)?\.m?js$/,
+  lineage: /^lineage_(?:workbench(?:_[a-z_]+)?|chat_start)\.m?js$/,
   chat: /^(?:chat_workspace_[a-z_]+|portal_chat_workspace)\.m?js$/,
 };
 const pageScripts = new Set();
@@ -23,6 +23,7 @@ function collectScript(file) {
   const text = fs.readFileSync(new URL(file, sourceRoot), "utf8");
   for (const [, peer] of text.matchAll(/^import [^;\n]+? from ["']\.\/([a-z_]+\.m?js)["'];/gm)) collectScript(peer);
 }
+if (!resetSelected) collectScript("lineage_workbench.mjs");
 if (resetSelected) {
   for (const file of chatModules.chatWorkspaceScripts()) pageScripts.add(file);
 } else {
@@ -70,8 +71,7 @@ vm.runInContext(fs.readFileSync(new URL("portal_text.js", sourceRoot), "utf8"), 
 
 if (!resetSelected) {
   for (const name of ["whichResidentPanelHtml", "compactWhichResidentResult",
-    "persistWhichResidentState", "restoreWhichResidentState", "initialResidentIdFromUrl",
-    "initialLineageIdFromUrl", "syncChatTargetLocation"]) {
+    "persistWhichResidentState", "restoreWhichResidentState", "readNavigation", "syncChatTargetLocation"]) {
     vm.runInContext(extract("lineage", name), context);
   }
 }
@@ -118,8 +118,8 @@ const cases = {
     assert.match(context.whichResidentPanelHtml(), /没有足够匹配/);
   },
   navigation() {
-    assert.equal(context.initialResidentIdFromUrl(), "old");
-    assert.equal(context.initialLineageIdFromUrl(), "lineage_old");
+    assert.equal(context.readNavigation().residentId, "old");
+    assert.equal(context.readNavigation().lineageId, "lineage_old");
     context.syncChatTargetLocation({ kind: "resident", id: candidate.resident_id, lineage_id: candidate.lineage_id });
     const target = new URL(saved[0], "http://fixture.invalid");
     assert.equal(target.searchParams.get("resident"), candidate.resident_id);

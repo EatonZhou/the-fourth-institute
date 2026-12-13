@@ -96,3 +96,70 @@ def test_latest_input_uses_database_time_and_updates_between_batches():
     assert updated["cursor"] == 18
     assert updated["state"]["intake_state"] == "closed"
     assert updated["state"] == repository.states([rid])[rid]
+
+
+def test_mailbox_conversation_metadata(tmp_path, monkeypatch):
+    """计数、签名、活动与摘要只需信封元数据，保留成员范围和不同的过滤条件。"""
+    import hashlib
+    from management_common.canonical_json import canonical_json
+    from tests.support.conversation_projection_authority_test_support import _message, _repository, RESIDENT
+
+    repo = _repository(tmp_path)
+    store = repo.state_store
+    other = "resident_bbbbbbbbbbbb"
+    store.database.write(lambda connection: _create_resident(connection, other))
+    actor = "sample_admin"
+    early, late = "2026-09-01T00:00:00Z", "2026-09-01T00:00:01Z"
+    relay = other + "/message/msg_" + "a" * 32
+    for rid, message in [
+        (other, _message("other", "another", late)),
+        (RESIDENT, {**_message("first", "body", early), "author_id": "@SAMPLE_ADMIN"}),
+        (RESIDENT, {**_message("copy", "relay", late), "business_ref": relay}),
+        (RESIDENT, _message("answer", "reply", late, "assistant")),
+    ]:
+        store.mailbox_accept(rid, message)
+    ids = [RESIDENT, RESIDENT]
+    entries = store.mailbox_entries(ids)
+    facts = sorted([e["message_id"], e["place"], e["updated_at"]] for e in entries)
+    base = repo.agent_data.chat_signatures(ids).get(RESIDENT, "")
+    expected = hashlib.sha256(canonical_json([base, facts]).encode()).hexdigest()
+    from management_portal.society_service.lineage import data_mailbox
+
+    def forbid_body(*args):
+        raise AssertionError("Activity read decoded a mailbox message")
+
+    monkeypatch.setattr(data_mailbox, "_decode_mailbox_message", forbid_body)
+    assert repo.signatures(ids) == {RESIDENT: expected}
+    assert repo.user_message_counts(ids) == {RESIDENT: 2}
+    summary = repo.conversation_summaries(ids, actor, excluded_business_ref=r"^resident_")[RESIDENT]
+    assert summary["user_message_count"] == 1
+    assert summary["last_user_actor"] == "@SAMPLE_ADMIN"
+    assert summary["actor_request_ids"] == ["first"]
+    assert summary["last_user_message_at"] == early
+    assert repo.actor_activity(actor, ids) == {RESIDENT: early}
+    assert list(repo.actor_activity(actor)) == [other, RESIDENT]
+
+
+def test_batch_projection_uses_joined_live_identities(monkeypatch):
+    """同批读取区分只有历史与只有身份的成员，单独读取仍可查看保留的历史。"""
+    repo, (live,) = _population(1)
+    retained, empty = "resident_cccccccccccc", "resident_dddddddddddd"
+    db = repo.state_store.database
+    with db.transaction() as connection:
+        _create_resident(connection, empty)
+        connection.execute("INSERT INTO conversation_states (resident_id, cursor) VALUES (%s, 23)", (retained,))
+    assert repo.current_projection(retained)["cursor"] == 23
+    statements = []
+    read = db.read
+
+    @contextmanager
+    def measure():
+        with read() as connection:
+            yield QueryGuard(connection, statements=statements)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "read", measure)
+        batch = repo.current_projections([empty, retained, live, empty])
+    assert list(batch) == [empty, live]
+    assert batch[empty]["cursor"] == 0 and batch[live]["cursor"] == 17
+    assert len(statements) == 1

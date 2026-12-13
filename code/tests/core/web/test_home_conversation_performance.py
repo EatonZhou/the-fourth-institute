@@ -54,11 +54,11 @@ def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch,
     for rid in ids[:10]:
         web_inbox.conversation_read_state.set_pinned(actor, "resident:" + rid, True)
     redundant = []
-    original = web_inbox._agent_conversation_entries
+    original = web_inbox.agent_conversation_index_backend.build_entries
     def track(actor, resident_ids=None):
         redundant.extend(resident_ids or [])
-        return original(actor, resident_ids)
-    monkeypatch.setattr(web_inbox, "_agent_conversation_entries", track)
+        return original(actor, resident_ids=resident_ids)
+    monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", track)
     avatar_reads = 0
     execute = PostgresConnection.execute
 
@@ -135,7 +135,7 @@ def test_global_summary_counts_page_once_and_adds_only_visible_older_rows(monkey
     monkeypatch.setattr(index, "build_entries_page", lambda *a, **kw: {
         "entries": head, "paged": True, "next_page_token": "older",
     })
-    monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda who: [])
+    monkeypatch.setattr(web_inbox.mailbox_sources, "entries", lambda who: [])
     for rid in (ids[0], visible, muted, hidden, cleared):
         web_inbox.conversation_read_state.set_read(actor, "resident:" + rid, unread_value=True)
     web_inbox.conversation_read_state.set_muted(actor, "resident:" + muted, True)
@@ -179,14 +179,15 @@ def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):
     monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries_page",
         lambda who, **options: {"entries": [_entry(on_page)], "paged": True,
                                "page_size": 1, "next_page_token": "older-page"})
-    monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda who: [])
+    monkeypatch.setattr(web_inbox.mailbox_sources, "entries", lambda who: [])
     calls = []
-    def pinned(who, ids):
+    def pinned(who, resident_ids):
+        ids = resident_ids
         calls.append((who, set(ids)))
         # The authorized source confirms absent/forbidden targets by omission,
         # while a visible node with no Chat still has its pin entry.
         return [_entry(rid) for rid in ids if rid in {older, no_chat}]
-    monkeypatch.setattr(web_inbox, "_agent_conversation_entries", pinned)
+    monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", pinned)
     monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "unread_resident_entries",
         lambda who, state, **kwargs: [])
     result = web_inbox._agent_conversation_payload(actor, page_size=1)
@@ -203,9 +204,73 @@ def test_complete_mailbox_ignores_receipts_without_a_list_row(monkeypatch):
     rows = {f"resident:resident_{i:012x}": {"unread": True, "read_revision": i} for i in range(9)}
     monkeypatch.setattr(web_inbox.reads, "mailbox_state", lambda actor, keys: {"rows": rows, "pinned_keys": []})
     monkeypatch.setattr(index, "build_entries_page", lambda *args, **kw: {"entries": [], "paged": True, "next_page_token": ""})
-    monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda actor: [])
+    monkeypatch.setattr(web_inbox.mailbox_sources, "entries", lambda actor: [])
     monkeypatch.setattr(index, "unread_resident_entries", lambda *args, **kw: pytest.fail("complete list has no off-page entries"))
     for _ in range(2):
         result = web_inbox._agent_conversation_payload("viewer")
         assert result["entries"] == result["mailbox_summary"]["entries"] == []
         assert result["unread_count"] == 0
+
+
+def test_mailbox_projects_only_unique_display_rows(monkeypatch):
+    """会话列表只为可展示且尚未读取的 Resident 批量查询状态。"""
+    from management_portal.web.views import conversation_index_projection as projection
+
+    calls = []
+    at = "2026-10-01T00:00:00Z"
+    def states(actor, ids):
+        calls.append(ids)
+        return {rid: {"cursor": 9} for rid in ids}
+    monkeypatch.setattr(projection, "resident_state_snapshots", states)
+    monkeypatch.setattr(projection, "get_avatars", lambda ids: {rid: {} for rid in ids})
+    payload = {"residents": [
+        {"resident_id": "a", "actor_addressed_at": at, "family_residents_preview": [
+            {"resident_id": "b", "actor_last_user_message_at": at},
+            {"resident_id": "silent"},
+            {"resident_id": "c", "actor_last_user_message_at": at},
+        ]},
+        {"resident_id": "b", "actor_last_user_message_at": at},
+        {"resident_id": "empty"},
+    ]}
+    rows = projection.resident_entries("viewer", payload, known_states={"a": {"cursor": 7}})
+    assert calls == [["c", "b"]]
+    assert [(row["resident_id"], row["cursor"]) for row in rows] == [("a", 7), ("c", 9), ("b", 9)]
+
+
+def test_pins_without_conversations_use_batch_projections(monkeypatch):
+    """未交谈的置顶项共用三次批量读取，不读取工作区或发送权限。"""
+    from management_portal.web.views import conversation_index_projection as projection
+
+    calls = []
+    ids = [f"resident_{i:012x}" for i in range(50)]
+    def identities(targets, actor):
+        calls.append(("identity", actor, len(targets)))
+        return [{"resident_id": rid, "title": rid} for rid in targets[:-1]]
+    def states(targets, actor):
+        calls.append(("state", actor, len(targets)))
+        return {"items": [{"resident_id": rid, "cursor": 7} for rid in targets]}
+    def avatars(targets):
+        result = {rid: {} for rid in targets}
+        calls.append(("avatar", len(result)))
+        return result
+    api = SimpleNamespace(list_resident_mailbox_identities=identities, get_resident_list_states=states)
+    monkeypatch.setattr(projection, "get_society_service", lambda: SimpleNamespace(resident=api))
+    monkeypatch.setattr(projection, "get_avatars", avatars)
+    rows = projection.resident_pin_entries("viewer", ids)
+    assert [row["resident_id"] for row in rows] == ids[:-1]
+    assert calls == [("identity", "viewer", 50), ("state", "viewer", 49), ("avatar", 49)]
+
+
+def test_real_pin_projection_skips_workspace_and_send_controls(monkeypatch, tmp_path, request):
+    """用隔离的已登记节点核对置顶展示无需发送权限和工作区。"""
+    from management_portal.society_service.resident import protocol
+    from management_portal.web.views import conversation_index_projection as projection
+
+    actor, ids = _conversations(monkeypatch, tmp_path, request, 4)
+    def unexpected(*args, **kwargs):
+        pytest.fail("Mailbox rows must not assemble a Resident workspace or send controls")
+    monkeypatch.setattr(protocol, "_workspace_views", unexpected)
+    monkeypatch.setattr(protocol, "_with_conversation_controls", unexpected)
+    rows = projection.resident_pin_entries(actor, [*ids, "resident_eeeeeeeeeeee"])
+    assert [row["resident_id"] for row in rows] == ids
+    assert all(row["title"] == row["resident_id"] and row["resident_id"] in row["url"] for row in rows)

@@ -715,7 +715,7 @@ export default (() => {
     }
 
     return {
-      loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt, renderNodeMenuSession,
+      loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt,
     };
   }
 

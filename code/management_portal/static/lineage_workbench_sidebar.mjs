@@ -134,10 +134,9 @@ export default (() => {
       derivedResidentForSidebar, favoriteLineageRootByResidentId, isFavoriteAgent, isFavoriteLineageSidebarItem,
       isPersonalAmaResident, knownUsers, lineageContainsPersonalAmaLeader, lineageFavoriteSelectionId,
       lineageSidebarRootByResidentId, lineageSidebarRoots, menuTargetById, projectMetaForAgent,
-      residentByMenuId,
     } = PortalLineageWorkbenchSidebarTargets.createSidebarTargets({
       isLineageLeaderResident, lineageIdForResident, lineageSidebarResidentsForItem, recentTimeMs, residentExactId,
-      residentSearchText, residentSelectionId, state,
+      residentSearchText, state,
     });
     const {
       projectFilterOptions, renderProjectFilterOptions, setProjectDisplayFilter, setProjectFilter, setSearchOpen,

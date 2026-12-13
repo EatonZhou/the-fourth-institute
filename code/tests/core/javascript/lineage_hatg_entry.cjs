@@ -82,12 +82,14 @@ function entry(query, {collapsed = false, hidden = true, delayed = false, worksh
     state: {chatTarget: {lineage_id: 'lineage_old'}, lineageDeleteSaving: ''},
     selectedResidentId: () => 'resident_old',
   });
-  const names = ['initialResidentIdFromUrl', 'initialLineageIdFromUrl', 'initialChatroomIdFromUrl',
-    'initialProgramItemIdFromUrl', 'initialOpenChatFromUrl', 'syncLineageHatgPanel',
-    'lineageHatgWorkspace', 'applyOpeningHatgNavigation'];
+  const names = ['syncLineageHatgPanel', 'lineageHatgWorkspace', 'applyOpeningHatgNavigation'];
   vm.runInContext(names.map(name => owner(source, name)).join('\n'), context);
-  const capture = /const openingNavigation = \{[\s\S]*?\n      \};\n      let pendingProgramItemId = openingNavigation.programItemId;\n      let openingHatgNavigationApplied = false;/.exec(source);
-  vm.runInContext(capture[0], context);
+  const {findWorkbenchFunction} = require('./lineage_workbench_modules.cjs');
+  vm.runInContext(findWorkbenchFunction('readNavigation').source, context);
+  context.currentNavigation = () => context.readNavigation();
+  context.openingNavigation = context.currentNavigation();
+  context.pendingProgramItemId = context.openingNavigation.programItemId;
+  context.openingHatgNavigationApplied = false;
   return {context, calls, targets, reveals, layout, graphState, release,
     open: () => context.applyOpeningHatgNavigation(),
     pending: () => vm.runInContext('pendingProgramItemId', context)};

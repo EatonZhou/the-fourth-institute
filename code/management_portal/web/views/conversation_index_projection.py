@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 from management_common.terminal_status import canonical_status_spelling
 from management_portal.web.views.conversation_completion import completion_signature
 from management_portal.society_service import get_society_service
-from management_portal.society_service.resident.avatar import get_avatar, get_avatars, projection_fields
+from management_portal.society_service.resident.avatar import get_avatars, projection_fields
 from management_portal.web.http_timing import timed_call
 
 
@@ -190,23 +190,14 @@ def _lineage_url(
     return f"/lineage?{urlencode(params)}"
 
 
-def _resident_session_url(
-    resident_id: str,
-    *,
-    session_routes: dict[str, str] | None = None,
-) -> str:
-    exact_resident_id = str(resident_id or "").strip()
-    lineage_url = f"/lineage?resident={quote(exact_resident_id)}"
-    routes = session_routes if isinstance(session_routes, dict) else {}
-    lineage_id = str(routes.get(exact_resident_id, "") or "").strip()
-    if lineage_id:
-        lineage_url = _lineage_url(lineage_id, exact_resident_id)
-    return lineage_url
+def _resident_session_url(resident_id: str, lineage_id: str | None = None) -> str:
+    lineage_id = str(lineage_id or "").strip()
+    return _lineage_url(lineage_id, resident_id) if lineage_id else f"/lineage?resident={quote(resident_id)}"
 
 
 def resident_navigation_urls(resident_ids: list[str], actor: str) -> dict[str, str | None]:
     routes = get_society_service().resident.resolve_resident_identities(resident_ids, actor)
-    return {key: _resident_session_url(key, session_routes=routes) if lineage is not None else None
+    return {key: _resident_session_url(key, lineage) if lineage is not None else None
             for key, lineage in routes.items()}
 
 
@@ -221,39 +212,28 @@ def get_resident_navigation(
         exact_resident_id,
         actor_id,
     )
-    url = _resident_session_url(
-        exact_resident_id,
-        session_routes={
-            exact_resident_id: str(identity.get("lineage_id") or "")
-        },
-    )
+    url = _resident_session_url(exact_resident_id, identity.get("lineage_id"))
     return {
         "resident_id": exact_resident_id,
         "url": url,
     }
 
 
-def resident_pin_entry(actor: str, resident_id: str) -> dict[str, Any]:
-    """Project an explicitly pinned, visible Resident before any conversation exists."""
-    resident = get_society_service().resident.get_resident(resident_id, actor)
-    snapshot = get_society_service().resident.get_resident_state(resident_id, actor)
-    entry = _entry(
-        key=f"resident:{resident_id}",
-        title=resident.get("title") or resident_id,
-        subtitle=resident.get("lineage_title") or resident.get("lineage_id") or "Resident",
-        surface="lineage",
-        surface_label="Lineage",
-        kind="resident-main",
-        url=_resident_session_url(resident_id, session_routes={resident_id: resident.get("lineage_id") or ""}),
-        updated_at=resident.get("updated_at") or resident.get("created_at"),
-        status=_resident_status(snapshot),
-        resident_id=resident_id,
-        cursor=snapshot.get("cursor"),
-        account_id=resident.get("account"),
-        intake_state=(snapshot.get("state") or {}).get("intake_state", "open"),
-    )
-    entry.update(projection_fields(get_avatar(resident_id)))
-    return entry
+def resident_pin_entries(actor: str, resident_ids: list[str]) -> list[dict[str, Any]]:
+    """Only visible identities can produce a pre-conversation pin."""
+    if not resident_ids:
+        return []
+    residents = get_society_service().resident.list_resident_mailbox_identities(resident_ids, actor)
+    snapshots = resident_state_snapshots(actor, [item["resident_id"] for item in residents])
+    entries = []
+    for item in residents:
+        rid = item["resident_id"]
+        if rid not in snapshots:
+            continue
+        entries.append(_resident_entry(item, snapshots[rid], item.get("lineage_id"),
+                                       updated_at=item.get("updated_at") or item.get("created_at")))
+    _attach_resident_avatars(entries)
+    return entries
 
 
 def lineage_human_notification_entries(
@@ -312,135 +292,76 @@ def has_mailbox_activity(resident: dict[str, Any]) -> bool:
 
 def _attach_resident_avatars(entries: list[dict[str, Any]]) -> None:
     """Read existing bindings together, allocating only for actual Mailbox rows."""
+    if not entries:
+        return
     avatars = get_avatars(entry["resident_id"] for entry in entries)
     fields = {rid: projection_fields(avatar) for rid, avatar in avatars.items()}
     for entry in entries:
         entry.update(fields[entry["resident_id"]])
 
 
+def _resident_entry(item, snapshot, lineage_id, *, updated_at, completion=None, parent=None):
+    rid = str(item["resident_id"]).strip()
+    if parent is None:
+        title = item.get("title") or rid
+        subtitle = item.get("lineage_title") or item.get("lineage_id") or "Resident"
+    else:
+        parent_title = parent.get("title") or parent["resident_id"]
+        title = item.get("label") or f"{parent_title} derived Resident"
+        subtitle = item.get("lineage_title") or parent.get("lineage_title") or parent_title
+    return _entry(
+        key=f"resident:{rid}", title=title, subtitle=subtitle,
+        surface="lineage", surface_label="Lineage",
+        kind="resident-main" if parent is None else "resident",
+        url=_resident_session_url(rid, lineage_id),
+        updated_at=updated_at, status=_resident_status(snapshot), completion=completion,
+        resident_id=rid, account_id=item.get("account_id"), cursor=snapshot.get("cursor"),
+        intake_state=(snapshot.get("state") or {}).get("intake_state", "open"),
+    )
+
+
 def resident_entries(
     actor: str,
     resident_payload: object,
     lineage_sessions: dict[str, str] | None = None,
+    *,
+    known_states: dict | None = None,
 ) -> list[dict[str, Any]]:
     payload = resident_payload if isinstance(resident_payload, dict) else {}
-    session_routes = lineage_sessions if isinstance(lineage_sessions, dict) else {}
-    resident_items = [
-        item for item in payload.get("residents") or [] if isinstance(item, dict)
-    ]
-    state_ids = [
-        str(item.get("resident_id") or "")
-        for item in resident_items
-    ]
-    state_ids.extend(
-        str(family.get("resident_id") or "")
-        for item in resident_items
-        for family in item.get("family_residents_preview") or []
-        if isinstance(family, dict)
-    )
-    snapshots = resident_state_snapshots(actor, state_ids)
-    top_level_resident_ids = {
-        str(item.get("resident_id") or "").strip()
-        for item in resident_items
-        if str(item.get("resident_id") or "").strip()
-    }
-    entries: list[dict[str, Any]] = []
-    for resident in resident_items:
-        resident_id = str(resident.get("resident_id") or "").strip()
-        if not resident_id:
-            continue
-        title = str(resident.get("title") or resident_id)
-        snapshot = snapshots.get(resident_id) or {}
-        resident_state = snapshot.get("state")
-        public_completion = _completion_from_public(
-            resident.get("unread_signature"), actor
-        )
-        last_user_is_actor = _same_actor(resident.get("last_user_actor"), actor)
-        actor_last_user_message_at = resident.get("actor_last_user_message_at")
-        # The actor talked here, or a message here was sent to the actor (decision_15f7df737ed5).
-        if has_mailbox_activity(resident):
-            url = _resident_session_url(
-                resident_id,
-                session_routes=session_routes,
-            )
-            entries.append(
-                _entry(
-                    key=f"resident:{resident_id}",
-                    title=title,
-                    subtitle=resident.get("lineage_title") or resident.get("lineage_id") or "Resident",
-                    surface="lineage",
-                    surface_label="Lineage",
-                    kind="resident-main",
-                    url=url,
-                    # The time the list was ordered and paged by: the actor's
-                    # messages, messages to them and their requests' outcomes.
-                    updated_at=resident.get("activity_at") or _latest_time(
-                        public_completion.get("completed_at"),
-                        actor_last_user_message_at,
-                        resident.get("last_token_usage_at")
-                        if last_user_is_actor
-                        else "",
-                    ),
-                    status=_resident_status(snapshot),
-                    completion=public_completion,
-                    resident_id=resident_id,
-                    account_id=resident.get("account_id"),
-                    cursor=snapshot.get("cursor"),
-                    intake_state=(resident_state or {}).get("intake_state", "open"),
-                )
-            )
-        for family_resident in resident.get("family_residents_preview") or []:
-            if not isinstance(family_resident, dict):
+    residents = [item for item in payload.get("residents") or []
+                 if isinstance(item, dict) and str(item.get("resident_id") or "").strip()]
+    roots = {str(item["resident_id"]).strip() for item in residents}
+    # Preserve all candidate rows until normalized_entries resolves ties, but
+    # hydrate each visible Resident only once. A root always wins over a preview.
+    rows = []
+    for item in residents:
+        if has_mailbox_activity(item):
+            rows.append((item, None))
+        for child in item.get("family_residents_preview") or []:
+            if not isinstance(child, dict):
                 continue
-            family_resident_id = str(
-                family_resident.get("resident_id") or ""
-            ).strip()
-            if (
-                not family_resident_id
-                or family_resident_id in top_level_resident_ids
-            ):
-                continue
-            snapshot = snapshots.get(family_resident_id) or {}
-            resident_state = snapshot.get("state")
-            public_completion = _completion_from_public(
-                family_resident.get("unread_signature"), actor
-            )
-            last_user_is_actor = _same_actor(
-                family_resident.get("last_user_actor"), actor
-            )
-            actor_last_user_message_at = family_resident.get(
-                "actor_last_user_message_at"
-            )
-            if not activity_timestamp(actor_last_user_message_at):
-                continue
-            url = _resident_session_url(
-                family_resident_id,
-                session_routes=session_routes,
-            )
-            entries.append(
-                _entry(
-                    key=f"resident:{family_resident_id}",
-                    title=family_resident.get("label") or f"{title} derived Resident",
-                    subtitle=family_resident.get("lineage_title") or resident.get("lineage_title") or title,
-                    surface="lineage",
-                    surface_label="Lineage",
-                    kind="resident",
-                    url=url,
-                    updated_at=_latest_time(
-                        public_completion.get("completed_at"),
-                        actor_last_user_message_at,
-                        family_resident.get("last_interaction_at")
-                        if last_user_is_actor
-                        else "",
-                    ),
-                    status=_resident_status(snapshot),
-                    completion=public_completion,
-                    resident_id=family_resident_id,
-                    account_id=family_resident.get("account_id"),
-                    cursor=snapshot.get("cursor"),
-                    intake_state=(resident_state or {}).get("intake_state", "open"),
-                )
-            )
+            rid = str(child.get("resident_id") or "").strip()
+            if rid and rid not in roots and activity_timestamp(child.get("actor_last_user_message_at")):
+                rows.append((child, item))
+
+    snapshots = dict(known_states or {})
+    missing = dict.fromkeys(str(item["resident_id"]).strip() for item, _ in rows)
+    if ids := [rid for rid in missing if rid not in snapshots]:
+        snapshots.update(resident_state_snapshots(actor, ids))
+    entries = []
+    for item, parent in rows:
+        rid = str(item["resident_id"]).strip()
+        completion = _completion_from_public(item.get("unread_signature"), actor)
+        last = "last_interaction_at" if parent is not None else "last_token_usage_at"
+        updated = item.get("activity_at") if parent is None else None
+        entries.append(_resident_entry(
+            item, snapshots.get(rid) or {}, (lineage_sessions or {}).get(rid),
+            updated_at=updated or _latest_time(
+                completion.get("completed_at"), item.get("actor_last_user_message_at"),
+                item.get(last) if _same_actor(item.get("last_user_actor"), actor) else "",
+            ),
+            completion=completion, parent=parent,
+        ))
     _attach_resident_avatars(entries)
     return entries
 
@@ -451,6 +372,7 @@ def collect_entries(
     resident_payload: object = None,
     resident_ids: list[str] | None = None,
     lineage_ids: list[str] | None = None,
+    known_states: dict | None = None,
 ) -> list[dict[str, Any]]:
     resident_filter = (
         {str(item).strip() for item in resident_ids if str(item).strip()}
@@ -478,5 +400,5 @@ def collect_entries(
     }
     return [
         *lineage_human_notification_entries(actor, lineage_filter),
-        *resident_entries(actor, resident_payload, routes),
+        *resident_entries(actor, resident_payload, routes, known_states=known_states),
     ]

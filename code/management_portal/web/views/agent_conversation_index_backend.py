@@ -53,16 +53,6 @@ def summarize_entries(
     return _totals(sections)
 
 
-def canonical_resident_cursor(actor: str, resident_id: str) -> int:
-    """Read the event cursor from the canonical Resident state owner."""
-
-    snapshot = get_society_service().resident.get_resident_state(
-        str(resident_id or "").strip(),
-        str(actor or "").strip(),
-    )
-    return max(0, int(snapshot.get("cursor") or 0))
-
-
 def normalized_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     normalized_by_key: dict[str, dict[str, Any]] = {}
     prefixes = mailbox_sources.conversation_prefixes()
@@ -101,9 +91,8 @@ def build_entries(
     *,
     resident_payload: object = None,
     resident_ids: list[str] | None = None,
-    review_items: object = None,
+    known_states: dict | None = None,
 ) -> list[dict[str, Any]]:
-    del review_items
     actor_id = str(actor or "").strip()
     if not actor_id or resident_ids == []:
         return []
@@ -112,6 +101,7 @@ def build_entries(
         resident_payload=resident_payload,
         resident_ids=resident_ids,
         lineage_ids=[] if resident_ids is not None else None,
+        known_states=known_states,
     )
     # A user can pin a node from its Menu before talking to it. Pins are viewer
     # state, not synthetic messages or read receipts in the conversation owner.
@@ -124,15 +114,9 @@ def build_entries(
         missing = [f"resident:{rid}" for rid in resident_ids if f"resident:{rid}" not in present]
         rows = conversation_read_state.read_rows(actor_id, missing) if missing else {}
         pinned_keys = [key for key, row in rows.items() if row["pinned"]]
-    for key in pinned_keys:
-        if not key.startswith("resident:") or key in present:
-            continue
-        resident_id = key.removeprefix("resident:")
-        try:
-            entries.append(conversation_index_projection.resident_pin_entry(actor_id, resident_id))
-        except (KeyError, PermissionError):
-            # Confirmed deletion or lost access releases the pin on the head read.
-            continue
+    missing_pins = [key.removeprefix("resident:") for key in pinned_keys
+                    if key.startswith("resident:") and key not in present]
+    entries.extend(conversation_index_projection.resident_pin_entries(actor_id, missing_pins))
     return normalized_entries(entries)
 
 

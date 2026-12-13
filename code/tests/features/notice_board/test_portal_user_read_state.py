@@ -64,20 +64,22 @@ def test_targeted_conversation_payload_exposes_the_canonical_resident_cursor(mon
     """指定 Resident 的会话负载带上该用户的规范 Resident 游标"""
     resident_id = "resident_777777777777"
     calls: list[str] = []
-    def entries(_actor, resident_ids=None):
+    def entries(_actor, resident_ids=None, *, known_states):
+        assert known_states == {resident_id: {"cursor": 7}}
         calls.append("entries")
         return []
     def cursor(actor, target):
         calls.append("cursor")
-        return 7 if (actor, target) == ("sample_admin", resident_id) else 0
+        assert (actor, target) == ("sample_admin", [resident_id])
+        return {resident_id: {"cursor": 7}}
     monkeypatch.setattr(
-        web_inbox,
-        "_agent_conversation_entries",
+        web_inbox.agent_conversation_index_backend,
+        "build_entries",
         entries,
     )
     monkeypatch.setattr(
-        web_inbox.agent_conversation_index_backend,
-        "canonical_resident_cursor",
+        web_inbox.conversation_index_projection,
+        "resident_state_snapshots",
         cursor,
     )
     monkeypatch.setattr(
@@ -110,8 +112,8 @@ def test_targeted_conversation_payload_reports_deleted_and_forbidden_access(monk
             def deleted(_resident_id, _actor):
                 raise KeyError(_resident_id)
             monkeypatch.setattr(web_clients.resident_api, 'resolve_resident_identity', deleted)
-            monkeypatch.setattr(web_inbox.agent_conversation_index_backend, 'canonical_resident_cursor', lambda *_args: (_ for _ in ()).throw(AssertionError('cursor must not be read')))
-            monkeypatch.setattr(web_inbox, '_agent_conversation_entries', lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError('entries must not be read')))
+            monkeypatch.setattr(web_inbox.conversation_index_projection, 'resident_state_snapshots', lambda *_args: (_ for _ in ()).throw(AssertionError('cursor must not be read')))
+            monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError('entries must not be read')))
             monkeypatch.setattr(user_preferences, '_portal_user_preferences', lambda _actor: {})
             def history(actor, instruction, arguments):
                 assert (actor, instruction) == ('sample_admin', 'GetDeletedResidentHistory')

@@ -166,10 +166,8 @@ def _pin_target(actor, key):
         if match:
             from management_portal.web.views import conversation_index_projection
 
-            try:
-                entry = conversation_index_projection.resident_pin_entry(actor, match.group(1))
-            except (KeyError, PermissionError):
-                pass
+            entries = conversation_index_projection.resident_pin_entries(actor, [match.group(1)])
+            entry = entries[0] if entries else None
     return entry
 
 

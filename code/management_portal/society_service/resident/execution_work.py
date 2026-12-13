@@ -330,6 +330,7 @@ def public_queue(
 ) -> dict[str, Any]:
     """Project the ordered Mailbox queue into the Resident Chat."""
 
+    receiving = send_now_inputs(job)
     return {
         "resident_id": resident_id,
         "items": [
@@ -338,8 +339,8 @@ def public_queue(
         ],
         **({"receiving": [
             _conversation_queue_item(repository, resident_id, item)
-            for item in send_now_inputs(job)
-        ]} if send_now_inputs(job) else {}),
+            for item in receiving
+        ]} if receiving else {}),
     }
 
 
@@ -350,15 +351,14 @@ def conversation_state(
     snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     active_job = dict(job or {})
-    queue = normalized_queue(active_job)
-    waiting_queue = public_waiting_queue(active_job)
+    queued_count = len(public_waiting_queue(active_job))
     retry = active_job.get("finalization_retry") or {}
     if is_active(active_job) and retry.get("opened_at"):
         return {
             "work_state": "finalization_failed",
             "error": retry["error"],
             "active_message_id": str(active_job.get("user_message_id") or ""),
-            "queued_count": len(waiting_queue),
+            "queued_count": queued_count,
             "intake_state": resident_state.normalize_intake_state(intake_state),
         }
     execution_state = (
@@ -374,16 +374,16 @@ def conversation_state(
         or completion_applied(active_job)
     ):
         return {
-            "work_state": "queued" if waiting_queue else "idle",
+            "work_state": "queued" if queued_count else "idle",
             "active_message_id": "",
-            "queued_count": len(waiting_queue),
+            "queued_count": queued_count,
             "intake_state": resident_state.normalize_intake_state(intake_state),
         }
     if is_execution_held(active_job):
         return {
             "work_state": "queued",
             "active_message_id": "",
-            "queued_count": len(waiting_queue),
+            "queued_count": queued_count,
             "intake_state": resident_state.normalize_intake_state(intake_state),
         }
     elif not submitted_execution_id(active_job):
@@ -409,7 +409,7 @@ def conversation_state(
             else "running"
         ),
         "active_message_id": str(active_job.get("user_message_id") or ""),
-        "queued_count": len(queue),
+        "queued_count": queued_count,
         "intake_state": resident_state.normalize_intake_state(intake_state),
     }
     # A Stop remains pending until its exact execution is acknowledged, but

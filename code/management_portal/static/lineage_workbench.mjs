@@ -1,5 +1,5 @@
 import createWorkspaceBinding from "./lineage_workbench_workspace.mjs";
-import { startOpeningHost, takeOpening, takeOpeningPanel } from "./lineage_chat_start.mjs";
+import { currentNavigation, takeOpening, takeOpeningPanel } from "./lineage_chat_start.mjs";
 import PortalResidentDiscoveryService from "./portal_resident_discovery_service.mjs";
 import PortalTemplateWorkshopLoader from "./portal_template_workshop_loader.mjs";
 import PortalLineageWorkbenchLocation from "./lineage_workbench_location.mjs";
@@ -21,26 +21,8 @@ import PortalLineageWorkbenchDialogControls from "./lineage_workbench_dialog_con
 export default (async () => {
       "use strict";
 
-      // What the opening URL asks for, read before any panel restores its own location.
-      const {
-        initialResidentIdFromUrl, initialLineageIdFromUrl, initialOpenChatFromUrl,
-        consumeOpenChatNavigationIntent, initialProgramItemIdFromUrl, initialChatroomIdFromUrl,
-      } = PortalLineageWorkbenchLocation;
-
-      // Preserve the user's opening intent before restored panels publish their
-      // own locations. An empty panel is not a new navigation request.
-      const openingNavigation = {
-        residentId: initialResidentIdFromUrl(),
-        lineageId: initialLineageIdFromUrl(),
-        chatroomId: initialChatroomIdFromUrl(),
-        workspaceId: String(new URLSearchParams(window.location.search).get("workspace") || "").trim(),
-        programItemId: initialProgramItemIdFromUrl(),
-        dutyId: String(new URLSearchParams(window.location.search).get("duty") || "").trim(),
-        functionBlockTab: String(new URLSearchParams(window.location.search).get("function_block_tab") || "").trim(),
-        view: String(new URLSearchParams(window.location.search).get("view") || "").trim(),
-        openChat: initialOpenChatFromUrl(),
-        messageId: String(new URLSearchParams(window.location.search).get("message") || "").trim(),
-      };
+      const { consumeOpenChatNavigationIntent } = PortalLineageWorkbenchLocation;
+      const openingNavigation = currentNavigation();
       let pendingProgramItemId = openingNavigation.programItemId;
       let openingHatgNavigationApplied = false;
       let pendingWorkspaceId = openingNavigation.workspaceId;
@@ -434,7 +416,7 @@ export default (async () => {
       }
 
       const {
-        syncResidentEffortSelect, syncResidentBackendRuntimeFields, refreshOpenResidentRegistrationOptions,
+        syncResidentBackendRuntimeFields, refreshOpenResidentRegistrationOptions,
         restoreResidentRegisterForm, resetResidentAttachOptionState, residentAttachChoiceItem,
         renderResidentAttachChoiceModal, openLineageAttachChoiceModal, closeResidentAttachChoiceModal,
         openAttachResidentModal, openResidentEditModal, closeResidentRegisterModal, submitResidentRegister,
@@ -469,7 +451,7 @@ export default (async () => {
         currentAgentFloatingMenuOverlay, currentLineageEditorOpenCommands,
       } = PortalLineageWorkbenchCardMenus.createCardMenus({
         $id, activeChatTargetId, beginChatWorkspaceNavigation, clearDeletedLineageLocation,
-        clearDeletedResidentLocation, closeNavigationFlyout, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
+        closeNavigationFlyout, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
         currentChatTarget, currentLineageWorkbench: () => lineageWorkbench, esc,
         firstAvailableResidentChatTarget, handleResidentCardClick, handleResidentMemberCardAction,
         lineageIdForResident, loadDetail, openLineageAttachChoiceModal, openResidentEditModal,
@@ -477,7 +459,7 @@ export default (async () => {
         residentChatTarget, residentExactId, residentService,
         removeDeletedResidentSurfaces, selectDerivedResident, selectedResidentId, selectResident,
         societyService, state, syncChatTargetLocation, syncLineageHatgPanel, syncSelectedResidentSurface,
-        unavailableResidentBindings, writeLastSelection, writeLineageUiState,
+        unavailableResidentBindings, writeLastSelection,
         // Resident sidebar is created after this part.
         derivedResidentForSidebar: (...args) => derivedResidentForSidebar(...args),
         isFavoriteAgent: (...args) => isFavoriteAgent(...args),
@@ -530,7 +512,7 @@ export default (async () => {
       const identity = await window.PortalIdentity.load();
       state.me = String(identity.username || "");
       const {
-        terminalAllowed, terminalEditorType, lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
+        lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
         currentLineageEditorResource, lineageEditorDescriptor, lineageHatgWorkspace,
       } = PortalLineageWorkbenchEditors.createEditors({
         takeOpeningPanel,
@@ -538,8 +520,7 @@ export default (async () => {
         bindLineageChatWorkspace, chatTargetForPanel, completeResidentFork, currentAgentPreviewSource,
         currentInitialLineageReadyResolved: () => initialLineageReadyResolved,
         currentLineageWorkbench: () => lineageWorkbench, currentResident, deleteLineageFromConsole,
-        handleLineageChatPanelDetail, initialLineageIdFromUrl, initialProgramItemIdFromUrl,
-        initialResidentIdFromUrl, lineageLayoutStore, lineageSidebarRoots, lineageStateController,
+        handleLineageChatPanelDetail, currentNavigation, lineageLayoutStore, lineageSidebarRoots, lineageStateController,
         openResourceChipPreview, openWorkspaceResource, recommendationConversationView,
         refreshLineageChatView, refreshPreviewIfChanged, registeredLineageIdForResident,
         rememberResidentShortcutSession, renderMarkdown, residentIdForSelection,
@@ -605,8 +586,8 @@ export default (async () => {
         if (!state.residents.length) {
           $id("favoriteAgentList").innerHTML = consoleStateHtml("加载收藏…", { state: "loading" });
         }
-        const targetResidentId = loadSeq === 1 ? openingNavigation.residentId : initialResidentIdFromUrl();
-        const targetLineageId = loadSeq === 1 ? openingNavigation.lineageId : initialLineageIdFromUrl();
+        const { residentId: targetResidentId, lineageId: targetLineageId, chatroomId: targetChatroomId } =
+          loadSeq === 1 ? openingNavigation : currentNavigation();
         const prepared = loadSeq === 1 ? takeOpening(targetResidentId) : null;
         // Give a direct Chat open priority, but never gate the sidebar on
         // navigation, conversation latency or a background tab painting.
@@ -620,24 +601,19 @@ export default (async () => {
               prepared?.navigation,
             ).then(target => ({ target }), error => ({ error }))
           : null;
-        let openingConversation = null;
         try {
-          // Start the two Resident reads before constructing the workbench.
-          // Only the resolved selection can present the result.
-          if (loadSeq === 1 && targetResidentId) {
-            openingConversation = prepared?.reader || window.PortalChatWorkspace.prepareResidentConversation(targetResidentId);
+          if (loadSeq > 1) {
+            const me = await window.PortalIdentity.load().catch(() => ({ username: state.me }));
+            if (loadSeq !== state.loadAllSeq) return;
+            state.me = me.username || "";
           }
-          const me = await window.PortalIdentity.load().catch(() => ({ username: state.me }));
-          if (loadSeq !== state.loadAllSeq) return;
-          state.me = me.username || "";
-          ensureLineageWorkbench();
           // The Resident query also records the background Chat binding on this page.
           const restoredProjection = loadSeq === 1
             && window.PortalProjections?.restoreLineageProjection(lineageWorkbench, openingNavigation, readLineageUiState().mobilePanelId);
           applyLineageUiState({
             preserveSideView: state.sideViewInteractionSeq !== sideViewInteractionSeq,
           });
-          // A recovery load can supersede load #1 before identity is ready.
+          // A recovery load can supersede the initial catalog read.
           // Consume the opening intent at the first live Workbench, once.
           void Promise.resolve(applyOpeningHatgNavigation()).catch(error => {
             window.PortalUI.toast(window.PortalI18n.text`打开 HATG 失败：${error.message || error}`, "error");
@@ -664,9 +640,7 @@ export default (async () => {
           }
           const mayInitializeWorkspace = state.chatTarget === initialChatTarget
             && !state.chatTarget;
-          const openExplicitResidentConversation = loadSeq === 1
-            && Boolean(openingNavigation.residentId)
-            && Boolean(targetResidentId);
+          const openExplicitResidentConversation = loadSeq === 1 && Boolean(targetResidentId);
           const restoreHiddenChat = !openExplicitResidentConversation
             && performance.getEntriesByType("navigation")[0]?.type === "reload"
             && lineageWorkbench.getState().hidden.includes("chat");
@@ -795,7 +769,6 @@ export default (async () => {
             && targetResidentId && state.chatTarget?.id === targetResidentId) {
             await agentChatPanel?.workspace?.revealMessage(openingNavigation.messageId);
           }
-          const targetChatroomId = loadSeq === 1 ? openingNavigation.chatroomId : initialChatroomIdFromUrl();
           if (mayInitializeWorkspace && targetChatroomId) state.sideView = "chatrooms";
           setSideView(state.sideView || "agents");
           if (mayInitializeWorkspace && targetChatroomId) {
@@ -850,7 +823,7 @@ export default (async () => {
             meta: "等待 Resident sidebar 恢复…",
           });
         } finally {
-          openingConversation?.destroy();
+          prepared?.reader.destroy();
         }
       }
 
@@ -861,7 +834,7 @@ export default (async () => {
         // a new Chat selection supplies its own explicit target below.
         const lineageId = String(
           target.lineageId
-          || initialLineageIdFromUrl()
+          || currentNavigation().lineageId
           || state.chatTarget?.lineage_id
           || ""
         ).trim();
@@ -909,17 +882,7 @@ export default (async () => {
           && residentId === String(chatTarget?.id || "").trim();
       }
 
-      // /api/me usually answers after the workbench is built; a permitted Terminal then joins the hidden rail.
-      function applyTerminalAccess() {
-        if (!lineageWorkbench || !terminalAllowed() || lineageWorkbench.descriptors.has("terminal")) return;
-        if (!lineageEditorTypes.includes(terminalEditorType)) lineageEditorTypes.push(terminalEditorType);
-        lineageWorkbench.setEditorTypes(lineageEditorTypes);
-        lineageWorkbench.addPanel(terminalEditorDescriptor(), { hidden: true });
-        terminalController = lineageWorkbench.getPanel("terminal") || null;
-      }
-
       function initLineageWorkbench() {
-        startOpeningHost();
         const { split, stack } = window.PortalWorkbench.model;
         const openingBindings = {
           ...(openingNavigation.residentId ? { chat: {
@@ -1011,7 +974,6 @@ export default (async () => {
           },
         });
         terminalController = lineageWorkbench.getPanel("terminal") || null;
-        window.PortalIdentity.load().then(applyTerminalAccess).catch(() => {});
       }
 
       function initPaneLayout() {
@@ -1112,15 +1074,13 @@ export default (async () => {
         });
       }
 
-      function ensureLineageWorkbench() {
-        if (lineageWorkbench) return lineageWorkbench;
+      function mountLineageWorkbench() {
         initPaneLayout();
         connectPreviewSurface();
         initLineageActivityRail();
         initPreviewController();
         bindWorkspacePreviewHost();
         bindMountedWorkbenchEvents();
-        return lineageWorkbench;
       }
 
       function applyOpeningHatgNavigation() {
@@ -1217,7 +1177,7 @@ export default (async () => {
         writeLineageUiState({ sideView: state.sideView || "agents", lastSideView: state.sideView || "agents" });
       }
 
-      ensureLineageWorkbench();
+      mountLineageWorkbench();
       const usernameLabel = $id("portalUsername");
       if (usernameLabel) usernameLabel.textContent = state.me;
       $id("agentFloatingMenu").addEventListener("click", event => {
@@ -1242,7 +1202,6 @@ export default (async () => {
         renderResidentAttachChoiceModal, renderResidentForkAccount, resetResidentAttachOptionState,
         residentAttachChoiceItem, restoreResidentRegisterForm, state, submitCrossLineageFork,
         submitResidentEditSurface, submitResidentRegister, syncResidentBackendRuntimeFields,
-        syncResidentEffortSelect,
       });
       lineageStateController.listen("page", window, "resize", () => {
         if (state.agentMenuId || state.residentMemberMenuId) renderAgentFloatingMenu();

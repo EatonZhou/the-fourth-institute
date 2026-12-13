@@ -173,7 +173,7 @@ export default (() => {
       refreshOverview: (...args) => refreshOverview(...args),
       loadNodeMenuIdentity: (...args) => loadNodeMenuIdentity(...args),
       renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeIntakeState, nodeResidentId,
-      renderNodeMenuSession: (...args) => renderNodeMenuSession(...args), renderNodeSettingsTab,
+      renderNodeSettingsTab,
       switchNodeSettingsTab, toast, transferBlocker,
     });
 
@@ -205,12 +205,12 @@ export default (() => {
       $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab,
     });
 
-    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt, renderNodeMenuSession } = PortalResidentMenuRuntime.createRuntime({
+    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt } = PortalResidentMenuRuntime.createRuntime({
       $id, changed, esc, menuState, nodeMenuNotice,
     });
 
     PortalResidentMenuEvents.createEvents({
-      $id, dialog, loadNodeJournal, menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
+      $id, loadNodeJournal, menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
       openNodeTransfer, removeResident, submitNodeSettings, submitNodeTransfer, switchGroupTab, switchNodeSettingsTab,
       toast, updateIntake,
     });

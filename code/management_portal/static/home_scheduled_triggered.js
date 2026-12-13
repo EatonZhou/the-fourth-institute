@@ -4,7 +4,7 @@
   // Home's scheduled and triggered work panel: each Lineage's timers and event
   // sources with their plans, controls and follow-up refreshes.
   const DEPENDENCIES = Object.freeze([
-    "currentAgentStatusData", "currentHomeController", "displayDateTime", "esc", "homeApi", "listen",
+    "currentAgentStatusData", "currentHomeController", "displayDateTime", "esc", "listen",
     "renderAgentStatus",
   ]);
 
@@ -12,7 +12,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHomeScheduledTriggered is missing: ${missing.join(", ")}`);
     const {
-      currentAgentStatusData, currentHomeController, displayDateTime, esc, homeApi, listen,
+      currentAgentStatusData, currentHomeController, displayDateTime, esc, listen,
       renderAgentStatus,
     } = dependencies;
 

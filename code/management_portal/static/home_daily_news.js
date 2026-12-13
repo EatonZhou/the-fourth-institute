@@ -1,6 +1,6 @@
 import {homeStatusHtml} from "./home_status_markup.js";
 
-export function createDailyNews({esc, formatPortalTime, homeApi}) {
+export function createDailyNews({esc, formatPortalTime}) {
     let dailyNewsEdition = "";
     let dailyNewsRequest = 0;
     function dailyNewsEditionsHtml(data) {

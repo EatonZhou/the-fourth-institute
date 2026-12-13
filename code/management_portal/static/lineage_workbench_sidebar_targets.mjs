@@ -9,7 +9,7 @@ export default (() => {
 
   const DEPENDENCIES = Object.freeze([
     "isLineageLeaderResident", "lineageIdForResident", "lineageSidebarResidentsForItem", "recentTimeMs",
-    "residentExactId", "residentSearchText", "residentSelectionId", "state",
+    "residentExactId", "residentSearchText", "state",
   ]);
 
   function createSidebarTargets(dependencies) {
@@ -17,7 +17,7 @@ export default (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchSidebarTargets is missing: ${missing.join(", ")}`);
     const {
       isLineageLeaderResident, lineageIdForResident, lineageSidebarResidentsForItem, recentTimeMs, residentExactId,
-      residentSearchText, residentSelectionId, state,
+      residentSearchText, state,
     } = dependencies;
 
     function residentTimeValue(item) {
@@ -214,7 +214,6 @@ export default (() => {
       derivedResidentForSidebar, favoriteLineageRootByResidentId, isFavoriteAgent, isFavoriteLineageSidebarItem,
       isPersonalAmaResident, knownUsers, lineageContainsPersonalAmaLeader, lineageFavoriteSelectionId,
       lineageSidebarRootByResidentId, lineageSidebarRoots, menuTargetById, projectMetaForAgent, projectOptionById,
-      residentByMenuId,
     };
   }
 

@@ -12,6 +12,7 @@ import hashlib
 import heapq
 import json
 from collections.abc import Callable, Iterable
+from operator import itemgetter
 from typing import Any, TypeVar
 
 T = TypeVar('T')
@@ -53,13 +54,14 @@ def paginate(candidates: Iterable[T], *, scope: str, key: Callable[[T], SortKey]
         raise ValueError('limit must be a positive integer')
     fingerprint = hashlib.sha256(scope.encode('utf-8')).hexdigest()
     after = _decode(cursor, fingerprint)
-    rows = heapq.nsmallest(limit + 1,
-                          (row for row in candidates if after is None or key(row) > after), key=key)
+    keyed = ((key(row), row) for row in candidates)
+    rows = heapq.nsmallest(limit + 1, (pair for pair in keyed if after is None or pair[0] > after),
+                          key=itemgetter(0))
     more = len(rows) > limit
-    entries = rows[:limit]
+    entries = [row for _, row in rows[:limit]]
     next_cursor = ''
     if more:
-        payload = {'v': 1, 'scope': fingerprint, 'key': key(entries[-1])}
+        payload = {'v': 1, 'scope': fingerprint, 'key': rows[limit - 1][0]}
         next_cursor = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=True,
                                                         separators=(',', ':')).encode('ascii')).decode('ascii')
     return {'entries': entries, 'next_cursor': next_cursor, 'truncated': more}

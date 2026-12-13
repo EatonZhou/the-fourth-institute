@@ -394,8 +394,8 @@ export default (function () {
     };
 
     const {
-      entries, executionSection, tabs,
-    } = PortalManagementLayout.createLayout({ $, allows, me, panelState, portalAdmin, root });
+      entries, executionSection,
+    } = PortalManagementLayout.createLayout({ allows, me, portalAdmin, root });
     const { readPaths } = PortalManagementPaths.createPaths({ panelState, root });
     const {
       executionStatus, included, readExecutionSettings,

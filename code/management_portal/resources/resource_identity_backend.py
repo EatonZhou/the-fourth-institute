@@ -15,7 +15,6 @@ import re
 import stat
 import subprocess
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 
@@ -105,7 +104,7 @@ def _run_git(
 
 def inspect_git_checkout(path: str | Path) -> dict[str, Any]:
     requested = Path(path).expanduser().resolve(strict=False)
-    if not requested.exists() or not requested.is_dir():
+    if not requested.is_dir():
         raise FileNotFoundError(f"checkout directory not found: {requested}")
     top_level_raw = _run_git(
         requested, "rev-parse", "--show-toplevel", check=False
@@ -240,49 +239,36 @@ def discover_git_checkouts(
     invalid_markers: list[dict[str, str]] = []
     visited_roots: set[str] = set()
     seen_checkouts: set[str] = set()
-    exclusions = [
+    exclusions = {
         Path(value).expanduser().resolve(strict=False)
         for value in excluded_roots
-    ]
-
-    def is_excluded(path: Path) -> bool:
-        for excluded in exclusions:
-            try:
-                path.relative_to(excluded)
-            except ValueError:
-                continue
-            return True
-        return False
+    }
 
     for raw_root in roots or DEFAULT_SCAN_ROOTS:
         root = Path(raw_root).expanduser().resolve(strict=False)
         root_key = str(root)
         if (
             root_key in visited_roots
-            or not root.exists()
             or not root.is_dir()
-            or is_excluded(root)
+            or root in exclusions
+            or not exclusions.isdisjoint(root.parents)
         ):
             continue
         visited_roots.add(root_key)
-        for dirpath, dirnames, _filenames in os.walk(root, followlinks=False):
-            dirnames[:] = [
-                name
-                for name in dirnames
-                if name not in PRUNED_DIR_NAMES and not name.startswith(".nox")
-            ]
+        # The root may be inside an exclusion. Below it, top-down pruning
+        # only needs to match the immediate child against the excluded roots.
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             current = Path(dirpath)
-            if is_excluded(current):
-                dirnames[:] = []
-                continue
+            has_marker = any(name.casefold() == ".git" for group in (dirnames, filenames) for name in group)
             dirnames[:] = [
                 name
                 for name in dirnames
-                if not is_excluded(current / name)
+                if name != ".git" and name not in PRUNED_DIR_NAMES and not name.startswith(".nox")
+                and (not exclusions or current / name not in exclusions)
             ]
+            if not has_marker:
+                continue
             marker = current / ".git"
-            if ".git" in dirnames:
-                dirnames.remove(".git")
             if not marker.exists():
                 continue
             from management_common.directory.cleanup_store import get_directory_cleanup_store
@@ -383,7 +369,7 @@ def _validated_repo(document_id: str, record: object) -> dict[str, Any]:
 
 
 def load_repo_records() -> list[dict[str, Any]]:
-    return [_validated_repo(key, value) for key, value in REPO_REGISTRY.records().items()]
+    return [_validated_repo(key, value) for key, value in get_registry_store().documents(REPO_COLLECTION).items()]
 
 
 def get_repo_record(repo_id: str) -> dict[str, Any]:
@@ -651,6 +637,12 @@ def scan_and_sync_repo_registry(
     return report
 
 
+def _registered_repo(report: dict[str, Any]) -> dict[str, Any]:
+    # A single-group sync has already resolved the identity under the registry lock.
+    changed = report["created"] or report["updated"]
+    return changed[0] if changed else get_repo_record(report["unchanged"][0])
+
+
 def register_repo_checkout(
     path: str | Path,
     *,
@@ -668,16 +660,7 @@ def register_repo_checkout(
         apply=True,
         forced_id=repo_id,
     )
-    records = [*report["created"], *report["updated"]]
-    if records:
-        return records[0]
-    records_by_path = {
-        str(Path(item.get("path", "")).resolve(strict=False)): record
-        for record in load_repo_records()
-        for item in record.get("checkouts") or []
-        if isinstance(item, dict) and item.get("path")
-    }
-    return records_by_path[str(Path(path).resolve(strict=False))]
+    return _registered_repo(report)
 
 
 def register_exported_tree(
@@ -722,8 +705,7 @@ def register_exported_tree(
         }
 
     report = REPO_REGISTRY.sync([[{"path": str(root)}]], merge=merge, apply=True)
-    records = [*report["created"], *report["updated"]]
-    return records[0] if records else get_repo_record(report["unchanged"][0])
+    return _registered_repo(report)
 
 
 def initialize_git_checkout(path: str | Path) -> Path:
@@ -732,8 +714,6 @@ def initialize_git_checkout(path: str | Path) -> Path:
     checkout = Path(path).expanduser().resolve(strict=False)
     with directory_writer(REPO_COLLECTION) as writer:
         get_directory_cleanup_store().assert_available(checkout, connection=writer.connection)
-        if not checkout.exists() or not checkout.is_dir():
-            raise FileNotFoundError(f"checkout directory not found: {checkout}")
         try:
             inspect_git_checkout(checkout)
         except GitCheckoutRequired:

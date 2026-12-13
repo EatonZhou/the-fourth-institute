@@ -8,34 +8,11 @@ export default (() => {
     "openingNavigation", "registeredLineageIdForResident", "selectedResidentId", "state",
   ]);
 
-  function initialResidentIdFromUrl() {
-    const params = new URLSearchParams(window.location.search);
-    return String(params.get("resident") || "").trim();
-  }
-
-  function initialLineageIdFromUrl() {
-    const params = new URLSearchParams(window.location.search);
-    return String(params.get("lineage") || "").trim();
-  }
-
-  function initialOpenChatFromUrl() {
-    return new URLSearchParams(window.location.search).get("open_chat") === "1";
-  }
-
   function consumeOpenChatNavigationIntent() {
     const target = new URL(window.location.href);
     if (!target.searchParams.has("open_chat")) return;
     target.searchParams.delete("open_chat");
     history.replaceState(history.state || {}, "", `${target.pathname}${target.search}${target.hash}`);
-  }
-
-  function initialProgramItemIdFromUrl() {
-    return String(new URLSearchParams(window.location.search).get("program_item") || "").trim();
-  }
-
-  function initialChatroomIdFromUrl() {
-    const value = String(new URLSearchParams(window.location.search).get("chatroom") || "").trim();
-    return /^chatroom_[0-9a-f]{12}$/.test(value) ? value : "";
   }
 
   function createLocation(dependencies) {
@@ -124,9 +101,5 @@ export default (() => {
     });
   }
 
-  return Object.freeze({
-    createLocation, dependencies: DEPENDENCIES, initialResidentIdFromUrl, initialLineageIdFromUrl,
-    initialOpenChatFromUrl, consumeOpenChatNavigationIntent, initialProgramItemIdFromUrl,
-    initialChatroomIdFromUrl,
-  });
+  return Object.freeze({ createLocation, dependencies: DEPENDENCIES, consumeOpenChatNavigationIntent });
 })();

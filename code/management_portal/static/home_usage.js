@@ -4,14 +4,14 @@
   // Home's usage attribution panel: token usage by Project, Lineage or Resident
   // over a range, its filters and the stored snapshot shown while it refreshes.
   const DEPENDENCIES = Object.freeze([
-    "currentPortalUsername", "esc", "formatDateTime", "homeApi",
+    "currentPortalUsername", "esc", "formatDateTime",
   ]);
 
   function createUsage(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHomeUsage is missing: ${missing.join(", ")}`);
     const {
-      currentPortalUsername, esc, formatDateTime, homeApi,
+      currentPortalUsername, esc, formatDateTime,
     } = dependencies;
 
     const AGENT_STATUS_CACHE_HITS_KEY = window.PortalCompatibility.identifier("usage_cached_input");

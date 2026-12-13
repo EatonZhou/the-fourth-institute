@@ -12,110 +12,128 @@ import "./resident_projection.js";
 import discovery from "./portal_resident_discovery_service.mjs";
 import { prepareResidentConversation } from "./resident_chat_opening.mjs";
 
-let opening;
-let claimed = false;
-const params = new URLSearchParams(location.search);
-const id = params.get("resident")?.trim();
-const lineageId = params.get("lineage")?.trim();
-const chatOnly = [...params.keys()].every(key => ["resident", "lineage", "open_chat"].includes(key))
-  && (!lineageId || /^lineage_[0-9a-f]{12}$/.test(lineageId));
-const initialSearch = location.search;
-let pending;
-let panel;
-let hostStarted = false;
+// Snapshot each address before a restored panel can publish its own binding.
+function readNavigation(search = window.location.search) {
+  const params = new URLSearchParams(search);
+  const get = key => params.get(key)?.trim() || "";
+  const chatroom = get("chatroom");
+  const lineageId = get("lineage");
+  return Object.freeze({
+    residentId: get("resident"), lineageId,
+    chatroomId: /^chatroom_[0-9a-f]{12}$/.test(chatroom) ? chatroom : "",
+    workspaceId: get("workspace"), programItemId: get("program_item"), dutyId: get("duty"),
+    functionBlockTab: get("function_block_tab"), view: get("view"),
+    openChat: params.get("open_chat") === "1", messageId: get("message"),
+    chatOnly: [...params.keys()].every(key => ["resident", "lineage", "open_chat"].includes(key))
+      && (!lineageId || /^lineage_[0-9a-f]{12}$/.test(lineageId)),
+  });
+}
 
-function releasePanel() {
+const search = location.search;
+const initial = readNavigation(search);
+export function currentNavigation() {
+  return location.search === search ? initial : readNavigation();
+}
+
+// One owner until the editor takes the panel and loadAll takes the reader.
+// Async continuations keep the original reference, never a later selection.
+let opening = null;
+if (/^resident_[0-9a-f]{12}$/.test(initial.residentId)) {
+  const session = {};
+  opening = session;
+  window.addEventListener("pagehide", discardOpening);
+  window.addEventListener("popstate", discardOpening);
+  session.identity = window.PortalIdentity.load().then(({ username }) => {
+    if (session !== opening || !username || location.search !== search) return;
+    window.addEventListener(window.PortalIdentity.eventName, discardOpening);
+    session.username = username;
+    session.navigation = initial.lineageId ? null
+      : discovery.createClient().resolveNavigationTarget(initial.residentId)
+          .then(target => ({ target }), error => ({ error }));
+    session.reader = prepareResidentConversation(initial.residentId);
+  }, discardOpening);
+}
+
+function releasePanel(session) {
+  const panel = session.panel;
   if (!panel) return;
+  session.panel = null;
   const root = panel.root;
-  panel.destroy();
-  root.remove();
-  panel = null;
+  try { panel.destroy(); } finally { root.remove(); }
 }
 
 export function discardOpening() {
-  claimed = true;
-  pending = null;
-  releasePanel();
-  opening?.reader.destroy();
+  const session = opening;
+  if (!session) return;
   opening = null;
   window.removeEventListener("pagehide", discardOpening);
   window.removeEventListener("popstate", discardOpening);
   window.removeEventListener(window.PortalIdentity.eventName, discardOpening);
-}
-
-if (/^resident_[0-9a-f]{12}$/.test(id)) {
-  // The workbench handles identity failures and retries. Never read before
-  // the authoritative identity has replaced any session-storage hint.
-  window.addEventListener("pagehide", discardOpening);
-  window.addEventListener("popstate", discardOpening);
-  pending = window.PortalIdentity.load().then(identity => {
-    if (claimed) return;
-    const navigation = lineageId ? null
-      : discovery.createClient().resolveNavigationTarget(id).then(target => ({ target }), error => ({ error }));
-    opening = { navigation, reader: prepareResidentConversation(id) };
-    window.addEventListener(window.PortalIdentity.eventName, discardOpening);
-    return { ...opening, username: identity.username };
-  }, discardOpening);
-}
-
-async function showConversation(chat) {
-  const prepared = await pending;
-  if (!prepared?.username || claimed || hostStarted) return;
-  const [navigation, ready] = await Promise.all([prepared.navigation, prepared.reader.ready]);
-  const lineage = lineageId || navigation?.target?.lineage_id;
-  if (!ready || !lineage || claimed || hostStarted || location.search !== initialSearch
-      || window.PortalIdentity.username() !== prepared.username) return;
-  const root = document.createElement("section");
-  root.className = "portalWorkbenchComponentMount lineageOpeningChat";
-  root.id = "lineage-chat-panel";
-  root.inert = true;
-  const target = { resident_id: id, lineage_id: lineage };
-  try {
-    panel = chat.panelPackage.create({
-      root, panelId: "chat", target, autoLoad: false,
-      draftOwner: () => window.PortalIdentity.username() || "anonymous",
-      residentFeatures: { watchboard: true },
-    });
-    // Don't expose controls or advance read state while there is no host.
-    document.getElementById("consoleShell").append(root);
-    await panel.setResident(target);
-    if (panel && !document.hidden) await new Promise(resolve =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  } catch (error) {
-    if (!hostStarted && !claimed) {
-      releasePanel();
-      console.warn("Chat opening deferred to the workbench", error);
-    }
-  }
+  try { releasePanel(session); } finally { session.reader?.destroy(); }
 }
 
 export async function paintOpeningChat(chat) {
-  if (!pending || !chatOnly || document.hidden) return;
-  // Give the chat a bounded head start. The read can still finish while
-  // the shell loads, but can no longer mount after the host takes ownership.
+  const session = opening;
+  if (!session || !initial.chatOnly || document.hidden) return;
+  // The deadline releases the shell import. Authorized Chat may still
+  // paint while the shell downloads, until loadAll takes this session.
   let timer;
   try {
-    await Promise.race([showConversation(chat), new Promise(resolve => { timer = setTimeout(resolve, 55); })]);
+    await Promise.race([mountConversation(chat, session), new Promise(resolve => {
+      timer = setTimeout(resolve, 55);
+    })]);
   } finally {
     clearTimeout(timer);
   }
 }
 
-export function startOpeningHost() { hostStarted = true; }
+async function mountConversation(chat, session) {
+  try {
+    await session.identity;
+    if (!session.reader || opening !== session) return;
+    const [navigation, ready] = await Promise.all([session.navigation, session.reader.ready]);
+    const lineage = initial.lineageId || navigation?.target?.lineage_id;
+    if (!ready || !lineage || session !== opening || location.search !== search
+        || window.PortalIdentity.username() !== session.username) return;
+    const root = document.createElement("section");
+    root.className = "portalWorkbenchComponentMount lineageOpeningChat";
+    root.id = "lineage-chat-panel";
+    root.inert = true;
+    const target = { resident_id: initial.residentId, lineage_id: lineage };
+    const panel = chat.panelPackage.create({
+      root, panelId: "chat", target, autoLoad: false,
+      draftOwner: () => window.PortalIdentity.username() || "anonymous",
+      residentFeatures: { watchboard: true },
+    });
+    session.panel = panel;
+    document.getElementById("consoleShell").append(root);
+    await panel.setResident(target);
+    if (session.panel && !document.hidden) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+  } catch (error) {
+    if (opening !== session) return;
+    releasePanel(session);
+    console.warn("Chat opening deferred to the workbench", error);
+  }
+}
 
 export function takeOpeningPanel({ target, workbenchId, panelId }) {
-  if (!panel || workbenchId !== "lineage" || panelId !== "chat"
-      || (target?.resident_id && target.resident_id !== id) || location.search !== initialSearch) return null;
-  const result = panel;
-  panel = null;
-  result.root.classList.remove("lineageOpeningChat");
-  result.root.inert = false;
-  return result;
+  if (!opening?.panel || workbenchId !== "lineage" || panelId !== "chat"
+      || (target?.resident_id && target.resident_id !== initial.residentId)
+      || location.search !== search || window.PortalIdentity.username() !== opening.username) return null;
+  const panel = opening.panel;
+  opening.panel = null;
+  panel.root.classList.remove("lineageOpeningChat");
+  panel.root.inert = false;
+  return panel;
 }
 
 export function takeOpening(residentId) {
-  const result = residentId === id ? opening : null;
-  if (result) opening = null;
+  const session = opening;
+  const reader = residentId === initial.residentId && session?.username === window.PortalIdentity.username()
+    ? session?.reader : null;
+  if (reader) session.reader = null;
   discardOpening();
-  return result;
+  return reader ? { reader, navigation: session.navigation } : null;
 }

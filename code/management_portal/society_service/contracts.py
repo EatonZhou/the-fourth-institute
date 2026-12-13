@@ -95,7 +95,7 @@ DOMAIN_OPERATIONS = {
             get_account_resident_summary
         """),
         (Operation('read', 'resident', implementation='management_portal.society_service.resident.directory_domain'), """
-            list_resident_forward_targets list_resident_conversation_activity
+            list_resident_forward_targets list_resident_conversation_activity list_resident_mailbox_identities
         """),
         (Operation('read', 'resident', implementation='management_portal.society_service.resident.protocol'), """
             get_resident_states get_resident_list_states

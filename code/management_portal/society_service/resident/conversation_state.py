@@ -242,33 +242,21 @@ class ConversationProjection:
     ) -> dict[str, dict[str, Any]]:
         """Read complete current projections for multiple Residents atomically."""
 
-        selected = list(dict.fromkeys(
-            required_resident_id(resident_id)
-            for resident_id in resident_ids
-        ))
+        selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
         if not selected:
             return {}
-        rows: dict[str, Any] = {}
-        existing: set[str] = set()
+        rows = {}
         with self.state_store.database.read() as connection:
             for offset in range(0, len(selected), 500):
                 batch = selected[offset:offset + 500]
-                for row in connection.execute(
-                    PROJECTION, (batch, batch),
-                ).fetchall():
-                    rows[str(row["resident_id"])] = row
-                existing.update(
-                    str(row["resident_id"])
-                    for row in connection.execute(
-                        "SELECT resident_id FROM residents WHERE resident_id = ANY(%s)",
-                        (batch,),
-                    ).fetchall()
-                )
-        queues = self.queues([resident_id for resident_id in selected if resident_id in existing])
-        return {
-            resident_id: self._current_projection_from_row(resident_id, rows.get(resident_id), queues[resident_id])
-            for resident_id in queues
-        }
+                # Retained conversations are readable individually, but the
+                # batch contains only live identities from this same join.
+                for row in connection.execute(PROJECTION, (batch, batch)).fetchall():
+                    if row["live"]:
+                        rows[row["resident_id"]] = row
+        queues = self.queues([rid for rid in selected if rid in rows])
+        return {rid: self._current_projection_from_row(rid, rows[rid], queue)
+                for rid, queue in queues.items()}
 
     def runboard_activity(self, resident_ids):
         """Read the published work state and waiting IDs without opening any message."""

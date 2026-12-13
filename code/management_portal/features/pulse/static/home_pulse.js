@@ -4,14 +4,14 @@ import {homeStatusHtml} from "./home_status_markup.js";
   // Home's daily news and Portal Pulse panels: public and personal activity by
   // period, and publishing a Pulse item.
   const DEPENDENCIES = Object.freeze([
-    "esc", "formatPortalTime", "homeApi",
+    "esc", "formatPortalTime",
   ]);
 
   function createPulse(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHomePulse is missing: ${missing.join(", ")}`);
     const {
-      esc, formatPortalTime, homeApi,
+      esc, formatPortalTime,
     } = dependencies;
 
     let portalPulseData = null;

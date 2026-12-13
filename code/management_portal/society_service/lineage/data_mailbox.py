@@ -315,18 +315,43 @@ class ResidentMailboxes:
             groups[row['resident_id'], row['group_id']].append(row['message_id'])
         return groups
 
-    def mailbox_entries_by_author(self, author: str) -> list[dict[str, Any]]:
-        """Every Resident's waiting messages from one sender."""
+    def signature_entries(self, resident_ids):
+        """Keep every place, including placeholders without a message."""
+        entries = defaultdict(list)
+        if resident_ids:
+            with self.database.read() as connection:
+                rows = connection.execute(
+                    "SELECT resident_id, message_id, place, updated_at FROM resident_mailbox "
+                    "WHERE resident_id = ANY(%s)", (resident_ids,),
+                ).fetchall()
+            for row in rows:
+                entries[row["resident_id"]].append([row["message_id"], row["place"], iso_time(row["updated_at"])])
+        return entries
 
-        clean = str(author or "").strip().lstrip("@＠").strip()
-        if not clean:
+    def activity_inputs(self, resident_ids, *, author=None):
+        """Return only envelope fields. Preserve mailbox order for summary ties."""
+        if resident_ids == []:
             return []
+        clauses = ["jsonb_typeof(message_json -> 'content_parts') = 'array'"]
+        params = []
+        if resident_ids is not None:
+            clauses.append("resident_id = ANY(%s)")
+            params.append(resident_ids)
+        order = " ORDER BY resident_id, place, group_id, position, accepted_at, message_id"
+        if author is not None:
+            clean = author.lstrip("@＠").strip()
+            if not clean:
+                return []
+            clauses.append("lower(trim(ltrim(author_id, '@＠'))) = lower(%s)")
+            params.append(clean)
+            order = ""
         with self.database.read() as connection:
             rows = connection.execute(
-                "SELECT * FROM resident_mailbox WHERE lower(trim(ltrim(author_id, '@＠'))) = lower(%s)",
-                (clean,),
+                "SELECT resident_id, message_id, author_id, accepted_at, message_json -> 'role' AS role, "
+                "message_json -> 'created_at' AS created_at, message_json -> 'business_ref' AS business_ref "
+                "FROM resident_mailbox WHERE " + " AND ".join(clauses) + order, params,
             ).fetchall()
-        return [_mailbox_row(row) for row in rows]
+        return map(dict, rows)
 
     def mailbox_actor_activity(self, author: str, *, excluded_business_ref: str = "") -> dict[str, str]:
         """Latest valid waiting input per Resident, without decoding every message."""

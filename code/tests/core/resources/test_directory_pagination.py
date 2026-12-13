@@ -33,6 +33,20 @@ def test_mutations_before_cursor_do_not_shift_pages():
     assert not second['next_cursor']
 
 
+def test_continuation_computes_each_sort_key_once_and_never_compares_rows():
+    rows = [{'name': name} for name in ['a', 'b', 'c', 'c', 'd']]
+    first = pages.paginate(rows, scope='dir', limit=1, key=lambda row: key(row['name']))
+    calls = []
+
+    def tracked(row):
+        calls.append(row)
+        return key(row['name'])
+
+    second = pages.paginate(rows, scope='dir', cursor=first['next_cursor'], limit=3, key=tracked)
+    assert second['entries'] == rows[1:4]
+    assert calls == rows
+
+
 @pytest.mark.parametrize('cursor', ['garbage', 'e30=', 123])
 def test_invalid_cursor(cursor):
     with pytest.raises(ValueError, match='cursor'):

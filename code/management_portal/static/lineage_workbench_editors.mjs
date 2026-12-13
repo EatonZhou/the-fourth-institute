@@ -9,7 +9,7 @@ export default (() => {
     "bindChatMarkdownLinks", "bindLineageChatWorkspace", "chatTargetForPanel", "completeResidentFork",
     "currentAgentPreviewSource", "currentInitialLineageReadyResolved", "currentLineageWorkbench",
     "currentResident", "deleteLineageFromConsole", "handleLineageChatPanelDetail",
-    "initialLineageIdFromUrl", "initialProgramItemIdFromUrl", "initialResidentIdFromUrl",
+    "currentNavigation", "takeOpeningPanel",
     "lineageLayoutStore", "lineageSidebarRoots", "lineageStateController", "openResourceChipPreview",
     "openWorkspaceResource", "recommendationConversationView", "refreshLineageChatView",
     "refreshPreviewIfChanged", "registeredLineageIdForResident", "rememberResidentShortcutSession",
@@ -25,8 +25,8 @@ export default (() => {
       activateLineageChatWorkspace, activePreviewPayload, apiGet, apiPost, bindChatMarkdownLinks,
       bindLineageChatWorkspace, chatTargetForPanel, completeResidentFork, currentAgentPreviewSource,
       currentInitialLineageReadyResolved, currentLineageWorkbench, currentResident,
-      deleteLineageFromConsole, handleLineageChatPanelDetail, initialLineageIdFromUrl,
-      initialProgramItemIdFromUrl, initialResidentIdFromUrl, lineageLayoutStore, lineageSidebarRoots,
+      deleteLineageFromConsole, handleLineageChatPanelDetail, currentNavigation, takeOpeningPanel,
+      lineageLayoutStore, lineageSidebarRoots,
       lineageStateController, openResourceChipPreview, openWorkspaceResource,
       recommendationConversationView, refreshLineageChatView, refreshPreviewIfChanged,
       registeredLineageIdForResident, rememberResidentShortcutSession, renderMarkdown,
@@ -87,19 +87,16 @@ export default (() => {
     function currentLineageEditorResource(type) {
       const projection = window.PortalProjections?.resource(type);
       if (projection) return projection;
-      const residentId = selectedResidentId() || initialResidentIdFromUrl();
-      const lineageId = String(
-        state.chatTarget?.lineage_id
-        || initialLineageIdFromUrl()
-        || ""
-      ).trim();
+      const navigation = currentNavigation();
+      const residentId = selectedResidentId() || navigation.residentId;
+      const lineageId = String(state.chatTarget?.lineage_id || navigation.lineageId).trim();
       if (type === "chat") return { kind: "chat", resident_id: residentId, lineage_id: lineageId, title: currentResident()?.name || residentId || window.PortalI18n.t("Chat Workspace") };
       if (type === "workshop") return { kind: "workshop", lineage_id: lineageId, title: window.PortalI18n.t("模板工坊") };
       if (type === "hatg") return {
         kind: "hatg",
         lineageId,
         residentId,
-        programItemId: initialProgramItemIdFromUrl(),
+        programItemId: navigation.programItemId,
         title: "HATG",
       };
       if (type === "preview") {
@@ -194,7 +191,7 @@ export default (() => {
           options: {
             target: binding,
             refsScope: "lineage",
-            takeOpeningPanel: instanceId === "chat" ? dependencies.takeOpeningPanel : undefined,
+            takeOpeningPanel: instanceId === "chat" ? takeOpeningPanel : undefined,
             title: window.PortalI18n.t("Chat Workspace"),
             subtitle: window.PortalI18n.t("选择一个 Resident。"),
             onPreviewRequest: request => window.PortalPreview.request(request),
@@ -288,7 +285,7 @@ export default (() => {
     }
 
     return Object.freeze({
-      terminalAllowed, terminalEditorType, lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
+      lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
       currentLineageEditorResource, lineageEditorDescriptor, lineageHatgWorkspace,
     });
   }

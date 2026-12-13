@@ -12,7 +12,7 @@ export default (() => {
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "dialog", "disposeFamilySettings", "disposeNodeEditor", "disposeNodeHarness",
     "disposeNodeMailbox", "leaveNodeEditor", "refreshOverview", "loadNodeMenuIdentity", "renderFamilySettings", "menuState",
-    "nodeIntakeState", "nodeResidentId", "renderNodeMenuSession", "renderNodeSettingsTab", "switchNodeSettingsTab",
+    "nodeIntakeState", "nodeResidentId", "renderNodeSettingsTab", "switchNodeSettingsTab",
     "toast", "transferBlocker",
   ]);
 
@@ -22,7 +22,7 @@ export default (() => {
     const {
       $id, changed, dialog, disposeFamilySettings, disposeNodeEditor, disposeNodeHarness, disposeNodeMailbox,
       leaveNodeEditor, refreshOverview, loadNodeMenuIdentity, renderFamilySettings, menuState, nodeIntakeState, nodeResidentId,
-      renderNodeMenuSession, renderNodeSettingsTab, switchNodeSettingsTab, toast, transferBlocker,
+      renderNodeSettingsTab, switchNodeSettingsTab, toast, transferBlocker,
     } = dependencies;
 
     function renderNodeSettingsIntake(node) {

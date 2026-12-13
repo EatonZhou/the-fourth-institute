@@ -1051,7 +1051,7 @@ export default (function (global) {
     });
 
     const { persist, restorePanelState, stateSnapshot } = PortalWorkbenchSnapshot.createSnapshot({
-      SCHEMA_VERSION, callPanelLifecycle, clone, descriptors, id, initialPanelStates, options, panelIds, placements,
+      SCHEMA_VERSION, callPanelLifecycle, clone, descriptors, id, initialPanelStates, panelIds, placements,
       runtimeContext, savedWorkspaces, shellState, unavailableBindings,
     });
 

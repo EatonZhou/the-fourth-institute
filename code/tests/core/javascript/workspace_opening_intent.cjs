@@ -10,7 +10,7 @@ const deferred = () => {
   return {promise, resolve, reject};
 };
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function page({identity, resolveResource, readRoot, language = 'zh-CN'} = {}) {
+function page({catalog, resolveResource, readRoot, language = 'zh-CN'} = {}) {
   const opened = [], urls = [], errors = [], focus = [], reads = [];
   const state = {loadAllSeq: 0, sideViewInteractionSeq: 0, chatTarget: null, residents: [], sideView: 'agents'};
   const nodes = new Map();
@@ -33,19 +33,19 @@ function page({identity, resolveResource, readRoot, language = 'zh-CN'} = {}) {
         reads.push(args.address);
         return resolveResource ? resolveResource() : {target: {exists:true,resource_type:'workspace'}, resource:{title:'Sample',attributes:{path:'/sample'}}};
       }},
-      PortalIdentity: {load: identity || (async () => ({username: 'viewer'})), listUIAssociations: async () => ({items: []})},
+      PortalIdentity: {load: async () => ({username: 'viewer'}), listUIAssociations: async () => ({items: []})},
       PortalLineageCatalogs: {projectCatalog: async () => ({}), users: async () => [], agentBackends: async () => ({}), populateBackends() {}},
       PortalI18n: {t: text => require('../../../management_portal/static/portal_translations.json')[text]?.[language] || text,
         text: (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] || ''), '')},
       PortalUI: {toast: message => errors.push(message)},
       PortalNavigation: {normalizeLineageView: value => value},
     },
-    fetchResidentSidebarSnapshot: async () => ({}),
+    fetchResidentSidebarSnapshot: catalog || (async () => ({})),
     waitForResidentSidebarProjection: async () => true,
     restoreLatestWhichResident: async () => {},
     readLastSelection: () => null,
     residentChatTargetForLineage: () => null,
-    initialResidentIdFromUrl: () => '', initialLineageIdFromUrl: () => '', initialChatroomIdFromUrl: () => '',
+    currentNavigation: () => context.openingNavigation, takeOpening: () => null,
     residentSidebarRefreshCoordinator: {start() {}},
     societyServiceRecovery: {isUnavailable: () => false},
     lineageWorkbench: {getState: () => ({hidden: []}), getPanel: () => null, focusPanel: id => focus.push(id), isPanelExpanded: () => true},
@@ -53,24 +53,24 @@ function page({identity, resolveResource, readRoot, language = 'zh-CN'} = {}) {
     showPersonalWorkspaces: () => ({openResource: async resource => { opened.push(resource); await readRoot?.(); }}),
     history: {state: {}, replaceState: (_state, _title, url) => urls.push(url)},
   };
-  for (const name of ['observeLineageApiFailure', 'refreshPersonalAssistantShortcut', 'ensureLineageWorkbench',
+  for (const name of ['observeLineageApiFailure', 'refreshPersonalAssistantShortcut',
     'applyLineageUiState', 'applyOpeningHatgNavigation', 'renderAgentList', 'renderActivityRecentRail',
     'applyResidentSidebarShortcuts', 'applyPersonalAmaAssociation', 'syncResidentBackendRuntimeFields',
     'updateProjectOptions', 'syncLineageHatgPanel', 'renderFavoriteList', 'renderChatroomList',
     'syncSelectedResidentSurface', 'writeLineageUiState', 'loadChatrooms']) context[name] = () => {};
   vm.createContext(context);
-  vm.runInContext(['openWorkspaceResource', 'setSideView', 'loadAll'].map(owner).join('\n'), context);
+  vm.runInContext(['openWorkspaceResource', 'setSideView', 'startCatalogs', 'loadAll'].map(owner).join('\n'), context);
   return {context, state, opened, urls, errors, focus, reads,
     load: () => context.loadAll(),
     navigate: view => context.setSideView(view, {userInitiated: true})};
 }
 
-test('Workspace opening survives a superseded initial identity/catalog load', async () => {
+test('Workspace opening survives a superseded initial catalog load', async () => {
   const first = deferred(); let calls = 0;
-  const p = page({identity: () => ++calls === 1 ? first.promise : Promise.resolve({username: 'viewer'})});
+  const p = page({catalog: () => ++calls === 1 ? first.promise : Promise.resolve({})});
   const obsolete = p.load();
   await p.load();
-  first.resolve({username: 'viewer'}); await obsolete;
+  first.resolve({}); await obsolete;
   assert.deepEqual(p.errors, []);
   assert.equal(p.opened.length, 1);
   assert.equal(p.opened[0].workspaceId, 'workspace_sample');

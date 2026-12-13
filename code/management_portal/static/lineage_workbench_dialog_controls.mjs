@@ -12,7 +12,6 @@ export default (() => {
     "renderResidentAttachChoiceModal", "renderResidentForkAccount", "resetResidentAttachOptionState",
     "residentAttachChoiceItem", "restoreResidentRegisterForm", "state", "submitCrossLineageFork",
     "submitResidentEditSurface", "submitResidentRegister", "syncResidentBackendRuntimeFields",
-    "syncResidentEffortSelect",
   ]);
 
   function createDialogControls(dependencies) {
@@ -25,7 +24,7 @@ export default (() => {
       openResidentForkCreateModal, renderCrossLineageForkModal, renderResidentAttachChoiceModal,
       renderResidentForkAccount, resetResidentAttachOptionState, residentAttachChoiceItem,
       restoreResidentRegisterForm, state, submitCrossLineageFork, submitResidentEditSurface,
-      submitResidentRegister, syncResidentBackendRuntimeFields, syncResidentEffortSelect,
+      submitResidentRegister, syncResidentBackendRuntimeFields,
     } = dependencies;
 
     $id("residentRegisterForm").addEventListener("submit", submitResidentRegister);

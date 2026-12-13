@@ -9,7 +9,9 @@ from management_common.state import reads
 from management_portal.hatg import isa_client
 from management_portal.hatg.contracts import InstructionError
 
-from management_portal.web.views import agent_conversation_index_backend, mailbox_sources; from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.web import web_clients, web_read_caches
+from management_portal.web.views import agent_conversation_index_backend, conversation_index_projection, mailbox_sources
+from management_portal.society_service.conversation import read_state as conversation_read_state
+from management_portal.web import web_clients, web_read_caches
 from management_portal.web.http_timing import timed_call
 from management_portal.notifications import publish_projection_change
 
@@ -38,27 +40,6 @@ def _cached_agent_conversation_payload(
     )
 
 
-def _mailbox_source_entries(actor: str) -> list[dict]:
-    """The features' Mailbox items: Notice Board mentions, Chatrooms (``mailbox_sources``)."""
-    return mailbox_sources.entries(actor)
-
-
-def _agent_conversation_entries(
-    actor: str,
-    resident_ids: list[str] | None = None,
-) -> list[dict]:
-    resident_entries = agent_conversation_index_backend.build_entries(
-        actor,
-        resident_ids=resident_ids,
-    )
-    other_entries = _mailbox_source_entries(actor) if resident_ids is None else []
-    if not other_entries:
-        return resident_entries
-    return agent_conversation_index_backend.normalized_entries(
-        [*resident_entries, *other_entries]
-    )
-
-
 def _agent_conversation_payload(
     actor: str,
     *,
@@ -67,7 +48,7 @@ def _agent_conversation_payload(
     page_token: str = "",
 ) -> dict:
     actor_id = str(actor or "").strip()
-    target_ids = [resident_id] if resident_id else None
+    known_states = {}
     target_state = ""
     resident_cursor = 0
     if resident_id:
@@ -89,10 +70,10 @@ def _agent_conversation_payload(
             target_state = "forbidden"
         else:
             target_state = "present"
-            resident_cursor = timed_call("portal_conv_cursor", agent_conversation_index_backend.canonical_resident_cursor,
-                actor_id,
-                resident_id,
-            )
+            # Read the authoritative cursor before activity, even if this
+            # target has no row. Reuse its display state without send controls.
+            known_states = conversation_index_projection.resident_state_snapshots(actor_id, [resident_id])
+            resident_cursor = max(0, int(known_states[resident_id].get("cursor") or 0))
     page = (
         timed_call("portal_conv_entries", agent_conversation_index_backend.build_entries_page,
             actor_id, page_size=page_size, page_token=page_token,
@@ -102,11 +83,12 @@ def _agent_conversation_payload(
     if page and not page_token:
         # The features' items (Notice Board mentions, Chatrooms) are not Resident
         # activity pages; the first page carries all of them so each reaches the Inbox once.
-        sources = timed_call("portal_conv_entries", _mailbox_source_entries, actor_id)
+        sources = timed_call("portal_conv_entries", mailbox_sources.entries, actor_id)
         if sources:
             page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *sources])
     entries = page["entries"] if page else (
-        timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, target_ids)
+        timed_call("portal_conv_entries", agent_conversation_index_backend.build_entries,
+                   actor_id, resident_ids=[resident_id], known_states=known_states)
         if target_state == "present" else []
     )
     read_state = timed_call("portal_conv_read_state", reads.mailbox_state, actor_id,
@@ -119,7 +101,10 @@ def _agent_conversation_payload(
             page_keys = {entry["key"] for entry in page["entries"]}
             pinned_residents = [key.removeprefix("resident:") for key in pinned_keys
                                 if key.startswith("resident:") and key not in page_keys]
-            pinned_entries = timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, pinned_residents) if pinned_residents else []
+            pinned_entries = timed_call(
+                "portal_conv_entries", agent_conversation_index_backend.build_entries,
+                actor_id, resident_ids=pinned_residents,
+            ) if pinned_residents else []
             if pinned_entries:
                 page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *pinned_entries])
             available_keys = page_keys.union(entry["key"] for entry in pinned_entries)

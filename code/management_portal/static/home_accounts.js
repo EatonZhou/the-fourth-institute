@@ -5,8 +5,7 @@
   // Resident details popover and registering an account.
   const DEPENDENCIES = Object.freeze([
     "currentActiveAgentStatusRefresh", "currentAgentStatusData", "currentCanRegisterAccount", "currentCanCreateModelApi",
-    "currentCanSetScheduler", "esc", "formatDateTime", "homeApi", "loadAgentStatus",
-    "renderAgentStatus",
+    "currentCanSetScheduler", "esc", "formatDateTime", "loadAgentStatus",
   ]);
 
   function createAccounts(dependencies) {
@@ -14,7 +13,7 @@
     if (missing.length) throw new Error(`PortalHomeAccounts is missing: ${missing.join(", ")}`);
     const {
       currentActiveAgentStatusRefresh, currentAgentStatusData, currentCanRegisterAccount, currentCanCreateModelApi,
-      currentCanSetScheduler, esc, formatDateTime, homeApi, loadAgentStatus, renderAgentStatus,
+      currentCanSetScheduler, esc, formatDateTime, loadAgentStatus,
     } = dependencies;
 
     let accountRegistrationPending = false;

@@ -10,7 +10,7 @@ export const PortalHatgGraphView = (() => {
   // revealing and focusing objects, the context and Workspace views, the relation
   // filter and the hint of the current interaction mode.
   const DEPENDENCIES = Object.freeze([
-    "applyProgramMutation", "executeHatgInstruction", "$id", "absorbNodeIntoTarget", "addCanvasObjectsToSelection", "cancelHandoffMode",
+    "$id", "absorbNodeIntoTarget", "addCanvasObjectsToSelection", "cancelHandoffMode",
     "cancelProgramWireDraft", "canvasNodeCanBeSelected", "clearCanvasSelection",
     "clearGraphNodeSearch", "closeRelationInspector",
     "createProgramComponentFromDrop", "createQuickFork", "currentHatgComponentOptions",
@@ -43,7 +43,7 @@ export const PortalHatgGraphView = (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHatgGraphView is missing: ${missing.join(", ")}`);
     const {
-      applyProgramMutation, executeHatgInstruction, $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
+      $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
       cancelProgramWireDraft, canvasNodeCanBeSelected, clearCanvasSelection,
       clearGraphNodeSearch, closeRelationInspector, createProgramComponentFromDrop,
       createQuickFork, currentHatgComponentOptions, currentProgram, currentTemplateController,

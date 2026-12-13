@@ -26,15 +26,10 @@ class ConversationActivity:
     # Aggregates count the Chat (the trace) and the Mailbox: a message that
     # waits there was sent to the Resident as much as one it read.
 
-    def _waiting(
-        self, resident_ids: Sequence[str], *, author: str = "", excluded_business_ref: str = "",
-    ) -> list[dict[str, Any]]:
-        return [
-            entry for entry in self.state_store.mailbox_entries(resident_ids, author=author)
-            if isinstance(entry["message"].get("content_parts"), list)
-            and str(entry["message"].get("role") or "user") == "user"
-            and not business_ref_excluded(entry["message"], excluded_business_ref)
-        ]
+    def _waiting(self, resident_ids, *, excluded_business_ref=""):
+        for entry in self.state_store.mailboxes.activity_inputs(resident_ids):
+            if (entry["role"] or "user") == "user" and not business_ref_excluded(entry, excluded_business_ref):
+                yield entry
 
     def user_message_counts(self, resident_ids: Sequence[object]) -> dict[str, int]:
         requested = [required_resident_id(item) for item in resident_ids if str(item or "").strip()]
@@ -59,28 +54,6 @@ class ConversationActivity:
             times = conversation_receipt_store.dismissed_times(connection, actor, "resident:")
         return {key.removeprefix("resident:"): instant(at) for key, at in times.items()}
 
-    def _actor_activity(self, actor: str, resident_ids: Sequence[str] | None) -> list[tuple[str, str]]:
-        """Each Resident's latest activity with the actor, newest first (ties by Resident id).
-
-        Relayed copies are not their sender's activity (AgentDataStore.chat_actor_activity).
-        """
-
-        activity = instants(self.agent_data.chat_actor_activity(actor, resident_ids))
-        scope = None if resident_ids is None else set(resident_ids)
-        for entry in self.state_store.mailbox_entries_by_author(actor):
-            if scope is not None and entry["resident_id"] not in scope:
-                continue
-            if not isinstance(entry["message"].get("content_parts"), list) or business_ref_excluded(
-                entry["message"], RELAYED_COPY_PATTERN,
-            ):
-                continue
-            at = instant_or_none(entry["message"].get("created_at") or entry["accepted_at"])
-            if at and (entry["resident_id"] not in activity or at > activity[entry["resident_id"]]):
-                activity[entry["resident_id"]] = at
-        return [(resident_id, iso_time(at)) for resident_id, at in newest_first(
-            with_outcomes(activity, self._outcome_activity(actor)),
-        )]
-
     def actor_activity(
         self,
         actor: object,
@@ -95,7 +68,15 @@ class ConversationActivity:
         actor_id = str(actor or "").strip()
         if not actor_id or requested == []:
             return {}
-        return dict(self._actor_activity(actor_id, requested))
+        activity = instants(self.agent_data.chat_actor_activity(actor_id, requested))
+        for entry in self.state_store.mailboxes.activity_inputs(requested, author=actor_id):
+            if business_ref_excluded(entry, RELAYED_COPY_PATTERN):
+                continue
+            at = instant_or_none(entry["created_at"] or entry["accepted_at"])
+            rid = entry["resident_id"]
+            if at and (rid not in activity or at > activity[rid]):
+                activity[rid] = at
+        return {rid: iso_time(at) for rid, at in newest_first(with_outcomes(activity, self._outcome_activity(actor_id)))}
 
     def actor_activity_page(
         self, actor: object, *, limit: int = 50, page_token: str = "",
@@ -181,7 +162,7 @@ class ConversationActivity:
             summary = summaries.get(entry["resident_id"])
             if summary is None:
                 continue
-            at = str(entry["message"].get("created_at") or entry["accepted_at"])
+            at = str(entry["created_at"] or iso_time(entry["accepted_at"]))
             summary["user_message_count"] += 1
             if at > summary["last_user_message_at"]:
                 summary["last_user_message_at"] = at
@@ -204,12 +185,7 @@ class ConversationActivity:
             if str(item or "").strip()
         ]
         signatures = self.agent_data.chat_signatures(requested)
-        waiting: dict[str, list[list[str]]] = {}
-        for entry in self.state_store.mailbox_entries(requested):
-            waiting.setdefault(entry["resident_id"], []).append(
-                [entry["message_id"], entry["place"], entry["updated_at"]],
-            )
-        for resident_id, entries in waiting.items():
+        for resident_id, entries in self.state_store.mailboxes.signature_entries(requested).items():
             signatures[resident_id] = hashlib.sha256(
                 canonical_json([signatures.get(resident_id, ""), sorted(entries)]).encode("utf-8")
             ).hexdigest()

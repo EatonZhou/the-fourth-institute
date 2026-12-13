@@ -6,7 +6,7 @@ export default (function (global) {
   // stored state.
 
   const DEPENDENCIES = Object.freeze([
-    "SCHEMA_VERSION", "callPanelLifecycle", "clone", "descriptors", "id", "initialPanelStates", "options", "panelIds",
+    "SCHEMA_VERSION", "callPanelLifecycle", "clone", "descriptors", "id", "initialPanelStates", "panelIds",
     "placements", "runtimeContext", "savedWorkspaces", "shellState", "unavailableBindings",
   ]);
 
@@ -14,7 +14,7 @@ export default (function (global) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalWorkbenchSnapshot is missing: ${missing.join(", ")}`);
     const {
-      SCHEMA_VERSION, callPanelLifecycle, clone, descriptors, id, initialPanelStates, options, panelIds, placements,
+      SCHEMA_VERSION, callPanelLifecycle, clone, descriptors, id, initialPanelStates, panelIds, placements,
       runtimeContext, savedWorkspaces, shellState, unavailableBindings,
     } = dependencies;
 

@@ -164,6 +164,10 @@ class _ResidentDomain:
         return {"resident_id": resident_id, "actor": actor}
 
     @staticmethod
+    def list_resident_mailbox_identities(resident_ids, actor):
+        return [{"resident_id": rid, "actor": actor} for rid in resident_ids]
+
+    @staticmethod
     def list_resident_conversation_activity(actor: str, resident_ids=None, *, page_size=None, page_token=""):
         return {"actor": actor, "resident_ids": resident_ids, "page_size": page_size}
 
@@ -335,6 +339,9 @@ def test_society_service_routes_reads_and_mutations(lineage_process, tmp_path):
     }
     assert client.project.validate_project_deletion("example", "CASE-A") == {"project_id": "example", "actor": "CASE-A"}
 
+    assert client.resident.list_resident_mailbox_identities(["resident_abcdef123456"], "CASE-A") == [
+        {"resident_id": "resident_abcdef123456", "actor": "CASE-A"}
+    ]
     assert client.resident.get_resident_session_projection(
         "resident_abcdef123456", "CASE-A"
     ) == {

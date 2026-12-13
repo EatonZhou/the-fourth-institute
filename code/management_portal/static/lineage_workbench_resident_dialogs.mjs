@@ -914,7 +914,7 @@ export default (() => {
     }
 
     return Object.freeze({
-      syncResidentEffortSelect, syncResidentBackendRuntimeFields,
+      syncResidentBackendRuntimeFields,
       refreshOpenResidentRegistrationOptions, restoreResidentRegisterForm,
       resetResidentAttachOptionState, residentAttachChoiceItem, renderResidentAttachChoiceModal,
       openLineageAttachChoiceModal, closeResidentAttachChoiceModal, openAttachResidentModal,

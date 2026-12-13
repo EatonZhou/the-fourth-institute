@@ -91,10 +91,10 @@ def test_resident_mailbox_context_uses_current_authorized_lineage_names(monkeypa
         monkeypatch.setattr(resident_directory_domain.resident_access, "visible_resident_records", visible)
         monkeypatch.setattr(resident_directory_domain.resident_backend, "session_routes_for_bindings", lambda _: {})
         monkeypatch.setattr(lineage_projection, "resident_state_snapshots", lambda *_: {})
-        monkeypatch.setattr(lineage_projection, "get_avatar", lambda *_: {})
+        monkeypatch.setattr(lineage_projection, "get_avatars", lambda ids: {rid: {} for rid in ids})
 
         def entries():
-            residents = resident_directory_domain._engaged_conversation_records(ids, "CASE-A")
+            residents = resident_directory_domain.list_resident_mailbox_identities(ids, "CASE-A")
             for resident in residents:
                 resident["actor_last_user_message_at"] = "2026-10-25T00:00:00Z"
             residents[0]["family_residents_preview"] = [{
@@ -151,11 +151,11 @@ def test_session_index_exposes_metadata_without_transcript_content_contracts(mon
             monkeypatch.setattr(
                 backend.conversation_index_projection,
                 "collect_entries",
-                lambda *, actor, resident_payload=None, resident_ids=None, lineage_ids=None: (
+                lambda *, actor, resident_payload=None, resident_ids=None, lineage_ids=None, known_states=None: (
                     calls.append((actor, resident_payload, resident_ids, lineage_ids)) or []
                 ),
             )
-            assert backend.build_entries("CASE-A", review_items=[]) == []
+            assert backend.build_entries("CASE-A") == []
             assert calls == [("CASE-A", None, None, None)]
     with subtests.test(contract='test_resident_entry_keeps_user_message_time_after_running_job_ends'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
@@ -480,7 +480,7 @@ def test_conversation_resident_candidates_come_from_actor_messages(
     )
     monkeypatch.setattr(
         resident_directory_domain,
-        "_engaged_conversation_records",
+        "list_resident_mailbox_identities",
         lambda candidates, actor: [
             {
                 "resident_id": resident_id,

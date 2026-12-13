@@ -510,9 +510,6 @@ class LineageDataStore:
     def mailbox_entries(self, resident_ids: Iterable[str], *, message_ids: Iterable[str] | None = None, places: Iterable[str] | None = None, author: str = "") -> list[dict[str, Any]]:
         return self.mailboxes.mailbox_entries(resident_ids, message_ids=message_ids, places=places, author=author)
 
-    def mailbox_entries_by_author(self, author: str) -> list[dict[str, Any]]:
-        return self.mailboxes.mailbox_entries_by_author(author)
-
     def mailbox_actor_activity(self, author: str, *, excluded_business_ref: str = "") -> dict[str, str]:
         return self.mailboxes.mailbox_actor_activity(author, excluded_business_ref=excluded_business_ref)
 

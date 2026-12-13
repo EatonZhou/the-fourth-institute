@@ -384,8 +384,17 @@ async function checkFavoriteSelection(browser, origin) {
       await page.evaluate(() => window.PortalIdentity.clear());
       assert.equal(await page.locator('.lineageOpeningChat').count(), 0);
 
+      // A slow authorization must still allow independent paint after the
+      // head start expires while the shell remains stalled.
       openingReads.length = 0;
+      navigationGate = new Promise(resolve => { allowNavigation = resolve; });
       await page.goto(direct, {waitUntil:'commit'});
+      await waitProjection();
+      await page.waitForFunction(() => document.readyState === 'complete');
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 80)));
+      assert.equal(await firstRow.count(), 0);
+      allowNavigation(true);
+      navigationGate = null;
       await firstRow.waitFor({state:'visible', timeout:5000});
       assert.equal(await firstRow.evaluate(node => {
         window.firstChatRow = node;

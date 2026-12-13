@@ -8,7 +8,7 @@ export default (() => {
   // ID, renaming and removal.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "dialog", "loadNodeJournal", "menuState", "moveNodeSettingsTab", "nodeMenuNotice", "nodeSettingsNode",
+    "$id", "loadNodeJournal", "menuState", "moveNodeSettingsTab", "nodeMenuNotice", "nodeSettingsNode",
     "openNodeTransfer", "removeResident", "submitNodeSettings", "submitNodeTransfer", "switchGroupTab",
     "switchNodeSettingsTab", "toast", "updateIntake",
   ]);
@@ -17,7 +17,7 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuEvents is missing: ${missing.join(", ")}`);
     const {
-      $id, dialog, loadNodeJournal, menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
+      $id, loadNodeJournal, menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
       openNodeTransfer, removeResident, submitNodeSettings, submitNodeTransfer, switchGroupTab, switchNodeSettingsTab,
       toast, updateIntake,
     } = dependencies;

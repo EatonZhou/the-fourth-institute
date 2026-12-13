@@ -1633,14 +1633,18 @@ export default (function () {
     return messageRole(item) !== "human" && recipients.length > 0 && recipients.every(recipient => recipient.kind === "resident");
   }
 
+  function residentPanelOptions(options) {
+    return Object.fromEntries([
+      "root", "id", "panelId", "target", "autoLoad", "autoFollowTail", "title", "emptyText", "placeholder",
+      "draftOwner", "historyLimit", "residentFeatures", "pendingHistoryScope",
+      "resolveResident", "resolveBeforeSend", "resolveBeforeSettings", "resourceProjectContext", "initialContext", "submissionContext", "onDetail", "onAcknowledgement", "emit",
+      "onSent", "onRollback", "onError", "onForkCreated", "conversationView", "onDisplayAction", "onWatchboardAction", "onInteractionChange",
+    ].filter(key => Object.prototype.hasOwnProperty.call(options, key)).map(key => [key, options[key]]));
+  }
+
   class ResidentChatPanel {
     constructor(options = {}) {
-      const hostOptions = Object.fromEntries([
-        "root", "id", "panelId", "target", "autoLoad", "autoFollowTail", "title", "emptyText", "placeholder",
-        "draftOwner", "historyLimit", "residentFeatures", "pendingHistoryScope",
-        "resolveResident", "resolveBeforeSend", "resolveBeforeSettings", "resourceProjectContext", "initialContext", "submissionContext", "onDetail", "onAcknowledgement", "emit",
-        "onSent", "onRollback", "onError", "onForkCreated", "conversationView", "onDisplayAction", "onWatchboardAction", "onInteractionChange",
-      ].filter(key => Object.prototype.hasOwnProperty.call(options, key)).map(key => [key, options[key]]));
+      const hostOptions = residentPanelOptions(options);
       this.options = hostOptions;
       this.displayActions = PortalChatDisplayActions.create({residentId: () => this.target().resident_id, onOpen: action => this.options.onDisplayAction?.(action)});
       this.surfaceBinding = new ResidentChatSurface(this);
@@ -3355,10 +3359,7 @@ export default (function () {
     if (existing instanceof ResidentChatPanel) {
       // Only the host has changed. Keep the mounted DOM, read subscription,
       // draft, projections and history window with their original owner.
-      for (const key of ["onDetail", "onAcknowledgement", "onError", "onForkCreated",
-        "onWatchboardAction", "conversationView", "emit"]) {
-        existing.options[key] = options[key];
-      }
+      Object.assign(existing.options, residentPanelOptions(options), { root: existing.root });
       existing.workspace.controller.bindComposerSplitter();
       if (!existing.workspace.unobservePin) existing.workspace.loadPin();
       existing.readObserver.schedule();

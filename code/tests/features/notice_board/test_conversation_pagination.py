@@ -138,7 +138,7 @@ def test_permission_filtered_page_hydrates_only_returned_summaries(tmp_path, mon
     repository = _pages(store)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: repository)
     hidden = {"resident_000000000000", "resident_000000000002"}
-    monkeypatch.setattr(resident_directory_domain, "_engaged_conversation_records", lambda ids, actor: [
+    monkeypatch.setattr(resident_directory_domain, "list_resident_mailbox_identities", lambda ids, actor: [
         {"resident_id": resident_id} for resident_id in reversed(list(ids)) if resident_id not in hidden
     ])
     hydrated = []
@@ -168,7 +168,7 @@ def test_filtered_conversation_page_scans_activity_once_and_keeps_overflow(tmp_p
     repository = _pages(store)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: repository)
     visible = {f"resident_{number:012x}" for number in (27, 30, 33, 34, 39)}
-    monkeypatch.setattr(resident_directory_domain, "_engaged_conversation_records", lambda ids, actor: [
+    monkeypatch.setattr(resident_directory_domain, "list_resident_mailbox_identities", lambda ids, actor: [
         {"resident_id": resident_id} for resident_id in reversed(list(ids)) if resident_id in visible
     ])
     monkeypatch.setattr(resident_conversation_projection_domain, "conversation_family_summaries", lambda ids, actor: {})
@@ -215,7 +215,7 @@ def test_dismissed_conversations_leave_the_page_before_their_summaries(tmp_path,
         read.extend(ids)
         return [{"resident_id": resident_id} for resident_id in ids]
 
-    monkeypatch.setattr(resident_directory_domain, "_engaged_conversation_records", records)
+    monkeypatch.setattr(resident_directory_domain, "list_resident_mailbox_identities", records)
     monkeypatch.setattr(resident_conversation_projection_domain, "conversation_family_summaries", lambda ids, actor: {})
     activity = store.chat_actor_activity("CASE-A")
     hidden = [f"resident_{number:012x}" for number in (0, 1, 3)]
@@ -259,7 +259,7 @@ def test_http_payload_uses_bounded_page_instead_of_full_discovery(monkeypatch):
         pytest.fail("paginated HTTP request used full conversation discovery")
 
     monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries_page", page)
-    monkeypatch.setattr(web_inbox, "_agent_conversation_entries", unexpected_full_read)
+    monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", unexpected_full_read)
     result = web_inbox._agent_conversation_payload("CASE-A", page_size=3, page_token="previous")
     assert calls == [("CASE-A", {"page_size": 3, "page_token": "previous"})]
     assert result["next_page_token"] == "next"

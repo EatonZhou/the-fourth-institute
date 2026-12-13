@@ -1,5 +1,4 @@
 (() => {
-const homeApi = window.PortalAPI.createClient({ cache: "no-store" });
 const ACTIVE_AGENT_STATUS_LOADING_RETRY_MS = 750;
 const ACTIVE_AGENT_STATUS_RETRY_BASE_MS = 1000;
 const ACTIVE_AGENT_STATUS_RETRY_MAX_MS = 30000;
@@ -48,14 +47,13 @@ const {
 } = window.PortalHomeAccounts.createAccounts({
   currentActiveAgentStatusRefresh: () => activeAgentStatusRefresh,
   currentAgentStatusData: () => agentStatusData, currentCanRegisterAccount: () => canRegisterAccount, currentCanCreateModelApi: () => canCreateModelApi,
-  currentCanSetScheduler: canSetScheduler, esc, formatDateTime, homeApi, loadAgentStatus,
-  renderAgentStatus,
+  currentCanSetScheduler: canSetScheduler, esc, formatDateTime, loadAgentStatus,
 });
 
 const {
   connectUsageAttribution,
 } = window.PortalHomeUsage.createUsage({
-  currentPortalUsername: () => portalUsername, esc, formatDateTime, homeApi,
+  currentPortalUsername: () => portalUsername, esc, formatDateTime,
 });
 
 const {
@@ -63,7 +61,7 @@ const {
   connectScheduledTriggered, currentScheduledTriggeredStatus,
 } = window.PortalHomeScheduledTriggered.createScheduledTriggered({
   currentAgentStatusData: () => agentStatusData, currentHomeController: () => homeController,
-  displayDateTime, esc, homeApi, listen, renderAgentStatus,
+  displayDateTime, esc, listen, renderAgentStatus,
 });
 
 const {
@@ -396,7 +394,7 @@ function connectHomeShell({ context, signal }) {
 async function connectDailyNews({signal}) {
   const {createDailyNews} = await import("/static/home_daily_news.js");
   if (signal.aborted) return;
-  loadDailyNews ??= createDailyNews({esc, formatPortalTime, homeApi});
+  loadDailyNews ??= createDailyNews({esc, formatPortalTime});
   return loadDailyNews();
 }
 
@@ -404,7 +402,7 @@ async function connectPulse({signal}) {
   const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
   const pulse = await loadFeatureModule("pulse", {optional: true});
   if (signal.aborted || !pulse) return;
-  pulsePanel ??= pulse.createPulse({esc, formatPortalTime, homeApi});
+  pulsePanel ??= pulse.createPulse({esc, formatPortalTime});
   return pulsePanel.loadPortalPulseOnce();
 }
 

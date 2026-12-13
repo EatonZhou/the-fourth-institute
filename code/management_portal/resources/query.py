@@ -97,8 +97,7 @@ def _matches_filters(
             if isinstance(raw_value, (list, tuple, set, frozenset))
             else (raw_value,)
         )
-        actual = {stripped_text(value) for value in values if stripped_text(value)}
-        if expected and not (expected & actual):
+        if expected and not any((text := stripped_text(value)) and text in expected for value in values):
             return False
     return True
 
@@ -114,24 +113,20 @@ def _matches_query(
         and stripped_text(record.get("resource_id")) != exact_resource_id
     ):
         return False
-    resource_type = stripped_text(record.get("resource_type"))
-    if query.resource_types and resource_type not in query.resource_types:
+    if query.resource_types and stripped_text(record.get("resource_type")) not in query.resource_types:
         return False
     if query.facets and not query.facets.issubset(stripped_text(value) for value in record.get("facets") or ()):
         return False
-    attributes = (
-        record.get("attributes")
-        if isinstance(record.get("attributes"), Mapping)
-        else {}
-    )
-    status = stripped_text(attributes.get("status"))
+    if not (query.projects or query.statuses or query.attribute_filters):
+        return True
+    attributes = record.get("attributes")
+    if not isinstance(attributes, Mapping):
+        attributes = {}
     if query.projects and query.projects.isdisjoint(stripped_text(value) for value in attributes.get("project_ids") or ()):
         return False
-    if query.statuses and status not in query.statuses:
+    if query.statuses and stripped_text(attributes.get("status")) not in query.statuses:
         return False
-    if query.attribute_filters and not _matches_filters(attributes, query):
-        return False
-    return True
+    return not query.attribute_filters or _matches_filters(attributes, query)
 
 
 def prefilter_query_candidates(
@@ -139,20 +134,8 @@ def prefilter_query_candidates(
     query: ResourceQuery,
 ) -> list[Mapping[str, Any]]:
     """Apply filters backed by stable index fields before dynamic projection."""
-    candidates = list(records)
-    exact_resource_id = _exact_resource_id(candidates, query)
-    selected: list[Mapping[str, Any]] = []
-    for record in candidates:
-        if exact_resource_id and stripped_text(record.get("resource_id")) != exact_resource_id:
-            continue
-        if query.resource_types and stripped_text(record.get("resource_type")) not in query.resource_types:
-            continue
-        if query.facets and not query.facets.issubset(stripped_text(value) for value in record.get("facets") or ()):
-            continue
-        if query.q and _score(record, query.q) <= 0:
-            continue
-        selected.append(record)
-    return selected
+    stable = ResourceQuery(q=query.q, resource_types=query.resource_types, facets=query.facets)
+    return filter_query_candidates(records, stable)
 
 
 def filter_query_candidates(
@@ -162,13 +145,15 @@ def filter_query_candidates(
     scores: dict[int, float] | None = None,
 ) -> list[Mapping[str, Any]]:
     """Apply all actor-independent filters after dynamic record projection."""
-    candidates = list(records)
-    exact_resource_id = _exact_resource_id(candidates, query)
+    # Only a keyword query needs a second pass for exact ID precedence.
+    if query.q and not isinstance(records, Sequence):
+        records = list(records)
+    exact_resource_id = _exact_resource_id(records, query)
     selected = []
-    for record in candidates:
+    for record in records:
         if not _matches_query(record, query, exact_resource_id=exact_resource_id):
             continue
-        score = _score(record, query.q)
+        score = _score(record, query.q) if query.q else 1.0
         if score <= 0:
             continue
         selected.append(record)
@@ -197,25 +182,23 @@ def query_records(
     readable = access_policy.readable_ids(
         [str(record.get("resource_id") or "") for record in candidates], actor=query.actor,
     )
-    ranked: list[tuple[float, Mapping[str, Any]]] = []
-    for record in candidates:
-        if record.get("resource_id") not in readable:
-            continue
-        if _filtered_scores is not None:
-            score = _filtered_scores.get(id(record), 0.0)
-            if score <= 0:
+    total = 0
+
+    def ranked():
+        nonlocal total
+        for record in candidates:
+            if record.get("resource_id") not in readable:
                 continue
-        elif not _matches_query(
-            record,
-            query,
-            exact_resource_id=exact_resource_id,
-        ):
-            continue
-        else:
-            score = 1000.0 if exact_address else _score(record, query.q)
-            if score <= 0:
+            if _filtered_scores is not None:
+                score = _filtered_scores.get(id(record), 0.0)
+            elif _matches_query(record, query, exact_resource_id=exact_resource_id):
+                score = 1000.0 if exact_address else _score(record, query.q)
+            else:
                 continue
-        ranked.append((score, record))
+            if score > 0:
+                total += 1
+                yield score, record
+
     rank_key = lambda row: (
         -row[0],
         stripped_text(row[1].get("resource_type")),
@@ -223,15 +206,13 @@ def query_records(
         stripped_text(row[1].get("resource_id")),
     )
     result = empty_query_result(query, index_updated_at=index_updated_at)
-    result["total"] = len(ranked)
     end = query.offset + query.limit
-    if end < len(ranked):
-        # Exact total still requires checking every candidate, but a small
-        # result page does not require sorting every visible candidate.
-        selected = heapq.nsmallest(end, ranked, key=rank_key)[query.offset:]
+    # Count every authorized hit while retaining only the requested prefix.
+    if end < len(candidates):
+        selected = heapq.nsmallest(end, ranked(), key=rank_key)[query.offset:]
     else:
-        ranked.sort(key=rank_key)
-        selected = ranked[query.offset:end]
+        selected = sorted(ranked(), key=rank_key)[query.offset:end]
+    result["total"] = total
     mark = timing.lap("select_and_rank", mark)
     resources = []
     # Leave out what the result never carries before copying: the search

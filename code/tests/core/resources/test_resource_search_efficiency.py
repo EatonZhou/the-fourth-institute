@@ -62,6 +62,22 @@ def test_store_keeps_page_permission_revalidation(monkeypatch):
     assert checker.call_count == 2
 
 
+def test_single_pass_input_exact_id_precedes_filters_and_denied_rows_do_not_fill_pages():
+    rows = [record(f'skill_{i:012x}', f'title {i:02}') for i in range(12)]
+    target = rows[2]['resource_id']
+    rows[0]['title'] = target
+    exact = ResourceQuery(q=target)
+    assert search.prefilter_query_candidates(iter(rows), exact) == [rows[2]]
+    rows[2]['attributes']['status'] = 'archived'
+    query = ResourceQuery.from_kwargs({'statuses': ['active'], 'offset': 1, 'limit': 2})
+    selected = search.filter_query_candidates(iter(rows), query)
+    policy = Mock()
+    policy.readable_ids.return_value = {r['resource_id'] for r in rows[1::2]}
+    result = search.query_records(iter(selected), query, access_policy=policy)
+    assert result['total'] == 6
+    assert [r['title'] for r in result['resources']] == ['title 03', 'title 05']
+
+
 def test_keyword_exact_score_and_unrequested_metadata_stop_at_the_match():
     class Unused(list):
         def __iter__(self):

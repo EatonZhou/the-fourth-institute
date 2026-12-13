@@ -332,12 +332,12 @@ def test_old_pins_are_in_page_one_and_not_repeated_on_later_pages(monkeypatch, i
             "entries": [old] if kwargs["page_token"] else [new], "next_page_token": "next" if not kwargs["page_token"] else "",
             "paged": True, "page_size": 1,
         })
-        monkeypatch.setattr(web_inbox, "_agent_conversation_entries", lambda actor, resident_ids: [old])
-        monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda actor: [])
+        monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", lambda actor, resident_ids: [old])
+        monkeypatch.setattr(web_inbox.mailbox_sources, "entries", lambda actor: [])
         first = web_inbox._agent_conversation_payload("CASE-A", page_size=1)
         assert [entry["key"] for entry in first["entries"]] == [old["key"], new["key"]]
         assert web_inbox._agent_conversation_payload("CASE-A", page_size=1, page_token="next")["entries"] == []
-        monkeypatch.setattr(web_inbox, "_agent_conversation_entries", lambda actor, resident_ids: [])
+        monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", lambda actor, resident_ids: [])
         web_inbox._agent_conversation_payload("CASE-A", page_size=1)
         assert read_state.load("CASE-A")["pinned_keys"] == []
 
@@ -364,7 +364,7 @@ def test_pin_source_failure_does_not_remove_pins(monkeypatch, isolated_portal_ca
     with isolated_portal_case():
         read_state.set_pinned("CASE-A", "chatroom:room", True)
         monkeypatch.setattr(index, "build_entries_page", lambda *a, **kw: {"entries": [], "next_page_token": "", "paged": True})
-        monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda actor: (_ for _ in ()).throw(RuntimeError("source unavailable")))
+        monkeypatch.setattr(web_inbox.mailbox_sources, "entries", lambda actor: (_ for _ in ()).throw(RuntimeError("source unavailable")))
         with pytest.raises(RuntimeError, match="source unavailable"):
             web_inbox._agent_conversation_payload("CASE-A")
         assert read_state.load("CASE-A")["pinned_keys"] == ["chatroom:room"]
@@ -380,7 +380,6 @@ def test_node_menu_can_pin_a_visible_resident_without_conversation_or_read_side_
     from management_portal.web.views import conversation_index_projection as projection
     from management_portal.web import serve_management_portal as portal
     from management_portal.web import web_inbox
-    from management_portal.society_service.resident import protocol as resident_protocol
 
     resident_id = "resident_111111111111"
     key = f"resident:{resident_id}"
@@ -388,15 +387,13 @@ def test_node_menu_can_pin_a_visible_resident_without_conversation_or_read_side_
     activity = []
     reads = []
 
-    def resident(exact, actor):
-        reads.append((exact, actor))
-        assert exact == resident_id
+    def identities(ids, actor):
+        reads.append((ids, actor))
+        assert ids == [resident_id]
         if actor != "CASE-A" or not visible:
-            raise PermissionError("not visible")
-        return resident_protocol._resident_view(SimpleNamespace(
-            resident_id=exact,
-            record={"resident_id": exact, "title": "未交谈的节点", "lineage_id": "lineage_222222222222", "lineage_title": "科研团队"},
-        ))
+            return []
+        return [{"resident_id": resident_id, "title": "未交谈的节点",
+                 "lineage_id": "lineage_222222222222", "lineage_title": "科研团队"}]
 
     def inbox_entry(actor, exact_key):
         return next((entry for entry in index.decorate_entries(
@@ -404,14 +401,13 @@ def test_node_menu_can_pin_a_visible_resident_without_conversation_or_read_side_
         )["entries"] if entry["key"] == exact_key), None)
 
     with isolated_portal_case():
-        monkeypatch.setattr(resident_protocol, "_workspace_views", lambda *_: [])
-        monkeypatch.setattr(resident_protocol.resident_backend, "execution_account_projection", lambda *_: {})
         monkeypatch.setattr(projection, "get_society_service", lambda: SimpleNamespace(resident=SimpleNamespace(
-            get_resident=resident,
-            get_resident_state=lambda *args: {"cursor": 7, "state": {"status": "idle", "intake_state": "open"}},
+            list_resident_mailbox_identities=identities,
+            get_resident_list_states=lambda ids, actor: {"items": [{"resident_id": rid, "cursor": 7,
+                "state": {"status": "idle", "intake_state": "open"}} for rid in ids]},
         )))
         monkeypatch.setattr(projection, "collect_entries", lambda **kwargs: list(activity))
-        monkeypatch.setattr(projection, "get_avatar", lambda *_: {})
+        monkeypatch.setattr(projection, "get_avatars", lambda ids: {rid: {} for rid in ids})
         monkeypatch.setattr(web_isa, "_inbox_entry", inbox_entry)
         monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(
             _forget_cached_inbox=lambda *_: None,
@@ -431,10 +427,10 @@ def test_node_menu_can_pin_a_visible_resident_without_conversation_or_read_side_
         # Refreshing the first Mailbox page retains this pin even without activity.
         monkeypatch.setattr(index, "build_entries_page", lambda *a, **kw: {"entries": [], "paged": True})
         monkeypatch.setattr(index, "unread_resident_entries", lambda *a: [])
-        monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda *_: [])
+        monkeypatch.setattr(web_inbox.mailbox_sources, "entries", lambda *_: [])
         assert web_inbox._agent_conversation_payload("CASE-A")["entries"][0]["key"] == key
         with monkeypatch.context() as unavailable:
-            unavailable.setattr(projection, "resident_pin_entry", lambda *a: (_ for _ in ()).throw(RuntimeError("source unavailable")))
+            unavailable.setattr(projection, "resident_pin_entries", lambda *a: (_ for _ in ()).throw(RuntimeError("source unavailable")))
             with pytest.raises(RuntimeError, match="source unavailable"):
                 web_inbox._agent_conversation_payload("CASE-A")
             assert read_state.load("CASE-A")["pinned_keys"] == [key]
