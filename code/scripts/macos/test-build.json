@@ -1,5 +1,5 @@
 {
-  "request": "20261213.1-et-macbook-latest-portal",
+  "request": "20261213.2-et-macbook-latest-portal",
   "purpose": "Build latest unified Portal source for ET MacBook data-preserving update and native testing. Preserve existing data, accounts, and account directories. Do not install or import Lenia examples. No per-Mac source patches and no GitHub Release.",
   "delivery": "Actions artifacts only; no GitHub Release"
 }

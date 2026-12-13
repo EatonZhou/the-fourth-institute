@@ -115,6 +115,33 @@ class LocalModelApi:
         self.thread.join(timeout=5)
 
 
+def select_execution_route(instruction, resident_id, provider, account_id, model=None):
+    """Select a disposable account and wait until its session binding is live."""
+    arguments = {'resident_id': resident_id, 'provider': provider, 'account_id': account_id}
+    if model:
+        arguments['model'] = model
+    requested = instruction('RestartSession', arguments)
+    restart_id = str(requested.get('restart_id') or requested.get('operation_id') or '')
+    check(restart_id, 'RestartSession did not return a restart ID')
+
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        state = instruction('GetSessionRestart', {'resident_id': resident_id})
+        check(state.get('restart_id') == restart_id,
+              'Session selection was replaced by a different restart')
+        status = state.get('status')
+        if status in ('completed', 'failed', 'cancelled'):
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError('Session account selection never completed: ' + str(state.get('phase') or status))
+
+    check(status == 'completed', 'Session account selection failed: ' + str(state))
+    target = state.get('target_session') or {}
+    check(target.get('provider') == provider and target.get('account_id') == account_id,
+          'Session account selection completed for a different route: ' + str(target))
+
+
 def worker(platform, phase):
     sys.path.insert(0, str(platform / 'code'))
     from scripts.tfi_windows_launcher import DefaultStartup, stop_all
@@ -261,8 +288,8 @@ def exercise(exe, root, included, evidence):
             instruction(name, arguments)
         api = LocalModelApi()
         api.register(instruction)
-        instruction('RestartSession', {'resident_id': ama['resident_id'], 'provider': 'provider_api',
-                                       'account_id': 'native_api_only', 'model': api.model})
+        select_execution_route(instruction, ama['resident_id'], 'provider_api',
+                               'native_api_only', api.model)
         instruction('UpdateResidentSettings', {'resident_id': ama['resident_id'],
                                                'changes': {'agent_harness': {}}})
         api.chat(instruction, ama['resident_id'])

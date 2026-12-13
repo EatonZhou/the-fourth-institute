@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
-from scripts.windows.native_smoke import LocalModelApi
+from scripts.windows.native_smoke import LocalModelApi, select_execution_route
 
 
 INSTANCE = 'desktop'
@@ -40,7 +40,7 @@ class InstalledSession:
         self.model_api = None
         self.private_values = set()
 
-    def request(self, path, payload=None, *, form=False):
+    def request(self, path, payload=None, *, form=False, timeout=30):
         if isinstance(payload, dict):
             self.private_values.update(str(value) for key, value in payload.items()
                                        if key in {'password', 'invitation_secret', 'secret'} and value)
@@ -49,7 +49,7 @@ class InstalledSession:
         if data is not None:
             headers['Content-Type'] = 'application/x-www-form-urlencoded' if form else 'application/json'
         try:
-            with self.client.open(Request(self.base + path, data=data, headers=headers), timeout=30) as response:
+            with self.client.open(Request(self.base + path, data=data, headers=headers), timeout=timeout) as response:
                 body = response.read()
                 return json.loads(body) if 'application/json' in response.headers.get('Content-Type', '') else body
         except HTTPError as exc:
@@ -80,7 +80,7 @@ class InstalledSession:
         invitation = link.split('#invite=', 1)[1].split()[0]
         self.password = secrets.token_urlsafe(18) + 'aA9!'
         registered = self.request('/api/auth/invitations/accept',
-                                  {'invitation_secret': invitation, 'password': self.password})
+                                  {'invitation_secret': invitation, 'password': self.password}, timeout=120)
         self.ama = registered.get('personal_ama', {})
         check(registered.get('administrator', {}).get('granted'), 'First administrator was not granted')
         check(self.ama.get('resident_id') and not self.ama.get('error'), 'Registration could not provision AMA')
@@ -106,6 +106,8 @@ class InstalledSession:
         # All routes belong to this disposable API; chat selects its direct route.
         self.model_api = LocalModelApi()
         self.model_api.register(self.instruction)
+        select_execution_route(self.instruction, self.ama['resident_id'], 'provider_api',
+                               'native_api_only', self.model_api.model)
         self.instruction('UpdateResidentSettings', {'resident_id': self.ama['resident_id'],
                                                    'changes': {'agent_harness': {}}})
         self.chat()
