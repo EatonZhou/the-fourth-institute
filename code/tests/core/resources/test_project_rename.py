@@ -263,6 +263,7 @@ def test_mounts_and_services_outside_portal_block_the_rename(world, monkeypatch)
 
 @pytest.mark.parametrize(("new_id", "error"), [
     ("Taken", RenameBlocked), ("bad id", ValueError), ("../x", ValueError), ("Old", ValueError),
+    ("pvt_0123456789ab", ValueError), ("workspace_123456789abc", ValueError),
 ])
 def test_invalid_targets_change_nothing(world, new_id, error):
     """无效的新 Project ID 不改变任何内容

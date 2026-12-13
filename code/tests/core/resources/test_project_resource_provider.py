@@ -166,18 +166,29 @@ def test_user_project_creation_requires_a_registered_active_creator(monkeypatch,
 def test_a_project_id_may_use_chinese_letters(monkeypatch, tmp_path):
     """项目标识支持中文且拒绝空格与路径穿越"""
     # sample_admin 10-13: AI员工 keeps its name, and the ID rule takes Chinese letters.
-    from management_portal.resources import project_rename
+    from management_portal.resources import project_registry
 
     write_projects("schema_version: 1\nprojects: []\n")
     monkeypatch.setattr(project, "PROJECTS_ROOT", tmp_path / "Projects")
     assert project.create_project({"id": "AI员工", "project_type": "company"})["resource_id"] == "AI员工"
     assert (tmp_path / "Projects" / "AI员工" / "summary.md").is_file()
-    assert project_rename._clean_new_id("机器人公司") == "机器人公司"
+    assert project_registry.clean_new_project_id("机器人公司") == "机器人公司"
     for bad in ("bad id", "../x", "a/b", "x" * 81):
         with pytest.raises(ValueError):
-            project._clean_project_id(bad)
-        with pytest.raises(ValueError):
-            project_rename._clean_new_id(bad)
+            project_registry.clean_new_project_id(bad)
+
+
+@pytest.mark.parametrize("name", ["pvt_0123456789ab", " article_abcdef012345 ", "future_type_000000000000"])
+def test_project_names_reserve_unified_ids_before_creating_directories(name, monkeypatch, tmp_path):
+    """项目名称避开统一资源 ID 格式，包括尚未登记的类型。"""
+    import re
+
+    projects = tmp_path / "Projects"
+    monkeypatch.setattr(project, "PROJECTS_ROOT", projects)
+    assert not re.fullmatch(project.REGISTER_CONTRACT["properties"]["id"]["pattern"], name)
+    with pytest.raises(ValueError, match="实际项目名"):
+        project.create_project({"id": name, "project_type": "personal"})
+    assert not projects.exists()
 
 
 def test_a_project_commits_with_its_creator_and_its_place_in_the_permission_trees(monkeypatch, tmp_path):

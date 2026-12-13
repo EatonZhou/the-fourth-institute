@@ -7,6 +7,7 @@ persisted copy.
 from __future__ import annotations
 from management_common.canonical_json import canonical_json_digest
 from management_common.portal.paths import path as portal_path
+from management_common.resource.identity import get_resource_type_registry
 
 import copy
 import re
@@ -30,6 +31,10 @@ PROJECTS_ROOT = portal_path("projects")
 # A Project's ID is its only name (decision_4648f7fa3295): 1-80 letters (Chinese
 # included), digits and ``_ . @ + -``.  A record has no separate display name.
 PROJECT_ID = re.compile(r"[\w.@+-]{1,80}")
+# Reserve the full syntax, including prefixes that have no provider yet.
+# Persisted names still need to be readable so their owners can rename them.
+_id_rules = get_resource_type_registry().metadata
+RESERVED_PROJECT_ID = re.compile(rf"{_id_rules['type_pattern']}_{_id_rules['code_pattern']}")
 # The fields Portal reads.  Any other field -- a display ``name``, the legacy
 # ``db_name`` -- is a copy nothing keeps current, so the registry refuses it.
 # ``created_by``/``created_for`` say who created the Project (and for which
@@ -104,6 +109,15 @@ def revision() -> int:
 
 def projects() -> list[dict[str, Any]]:
     return copy.deepcopy(_cached_read(None, _read_project_registry)["projects"])
+
+
+def clean_new_project_id(value: object) -> str:
+    project_id = str(value or "").strip()
+    if not PROJECT_ID.fullmatch(project_id):
+        raise ValueError("项目名称只能使用 1 到 80 个字母（包括中文）、数字或 _ . @ + -")
+    if RESERVED_PROJECT_ID.fullmatch(project_id):
+        raise ValueError("项目名称就是项目 ID，请填写实际项目名，避开“资源类型_12 位小写十六进制码”格式。")
+    return project_id
 
 
 def require_name_available(project_id: str) -> None:

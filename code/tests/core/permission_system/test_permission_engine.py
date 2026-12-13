@@ -774,6 +774,17 @@ def test_a_call_that_asks_nothing_passes_administrators_only(store):
     assert allowed("bob", "GetPermissionSystem")
 
 
+def test_project_slots_keep_the_exact_legacy_name_and_reject_other_resources(default):
+    """旧项目名称仍以原项目为权限目标，其他已登记类型的 ID 不能充当项目。"""
+    from management_portal.permission_system.requests import Unresolved, requests
+
+    name = "pvt_0123456789ab"
+    for instruction in ("GetProject", "RenameProject"):
+        assert [item.resource for item in requests(default, instruction, {"project_id": name})] == [name]
+        with pytest.raises(Unresolved):
+            requests(default, instruction, {"project_id": LINEAGE})
+
+
 def test_a_place_slot_judges_where_a_new_resource_will_sit(store):
     """按落点判定的 slot 判定新资源将要放进 R 树的位置，与登记后实际入树的位置相同
 

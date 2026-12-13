@@ -20,7 +20,7 @@ def initialize(manifest, instance):
     ids = []
     for project in projects:
         if (set(project) != {'id', 'description', 'optional'}
-                or not project_registry.PROJECT_ID.fullmatch(project['id'])
+                or project_registry.clean_new_project_id(project['id']) != project['id']
                 or project['id'] in ids or type(project['optional']) is not bool):
             raise ValueError('Invalid minimal seed project')
         ids.append(project['id'])

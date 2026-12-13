@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-12T18:51:50Z"
+  updated_at: "2026-12-13T08:01:27Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -70,7 +70,7 @@ Project 的资源操作由 ResourceService 执行（decision_898b8911a2ff 的“
 
 **创建一个 Project，建立项目目录、种子文件及其 Project 层 Lineage 和 Leader，并让创建者成为该 Project 的 admin。**
 
-- 参数：`project_id`（同时作为项目名称，是 Project 唯一的名称；1 到 80 个字母（包括中文）、数字或 `_ . @ + -`）、`project_type`、`description`（可选）、`status`（可选）、`ddl`（可选）、`tags`（可选）、`language`（可选，`zh-CN` 或 `en`，默认 `zh-CN`；只选择新项目种子文档的语言，不保存为项目元数据或修改已有正文）。
+- 参数：`project_id`（填写项目实际名称，由 1 到 80 个字母（包括中文）、数字或 `_ . @ + -` 组成，须避开统一资源 ID 格式，包括尚未登记的类型前缀）、`project_type`、`description`（可选）、`status`（可选）、`ddl`（可选）、`tags`（可选）、`language`（可选，`zh-CN` 或 `en`，默认 `zh-CN`；只选择新项目种子文档的语言，不保存为项目元数据或修改已有正文）。
 - 结果：新 Project 的信息。
 - 项目 ID、已登记路径或目标目录冲突时拒绝创建，不覆盖已有内容。项目目录固定为 projects 区域的 `<项目 ID>/`。
 - 创建后短暂等待资源索引收录新项目，随后内部幂等创建 Project 层 Lineage 和 Leader；通过 RegisterResource 注册 Project 也执行同一流程。

@@ -59,8 +59,8 @@ REGISTER_CONTRACT = {
     "description": "创建 Project；未使用的扩展字段沿用忽略行为，目录、动态状态词表和授权仍由项目领域检查。",
     "required": ["id"], "additionalProperties": True,
     "properties": {
-        "id": {"type": _JSON_TYPES, "description": "项目 ID；文本转换后 1–80 个中文、字母、数字或 _ . @ + -。",
-               "pattern": r"^\s*[\w.@+\-]{1,80}\s*$",
+        "id": {"type": _JSON_TYPES, "description": "项目实际名称即项目 ID。使用 1–80 个字母（含中文）、数字或 _ . @ + -，避开统一资源 ID 格式。",
+               "pattern": rf"^\s*(?!{project_registry.RESERVED_PROJECT_ID.pattern}\s*$){project_registry.PROJECT_ID.pattern}\s*$",
                "not": {"enum": [None, False, 0, [], {}]}},
         "language": {"type": "string", "enum": ["en", "zh-CN"], "default": "zh-CN", "description": "种子文档语言。"},
         "project_type": _PROJECT_TYPE,
@@ -108,15 +108,6 @@ def _path_payload_matches_project_root(
     if not clean_path:
         return True
     return project_registry.runtime_path(clean_path) == project_root
-
-
-def _clean_project_id(value: object) -> str:
-    project_id = str(value or "").strip()
-    if not project_registry.PROJECT_ID.fullmatch(project_id):
-        raise ValueError(
-            "project id must use 1-80 letters (Chinese included), digits, _ . @ + -"
-        )
-    return project_id
 
 
 def _clean_project_tags(value: object) -> list[str]:
@@ -292,7 +283,7 @@ def create_project(
 ) -> dict[str, Any]:
     from management_portal import permission_system
 
-    project_id = _clean_project_id(payload.get("id"))
+    project_id = project_registry.clean_new_project_id(payload.get("id"))
     language = payload.get("language", "zh-CN")
     if language not in {"en", "zh-CN"}:
         raise ValueError("Project template language must be en or zh-CN")

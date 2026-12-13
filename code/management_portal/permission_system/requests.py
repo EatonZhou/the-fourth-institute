@@ -77,7 +77,7 @@ def _placed_under(slot: Slot, arguments: Mapping[str, Any], caller: str = "") ->
         given = next((values[0] for path in paths if (values := _resources(arguments, path))), "")
         if not given or given.startswith("@"):
             continue
-        if (resource_type(given) or (related if related in NAMED_TYPES else "")) != related:
+        if resource_type(given, named=related if related in NAMED_TYPES else "") != related:
             raise Unresolved(f"{'、'.join(paths)} 应指向 {related} 资源")
         owners[related] = given
     return owners
@@ -94,17 +94,19 @@ class Request:
     display_resource: str = ""
 
 
-def resource_type(resource_id: str) -> str:
-    """The type a resource ID names, or "" when it is not a unified resource ID."""
+def resource_type(resource_id: str, *, named: str = "") -> str:
+    """Use the slot's named identity when no registered resource ID matches."""
     match = _UNIFIED_ID.fullmatch(resource_id)
-    if match:
+    # Historical Project names can look like IDs with an undeclared prefix.
+    # Keep the actual name as the permission target, including during rename.
+    if match and named != "project":
         return match.group(1)
     from management_common.resource.identity import get_resource_type_registry
 
     try:
         return get_resource_type_registry().parse(resource_id).resource_type
     except ValueError:
-        return ""
+        return named
 
 
 def _resources(arguments: Mapping[str, Any], path: str) -> list[str]:
@@ -148,7 +150,7 @@ def requests(scheme: CompiledScheme, instruction: str, arguments: Mapping[str, A
             continue
         named = next((kind for kind in slot.types if kind in NAMED_TYPES), "")
         for identifier in identifiers:
-            if slot.types and (resource_type(identifier) or named) not in slot.types:
+            if slot.types and resource_type(identifier, named=named) not in slot.types:
                 raise Unresolved(f"{slot.argument} 应指向 {'、'.join(slot.types)} 资源")
             found.append(Request(slot.element, identifier, slot))
     if not found:

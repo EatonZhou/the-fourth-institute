@@ -18,7 +18,7 @@ PROJECT = R("project", "object", "Project 的资源记录：resource_id、title�
 
 DECLARATIONS = (
     _d("CreateProject", FIXED, "创建一个 Project，建立项目目录、种子文件及 Project 层 Lineage 与 Leader。", (
-        R("project_id", description="同时作为项目名称"),
+        R("project_id", description="项目实际名称就是项目 ID，不能使用统一资源 ID 格式"),
         R("project_type", description="公司、学术、个人或其他", enum=PROJECT_TYPES),
         P("description", description="项目概述，写入种子文件；省略时为“[待补充]”"),
         P("status", description="项目状态，默认 active；配置了状态词表时须是其中之一"),
@@ -74,7 +74,7 @@ DECLARATIONS = (
        "期间项目中的 Resident 暂停接单，有 Resident 正在执行、或目录被 Portal 之外的挂载与服务使用时拒绝。"
        "历史消息与执行记录保留原文。", (
         R("project_id", description="要改名的 Project"),
-        R("new_project_id", description="新 ID，1–80 个字母（含中文）、数字或 _ . @ + -，不能已存在"),
+        R("new_project_id", description="新项目名称，1–80 个字母（含中文）、数字或 _ . @ + -，不能重名或使用统一资源 ID 格式"),
         P("dry_run", "boolean", "只检查并报告将要修改的内容，不做修改"),
     ), (
         R("project_id", description="新的 Project ID"), R("previous_project_id", description="改名前的 Project ID"),

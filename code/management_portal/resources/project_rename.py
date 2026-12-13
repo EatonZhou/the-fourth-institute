@@ -37,10 +37,6 @@ SERVICE_SCRIPT_ROOTS = (Path(__file__).resolve().parents[2] / "scripts",)
 MOUNTINFO = Path("/proc/self/mountinfo")
 SCAN_TIMEOUT_SECONDS = 1800
 
-PROJECT_ID = project_registry.PROJECT_ID
-
-
-
 class RenameBlocked(Exception):
     """The rename cannot run now; ``details`` names what blocks it."""
 
@@ -118,17 +114,10 @@ class Rewriter:
 # -- planning -----------------------------------------------------------------
 
 
-def _clean_new_id(value: object) -> str:
-    project_id = str(value or "").strip()
-    if not PROJECT_ID.fullmatch(project_id):
-        raise ValueError("new_project_id 只能使用 1-80 个字母（包括中文）、数字或 _ . @ + -")
-    return project_id
-
-
 def plan(project_id: str, new_project_id: str, *, projects_root: Path | None = None) -> ProjectRename:
     """Check that ``project_id`` can become ``new_project_id`` and where it moves."""
     root = Path(projects_root or PROJECTS_ROOT).resolve(strict=False)
-    new_id = _clean_new_id(new_project_id)
+    new_id = project_registry.clean_new_project_id(new_project_id)
     document = project_registry.load()
     projects = [item for item in document.get("projects") or [] if isinstance(item, dict)]
     record = next((item for item in projects if str(item.get("id") or "").strip() == str(project_id or "").strip()), None)
@@ -496,7 +485,7 @@ def rename_project(
         if not dry_run:
             # A WALL registration, deletion or creation can use either name.
             # Hold both from validation through the committed rename.
-            for name in sorted({str(project_id).strip(), _clean_new_id(new_project_id)}):
+            for name in sorted({str(project_id).strip(), project_registry.clean_new_project_id(new_project_id)}):
                 names.enter_context(exclusive(name))
         change = plan(project_id, new_project_id)
         rewriter = Rewriter(change)
