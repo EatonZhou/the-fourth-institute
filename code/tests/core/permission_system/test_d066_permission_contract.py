@@ -26,9 +26,7 @@ def document():
 
 @pytest.fixture
 def prepared_loan(permissions, monkeypatch):
-    from types import SimpleNamespace
-    from management_portal import society_service
-    from management_portal.permission_system import management
+    from management_portal.society_service.resident import policy_facts
     from management_portal.permission_system.facts import Fact
 
     issuer, recipient = "resident_121212121212", "resident_343434343434"
@@ -38,16 +36,14 @@ def prepared_loan(permissions, monkeypatch):
     state = {"prepared": True}
     calls = []
 
-    def eligible(**args):
+    def eligible(*, connection, **args):
+        assert connection.in_transaction
+        assert connection is permissions.store.database._current_connection()
         calls.append(args)
         return state["prepared"] and args == {
             "resident_id": recipient, "message_id": "msg-prepared-grant", "issuer": issuer}
 
-    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(
-        resident=SimpleNamespace(is_resident_input_open_for_issuer=eligible)))
-    # The legacy input-open predicate is deliberately true: it must no longer
-    # be sufficient to mint a public task grant on someone else's active task.
-    monkeypatch.setattr(management, "input_open", lambda *args: True)
+    monkeypatch.setattr(policy_facts, "is_resident_input_open_for_issuer", eligible)
     args = {"principal_id": recipient, "message_id": "msg-prepared-grant",
             "a": "@admin", "resource_id": "@shared"}
 

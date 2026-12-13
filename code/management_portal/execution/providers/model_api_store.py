@@ -82,6 +82,16 @@ def apis():
                 for row in connection.execute("SELECT * FROM apis ORDER BY position,api_id")]
 
 
+def registered_ids(api_ids):
+    ids = list(dict.fromkeys(api_ids))
+    if not ids:
+        return set()
+    with database().read() as connection:
+        return {row["api_id"] for row in connection.execute(
+            "SELECT api_id FROM apis WHERE api_id=ANY(%s)", (ids,),
+        )}
+
+
 def home_metadata(api_ids):
     """Read only display fields for API connections already visible on Home."""
     if not api_ids:

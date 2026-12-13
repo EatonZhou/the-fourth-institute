@@ -204,6 +204,10 @@ def catch_up(connection, key: str) -> list[str]:
     return [row['actor'] for row in rows]
 
 
+class PinLimitReached(ValueError):
+    """Allow explicit pin commands to reconcile stale slots outside the lock."""
+
+
 class VersionConflict(Exception):
     def __init__(self, current: dict[str, Any]):
         super().__init__('conversation state changed')
@@ -316,7 +320,7 @@ def set_pinned(connection, actor, key: str, pinned: bool) -> dict[str, Any] | No
             f'SELECT COUNT(*) AS count FROM {states} WHERE actor=%s AND pin_position IS NOT NULL', (viewer,),
         ).fetchone()['count']
         if count >= MAX_PINNED_ITEMS:
-            raise ValueError("每位用户最多置顶 50 个对话")
+            raise PinLimitReached(f"每位用户最多置顶 {MAX_PINNED_ITEMS} 个对话")
         row = connection.execute(
             f'''WITH allotted AS (SELECT nextval('{sequence}') AS position)
                 INSERT INTO {states} AS current (actor, conversation_key, pin_position, revision)
@@ -335,14 +339,18 @@ def set_pinned(connection, actor, key: str, pinned: bool) -> dict[str, Any] | No
     return _state(row)
 
 
-def release_pins(connection, actor, available: set[str]) -> list[str]:
-    """Unpin conversations whose targets are confirmed gone or out of reach."""
+def release_pins(connection, actor, stale: dict[str, int]) -> list[str]:
+    """Only release verified rows unchanged since the visibility check."""
+    if not stale:
+        return []
     states, sequence = _names()
     rows = connection.execute(
-        f'''UPDATE {states} SET pin_position=NULL, revision=nextval('{sequence}')
-            WHERE actor=%s AND pin_position IS NOT NULL AND NOT (conversation_key = ANY(%s))
-            RETURNING conversation_key''',
-        (actor_key(actor), sorted(available)),
+        f"""UPDATE {states} AS s SET pin_position=NULL, revision=nextval('{sequence}')
+            FROM unnest(%s::text[], %s::bigint[]) AS old(key, rev)
+            WHERE s.actor=%s AND s.pin_position IS NOT NULL
+              AND s.conversation_key=old.key AND s.revision=old.rev
+            RETURNING s.conversation_key""",
+        (list(stale), list(stale.values()), actor_key(actor)),
     ).fetchall()
     return [row['conversation_key'] for row in rows]
 

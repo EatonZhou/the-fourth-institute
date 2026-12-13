@@ -48,8 +48,7 @@ class ResourceFacts:
 @dataclass(frozen=True)
 class SocietyFacts:
     execution_initiator: Callable[[str, str], str]
-    input_open: Callable[[str, str], bool]
-    input_prepared: Callable[[str, str, str], bool]
+    input_prepared: Callable[[str, str, str, Any], bool]
 
 
 _backend_readers: dict[str, RecordReader] = {}

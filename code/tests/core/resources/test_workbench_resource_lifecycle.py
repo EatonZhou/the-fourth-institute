@@ -207,6 +207,8 @@ def test_generation_action_updates_draft_and_cannot_publish(lifecycle, monkeypat
     receipt = client.update_workbench_page(app["workbench_id"], "generation", 1, "<h1>Generated</h1>",
         title="Generated", description="Implemented", actor="alice")
     assert receipt["revision"] == 2
+    assert client.update_workbench_page(app["workbench_id"], "generation", 1, "<h1>Generated</h1>",
+        title="Generated", description="Implemented", actor="alice") == receipt
     # The designer's input and reply are read through the Resident invocation observer.
     from management_portal.society_service.resident import handoff as resident_handoff
 
@@ -220,7 +222,36 @@ def test_generation_action_updates_draft_and_cannot_publish(lifecycle, monkeypat
     assert current["revision"] == 2
     assert current["published_revision"] is None
     assert "Generated" in current["html"]
-    resources.notify_source_changed.assert_called_with(resource_id=app["workbench_id"], resource_type="workbench", kind="updated")
+    resources.notify_source_changed.assert_called_once_with(resource_id=app["workbench_id"], resource_type="workbench", kind="updated")
+
+
+def test_only_registration_completes_a_reservation_and_reads_load_one_version(lifecycle, monkeypatch):
+    from management_portal.resources import registration
+    from management_portal.workbench import tables
+
+    runtime, store, _, _ = lifecycle
+    app_id = create_page()["workbench_id"]
+    runtime.publish(app_id, "alice", 1)
+    runtime.update(app_id, {"title": "Draft", "expected_revision": 1}, "alice")
+
+    complete = mock.Mock()
+    manifest = mock.Mock(wraps=tables.manifest)
+    check = mock.Mock(wraps=store.authorized)
+    monkeypatch.setattr(registration, "complete_reserved", complete)
+    monkeypatch.setattr(tables, "manifest", manifest)
+
+    def authorize(*args):
+        assert store.database._current_connection() is None
+        return check(*args)
+
+    monkeypatch.setattr(store, "authorized", authorize)
+    assert store.get(app_id, "alice", published=True)["title"] == "Lifecycle"
+    assert store.get_revision(app_id, "alice", 1)["title"] == "Lifecycle"
+    assert store.get(app_id, "alice")["title"] == "Draft"
+    assert manifest.call_count == check.call_count == 3
+    complete.assert_not_called()
+    assert store.resume_registration(app_id, "alice")["title"] == "Draft"
+    complete.assert_called_once_with(app_id, mock.ANY)
 
 
 def test_generation_action_rejects_stale_or_privileged_fields(lifecycle):

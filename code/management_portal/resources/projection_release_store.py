@@ -31,16 +31,6 @@ def validate(document):
         raise ValueError("Projection release record must be an object")
 
 
-def pending(database):
-    # Enqueue and failed attempts both receive a new registry revision. Taking
-    # the oldest revision first gives retries a turn even under continuous load.
-    with database.read_current() as connection:
-        rows = connection.execute(
-            f"SELECT document_json FROM {TABLE} ORDER BY revision, document_id"
-        ).fetchall()
-    return [row["document_json"] for row in rows]
-
-
 _records = RegistrationRecords(
     dict.fromkeys(KINDS, TABLE), "", frozenset(), "Restored projection release facts disagree",
 )

@@ -68,9 +68,9 @@ def get_slot(*, actor, slot_id):
     return _resolve_slot(actor, value)
 
 
-def _resolve_slot(actor, value):
+def _resolve_slot(actor, value, resident=None):
     if value.get('resident_id'):
-        actual = isa_client.call(actor, 'GetResident', {'resident_id': value['resident_id']})['resident']
+        actual = resident or isa_client.call(actor, 'GetResident', {'resident_id': value['resident_id']})['resident']
         if actual['lineage_id'] != value['lineage_id']:
             raise PermissionError('research Resident moved; repair binding explicitly')
         value = {**value, 'title': actual.get('title') or value['title']}
@@ -177,10 +177,12 @@ def list_slots(*, actor):
     _actor(actor)
     with presentation_store.database().read() as connection:
         rows = presentation_store.association_items(connection, actor, SLOTS)
+    from .conversations import resident_titles
+    titles = resident_titles(actor, (slot.get('resident_id') for _, slot in rows))
     items = []
     for slot_id, slot in rows:
         try:
-            items.append(_resolve_slot(actor, slot))
+            items.append(_resolve_slot(actor, slot, titles.get(slot.get('resident_id'))))
         except KeyError:
             items.append({'slot_id': slot_id, 'state': 'unavailable'})
         except isa_client.InstructionError as error:
@@ -307,17 +309,9 @@ def catalog(params, *, actor):
     from . import conversations as paper_conversations
     references, missing = paper_conversations.catalog(actor)
     deleted.extend(missing)
-    # Never hold the association lock over an RPC. Clear only this actor's exact
-    # stale selection; retained references and Resident history are not deleted.
-    with presentation_store.database().transaction('paper-research:' + actor) as connection:
-        try:
-            selection = _get(connection, actor, SELECTION, 'active')
-        except KeyError:
-            selection = {}
-        key = ('research:' + selection['slot_id']) if selection.get('slot_id') else selection.get('workspace_key')
-        if key in {item['workspace_key'] for item in deleted}:
-            _put(connection, actor, SELECTION, 'active', {})
-            selection = {}
+    # Selection is a preference. Filtering a stale binding must not change it.
+    with presentation_store.database().read() as connection:
+        selection = presentation_store.association_value(connection, actor, SELECTION, 'active') or {}
     items = slots + references
     selector = 'slot_id' if selection.get('slot_id') else 'workspace_key'
     selected = next((item for item in items if selector in item

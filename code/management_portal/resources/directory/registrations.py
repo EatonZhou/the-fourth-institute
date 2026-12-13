@@ -91,7 +91,7 @@ def _unregister_identity_metadata(resource_id, *, connection, actor='', release_
         request_projection_release(resource_id, actor=actor, connection=connection)
 
 
-def register_owned(collection, resource_id, paths, *, scanning=False, connection=None):
+def register_owned(collection, resource_id, paths, *, scanning=False, connection=None, require_existing=False):
     """Persist a file-backed owner's registration; disk files remain content only.
 
     This is the owner's record in ResourceService's existing registry, not a
@@ -127,6 +127,8 @@ def register_owned(collection, resource_id, paths, *, scanning=False, connection
                 return None
             raise KeyError(resource_id)
         previous = writer.get(collection, resource_id)
+        if require_existing and previous is None:
+            raise RuntimeError(f'Prepare {collection.title()} creation before opening its registration transaction')
         if scanning and previous is not None:
             # A scan observes the registered location; it cannot move an ID.
             # A relocation can temporarily publish its new files while the

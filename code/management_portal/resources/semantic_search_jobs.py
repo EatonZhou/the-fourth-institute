@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from management_portal.resources import search_identity_backend, semantic_search_store
 from management_portal.notifications import publish_projection_change
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded, run_generation
+from management_portal.resources.semantic_search_runtime import CONTRACT
 from management_portal.resources.semantic_search_store import SearchStore
 from management_portal.tools.semantic_search_surfaces import RESOURCE_SCOPES, canonical_surface
 
@@ -91,7 +92,8 @@ def search_by_id(surface_name: str, search_id: str) -> dict | None:
 
 
 def set_search(surface_name: str, search_id: str, patch: dict, *,
-               expected_generation: int | None = None, expected_status: tuple[str, ...] | None = None) -> dict:
+               expected_generation: int | None = None, expected_status: tuple[str, ...] | None = None,
+               expected_creator: str | None = None) -> dict:
     """Change one search; with ``expected_generation`` only while that run is still current."""
     declared = surface(surface_name)
     target = str(search_id or "").strip()
@@ -102,6 +104,8 @@ def set_search(surface_name: str, search_id: str, patch: dict, *,
         if job is not None:
             if expected_generation is not None and (
                     run_generation(job) != expected_generation
+                    or (expected_creator is not None and (
+                        job.get("created_by") != expected_creator or job.get("execution_contract") != CONTRACT))
                     or (expected_status is not None and job.get("status") not in expected_status)):
                 raise SearchRunSuperseded("semantic search run is no longer current")
             if "run_generation" in patch and patch["run_generation"] != run_generation(job):
@@ -114,7 +118,7 @@ def set_search(surface_name: str, search_id: str, patch: dict, *,
             found = {"search_id": target, "surface": declared.name, **patch, "updated_at": int(clock.utc_now().timestamp())}
         if found['search_id'] != target or found['surface'] != declared.name:
             raise ValueError('Search identity cannot be changed by a status update')
-        declared.store.save(found)
+        declared.store.save(found, require_active=bool(job and expected_generation is not None and job["status"] in ACTIVE))
     publish_projection_change(
         "semantic-search", target,
         fields=[f"scope:{found.get('surface') or declared.name}"],
@@ -179,8 +183,6 @@ def get_search(surface_name: str, search_id: str, actor: str = "") -> dict:
 
 
 def start_search(surface_name: str, payload: dict, actor: str = "") -> dict:
-    from management_portal.resources.semantic_search_runtime import CONTRACT
-
     declared = surface(surface_name)
     actor = str(actor or "").strip()
     project = _project(declared, payload.get("project"), actor)
@@ -215,8 +217,6 @@ def start_search(surface_name: str, payload: dict, actor: str = "") -> dict:
 
 def refresh_search(surface_name: str, payload: dict, actor: str = "") -> dict:
     """Rank again under the same Search ID; an active run is only reported."""
-    from management_portal.resources.semantic_search_runtime import CONTRACT
-
     declared, job = _named_search(surface_name, payload, actor)
     if str(job.get("status") or "") in ACTIVE:
         return public_search(job)
@@ -314,7 +314,7 @@ def coerce_results(surface_name: str, parsed: dict, allowed_ids: set[str]) -> li
     return results
 
 
-def merge_results(surface_name: str, previous: list[dict], new: list[dict]) -> list[dict]:
+def _merge_results(surface_name: str, previous: list[dict], new: list[dict]) -> list[dict]:
     """Previous results first, then new ones for results not ranked before."""
     key = surface(surface_name).result_key
     merged, seen = [], set()
@@ -324,6 +324,124 @@ def merge_results(surface_name: str, previous: list[dict], new: list[dict]) -> l
             seen.add(result_id)
             merged.append(item)
     return merged
+
+
+@dataclass(frozen=True)
+class SearchRun:
+    """The search domain accepts progress and outcomes for one immutable run."""
+
+    created_by: str
+    surface: str
+    search_id: str
+    run_generation: int
+
+    @classmethod
+    def from_job(cls, job):
+        return cls(job["created_by"], job["surface"], job["search_id"], run_generation(job))
+
+    def _update(self, patch, *, statuses=ACTIVE):
+        return set_search(self.surface, self.search_id, patch, expected_generation=self.run_generation,
+                          expected_status=statuses, expected_creator=self.created_by)
+
+    def begin(self):
+        self._update({"status": "running", "step": "building authorized candidates", "progress": 10, "error": ""})
+
+    def batch_progress(self, message_id, index, count, *, waiting=False):
+        action = "waiting for" if waiting else "calling"
+        self._update({
+            "status": "running", "observation_pending": waiting, "message_id": message_id,
+            "step": f"{action} System search service batch {index + 1}/{count}",
+            "batch_count": count, "completed_batch_count": index,
+            "progress": 15 + int(75 * index / count),
+        })
+
+    def complete(self, *, snapshot, results, current_ids, interpretations, notes):
+        declared = surface(self.surface)
+        key = declared.result_key
+        skipped = set(snapshot.get("refresh_skip_paper_ids") or []) if declared.keeps_results else set()
+        input_ids = {row[key] for row in snapshot["catalog"]} - skipped
+        ranked = coerce_results(self.surface, {"results": results}, input_ids & current_ids)
+        if skipped:
+            previous = [row for row in snapshot["previous_results"]
+                        if isinstance(row, dict) and row.get(key) in current_ids]
+            ranked = _merge_results(self.surface, previous, ranked)
+        ranked.sort(key=lambda row: (-int(row.get("score") or 0), str(row.get(key) or "")))
+        count = len(snapshot["prompts"])
+        self._update({
+            "status": "done", "step": "done", "progress": 100, "results": ranked,
+            "result_count": len(ranked), "query_interpretation": "\n".join(dict.fromkeys(interpretations))[:1000],
+            "notes": "\n".join(dict.fromkeys(notes))[:1000], "error": "", "batch_count": count,
+            "completed_batch_count": count, "observation_pending": False, "refresh_skip_paper_ids": [],
+        })
+
+    def stop(self, error, *, cancelled, failure):
+        status = "cancelled" if cancelled else "error"
+        patch = {"status": status, "step": status, "progress": 100, "error": error[:2000],
+                 "observation_pending": False}
+        if failure is not None:
+            patch["input_failure"] = failure
+        self._update(patch)
+        return status
+
+    def finalization_failed(self, status, error, cause):
+        self._update({"error": (error + f"; parent {status} finalization failed: {cause}")[:2000]},
+                     statuses=(status,))
+
+    def invocation_status(self, connection, *, lock=False):
+        """Interpret the search head in the invocation transaction, without another RPC."""
+        head = semantic_search_store.invocation_state(
+            connection, self.created_by, self.surface, self.search_id, lock=lock)
+        if head is None:
+            return "deleted"
+        if head["generation"] != self.run_generation:
+            return "superseded"
+        if head["state"] == "failed":
+            return "failed"
+        if head["state"] == "cancelled" or head["cancel_requested_at"]:
+            return "cancelled"
+        return head["state"]
+
+    def stop_unprepared(self, connection, *, failed, error):
+        """An early stop and plan reservation must serialize on the same search."""
+        state = self.invocation_status(connection, lock=True)
+        if state == "superseded":
+            historical = semantic_search_store.historical_state(
+                connection, self.created_by, self.surface, self.search_id, self.run_generation)
+            return historical if historical in ("failed", "cancelled") else state
+        if state in ("deleted", "failed", "cancelled"):
+            return state
+        if state == "succeeded":
+            raise ValueError("Completed search has no unprepared invocation to terminate")
+        terminal = "failed" if failed else "cancelled"
+        semantic_search_store.terminate_task(connection, self.search_id, self.run_generation, terminal, error)
+        return terminal
+
+
+def execution_input(job, load_catalog, plan_prompts):
+    """Freeze the complete input once. On replay keep the original catalog and prompts."""
+    declared = surface(job["surface"])
+    identity = {field: job[field] for field in ("search_id", "created_by", "surface", "run_generation")}
+
+    def build():
+        catalog = load_catalog()
+        skipped = set(job.get("refresh_skip_paper_ids") or []) if declared.keeps_results else set()
+        candidates = [row for row in catalog if row[declared.result_key] not in skipped]
+        return {"identity": identity, "catalog": catalog, "prompts": plan_prompts(job, candidates),
+                "refresh_skip_paper_ids": sorted(skipped), "previous_results": job.get("results") or []}
+
+    return semantic_search_store.run_input(job["search_id"], identity, build)
+
+
+def frozen_prompts(identity):
+    """Diagnostics may read historical input, never rebuild it or substitute the latest."""
+    payload = semantic_search_store.stored_run_input(identity["search_id"], identity["run_generation"])
+    if payload is None or (payload.get("identity") or {}).get("run_generation") != identity["run_generation"]:
+        return None
+    if payload["identity"] != identity:
+        raise ValueError("snapshot identity mismatch")
+    if payload.get("prompts") is None and isinstance(payload.get("prompt"), str):
+        return [payload["prompt"]]
+    return payload["prompts"]
 
 
 def start_task(job):

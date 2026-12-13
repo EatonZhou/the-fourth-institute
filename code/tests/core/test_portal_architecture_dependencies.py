@@ -196,3 +196,24 @@ def test_product_python_imports_remain_acyclic():
     assert report["source"]["modules"] > 0
     cycles = report["cycles"]["including_local"]["groups"]
     assert not cycles, cycles[:5]
+
+
+def test_transaction_calls_include_aliases_but_not_deferred_callbacks(tmp_path):
+    result = report(tmp_path, {'management_portal/web/example.py': """
+        from management_portal.hatg.isa_client import call as invoke
+        from management_portal.resources.runtime import get_resource_service as client
+        from management_common import service_rpc as rpc
+        with store.transaction(), lock():
+            later = lambda: invoke()
+            def notify():
+                rpc.exchange()
+            with store.read_current():
+                client().get()
+            invoke()
+            rpc.exchange()
+        invoke()
+    """})
+    assert [(row['context'], row['callee'].split('.')[-1]) for row in result['transaction_calls']] == [
+        ('read_current', 'get'), ('transaction', 'call'), ('transaction', 'exchange'),
+    ]
+    assert result['counts']['transaction_call_candidates'] == 3

@@ -1372,8 +1372,8 @@ def test_home_account_backend_lookup_only_for_display_candidates(monkeypatch):
 
     client = mock.Mock()
     monkeypatch.setattr(status_backend, "ExecutionService", lambda: client)
-    catalog = mock.Mock(return_value=[{"key": aibackend_store.account_key("one"), "resource_id": "aibackend_000000000001"}])
-    monkeypatch.setattr(aibackend_store, "backends", catalog)
+    catalog = mock.Mock(return_value={aibackend_store.account_key("one"): {"resource_id": "aibackend_000000000001"}})
+    monkeypatch.setattr(aibackend_store, "by_keys", catalog)
     monkeypatch.setattr(permission_system, "element_decisions", lambda actor, requests: [actor == "alice", False])
     client.accounts.return_value = {"accounts": [{"account_id": "hidden", "kind": "service"}], "refreshing": True}
     empty = status_backend._build_agent_status_summary("alice")

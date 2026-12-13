@@ -182,6 +182,7 @@ def test_a_resident_runs_only_on_accounts_whose_backend_it_may_use(placed, monke
             {"account_id": "codex_site", "provider": "codex", "kind": "subscription_login", "route_id": "site", "config": {}}]
     monkeypatch.setattr(registration_store, "registrations",
                         lambda provider=None: [row for row in rows if provider in (None, row["provider"])])
+    monkeypatch.setattr(registration_store, "backend_registrations", lambda ids: rows)
     mine = aibackend_store.ensure("account:codex_mine", actor="owner", grantees=("Team",))
     aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
     inside, outside = {"resident_id": RESIDENT}, {"resident_id": OTHER_RESIDENT}
@@ -216,6 +217,7 @@ def test_the_backend_picker_offers_only_accounts_the_principal_may_use(placed, m
     rows = [{"account_id": name, "provider": "codex", "kind": "subscription_login", "route_id": name, "config": {}}
             for name in ("codex_mine", "codex_site")]
     monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
+    monkeypatch.setattr(registration_store, "backend_registrations", lambda ids: registration_store.registrations())
     aibackend_store.ensure("account:codex_mine", actor="owner")
     aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
     catalog = {"models": ["m"], "backends": [{"backend": "codex", "recommended_route": "codex_mine", "routes": [
@@ -237,6 +239,7 @@ def test_browser_and_isa_pick_routes_for_the_target_principal(placed, monkeypatc
     rows = [{"account_id": account, "provider": "codex", "route_id": account,
              "kind": "subscription_login", "config": {}} for account in ("private", "public")]
     monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
+    monkeypatch.setattr(registration_store, "backend_registrations", lambda ids: registration_store.registrations())
     aibackend_store.ensure("account:private", actor="owner")
     aibackend_store.ensure("account:public", grantees=(EVERYONE,))
     catalog = {"backends": [{"backend": "codex", "recommended_route": "private", "routes": [
@@ -285,3 +288,56 @@ def test_batched_account_elements_and_sidebar_reads_match_scalar_decisions(place
         print(f"{label} scalar={count}/{elapsed*1000:.1f}ms batch={len(batches)}/{(perf_counter()-start)*1000:.1f}ms")
         assert count == len(requests)
         assert len(batches) == 1
+
+
+def test_backend_reads_are_batched_without_repair(placed, monkeypatch):
+    from management_portal.execution.accounts import backends
+    from management_portal.resources import aibackend_store
+
+    known = aibackend_store.ensure('account:one', actor='owner')
+    calls = []
+    by_keys = aibackend_store.by_keys
+    def lookup(keys):
+        calls.append(list(keys))
+        return by_keys(calls[-1])
+    def unexpected(*args, **kwargs):
+        pytest.fail('List reads cannot scan or create backends')
+    monkeypatch.setattr(aibackend_store, 'by_keys', lookup)
+    monkeypatch.setattr(aibackend_store, 'backends', unexpected)
+    monkeypatch.setattr(aibackend_store, 'ensure', unexpected)
+    keys = ['account:one', 'account:orphan', 'account:one']
+    flags = backends.access('owner', iter(keys))
+    assert flags['account:one']['aibackend_id'] == known['resource_id']
+    assert flags['account:orphan'] == {'use': False, 'manage': False}
+    assert calls == [keys[:2]]
+    monkeypatch.setattr(backends.registration_store, 'backend_registrations',
+                        lambda ids: [{'account_id': i, 'kind': 'subscription_login'} for i in ids])
+    assert backends.account_backends(['one', 'orphan']) == {'one': {'aibackend': known['resource_id']}}
+    assert calls == [keys[:2], keys[:2]]
+
+
+def test_account_and_api_bindings_read_the_requested_registrations(placed, monkeypatch):
+    from management_portal.execution.accounts import backends, registration_store
+    from management_portal.execution.providers import model_api_store
+    from management_portal.resources import aibackend_store
+
+    with registration_store.registration_write() as connection:
+        connection.execute(
+            "INSERT INTO registrations (account_id, provider, kind, config, max_concurrency, version, "
+            "created_at, created_by, updated_at, updated_by) "
+            "SELECT 'binding-' || i, 'p', 'api_profile', jsonb_build_object('api_id','shared'), "
+            "1, 1, now(), 'owner', now(), 'owner' FROM generate_series(1, 50) i"
+        )
+    with model_api_store.database().transaction('test') as connection:
+        connection.execute("INSERT INTO apis (api_id,position,version,updated_at,updated_by) "
+                           "VALUES ('shared',1,1,now(),'owner'),('other',2,1,now(),'owner')")
+    shared = backends.api_registered("shared", "owner")["resource_id"]
+    def forbid(*args, **kwargs):
+        pytest.fail("catalog or individual fetch in batch binding")
+    monkeypatch.setattr(registration_store, "registrations", forbid)
+    monkeypatch.setattr(registration_store, "registration", forbid)
+    monkeypatch.setattr(model_api_store, "apis", forbid)
+    monkeypatch.setattr(aibackend_store, "ensure", forbid)
+    keys = [f"binding-{i}" for i in range(1, 51)]
+    assert backends.account_backends([*keys, "unregistered"]) == {i: {"aibackend": shared} for i in keys}
+    assert backends.api_backends(["shared", "shared", "unknown"]) == {"shared": {"aibackend": shared}}

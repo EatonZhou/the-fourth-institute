@@ -80,7 +80,7 @@ def install_permission_ports():
         )
     }))
     runtime_ports.bind_society_facts(runtime_ports.SocietyFacts(**{
-        name: society_fact(name) for name in ('execution_initiator', 'input_open', 'input_prepared')
+        name: society_fact(name) for name in ('execution_initiator', 'input_prepared')
     }))
 
 

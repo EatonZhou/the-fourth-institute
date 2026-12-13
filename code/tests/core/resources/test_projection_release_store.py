@@ -107,6 +107,74 @@ def test_legacy_release_migration_and_expiry_are_fenced_by_incarnation(monkeypat
     assert calls == [(rid, 'owner')]
 
 
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_old_attempt_cannot_settle_replacement_during_effect(monkeypatch, late_failure):
+    from management_portal.workbench import durable_tasks
+
+    registry = get_registry_store()
+    rid = "paper_new_generation"
+    with registry.database.transaction() as connection:
+        request_projection_release(rid, actor="first", connection=connection)
+    original = registry.get(PROJECTION_RELEASES, rid)
+
+    def replace(resource_id, *, actor):
+        assert actor == "first"
+        with registry.writer(PROJECTION_RELEASES) as writer:
+            writer.delete(PROJECTION_RELEASES, resource_id)
+            request_projection_release(resource_id, actor="second", connection=writer.connection)
+        if late_failure:
+            raise RuntimeError("stale error")
+
+    monkeypatch.setattr(consumer, "release_resource", replace)
+    durable_tasks.run_release(original["task_id"], {"resource_id": rid})
+    current = registry.get(PROJECTION_RELEASES, rid)
+    assert current["task_id"] != original["task_id"]
+    assert (current["actor"], current["attempts"], current["error"]) == ("second", 0, "")
+
+
+def test_expired_release_cannot_starve_recovery_and_remains_visible(monkeypatch):
+    from management_portal.workbench import durable_tasks
+
+    registry = get_registry_store()
+    expired, ready = "paper_expired", "paper_ready"
+    with registry.database.transaction() as connection:
+        request_projection_release(expired, actor="owner", connection=connection)
+    original = registry.get(PROJECTION_RELEASES, expired)
+    durable_tasks.expire_release(original["task_id"], {"resource_id": expired}, "deadline")
+    with registry.database.transaction() as connection:
+        request_projection_release(ready, actor="owner", connection=connection)
+    calls = []
+    monkeypatch.setattr(consumer, "release_resource", lambda rid, *, actor: calls.append(rid))
+    worker = consumer.ResourceProjectionCleanup()
+    assert worker.run_pending(limit=1) == [{"resource_id": ready, "status": "completed"}]
+    assert worker.run_pending(limit=1) == []
+    assert worker.pending()[0]["error"] == "deadline"
+    assert consumer.finish_resource_releases([expired]) == [{"resource_id": expired, "error": "deadline"}]
+    assert calls == [ready]
+
+
+def test_explicit_cleanup_covers_every_target_and_reports_failures_beyond_batch(monkeypatch):
+    registry = get_registry_store()
+    ids = [f"review_{index:012x}" for index in range(101)]
+    with registry.database.transaction() as connection:
+        for rid in ids:
+            request_projection_release(rid, actor="owner", connection=connection)
+        request_projection_release("unrelated", actor="owner", connection=connection)
+    calls = []
+
+    def release(rid, *, actor):
+        calls.append(rid)
+        if rid == ids[-1]:
+            raise RuntimeError("in use")
+
+    monkeypatch.setattr(consumer, "release_resource", release)
+    assert consumer.finish_resource_releases(iter([*ids, ids[-1]])) == [
+        {"resource_id": ids[-1], "error": "in use"}
+    ]
+    assert calls == ids
+    assert registry.get(PROJECTION_RELEASES, "unrelated")["attempts"] == 0
+
+
 def test_leased_consumer_drains_more_than_a_retention_batch(monkeypatch):
     from management_common.tasks import store as tasks
     from management_common.tasks.runtime import Scanner

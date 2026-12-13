@@ -24,7 +24,7 @@ def test_populated_recent_and_favorites_cookie_routes(tmp_path, monkeypatch):
         resource_type='paper',adapter='paper',title='Synthetic '+i,attributes={
             'year':'2026','has_analysis':True,'has_pdf':False,'has_summary':False}) for i in ids)))
     monkeypatch.setattr(paper_search, 'get_resource_service', lambda: store)
-    monkeypatch.setattr(paper_recent, 'is_deleted', lambda i: i == ids[2])
+    monkeypatch.setattr(paper_recent, 'deleted_resource_keys', lambda keys: set(keys) & {('paper', ids[2])})
     monkeypatch.setattr('management_portal.society_service.shared.resource_index_store.readable_flags',
         lambda rows,actor:[r['resource_id'] != ids[1] for r in rows])
     with presentation_store.database().transaction() as db:

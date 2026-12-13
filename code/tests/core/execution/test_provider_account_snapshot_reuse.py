@@ -65,6 +65,12 @@ def test_default_routes_reuse_full_observation(monkeypatch, detail, state):
             registrations.append({'account_id': name, 'provider': provider, 'route_id': name,
                                   'kind': kind, 'enabled': True, 'version': 1})
     calls = {'snapshot': 0, 'observations': 0, 'registrations': 0}
+    # These simulated accounts predate backend resources. Mirror the service's
+    # explicit reconciliation before issuing a read-only listing.
+    from management_portal.resources import aibackend_store
+    if state != 'api_only':
+        aibackend_store.reconcile({aibackend_store.account_key(r['account_id']): r['account_id']
+                                   for r in registrations})
     def snapshot(refresh, *, account_facts=None):
         calls['snapshot'] += 1
         if account_facts is not None:

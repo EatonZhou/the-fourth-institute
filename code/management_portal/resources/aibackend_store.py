@@ -53,15 +53,22 @@ def get(resource_id: str) -> dict[str, Any]:
     return record
 
 
-def by_key(key: str) -> dict[str, Any] | None:
-    # read_current reuses the locked transaction in ensure and remove.
+def by_keys(keys: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Look up just the requested backend identities in the current transaction."""
+    wanted = list(dict.fromkeys(keys))
+    if not wanted:
+        return {}
     with get_registry_store().database.read_current() as connection:
-        row = connection.execute(
-            f"SELECT document_json FROM {collection_table(COLLECTION)} "
-            "WHERE collection=%s AND document_json->'key'=to_jsonb(%s::text) ORDER BY document_id LIMIT 1",
-            (COLLECTION, key),
-        ).fetchone()
-    return located_record(row["document_json"]) if row else None
+        rows = connection.execute(
+            f"SELECT DISTINCT ON (document_json->>'key') document_json FROM {collection_table(COLLECTION)} "
+            "WHERE collection=%s AND document_json->>'key'=ANY(%s) "
+            "ORDER BY document_json->>'key', document_id", (COLLECTION, wanted),
+        )
+        return {row["document_json"]["key"]: located_record(row["document_json"]) for row in rows}
+
+
+def by_key(key: str) -> dict[str, Any] | None:
+    return by_keys([key]).get(key)
 
 
 def _sync(record: Mapping[str, Any], connection: Any) -> None:

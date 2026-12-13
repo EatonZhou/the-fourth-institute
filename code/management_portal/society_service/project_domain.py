@@ -123,24 +123,21 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
     User-layer Lineages are not part of it.  Each ordinary Lineage reports its
     Leader, how many members it has and how many of them are running now.
     """
-    from . import principal_hierarchy
     from .lineage.access_policy import changeable_ids
     from .resident.protocol import read_work_states
 
     wanted = list(dict.fromkeys(str(item or "").strip() for item in project_ids if str(item or "").strip()))
     catalog = lineage_aggregate.lineage_catalog_store()
-    rows = [row for row in catalog.listing_records()
-            if row.get("project_id") in wanted and row.get("lineage_membership") != "personal"
-            and (row.get(principal_hierarchy.FIELD) or {}).get("level") != "user"]
+    rows = catalog.team_records(wanted)
     readable = changeable_ids(actor, {row["lineage_id"]: "" for row in rows}, "GetLineage", "lineage_id")
     rows = [row for row in rows if row["lineage_id"] in readable]
     graphs = catalog.listing_graph_summaries([row["lineage_id"] for row in rows])
     leaders = {str(row.get("leader_resident_id") or "") for row in rows
-               if (row.get(principal_hierarchy.FIELD) or {}).get("level") != "project"}
+               if not row["is_project_entry"]}
     # A Project-layer Lineage also shows the ordinary Leaders as references;
     # they are members of their own Lineage only.
     members = {row["lineage_id"]: [node for node in graphs[row["lineage_id"]]["lineage_node_ids"]
-                                   if (row.get(principal_hierarchy.FIELD) or {}).get("level") != "project"
+                                   if not row["is_project_entry"]
                                    or node not in leaders]
                for row in rows}
     states = read_work_states([node for nodes in members.values() for node in nodes])
@@ -152,7 +149,7 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
         nodes = members[row["lineage_id"]]
         team["resident_count"] += len(nodes)
         team["running_resident_count"] += sum(1 for node in nodes if node in running)
-        if (row.get(principal_hierarchy.FIELD) or {}).get("level") == "project":
+        if row["is_project_entry"]:
             team["project_resident_id"] = str(row.get("leader_resident_id") or "")
             team["project_lineage_id"] = row["lineage_id"]
             continue

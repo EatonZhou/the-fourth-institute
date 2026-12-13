@@ -131,9 +131,8 @@ class ConversationHistory:
         next_boundary = page.get("next_before_ordinal")
         messages = self.messages.tool_status_messages([message_from_storage(item) for item in page.get("messages") or []], resident_id=stream_id)
         with self.state_store.database.read() as connection:
-            input_states = self.inputs.input_states_for_snapshot(
-                connection, stream_id, visible_message_input_ids(messages),
-            )
+            values = self.inputs.snapshot_input_values(connection, stream_id, visible_message_input_ids(messages))
+        input_states = self.inputs.with_replies(stream_id, values)
         return {
             "resident_id": stream_id,
             "messages": messages,

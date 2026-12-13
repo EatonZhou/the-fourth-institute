@@ -38,9 +38,8 @@ def program_resources(tmp_path, monkeypatch):
     catalog.get_state.return_value = (definition, {})
     monkeypatch.setattr(lineage_aggregate, "lineage_catalog_store", lambda: catalog)
     projection = Mock(wraps=lineage_reads.get_lineage_program_resource_projection)
-    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(
-        lineage=SimpleNamespace(get_lineage_program_resource_projection=projection),
-    ))
+    monkeypatch.setattr(lineage_reads, "get_lineage_program_resource_projection", projection)
+    monkeypatch.setattr(society_service, "get_society_service", lambda: pytest.fail("reverse service request"))
     record = {
         "resource_id": ROOT_ID, "resource_type": "lineage", "title": "Root",
         "attributes": {"status": "active"},
@@ -73,7 +72,8 @@ def test_program_address_resolve_reference_read(program_resources, namespace, co
     assert reference["title"] == f"Target {item_id}"
     assert reference["resource_id"] == ROOT_ID
     assert reference["url"] == resolved["portal_url"]
-    data, content_type, _ = service.read_content(address, actor="test-actor")
+    data, content_type, metadata = service.read_content(address, actor="test-actor")
+    assert metadata["title"] == f"Target {item_id}"
     assert content_type == "application/json"
     assert json.loads(data)["item"]["id"] == item_id
     assert json.loads(data)["revision"] == definition["revision"]
@@ -94,7 +94,7 @@ def test_program_read_is_open_to_valid_actors(program_resources, operation):
     service, _, _, projection = program_resources
     address = f"{ROOT_ID}/program/component/{ITEMS[0][2]}"
     getattr(service, operation)(address, actor="portal-other")
-    assert projection.called
+    assert projection.call_count == 1
     with pytest.raises(PermissionError):
         getattr(service, operation)(address, actor="")
 

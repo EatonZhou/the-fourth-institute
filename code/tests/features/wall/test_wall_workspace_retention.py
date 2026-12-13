@@ -67,7 +67,8 @@ def test_wall_release_preserves_source_after_last_real_resident_deletion(
         if name == 'GetLineage':
             return {'lineage': lineage_reads.get_lineage(arguments['lineage_id'], actor)}
         if name == 'ListResidentStates':
-            return {'states': [{'state': {'work_state': 'idle'}}]}
+            return {'states': [{'resident_id': rid, 'state': {'work_state': 'idle'}}
+                               for rid in arguments['resident_ids']]}
         if name == 'UnbindWorkspace':
             if lost_reply == 'before_unbind' and not interrupted:
                 interrupted.append(True)

@@ -86,7 +86,13 @@ def test_favorites_chunks_at_100(monkeypatch):
     assert [len(call.args[0]) for call in reader.call_args_list] == [100, 100, 1]
 
 
-def test_reference_payload_matches_resolver_and_protected_files(folders, monkeypatch):
+@pytest.fixture
+def lineage_batch(folders):
+    index = folders.service._index()
+    index.internal_candidates.side_effect = lambda kind, ids: [index.get_resource(rid) for rid in ids]
+
+
+def test_reference_payload_matches_resolver_and_protected_files(folders, monkeypatch, lineage_batch):
     from tests.support.folder_file_addresses_test_support import LINEAGE, RESIDENT
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: folders.service)
     navigation = web_resources.conversation_index_projection
@@ -138,7 +144,7 @@ def test_navigation_outage_isolated_to_dependent_references(monkeypatch):
     assert invoke(addresses=ids)["items"] == [None, None, paper]
 
 
-def test_socket_batch_rechecks_grants_between_calls(resource_connection, folders, monkeypatch):
+def test_socket_batch_rechecks_grants_between_calls(resource_connection, folders, monkeypatch, lineage_batch):
     from tests.support.folder_file_addresses_test_support import LINEAGE
     from management_portal import permission_system
 

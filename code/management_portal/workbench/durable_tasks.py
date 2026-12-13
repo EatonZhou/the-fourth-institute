@@ -1,7 +1,9 @@
 """Handlers for leased Workbench jobs. Only business identifiers enter the queue."""
 from management_common.tasks import runtime as task_runtime
 
-from management_portal.resources.projection_release_store import TASK_KIND as RELEASE, enqueue_release
+from management_portal.resources.projection_releases import (
+    TASK_KIND as RELEASE, attach_missing_tasks as migrate, consume, expire_release,
+)
 
 from .generation_storage import GENERATION, enqueue_generation as enqueue_generation
 
@@ -27,37 +29,12 @@ def expire_generation(task_id, payload, reason):
 
 
 def run_release(task_id, payload):
-    from .resource_lifecycle import ResourceProjectionCleanup
-    result = ResourceProjectionCleanup().run_pending(resource_ids=[payload["resource_id"]], task_id=task_id)
-    if result and result[0]["status"] == "retry":
-        raise RuntimeError(result[0]["error"])
-
-
-def expire_release(task_id, payload, reason):
-    from .resource_lifecycle import ResourceProjectionCleanup
-    cleanup = ResourceProjectionCleanup()
-    rid = payload["resource_id"]
-    with cleanup.store.writer(cleanup.collection) as writer:
-        row = writer.get(cleanup.collection, rid)
-        if row and row.get("task_id") == task_id and row.get("status") != "failed":
-            writer.put(cleanup.collection, rid, {**row, "status": "failed", "error": reason})
+    from .resource_lifecycle import release_resource
+    result = consume(payload["resource_id"], release_resource, task_id=task_id)
+    if result and result["status"] == "retry":
+        raise RuntimeError(result["error"])
 
 
 def register():
     task_runtime.register(GENERATION, run_generation, expire_generation)
     task_runtime.register(RELEASE, run_release, expire_release)
-
-
-def migrate():
-    """Idempotently attach deferred work to legacy business facts."""
-    from .resource_lifecycle import ResourceProjectionCleanup
-    added_releases = 0
-    cleanup = ResourceProjectionCleanup()
-    for document in cleanup.pending():
-        rid = document["resource_id"]
-        with cleanup.lock(rid), cleanup.store.writer(cleanup.collection) as writer:
-            current = writer.get(cleanup.collection, rid)
-            if current and not current.get("task_id"):
-                writer.put(cleanup.collection, rid, enqueue_release(writer.connection, current))
-                added_releases += 1
-    return {"added_releases": added_releases}

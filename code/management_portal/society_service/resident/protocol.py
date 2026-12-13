@@ -583,7 +583,15 @@ def read_work_states(resident_ids: Iterable[str]) -> dict[str, str]:
     an ExecutionService call and account resolution per read. Deleted or
     unknown Residents are absent.
     """
-    states = resident_conversation_stream.get_repository().states(resident_ids)
+    # Project projections also run in Resource, without a Society host.
+    from .. import execution_client
+    from ..state_store import get_lineage_data_store
+    from .conversation_state import ConversationProjection
+
+    states = ConversationProjection.read_states(
+        get_lineage_data_store(), resident_ids, include_snapshot=False,
+        work=resident_execution_work, execution=execution_client,
+    )
     return {resident_id: str(state.get("work_state") or "idle") for resident_id, state in states.items()}
 
 
@@ -1709,7 +1717,7 @@ def _end_lost_input(resident_id: str, message_id: str) -> dict[str, Any] | None:
     input state (after the state lock is released), so in that moment the input
     looks held by nothing.
     """
-    from ..execution_client import agent_data
+    from management_portal.execution import transaction_facts
     from . import domain_common as resident_domain_common, record_domain as resident_record_domain
     from ..state_store import get_lineage_data_store
 
@@ -1717,18 +1725,19 @@ def _end_lost_input(resident_id: str, message_id: str) -> dict[str, Any] | None:
         record = resident_record_domain.find_resident(resident_id)
         if not record or family_facade.is_facade(record):
             return None
-        if _stored_resident_input_state(resident_id, message_id)["state"] not in {"queued", "running"}:
+        repository = resident_conversation_stream.get_repository()
+        if repository.input_status(resident_id, message_id)["state"] not in {"queued", "running"}:
             return None
         if resident_execution_work.input_location(resident_id, message_id, resident_execution_work.read(record)) is not None:
             return None
-        repository = resident_conversation_stream.get_repository()
-        if repository.state_snapshots([resident_id])[resident_id]["state"].get("active_message_id") == message_id:
-            return None
-        entry = get_lineage_data_store().mailbox_entry(resident_id, message_id)
+        # input_location includes the active turn and every queued group member.
+        store = get_lineage_data_store()
+        entry = store.mailbox_entry(resident_id, message_id)
         if entry is not None and entry["place"] != "pending":
             return None
-        if agent_data.latest_input_execution(resident_id, message_id) is not None:
-            return None
+        with store.database.read_current() as connection:
+            if transaction_facts.has_input_execution(connection, resident_id, message_id):
+                return None
         repository.set_input_state(
             resident_id, message_id, "cancelled", updated_at=resident_domain_common.now_iso(),
             error={"code": "lost_input", "message": "没有任何工作在处理这条消息，它不会再送达，已撤回"},

@@ -79,8 +79,7 @@ def use(monkeypatch, index, teams):
         calls.append((list(project_ids), actor))
         return {project_id: teams[project_id] for project_id in project_ids}
 
-    monkeypatch.setattr(society_service, "get_society_service",
-                        lambda: SimpleNamespace(project=SimpleNamespace(project_teams=project_teams)))
+    monkeypatch.setattr(project_domain, "project_teams", project_teams)
     return calls
 
 
@@ -230,9 +229,8 @@ def test_project_reads_get_team_on_the_request_thread(monkeypatch):
         assert threading.current_thread() is reader
         return {project_id: team() for project_id in project_ids}
 
-    society = society_service.get_society_service()
-    society.project.project_teams = project_teams
-    monkeypatch.setattr(society_service, "get_society_service", lambda: society)
+    monkeypatch.setattr(project_domain, "project_teams", project_teams)
+    monkeypatch.setattr(society_service, "get_society_service", lambda: pytest.fail("reverse Society dispatch"))
     assert resource_isa.list_projects(invocation())["projects"][0]["last_changed_at"] == "2026-10-05T00:00:00Z"
     assert resource_isa.get_project(invocation(project_id="Demo"))["resource_counts"] == {"paper": 1}
 
@@ -255,8 +253,10 @@ def test_project_team_is_its_readable_lineages_with_leaders_and_running_members(
              "lineage_00000000000b": ["resident_00000000000b", "resident_000000000001", "resident_000000000002"]}
 
     class Catalog:
-        def listing_records(self):
-            return rows
+        def team_records(self, project_ids):
+            assert project_ids == ["Demo", "Empty"]
+            return [dict(row, is_project_entry=row["principal_hierarchy"]["level"] == "project") for row in rows
+                    if row["project_id"] in project_ids and row.get("lineage_membership") != "personal"]
 
         def listing_graph_summaries(self, lineage_ids):
             assert sorted(lineage_ids) == ["lineage_00000000000a", "lineage_00000000000b"]
@@ -278,3 +278,16 @@ def test_project_team_is_its_readable_lineages_with_leaders_and_running_members(
                       "leader_resident_id": "resident_00000000000b", "member_count": 3, "running_count": 1}],
         "resident_count": 4, "running_resident_count": 2,
     }
+
+
+def test_team_query_filters_projects_and_personal_rows_before_assembly(isolated_portal_case):
+    with isolated_portal_case():
+        catalog = lineage_aggregate.lineage_catalog_store()
+        with catalog.state_store.database.transaction() as connection:
+            connection.execute("CREATE TEMP TABLE lineages (lineage_id text, project_id text, title text, "
+                               "leader_resident_id text, is_project_entry boolean, lineage_membership text) ON COMMIT DROP")
+            connection.execute("INSERT INTO lineages VALUES ('A','one','a','r',true,NULL), "
+                               "('B','one','b','s',false,'personal'), ('C','two','c','t',false,NULL)")
+            assert catalog.team_records(['one']) == [dict(lineage_id='A', project_id='one', title='a',
+                                                          leader_resident_id='r', is_project_entry=True)]
+            assert catalog.team_records([]) == []

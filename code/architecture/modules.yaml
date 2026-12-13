@@ -1683,6 +1683,7 @@ modules:
   - management_portal/resources/live_source_store.py
   - management_portal/resources/project_deletion_plan.py
   - management_portal/resources/projection_release_store.py
+  - management_portal/resources/projection_releases.py
   - management_portal/resources/provider_registry.py
   - management_portal/resources/registration_control_store.py
   - management_portal/resources/resource_favorites.py

@@ -333,27 +333,35 @@ class ConversationProjection:
         ).fetchall()
 
     def _states(self, resident_ids: Iterable[object], *, include_snapshot: bool) -> dict[str, dict[str, Any]]:
-        from . import execution_storage as resident_execution_storage
         from ..domain_ports import execution_port
+
+        return self.read_states(self.state_store, resident_ids, include_snapshot=include_snapshot,
+                                work=resident_domain_port, execution=execution_port)
+
+    @classmethod
+    def read_states(cls, state_store, resident_ids: Iterable[object], *, include_snapshot: bool,
+                    work, execution) -> dict[str, dict[str, Any]]:
+        """Read turns once, then fetch execution states outside the database read."""
+        from . import execution_storage as resident_execution_storage
 
         selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
         if not selected:
             return {}
-        with self.state_store.database.read() as connection:
-            rows = self._state_rows(connection, selected, include_snapshot=include_snapshot)
+        with state_store.database.read() as connection:
+            rows = cls._state_rows(connection, selected, include_snapshot=include_snapshot)
         turns = {row["resident_id"]: resident_execution_storage.unpack(row, content=False)
                  for row in rows if row["execution_id"] is not None}
         requested = {
             job["execution_id"]: job["actor"]
             for job in turns.values()
-            if resident_domain_port.submitted_execution_id(job) and job.get("actor")
-            and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job)
+            if work.submitted_execution_id(job) and job.get("actor")
+            and work.is_active(job) and not work.completion_applied(job)
             and not job.get("stop_requested_at") and not (job.get("finalization_retry") or {}).get("opened_at")
         }
         snapshots = {}
         entries = list(requested.items())
         for offset in range(0, len(entries), 500):
-            snapshots.update(execution_port.service().states(dict(entries[offset:offset + 500])))
+            snapshots.update(execution.service().states(dict(entries[offset:offset + 500])))
 
         by_id = {row["resident_id"]: row for row in rows}
         result = {}
@@ -365,7 +373,7 @@ class ConversationProjection:
             job["queue"] = [{"user_message_id": mid} for mid in row["queued_ids"]]
             intake = "closed" if row["intake_open"] is False else "open"
             job["intake_state"] = intake
-            state = resident_domain_port.conversation_state(
+            state = work.conversation_state(
                 job, intake_state=intake, snapshot=snapshots.get(job.get("execution_id"), {}),
             )
             if not include_snapshot:

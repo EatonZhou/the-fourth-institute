@@ -140,9 +140,8 @@ class AgentWorkbenchHttp:
     def get_favorites(self, request, parsed, actor):
         try:
             from management_portal.resources.principal_favorites import project_favorite_statuses
-            forget = lambda selection: user_preferences._set_lineage_favorite(actor, selection, False)
             return http_responses._serve_json(request, 200, project_favorite_statuses(
-                actor, user_preferences._lineage_favorite_payload(actor), forget,
+                actor, user_preferences._lineage_favorite_payload(actor),
             ))
         except Exception as exc:
             return http_responses._serve_agent_workbench_error(request, exc)

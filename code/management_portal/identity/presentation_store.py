@@ -19,6 +19,7 @@ import json
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
+from management_common.state import deletions
 
 
 DDL = """
@@ -70,19 +71,81 @@ def delete_preferences(actor):
         return bool(connection.execute("DELETE FROM associations WHERE actor=%s AND namespace='portal.preferences' AND association_key='current'", (actor,)).rowcount)
 
 
+# Match the entire bookmark suffix and exact type, including legacy targets.
+# The Web presentation:* cleanup owns physical removal after deletion commits.
+def _deleted_navigation():
+    return f"""EXISTS (
+        SELECT 1 FROM {deletions.table()} d
+        WHERE d.kind IN ('project','lineage') AND d.kind=split_part(f.target_id,':',1)
+          AND d.resource_id=substr(f.target_id, strpos(f.target_id,':') + 1)
+    )"""
+
+
+def _favorite_ids(connection, actor, surface):
+    visible = f" AND NOT {_deleted_navigation()}" if surface == 'lineage' else ""
+    rows = connection.execute(
+        f"SELECT target_id FROM favorites f WHERE actor=%s AND surface=%s{visible} ORDER BY position,target_id",
+        (actor, surface),
+    )
+    return [row[0] for row in rows]
+
+
+def favorite_groups(actor, surfaces):
+    """Fetch only the requested collections in one snapshot, preserving order within each."""
+    groups = {surface: [] for surface in surfaces}
+    if groups:
+        with database().read() as connection:
+            for surface, target in connection.execute(
+                'SELECT surface,target_id FROM favorites f WHERE actor=%s AND surface=ANY(%s) '
+                f"AND (f.surface <> 'lineage' OR NOT {_deleted_navigation()}) "
+                'ORDER BY surface,position,target_id', (actor, list(groups))
+            ):
+                groups[surface].append(target)
+    return groups
+
+
+def favorite_surfaces(connection, actor, target):
+    return {row[0] for row in connection.execute(
+        'SELECT surface FROM favorites WHERE actor=%s AND target_id=%s', (actor, target),
+    )}
+
+
 def favorite_ids(actor, surface):
     with database().read() as connection:
-        return [row[0] for row in connection.execute('SELECT target_id FROM favorites WHERE actor=%s AND surface=%s ORDER BY position,target_id', (actor, surface))]
+        return _favorite_ids(connection, actor, surface)
 
 
-def set_favorite(actor, surface, target, favorite):
+def repair_deleted_navigation_favorites(*, limit=500):
+    """Maintenance only. Repeat until zero to drain legacy rows with verified markers."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError("limit must be positive")
+    with database().transaction() as connection:
+        return connection.execute(f"""
+            DELETE FROM favorites WHERE ctid IN (
+                SELECT f.ctid FROM favorites f
+                 WHERE f.surface='lineage' AND {_deleted_navigation()}
+                 ORDER BY actor,target_id LIMIT %s FOR UPDATE
+            )
+        """, (limit,)).rowcount
+
+
+def set_favorite(actor, surface, target, favorite, *, return_ids=True):
     with database().transaction('favorites:' + actor + ':' + surface) as connection:
         write_favorite(connection, actor, surface, target, favorite)
-        return [row[0] for row in connection.execute('SELECT target_id FROM favorites WHERE actor=%s AND surface=%s ORDER BY position,target_id', (actor, surface))]
+        if return_ids:
+            return _favorite_ids(connection, actor, surface)
 
 
 def write_favorite(connection, actor, surface, target, favorite):
     if favorite:
+        if surface == 'lineage':
+            kind, _, identifier = target.partition(':')
+            if kind in {'project', 'lineage'}:
+                # Serialize against deletion and reuse so a late insert cannot
+                # survive an already completed presentation cleanup.
+                deletions.lock_identity(connection, identifier)
+                if deletions.get(connection, kind, identifier):
+                    raise KeyError(identifier)
         connection.execute('''INSERT INTO favorites(actor,surface,target_id,position)
             SELECT %s,%s,%s,COALESCE(MAX(position),-1)+1 FROM favorites WHERE actor=%s AND surface=%s
             ON CONFLICT(actor,surface,target_id) DO NOTHING''', (actor, surface, target, actor, surface))
@@ -286,8 +349,12 @@ def association_items(connection, actor, namespace, *, prefix=None):
                               + condition + " ORDER BY association_key", args).fetchall()
 
 
-def recent_associations(connection, actor, namespace, after, limit):
-    condition = " AND (updated_at,association_key)<(%s::timestamptz,%s)" if after else ""
-    return connection.execute("SELECT association_key,updated_at FROM associations WHERE actor=%s AND namespace=%s"
-                              + condition + " ORDER BY updated_at DESC,association_key DESC LIMIT %s",
-                              (actor, namespace, *(after or ()), limit)).fetchall()
+def recent_associations(connection, actor, namespace, after, limit, *, favorite_surface):
+    condition = " AND (a.updated_at,a.association_key)<(%s::timestamptz,%s)" if after else ""
+    return connection.execute(
+        "SELECT a.association_key,a.updated_at,EXISTS (SELECT 1 FROM favorites f "
+        "WHERE f.actor=a.actor AND f.surface=%s AND f.target_id=a.association_key) AS favorite "
+        "FROM associations a WHERE a.actor=%s AND a.namespace=%s"
+        + condition + " ORDER BY a.updated_at DESC,a.association_key DESC LIMIT %s",
+        (favorite_surface, actor, namespace, *(after or ()), limit),
+    ).fetchall()

@@ -380,6 +380,10 @@ class ResourceServiceClient:
             expect_content=True,
         )
 
+    def principal_favorites(self, selections: list[str], *, actor: str) -> dict[str, Any]:
+        return self._exchange("resource.principal_favorites", {"selections": selections, "actor": actor},
+                              timeout=self._index_read_timeout())
+
     def references(self, addresses: list[str], *, actor: str) -> dict[str, Any]:
         return self._exchange("resource.references", {"addresses": addresses, "actor": actor},
                               timeout=self._index_read_timeout())

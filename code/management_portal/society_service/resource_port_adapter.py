@@ -28,14 +28,12 @@ def _read_only_workspaces():
     return society_service.get_society_service().projection.list_permission_resident_workspaces()
 
 
-def _input_open(resident_id, message_id):
-    return society_service.get_society_service().resident.is_resident_input_open(
-        resident_id=resident_id, message_id=message_id) is True
-
-
-def _input_prepared(resident_id, message_id, issuer):
-    return society_service.get_society_service().resident.is_resident_input_open_for_issuer(
-        resident_id=resident_id, message_id=message_id, issuer=issuer) is True
+def _input_prepared(resident_id, message_id, issuer, connection):
+    # The credential issuer already holds the message lock. Use Society's
+    # qualified query on that transaction, never an RPC back into its read pool.
+    from .resident import policy_facts
+    return policy_facts.is_resident_input_open_for_issuer(
+        resident_id=resident_id, message_id=message_id, issuer=issuer, connection=connection) is True
 
 
 def _describe_lineage_change_permissions(arguments, *, actor):
@@ -69,7 +67,7 @@ def install_society_resource_ports() -> None:
     parse_program_resource_suffix = deferred('.lineage.program_addresses', 'parse_program_resource_suffix')
     execution_initiator = deferred('.resident.work_origin', 'execution_initiator')
 
-    bind_society_facts(SocietyFacts(execution_initiator, _input_open, _input_prepared))
+    bind_society_facts(SocietyFacts(execution_initiator, _input_prepared))
     bind_society_resource_ports(SocietyResourcePorts(
         file_reaches=file_reaches,
         workspace_reaches=workspace_reaches,
@@ -77,18 +75,12 @@ def install_society_resource_ports() -> None:
         is_personal_lineage=is_personal_lineage,
         lineage_folder=lineage_folder,
         parse_program_resource_suffix=parse_program_resource_suffix,
-        lineage_program_projection=lambda lineage_id, suffix: (
-            society_service.get_society_service().lineage.get_lineage_program_resource_projection(lineage_id, suffix)
-        ),
+        lineage_program_projection=deferred('.lineage.reads', 'get_lineage_program_resource_projection'),
         resident_projection=lambda resident_id: (
             society_service.get_society_service().resident.get_resident_resource_projection(resident_id)
         ),
-        lineage_projection=lambda lineage_id: (
-            society_service.get_society_service().lineage.get_lineage_resource_projection(lineage_id)
-        ),
-        family_projection=lambda family_id: (
-            society_service.get_society_service().lineage.get_family_resource_projection(family_id)
-        ),
+        lineage_projection=deferred('.lineage.reads', 'get_lineage_resource_projection'),
+        family_projection=deferred('.lineage.reads', 'get_family_resource_projection'),
         unregister_workspace=_unregister_workspace,
         project_resources=project_resources,
         projection_transaction=projection_transaction,
@@ -99,7 +91,9 @@ def install_society_resource_ports() -> None:
             society_service.get_society_service().lineage.provision_project_principal(project_id, actor)
         ),
         get_resident=lambda resident_id, actor: society_service.get_society_service().resident.get_resident(resident_id, actor),
-        project_teams=lambda project_ids, actor: society_service.get_society_service().project.project_teams(project_ids, actor),
+        # A Society Effect can itself be waiting for GetProject. Use the
+        # Society-owned read projection without a second service dispatch.
+        project_teams=deferred('.project_domain', 'project_teams'),
         delete_project=lambda project_id, actor: society_service.get_society_service().project.delete_project(project_id, actor),
         rename_project=_rename_project,
         describe_lineage_change_permissions=_describe_lineage_change_permissions,

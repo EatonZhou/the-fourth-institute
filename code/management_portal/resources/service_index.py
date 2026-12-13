@@ -98,24 +98,42 @@ def _visible_collaboration(service, records, actor):
 _reference_records = ContextVar("resource_reference_records", default=None)
 
 
-@contextmanager
-def reference_records(service, grouped, actor):
-    """Share current authorized roots only within one reference request.
-
-    Missing discovery rows retain the ordinary index fallback. Retired or
-    private identities must never fall through to a stale index record.
-    """
+def discovery_records(service, grouped, actor):
+    """One actor-scoped discovery and deletion check for all requested kinds."""
+    lineages = grouped.get("lineage", set())
+    if lineages:
+        service.resource_types.require("lineage")
     documents, retired = service._collaboration.discovery_batch(grouped)
     records = []
+    invalid = set()
     identities = {}
     for rid, raw in documents.items():
-        if rid not in retired:
+        if rid in retired:
+            continue
+        try:
             descriptor = service._collaboration.normalize(raw, expected_id=rid, _identities=identities)
             records.append(descriptor_resource_record(descriptor))
+        except (ValueError, TypeError, KeyError):
+            invalid.add(rid)
+
+    # Only missing discovery rows may use an older index. Never fall back
+    # for malformed, retired or private roots.
+    fallback = set(lineages) - documents.keys() - retired
+    if fallback:
+        try:
+            records.extend(service._index().internal_candidates("lineage", fallback))
+        except (OSError, RuntimeError):
+            invalid.update(fallback)
     visible = _visible_collaboration(service, records, actor)
-    token = _reference_records.set((service, actor, documents.keys() | retired, visible))
+    return visible, invalid, documents.keys() | retired | lineages
+
+
+@contextmanager
+def reference_records(service, grouped, actor):
+    visible, invalid, known = discovery_records(service, grouped, actor)
+    token = _reference_records.set((service, actor, known, visible))
     try:
-        yield
+        yield visible, invalid
     finally:
         _reference_records.reset(token)
 

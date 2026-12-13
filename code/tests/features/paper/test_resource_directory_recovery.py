@@ -74,6 +74,24 @@ def test_paper_manifest_creation_does_not_take_existing_directory(tmp_path, monk
     assert get_registry_store().get('paper', 'paper_111111111111') is None
 
 
+def test_manifest_update_checks_registration_under_one_owner_lock(tmp_path):
+    from management_portal.features.paper.store import PaperStore
+    from management_portal.resources.directory.registrations import directory_writer
+
+    store = PaperStore(tmp_path / "papers")
+    root = tmp_path / "papers" / "existing"
+    paper = {"id": "paper_111111111112", "title": "Initial"}
+    with pytest.raises(RuntimeError, match="Prepare Paper creation"), directory_writer("paper") as writer:
+        store.write_manifest(paper, root, connection=writer.connection)
+    assert not root.exists()
+    assert get_registry_store().get("paper", paper["id"]) is None
+    store.write_manifest(paper, root)
+    with directory_writer("paper") as writer:
+        result = store.write_manifest({**paper, "title": "Updated"}, root, connection=writer.connection)
+    assert result["paper_id"] == paper["id"]
+    assert store.read_manifest(root / "manifest.json") == result
+
+
 def test_new_paper_creation_cannot_take_registered_identity(tmp_path):
     from management_portal.features.paper.store import PaperStore
     store = PaperStore(tmp_path / 'papers')

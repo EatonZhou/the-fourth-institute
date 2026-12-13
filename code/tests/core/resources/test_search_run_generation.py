@@ -153,3 +153,83 @@ def test_society_claim_executes_frozen_input_and_fences_late_writes(tmp_path,mon
     assert row['result_ref'] == {'search_id':search}
     assert row['payload']['input']['identity']['created_by'] == 'alice'
     assert surface.getter(search)['results'] and surface.getter(search)['notes'] != 'late attempt'
+
+
+@pytest.mark.parametrize("change", ["refresh", "delete", "cancel", "lost-lease"])
+def test_input_freeze_rechecks_authority_after_catalog_read(jobs, change):
+    """读取候选期间发生换代、删除、取消或租约失效时不得冻结旧输入。"""
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.resources.semantic_search_store import database
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+
+    job = new_job(jobs)
+    search = job["search_id"]
+    key = task_id(search, 1)
+    with database().transaction() as connection:
+        claim = tasks.claim_one(connection, "worker", KIND, key, owner_service="SocietyService", lease_seconds=60)
+    assert claim
+
+    def change_during_catalog_read():
+        def change_state():
+            if change == "refresh":
+                jobs.setter(search, {"status": "done"})
+                jobs.refresh(search)
+            elif change == "delete":
+                jobs.delete(search)
+            else:
+                with database().transaction() as connection:
+                    if change == "cancel":
+                        tasks.request_cancel(connection, KIND, key)
+                    else:
+                        assert tasks.finish(connection, claim, delay=1)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(change_state).result(timeout=5)
+        return []
+
+    with attempt_scope(claim), pytest.raises(SearchRunSuperseded):
+        semantic_search_jobs.execution_input(job, change_during_catalog_read, lambda *_: ["prompt"])
+    with database().read() as connection:
+        assert "input" not in tasks.read_task(connection, KIND, key)["payload"]
+        if change == "refresh":
+            assert "input" not in tasks.read_task(connection, KIND, task_id(search, 2))["payload"]
+
+
+def test_concurrent_input_builders_agree_on_one_snapshot(jobs):
+    """并发准备同一代次时，两个执行者都采用先提交的同一份快照。"""
+    import threading
+    job = new_job(jobs)
+    barrier = threading.Barrier(2, timeout=5)
+
+    def build(title):
+        def load_catalog():
+            barrier.wait()
+            return [{semantic_search_jobs.surface(jobs.surface).result_key: title}]
+
+        return semantic_search_jobs.execution_input(job, load_catalog, lambda *_: [title])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(build, ["left", "right"])
+    assert first == second
+    assert first["prompts"] in (["left"], ["right"])
+
+
+def test_run_writes_require_active_uncancelled_task_and_creator(jobs):
+    """搜索领域拒绝其他创建者和取消请求之后的写入。"""
+    from management_common.tasks import store as tasks
+    from management_portal.resources.semantic_search_store import database
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+
+    job = new_job(jobs)
+    search = job["search_id"]
+    wrong_actor = {**job, "created_by": "bob"}
+    with pytest.raises(SearchRunSuperseded):
+        semantic_search_jobs.SearchRun.from_job(wrong_actor).begin()
+    with pytest.raises(SearchRunSuperseded):
+        shared_search_adapter._input_snapshot(wrong_actor, [])
+    with database().transaction() as connection:
+        tasks.request_cancel(connection, KIND, task_id(search, 1))
+    with pytest.raises(SearchRunSuperseded):
+        semantic_search_jobs.SearchRun.from_job(job).begin()
+    assert jobs.getter(search)["progress"] == 0

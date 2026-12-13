@@ -8,7 +8,8 @@ from datetime import datetime
 import json
 import re
 
-from management_portal.features.paper import favorites as paper_favorites; from management_portal.identity import presentation_store
+from management_portal.identity import presentation_store
+from management_portal.resources.deleted_identity_boundary import deleted_resource_keys
 from management_portal.features.paper.search import resource_index_papers_by_ids
 from management_portal.resources import get_resource_service
 from management_portal.resources.directory.registrations import is_deleted
@@ -76,24 +77,27 @@ def list_recent(params, *, actor):
     except (TypeError, ValueError) as exc:
         raise ValueError("limit must be between 1 and 500") from exc
     after = _cursor(params.get("cursor"))
-    favorites = set(paper_favorites.favorite_ids(actor))
     visible = []
-    with presentation_store.database().read() as connection:
-        while len(visible) <= limit:
-            rows = presentation_store.recent_associations(connection, actor, NAMESPACE, after, limit + 1)
-            if not rows:
-                break
-            ids = [row["association_key"] for row in rows if not is_deleted(row["association_key"])]
-            papers = {paper["id"]: paper for paper in resource_index_papers_by_ids(ids, actor=actor)}
-            for row in rows:
-                identifier = row["association_key"]
-                if identifier in papers:
-                    visible.append((row, {**papers[identifier], "last_read_at": row["updated_at"].isoformat(),
-                                          "favorite": identifier in favorites}))
-                    if len(visible) > limit:
-                        break
-            after = (rows[-1]["updated_at"].isoformat(), rows[-1]["association_key"])
-            if len(rows) < limit + 1:
-                break
+    # Finish each page read before consulting deletion records or the resource index.
+    while len(visible) <= limit:
+        with presentation_store.database().read() as connection:
+            rows = presentation_store.recent_associations(
+                connection, actor, NAMESPACE, after, limit + 1, favorite_surface="paper",
+            )
+        if not rows:
+            break
+        retired = deleted_resource_keys(("paper", row["association_key"]) for row in rows)
+        ids = [row["association_key"] for row in rows if ("paper", row["association_key"]) not in retired]
+        papers = {paper["id"]: paper for paper in resource_index_papers_by_ids(ids, actor=actor)} if ids else {}
+        for row in rows:
+            identifier = row["association_key"]
+            if identifier in papers:
+                visible.append((row, {**papers[identifier], "last_read_at": row["updated_at"].isoformat(),
+                                      "favorite": row["favorite"]}))
+                if len(visible) > limit:
+                    break
+        if len(rows) < limit + 1:
+            break
+        after = (rows[-1]["updated_at"].isoformat(), rows[-1]["association_key"])
     return {"papers": [paper for _, paper in visible[:limit]],
             "next_cursor": _encode(visible[limit - 1][0]) if len(visible) > limit else ""}

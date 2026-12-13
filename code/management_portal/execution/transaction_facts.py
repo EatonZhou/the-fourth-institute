@@ -43,6 +43,21 @@ def message_business_refs():
                  )"""
 
 
+def execution_input_work_states(connection, agent_id, execution_id):
+    """Resolve work while the owner of the ordered event holds its transaction."""
+    from .input.work_projection import execution_input_work_states_in
+
+    return execution_input_work_states_in(connection, agent_id, execution_id)
+
+
+def has_input_execution(connection, agent_id: str, message_id: str) -> bool:
+    """Any admission, including a finished or superseded execution, rules out a lost input."""
+    return connection.execute(
+        f"SELECT 1 FROM {execution_facts()} e JOIN {input_facts()} i USING (execution_id) "
+        "WHERE e.agent_id=%s AND i.message_id=%s LIMIT 1", (agent_id, message_id),
+    ).fetchone() is not None
+
+
 def input_facts():
     schema = _database_schema("agent")
     return f'(SELECT execution_id, message_id, role FROM "{schema}".execution_inputs)'

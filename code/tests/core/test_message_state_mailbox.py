@@ -17,6 +17,11 @@ def _run(name):
     assert result.stdout == f"PASS {name}\n"
 
 
+def test_mailbox_reconciles_unversioned_viewer_changes_and_resumes_queued_cursors():
+    """同游标的阅读变化合并补读，隐藏时暂停，恢复后复用列表已经取得的游标。"""
+    _run("invalidation-lifetime")
+
+
 def test_off_page_badges_and_incremental_mailbox_state_demand():
     """保留未加载页的提醒与静音语义，增加成员只补读新成员，人工刷新仍校准全部。"""
     _run("mailbox-delta-budget")

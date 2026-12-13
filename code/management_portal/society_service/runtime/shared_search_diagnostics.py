@@ -5,7 +5,8 @@ import re
 from typing import Any
 
 from management_common.principal.principal_core import validate_user_id
-from management_portal.resources import semantic_search_jobs, semantic_search_store; from management_portal.society_service.runtime import shared_search_adapter as adapter
+from management_portal.resources import semantic_search_jobs
+from management_portal.society_service.runtime import shared_search_adapter as adapter
 from management_portal.execution.diagnostics import text_metrics
 from management_portal.society_service import get_society_service
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
@@ -59,14 +60,9 @@ def _validate_plan(plan: dict, identity: dict) -> list[dict]:
 def _input_statistics(identity: dict, batches: list[dict]) -> list[dict]:
     unknown = [{"source": "unknown", "candidate_count": None, "prompt": None} for _ in batches]
     try:
-        payload = semantic_search_store.stored_run_input(identity["search_id"],identity["run_generation"])
-        if payload is None or (payload.get("identity") or {}).get("run_generation") != identity["run_generation"]:
+        prompts = semantic_search_jobs.frozen_prompts(identity)
+        if prompts is None:
             return unknown
-        if payload.get("identity") != identity:
-            raise ValueError("snapshot identity mismatch")
-        prompts = payload.get("prompts")
-        if prompts is None and isinstance(payload.get("prompt"), str):
-            prompts = [payload["prompt"]]
         if not isinstance(prompts, list) or len(prompts) != len(batches):
             raise ValueError("snapshot batch count mismatch")
         values = []

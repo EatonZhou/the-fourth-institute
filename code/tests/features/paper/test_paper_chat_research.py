@@ -166,9 +166,16 @@ def test_legacy_catalog_reads_visible_references_without_creating_or_migrating(m
         conversations.get_portal_ui_state_store().put(actor, conversations.NAMESPACE,
             'surface-chat:' + actor + ':paper:' + key, {'resident_id':rid})
     calls=[]
+    monkeypatch.setattr('management_portal.permission_system.readable_ids',
+                        lambda *args, **kwargs: {'resident_visible'})
     def call(actor,name,args,**kwargs):
         calls.append((actor,name,args))
-        assert actor=='alice' and name=='GetResident'
+        assert actor=='alice'
+        if name == 'SearchResidents':
+            assert args['resident_ids'] == ['resident_visible']
+            return {'residents': [{'resident_id': 'resident_visible', 'title': 'Existing history',
+                                   'lineage_id': 'lineage_111111111111'}]}
+        assert name=='GetResident'
         if args['resident_id']=='resident_denied':raise research.isa_client.InstructionError('instruction.forbidden', 'revoked')
         assert args['resident_id']=='resident_visible'
         return {'resident':{'title':'Existing history','lineage_id':'lineage_111111111111'}}
@@ -183,3 +190,27 @@ def test_legacy_catalog_reads_visible_references_without_creating_or_migrating(m
     monkeypatch.setattr(research.isa_client, 'call', unavailable)
     with pytest.raises(research.isa_client.InstructionError, match='offline'):
         research.catalog({}, actor='alice')
+
+
+def test_research_list_batches_titles_and_preserves_binding(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    ids = [f'resident_{i:012x}' for i in range(101)]
+    rows = [(str(i), {'slot_id': str(i), 'resident_id': rid, 'lineage_id': 'home'})
+            for i, rid in enumerate(ids + [ids[0]])]
+    monkeypatch.setattr(research.presentation_store, 'database', lambda: SimpleNamespace(read=nullcontext))
+    monkeypatch.setattr(research.presentation_store, 'association_items', lambda *args: rows)
+    monkeypatch.setattr('management_portal.permission_system.readable_ids',
+                        lambda action, key, values, actor: set(values))
+    sizes = []
+    def search(actor, name, args):
+        assert name == 'SearchResidents' and actor == 'alice'
+        sizes.append(len(args['resident_ids']))
+        return {'residents': [{'resident_id': rid, 'lineage_id': 'home', 'title': rid}
+                              for rid in reversed(args['resident_ids'])]}
+    monkeypatch.setattr(research.isa_client, 'call', search)
+    assert [row['title'] for row in research.list_slots(actor='alice')] == ids + [ids[0]]
+    assert sizes == [50, 50, 1]
+    rows[0][1]['lineage_id'] = 'elsewhere'
+    with pytest.raises(PermissionError, match='moved'):
+        research.list_slots(actor='alice')

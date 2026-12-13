@@ -74,3 +74,14 @@ def test_http_actor_is_from_authentication(monkeypatch, target):
         assert favorites.addresses('bob') == []
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=3)
+
+
+def test_addresses_use_one_snapshot_and_keep_surface_order(monkeypatch):
+    for surface, target in (("paper", P), ("resource", B), ("resource", P),
+                            ("lineage", "lineage:lineage_123456789abc"), ("lineage", "project:project_123456789abc")):
+        presentation_store.set_favorite("alice", surface, target, True)
+    groups = Mock(wraps=presentation_store.favorite_groups)
+    monkeypatch.setattr(presentation_store, "favorite_groups", groups)
+    monkeypatch.setattr(presentation_store, "favorite_ids", Mock(side_effect=AssertionError("separate reads")))
+    assert favorites.addresses("alice") == [B, P, "lineage_123456789abc"]
+    groups.assert_called_once()

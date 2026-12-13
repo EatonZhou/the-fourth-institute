@@ -121,8 +121,7 @@ class Management:
         return temporary.issue(engine, scheme, issuer=actor, recipient=_text(arguments, "principal_id", required=True),
                                a=_text(arguments, "a", required=True),
                                resource=_text(arguments, "resource_id", required=True),
-                               seconds=arguments.get("expires_in_seconds"), message_id=_text(arguments, "message_id"),
-                               input_open=input_open)
+                               seconds=arguments.get("expires_in_seconds"))
 
     def renew_temporary(self, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         _scheme, engine, _instance = self.permissions.current()
@@ -144,19 +143,12 @@ class Management:
         raise NotImplementedError("可达性审计尚未实现")
 
 
-def input_open(resident_id: str, message_id: str) -> bool:
-    """Whether the Resident's input of the message is still open; only SocietyService, which holds inputs, can say."""
-    from .runtime_ports import society_facts
-
-    return society_facts().input_open(resident_id=resident_id, message_id=message_id) is True
-
-
-def input_prepared(resident_id: str, message_id: str, issuer: str) -> bool:
+def input_prepared(resident_id: str, message_id: str, issuer: str, connection: Any) -> bool:
     """Society proves the actual issuer and prepared-only state under our message lock."""
     from .runtime_ports import society_facts
 
     return society_facts().input_prepared(
-        resident_id=resident_id, message_id=message_id, issuer=issuer) is True
+        resident_id=resident_id, message_id=message_id, issuer=issuer, connection=connection) is True
 
 
 ACTIONS = {

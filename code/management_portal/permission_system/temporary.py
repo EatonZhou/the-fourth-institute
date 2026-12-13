@@ -83,7 +83,7 @@ def issue(engine: Engine, scheme: CompiledScheme, *, issuer: str, recipient: str
 
 def issue_prepared(engine: Engine, scheme: CompiledScheme, *, issuer: str, recipient: str,
                    a: str, resource: str, message_id: str, seconds=None,
-                   input_prepared: Callable[[str, str, str], bool]) -> dict[str, Any]:
+                   input_prepared: Callable[[str, str, str, Any], bool]) -> dict[str, Any]:
     """Stage a disabled grant; only canonical input admission may activate it.
 
     The durable receipt survives revocation and cleanup. A release retry can
@@ -111,7 +111,7 @@ def issue_prepared(engine: Engine, scheme: CompiledScheme, *, issuer: str, recip
                     (recipient, a, resource, issuer, message_id) or loan.disabled != (row["state"] == "pending")):
                 raise LoanRefused("原任务凭证已失效或不匹配，不能重新签发")
             return {**credential(loan), "state": row["state"]}
-        if not input_prepared(recipient, message_id, issuer):
+        if not input_prepared(recipient, message_id, issuer, connection):
             raise LoanRefused("只能向本人准备且尚未受理的准确 Resident 输入签发任务凭证")
         store.lock_version(connection)
         active = store.execute(connection, "SELECT scheme_id FROM {s}.state").fetchone()

@@ -107,11 +107,6 @@ def _agent_conversation_payload(
             ) if pinned_residents else []
             if pinned_entries:
                 page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *pinned_entries])
-            available_keys = page_keys.union(entry["key"] for entry in pinned_entries)
-            if pinned_keys - available_keys:
-                with reads.database().transaction(reads.actor_key(actor_id)) as conn:
-                    reads.release_pins(conn, actor_id, available_keys)
-                read_state = reads.mailbox_state(actor_id, available_keys)
     elif page and page_token:
         # Pinned targets were already returned on page one, even when old.
         page["entries"] = [entry for entry in page["entries"] if entry["key"] not in pinned_keys]

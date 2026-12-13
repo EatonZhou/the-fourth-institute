@@ -124,6 +124,28 @@ def test_workbench_binding_failure_keeps_resource_ownership_for_retry(projection
     assert not projection.store.list_namespace(resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE)
 
 
+def test_workbench_role_completion_does_not_repeat_resident_deletion(projection, monkeypatch):
+    from management_portal.workbench import service
+
+    resource_id = "paper_111111111111"
+    namespace = resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE
+    projection.store.put("alice", namespace, "chat", {
+        "resident_id": RID, "lineage_id": LID,
+        "metadata": {"resource_id": resource_id, "workbench_id": "app", "workbench_role": "chat"},
+    })
+    app = {"bindings": {"main": {"residents": {"chat": RID}}}}
+
+    def release_roles(app, actor, roles):
+        resident_handoff.release_resident(actor=actor, resident_id=roles["chat"], lineage_id=LID)
+        return {RID}
+
+    runtime = SimpleNamespace(store=SimpleNamespace(get=lambda *args: app), release_roles=release_roles)
+    monkeypatch.setattr(service, "get_service", lambda: runtime)
+    assert resource_lifecycle.release_resource(resource_id, actor="owner") == {RID}
+    assert len([name for name, _ in projection.calls if name == "GetResident"]) == 1
+    assert not projection.store.list_namespace(namespace)
+
+
 def test_native_discussion_registers_resource_and_exact_role(projection, monkeypatch):
     """内置工作台的讨论 Resident 关联记录资源 ID 与所在工作台角色"""
     from management_portal.workbench import native
@@ -308,17 +330,19 @@ def test_projection_outbox_uses_society_owner_with_original_actor(projection, mo
 
     monkeypatch.setattr(socket_rpc, 'call_remote', remote)
     from management_portal.resources.directory.registrations import request_projection_release
+    from management_portal.resources.registry_store import get_registry_store
 
     worker = resource_lifecycle.ResourceProjectionCleanup()
-    with worker.store.database.transaction() as connection:
+    with get_registry_store().database.transaction() as connection:
         request_projection_release(resource_id, actor=caller, connection=connection)
     before = copy.deepcopy(projection.graph)
 
     result, = worker.run_pending()
 
     assert 'ApplyLineageChanges' in remote_calls
+    assert remote_calls.count("GetResident") == 1
     associations = projection.store.list_namespace(resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE)
-    entry = worker.store.get(worker.collection, resource_id)
+    entry = next((row for row in worker.pending() if row["resource_id"] == resource_id), None)
     if allowed:
         assert result['status'] == 'completed'
         assert entry is None and not associations

@@ -39,10 +39,10 @@ def observed(runtime, monkeypatch):
               "state": "completed" if index == 0 else "failed", "error": SECRET,
               "reply_message_ids": ["msg_reply"] if index == 0 else [], "updated_at": "2026-09-25T00:00:00Z"}
               for index, batch in enumerate(plan["batches"])}
-    with semantic_search_store.KNOWLEDGE_SEARCHES.locked():
-        semantic_search_store.KNOWLEDGE_SEARCHES.save({**identity,"query":current["query"],"status":"error"})
     semantic_search_store.run_input(SEARCH, identity,
                                    lambda: {"identity": identity, "catalog": [row for rows in catalogs for row in rows], "prompts": prompts})
+    with semantic_search_store.KNOWLEDGE_SEARCHES.locked():
+        semantic_search_store.KNOWLEDGE_SEARCHES.save({**identity,"query":current["query"],"status":"error"})
     resources = Mock()
 
     def resolve(selected, *, actor):
@@ -127,12 +127,20 @@ def test_permission_revocation_during_observation_is_not_returned(observed):
         read(observed)
 
 
+def _damage_snapshot(**changes):
+    """Simulate missing or damaged historical data on one task in the isolated database."""
+    from management_common.tasks import store as tasks
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+    with semantic_search_store.database().transaction() as connection:
+        assert tasks.record(connection, KIND, task_id(SEARCH, 1), **changes)
+
+
 def test_historical_generation_and_missing_snapshot_do_not_refresh_runs(observed):
     """查看历史代或冻结输入缺失时诊断照常返回，不触发重新运行"""
     observed.current["run_generation"] = 2
     historical = read(observed)
     assert historical["run_generation"] == 1 and historical["current_generation"] == 2
-    semantic_search_store.delete_run_inputs([SEARCH])
+    _damage_snapshot(remove={"payload": [("input",)]})
     missing = read(observed)
     assert missing["batches"][0]["input"] == {"source": "unknown", "candidate_count": None, "prompt": None}
     assert missing["batches"][0]["input_state"]["state"] == "completed"
@@ -161,8 +169,7 @@ def test_unsubmitted_and_identity_mismatch_are_distinguished(observed):
 
 def test_corrupt_snapshot_and_raw_errors_are_redacted(observed):
     """冻结输入损坏时诊断标记为不可用，且不泄露原始内容"""
-    semantic_search_store.delete_run_inputs([SEARCH])
-    semantic_search_store.run_input(SEARCH, observed.identity, lambda: {"identity": observed.identity, "prompts": SECRET})
+    _damage_snapshot(merge={"payload": {"input": {"identity": observed.identity, "prompts": SECRET}}})
     value = read(observed)
     assert all(item["input"]["source"] == "unavailable_or_invalid_snapshot" for item in value["batches"])
     assert all(item["input"]["candidate_count"] is None for item in value["batches"])

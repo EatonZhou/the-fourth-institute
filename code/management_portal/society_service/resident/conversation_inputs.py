@@ -10,6 +10,7 @@ from itertools import groupby
 from typing import Any
 
 from management_common.async_questions import question_set
+from management_portal.execution import transaction_facts
 from management_common.database.time import iso_time, instant
 
 from management_common.clock import utc_now_iso_millis as utc_now
@@ -159,10 +160,11 @@ class ConversationInputs:
                 self.state_store.database.write(write)
         return "closed"
 
-    def _record_input_change(self, connection, resident_id: str, value: dict[str, Any], **metadata) -> None:
+    def _record_input_change(self, connection, resident_id: str, value: dict[str, Any], *,
+                             settling=None, **metadata) -> None:
         message_id = value["message_id"]
         self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED,
-                                 {"input_state": value, **metadata}, subject_id=message_id)
+                                 {"input_state": value, **metadata}, subject_id=message_id, settling=settling)
         input_state_changed_in(connection, resident_id, message_id, value["state"], value["updated_at"])
         if value["state"] == "failed":
             from .recovery_tasks import ensure
@@ -234,6 +236,7 @@ class ConversationInputs:
                 'state=excluded.state, error_json=excluded.error_json, updated_at=excluded.updated_at',
                 (stream_id, target, clean_state, compact_json(value.get("error", {})), value["updated_at"]),
             )
+            settling = None
             if clean_state in TERMINAL_INPUT_STATES:
                 from ..domain_ports import resident_domain_port
                 resident_domain_port.settle_native_questions(connection, stream_id, input_id=target, cancelled=clean_state == "cancelled")
@@ -241,11 +244,15 @@ class ConversationInputs:
                 # reply may already have streamed before continuation ended;
                 # publish its header again so live readers rehydrate the footer.
                 replies = self.agent_data.chat_final_replies_many({stream_id: [target]})
-                for reply_id in final_reply(clean_state, replies.get(stream_id, {}).get(target)):
+                settling = {target: final_reply(clean_state, replies.get(stream_id, {}).get(target))}
+                for reply_id in settling[target]:
                     self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
-                                       {"message": {"message_id": reply_id}}, subject_id=reply_id)
-            self._record_input_change(connection, stream_id, value)
-            if clean_state in TERMINAL_INPUT_STATES:
+                                             {"message": {"message_id": reply_id}},
+                                             subject_id=reply_id, settling=settling)
+            self._record_input_change(connection, stream_id, value, settling=settling)
+            if settling is not None:
+                # Enrich only the detached command result after event persistence.
+                value["reply_message_ids"] = settling[target]
                 # An input that ended undelivered (withdrawn, stopped) leaves the Mailbox.
                 self.state_store.mailbox_forget(stream_id, [target], places=("pending",), connection=connection)
                 # Temporary credentials lent with this message last as long as its input (decision_b820faf42218 §5.6).
@@ -268,10 +275,13 @@ class ConversationInputs:
                     "AND state<>%s RETURNING *",
                     (clean_state, compact_json(member_error), value["updated_at"], stream_id, target, clean_state),
                 ).fetchall()
-                for member in members:
-                    self._record_input_change(connection, stream_id, input_state_value(member))
                 if members and clean_state in TERMINAL_INPUT_STATES:
                     member_ids = [row["message_id"] for row in members]
+                    replies = self.agent_data.chat_final_replies_many({stream_id: member_ids}).get(stream_id, {})
+                    settling = {mid: final_reply(clean_state, replies.get(mid)) for mid in member_ids}
+                for member in members:
+                    self._record_input_change(connection, stream_id, input_state_value(member), settling=settling)
+                if members and clean_state in TERMINAL_INPUT_STATES:
                     self.state_store.mailbox_forget(stream_id, member_ids, places=("pending",), connection=connection)
                     for member_id in member_ids:
                         permission_system.end_task_credentials(connection, stream_id, member_id)
@@ -286,6 +296,9 @@ class ConversationInputs:
             value, changed = prepare_update(current) if current is not None else ({}, True)
             if changed:
                 value = self.state_store.database.write(write)
+        if "reply_message_ids" in value:
+            self._fill_work_many({stream_id: [value]})
+            return value
         return self.with_replies(stream_id, [value])[0]
 
     def resolve_verified_delivery(self, resident_id: str, message_id: str, failed_at: str,
@@ -372,11 +385,10 @@ class ConversationInputs:
         a cached pre-terminal fact after another callback published completion.
         """
         with self.events.protocol_scope(resident_id):
-            work = self.agent_data.execution_input_work_states(resident_id, execution_id)
-            if not work:
-                return
-
             def write(connection: Any) -> None:
+                work = transaction_facts.execution_input_work_states(connection, resident_id, execution_id)
+                if not work:
+                    return
                 rows = connection.execute(
                     "SELECT * FROM conversation_input_states WHERE resident_id=%s AND message_id=ANY(%s)",
                     (resident_id, list(work)),
@@ -701,13 +713,16 @@ class ConversationInputs:
                           for rid, rows in candidates.items()}
             small = {rid: ids for rid, ids in requested.items() if rid not in large}
             candidates.update(self._terminal_states(connection, small))
-            checked = {rid: {row["message_id"] for row in candidates.get(rid, [])} for rid in truncated}
-            result = self._latest_notifiable(candidates)
-            remaining = {rid: [mid for mid in requested[rid] if mid not in checked[rid]]
-                         for rid in truncated if rid not in result}
-            if remaining:
-                result.update(self._latest_notifiable(self._terminal_states(connection, remaining), batch_size=64))
-            return result
+        # Never tie up the reader's snapshot during the Execution probes.
+        # If a probe misses, read *all* requested outcomes of that Resident
+        # again: a previously checked input may have changed in the meantime.
+        result = self._latest_notifiable(candidates)
+        remaining = {rid: requested[rid] for rid in truncated if rid not in result}
+        if remaining:
+            with self.state_store.database.read() as connection:
+                earlier = self._terminal_states(connection, remaining)
+            result.update(self._latest_notifiable(earlier, batch_size=64))
+        return result
 
     @staticmethod
     def _terminal_states(connection, requested):

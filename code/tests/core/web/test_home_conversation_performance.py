@@ -168,8 +168,8 @@ def test_global_summary_counts_page_once_and_adds_only_visible_older_rows(monkey
     assert len(classified) <= 52
 
 
-def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):
-    """当前页之外的置顶对话仍加载，只取消已不存在或无权访问的置顶"""
+def test_off_page_pins_load_without_writing_missing_targets(monkeypatch):
+    """当前页之外的置顶对话仍加载，列表只过滤未返回的目标"""
     actor, other = "home-perf-viewer", "home-perf-other"
     on_page, older, no_chat, hidden, deleted = [f"resident_{i:012x}" for i in range(1, 6)]
     for rid in (on_page, older, no_chat, hidden, deleted):
@@ -196,7 +196,7 @@ def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):
     assert result["next_page_token"] == "older-page" and result["page_size"] == 1
     assert result["unread_count"] == result["mailbox_summary"]["unread_count"] == 1
     assert set(web_inbox.conversation_read_state.load(actor)["pinned_keys"]) == {
-        "resident:" + rid for rid in (on_page, older, no_chat)}
+        "resident:" + rid for rid in (on_page, older, no_chat, hidden, deleted)}
     assert web_inbox.conversation_read_state.load(other)["pinned_keys"] == ["resident:" + hidden]
 
 def test_complete_mailbox_ignores_receipts_without_a_list_row(monkeypatch):

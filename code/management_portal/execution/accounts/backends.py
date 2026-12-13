@@ -53,12 +53,6 @@ def api_deleted(api_id: str) -> None:
     aibackend_store.remove(aibackend_store.api_key(api_id))
 
 
-def backend_id(key: str) -> str:
-    """The backend standing for ``key``.  One that reconciliation has not reached yet is made here, so a
-    decision about an account is never skipped for want of the object to judge."""
-    return (aibackend_store.by_key(key) or aibackend_store.ensure(key, grantees=(aibackend_store.EVERYONE,)))["resource_id"]
-
-
 # The decision elements that stand for using and for managing a backend, by what the caller named.
 ACCOUNT_ELEMENTS = ("CheckProviderAccount", "UpdateProviderAccount")
 API_ELEMENTS = ("CompleteChat", "UpdateModelApi")
@@ -68,28 +62,29 @@ def access(actor: str, keys: Iterable[str], *, registered: bool = True) -> dict[
     """What ``actor`` may do with the backend of each key: ``aibackend_id``, ``use``, ``manage`` and,
     for those who manage it, its ``use_scope``.
 
-    ``registered`` says the keys come from current registrations, so a backend
-    reconciliation has not reached yet is made; otherwise a key without a
-    backend is left out.
+    Identity creation belongs to registration and explicit reconciliation.
+    A missing registered identity cannot confer access.
     """
     from management_portal import permission_system
 
-    records = {record["key"]: record for record in aibackend_store.backends()}
+    keys = list(dict.fromkeys(keys))
+    if not keys:
+        return {}
+    records = aibackend_store.by_keys(keys)
     requests = []
+    found = {}
     selected = {}
-    for key in dict.fromkeys(keys):
+    for key in keys:
         record = records.get(key)
         if record is None:
-            if not registered or key.endswith(":"):
-                # A registration that names no model API stands for no backend.
-                continue
-            record = aibackend_store.ensure(key, grantees=(aibackend_store.EVERYONE,))
+            if registered and not key.endswith(":"):
+                found[key] = {"use": False, "manage": False}
+            continue
         use, manage = API_ELEMENTS if key.startswith("api:") else ACCOUNT_ELEMENTS
         backend = record["resource_id"]
         selected[key] = record
         requests.extend(((use, backend), (manage, backend)))
     decisions = iter(permission_system.element_decisions(actor, requests))
-    found = {}
     for key, record in selected.items():
         allowed = {"aibackend_id": record["resource_id"], "use": next(decisions), "manage": next(decisions)}
         if allowed["manage"]:
@@ -98,23 +93,21 @@ def access(actor: str, keys: Iterable[str], *, registered: bool = True) -> dict[
     return found
 
 
+def _bindings(keys):
+    records = aibackend_store.by_keys(keys.values())
+    return {identifier: {"aibackend": records[key]["resource_id"]}
+            for identifier, key in keys.items() if key in records}
+
+
 def account_backends(account_ids: Iterable[str], arguments: Mapping[str, Any] | None = None) -> dict[str, dict[str, str]]:
-    """The backend of each registered account, for decision slots that name an account."""
     del arguments
-    found = {}
-    for account_id in dict.fromkeys(account_ids):
-        row = registration_store.registration(account_id)
-        if row is not None:
-            found[account_id] = {"aibackend": backend_id(aibackend_store.registration_key(row))}
-    return found
+    return _bindings({row["account_id"]: aibackend_store.registration_key(row)
+                      for row in registration_store.backend_registrations(account_ids)})
 
 
 def api_backends(api_ids: Iterable[str], arguments: Mapping[str, Any] | None = None) -> dict[str, dict[str, str]]:
-    """The backend of each registered model API, for decision slots that name a model API."""
     del arguments
-    registered = _api_ids()
-    return {api_id: {"aibackend": backend_id(aibackend_store.api_key(api_id))}
-            for api_id in dict.fromkeys(api_ids) if api_id in registered}
+    return _bindings({api_id: aibackend_store.api_key(api_id) for api_id in model_api_store.registered_ids(api_ids)})
 
 
 def home_rows(actor: str, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -188,17 +181,15 @@ def usable(principal: str, accounts: Iterable[Mapping[str, Any]]) -> list[dict[s
     """The observed accounts ``principal`` may run model calls on; accounts without a backend stay."""
     from management_portal import permission_system
 
-    records = {record["key"]: record["resource_id"] for record in aibackend_store.backends()}
-    registered = {row["account_id"]: aibackend_store.registration_key(row) for row in registration_store.registrations()}
-    decided: dict[str, bool] = {}
-    kept = []
-    for account in accounts:
-        backend = records.get(registered.get(str(account.get("account_id") or ""), ""))
-        if backend is not None and backend not in decided:
-            decided[backend] = permission_system.allows_elements(principal, [(ACCOUNT_ELEMENTS[0], backend)])
-        if backend is None or decided[backend]:
-            kept.append(dict(account))
-    return kept
+    rows = list(accounts)
+    if not rows:
+        return []
+    bindings = account_backends(str(row.get("account_id") or "") for row in rows)
+    backend_ids = list(dict.fromkeys(value["aibackend"] for value in bindings.values()))
+    decisions = permission_system.element_decisions(principal, [(ACCOUNT_ELEMENTS[0], key) for key in backend_ids])
+    allowed = dict(zip(backend_ids, decisions, strict=True))
+    return [dict(row) for row in rows
+            if (binding := bindings.get(str(row.get("account_id") or ""))) is None or allowed[binding["aibackend"]]]
 
 
 def offered(principal: str, catalog: Mapping[str, Any]) -> dict[str, Any]:

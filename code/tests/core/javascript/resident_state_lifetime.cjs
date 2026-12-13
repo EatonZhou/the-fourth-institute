@@ -350,6 +350,96 @@ test('one invalid Resident refreshes only its projection and preserves its peers
   assert.deepEqual(f.calls[2].ids, wanted, 'explicit calibration still refreshes the complete collection');
 });
 
+test('viewer invalidation bypasses state-only consumers and joins a viewer batch without a second read', async t => {
+  const f = fixture(t), wanted = ids.slice(0, 3);
+  const family = f.acquire(wanted, {includeViewerState:false});
+  await family.load();
+  const notify = () => f.w.dispatchEvent(new f.w.CustomEvent('portal:change', {detail:{
+    projection_changes:{'resident-view-state':{[wanted[1]]:['unread']}},
+  }}));
+  notify(); await tick();
+  assert.equal(f.calls.length,1);
+  assert.equal(f.p.stateSnapshot(wanted[1]).ready,true);
+  const viewer = f.acquire([wanted[1]]);
+  await viewer.load();
+  notify(); await tick();
+  assert.deepEqual(f.calls.map(r=>[r.ids,r.options.includeViewerState]),
+    [[wanted,false], [[wanted[1]],true], [[wanted[1]],true]]);
+});
+
+test('viewer revisions and execution cursors advance independently, including out-of-order reads', async t => {
+  const f = fixture(t), id = ids[0], sub = f.acquire([id]);
+  let row;
+  f.w.PortalResidentService.loadStates = async () => ({states:[{resident_id:id, ...row}]});
+  const load = (cursor, work_state, read_revision, unread) => {
+    row = {cursor, state:{work_state}, viewer_state:{read_revision, unread}};
+    return sub.load({force:true});
+  };
+  await load(6, 'running', 3, true);
+  await load(5, 'idle', 4, false);
+  assert.equal(f.p.stateSnapshot(id).viewer_state.unread, false);
+  assert.equal(f.p.stateSnapshot(id).cursor, 6);
+  await load(7, 'idle', 3, true);
+  assert.equal(f.p.stateSnapshot(id).cursor, 7);
+  assert.equal(f.p.stateSnapshot(id).viewer_state.read_revision, 4);
+});
+
+test('one batch routes complete states directly, repairing only missing controls and resuming hidden demand once', async t => {
+  const f = fixture(t), wanted = ids.slice(0, 3), updates = [];
+  const sub = f.acquire(wanted, {delivery:'delta'}, event => updates.push(event));
+  let hidden = false;
+  Object.defineProperty(f.w.document, 'hidden', {get:() => hidden});
+  const change = detail => f.w.dispatchEvent(new f.w.CustomEvent('portal:change', {detail}));
+  const controls = {can_send:true,can_stop:true,disabled_reason:'',send_hint:''};
+  const event = (resident_id,cursor,controls) => ({resident_id,cursor,event_type:'resident.state.changed',
+    payload:{state:{work_state:'running'},controls}});
+  await sub.load();
+  const events = [event(wanted[1],8,controls), event(wanted[0],8,{can_send:false}), event(wanted[1],8,controls)];
+  change({resident_events:events});
+  assert.deepEqual(updates.slice(1).map(v => [...v.changedResidentIds]), [[wanted[1]]],
+    'keep the confirmed row when SSE lacks controls');
+  await tick();
+  assert.deepEqual(f.calls.map(r=>r.ids), [wanted, [wanted[0]]]);
+  assert.equal(f.p.stateSnapshot(wanted[1]).cursor,8);
+  hidden = true;
+  f.w.document.dispatchEvent(new f.w.Event('visibilitychange'));
+  change({projection_changes:{'resident-view-state':{[wanted[2]]:['unread']}}});
+  f.w.dispatchEvent(new f.w.CustomEvent('portal:events-ready',{detail:{snapshot_required:true}}));
+  change({snapshot_required:true});
+  await tick();
+  assert.equal(f.calls.length,2);
+  hidden = false;
+  f.w.document.dispatchEvent(new f.w.Event('visibilitychange'));
+  await tick();
+  assert.deepEqual(f.calls.map(r=>r.ids), [wanted, [wanted[0]], wanted]);
+});
+
+test('a suspended Chat drops old identity projections immediately and reads once after restore', async t => {
+  const f = fixture(t), id = ids[0], reads = [];
+  Object.defineProperty(f.w.document, 'hidden', {value:false});
+  f.w.PortalResidentService.snapshot = async () => {
+    reads.push(id);
+    return {resident:{resident_id:id}, cursor:7, messages:[],input_states:[], state:{work_state:'idle'}, controls:{}};
+  };
+  const chat = f.track(f.p.acquire(id, () => {}, {load:false}));
+  await chat.load();
+  const sub = f.acquire([id]);
+  await sub.load();
+  f.w.dispatchEvent(new f.w.Event('pagehide'));
+  f.w.dispatchEvent(new f.w.Event('portal:identity-changed'));
+  await tick();
+  assert.equal(chat.snapshot(),null);
+  assert.equal(sub.states()[id],undefined);
+  assert.equal(reads.length,1);
+  assert.equal(f.calls.length,1);
+  f.w.dispatchEvent(new f.w.Event('pageshow'));
+  await tick();
+  assert.equal(chat.snapshot().cursor,7);
+  assert.equal(reads.length,2);
+  assert.equal(f.calls.length,2);
+  assert.equal(sub.states()[id].work_state,'idle');
+});
+
 test('focus still groups calibration of every subscribed Resident into one batch', async t => {
   const f = fixture(t), wanted = ids.slice(0, 3), sub = f.acquire(wanted);
   Object.defineProperty(f.w.document, 'hidden', {value: false});

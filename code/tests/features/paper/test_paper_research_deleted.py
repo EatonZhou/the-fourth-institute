@@ -47,6 +47,7 @@ def test_deleted_reference_does_not_break_catalog(owners,monkeypatch,kind):
     with pytest.raises(InstructionError) as error:
         research.isa_client.call(ACTOR,'GetResident',{'resident_id':target['resident_id']})
     assert error.value.code=='instruction.not_found'
+    before = research.presentation_store.get_portal_ui_state_store().get(ACTOR, research.SELECTION, 'active')
     for _ in range(2):
         catalog=research.catalog({},actor=ACTOR)
         assert any(item['slot_id']==live['slot_id'] and item['state']=='bound' for item in catalog['slots'])
@@ -54,6 +55,7 @@ def test_deleted_reference_does_not_break_catalog(owners,monkeypatch,kind):
         if kind in ('current-slot','legacy'):
             assert catalog['selected'] is None
         else:assert catalog['selected']['slot_id']==live['slot_id']
+    assert research.presentation_store.get_portal_ui_state_store().get(ACTOR, research.SELECTION, 'active') == before
     with research.presentation_store.database().read() as connection:
         # Stale references/history aren't deleted, and no repair creates a replacement.
         assert research._get(connection,ACTOR,research.SLOTS,dead['slot_id'])['resident_id']==dead['resident_id']

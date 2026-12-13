@@ -595,6 +595,80 @@ const checks = {
       assert.equal(app.readAttempts.length, 4, 'observation schedules no new read after settled work');
     } finally { await app.close(); }
   },
+  async 'invalidation-lifetime'() {
+    const id = 'resident_0123456789ab', key = 'resident:' + id;
+    const pending = [], paints = [];
+    let writes = 0;
+    const app = mailbox({connected: true, targetRead: () => new Promise(resolve => pending.push(resolve)),
+      execute(_instruction, args) {
+        writes++;
+        assert.equal(args.key,key);
+        assert.equal(args.unread,false);
+        return {item:item(4, 5, false)};
+      }});
+    const item = (cursor, read_revision, unread) => ({...payload.entries[0], resident_id:id,
+      key, cursor, read_revision, unread});
+    const change = detail => app.window.dispatchEvent(new app.window.CustomEvent('portal:change', {detail}));
+    const message = cursor => change({resident_events:[{resident_id:id, cursor, event_type:'conversation.message.appended'}]});
+    const viewer = () => change({projection_changes:{'resident-view-state':{[id]:['unread']}},
+      projection_details:{'agent-conversation-index':{current:{keys:[key]}}}});
+    const finish = (cursor, rev, unread) => pending.shift()({
+      target_state:'present', target_present:true, resident_cursor:cursor, projection_cursor:cursor,
+      entries:[item(cursor, rev, unread)],
+    });
+    let hidden = false;
+    Object.defineProperty(app.window.document, 'hidden', {get:() => hidden});
+    const visibility = value => {
+      hidden = value;
+      app.window.document.dispatchEvent(new app.window.Event('visibilitychange'));
+    };
+    try {
+      app.queue({...payload, entries:[item(1, 1, false)]});
+      await app.refresh();
+      const off = app.store.subscribe((_, reason) => paints.push(reason), {immediate:false});
+      message(2);
+      await app.advance(80);
+      assert.equal(pending.length, 1);
+      // The next notification concerns a different authority. The Chat
+      // cursor alone cannot acknowledge a change to this user's read row.
+      for (let i=0; i<12; ++i) viewer();
+      await app.advance(160);
+      assert.equal(pending.length, 1, 'one in-flight target');
+      finish(2, 2, true);
+      await app.advance(250);
+      assert.equal(pending.length, 1, 'one follow-up for all read changes during the first request');
+      finish(2, 3, false);
+      await app.advance(250);
+      assert.equal(app.store.entry(key).unread, false);
+      assert.equal(app.store.entry(key).read_revision, 3);
+      paints.length = 0;
+      viewer(); await app.advance(80);
+      finish(2, 3, false); await app.advance(250);
+      assert.deepEqual(paints, [], 'unchanged target does not repaint Mailbox');
+      message(3); visibility(true);
+      await app.advance(2000);
+      assert.equal(pending.length, 0, 'pending debounce cannot start behind a hidden page');
+      message(4);
+      app.queue({...payload, entries:[item(4, 4, true)], content_signature:'new'});
+      visibility(false);
+      await app.advance(500);
+      assert.equal(app.store.entry(key).cursor, 4);
+      assert.equal(pending.length, 0, 'restored head already covered the queued cursor');
+      assert.deepEqual(paints, ['syncing','index'], 'settled head and rows share one publication');
+      const ack = app.store.observeResidentRead({residentId:id,actor:'playwright'});
+      await drain();
+      assert.equal(writes, 1);
+      assert.equal(pending.length, 0, 'the acknowledgement enters the same debounce as its notifications');
+      viewer(); viewer(); await app.advance(90);
+      assert.equal(pending.length, 1);
+      finish(4, 5, false);
+      await ack; await app.advance(300);
+      assert.equal(pending.length, 0, 'read and echoed notifications share one target');
+      assert.equal(app.store.entry(key).read_revision, 5);
+      assert.equal(writes, 1, 'reconciliation never sends another write');
+      off();
+    } finally { await app.close(); }
+  },
   async 'background-index-budget'() {
     const requests = [], active = new Set();
     let peak = 0;

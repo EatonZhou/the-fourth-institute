@@ -322,8 +322,11 @@ def test_corrupted_snapshot_cannot_silently_drop_a_batch(paper_jobs):
     job = jobs.create(ACTOR)
     payload = adapter._input_snapshot(job, jobs.candidates[ACTOR])
     payload['prompts'].pop()
-    semantic_search_store.delete_run_inputs([job['search_id']])
-    semantic_search_store.run_input(job['search_id'], payload['identity'], lambda: payload)
+    from management_common.tasks import store as tasks
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+    with semantic_search_store.database().transaction() as connection:
+        assert tasks.record(connection, KIND, task_id(job['search_id'], job['run_generation']),
+                            merge={"payload": {"input": payload}})
     with pytest.raises(ValueError, match='complete candidate catalog'):
         run(jobs, job)
     jobs.prepare.assert_not_called()

@@ -80,6 +80,8 @@ class TestProviderUsageEvents(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from management_portal.execution import isa
+        from management_portal.resources import aibackend_store
+        aibackend_store.ensure("account:codex_one", grantees=(aibackend_store.EVERYONE,))
         row = {'account_id': 'codex_one', 'route_id': 'one', 'provider': 'codex',
                'kind': 'subscription_login', 'enabled': True, 'version': 1}
         def snapshot(refresh, *, account_facts=None):

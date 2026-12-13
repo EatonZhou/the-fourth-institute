@@ -100,6 +100,19 @@ def test_states_use_owners_once_and_ignore_the_notification_cache(tmp_path,monke
     assert result['work_state'] == 'running' and result['queued_count'] == 1
     assert calls == [{'execution-one':'sample_admin'}]
 
+    # The Resource host serves project projections without installing Society.
+    from management_portal.society_service import domain_ports, execution_client, state_store
+    from management_portal.society_service.resident import protocol
+
+    monkeypatch.setattr(state_store, "get_lineage_data_store", lambda: store)
+    monkeypatch.setattr(execution_client, "service", lambda: Service())
+    monkeypatch.setattr(domain_ports.resident_domain_port, "_implementation", None)
+    monkeypatch.setattr(execution_port, "service", None)
+    monkeypatch.setattr(execution_port, "_implementation", None)
+    calls.clear()
+    assert protocol.read_work_states([RESIDENT, RESIDENT]) == {RESIDENT: "running"}
+    assert calls == [{"execution-one": "sample_admin"}]
+
 
 def test_stale_execution_write_cannot_undo_stop_cursor_or_ack(tmp_path):
     """过期的执行记录写入不能撤销停止请求、事件游标、确认和接纳时间

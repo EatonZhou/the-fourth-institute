@@ -171,8 +171,31 @@ def _pin_target(actor, key):
     return entry
 
 
+def _apply_conversation_marks(actor, key, **marks):
+    from management_portal.society_service.conversation import read_state
+    from management_portal.web.views import agent_conversation_index_backend as index, mailbox_sources
+
+    try:
+        return read_state.update_marks(actor, key, **marks)
+    except read_state.PinLimitReached:
+        # Only a full collection warrants reconciliation. The first write has
+        # rolled back. Never hold the actor lock while consulting other owners.
+        snapshot = read_state.load(actor)
+        keys = set(snapshot["pinned_keys"]) - {key}
+        ids = [k.removeprefix("resident:") for k in keys if k.startswith("resident:")]
+        entries = index.build_entries(actor, resident_ids=ids) if ids else []
+        if len(ids) < len(keys):
+            entries = [*entries, *mailbox_sources.entries(actor)]
+        missing = keys.difference(row["key"] for row in entries)
+        stale = {k: snapshot["rows"][k]["read_revision"] for k in missing
+                 if k.startswith("resident:") or mailbox_sources.source_of(k) is not None}
+        if not stale:
+            raise
+        return read_state.update_marks(actor, key, stale_pins=stale, **marks)
+
+
 def pin_inbox_item(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.web.views import agent_conversation_index_backend
+    from management_portal.web.views import agent_conversation_index_backend
 
     key = inv.argument("key")
     entry = _pin_target(inv.caller, key)
@@ -181,7 +204,7 @@ def pin_inbox_item(inv: Invocation) -> dict[str, Any]:
     if agent_conversation_index_backend.section_of(entry) != "conversation":
         raise invalid("通知不能置顶")
     try:
-        conversation_read_state.set_pinned(inv.caller, key, bool(inv.argument("pinned")))
+        _apply_conversation_marks(inv.caller, key, pinned=bool(inv.argument("pinned")))
     except ValueError as exc:
         raise invalid(str(exc)) from exc
     web("web_read_caches")._forget_cached_inbox(inv.caller)
@@ -238,7 +261,7 @@ def update_inbox_item(inv: Invocation) -> dict[str, Any]:
         if source and source.update_marks:
             state = source.update_marks(actor, key.removeprefix(source.prefix), **marks, expected_revision=expected)
         else:
-            state = conversation_read_state.update_marks(actor, key, **marks, expected_revision=expected)
+            state = _apply_conversation_marks(actor, key, **marks, expected_revision=expected)
             state = web("web_inbox")._conversation_item(key, state)
     except conversation_read_state.VersionConflict as exc:
         raise InstructionError(
@@ -602,16 +625,14 @@ def _navigation_address(object_id: str) -> str:
 RESIDENT_FAVORITE_SURFACE = "resident"
 
 
-def _navigation_items(caller: str) -> list[str]:
+def _navigation_items(caller: str, *, favorites=None, residents=None) -> list[str]:
     from management_portal.identity import presentation_store
-    from management_portal.resources.principal_favorites import project_favorite_statuses
 
-    # A deleted Project or Lineage stops being a favorite (decision_3e07c6d35cac).
-    favorites = project_favorite_statuses(
-        caller, web("user_preferences")._lineage_favorite_payload(caller),
-        lambda selection: web("user_preferences")._set_lineage_favorite(caller, selection, False),
-    ).get("favorites") or []
-    residents = presentation_store.favorite_ids(caller, RESIDENT_FAVORITE_SURFACE)
+    # Navigation needs identities only. Reuse the updated surface from a command.
+    if favorites is None:
+        favorites = web("user_preferences")._lineage_favorite_payload(caller)["favorites"]
+    if residents is None:
+        residents = presentation_store.favorite_ids(caller, RESIDENT_FAVORITE_SURFACE)
     return list(dict.fromkeys([*(item.split(":", 1)[1] for item in favorites if ":" in item), *residents]))
 
 
@@ -628,10 +649,10 @@ def set_user_navigation_favorite(inv: Invocation) -> dict[str, Any]:
     if object_id.startswith("resident_"):
         if not re.fullmatch(r"resident_[0-9a-f]{12}", object_id):
             raise invalid("object_id 不是有效的 Resident ID")
-        presentation_store.set_favorite(user_id, RESIDENT_FAVORITE_SURFACE, object_id, favorite)
-    else:
-        web("user_preferences")._set_lineage_favorite(user_id, _navigation_address(object_id), favorite)
-    return {"items": _navigation_items(user_id)}
+        residents = presentation_store.set_favorite(user_id, RESIDENT_FAVORITE_SURFACE, object_id, favorite)
+        return {"items": _navigation_items(user_id, residents=residents)}
+    updated = web("user_preferences")._set_lineage_favorite(user_id, _navigation_address(object_id), favorite)
+    return {"items": _navigation_items(user_id, favorites=updated["favorites"])}
 
 
 # -- Portal services -----------------------------------------------------------------

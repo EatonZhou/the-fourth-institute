@@ -22,6 +22,7 @@ TRANSACTION_INTERFACES = {
     'management_portal.execution.transaction_facts': {
         'execution_facts', 'input_facts', 'handoff_facts', 'lock_execution_status',
         'has_chat_occurrence', 'admitted_inputs', 'appended_input_sources',
+        'execution_input_work_states', 'has_input_execution',
     },
     'management_portal.resources.workspace.dependencies': {
         'require_active_workspaces',
@@ -102,6 +103,22 @@ def verb(method):
     return 'other'
 
 
+# These are review sites, not proof of a remote hop. The selected service
+# can be local. Keep this independent of import graph and ownership metrics.
+DATABASE_SCOPES = {'transaction', 'atomic_transaction', 'writer', 'read_current', 'read_transaction', 'read'}
+RPC_CLIENTS = {
+    'management_common.service_rpc.exchange',
+    'management_portal.hatg.isa_client.call',
+    'management_portal.hatg.socket_rpc.call_remote',
+    'management_portal.hatg.socket_rpc.stream_remote',
+    'management_portal.hatg.socket_rpc.release_recovery_remote',
+}
+SERVICE_FACTORIES = {
+    'management_portal.resources.runtime.get_resource_service',
+    'management_portal.society_service.service_access.get_society_service',
+}
+
+
 class SourceVisitor(ast.NodeVisitor):
     """Visit each runtime import in its lexical scope. No product modules are loaded."""
 
@@ -111,6 +128,7 @@ class SourceVisitor(ast.NodeVisitor):
         self.module = module
         self.package = module if path.endswith('/__init__.py') else module.rpartition('.')[0]
         self.deferred = 0
+        self.database_scope = None
         self.bindings = {}
         self.guards = set()
         self.typing = set()
@@ -178,9 +196,11 @@ class SourceVisitor(ast.NodeVisitor):
         for arg in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]:
             annotation = self.qualified(arg.annotation)
             self.bindings[arg.arg] = annotation
+        scope, self.database_scope = self.database_scope, None
         self.deferred += 1
         self.generic_visit(node)
         self.deferred -= 1
+        self.database_scope = scope
         if node.name == '__init__':
             outer.update((k, v) for k, v in self.bindings.items() if k.startswith('self.'))
         self.bindings = outer
@@ -222,15 +242,37 @@ class SourceVisitor(ast.NodeVisitor):
         if name:
             self.bindings[name] = self.qualified(node.annotation) or self.qualified(node.value)
 
+    def visit_Lambda(self, node):
+        self.visit(node.args)
+        scope, self.database_scope = self.database_scope, None
+        self.visit(node.body)
+        self.database_scope = scope
+
     def visit_With(self, node):
+        outer = self.database_scope
         for item in node.items:
             self.visit(item.context_expr)
+            expr = item.context_expr
+            if isinstance(expr, ast.Call) and function_name(expr.func) in DATABASE_SCOPES:
+                self.database_scope = (expr.lineno, function_name(expr.func))
             if name := spelling(item.optional_vars):
                 self.bindings[name] = self.qualified(item.context_expr)
         for statement in node.body:
             self.visit(statement)
+        self.database_scope = outer
 
     visit_AsyncWith = visit_With
+
+    def review_rpc(self, node, name):
+        callee = name
+        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call):
+            factory = self.qualified(node.func.value.func)
+            if factory in SERVICE_FACTORIES:
+                callee = f'{factory}().{node.func.attr}'
+        if name in RPC_CLIENTS or callee != name:
+            line, context = self.database_scope
+            self.index.transaction_calls.append(dict(module=self.module, line=node.lineno,
+                                                     context=context, context_line=line, callee=callee))
 
     def visit_Call(self, node):
         loader = function_name(node.func)
@@ -249,6 +291,8 @@ class SourceVisitor(ast.NodeVisitor):
                     self.reference(name)
         if self.module in self.index.modules:
             name = self.qualified(node.func)
+            if self.database_scope:
+                self.review_rpc(node, name)
             target = self.index.store_for(name)
             if target and owner(target) != owner(self.module):
                 method = name.rsplit('.', 1)[-1]
@@ -300,6 +344,7 @@ class DependencyIndex:
         self.import_lines = {}
         self.stores = {m for m in modules if storage_module(m)}
         self.referenced = set()
+        self.transaction_calls = []
         self.sites = defaultdict(set)
         self.injected = []
         self.agent_data_types = defaultdict(set)
@@ -438,7 +483,9 @@ def dependency_report(repo, *, module_name, import_cycles, instructions=None):
     storage, unused, duplicate = index.storage(), sorted(index.all_edges.keys() - index.referenced), http.report()
     return {'source': {'mode': mode, 'commit': repo.commit, 'sha256': digest.hexdigest(),
                        'modules': len(modules), 'non_package_modules': len(index.all_edges), 'errors': errors},
-            'counts': {'cross_owner_storage_groups': len(storage),
+            'transaction_calls': sorted(index.transaction_calls, key=lambda row: (row['module'], row['line'])),
+            'counts': {'transaction_call_candidates': len(index.transaction_calls),
+                       'cross_owner_storage_groups': len(storage),
                        'storage_groups_with_writes': sum(bool(row['write_methods']) for row in storage),
                        'duplicate_http_routes': len(duplicate), 'unreferenced_candidates': len(unused),
                        'top_level_sccs': len(top['groups']), 'largest_top_level_scc': top['largest'],

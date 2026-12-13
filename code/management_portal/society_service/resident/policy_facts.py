@@ -8,7 +8,7 @@ def is_resident_input_open(resident_id: str, message_id: str) -> bool:
     from .conversation_stream import get_repository
 
     try:
-        state = get_repository().input_state(resident_id, message_id)
+        state = get_repository().input_status(resident_id, message_id)
     except KeyError:
         return False
     return str(state.get("state") or "") not in resident_conversation_records.TERMINAL_INPUT_STATES

@@ -5,7 +5,7 @@ import re
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.principal.principal_core import validate_user_id
-from management_portal.resources import semantic_search_jobs, semantic_search_store
+from management_portal.resources import semantic_search_jobs
 from management_portal.tools.semantic_search_surfaces import canonical_surface
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded, require_current_run, run_generation
 
@@ -152,45 +152,24 @@ def _snapshot_batches(job: dict, payload: dict) -> list[list[dict]]:
     expected = [row for row in payload['catalog'] if row[key] not in skip_ids]
     if [row for batch in batches for row in batch] != expected:
         raise ValueError('isolated search snapshot does not cover the complete candidate catalog')
-    payload['prompts'] = prompts
     return batches
 
 
-def _input_snapshot(job: dict, catalog: list[dict]) -> dict:
-    """The run's candidate input, frozen when the run first reads it."""
-    identity = {field: job[field] for field in ('search_id', 'created_by', 'surface', 'run_generation')}
-    created = False
-
-    def create() -> dict:
-        nonlocal created
-        created = True
-        authoritative_job(job['search_id'], job['surface'], job['run_generation'])
-        skip_ids = (set(job.get('refresh_skip_paper_ids') or [])
-                    if semantic_search_jobs.surface(job['surface']).keeps_results else set())
-        input_catalog = [row for row in catalog if row[result_key(job['surface'])] not in skip_ids]
-        return {'identity': identity, 'catalog': catalog, 'prompts': candidate_prompts(job, input_catalog),
-                'refresh_skip_paper_ids': sorted(skip_ids), 'previous_results': job.get('results') or []}
-
-    payload = semantic_search_store.run_input(job['search_id'], identity, create)
-    if not created:
-        _snapshot_batches(job, payload)
-    return payload
+def _input_snapshot(job: dict, catalog: list[dict] | None = None) -> dict:
+    return semantic_search_jobs.execution_input(
+        job, lambda: authorized_catalog(job) if catalog is None else catalog, candidate_prompts,
+    )
 
 
 def cancel_run(job: dict, *, deleted: bool = False) -> dict | None:
-    """Cancel the search's run; ``deleted`` also removes its frozen input.
-
-    Callers mark the search deleted first, so a run that has not frozen its
-    input yet fails ``authoritative_job`` instead of storing it again.
-    """
+    """Stop the invocation. Only the search owner removes frozen inputs."""
     if job.get('execution_contract') != CONTRACT:
         raise ValueError('unsupported semantic search execution contract')
     from management_portal.society_service.runtime.shared_search_invocation import cancel_shared_search_invocation
-    try:
-        return cancel_shared_search_invocation(job=job, surface=job['surface'], deleted=deleted)
-    finally:
-        if deleted:
-            semantic_search_store.delete_run_inputs([job['search_id']])
+    if deleted and semantic_search_jobs.search_by_id(job['surface'], job['search_id']) is not None:
+        # A stale deletion hint cannot extend a single-run stop to newer generations.
+        deleted = False
+    return cancel_shared_search_invocation(job=job, surface=job['surface'], deleted=deleted)
 
 
 def reconcile_previous_generation(current):
@@ -211,12 +190,8 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
     from management_portal.society_service.runtime import shared_search_invocation as invocation
 
     job = authoritative_job(search_id, surface, generation)
-    declared = semantic_search_jobs.surface(surface)
+    run = semantic_search_jobs.SearchRun.from_job(job)
     plan_fingerprint = ''
-
-    def update(patch: dict) -> dict:
-        return semantic_search_jobs.set_search(surface, search_id, patch, expected_generation=generation,
-                                               expected_status=('queued', 'running'))
 
     def cancelled() -> bool:
         try:
@@ -241,9 +216,8 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
 
     try:
         reconcile_previous_generation(job)
-        update({'status': 'running', 'step': 'building authorized candidates', 'progress': 10, 'error': ''})
-        current_catalog = authorized_catalog(job)
-        snapshot = _input_snapshot(job, current_catalog)
+        run.begin()
+        snapshot = _input_snapshot(job)
         batch_catalogs = _snapshot_batches(job, snapshot)
         prompts = snapshot['prompts']
         authoritative_job(search_id, surface, generation)
@@ -287,10 +261,7 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
                 if receipt['status'] == 'prepared' and not batch_ids.issubset(authorized_ids):
                     raise PermissionError('search candidate access changed before batch dispatch; refresh required')
                 observe_parent()
-                update({'message_id': receipt['message_id'],
-                        'step': f'calling System search service batch {index + 1}/{len(batches)}',
-                        'batch_count': len(batches), 'completed_batch_count': index,
-                        'progress': 15 + int(75 * index / len(batches))})
+                run.batch_progress(receipt['message_id'], index, len(batches))
 
             authoritative_job(search_id, surface, generation)
             try:
@@ -307,11 +278,7 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
                         or pending.receipt.get('plan_fingerprint') != plan_fingerprint):
                     raise ValueError('pending observation does not belong to the frozen search batch') from pending
                 observe_parent()
-                update({'status': 'running', 'observation_pending': True, 'error': '',
-                        'message_id': pending.message_id,
-                        'step': f'waiting for System search service batch {index + 1}/{len(batches)}',
-                        'batch_count': len(batches), 'completed_batch_count': index,
-                        'progress': 15 + int(75 * index / len(batches))})
+                run.batch_progress(pending.message_id, index, len(batches), waiting=True)
                 return 1.0
             authoritative_job(search_id, surface, generation)
             child = result.get('receipt') or {}
@@ -331,23 +298,11 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
 
         current = authoritative_job(search_id, surface, generation)
         current_ids = {row[key] for row in authorized_catalog(current)}
-        input_ids = {row[key] for catalog in batch_catalogs for row in catalog}
-        allowed_ids = input_ids & current_ids
-        results = semantic_search_jobs.coerce_results(surface, {'results': combined_results}, allowed_ids)
-        skip_ids = set(snapshot.get('refresh_skip_paper_ids', job.get('refresh_skip_paper_ids')) or [])
-        if declared.keeps_results and skip_ids:
-            previous = [row for row in snapshot.get('previous_results', job.get('results')) or []
-                        if isinstance(row, dict) and row.get(key) in current_ids]
-            results = semantic_search_jobs.merge_results(surface, previous, results)
-        results.sort(key=lambda row: (-int(row.get('score') or 0), str(row.get(key) or '')))
         parent = observe_parent()
         if parent.get('status') != 'completed' or any(batch.get('status') != 'completed' for batch in parent['batches']):
             raise ValueError('search cannot finish before all service batches complete')
-        authoritative_job(search_id, surface, generation)
-        update({'status': 'done', 'step': 'done', 'progress': 100, 'results': results, 'observation_pending': False,
-                'result_count': len(results), 'query_interpretation': '\n'.join(dict.fromkeys(interpretations))[:1000],
-                'notes': '\n'.join(dict.fromkeys(notes))[:1000], 'error': '', 'batch_count': len(batches),
-                'completed_batch_count': len(batches), 'refresh_skip_paper_ids': []})
+        run.complete(snapshot=snapshot, results=combined_results, current_ids=current_ids,
+                     interpretations=interpretations, notes=notes)
     except SearchRunSuperseded:
         superseded()
     except Exception as exc:
@@ -360,19 +315,17 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
         cancelled_by_owner = trusted and (receipt.get('is_current_generation') is False
                                           or receipt.get('status') == 'cancelled'
                                           or receipt.get('fence_reason') in {'cancelled', 'deleted', 'superseded'})
-        status = 'cancelled' if cancelled_by_owner else 'error'
-        patch = {'status': status, 'step': status, 'progress': 100, 'error': error[:2000],
-                 'observation_pending': False}
+        failure = None
         if trusted:
             result = exc.input_state
-            patch['input_failure'] = {
+            failure = {
                 'message_id': exc.message_id, 'invocation_status': receipt.get('status'),
                 'fenced': bool(receipt.get('fenced')), 'is_current_generation': receipt.get('is_current_generation'),
                 'fence_reason': receipt.get('fence_reason') or ('unknown' if receipt.get('fenced') else ''),
                 'status': result.get('state'), 'error': result.get('error') or '',
             }
         try:
-            update(patch)
+            status = run.stop(error, cancelled=cancelled_by_owner, failure=failure)
         except SearchRunSuperseded:
             superseded()
             return
@@ -384,9 +337,7 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
                     invocation.fail_shared_search_invocation(job=job, surface=surface, plan_fingerprint=plan_fingerprint)
         except Exception as terminal_exc:
             try:
-                semantic_search_jobs.set_search(
-                    surface, search_id, {'error': (error + f'; parent {status} finalization failed: {terminal_exc}')[:2000]},
-                    expected_generation=generation, expected_status=(status,))
+                run.finalization_failed(status, error, terminal_exc)
             except SearchRunSuperseded:
                 superseded()
                 return

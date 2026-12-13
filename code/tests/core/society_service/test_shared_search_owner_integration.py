@@ -96,7 +96,8 @@ def test_recovery_after_binding_withdrawal_observes_original_receipt_without_dis
     assert len(runtime.executions.submitted) == 1
 
 
-def test_completed_generation_history_remains_observable_after_refresh(runtime, monkeypatch):
+@pytest.mark.parametrize("new_status", ["queued", "cancelled", "error"])
+def test_completed_generation_history_remains_observable_after_refresh(runtime, monkeypatch, new_status):
     """检索刷新后，上一代已完成的调用记录仍可读取"""
     from management_portal.resources import semantic_search_jobs as jobs
 
@@ -109,8 +110,11 @@ def test_completed_generation_history_remains_observable_after_refresh(runtime, 
     current = jobs.search_by_id("knowledge", current["search_id"])
     second = REAL_RUN(job=current, surface="knowledge", prompt="refreshed authorized input")
     assert first["message_id"] != second["message_id"]
+    if new_status != "queued":
+        jobs.set_search("knowledge", current["search_id"], {"status": new_status})
     old = runtime.owner.get_invocation(job=previous, surface="knowledge")
     assert old["receipt"]["status"] == "completed"
+    assert not old["receipt"]["is_current_generation"] and not old["receipt"]["fenced"]
     assert old["input_state"]["message_id"] == first["message_id"]
 
 

@@ -479,6 +479,11 @@ class ResourceService(SocietyFacts):
     ) -> tuple[bytes, str, dict[str, Any]]:
         return service_reads.read_content_range(self, address, start=start, end=end, actor=actor)
 
+    def principal_favorites(self, selections: list[str], *, actor: str) -> dict[str, Any]:
+        from .reference_batch import principal_favorites
+
+        return principal_favorites(self, selections, actor)
+
     def references(self, addresses: list[str], *, actor: str) -> dict[str, Any]:
         from .reference_batch import resolve
 

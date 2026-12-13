@@ -270,3 +270,35 @@ def test_snapshot_resolves_visible_input_work_in_one_batch(team, monkeypatch):
     assert snapshot.status == "committed", snapshot.error
     assert len(calls) == 1
     assert calls[0][0] == rid and set(calls[0][1]) == set(identities)
+
+
+def test_work_publication_uses_locked_transaction_and_rolls_back_with_event(delivered_work, monkeypatch):
+    from management_portal.execution import transaction_facts
+
+    rid, repo, store, _, _, eid, _ = delivered_work
+    before = repo.current_projection(rid)["cursor"]
+    observed = []
+    read = transaction_facts.execution_input_work_states
+    db = repo.state_store.database
+
+    def guarded(connection, owner, execution):
+        assert connection.in_transaction and connection is db._current_connection()
+        observed.append((owner, execution))
+        return read(connection, owner, execution)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Work publication cannot wait on Chat RPC or raise another delivery alert")
+
+    with monkeypatch.context() as m:
+        m.setattr(transaction_facts, "execution_input_work_states", guarded)
+        for name in ("execution_input_work_states", "chat_final_replies_many", "chat_message_headers"):
+            m.setattr(repo.agent_data, name, forbidden)
+        with pytest.raises(RuntimeError, match="roll back publication"):
+            with db.transaction():
+                repo.inputs.publish_execution_work(rid, eid)
+                assert repo.current_projection(rid)["cursor"] > before
+                raise RuntimeError("roll back publication")
+        assert repo.current_projection(rid)["cursor"] == before
+        repo.inputs.publish_execution_work(rid, eid)
+    assert observed == [(rid, eid)] * 2
+    assert repo.current_projection(rid)["cursor"] > before

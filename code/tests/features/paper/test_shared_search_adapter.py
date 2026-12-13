@@ -135,8 +135,47 @@ def test_same_generation_reuses_frozen_input_when_catalog_gains_items(surface_jo
     added_id = jobs.identifier.replace('0123456789ab','1123456789ab')
     jobs.candidates['alice'].append({jobs.key:added_id,'title':'new visible candidate'})
     assert adapter._input_snapshot(job,adapter.authorized_catalog(job)) == frozen
+    jobs.reads.clear()
     adapter.run_search_job(job['search_id'],jobs.surface,1)
+    # Recheck authorization before dispatch and publication, not to replan the frozen input.
+    assert jobs.reads == ['alice', 'alice']
     assert added_id not in jobs.invoke.call_args.kwargs['prompt']
+
+
+def test_stale_delete_and_cancel_failure_do_not_erase_live_inputs(tmp_path, monkeypatch):
+    """旧代取消回执丢失或删除提示迟到都不会移除历史和当前输入。"""
+    from tests.support.shared_search_adapter_test_support import make_surface_jobs
+    from management_common.tasks import store as tasks
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+
+    jobs = make_surface_jobs("paper", tmp_path, monkeypatch)
+    original = jobs.create()
+    search = original["search_id"]
+    adapter.run_search_job(search, "paper", 1)
+    first = semantic_search_store.stored_run_input(search, 1)
+    semantic_search_jobs.refresh_search("paper", {"search_id": search}, "alice")
+    second = adapter._input_snapshot(jobs.getter(search))
+    jobs.cancel.side_effect = ConnectionError("cancel acknowledgement lost")
+    with pytest.raises(ConnectionError):
+        adapter.cancel_run(original, deleted=True)
+    assert jobs.cancel.call_args.kwargs["deleted"] is False
+    assert semantic_search_store.stored_run_input(search, 1) == first
+    assert semantic_search_store.stored_run_input(search, 2) == second
+    jobs.cancel.side_effect = None
+    adapter.cancel_run(original, deleted=True)
+    assert jobs.cancel.call_args.kwargs["deleted"] is False
+    assert semantic_search_store.stored_run_input(search, 2) == second
+    assert jobs.getter(search)["status"] == "queued"
+
+    _delete(jobs, search)
+    with semantic_search_store.database().read() as connection:
+        for generation in (1, 2):
+            row = tasks.read_task(connection, KIND, task_id(search, generation))
+            assert "input" not in row["payload"]
+            if generation == 1:
+                assert row["state"] == "succeeded"
+            else:
+                assert row["cancel_requested_at"] is not None
 
 
 def test_page_worker_routes_new_runs_through_system_contract(surface_jobs):
@@ -321,7 +360,8 @@ def test_searches_trimmed_from_their_list_lose_their_frozen_input():
     :aspects: functional, behavior
     """
     def freeze(search_id):
-        semantic_search_store.run_input(search_id, {'search_id': search_id}, lambda: {'identity': {'search_id': search_id}})
+        identity = {"search_id": search_id, "created_by": "", "surface": "trim_probe_semantic_search", "run_generation": 0}
+        semantic_search_store.run_input(search_id, identity, lambda: {"identity": identity})
     ids = [f'search_{index:012x}' for index in range(5)]
     searches = semantic_search_store.SearchStore('trim_probe_semantic_search',limit=3)
     with searches.locked():

@@ -247,24 +247,35 @@ class Store:
             complete_reserved(resource_id, connection)
         return self.get(resource_id, actor)
 
-    def get(self, app_id: str, actor: str, *, published: bool = False, registration: bool = False) -> dict:
+    @contextmanager
+    def _readable_application(self, app_id: str, actor: str):
+        # Read access depends only on the stable ID. Never wait on the
+        # permission service while holding the Workbench row lock.
+        allowed = self.authorized({"workbench_id": app_id}, actor, "read")
         with self.connect() as connection:
             row = connection.execute('SELECT * FROM apps WHERE id=%s FOR SHARE',
                                      (app_id,)).fetchone()
             if row is None:
                 raise ProjectionError("projection.not_found", "工作台不存在或已删除", 404)
-            data = tables.manifest(connection, row)
-            if not self.authorized(data, actor, "read"):
+            if not allowed:
                 raise PermissionError("无权访问此工作台")
-            if registration:
-                from management_portal.resources.registration import complete_reserved
-                complete_reserved(app_id, connection)
-            if published:
-                if row["published"] is None:
-                    raise ProjectionError("projection.unpublished", "工作台尚未发布，请先预览并发布", 409)
-                data = tables.manifest(connection, row, row["published"])
+            yield connection, row
+
+    def get(self, app_id: str, actor: str, *, published: bool = False) -> dict:
+        with self._readable_application(app_id, actor) as (connection, row):
+            if published and row["published"] is None:
+                raise ProjectionError("projection.unpublished", "工作台尚未发布，请先预览并发布", 409)
+            data = tables.manifest(connection, row, row["published"] if published else row["revision"])
             data.update(revision=row["revision"], published_revision=row["published"])
             return data
+
+    def resume_registration(self, app_id: str, actor: str) -> dict:
+        """Complete an existing app's reserved registration under its row lock."""
+        from management_portal.resources.registration import complete_reserved
+        with self._readable_application(app_id, actor) as (connection, row):
+            data = tables.manifest(connection, row)
+            complete_reserved(app_id, connection)
+            return {**data, "revision": row["revision"], "published_revision": row["published"]}
 
     def list(self, actor: str, *, catalog: bool = False, lineage_id: str = "") -> list[dict]:
         """The directory: the built-in entries, workbenches of Projects the actor
@@ -328,12 +339,10 @@ class Store:
 
     def get_revision(self, app_id: str, actor: str, revision: int) -> dict:
         """Read an immutable revision under the current workbench permission."""
-        self.get(app_id, actor)
-        if type(revision) is not int or revision < 1:
-            raise ProjectionError("projection.revision", "工作台修订无效", 404)
-        with self.connect() as connection:
-            row = connection.execute('SELECT * FROM apps WHERE id=%s FOR SHARE', (app_id,)).fetchone()
-            if row is None or revision > row["revision"]:
+        with self._readable_application(app_id, actor) as (connection, row):
+            if type(revision) is not int or revision < 1:
+                raise ProjectionError("projection.revision", "工作台修订无效", 404)
+            if revision > row["revision"]:
                 raise ProjectionError("projection.revision", "工作台修订不存在", 404)
             data = tables.manifest(connection, row, revision)
         return {**data, "revision": revision, "published_revision": row["published"]}
@@ -447,13 +456,14 @@ class Store:
     def delete(self, app_id: str, actor: str) -> dict:
         from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
-        self.require_write(self.get(app_id, actor), actor)
+        app = self.get(app_id, actor)
+        self.require_write(app, actor)
         with self.database.transaction() as connection:
             retention.queue.lock(connection)
             self._delete_rows(connection, [app_id], actor)
         from management_portal.identity import presentation_store
         presentation_store.forget_favorite_target(FAVORITE_SURFACE, app_id)
-        return {"deleted": app_id}
+        return {"deleted": app_id, "definition": app}
 
     def delete_project(self, project_id: str, *, connection, actor: str) -> list[str]:
         """Enlist current Project-owned workbenches in the Project transaction.

@@ -92,7 +92,7 @@ def decode(row):
     return record
 
 
-def save(connection, record):
+def save(connection, record, *, require_active=False):
     fields = {
         *TEXT,
         *JSON,
@@ -121,6 +121,11 @@ def save(connection, record):
         (KIND, identity),
     ).fetchone()
     attempt = current_attempt()
+    # A task may be stopped by the invocation owner after the job was read,
+    # independently of this surface's advisory lock. Check again under its row lock.
+    if require_active and (not existing or existing["state"] not in ("queued", "running")
+                           or existing["cancel_requested_at"] is not None):
+        raise SearchRunSuperseded("search task stopped before publication")
     if (
         attempt
         and attempt["kind"] == KIND

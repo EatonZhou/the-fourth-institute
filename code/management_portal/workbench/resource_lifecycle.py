@@ -3,76 +3,38 @@
 Providers enqueue this owner's effects with resource unregistration. Dedicated invocation
 bindings name the root resource_id; shared function roles have no such ownership.
 """
-from management_portal.society_service.resident import handoff as resident_handoff; from management_portal.hatg import isa_client
-from management_portal.hatg.contracts import InstructionError
-from management_portal.resources import projection_release_store
+from management_portal.resources import projection_releases
+from management_portal.society_service.resident import handoff as resident_handoff
 
 
 class ResourceProjectionCleanup:
-    """Consume resource deletion's ID outbox without restoring deleted objects.
-
-    Associations remain owned by the existing projection lifecycle. The outbox
-    has no directory paths. A leased worker and synchronous owner replay
-    share the same per-resource lock.
-    """
-    def __init__(self):
-        from management_portal.resources.registry_store import get_registry_store
-        from management_portal.resources.directory.registrations import PROJECTION_RELEASES
-        self.store = get_registry_store()
-        self.collection = PROJECTION_RELEASES
+    """Run a bounded recovery pass or replay the requested resource deletions."""
 
     def pending(self):
-        return projection_release_store.pending(self.store.database)
-
-    def lock(self, resource_id):
-        with self.store.database.read() as connection:
-            key = connection.execute('SELECT hashtextextended(%s,0)',
-                (self.store.database.schema + ':projection-release:' + resource_id,)).fetchone()[0]
-        return self.store.database.advisory_lock(key)
+        return projection_releases.pending()
 
     def run_pending(self, *, resource_ids=None, limit=100, task_id=None):
-        outcomes = []
+        if limit <= 0:
+            return []
         identifiers = (dict.fromkeys(resource_ids) if resource_ids is not None
-                       else (entry['resource_id'] for entry in self.pending()))
+                       else projection_releases.ready_ids(limit))
+        outcomes = []
         for resource_id in identifiers:
-            if len(outcomes) >= limit:
-                break
-            with self.lock(resource_id):
-                current = self.store.get(self.collection, resource_id)
-                if current is None or task_id is not None and current.get('task_id') != task_id:
-                    continue
-                if current.get('status') == 'failed':
-                    outcomes.append({**current, 'status': 'failed'})
-                    continue
-                try:
-                    release_resource(resource_id, actor=current['actor'])
-                except Exception as error:
-                    current.update(attempts=current['attempts'] + 1, error=str(error))
-                    if isinstance(error, InstructionError):
-                        current['error_code'] = error.code
-                    elif isinstance(error, PermissionError):
-                        current['error_code'] = 'instruction.forbidden'
-                    else:
-                        current.pop('error_code', None)
-                    with self.store.writer(self.collection) as writer:
-                        latest = writer.get(self.collection, resource_id)
-                        if latest and latest.get('status') == 'failed':
-                            outcomes.append(latest)
-                            continue
-                        writer.put(self.collection, resource_id, current)
-                    outcomes.append({**current, 'status': 'retry'})
-                else:
-                    with self.store.writer(self.collection) as writer:
-                        # Even a late success proves the outstanding effect completed.
-                        writer.delete(self.collection, resource_id)
-                    outcomes.append({'resource_id': resource_id, 'status': 'completed'})
+            outcome = projection_releases.consume(resource_id, release_resource, task_id=task_id)
+            if outcome is not None:
+                outcomes.append(outcome)
+                if len(outcomes) >= limit:
+                    break
         return outcomes
 
 
 def finish_resource_releases(resource_ids):
-    return [{'resource_id': item['resource_id'], 'error': item['error']}
-            for item in ResourceProjectionCleanup().run_pending(resource_ids=resource_ids)
-            if item['status'] in {'retry', 'failed'}]
+    # An explicit deletion receipt covers every requested object, including
+    # reviews past the default recovery batch. Never scan unrelated records.
+    requested = tuple(resource_ids)
+    outcomes = ResourceProjectionCleanup().run_pending(resource_ids=requested, limit=len(requested))
+    return [{"resource_id": item["resource_id"], "error": item["error"]}
+            for item in outcomes if item["status"] in {"retry", "failed"}]
 
 
 def release_resource(resource_id: str, *, actor: str) -> set[str]:
@@ -95,14 +57,6 @@ def release_resource(resource_id: str, *, actor: str) -> set[str]:
         if (value.get('metadata') or {}).get('resource_id') != resource_id:
             raise ValueError('Discussion Resident is still bound to another resource')
     for rid, value in selected.items():
-        # Membership may have moved since the scope was saved. Resolve it now.
-        try:
-            record = isa_client.call(actor, 'GetResident', {'resident_id': rid})['resident']
-            lineage_id = record['lineage_id']
-        except InstructionError as exc:
-            if exc.code != 'instruction.not_found':
-                raise
-            lineage_id = value['lineage_id']
         app_id = (value.get('metadata') or {}).get('workbench_id')
         from management_portal.resources.directory.registrations import is_deleted
         # A Workbench can be removed in the same Project transaction as the
@@ -118,7 +72,10 @@ def release_resource(resource_id: str, *, actor: str) -> set[str]:
                    for name, member in binding.get('residents', {}).items()):
                 raise ValueError('Discussion Resident is still bound to another workbench role')
             roles = {role: rid}
-            service.release_roles(app, actor, roles)
-        # Also replays interrupted deletion once a workbench binding is gone.
-        resident_handoff.release_resident(actor=actor, resident_id=rid, lineage_id=lineage_id)
+            released = service.release_roles(app, actor, roles)
+            if released and rid in released:
+                continue
+        # WorkflowBindings resolves current membership once, and uses the
+        # recorded Lineage only to finalize a deletion after a lost response.
+        resident_handoff.release_resident(actor=actor, resident_id=rid, lineage_id=value['lineage_id'])
     return set(selected)

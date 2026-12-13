@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from collections import Counter
 from typing import Any
 
+from management_common.portal.database import _database_schema
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.location_records import located_record
 from management_common.database.time import iso_time
@@ -41,23 +42,33 @@ def _updated(row: Any, *, delivered_at: Any = None) -> str:
 
 
 def execution_input_work_states(store: Any, agent_id: str, execution_id: str) -> dict[str, dict[str, str]]:
+    with store.database.read() as connection:
+        return execution_input_work_states_in(connection, agent_id, execution_id)
+
+
+def execution_input_work_states_in(connection: Any, agent_id: str, execution_id: str) -> dict[str, dict[str, str]]:
     """Inputs of exactly this execution, for work-change event publication.
 
     Enumerate its indexed reservations and append Segments only. Passing the
     execution through resolution freezes append scope. Superseded primary
     reservations are omitted so an old callback cannot rewind a retried input.
     """
-    with store.database.read() as connection:
-        rows = connection.execute(
-            "SELECT i.message_id FROM execution_inputs i JOIN executions e USING(execution_id) "
-            "WHERE i.execution_id=%s AND e.agent_id=%s "
-            "UNION SELECT s.metadata_json#>>'{message,message_id}' AS message_id "
-            "FROM segments s JOIN executions e USING(execution_id) "
-            "WHERE s.execution_id=%s AND e.agent_id=%s AND s.created_by_agent_id=%s "
-            "AND s.metadata_json->>'kind'='appended_provider_input'",
-            (execution_id, agent_id, execution_id, agent_id, agent_id),
-        ).fetchall()
-        return _read_work(store, agent_id, [row["message_id"] for row in rows], execution_id=execution_id)
+    if not execution_id:
+        return {}
+    # The caller may be using Society's search path. Never change it or
+    # borrow a second connection while the conversation is fenced.
+    owner = f'"{_database_schema("agent")}".'
+    rows = connection.execute(
+        f"SELECT i.message_id FROM {owner}execution_inputs i JOIN {owner}executions e USING(execution_id) "
+        "WHERE i.execution_id=%s AND e.agent_id=%s "
+        "UNION SELECT s.metadata_json#>>'{message,message_id}' AS message_id "
+        f"FROM {owner}segments s JOIN {owner}executions e USING(execution_id) "
+        "WHERE s.execution_id=%s AND e.agent_id=%s AND s.created_by_agent_id=%s "
+        "AND s.metadata_json->>'kind'='appended_provider_input'",
+        (execution_id, agent_id, execution_id, agent_id, agent_id),
+    ).fetchall()
+    return _read_work_in(connection, agent_id, [row["message_id"] for row in rows],
+                         execution_id=execution_id, owner=owner)
 
 
 def input_work_states(store: Any, agent_id: str, message_ids: Sequence[str]) -> dict[str, dict[str, str]]:
@@ -68,116 +79,121 @@ def input_work_states(store: Any, agent_id: str, message_ids: Sequence[str]) -> 
     confirmed-delivery derivation, not merely an input Segment marked completed.
     An append's delivery survives a turn change, but its work state becomes unknown.
     """
-    return _read_work(store, agent_id, message_ids)
+    if not message_ids:
+        return {}
+    trace = store.chat.chat_traces([agent_id]).get(agent_id, "")
+    with store.database.read() as connection:
+        return _read_work_in(connection, agent_id, message_ids, trace=trace)
 
 
-def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, execution_id: str = "") -> dict[str, dict[str, str]]:
+def _read_work_in(
+    connection: Any, agent_id: str, message_ids: Sequence[str], *,
+    execution_id: str = "", owner: str = "", trace: str = "",
+) -> dict[str, dict[str, str]]:
     wanted = list(dict.fromkeys(str(value) for value in message_ids if value))
     result = {message_id: _unknown() for message_id in wanted}
     if not wanted:
         return result
-    trace = store.chat.chat_traces([agent_id]).get(agent_id, "") if not execution_id else ""
-    with store.database.read() as connection:
-        for chunk in in_batches(wanted):
-            # Keep a malformed append visible to the resolver: it must not fall
-            # through to an unrelated reservation just because evidence is bad.
-            if execution_id:
-                segment_source = (
-                    "JOIN segments segment ON segment.execution_id=%s "
-                    "AND segment.metadata_json#>>'{message,message_id}'=requested.message_id "
-                    "AND segment.metadata_json->>'kind'='appended_provider_input' "
-                )
-                source_parameters = (execution_id,)
-            else:
-                segment_source = (
-                    "JOIN LATERAL (SELECT position.source_id FROM chat_positions position "
-                    "WHERE position.sequence_id=%s AND position.message_id=requested.message_id "
-                    "AND position.source_kind='segment' "
-                    f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1) position ON true "
-                    "JOIN segments segment ON segment.segment_id=position.source_id "
-                )
-                source_parameters = (trace,)
-            segments = connection.execute(
-                "SELECT requested.message_id,segment.segment_id,segment.segment_type,"
-                "segment.metadata_json,segment.execution_id,segment.created_by_agent_id,"
-                "e.status,e.provider_turn_id,e.agent_id AS execution_agent_id,"
-                "e.created_at,e.started_at,e.finished_at,segment.finished_at AS delivered_at,"
-                "(SELECT COUNT(*) FROM segment_relation_ids relation "
-                "JOIN segments source ON source.segment_id=relation.source_segment_id "
-                "WHERE relation.target_segment_id=segment.segment_id "
-                "AND relation.relation_type='transformed_from' "
-                "AND relation.operation_type='provider_input.append' "
-                "AND relation.operation_id=segment.metadata_json->>'control_id' "
-                "AND source.created_by_agent_id=%s AND source.segment_type='input' "
-                "AND source.metadata_json#>>'{message,message_id}'=requested.message_id) AS sources "
-                "FROM unnest(%s::text[]) requested(message_id) "
-                + segment_source +
-                "LEFT JOIN executions e ON e.execution_id=segment.execution_id",
-                (agent_id, list(chunk), *source_parameters),
+    for chunk in in_batches(wanted):
+        # Keep a malformed append visible to the resolver: it must not fall
+        # through to an unrelated reservation just because evidence is bad.
+        if execution_id:
+            segment_source = (
+                f"JOIN {owner}segments segment ON segment.execution_id=%s "
+                "AND segment.metadata_json#>>'{message,message_id}'=requested.message_id "
+                "AND segment.metadata_json->>'kind'='appended_provider_input' "
+            )
+            source_parameters = (execution_id,)
+        else:
+            segment_source = (
+                "JOIN LATERAL (SELECT position.source_id FROM chat_positions position "
+                "WHERE position.sequence_id=%s AND position.message_id=requested.message_id "
+                "AND position.source_kind='segment' "
+                f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1) position ON true "
+                f"JOIN {owner}segments segment ON segment.segment_id=position.source_id "
+            )
+            source_parameters = (trace,)
+        segments = connection.execute(
+            "SELECT requested.message_id,segment.segment_id,segment.segment_type,"
+            "segment.metadata_json,segment.execution_id,segment.created_by_agent_id,"
+            "e.status,e.provider_turn_id,e.agent_id AS execution_agent_id,"
+            "e.created_at,e.started_at,e.finished_at,segment.finished_at AS delivered_at,"
+            f"(SELECT COUNT(*) FROM {owner}segment_relation_ids relation "
+            f"JOIN {owner}segments source ON source.segment_id=relation.source_segment_id "
+            "WHERE relation.target_segment_id=segment.segment_id "
+            "AND relation.relation_type='transformed_from' "
+            "AND relation.operation_type='provider_input.append' "
+            "AND relation.operation_id=segment.metadata_json->>'control_id' "
+            "AND source.created_by_agent_id=%s AND source.segment_type='input' "
+            "AND source.metadata_json#>>'{message,message_id}'=requested.message_id) AS sources "
+            "FROM unnest(%s::text[]) requested(message_id) "
+            + segment_source +
+            f"LEFT JOIN {owner}executions e ON e.execution_id=segment.execution_id",
+            (agent_id, list(chunk), *source_parameters),
+        ).fetchall()
+        reservations = connection.execute(
+            "SELECT DISTINCT ON (i.message_id) i.message_id,e.execution_id,e.status,e.provider_turn_id,"
+            "e.created_at,e.started_at,e.finished_at "
+            f"FROM {owner}execution_inputs i JOIN {owner}executions e USING(execution_id) "
+            "WHERE e.agent_id=%s AND i.message_id=ANY(%s) AND i.role IN ('primary','member') "
+            "ORDER BY i.message_id,e.created_at DESC,e.execution_id DESC",
+            (agent_id, list(chunk)),
+        ).fetchall()
+        executions = list(dict.fromkeys(
+            str(row["execution_id"]) for row in [*segments, *reservations] if row["execution_id"]
+        ))
+        primaries: dict[str, list[str]] = {}
+        for identities in in_batches(executions):
+            rows = connection.execute(
+                f"SELECT execution_id,message_id FROM {owner}execution_inputs "
+                "WHERE execution_id=ANY(%s) AND role='primary'", (list(identities),),
             ).fetchall()
-            reservations = connection.execute(
-                "SELECT DISTINCT ON (i.message_id) i.message_id,e.execution_id,e.status,e.provider_turn_id,"
-                "e.created_at,e.started_at,e.finished_at "
-                "FROM execution_inputs i JOIN executions e USING(execution_id) "
-                "WHERE e.agent_id=%s AND i.message_id=ANY(%s) AND i.role IN ('primary','member') "
-                "ORDER BY i.message_id,e.created_at DESC,e.execution_id DESC",
-                (agent_id, list(chunk)),
-            ).fetchall()
-            executions = list(dict.fromkeys(
-                str(row["execution_id"]) for row in [*segments, *reservations] if row["execution_id"]
-            ))
-            primaries: dict[str, list[str]] = {}
-            for identities in in_batches(executions):
-                rows = connection.execute(
-                    "SELECT execution_id,message_id FROM execution_inputs "
-                    "WHERE execution_id=ANY(%s) AND role='primary'", (list(identities),),
-                ).fetchall()
-                for row in rows:
-                    primaries.setdefault(str(row["execution_id"]), []).append(str(row["message_id"]))
+            for row in rows:
+                primaries.setdefault(str(row["execution_id"]), []).append(str(row["message_id"]))
 
-            for row in reservations:
-                identity = str(row["execution_id"])
-                if execution_id and identity != execution_id:
-                    result.pop(str(row["message_id"]), None)
-                    continue
-                primary = primaries.get(identity, [])
-                if len(primary) != 1:
-                    continue
-                turn = str(row["provider_turn_id"] or "")
-                work = {"state": _state(row["status"]), "kind": "primary",
-                        "execution_id": identity, "primary_message_id": primary[0], "updated_at": _updated(row),
-                        "delivery": "delivered" if turn else "pending"}
-                if turn:
-                    work["provider_turn_id"] = turn
-                result[str(row["message_id"])] = work
+        for row in reservations:
+            identity = str(row["execution_id"])
+            if execution_id and identity != execution_id:
+                result.pop(str(row["message_id"]), None)
+                continue
+            primary = primaries.get(identity, [])
+            if len(primary) != 1:
+                continue
+            turn = str(row["provider_turn_id"] or "")
+            work = {"state": _state(row["status"]), "kind": "primary",
+                    "execution_id": identity, "primary_message_id": primary[0], "updated_at": _updated(row),
+                    "delivery": "delivered" if turn else "pending"}
+            if turn:
+                work["provider_turn_id"] = turn
+            result[str(row["message_id"])] = work
 
-            append_counts = Counter(str(row["message_id"]) for row in segments
-                                    if located_record(row["metadata_json"]).get("kind") == "appended_provider_input")
-            for row in segments:
-                metadata = located_record(row["metadata_json"])
-                if metadata.get("kind") != "appended_provider_input":
-                    continue
-                message_id = str(row["message_id"])
-                result[message_id] = _unknown()
-                control = metadata.get("control_id")
-                turn = metadata.get("provider_turn_id")
-                if (not isinstance(control, str) or not control or not isinstance(turn, str) or not turn
-                        or row["segment_type"] != "input" or row["created_by_agent_id"] != agent_id
-                        or row["execution_agent_id"] != agent_id or row["sources"] != 1
-                        or row["segment_id"] != stable_segment_id("execution-appended-input", control)):
-                    continue
-                identity = str(row["execution_id"])
-                primary = primaries.get(identity, [])
-                work = {"state": "unknown", "kind": "appended", "delivery": "delivered",
-                        "execution_id": identity, "provider_turn_id": turn, "updated_at": ""}
-                if len(primary) == 1:
-                    work["primary_message_id"] = primary[0]
-                    if row["provider_turn_id"] == turn and append_counts[message_id] == 1:
-                        work["state"] = _state(row["status"])
-                        work["updated_at"] = _updated(row, delivered_at=row["delivered_at"])
-                if append_counts[message_id] > 1:
-                    # Several confirmed deliveries of the same message in one
-                    # execution do not identify one frozen turn for this API.
-                    work.pop("provider_turn_id", None)
-                result[message_id] = work
+        append_counts = Counter(str(row["message_id"]) for row in segments
+                                if located_record(row["metadata_json"]).get("kind") == "appended_provider_input")
+        for row in segments:
+            metadata = located_record(row["metadata_json"])
+            if metadata.get("kind") != "appended_provider_input":
+                continue
+            message_id = str(row["message_id"])
+            result[message_id] = _unknown()
+            control = metadata.get("control_id")
+            turn = metadata.get("provider_turn_id")
+            if (not isinstance(control, str) or not control or not isinstance(turn, str) or not turn
+                    or row["segment_type"] != "input" or row["created_by_agent_id"] != agent_id
+                    or row["execution_agent_id"] != agent_id or row["sources"] != 1
+                    or row["segment_id"] != stable_segment_id("execution-appended-input", control)):
+                continue
+            identity = str(row["execution_id"])
+            primary = primaries.get(identity, [])
+            work = {"state": "unknown", "kind": "appended", "delivery": "delivered",
+                    "execution_id": identity, "provider_turn_id": turn, "updated_at": ""}
+            if len(primary) == 1:
+                work["primary_message_id"] = primary[0]
+                if row["provider_turn_id"] == turn and append_counts[message_id] == 1:
+                    work["state"] = _state(row["status"])
+                    work["updated_at"] = _updated(row, delivered_at=row["delivered_at"])
+            if append_counts[message_id] > 1:
+                # Several confirmed deliveries of the same message in one
+                # execution do not identify one frozen turn for this API.
+                work.pop("provider_turn_id", None)
+            result[message_id] = work
     return result

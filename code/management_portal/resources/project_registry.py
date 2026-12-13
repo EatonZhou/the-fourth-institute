@@ -172,6 +172,21 @@ def projects_readonly() -> list[dict[str, Any]]:
     return copy.deepcopy(projects)
 
 
+def registered_project_ids(identifiers: set[str]) -> set[str]:
+    """Read only requested Project names. Their authoritative title is the name."""
+    from .registry_store import collection_table
+
+    if not identifiers:
+        return set()
+    with get_registry_store().database.read_current() as connection:
+        rows = connection.execute(f"""
+            SELECT item->>'id' AS id FROM {collection_table(COLLECTION)},
+                   LATERAL jsonb_array_elements(document_json->'projects') AS item
+             WHERE collection=%s AND document_id=%s AND item->>'id'=ANY(%s)
+        """, (COLLECTION, DOCUMENT_ID, sorted(identifiers)))
+        return {row["id"] for row in rows}
+
+
 def project(project_id: str) -> dict[str, Any] | None:
     target = str(project_id or "").strip()
     if not PROJECT_ID.fullmatch(target):

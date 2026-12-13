@@ -103,6 +103,21 @@ def registration(account_id):
     return deepcopy(_registrations_cache.read((db.dsn, account_id), (key,), read, clock=generations(db.dsn)))
 
 
+def backend_registrations(account_ids):
+    """Only the identity fields needed for mapping a batch to its billing backends."""
+    wanted = list(dict.fromkeys(account_ids))
+    if not wanted:
+        return []
+    if len(wanted) == 1:
+        row = registration(wanted[0])
+        return [row] if row else []
+    with database().read() as connection:
+        return [dict(row) for row in connection.execute(
+            "SELECT account_id, kind, jsonb_build_object('api_id',config->'api_id') AS config "
+            "FROM registrations WHERE account_id=ANY(%s)", (wanted,),
+        )]
+
+
 def disabled_account_ids(account_ids):
     """Read only the disable flags needed by a caller's resolved accounts."""
     if not account_ids:

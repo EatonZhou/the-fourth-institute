@@ -479,10 +479,7 @@ class PaperStore:
                     return manifest
             with directory_writer('paper') as writer:
                 return self.write_manifest(paper, paper_dir, existing, connection=writer.connection)
-        with get_registry_store().writer('paper', connection=connection) as writer:
-            if writer.get('paper', paper['id']) is None:
-                raise RuntimeError('Prepare Paper creation before opening its registration transaction')
-        register_owned('paper', paper['id'], [paper_dir], connection=connection)
+        register_owned('paper', paper['id'], [paper_dir], connection=connection, require_existing=True)
         self.ensure()
         paper_dir.mkdir(parents=True, exist_ok=True)
         for subdir in ("text", "reviews", "notes", "refs", "figures", "runs"):

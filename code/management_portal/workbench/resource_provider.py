@@ -30,7 +30,7 @@ def install_mutation_provider(service):
         from management_portal.workbench.store import ProjectionError
         from management_portal.workbench.service import ProjectionService
         try:
-            app = store.get(resource_id, actor, registration=True)
+            app = store.resume_registration(resource_id, actor)
         except ProjectionError as error:
             if error.http_status != 404:
                 raise
@@ -47,9 +47,7 @@ def install_mutation_provider(service):
         return canonical_record(resource_id, ProjectionService().apply_update(resource_id, payload, actor))
 
     def unregister(resource_id, *, actor="", **_context):
-        store = Store()
-        app = store.get(resource_id, actor)
-        store.delete(resource_id, actor)
+        app = Store().delete(resource_id, actor)["definition"]
         return canonical_record(resource_id, {**app, "deleted": True})
 
     register_contract, update_contract = declaration()
@@ -70,9 +68,8 @@ def update_workbench_page(service, resource_id, job_id, base_revision, html, *, 
         payload["title"] = title
     if description is not None:
         payload["description"] = description
-    result = ProjectionService().save_generation_result(resource_id, payload, actor)
-    service.notify_source_changed(resource_id=resource_id, resource_type="workbench", kind="updated")
-    return result
+    notify = partial(service.notify_source_changed, resource_id=resource_id, resource_type="workbench", kind="updated")
+    return ProjectionService().save_generation_result(resource_id, payload, actor, on_saved=notify)
 
 
 def update_workbench_reverse_plan(service, resource_id, job_id, plan, *, actor):

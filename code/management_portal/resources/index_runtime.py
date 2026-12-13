@@ -96,6 +96,19 @@ class ResourceIndexRuntime:
         self._require_ready(self._target_adapters())
         return self.store.authorization_snapshot()
 
+    def internal_candidates(self, resource_type: str, identifiers: set[str]) -> list[dict[str, Any]]:
+        """In-memory candidates without discovery rows. The service applies current access in bulk."""
+        self._require_ready(self._target_adapters((resource_type,)))
+        records = []
+        for identifier in identifiers:
+            try:
+                record = self.store.internal_get(identifier)
+            except KeyError:
+                continue
+            if record.get("resource_type") == resource_type and record.get("resource_id") == identifier:
+                records.append(record)
+        return records
+
     def get_resource(
         self,
         resource_id: str,

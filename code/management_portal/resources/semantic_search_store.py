@@ -1,6 +1,7 @@
 """Saved searches and frozen run inputs owned by the search domain."""
 from __future__ import annotations
 from management_common.tasks import store as task_store
+from management_common.tasks.attempts import current_attempt
 
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
@@ -13,6 +14,7 @@ from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
 from . import semantic_search_storage as storage
+from .semantic_search_runs import SearchRunSuperseded
 from ..tools.semantic_search_surfaces import RESOURCE_SCOPES
 
 _identity_transaction = threading.local()
@@ -79,7 +81,9 @@ class SearchStore:
 
     def get(self, search_id):
         with self._read() as connection:
-            return storage.decode(connection.execute(storage.select_rows()+' WHERE j.search_id=%s AND j.surface=ANY(%s)',
+            # Writers acquire the job before the task, just like deletion and input freeze.
+            lock = ' FOR UPDATE OF j' if getattr(self._local, 'connection', None) is not None else ''
+            return storage.decode(connection.execute(storage.select_rows()+' WHERE j.search_id=%s AND j.surface=ANY(%s)' + lock,
                                                      (search_id, list(self.surfaces))).fetchone())
 
     def _record(self, job):
@@ -100,26 +104,26 @@ class SearchStore:
                     deletions.record(connection, "search", search, deleted_by="", cause=cause, title=search)
                 if not task_id:
                     continue
-                row = connection.execute(f"""SELECT actor,payload FROM {storage.table()}
+                row = connection.execute(f"""SELECT payload->>'surface' AS surface,
+                                       coalesce(nullif(payload->>'creator',''),actor) AS creator,
+                                       (payload->>'run_generation')::bigint AS generation FROM {storage.table()}
                                        WHERE kind=%s AND task_id=%s""",(storage.KIND,task_id)).fetchone()
                 if row:
-                    facts = row["payload"]
-                    obj = {"kind": "search", "resource_id":search,"surface":facts["surface"],
-                           "created_by":facts.get("creator") or row["actor"],
-                           "run_generation":facts["run_generation"]}
+                    obj = {"kind": "search", "resource_id": search, "surface": row["surface"],
+                           "created_by": row["creator"], "run_generation": row["generation"]}
                     deletions.enqueue_cleanup(connection,"SocietyService","delete-search:"+search,
                                               objects=[obj],
                                               actor=obj["created_by"],subject=search)
-            _clear_run_inputs(connection, targets, cancel_open=True)
+            _clear_run_inputs(connection, targets)
         self._local.changed.update([*identifiers, *targets])
 
-    def save(self, job):
+    def save(self, job, *, require_active=False):
         """Write one search under the store lock, preserving unrelated rows."""
         connection = getattr(self._local, 'connection', None)
         if connection is None:
             raise RuntimeError(f'{self.surface} must be locked before it is written')
         record = self._record(job)
-        storage.save(connection, record)
+        storage.save(connection, record, require_active=require_active)
         removed = [] if self.limit is None else connection.execute(f"""DELETE FROM jobs WHERE search_id IN
             (SELECT j.search_id FROM jobs j JOIN {storage.table()} t ON t.task_id=j.current_task_id AND t.kind='semantic-search'
              WHERE j.surface=ANY(%s) ORDER BY (t.payload->>'search_created_at')::timestamptz DESC NULLS LAST,j.search_id DESC OFFSET %s) RETURNING search_id,current_task_id""",
@@ -178,20 +182,43 @@ def identity_lock():
         _notify(changed)
 
 
+def _current_input(connection, search_id, identity, *, lock=False):
+    row = connection.execute(f"""SELECT t.task_id, t.payload->'input' AS input, j.surface,
+            coalesce(nullif(t.payload->>'creator',''),t.actor) AS creator
+        FROM jobs j JOIN {storage.table()} t ON t.kind=%s AND t.task_id=j.current_task_id
+        WHERE j.search_id=%s AND t.state IN ('queued','running') AND t.cancel_requested_at IS NULL"""
+        + (" FOR SHARE OF j FOR UPDATE OF t" if lock else ""), (storage.KIND, search_id)).fetchone()
+    if (not row or identity.get("search_id") != search_id or identity.get("created_by") != row["creator"]
+            or identity.get("surface") != row["surface"]
+            or row["task_id"] != storage.task_id(search_id, identity.get("run_generation"))):
+        raise SearchRunSuperseded("semantic search run is no longer current")
+    if row["input"] is not None and row["input"]["identity"] != identity:
+        raise ValueError("Search input identity changed")
+    return row
+
+
 def run_input(search_id, identity, create):
-    with database().transaction('input:' + search_id) as connection:
-        row = connection.execute(f"""SELECT t.task_id,t.payload->'input' AS input FROM jobs j JOIN {storage.table()} t
-            ON t.kind=%s AND t.task_id=j.current_task_id WHERE j.search_id=%s
-            FOR UPDATE OF t""", (storage.KIND,search_id)).fetchone()
-        if not row or ('run_generation' in identity and row['task_id'] != storage.task_id(search_id,identity['run_generation'])):
-            from .semantic_search_runs import SearchRunSuperseded
-            raise SearchRunSuperseded("semantic search run is no longer current")
-        if row['input'] is not None:
-            if row['input']['identity'] != identity:
-                raise ValueError("Search input identity changed")
-            return row['input']
-        payload = create()
-        task_store.record(connection, storage.KIND, row["task_id"], merge={"payload": {"input": payload}})
+    with database().read() as connection:
+        current = _current_input(connection, search_id, identity)
+    if current["input"] is not None:
+        return current["input"]
+    # Catalog reads can cross service boundaries. Build outside the transaction
+    # and accept a concurrent winner only for this exact run.
+    payload = create()
+    if payload["identity"] != identity:
+        raise ValueError("Search input identity changed")
+    with database().transaction() as connection:
+        row = _current_input(connection, search_id, identity, lock=True)
+        if row["input"] is not None:
+            return row["input"]
+        attempt = current_attempt()
+        if attempt and attempt["kind"] == storage.KIND and attempt["task_id"] != row["task_id"]:
+            raise SearchRunSuperseded("search task lease expired")
+        guard = task_store.Match(attempt=attempt if attempt and attempt["kind"] == storage.KIND else None,
+                                 states=("queued", "running"), uncancelled=True)
+        if not task_store.record(connection, storage.KIND, row["task_id"], match=guard,
+                                 merge={"payload": {"input": payload}}):
+            raise SearchRunSuperseded("search task lease expired")
         return payload
 
 
@@ -221,29 +248,20 @@ def fingerprint():
             ON t.kind=%s AND t.task_id=j.current_task_id""",(storage.KIND,)).fetchone()[0]
 
 
-def _clear_run_inputs(connection, subjects, *, cancel_open=False):
+def _clear_run_inputs(connection, subjects):
+    """Only actual removals clear all generations, in the deletion transaction."""
     removed = {"payload": [("input",)]}
-    changed = 0
-    if cancel_open:
-        changed = task_store.record(connection, storage.KIND,
-            match=task_store.Match(subjects=subjects, states=task_store.OPEN_STATES),
-            cancelled_at=task_store.NOW, values={"next_attempt_at": task_store.WAKE}, remove=removed)
-    remaining = task_store.Match(subjects=subjects, present=("payload", "input"),
-                                 states=task_store.FINAL_STATES if cancel_open else None)
-    return changed + task_store.record(connection, storage.KIND, match=remaining, remove=removed)
-
-
-def delete_run_inputs(search_ids: Iterable[str]) -> int:
-    targets = sorted(set(search_ids) - {''})
-    if not targets:
-        return 0
-    with database().transaction() as connection:
-        return _clear_run_inputs(connection, targets)
+    task_store.record(connection, storage.KIND,
+        match=task_store.Match(subjects=subjects, states=task_store.OPEN_STATES),
+        cancelled_at=task_store.NOW, values={"next_attempt_at": task_store.WAKE}, remove=removed)
+    remaining = task_store.Match(subjects=subjects, present=("payload", "input"), states=task_store.FINAL_STATES)
+    task_store.record(connection, storage.KIND, match=remaining, remove=removed)
 
 
 def dropped_search_ids(before: Iterable[Mapping], after: Iterable[Mapping]) -> set[str]:
     kept = {str(job.get('search_id') or '') for job in after}
     return {str(job.get('search_id') or '') for job in before} - kept - {''}
+
 
 def invocation_state(conn, actor, surface, search_id, *, lock=False):
     """Read the search authority in the invocation owner's transaction snapshot."""
@@ -257,25 +275,16 @@ def invocation_state(conn, actor, surface, search_id, *, lock=False):
     return dict(row) if row else None
 
 
-def fence_unprepared(conn, actor, surface, search_id, generation, reason, error):
-    """Serialize an early stop with reservation using the search owner's current task."""
-    state = invocation_state(conn,actor,surface,search_id,lock=True)
-    if state is None:
-        return "deleted"
-    if state["generation"] != generation:
-        historical = conn.execute(f"""SELECT state FROM {storage.table()}
+def historical_state(conn, actor, surface, search_id, generation):
+    row = conn.execute(f"""SELECT state FROM {storage.table()}
                            WHERE kind=%s AND task_id=%s AND payload->>'surface'=%s
                              AND coalesce(nullif(payload->>'creator',''),actor)=%s""",
-                           (storage.KIND,storage.task_id(search_id,generation),surface,actor)).fetchone()
-        return historical["state"] if historical and historical["state"] in ("failed","cancelled") else "superseded"
-    if state["state"] == "failed":
-        return "failed"
-    if state["state"] == "cancelled" or state["cancel_requested_at"]:
-        return "cancelled"
-    if state["state"] == "succeeded":
-        raise ValueError("Completed search has no unprepared invocation to terminate")
-    terminal = "failed" if reason == "failed" else "cancelled"
-    task_store.record(conn, storage.KIND, storage.task_id(search_id, generation), match=task_store.Match(states=task_store.OPEN_STATES),
+                       (storage.KIND, storage.task_id(search_id, generation), surface, actor)).fetchone()
+    return row["state"] if row else None
+
+
+def terminate_task(conn, search_id, generation, terminal, error):
+    task_store.record(conn, storage.KIND, storage.task_id(search_id, generation),
+                      match=task_store.Match(states=task_store.OPEN_STATES),
                       terminal=terminal, cancelled_at=task_store.NOW if terminal == "cancelled" else None,
                       values={"last_error": error})
-    return terminal

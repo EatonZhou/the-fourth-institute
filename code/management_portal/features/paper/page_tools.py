@@ -1,5 +1,6 @@
 """Registered Paper operations for the signed-in workspace."""
 import re
+from contextlib import nullcontext
 
 from management_common.principal.principal_core import actor_principal
 from management_portal.hatg.contracts import InstructionError
@@ -31,38 +32,65 @@ def check_write(data, actor, *, registration=False):
                     require_active_actor=web_accounts._require_active_actor)
 
 
+HANDLERS = {}
+
+
+def page_operation(name, *, write=False, collector=False):
+    """Register the ISA name next to its adapter. Keep feature imports lazy."""
+    def register(operation):
+        def execute(inv):
+            auth = caller_auth(inv)
+            actor = page_api_auth.authorize(auth)
+            data = inv.argument("input")
+            context = nullcontext()
+            if collector:
+                from .collector import authenticated_request
+                context = authenticated_request(auth)
+            with context:
+                if write:
+                    check_write(data, actor)
+                return {"value": operation(data, actor)}
+
+        HANDLERS[name] = execute
+        return operation
+    return register
+
+
+@page_operation("ListPaperLibrary")
 def list_paper_library(data, actor):
     from . import library
-
     return library.list_library(data, actor=actor)
 
 
+@page_operation("GetPaperDetail")
 def get_paper_detail(data, actor):
     from management_portal.web import web_resources
     from . import detail
 
-    web_resources._require_resource(required(data, "id"), actor)
-    return detail.get_paper_detail(required(data, "id"), data.get("sections") or None)
+    identifier = required(data, "id")
+    web_resources._require_resource(identifier, actor)
+    return detail.get_paper_detail(identifier, data.get("sections") or None)
 
 
+@page_operation("GetPaperRegistrationDraft")
 def get_paper_registration_draft(data, actor):
     from . import registration
-
     return registration.get_paper_registration_draft(required(data, "upload_id"), actor)
 
 
+@page_operation("ListRecentPaperReading")
 def list_recent_paper_reading(data, actor):
     from . import recent
-
     return recent.list_recent(data, actor=actor)
 
 
+@page_operation("ListPaperResearchChats")
 def list_paper_research_chats(data, actor):
     from . import chat_research
-
     return chat_research.catalog(data, actor=actor)
 
 
+@page_operation("GetPaperReviewStatus")
 def get_paper_review_status(data, actor):
     from management_portal.web import web_resources
     from . import reviews
@@ -74,193 +102,175 @@ def get_paper_review_status(data, actor):
     return reviews.get_review_status(actor=actor, job_id=job, paper_id=paper)
 
 
+@page_operation("ListPaperCollectionJobs", collector=True)
 def list_paper_collection_jobs(data, actor):
     from . import collection_jobs
-
     return collection_jobs.list_paper_collection_jobs(actor)
 
 
+@page_operation("GetPaperApiDocs")
 def get_paper_api_docs(data, actor):
     from . import library
-
     return library.api_docs()
 
 
-def get_paper_deep_read_status(data, actor):
-    from . import reading_jobs
-
-    return reading_jobs.get_deep_read_status(actor=actor, job_id=data.get("job_id", ""), paper_id=data.get("paper_id", ""))
-
-
-def get_paper_experiment_status(data, actor):
-    from . import reading_jobs
-
-    return reading_jobs.get_exp_status(actor=actor, job_id=data.get("job_id", ""), paper_id=data.get("paper_id", ""))
-
-
-def list_paper_ccf_venues(data, actor):
-    from . import ccf
-
-    return ccf.ccf_venues(data)
-
-
-def list_paper_ccf_years(data, actor):
-    from . import ccf
-
-    return ccf.ccf_years(data)
-
-
-def list_paper_ccf_papers(data, actor):
-    from . import ccf
-
-    return ccf.ccf_papers(data)
-
-
-def create_paper_research_chat(data, actor):
-    from . import chat_research
-
-    check_write(data, actor)
-    return chat_research.create_chat(data, actor)
-
-
-def select_paper_research_chat(data, actor):
-    from . import chat_research
-
-    check_write(data, actor)
-    return chat_research.select_chat(data, actor)
-
-
-def retry_paper_research_chat(data, actor):
-    from . import chat_research
-
-    check_write(data, actor)
-    return chat_research.retry_chat(data, actor)
-
-
-def enrich_paper_ccf_entry(data, actor):
-    from . import ccf_enrichment
-
-    check_write(data, actor)
-    return ccf_enrichment.ccf_paper_enrichment(data, actor)
-
-
-def start_paper_review(data, actor):
-    from . import reviews
-
-    check_write(data, actor)
-    return reviews.start_review(data, actor)
-
-
-def start_paper_experiment(data, actor):
-    from . import reading_jobs
-
-    check_write(data, actor)
-    return reading_jobs.start_exp(data, actor)
-
-
-def create_paper_note(data, actor):
-    from . import notes
-
-    check_write(data, actor)
-    return notes.create_note(data, actor)
-
-
-def delete_paper_note(data, actor):
-    from . import notes
-
-    check_write(data, actor)
-    return notes.delete_note(data, actor)
-
-
-def extract_paper_references(data, actor):
-    from . import refs
-
-    check_write(data, actor)
-    return refs.extract_refs(data, actor)
-
-
-def register_paper_reference(data, actor):
-    from . import refs
-
-    check_write(data, actor)
-    return refs.register_ref(data, actor)
-
-
-def extract_paper_figures(data, actor):
-    from . import figures
-
-    check_write(data, actor)
-    return figures.extract_figures(data, actor)
-
-
-def explain_paper_figure(data, actor):
-    from . import figure_jobs
-
-    check_write(data, actor)
-    return figure_jobs.start_figure_explanation(data, actor)
-
-
-def generate_paper_figure(data, actor):
-    from . import figure_jobs
-
-    check_write(data, actor)
-    return figure_jobs.start_figure_draft(data, actor)
-
-
-def delete_generated_paper_figure(data, actor):
-    from . import figure_jobs
-
-    check_write(data, actor)
-    return figure_jobs.delete_generated_figure(data, actor)
-
-
-def start_paper_collection(data, actor):
-    from . import collection_jobs
-
-    check_write(data, actor)
-    return collection_jobs.start_paper_collection(data, actor)
-
-
-def delete_paper_collection_job(data, actor):
-    from . import collection_jobs
-
-    check_write(data, actor)
-    return collection_jobs.delete_paper_collection_job(data, actor)
-
-
+@page_operation("ListPaperDeepReadProvenanceCandidates")
 def provenance_candidates(data, actor):
     from . import reading_jobs
-
     return reading_jobs.provenance_candidates(actor)
 
 
+@page_operation("GetPaperDeepReadStatus")
+def get_paper_deep_read_status(data, actor):
+    from . import reading_jobs
+    return reading_jobs.get_deep_read_status(actor=actor, job_id=data.get("job_id", ""), paper_id=data.get("paper_id", ""))
+
+
+@page_operation("GetPaperExperimentStatus")
+def get_paper_experiment_status(data, actor):
+    from . import reading_jobs
+    return reading_jobs.get_exp_status(actor=actor, job_id=data.get("job_id", ""), paper_id=data.get("paper_id", ""))
+
+
+@page_operation("ListPaperCCFVenues")
+def list_paper_ccf_venues(data, actor):
+    from . import ccf
+    return ccf.ccf_venues(data)
+
+
+@page_operation("ListPaperCCFYears")
+def list_paper_ccf_years(data, actor):
+    from . import ccf
+    return ccf.ccf_years(data)
+
+
+@page_operation("ListPaperCCFPapers")
+def list_paper_ccf_papers(data, actor):
+    from . import ccf
+    return ccf.ccf_papers(data)
+
+
+@page_operation("CreatePaperResearchChat", write=True)
+def create_paper_research_chat(data, actor):
+    from . import chat_research
+    return chat_research.create_chat(data, actor)
+
+
+@page_operation("SelectPaperResearchChat", write=True)
+def select_paper_research_chat(data, actor):
+    from . import chat_research
+    return chat_research.select_chat(data, actor)
+
+
+@page_operation("RetryPaperResearchChat", write=True)
+def retry_paper_research_chat(data, actor):
+    from . import chat_research
+    return chat_research.retry_chat(data, actor)
+
+
+@page_operation("EnrichPaperCCFEntry", write=True)
+def enrich_paper_ccf_entry(data, actor):
+    from . import ccf_enrichment
+    return ccf_enrichment.ccf_paper_enrichment(data, actor)
+
+
+@page_operation("StartPaperReview", write=True)
+def start_paper_review(data, actor):
+    from . import reviews
+    return reviews.start_review(data, actor)
+
+
+@page_operation("StartPaperExperiment", write=True)
+def start_paper_experiment(data, actor):
+    from . import reading_jobs
+    return reading_jobs.start_exp(data, actor)
+
+
+@page_operation("CreatePaperNote", write=True)
+def create_paper_note(data, actor):
+    from . import notes
+    return notes.create_note(data, actor)
+
+
+@page_operation("DeletePaperNote", write=True)
+def delete_paper_note(data, actor):
+    from . import notes
+    return notes.delete_note(data, actor)
+
+
+@page_operation("ExtractPaperReferences", write=True)
+def extract_paper_references(data, actor):
+    from . import refs
+    return refs.extract_refs(data, actor)
+
+
+@page_operation("RegisterPaperReference", write=True)
+def register_paper_reference(data, actor):
+    from . import refs
+    return refs.register_ref(data, actor)
+
+
+@page_operation("ExtractPaperFigures", write=True)
+def extract_paper_figures(data, actor):
+    from . import figures
+    return figures.extract_figures(data, actor)
+
+
+@page_operation("ExplainPaperFigure", write=True)
+def explain_paper_figure(data, actor):
+    from . import figure_jobs
+    return figure_jobs.start_figure_explanation(data, actor)
+
+
+@page_operation("GeneratePaperFigure", write=True)
+def generate_paper_figure(data, actor):
+    from . import figure_jobs
+    return figure_jobs.start_figure_draft(data, actor)
+
+
+@page_operation("DeleteGeneratedPaperFigure", write=True)
+def delete_generated_paper_figure(data, actor):
+    from . import figure_jobs
+    return figure_jobs.delete_generated_figure(data, actor)
+
+
+@page_operation("StartPaperCollection", write=True, collector=True)
+def start_paper_collection(data, actor):
+    from . import collection_jobs
+    return collection_jobs.start_paper_collection(data, actor)
+
+
+@page_operation("DeletePaperCollectionJob", write=True, collector=True)
+def delete_paper_collection_job(data, actor):
+    from . import collection_jobs
+    return collection_jobs.delete_paper_collection_job(data, actor)
+
+
+@page_operation("RefreshPaperDeepReadProvenance", write=True)
 def refresh_deep_read_provenance(data, actor):
     from . import reading_jobs
-
-    check_write(data, actor)
     return reading_jobs.refresh_deep_read_provenance(data, actor)
 
 
+@page_operation("RecoverPaperDeepRead", write=True)
 def recover_deep_read(data, actor):
     from . import reading_jobs
-
-    check_write(data, actor)
     return reading_jobs.recover_deep_read(data, actor)
 
 
+@page_operation("StartPaperDeepRead", write=True)
 def start_paper_deep_read(data, actor):
     from . import reading_jobs
-
-    check_write(data, actor)
     return reading_jobs.start_deep_read(data, actor)
 
 
+@page_operation("SyncPaperLibrary")
 def sync_paper_library(data, actor):
     from . import library
-
     return library.sync_catalog(data, actor)
 
 
+@page_operation("RecordPaperReaderOpen")
 def record_paper_reader_open(data, actor):
     from . import recent
 
@@ -271,6 +281,7 @@ def record_paper_reader_open(data, actor):
     return value
 
 
+@page_operation("RegisterPaperFromPage")
 def register_paper_from_page(data, actor):
     from management_portal.web import web_resources
     from . import registration
@@ -285,6 +296,7 @@ def register_paper_from_page(data, actor):
     return value
 
 
+@page_operation("RegisterPaperCCFEntry")
 def register_paper_ccf_entry(data, actor):
     from management_portal.web import web_resources
     from . import ccf
@@ -296,6 +308,7 @@ def register_paper_ccf_entry(data, actor):
     return value
 
 
+@page_operation("GetPaperChatWorkspace")
 def get_paper_chat_workspace(data, actor):
     from management_portal.web.views import resident_workspace_adapter
 
@@ -305,6 +318,7 @@ def get_paper_chat_workspace(data, actor):
     return resident_workspace_adapter.get_workspace(actor, "paper", data.get("workspace_key", ""), context)
 
 
+@page_operation("PreparePaperChatWorkspace")
 def prepare_paper_chat_workspace(data, actor):
     from management_portal.web.views import resident_workspace_adapter
 
@@ -314,59 +328,3 @@ def prepare_paper_chat_workspace(data, actor):
         return resident_workspace_adapter.prepare_workspace(actor, data)
     except KeyError as exc:
         raise ValueError(str(exc)) from exc
-
-
-def page_operation(operation, *, collector=False):
-    def execute(inv):
-        auth = caller_auth(inv)
-        actor = page_api_auth.authorize(auth)
-        if collector:
-            from .collector import authenticated_request
-
-            with authenticated_request(auth):
-                return {"value": operation(inv.argument("input"), actor)}
-        return {"value": operation(inv.argument("input"), actor)}
-    return execute
-
-
-HANDLERS = {
-    "ListPaperLibrary": page_operation(list_paper_library),
-    "GetPaperDetail": page_operation(get_paper_detail),
-    "GetPaperRegistrationDraft": page_operation(get_paper_registration_draft),
-    "ListRecentPaperReading": page_operation(list_recent_paper_reading),
-    "ListPaperResearchChats": page_operation(list_paper_research_chats),
-    "GetPaperReviewStatus": page_operation(get_paper_review_status),
-    "ListPaperCollectionJobs": page_operation(list_paper_collection_jobs, collector=True),
-    "GetPaperApiDocs": page_operation(get_paper_api_docs),
-    "ListPaperDeepReadProvenanceCandidates": page_operation(provenance_candidates),
-    "GetPaperDeepReadStatus": page_operation(get_paper_deep_read_status),
-    "GetPaperExperimentStatus": page_operation(get_paper_experiment_status),
-    "ListPaperCCFVenues": page_operation(list_paper_ccf_venues),
-    "ListPaperCCFYears": page_operation(list_paper_ccf_years),
-    "ListPaperCCFPapers": page_operation(list_paper_ccf_papers),
-    "CreatePaperResearchChat": page_operation(create_paper_research_chat),
-    "SelectPaperResearchChat": page_operation(select_paper_research_chat),
-    "RetryPaperResearchChat": page_operation(retry_paper_research_chat),
-    "EnrichPaperCCFEntry": page_operation(enrich_paper_ccf_entry),
-    "StartPaperReview": page_operation(start_paper_review),
-    "StartPaperExperiment": page_operation(start_paper_experiment),
-    "CreatePaperNote": page_operation(create_paper_note),
-    "DeletePaperNote": page_operation(delete_paper_note),
-    "ExtractPaperReferences": page_operation(extract_paper_references),
-    "RegisterPaperReference": page_operation(register_paper_reference),
-    "ExtractPaperFigures": page_operation(extract_paper_figures),
-    "ExplainPaperFigure": page_operation(explain_paper_figure),
-    "GeneratePaperFigure": page_operation(generate_paper_figure),
-    "DeleteGeneratedPaperFigure": page_operation(delete_generated_paper_figure),
-    "StartPaperCollection": page_operation(start_paper_collection, collector=True),
-    "DeletePaperCollectionJob": page_operation(delete_paper_collection_job, collector=True),
-    "RefreshPaperDeepReadProvenance": page_operation(refresh_deep_read_provenance),
-    "RecoverPaperDeepRead": page_operation(recover_deep_read),
-    "StartPaperDeepRead": page_operation(start_paper_deep_read),
-    "SyncPaperLibrary": page_operation(sync_paper_library),
-    "RecordPaperReaderOpen": page_operation(record_paper_reader_open),
-    "RegisterPaperFromPage": page_operation(register_paper_from_page),
-    "RegisterPaperCCFEntry": page_operation(register_paper_ccf_entry),
-    "GetPaperChatWorkspace": page_operation(get_paper_chat_workspace),
-    "PreparePaperChatWorkspace": page_operation(prepare_paper_chat_workspace),
-}

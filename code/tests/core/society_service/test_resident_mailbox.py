@@ -432,7 +432,7 @@ def test_cancel_input_ends_an_input_nothing_holds_and_leaves_held_ones(team):
     assert _waiting(resident_id) == []
 
 
-def test_cancel_input_leaves_a_finished_run_to_its_own_outcome(team):
+def test_cancel_input_leaves_a_finished_run_to_its_own_outcome(team, monkeypatch):
     """CancelInput 不把已有 Execution 的输入记成丢失
 
     运行结束后，结果要在状态锁释放后才写进输入状态；这期间输入已经不在当前工作里，看起来没有任何工作在处理。
@@ -446,6 +446,11 @@ def test_cancel_input_leaves_a_finished_run_to_its_own_outcome(team):
     repository.set_input_state(resident_id, finished, "running")
     completed_execution(resident_id, finished)
 
+    def unexpected(*args, **kwargs):
+        pytest.fail("ownership check under the state lock must not load a full execution")
+
+    from management_portal.society_service.execution_client import agent_data
+    monkeypatch.setattr(agent_data, "latest_input_execution", unexpected)
     instruction(team, "CancelInput", {"resident_id": resident_id, "message_id": finished})
     assert repository.input_state(resident_id, finished)["state"] == "running"
 

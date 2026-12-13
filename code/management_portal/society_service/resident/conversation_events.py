@@ -67,6 +67,7 @@ class ConversationEvents:
         *,
         subject_id: str = "",
         once: bool = False,
+        settling: Mapping[str, list[str]] | None = None,
     ) -> dict[str, Any] | None:
         self.ensure_conversation(connection, resident_id)
         if once and self.event_exists(connection, resident_id, event_type, subject_id):
@@ -75,11 +76,13 @@ class ConversationEvents:
             'UPDATE conversation_states SET cursor=cursor+1 WHERE resident_id=%s RETURNING cursor',
             (resident_id,),
         ).fetchone()
-        return self.append_at_cursor(connection, resident_id, row["cursor"], event_type, payload, subject_id=subject_id)
+        return self.append_at_cursor(connection, resident_id, row["cursor"], event_type, payload,
+                                     subject_id=subject_id, settling=settling)
 
     def append_at_cursor(
         self, connection: Any, resident_id: str, cursor: int, event_type: str,
         payload: Mapping[str, Any], *, subject_id: str = "",
+        settling: Mapping[str, list[str]] | None = None,
     ) -> dict[str, Any]:
         """Persist the event for a cursor advanced in this transaction."""
         occurred_at = utc_now()
@@ -101,7 +104,7 @@ class ConversationEvents:
         elif event_type == QUEUE_CHANGED:
             maintenance_store.observe_queue(connection, resident_id, payload["queue"]["items"])
         from . import unread as resident_unread
-        resident_unread.project_event(self.repository, connection, event)
+        resident_unread.project_event(self.repository, connection, event, settling=settling)
         return event
 
     def execution_settings_changed(
@@ -268,13 +271,17 @@ class ConversationEvents:
             elif event["event_type"] == INPUT_STATE_CHANGED and isinstance(payload.get("input_state"), Mapping):
                 if payload["input_state"].get("state") in TERMINAL_INPUT_STATES:
                     inputs.add(str(payload["input_state"].get("message_id") or ""))
-        finals = self.agent_data.chat_final_replies_many(
-            {resident_id: sorted(inputs) for resident_id, (_messages, inputs) in wanted.items() if inputs},
-        )
+        finished = {resident_id: sorted(inputs) for resident_id, (_, inputs) in wanted.items() if inputs}
+        finals = self.agent_data.chat_final_replies_many(finished) if finished else {}
+        # Relay pages can contain multiple Residents and a Fork can share
+        # message IDs with its source. Always key occurrences by both IDs.
+        requested = [(resident_id, message_id) for resident_id, (ids, _) in wanted.items()
+                     for message_id in sorted(ids)]
+        stored = self.agent_data.trace_chat_messages_many(requested) if requested else {}
         found: dict[str, tuple[dict[str, dict[str, Any]], dict[str, tuple[str, str]]]] = {}
-        for resident_id, (message_ids, _inputs) in wanted.items():
-            stored = self.agent_data.trace_chat_messages(resident_id, sorted(message_ids)) if message_ids else {}
-            messages = {message_id: message_from_storage(message) for message_id, message in stored.items()}
+        for resident_id, (message_ids, _) in wanted.items():
+            messages = {mid: message_from_storage(stored[resident_id, mid])
+                        for mid in sorted(message_ids) if (resident_id, mid) in stored}
             self.repository.messages.project_question_closures(resident_id, messages.values())
             resident_domain_port.project_messages(resident_id, list(messages.values()), repository=self.repository)
             found[resident_id] = (messages, finals.get(resident_id, {}))

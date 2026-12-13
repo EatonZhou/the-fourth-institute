@@ -37,6 +37,17 @@ class LineageCatalog:
     def listing_records(self, lineage_ids: list[str] | None = None) -> list[dict[str, Any]]:
         return self.state_store.lineage_listing_records(lineage_ids)
 
+    def team_records(self, project_ids: list[str]) -> list[dict[str, Any]]:
+        """Read only project team fields. Graphs follow the caller's visibility filter."""
+        if not project_ids:
+            return []
+        with self.state_store.database.read() as connection:
+            return [dict(row) for row in connection.execute(
+                "SELECT lineage_id, project_id, title, leader_resident_id, is_project_entry "
+                "FROM lineages WHERE project_id=ANY(%s) AND lineage_membership IS DISTINCT FROM 'personal' "
+                "ORDER BY lineage_id", (project_ids,),
+            )]
+
     def resident_counts(self, lineage_ids: list[str]) -> dict[str, int]:
         return self.state_store.lineage_resident_counts(lineage_ids)
 

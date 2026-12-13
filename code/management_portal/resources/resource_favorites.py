@@ -26,14 +26,9 @@ def storage_key(address):
 def addresses(actor):
     if not actor:
         raise PermissionError('需要登录后操作收藏')
-    result = presentation_store.favorite_ids(actor, 'resource')
-    for surface in (*SHARED_SURFACES, 'lineage'):
-        for value in presentation_store.favorite_ids(actor, surface):
-            if surface == 'lineage':
-                if not value.startswith('lineage:'):
-                    continue
-                value = value.split(':', 1)[1]
-            result.append(value)
+    groups = presentation_store.favorite_groups(actor, ('resource', *SHARED_SURFACES, 'lineage'))
+    result = [value for surface, items in groups.items() if surface != 'lineage' for value in items]
+    result.extend(value.removeprefix('lineage:') for value in groups['lineage'] if value.startswith('lineage:'))
     return list(dict.fromkeys(result))
 
 
@@ -46,7 +41,7 @@ def set_favorite(actor, address, favorite, reference):
     if favorite:
         reference(address, actor)
     surface, target = storage_key(address)
-    presentation_store.set_favorite(actor, surface, target, favorite)
+    presentation_store.set_favorite(actor, surface, target, favorite, return_ids=False)
     return {'address': address, 'favorite': favorite}
 
 

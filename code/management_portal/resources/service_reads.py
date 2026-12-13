@@ -39,7 +39,7 @@ def resolve(
     return _resolve_parsed(service, parsed, actor)
 
 
-def _resolve_parsed(service, parsed, actor):
+def _resolve_parsed(service, parsed, actor, **options):
     if parsed.resource_type in FILE_REFERENCE_KEYS.values() and parsed.suffix and parsed.suffix[0] == "file":
         return _resolve_file(service, parsed, actor=actor)
     service._ensure_resolvers(parsed.resource_type)
@@ -49,6 +49,7 @@ def _resolve_parsed(service, parsed, actor):
         resolver.resolve(
             parsed.value,
             actor=str(actor or ""),
+            **options,
         ),
     )
     service._access.authorize_read(resolved, actor=str(actor or ""))
@@ -126,6 +127,11 @@ def list_files(service: "ResourceService", address, *, actor="", cursor=None, li
 
 @contextmanager
 def _content_resolution(service, parsed, address, actor):
+    if parsed.resource_type == "lineage" and parsed.suffix and parsed.suffix[0] == "program":
+        # Authorize the address first. The reader gets both metadata and
+        # content from one version of the program, after authorization.
+        yield _resolve_parsed(service, parsed, actor, for_content=True)
+        return
     if parsed.resource_type not in MUTABLE_RESOURCE_TYPES:
         yield service.resolve(address, actor=actor)
         return
@@ -281,6 +287,16 @@ def reference(
             indexed = service.get(parsed.root_id, actor=actor)
         except (KeyError, RuntimeError, ValueError):
             indexed = {}
+    return _reference_payload(service, parsed, resolved, indexed, actor)
+
+
+def lineage_reference(service, parsed, record, actor):
+    """Format an already authorized Lineage root from this request's discovery batch."""
+    resolved = {"address": parsed.value, "record": record, "target_kind": "lineage"}
+    return _reference_payload(service, parsed, resolved, record, actor)
+
+
+def _reference_payload(service, parsed, resolved, indexed, actor):
     candidate = (
         dict(resolved.get("record"))
         if isinstance(resolved.get("record"), Mapping)

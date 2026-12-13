@@ -215,7 +215,7 @@ def test_question_card_approval_shares_receipt_and_prevents_resurrection_via_req
     _scheme, engine, _instance = permission_system.active().current()
     staged = temp.issue_prepared(
         engine, _scheme, issuer="lender", recipient=RESIDENT, a="@contributor", resource=RESOURCES[0],
-        message_id=MESSAGE, input_prepared=lambda r, m, i: (r, m, i) == (RESIDENT, MESSAGE, "lender"),
+        message_id=MESSAGE, input_prepared=lambda r, m, i, connection: (r, m, i) == (RESIDENT, MESSAGE, "lender"),
     )
     with grants.store.transaction() as connection:
         activated = permission_system.activate_approved_task_credentials(

@@ -190,6 +190,7 @@ def test_collaboration_provider_exposes_only_identity_content(tmp_path, monkeypa
             "resource_id": resource_id, "resource_type": resource_type,
             "title": "Content fixture", "attributes": {"status": "active"},
         })
+    from management_portal.society_service.lineage import reads as lineage_reads
     fake = SimpleNamespace(
         resident=SimpleNamespace(get_resident_resource_projection=lambda selected: {
             "schema": "resident.v1", "resource_id": selected,
@@ -198,6 +199,7 @@ def test_collaboration_provider_exposes_only_identity_content(tmp_path, monkeypa
             "schema": "lineage.v1", "resource_id": selected,
         }),
     )
+    monkeypatch.setattr(lineage_reads, "get_lineage_resource_projection", fake.lineage.get_lineage_resource_projection)
     monkeypatch.setattr(society_service, "get_society_service", lambda: fake)
 
     service = _resource_service(tmp_path, records, descriptors=descriptors)
@@ -234,6 +236,8 @@ def test_collaboration_content_delegates_to_society_service(monkeypatch, subtest
                         }
                     ),
                 )
+                from management_portal.society_service.lineage import reads as lineage_reads
+                monkeypatch.setattr(lineage_reads, "get_lineage_resource_projection", fake.lineage.get_lineage_resource_projection)
                 monkeypatch.setattr(society_service, "get_society_service", lambda: fake)
 
                 data, content_type, resolved = collaboration._read_content(

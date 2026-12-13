@@ -39,7 +39,7 @@ def unread(actor='sample_admin'):
 
 
 @pytest.mark.parametrize('outcome', ['completed', 'failed', 'cancelled'])
-def test_offline_result_persists_for_sender_and_read_survives_event_replay(chat, outcome):
+def test_offline_result_persists_for_sender_and_read_survives_event_replay(chat, outcome, monkeypatch):
     """Resident 用户未读布尔记录
 
     test_offline_result_persists_for_sender_and_read_survives_event_replay
@@ -52,7 +52,16 @@ def test_offline_result_persists_for_sender_and_read_survives_event_replay(chat,
     if outcome == 'completed':
         say(chat, 'reply', 'agent', reply_to_message_id='request')
         assert not unread()
+    lookups = []
+    lookup = chat.agent_data.chat_final_replies_many
+
+    def replies(requests):
+        lookups.append(requests)
+        return lookup(requests)
+
+    monkeypatch.setattr(chat.agent_data, "chat_final_replies_many", replies)
     chat.set_input_state(RESIDENT, 'request', outcome)
+    assert lookups == [{RESIDENT: ["request"]}]
     assert unread() and not unread('CASE-A')
     # A fresh process/database handle sees the same persisted flag.
     receipts._database.cache_clear()
@@ -260,3 +269,29 @@ def test_notifiable_probe_widens_past_control_receipts_and_preserves_late_comple
     say(chat, "late-reply", "agent", reply_to_message_id=ids[0])
     chat.set_input_state(RESIDENT, ids[0], "completed", updated_at="2026-10-21T10:00:00Z")
     assert chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})[RESIDENT]["message_id"] == ids[0]
+
+
+def test_notifiable_fallback_releases_snapshot_and_rechecks_all_requested_inputs(chat, monkeypatch):
+    ids = [f"outcome-{i}" for i in range(14)]
+    for i, mid in enumerate(ids):
+        say(chat, mid)
+        chat.set_input_state(RESIDENT, mid, "completed", updated_at=f"2026-10-20T10:00:{i:02d}Z")
+    say(chat, "early-reply", "agent", reply_to_message_id=ids[1])
+    db = chat.state_store.database
+    calls = []
+    probe = chat.inputs._latest_notifiable
+
+    def check(values, **kwargs):
+        assert db._current_connection() is None
+        calls.append([value["message_id"] for value in values[RESIDENT]])
+        result = probe(values, **kwargs)
+        if not result and len(calls) == 1:
+            # While Execution checks answers, the newest input can itself
+            # gain an answer. The wider read must consider that input again.
+            say(chat, "late-reply", "agent", reply_to_message_id=ids[-1])
+        return result
+
+    monkeypatch.setattr(chat.inputs, "_latest_notifiable", check)
+    result = chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})
+    assert result[RESIDENT]["reply_message_ids"] == ["late-reply"]
+    assert len(calls) == 2 and len(calls[0]) < len(ids) and set(calls[1]) == set(ids)

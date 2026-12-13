@@ -1562,6 +1562,42 @@ def test_release_role_preflights_busy_and_preserves_other_references(store, reso
     assert store.get(APP, 'alice')['bindings']['main']['residents'] == {'another-item': RESIDENT}
 
 
+def test_release_roles_preflights_the_whole_batch_before_any_deletion(store, resources, monkeypatch):
+    other = "resident_123456abcdef"
+    fake_team(monkeypatch, [{"id": RESIDENT}, {"id": other}])
+    app = store.get(APP, "alice")
+    roles = {"coordinator": RESIDENT, "reviewer": other}
+    app["bindings"]["main"]["residents"] = roles
+    store.update(APP, {"bindings": app["bindings"]}, "alice", app["revision"])
+    calls, deleted = [], []
+
+    def check(actor, name, args):
+        assert name == "ListResidentStates" and args["include_viewer_state"] is False
+        calls.append(set(args["resident_ids"]))
+        return {"states": [{"resident_id": other, "state": {"work_state": "idle"}}]}
+
+    monkeypatch.setattr(service, "isa", check)
+    monkeypatch.setattr(service.resident_handoff, "release_resident",
+                        lambda **kw: deleted.append(kw["resident_id"]))
+    with pytest.raises(ProjectionError, match="无法确认"):
+        service.ProjectionService(store).release_roles(app, "alice", roles)
+    assert calls == [{RESIDENT, other}]
+    assert not deleted
+    assert store.get(APP, "alice")["bindings"]["main"]["residents"] == roles
+
+
+def test_release_does_not_publish_an_identical_draft_without_a_removed_slot(store, resources, monkeypatch):
+    store.publish(APP, 'alice', 1)
+    app = store.get(APP, 'alice')
+    store.update(APP, {"title": app["title"]}, 'alice', 1)
+    forgotten = []
+    monkeypatch.setattr(service.resident_handoff, "forget_resident_associations", forgotten.append)
+    with pytest.raises(ProjectionError, match="未发布修改"):
+        service.ProjectionService(store).release_roles(app, "alice", {"missing": "resident_123456abcdef"})
+    assert store.get(APP, 'alice')["published_revision"] == 1
+    assert not forgotten
+
+
 def test_release_role_recovers_interrupted_publication(store, resources, monkeypatch):
     """释放角色时发布中断，重试后完成并从已发布版本中移除绑定
 
@@ -1570,7 +1606,8 @@ def test_release_role_recovers_interrupted_publication(store, resources, monkeyp
     fake_team(monkeypatch, nodes)
     def invoke(actor, name, args, **kwargs):
         if name == 'ListResidentStates':
-            return {'states': [{'state': {'work_state': 'idle'}}]}
+            return {'states': [{'resident_id': rid, 'state': {'work_state': 'idle'}}
+                               for rid in args['resident_ids']]}
         if name == 'DeleteResident':
             nodes.clear()
         return {}

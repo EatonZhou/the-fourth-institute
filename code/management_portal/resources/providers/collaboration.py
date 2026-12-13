@@ -38,16 +38,8 @@ def _resolution(service: "ResourceService", address: object, **context: Any):
             "program_suffix": suffix,
             "portal_url": f"{portal_url_for_address(root_id)}&program_item={item_id}",
         })
-        if not resolved["exists"]:
-            return resolved
-        projection = society().lineage_program_projection(
-            root_id, suffix,
-        )
-        item = projection["item"]
-        resolved["exists"] = item is not None
-        if item is not None:
-            resolved["title"] = str(item.get("title") or item_id)
-            resolved["summary"] = str(item.get("kind") or namespace)
+        if resolved["exists"] and not context.get("for_content"):
+            _program_item(resolved)
         return resolved
 
     parts = folder_files.file_parts(suffix) if root_id.startswith(("resident_", "lineage_")) else None
@@ -90,6 +82,16 @@ def _folder_file(service: "ResourceService", address: str, root_id: str, parts: 
     return folder_files.describe(resolved, _folder_root(resolved), parts, hide=True)
 
 
+def _program_item(resolved):
+    payload = society().lineage_program_projection(resolved["root_id"], resolved["program_suffix"])
+    item = payload["item"]
+    resolved["exists"] = item is not None
+    if item is not None:
+        resolved["title"] = str(item.get("title") or payload["item_id"])
+        resolved["summary"] = str(item.get("kind") or payload["namespace"])
+    return payload
+
+
 def _read_content(resolved: dict[str, Any], **context: Any):
 
     # ResourceService has already authorized this root address.  SocietyService
@@ -102,9 +104,7 @@ def _read_content(resolved: dict[str, Any], **context: Any):
     if resolved.get("program_suffix"):
         if not resolved.get("exists"):
             raise KeyError(resolved["address"])
-        payload = society().lineage_program_projection(
-            resource_id, resolved["program_suffix"],
-        )
+        payload = _program_item(resolved)
         if payload["item"] is None:
             raise KeyError(resolved["address"])
     elif resource_type == "resident":

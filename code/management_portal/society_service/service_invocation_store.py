@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.portal.database import portal_database
 from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA, ServiceInvocationConflict
-from management_portal.resources.semantic_search_store import fence_unprepared, invocation_state
+from management_portal.resources.semantic_search_jobs import SearchRun
 from . import service_invocation_storage as storage, service_invocation_tasks as tasks
 
 
@@ -67,7 +67,7 @@ class ServiceInvocationStore:
 
     def _set_fence_reason(self, connection, key, record, reason, *, error=""):
         if record is None:
-            return fence_unprepared(connection,*key,reason,error)
+            return SearchRun(*key).stop_unprepared(connection, failed=reason == "failed", error=error)
         # First termination wins.
         previous = self._fence(connection, key, record or {})
         reason = previous or reason
@@ -79,18 +79,13 @@ class ServiceInvocationStore:
         return reason
 
     def _projection_fields(self, connection, key, record, *, lock=False):
-        head = invocation_state(connection, *key[:3],lock=lock)
+        status = SearchRun(*key).invocation_status(connection, lock=lock)
         fence = self._fence(connection, key, record)
-        if not fence:
-            if not head:
-                fence = "deleted"
-            elif head["generation"] != key[3] and record.get("status") != "completed":
-                fence = "superseded"
-            elif head["state"] == "failed":
-                fence = "failed"
-            elif head["cancel_requested_at"] or head["state"] == "cancelled":
-                fence = "cancelled"
-        return {"is_current_generation": bool(head and head["generation"] == key[3] and fence != "deleted"),
+        if not fence and status in ("deleted", "failed", "cancelled", "superseded"):
+            # A later generation's failure or cancellation cannot rewrite completed history.
+            if status != "superseded" or record.get("status") != "completed":
+                fence = status
+        return {"is_current_generation": status not in ("deleted", "superseded") and fence != "deleted",
                 "fenced": bool(fence), "fence_reason": fence}
 
     def _project(self, connection, key, record):
@@ -137,10 +132,7 @@ class ServiceInvocationStore:
                 if existing["plan_fingerprint"] != record["plan_fingerprint"]:
                     raise ServiceInvocationConflict("search generation batch plan changed")
                 return self._project(connection, key, existing)
-            if self._fence(connection, key, record):
-                raise ServiceInvocationConflict("search run was fenced before preparation")
-            head = invocation_state(connection, *key[:3], lock=True)
-            if not head or key[3] != head["generation"] or head["cancel_requested_at"] or head["state"] in {"failed","cancelled"}:
+            if SearchRun(*key).invocation_status(connection, lock=True) not in ("queued", "running"):
                 raise ServiceInvocationConflict("search run was fenced before preparation")
             previous = connection.execute('SELECT generation FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation<%s', key).fetchall()
             for row in previous:

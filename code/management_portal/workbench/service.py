@@ -317,15 +317,18 @@ class ProjectionService:
                 published = self.store.get(app['workbench_id'], actor, published=True)
                 import copy
                 expected = copy.deepcopy(published)
+                removed = set()
                 for binding in expected['bindings'].values():
-                    binding['residents'] = {role: rid for role, rid in binding.get('residents', {}).items()
-                                            if roles.get(role) != rid or rid in retain}
+                    residents = binding.get('residents', {})
+                    for role, rid in roles.items():
+                        if residents.get(role) == rid and rid not in retain:
+                            removed.add(residents.pop(role))
                 # Recover only our interrupted binding publication. A user's
                 # unrelated draft must never be published as a side effect.
-                if all(expected.get(field) == app.get(field) for field in DEFINITION_FIELDS):
+                if removed and all(expected.get(field) == app.get(field) for field in DEFINITION_FIELDS):
                     self.publish(app['workbench_id'], actor, app['revision'])
                     remaining = {rid for b in app['bindings'].values() for rid in b.get('residents', {}).values()}
-                    released = set(roles.values()) - retain - remaining
+                    released = removed - remaining
                     for rid in released:
                         resident_handoff.forget_resident_associations(rid)
                     return released
@@ -337,18 +340,25 @@ class ProjectionService:
             kept = {rid for binding in bindings.values() for role, rid in binding.get('residents', {}).items()
                     if roles.get(role) != rid or rid in retain}
             targets = {rid: bindings[alias]['lineage_id'] for alias, _, rid in selected if rid not in kept}
-            graphs = {lid: lineage_graph(actor, lid) for lid in set(targets.values())}
+            membership = {lid: members(lineage_graph(actor, lid)) for lid in set(targets.values())}
+            present = [rid for rid, lid in targets.items() if rid in membership[lid]]
+            if present:
+                states = isa(actor, 'ListResidentStates', {
+                    'resident_ids': present, 'include_viewer_state': False,
+                })['states']
+                # The response omits inaccessible members. No deletion is
+                # allowed until every visible graph target has an idle state.
+                if (len(states) != len(present)
+                        or {item.get('resident_id') for item in states} != set(present)):
+                    raise ProjectionError('projection.resident_busy', '无法确认全部 Resident 的工作状态，请稍后重试删除', 409)
+                for item in states:
+                    state = item['state']
+                    if state.get('work_state') not in {'idle', 'closed'} or state.get('queued_count') or state.get('waiting_count'):
+                        rid = item["resident_id"]
+                        raise ProjectionError('projection.resident_busy', f'Resident 仍在工作，请稍后重试删除：{rid}', 409)
             for rid, lid in targets.items():
-                if rid not in members(graphs[lid]):
-                    continue
-                found = isa(actor, 'ListResidentStates', {'resident_ids': [rid], 'include_viewer_state': False})['states']
-                state = found[0]['state'] if found else {}
-                if state.get('work_state') not in {'idle', 'closed'} or state.get('queued_count', 0) or state.get('waiting_count', 0):
-                    raise ProjectionError('projection.resident_busy', f'Resident 仍在工作，请稍后重试删除：{rid}', 409)
-            from management_portal.society_service.resident.handoff import release_resident
-            for rid, lid in targets.items():
-                release_resident(actor=actor, resident_id=rid, lineage_id=lid, forget_associations=False,
-                                 preserve_paths=preserve_paths)
+                resident_handoff.release_resident(actor=actor, resident_id=rid, lineage_id=lid,
+                                                 forget_associations=False, preserve_paths=preserve_paths)
             was_published = app.get('published_revision') == app['revision']
             for alias, role, _ in selected:
                 del bindings[alias]['residents'][role]
@@ -504,7 +514,7 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
 最终回复使用自然语言；结构化页面定义只通过上述 Workbench 指令提交。"""
         return fit_prompt(render, snapshots)
 
-    def save_generation_result(self, app_id: str, payload: dict, resident_id: str) -> dict:
+    def save_generation_result(self, app_id: str, payload: dict, resident_id: str, *, on_saved=None) -> dict:
         allowed = {"job_id", "base_revision", "title", "description", "html", "manifest", "panels", "application"}
         unknown = set(payload) - allowed
         if unknown:
@@ -527,7 +537,8 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                 raise ProjectionError("projection.generation_target", "生成任务与目标工作台不匹配", 409)
             if expected_revision != job.get("base_revision"):
                 raise ProjectionError("projection.conflict", "提交基线与生成任务不一致", 409)
-            self.store.require_write(self.store.get(app_id, resident_id), resident_id)
+            current = self.store.get(app_id, resident_id)
+            self.store.require_write(current, resident_id)
             receipt = job.get("save_receipt")
             if receipt:
                 if receipt.get("payload_hash") != payload_hash:
@@ -538,7 +549,6 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
             pending = job.get("pending_save")
             if pending and (pending.get("payload_hash") != payload_hash or pending.get("saved_by") != resident_id):
                 raise ProjectionError("projection.generation_replay", "生成任务已有不同的待确认页面结果", 409)
-            current = self.store.get(app_id, resident_id)
             replayed = bool(
                 pending
                 and current["revision"] == expected_revision + 1
@@ -567,7 +577,11 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
             job.pop("pending_save", None)
             job["save_receipt"] = receipt
             self._save_active_generation(job)
-            return dict(receipt)
+        # A recovered write still needs its first notification. Replaying
+        # an already committed receipt above must not trigger another refresh.
+        if on_saved is not None:
+            on_saved()
+        return dict(receipt)
 
     def save_reverse_plan(self, app_id: str, payload: dict, resident_id: str) -> dict:
         if set(payload) != {"job_id", "plan"}:

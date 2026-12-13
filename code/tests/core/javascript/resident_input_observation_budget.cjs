@@ -32,7 +32,23 @@ const drain = async () => { for(let i=0;i<5;i++) await new Promise(r=>setImmedia
  denied=true;await watch.load();assert.equal(updates.at(-1).error.status,403,'explicit target denial is not idle');
  denied=false;state='failed';w.dispatchEvent(new w.Event('focus'));await drain();
  assert.equal(updates.at(-1).input_state.state,'failed','focus restores authoritative read after error');
+ const burst=()=>w.dispatchEvent(new w.CustomEvent('portal:change',{detail:{
+   resident_changes:{r:['projection']},
+   resident_events:Array.from({length:12},(_,i)=>({resident_id:'r',cursor:10+i,event_type:'resident.queue.changed'})),
+ }}));
+ const count=reads;
+ burst(); await drain();
+ assert.equal(reads-count,1,'a projection plus queued changes in one envelope needs one authoritative read');
+ let hidden=true;
+ Object.defineProperty(w.document,'hidden',{get:()=>hidden});
+ const visibility=()=>w.document.dispatchEvent(new w.Event('visibilitychange'));
+ visibility();burst();send(25,'resident.queue.changed');await drain();
+ assert.equal(reads-count,1,'hidden observers do not read on another tab’s events');
+ hidden=false;visibility();await drain();
+ assert.equal(reads-count,2,'one authority check on resume');
+ send(26,'resident.queue.changed');
  w.dispatchEvent(new w.Event('portal:identity-changed'));await drain();assert.equal(updates.at(-1).error.name,'AbortError');assert.equal(interest,0);
+ assert.equal(reads-count,2,'no queued read crosses identity');
  watch.destroy();const before=reads;send(6,'resident.queue.changed');await drain();assert.equal(reads,before);
  console.log(JSON.stringify({cold_chat_reads:0,cold_input_reads:1,shared_streams:1,group_gap_reconnect_identity:true}));
  w.close();

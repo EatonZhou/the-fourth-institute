@@ -38,9 +38,7 @@ def archives(actor: str, paper_id: str = "", *, owner=None) -> list[dict]:
         get_resource_service().get(paper_id, actor=actor)
     with presentation_store.database().read() as connection:
         names = presentation_store.association_keys(connection, target, "paper-archives")
-        saved = {row[0] for row in connection.execute(
-            "SELECT surface FROM favorites WHERE actor=%s AND target_id=%s", (target, paper_id),
-        )} if paper_id else set()
+        saved = presentation_store.favorite_surfaces(connection, target, paper_id) if paper_id else set()
     return [{"name": name, "saved": _surface(name) in saved} for name in (["", *names] if target == actor else names)]
 
 
@@ -49,8 +47,6 @@ def create_archive(actor: str, name: str, *, owner=None):
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
         raise ValueError("Archive name must contain 1–80 characters")
     name = name.strip()
-    if not actor:
-        raise PermissionError("authenticated actor required")
     with presentation_store.database().transaction("paper-archives:" + target) as connection:
         presentation_store.write_association(connection, target, "paper-archives", name, {}, mode="create")
     return {"name": name}
@@ -82,7 +78,7 @@ def set_favorite(actor: str, paper_id: str, favorite: bool, archive: str = '', *
     if archive:
         _update_membership(target, archive, paper_id, favorite)
     else:
-        presentation_store.set_favorite(actor, _surface(archive), paper_id, favorite)
+        presentation_store.set_favorite(actor, _surface(archive), paper_id, favorite, return_ids=False)
     return {"paper_id": paper_id, "favorite": favorite}
 
 

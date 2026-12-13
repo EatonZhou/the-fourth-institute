@@ -349,3 +349,58 @@ def test_relay_compaction_and_retention_keep_permanent_events(repository):
         pending = changes.page(connection, "conversation", database.schema, after=0)
         assert [item[0] for item in pending.items] == [resident_id]
     assert repository.events_after(resident_id, 0)["events"] == events
+
+
+def test_event_page_shares_one_trace_read_across_residents_and_skips_empty_probes(repository, monkeypatch):
+    a, b = "resident_111111111111", "resident_222222222222"
+    shared = message(1)["message_id"]
+    for resident in (a, b):
+        repository.append_message(resident, {**message(1), "content_parts": [{"type": "text", "text": resident}]})
+    calls = []
+    read = repository.agent_data.trace_chat_messages_many
+
+    def batch(requests):
+        calls.append(requests)
+        return read(requests)
+
+    def unexpected(*args):
+        pytest.fail("A page with no terminal inputs must not query final replies")
+
+    monkeypatch.setattr(repository.agent_data, "chat_final_replies_many", unexpected)
+    monkeypatch.setattr(repository.agent_data, "trace_chat_messages_many", batch)
+    events = [{"resident_id": rid, "event_type": resident_conversation_records.MESSAGE_UPDATED,
+               "payload": {"message": {"message_id": mid}}}
+              for rid, mid in [(a, shared), (b, shared), (a, shared), (b, "missing")]]
+    hydrated = repository.hydrate_events(events)
+    assert len(calls) == 1 and len(calls[0]) == 3
+    assert [event["payload"]["message"]["content_parts"][0]["text"] for event in hydrated[:3]] == [a, b, a]
+    assert hydrated[-1]["payload_omitted"] and "payload" not in hydrated[-1]
+    assert repository.hydrate_events([]) == []
+    assert len(calls) == 1
+
+
+def test_history_and_permission_checks_release_society_connection_before_execution(repository, monkeypatch):
+    from management_portal.society_service.resident import policy_facts
+
+    rid = "resident_111111111111"
+    request = message(2)
+    mid = request["message_id"]
+    repository.append_message(rid, request)
+    repository.set_input_state(rid, mid, "running")
+    calls = []
+    db = repository.state_store.database
+    for name in ("chat_final_replies_many", "input_work_states"):
+        method = getattr(repository.agent_data, name)
+
+        def check(*args, _name=name, _method=method, **kwargs):
+            assert db._current_connection() is None
+            calls.append(_name)
+            return _method(*args, **kwargs)
+
+        monkeypatch.setattr(repository.agent_data, name, check)
+    assert policy_facts.is_resident_input_open(rid, mid)
+    assert not policy_facts.is_resident_input_open(rid, "absent")
+    assert not calls
+    page = repository.messages_page(rid, "100")
+    assert page["input_states"][0]["message_id"] == mid
+    assert calls == ["input_work_states"]

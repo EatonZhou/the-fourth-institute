@@ -297,7 +297,7 @@ def test_sections_and_pins_share_read_authority_without_changing_unread(isolated
         assert not any(entry["pinned"] for entry in index.decorate_entries(entries, read_state.load("sample_admin"))["entries"])
 
 
-def test_pin_limit_is_atomic_and_disappeared_targets_release_their_slot(isolated_portal_case):
+def test_pin_limit_is_atomic_and_disappeared_targets_release_their_slot(isolated_portal_case, monkeypatch):
     """置顶数量上限原子执行且消失条目释放名额
 
     :importance: P1
@@ -309,12 +309,23 @@ def test_pin_limit_is_atomic_and_disappeared_targets_release_their_slot(isolated
         assert not read_state.set_pinned("CASE-A", "resident:0", True)
         with pytest.raises(ValueError, match="50"):
             read_state.set_pinned("CASE-A", "resident:overflow", True)
-        # The Inbox page releases pins whose targets left the authorized page (web_inbox).
-        from management_common.state import reads as state_reads
-        with state_reads.database().transaction(state_reads.actor_key("CASE-A")) as connection:
-            state_reads.release_pins(connection, "CASE-A", {"resident:0"})
-        read_state.set_pinned("CASE-A", "resident:overflow", True)
-        assert read_state.load("CASE-A")["pinned_keys"] == ["resident:0", "resident:overflow"]
+        def failed(*args, **kwargs):
+            raise RuntimeError("source down")
+
+        monkeypatch.setattr(index, "build_entries", failed)
+        with pytest.raises(RuntimeError, match="source down"):
+            web_isa._apply_conversation_marks("CASE-A", "resident:overflow", pinned=True)
+        assert len(read_state.load("CASE-A")["pinned_keys"]) == 50
+
+        def refreshed(actor, *, resident_ids):
+            assert len(resident_ids) == 50
+            read_state.set_pinned(actor, "resident:1", False)
+            read_state.set_pinned(actor, "resident:1", True)
+            return [item("resident:0")]
+
+        monkeypatch.setattr(index, "build_entries", refreshed)
+        web_isa._apply_conversation_marks("CASE-A", "resident:overflow", pinned=True)
+        assert read_state.load("CASE-A")["pinned_keys"] == ["resident:0", "resident:1", "resident:overflow"]
 
 
 def test_old_pins_are_in_page_one_and_not_repeated_on_later_pages(monkeypatch, isolated_portal_case):
@@ -338,7 +349,13 @@ def test_old_pins_are_in_page_one_and_not_repeated_on_later_pages(monkeypatch, i
         assert [entry["key"] for entry in first["entries"]] == [old["key"], new["key"]]
         assert web_inbox._agent_conversation_payload("CASE-A", page_size=1, page_token="next")["entries"] == []
         monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "build_entries", lambda actor, resident_ids: [])
-        web_inbox._agent_conversation_payload("CASE-A", page_size=1)
+        snapshot = read_state.load("CASE-A")
+        partial = web_inbox._agent_conversation_payload("CASE-A", page_size=1)
+        assert [entry["key"] for entry in partial["entries"]] == [new["key"]]
+        assert read_state.load("CASE-A") == snapshot
+        from management_common.state import reads
+        with reads.database().transaction(reads.actor_key("CASE-A")) as connection:
+            reads.forget_conversation(connection, old["key"])
         assert read_state.load("CASE-A")["pinned_keys"] == []
 
 

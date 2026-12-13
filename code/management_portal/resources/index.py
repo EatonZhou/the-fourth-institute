@@ -44,6 +44,8 @@ class ResourceIndex(Protocol):
         **kwargs: Any,
     ) -> dict[str, Any]: ...
 
+    def internal_candidates(self, resource_type: str, identifiers: set[str]) -> list[dict[str, Any]]: ...
+
     def get_resource(
         self,
         resource_id: str,

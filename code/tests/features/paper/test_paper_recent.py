@@ -20,6 +20,7 @@ def owner(monkeypatch):
     get = mock.Mock(return_value={"resource_id": ONE})
     monkeypatch.setattr(paper_recent, "get_resource_service", lambda: SimpleNamespace(get=get))
     monkeypatch.setattr(paper_recent, "is_deleted", lambda identifier: False)
+    monkeypatch.setattr(paper_recent, "deleted_resource_keys", lambda keys: set())
     calls = []
     def batch(ids, *, actor):
         calls.append((list(ids), actor))
@@ -60,6 +61,7 @@ def test_unreadable_deleted_favorites_and_tied_order(owner, monkeypatch):
     presentation_store.set_favorite("alice", "paper", ONE, False)
     assert len(paper_recent.list_recent({}, actor="alice")["papers"]) == 3
     monkeypatch.setattr(paper_recent, "is_deleted", lambda identifier: identifier == THREE)
+    monkeypatch.setattr(paper_recent, "deleted_resource_keys", lambda keys: set(keys) & {("paper", THREE)})
     monkeypatch.setattr(paper_recent, "resource_index_papers_by_ids",
                         lambda ids, actor: [{"id": i} for i in ids if i != TWO])
     result = paper_recent.list_recent({"limit": 1}, actor="alice")
@@ -177,3 +179,27 @@ def test_real_signed_cookie_switch_rejects_old_page_without_writes(owner, monkey
         owner[0].assert_called_with(ONE, actor="bob")
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=3)
+
+
+def test_recent_reads_only_page_membership_and_deletion_state(owner, monkeypatch):
+    _, index_calls = owner
+    ids = [f"paper_{i:012x}" for i in range(50)]
+    with presentation_store.database().transaction("recent:alice") as connection:
+        for key in ids:
+            presentation_store.touch_association(connection, "alice", paper_recent.NAMESPACE, key)
+    presentation_store.set_favorite("alice", "paper", ids[-1], True)
+    presentation_store.set_favorite("bob", "paper", ids[-2], True)
+    batches = []
+
+    def deleted(keys):
+        batches.append(list(keys))
+        return {("paper", ids[0])}
+
+    monkeypatch.setattr(paper_recent, "deleted_resource_keys", deleted)
+    monkeypatch.setattr(paper_recent, "is_deleted", mock.Mock(side_effect=AssertionError("single delete lookup")))
+    monkeypatch.setattr(presentation_store, "favorite_ids", mock.Mock(side_effect=AssertionError("all favorites")))
+    rows = paper_recent.list_recent({}, actor="alice")["papers"]
+    assert len(rows) == 49
+    assert [p["id"] for p in rows if p["favorite"]] == [ids[-1]]
+    assert len(batches) == 1 and len(batches[0]) == 50
+    assert len(index_calls) == 1 and len(index_calls[0][0]) == 49

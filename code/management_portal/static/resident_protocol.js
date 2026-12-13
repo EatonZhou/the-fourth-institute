@@ -231,6 +231,7 @@
   }
 
   let activeStreams = 0;
+  let streamsPaused = false;
   function handlePortalReady(event) {
     for (const store of [...stores.values()]) {
       if (store.streamStarted) store.onPortalReady(event);
@@ -247,16 +248,19 @@
   function handlePortalChange(event) {
     const detail = event?.detail || {};
     if (detail.snapshot_required) {
-      for (const store of [...stores.values()]) {
-        if (store.streamStarted) store.onPortalChange(event);
-      }
+      handlePortalReady(event);
       return;
     }
-    const residentIds = new Set(
-      (Array.isArray(detail.resident_events) ? detail.resident_events : [])
-        .map(item => String(item?.resident_id || "").trim())
-        .filter(Boolean),
-    );
+    // Partition once in arrival order. Neither a Chat nor an input observer
+    // needs to walk the events for every other Resident in the envelope.
+    const byResident = new Map();
+    for (const item of Array.isArray(detail.resident_events) ? detail.resident_events : []) {
+      const id = String(item?.resident_id || "").trim();
+      if (!stores.get(id)?.streamStarted) continue;
+      if (!byResident.has(id)) byResident.set(id, []);
+      byResident.get(id).push(item);
+    }
+    const residentIds = new Set(byResident.keys());
     for (const [residentId, scopes] of Object.entries(detail.resident_changes || {})) {
       if (Array.isArray(scopes) && (scopes.includes("identity") || scopes.includes("projection"))) {
         residentIds.add(residentId);
@@ -271,14 +275,20 @@
     }
     for (const residentId of residentIds) {
       const store = stores.get(residentId);
-      if (store?.streamStarted) store.onPortalChange(event);
+      if (store?.streamStarted) store.onPortalChange({ ...detail, resident_events: byResident.get(residentId) || [] });
     }
   }
 
   let stateReconciliationTimer = null;
 
+  function updateVisibility(event) {
+    if (event.type === "pageshow" && !event.persisted && !streamsPaused) return;
+    streamsPaused = event.type === "pagehide" || document.hidden;
+    if (!streamsPaused) reconcileSubscribedStates(event);
+  }
+
   function reconcileSubscribedStates(event) {
-    if (document.hidden) return;
+    if (streamsPaused || document.hidden) return;
     const reason = event?.type === "focus" ? "focus"
       : event?.type === "visibilitychange" ? "visibilitychange" : "reconciliation_timer";
     const chatOnly = [];
@@ -286,6 +296,12 @@
       if (reason !== "reconciliation_timer") {
         for (const listener of store.inputListeners) listener({ snapshot_required: true });
       }
+      if (store.refCount && store.snapshotOnResume) {
+        store.snapshotOnResume = false;
+        store.refreshSnapshotInBackground();
+        if (!store.stateRefCount) continue;
+      }
+      if (store.recoveryRequested) store.scheduleRecovery(0);
       // Preserve state projections' existing grouped refresh and retry contract.
       if (store.stateRefCount) store.invalidateState(reason);
       else if (store.refCount) chatOnly.push(store);
@@ -312,7 +328,10 @@
     window.addEventListener("portal:change", handlePortalChange);
     window.addEventListener("portal:events-ready", handlePortalReady);
     window.addEventListener("portal:events-resubscribed", handlePortalResubscribed);
-    document.addEventListener("visibilitychange", reconcileSubscribedStates);
+    streamsPaused = document.visibilityState === "hidden";
+    document.addEventListener("visibilitychange", updateVisibility);
+    window.addEventListener("pagehide", updateVisibility);
+    window.addEventListener("pageshow", updateVisibility);
     window.addEventListener("focus", reconcileSubscribedStates);
     stateReconciliationTimer = window.setInterval(reconcileSubscribedStates, 120_000);
   }
@@ -327,7 +346,9 @@
     window.removeEventListener("portal:change", handlePortalChange);
     window.removeEventListener("portal:events-ready", handlePortalReady);
     window.removeEventListener("portal:events-resubscribed", handlePortalResubscribed);
-    document.removeEventListener("visibilitychange", reconcileSubscribedStates);
+    document.removeEventListener("visibilitychange", updateVisibility);
+    window.removeEventListener("pagehide", updateVisibility);
+    window.removeEventListener("pageshow", updateVisibility);
     window.removeEventListener("focus", reconcileSubscribedStates);
     window.clearInterval(stateReconciliationTimer);
     stateReconciliationTimer = null;
@@ -423,6 +444,7 @@
       this.recoveryRetryMs = 1000;
       this.snapshotRetryTimer = null;
       this.snapshotRetryMs = 1000;
+      this.snapshotOnResume = false;
       this.listeners = new Set();
       this.consumerObservations = new Map();
       this.refCount = 0;
@@ -441,7 +463,7 @@
       this.stateControls = null;
       this.viewerState = null;
       this.stateCursor = null;
-      this.stateListeners = new Set();
+      this.stateListeners = new Map();
       this.inputListeners = new Set();
       this.messageProjectionKey = {};
       this.stateRefCount = 0;
@@ -670,6 +692,7 @@
       this.snapshotRetryTimer = null;
       this.projectionRefreshTimer = null;
       this.snapshotRetryMs = 1000;
+      this.snapshotOnResume = false;
       this.recoveryLoading = null;
       this.recoveryRequested = false;
       this.recovering = false;
@@ -680,8 +703,8 @@
       this.historyLoading = null;
     }
 
-    subscribeState(listener) {
-      this.stateListeners.add(listener);
+    subscribeState(listener, includeViewerState) {
+      this.stateListeners.set(listener, includeViewerState);
       this.stateRefCount += 1;
       this.startStream();
       if (this.stateProjection && this.stateSnapshotLoaded) {
@@ -737,7 +760,8 @@
         state: this.stateProjection || {},
         cursor: Number(this.stateCursor || 0),
       };
-      for (const listener of this.stateListeners) {
+      for (const [listener, includeViewerState] of this.stateListeners) {
+        if (value.reason === "viewer-state" && !includeViewerState) continue;
         try {
           listener(update);
         } catch (error) {
@@ -759,7 +783,10 @@
           this.emit({ type: "state_snapshot", snapshot: this.snapshot });
         }
       }
-      if ((!older || !this.viewerState) && viewerState && typeof viewerState.unread === "boolean") {
+      // Reading a conversation changes its viewer row independently of the
+      // execution stream. Neither sequence can order the other one's results.
+      if (typeof viewerState?.unread === "boolean"
+        && Number(viewerState.read_revision ?? 0) >= Number(this.viewerState?.read_revision ?? 0)) {
         this.viewerState = clone(viewerState);
       }
       this.stateCursor = older ? this.stateCursor : nextCursor;
@@ -827,6 +854,12 @@
     }
 
     invalidateState(reason) {
+      if (reason === "viewer-state" && ![...this.stateListeners.values()].includes(true)) {
+        // A viewer receipt never changes the execution controls. A later
+        // Mailbox reader must fetch its viewer row before displaying it.
+        this.viewerState = null;
+        return;
+      }
       this.stateSnapshotLoaded = false;
       if (this.stateRefCount) this.emitState({ type: "invalid", reason });
     }
@@ -992,6 +1025,10 @@
 
     onPortalReady(event) {
       if (event?.detail?.snapshot_required !== true) return;
+      if (streamsPaused) {
+        if (this.refCount) this.snapshotOnResume = true;
+        return;
+      }
       for (const listener of this.inputListeners) listener({ snapshot_required: true });
       this.invalidateState("stream_reset");
       if (!this.refCount) return;
@@ -1001,6 +1038,7 @@
     // The stream carries this Resident's events only from now on; what happened
     // since its Snapshot comes from the event log.
     onStreamExtended() {
+      if (streamsPaused) return;
       for (const listener of this.inputListeners) listener({ snapshot_required: true });
       if (this.stateRefCount) this.invalidateState("subscription");
       if (this.refCount) this.scheduleRecovery(0);
@@ -1021,6 +1059,10 @@
 
     refreshSnapshotInBackground() {
       if (!this.refCount) return;
+      if (streamsPaused) {
+        this.snapshotOnResume = true;
+        return;
+      }
       const requestActorRevision = actorRevision;
       this.load({ force: true }).catch(error => {
         if (requestActorRevision !== actorRevision || !this.refCount
@@ -1034,8 +1076,17 @@
       });
     }
 
-    onPortalChange(notification) {
-      const detail = notification?.detail || {};
+    onPortalChange(detail) {
+      if (streamsPaused) {
+        // BroadcastChannel can still deliver another tab's events. A cursor
+        // check repairs the log, but identity and Family changes need a snapshot.
+        const scopes = detail.resident_changes?.[this.residentId];
+        if (this.refCount && (scopes?.includes("identity") || scopes?.includes("projection")
+          || detail.resident_events.some(item => item.event_type === "conversation.context.cleared"))) {
+          this.snapshotOnResume = true;
+        }
+        return;
+      }
       for (const listener of this.inputListeners) listener(detail);
       if (detail.projection_changes?.["resident-view-state"]?.[this.residentId]
         || detail.projection_changes?.["resident-view-state"]?.current) {
@@ -1049,31 +1100,19 @@
       if (detail.resident_changes?.[this.residentId]?.includes("projection")) {
         this.scheduleProjectionRefresh();
       }
-      if (detail.snapshot_required) {
-        this.invalidateState("stream_reset");
-        if (!this.refCount) return;
-        this.refreshSnapshotInBackground();
-        return;
-      }
-      const events = Array.isArray(detail.resident_events)
-        ? detail.resident_events
-        : [];
-      for (const notificationEvent of events) {
-        if (String(notificationEvent?.resident_id || "") !== this.residentId) continue;
-        if (notificationEvent?.live === true) {
-          this.applyLiveEvent(notificationEvent);
+      for (let event of detail.resident_events) {
+        if (event.live === true) {
+          this.applyLiveEvent(event);
           continue;
         }
-        if (this.refCount || this.stateRefCount) this.applyStateEvent(notificationEvent);
-        if (notificationEvent.event_type === "resident.input.state.changed") {
-          const inputState = String(notificationEvent.payload?.input_state?.state || "");
+        if (event.event_type === "resident.input.state.changed") {
+          const inputState = String(event.payload?.input_state?.state || "");
           if (["completed", "failed", "cancelled"].includes(inputState)) {
             this.invalidateState("completion");
           }
           // A facade message closes when the Router relays it; its member appears in the projection.
           if (this.snapshot?.family_facade) this.scheduleProjectionRefresh();
         }
-        const event = { ...notificationEvent };
         if (event.event_type === "resident.state.changed") {
           const controls = event.payload?.controls;
           const completeControls = controls
@@ -1081,14 +1120,13 @@
             && typeof controls.can_stop === "boolean"
             && typeof controls.disabled_reason === "string"
             && typeof controls.send_hint === "string";
-          if (!completeControls) {
-            delete event.payload;
-            event.payload_omitted = true;
-          }
+          if (!completeControls || !event.payload?.state) event = { ...event, payload: undefined, payload_omitted: true };
         }
+        if (this.refCount || this.stateRefCount) this.applyStateEvent(event);
         // State and Chat are projections of the same ordered event stream,
         // but either Snapshot may be loading independently.
         if (!this.refCount) continue;
+        if (this.cursor != null && Number(event.cursor) <= this.cursor) continue;
         if (event.event_type === "conversation.context.cleared" && Number(event.cursor) > (this.cursor ?? -1)) {
           // In particular, a cleared AMA facade no longer exposes personal
           // history. Cancel pages based on that obsolete continuation first.
@@ -1108,8 +1146,6 @@
           }
           continue;
         }
-        const eventCursor = Number(event?.cursor || 0);
-        if (eventCursor <= this.cursor) continue;
         try {
           this.applyEvent(event);
         } catch (_error) {
@@ -1144,7 +1180,7 @@
     scheduleRecovery(delay = 250) {
       if (!this.refCount) return;
       this.recoveryRequested = true;
-      if (!this.snapshot || this.cursor == null || this.loading || this.recoveryLoading) return;
+      if (streamsPaused || !this.snapshot || this.cursor == null || this.loading || this.recoveryLoading) return;
       const wait = Math.max(0, Number(delay || 0));
       if (this.recoveryTimer !== null) {
         if (wait > 0) return;
@@ -1153,7 +1189,7 @@
       }
       this.recoveryTimer = window.setTimeout(() => {
         this.recoveryTimer = null;
-        this.recoverEvents().catch(() => {});
+        if (!streamsPaused) this.recoverEvents().catch(() => {});
       }, wait);
     }
 
@@ -1735,7 +1771,7 @@
     }
 
     reloadInvalidated() {
-      if (!this.reloadRequested || !this.listener) return;
+      if (streamsPaused || !this.reloadRequested || !this.listener) return;
       this.reloadRequested = false;
       const reasons = [...this.reloadReasons], residentIds = [...this.reloadResidentIds];
       this.reloadReasons.clear();
@@ -1749,7 +1785,7 @@
       residentIds.forEach(id => this.retryResidentIds.add(id));
       this.retryTimer = window.setTimeout(() => {
         this.retryTimer = null;
-        if (this.listener) this.load({ force: true, reasons: [...reasons, "transient_retry"], residentIds }).catch(() => {});
+        if (!streamsPaused && this.listener) this.load({ force: true, reasons: [...reasons, "transient_retry"], residentIds }).catch(() => {});
       }, this.retryDelayMs);
       this.retryDelayMs = Math.min(this.retryDelayMs * 2, 10000);
     }
@@ -1761,7 +1797,7 @@
       this.batching = true;
       this.subscriptions = this.residentIds.map(residentId => {
         const store = residentStore(residentId);
-        const unsubscribe = store.subscribeState(update => this.onStateUpdate(update));
+        const unsubscribe = store.subscribeState(update => this.onStateUpdate(update), this.includeViewerState);
         const releaseObservation = observeConsumer(store, "state", { consumer: this.readConsumer });
         return () => { releaseObservation(); unsubscribe(); };
       });
@@ -1787,6 +1823,7 @@
       const residentId = String(update?.resident_id || "");
       if (!residentId || !this.residentIdSet.has(residentId)) return;
       if (update?.type === "invalid") {
+        if (update.reason === "identity") delete this.states[residentId];
         this.reloadRequested = true;
         this.reloadReasons.add(update.reason || "unknown");
         this.reloadResidentIds.add(residentId);
@@ -1944,7 +1981,9 @@
       store.emitState({ type: "invalid", reason: "identity" });
       // All previous-actor data and requests were cleared above. Join any read
       // resuming with the new identity instead of queuing a second snapshot.
-      if (store.refCount) store.load().catch(() => {});
+      if (!store.refCount) continue;
+      if (streamsPaused) store.snapshotOnResume = true;
+      else store.load().catch(() => {});
     }
   }
 
@@ -1976,12 +2015,18 @@
       if (!current()) return Promise.resolve();
       if (pending) { dirty = true; return pending; }
       const started = version;
-      pending = Promise.resolve().then(() => window.PortalResidentService.inputState(targetResidentId, targetMessageId))
+      pending = Promise.resolve().then(() => current() && started === version
+        ? window.PortalResidentService.inputState(targetResidentId, targetMessageId) : null)
         .then(value => { if (current() && started === version) emitInputState(value); return value; })
         .catch(error => {
-          if (current()) { lastSignature = ""; listener({ type: "error", error }); }
+          if (current() && started === version) { lastSignature = ""; listener({ type: "error", error }); }
         })
-        .finally(() => { pending = null; if (dirty && current()) { dirty = false; load(); } });
+        .finally(() => {
+          pending = null;
+          if (!dirty) return;
+          dirty = false;
+          if (current() && !streamsPaused) load();
+        });
       return pending;
     };
     const changed = detail => {
@@ -1995,24 +2040,24 @@
       }
       if (!current()) return;
       const facets = detail.resident_changes?.[targetResidentId] || [];
-      if (detail.snapshot_required || facets.includes("identity") || facets.includes("projection")) {
-        version++; load();
-      }
+      let refresh = detail.snapshot_required || facets.includes("identity") || facets.includes("projection");
       for (const event of detail.resident_events || []) {
-        if (event.resident_id !== targetResidentId || event.live) continue;
+        if (event.live) continue;
         const next = Number(event.cursor);
-        if (!Number.isSafeInteger(next) || (cursor !== null && next > cursor + 1) || event.payload_omitted) {
-          version++; load();
+        if (!Number.isSafeInteger(next) || next < 0) {
+          refresh = true;
+          continue;
         }
         if (cursor !== null && next <= cursor) continue;
+        // A group receipt or split can affect a member without naming it.
+        // Resolve the grouped projection once after processing the batch.
+        if ((cursor !== null && next > cursor + 1) || event.payload_omitted ||
+          ["resident.input.state.changed", "resident.queue.changed", "conversation.context.cleared"].includes(event.event_type)) {
+          refresh = true;
+        }
         cursor = next;
-        if (["resident.input.state.changed", "resident.queue.changed"].includes(event.event_type)) {
-          version++;
-          // A group receipt or split can affect this member without naming it.
-          // Read the authoritative grouped/work projection, not raw delivery.
-          load();
-        } else if (event.event_type === "conversation.context.cleared") { version++; load(); }
       }
+      if (refresh) { version++; load(); }
     };
     store.inputListeners.add(changed);
     const releaseObservation = observeConsumer(store, "input", options);

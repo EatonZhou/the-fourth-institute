@@ -86,8 +86,7 @@ def display_avatar(inv):
 def favorite_statuses(inv):
     from management_portal.resources.principal_favorites import project_favorite_statuses
 
-    return project_favorite_statuses(inv.caller, user_preferences._lineage_favorite_payload(inv.caller),
-                                     lambda selection: user_preferences._set_lineage_favorite(inv.caller, selection, False))
+    return project_favorite_statuses(inv.caller, user_preferences._lineage_favorite_payload(inv.caller))
 
 
 def runtime_catalog(inv):

@@ -23,6 +23,7 @@
   let residentStateCollection = null;
   let residentStateTargets = new Set(), residentStateOwner = "";
   let residentStateFrame = 0;
+  let pageSuspended = false;
   let residentStateError = "";
   let foregroundStateRefresh = null;
   const sharedFetcher = window.PortalRefreshCoordinator?.createSharedFetcher?.(
@@ -138,6 +139,12 @@
 
   function emit(reason = "change") {
     syncResidentStates();
+    // Every publication includes the latest Resident rows. A scheduled state
+    // frame would deliver the same projection again after this publication.
+    if (residentStateFrame) {
+      window.cancelAnimationFrame(residentStateFrame);
+      residentStateFrame = 0;
+    }
     const snapshot = publicSnapshot();
     for (const listener of listeners) {
       try { listener(snapshot, reason); } catch (error) { console.error(window.PortalI18n.t("Conversation Store subscriber failed"), error); }
@@ -232,7 +239,7 @@
     // The index/summary owns global unread; full controls are only needed
     // while the list is displayed. Chat consumers keep their own demand.
     const targets = new Set();
-    if (state.inboxOpen && !document.hidden) {
+    if (state.inboxOpen && !document.hidden && !pageSuspended) {
       for (const item of state.entries) {
         const id = String(item?.resident_id || "").trim();
         if (id) targets.add(id);
@@ -527,12 +534,7 @@
     state.residentCursors.delete(exact);
     state.unverifiedResidentIds.delete(exact);
     state.residentEventCursors.delete(exact);
-    state.targetWantedCursors.delete(exact);
-    state.targetReadReasons.delete(exact);
-    state.targetRetryAttempts.delete(exact);
-    const timer = state.targetRetryTimers.get(exact);
-    if (timer) window.clearTimeout(timer);
-    state.targetRetryTimers.delete(exact);
+    clearTargetRefresh(exact);
     state.contentSignature = "";
     if (entriesChanged) persistSnapshot();
     if (recentChanged) persistRecent();
@@ -653,7 +655,7 @@
     });
     updateSummary(incoming);
     if (!state.error) persistSnapshot();
-    if (changed) emit("index");
+    emit(changed ? "index" : "settled");
     return payload;
   }
 
@@ -715,8 +717,8 @@
         state.refreshing = false;
         state.syncing = false;
         state.request = null;
-        emit("settled");
-        drainResidentRefreshes();
+        // The coordinator publishes the settled state with either the
+        // accepted head or its error, then drains uncovered targets.
       });
     state.request = request;
     return request;
@@ -755,11 +757,20 @@
       }
       state.error = String(error?.message || error || "读取失败");
       emit("error");
+      drainResidentRefreshes();
     },
     apply: result => {
       if (result.actorRevision !== state.actorRevision) return;
       applyPayload(result.payload, result.options);
-      // Applying the snapshot can add targets after the fetch has settled.
+      // Only an event cursor is satisfied by the head. A viewer, pin or
+      // Family change may have happened later without moving that cursor.
+      for (const [id, wanted] of state.targetWantedCursors) {
+        const reasons = state.targetReadReasons.get(id);
+        if (reasons?.size !== 1 || !reasons.has("resident_event") || state.targetRequests.has(id)) continue;
+        if (wanted > 0 && wanted <= state.residentCursors.get(id)) {
+          clearTargetRefresh(id);
+        }
+      }
       drainResidentRefreshes();
     },
     subscribe: window.PortalRefreshCoordinator.portalSubscription({
@@ -881,7 +892,6 @@
     requestInvalidation = 0,
   ) {
     const incoming = uniqueEntries(Array.isArray(payload?.entries) ? payload.entries : []);
-    acceptEntries(incoming);
     const targetEntries = incoming.filter(
       item => String(item?.resident_id || "") === residentId,
     );
@@ -890,7 +900,6 @@
     const residentCursor = Math.max(0, Number(payload?.resident_cursor || 0));
     const projectionCursor = Math.max(0, Number(payload.projection_cursor));
     const targetState = String(payload.target_state).trim().toLowerCase();
-    state.unverifiedResidentIds.delete(residentId);
     const targetPresent = Boolean(payload.target_present);
     if (["deleted", "forbidden", "missing"].includes(targetState)) {
       if (targetState === "deleted") window.PortalResidentService?.acceptDeletedResident?.(residentId);
@@ -917,8 +926,18 @@
     // can lag the canonical Resident event stream, so an empty response is not
     // evidence that an indexed conversation was deleted. Only a full index
     // snapshot may remove an entry by omission.
+    state.unverifiedResidentIds.delete(residentId);
+    state.residentEventCursors.set(residentId, Math.max(residentCursor, projectionCursor, currentEventCursor));
+    state.targetRetryAttempts.delete(residentId);
     if (targetPresent) {
       state.residentInvalidations.delete(residentId);
+      // Repeated notifications (including NATS echoes) still reauthorize
+      // the target. Identical rows need no sorting, persistence or repaint.
+      const previous = state.entries.filter(item => item.resident_id === residentId);
+      const unchanged = previous.length === incoming.length
+        && previous.every((item, i) => JSON.stringify(item) === JSON.stringify(incoming[i]));
+      if (unchanged && state.ready) return true;
+      acceptEntries(incoming);
       const incomingKeys = new Set(incoming.map(item => String(item?.key || "")));
       const incomingResidentIds = new Set(incoming
         .map(item => String(item?.resident_id || ""))
@@ -945,38 +964,50 @@
       state.loaded = true;
       state.ready = true;
       persistSnapshot();
+      emit("resident");
     }
-    state.residentEventCursors.set(
-      residentId,
-      Math.max(residentCursor, projectionCursor, currentEventCursor),
-    );
-    state.targetRetryAttempts.delete(residentId);
-    if (targetPresent) emit("resident");
     return true;
   }
 
-  function scheduleResidentRefresh(residentId, wantedCursor) {
-    const exact = String(residentId || "").trim();
-    if (!exact || document.hidden || state.targetRetryTimers.has(exact)) return;
+  function clearTargetRefresh(exact) {
+    state.targetWantedCursors.delete(exact);
+    state.targetReadReasons.delete(exact);
+    state.targetRetryAttempts.delete(exact);
+    window.clearTimeout(state.targetRetryTimers.get(exact));
+    state.targetRetryTimers.delete(exact);
+  }
+
+  function pauseTargetRefreshes() {
+    for (const timer of state.targetRetryTimers.values()) window.clearTimeout(timer);
+    state.targetRetryTimers.clear();
+  }
+
+  function queueResidentRefresh(id, reason, cursor = 0) {
+    noteTargetRead(id, reason);
+    state.targetWantedCursors.set(id, Math.max(cursor, state.targetWantedCursors.get(id) || 0));
+    scheduleResidentRefresh(id);
+  }
+
+  function scheduleResidentRefresh(exact) {
+    if (!exact || document.hidden || pageSuspended || state.request || state.targetRequests.has(exact)
+      || state.targetRetryTimers.has(exact)) return;
     const attempt = Number(state.targetRetryAttempts.get(exact) || 0);
     if (attempt >= TARGET_RETRY_LIMIT) {
-      state.targetRetryAttempts.delete(exact);
-      state.targetWantedCursors.delete(exact);
-      state.targetReadReasons.delete(exact);
+      clearTargetRefresh(exact);
       refresh({ force: true }).catch(() => {});
       return;
     }
     const delay = Math.min(1_000, EVENT_REFRESH_DELAY * (2 ** Math.min(attempt, 4)));
-    state.targetRetryAttempts.set(exact, attempt + 1);
     const timer = window.setTimeout(() => {
       state.targetRetryTimers.delete(exact);
-      refreshResident(exact, wantedCursor).catch(() => {});
+      if (document.hidden || pageSuspended || state.request || !state.targetWantedCursors.has(exact)) return;
+      refreshResident(exact, state.targetWantedCursors.get(exact)).catch(() => {});
     }, delay);
     state.targetRetryTimers.set(exact, timer);
   }
 
   function drainResidentRefreshes() {
-    if (document.hidden) return;
+    if (document.hidden || pageSuspended || state.request) return;
     let available = Math.max(0, TARGET_REQUEST_LIMIT - state.targetRequests.size);
     if (!available) return;
     for (const [residentId, cursor] of state.targetWantedCursors) {
@@ -1028,12 +1059,20 @@
         }
         const wanted = Number(state.targetWantedCursors.get(exact) || 0);
         const current = Number(state.residentEventCursors.get(exact) || 0);
+        const pending = state.targetReadReasons.get(exact);
         if (!applied || wanted > current) {
+          if (!state.targetWantedCursors.has(exact)) {
+            drainResidentRefreshes();
+            return;
+          }
+          if (!applied) state.targetRetryAttempts.set(exact, (state.targetRetryAttempts.get(exact) || 0) + 1);
           noteTargetRead(exact, "cursor_reconciliation");
-          scheduleResidentRefresh(exact, wanted);
+          scheduleResidentRefresh(exact);
+        } else if (pending && [...pending].some(reason => reason !== "resident_event")) {
+          // An unversioned invalidation arrived after this request started.
+          scheduleResidentRefresh(exact);
         } else {
-          state.targetWantedCursors.delete(exact);
-          state.targetReadReasons.delete(exact);
+          clearTargetRefresh(exact);
         }
         drainResidentRefreshes();
       });
@@ -1047,9 +1086,7 @@
       const residentId = String(event?.resident_id || "").trim();
       const cursor = Math.max(0, Number(event?.cursor || 0));
       if (!residentId || !cursor || cursor <= Number(state.residentEventCursors.get(residentId) || 0)) continue;
-      noteTargetRead(residentId, "resident_event");
-      state.targetWantedCursors.set(residentId, Math.max(cursor, Number(state.targetWantedCursors.get(residentId) || 0)));
-      if (!state.request && !document.hidden) scheduleResidentRefresh(residentId, cursor);
+      queueResidentRefresh(residentId, "resident_event", cursor);
     }
   }
 
@@ -1065,9 +1102,7 @@
       }
       if (!scopes.includes("projection")) continue;
       if (!state.entries.some(entry => String(entry?.resident_id || "") === residentId)) continue;
-      noteTargetRead(residentId, "resident_projection");
-      state.targetWantedCursors.set(residentId, Number(state.targetWantedCursors.get(residentId) || 0));
-      if (!state.request && !document.hidden) scheduleResidentRefresh(residentId, 0);
+      queueResidentRefresh(residentId, "resident_projection");
     }
   }
 
@@ -1168,11 +1203,9 @@
     // Reading one Chat changes its viewer state, not Mailbox membership.
     // Keep an in-flight full index so other offline conversations still load.
     window.PortalResidentProtocol?.invalidateViewerState?.(exact);
-    // A targeted read bypasses the shared snapshot cache. Let any earlier
-    // in-flight target read settle before fetching the confirmed state.
-    await state.targetRequests.get(exact)?.catch(() => {});
-    noteTargetRead(exact, "chat_read");
-    await refreshResident(exact).catch(() => {});
+    // The receipt already settled the viewer row. Coalesce the index
+    // reconciliation with its local and cross-tab projection notifications.
+    queueResidentRefresh(exact, "chat_read");
     return payload;
   }
 
@@ -1292,8 +1325,8 @@
         state.error = "";
         state.targetWantedCursors.clear();
         state.targetRetryAttempts.clear();
-        for (const timer of state.targetRetryTimers.values()) window.clearTimeout(timer);
-        state.targetRetryTimers.clear();
+        state.targetReadReasons.clear();
+        pauseTargetRefreshes();
         acceptEntries(payload?.items);
         // A zero-change receipt can mean a locally unread source disappeared.
         // Reconcile membership instead of restoring its cached unread forever.
@@ -1360,8 +1393,7 @@
     state.targetRequests.clear();
     state.targetWantedCursors.clear();
     state.targetReadReasons.clear();
-    for (const timer of state.targetRetryTimers.values()) window.clearTimeout(timer);
-    state.targetRetryTimers.clear();
+    pauseTargetRefreshes();
     state.targetRetryAttempts.clear();
     state.residentInvalidations.clear();
     state.pinRequests.clear();
@@ -1370,7 +1402,8 @@
     restoreSnapshot();
     restoreRecent();
     emit("identity");
-    refresh({ force: true }).catch(() => {});
+    if (!pageSuspended && !document.hidden) refresh({ force: true }).catch(() => {});
+    else if (!pageSuspended) indexRefresh.start();
   }
 
   restoreSnapshot();
@@ -1380,44 +1413,34 @@
     handleResidentEvents(event?.detail?.resident_events);
     handleResidentProjectionChanges(event?.detail?.resident_changes);
     const detail = event?.detail || {};
-    const keys = detail.projection_details?.["agent-conversation-index"]?.current?.keys || [];
-    const indexed = new Set(keys.filter(key => /^resident:resident_[0-9a-f]{12}$/.test(key)).map(key => key.slice(9)));
-    const residents = new Set([
-      ...indexed,
-      ...Object.keys(detail.projection_changes?.["resident-view-state"] || {}).filter(key => /^resident_[0-9a-f]{12}$/.test(key)),
-    ]);
-    for (const residentId of residents) {
-      if (indexed.has(residentId)) noteTargetRead(residentId, "index_projection");
-      if (Object.hasOwn(detail.projection_changes?.["resident-view-state"] || {}, residentId)) {
-        noteTargetRead(residentId, "viewer_state");
-      }
-      state.targetWantedCursors.set(residentId, Number(state.targetWantedCursors.get(residentId) || 0));
-      if (!state.request && !document.hidden) scheduleResidentRefresh(residentId, 0);
+    const keys = detail.projection_details?.["agent-conversation-index"]?.current?.keys;
+    for (const key of Array.isArray(keys) ? keys : []) {
+      if (/^resident:resident_[0-9a-f]{12}$/.test(key)) queueResidentRefresh(key.slice(9), "index_projection");
+    }
+    for (const id of Object.keys(detail.projection_changes?.["resident-view-state"] || {})) {
+      if (/^resident_[0-9a-f]{12}$/.test(id)) queueResidentRefresh(id, "viewer_state");
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { syncResidentStates(); return; }
+    if (document.hidden) {
+      pauseTargetRefreshes();
+      syncResidentStates();
+      return;
+    }
     // Let all visibility invalidations finish before reacquiring list demand.
     // Acquisition itself forces calibration, independent of listener ordering;
     // an active Chat's shared state request can be joined by that calibration.
     Promise.resolve().then(syncResidentStates);
     indexRefresh.invalidate({ delay: EVENT_REFRESH_DELAY });
-    for (const [residentId, cursor] of state.targetWantedCursors) {
-      scheduleResidentRefresh(residentId, cursor);
-    }
-    drainResidentRefreshes();
   });
   window.addEventListener("focus", () => {
     indexRefresh.invalidate({ delay: EVENT_REFRESH_DELAY });
   });
-  let pageSuspended = false;
   window.addEventListener("pagehide", () => {
     pageSuspended = true;
     indexRefresh.stop();
-    residentStateCollection?.destroy();
-    residentStateCollection = null;
-    residentStateTargets.clear();
-    residentStateOwner = "";
+    pauseTargetRefreshes();
+    syncResidentStates();
   });
   window.addEventListener("pageshow", event => {
     // Initial startup already schedules its read. Only a restored document
