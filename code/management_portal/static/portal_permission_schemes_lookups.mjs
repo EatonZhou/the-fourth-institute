@@ -23,7 +23,7 @@ export default (() => {
     const dirty = () => Boolean(state.draft) && JSON.stringify(state.draft) !== state.base;
     // Each button asks for the one instruction it runs (GetPermissionSystem.allows).
     const may = name => state.system?.allows?.[name] === true;
-    const activeLabel = () => t("启用中");
+    const activeLabel = () => t("当前方案");
     const editable = () => may("UpdatePermissionScheme") && !state.busy && Boolean(state.current) && !state.current.builtin;
     const instructionNames = () => (state.vocabulary.instructions || []).map(item => item.name);
     const instructionInfo = name => (state.vocabulary.instructions || []).find(item => item.name === name);

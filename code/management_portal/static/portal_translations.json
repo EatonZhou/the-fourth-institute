@@ -38903,9 +38903,21 @@
     "en": "Built-in",
     "zh-CN": "内置"
   },
-  "启用中": {
-    "en": "Active",
-    "zh-CN": "启用中"
+  "当前方案": {
+    "en": "Current scheme",
+    "zh-CN": "当前方案"
+  },
+  "权限系统已开启": {
+    "en": "Permission system is on",
+    "zh-CN": "权限系统已开启"
+  },
+  "权限系统已关闭": {
+    "en": "Permission system is off",
+    "zh-CN": "权限系统已关闭"
+  },
+  "设为当前方案": {
+    "en": "Set as current scheme",
+    "zh-CN": "设为当前方案"
   },
   "权限模板": {
     "en": "Permission templates",
@@ -38915,9 +38927,9 @@
     "en": "Built-in, rules read-only",
     "zh-CN": "内置，规则只读"
   },
-  "保存后才能启用": {
-    "en": "Save before activating",
-    "zh-CN": "保存后才能启用"
+  "保存后才能切换": {
+    "en": "Save before switching",
+    "zh-CN": "保存后才能切换"
   },
   "启用": {
     "en": "Activate",
@@ -39251,9 +39263,9 @@
     "en": "Delete node {p0}?",
     "zh-CN": "删除节点 {p0}？"
   },
-  "当前启用：{p0}": {
-    "en": "Active: {p0}",
-    "zh-CN": "当前启用：{p0}"
+  "当前方案：{p0}": {
+    "en": "Current scheme: {p0}",
+    "zh-CN": "当前方案：{p0}"
   },
   "还有 {p0} 项": {
     "en": "{p0} more",
@@ -39339,9 +39351,9 @@
     "en": "{p0} copy",
     "zh-CN": "{p0} 副本"
   },
-  "启用 {p0}？": {
-    "en": "Activate {p0}?",
-    "zh-CN": "启用 {p0}？"
+  "将「{p0}」设为当前方案？": {
+    "en": "Set “{p0}” as the current scheme?",
+    "zh-CN": "将「{p0}」设为当前方案？"
   },
   "将丢弃：{p0}。": {
     "en": "To be discarded: {p0}.",
@@ -39423,9 +39435,9 @@
     "en": "The instance's entries stay as they are; the mapping changes move the A elements below, and permissions change with them.",
     "zh-CN": "保存后实例的表项不变；指令映射的修改移动了下列 A 元素，授权随之改变。"
   },
-  "对比启用中的方案：": {
-    "en": "Compared with the scheme in use:",
-    "zh-CN": "对比启用中的方案："
+  "与当前方案对比：": {
+    "en": "Compared with the current scheme:",
+    "zh-CN": "与当前方案对比："
   },
   "对比开启时原本使用的方案：": {
     "en": "Compared with the scheme that would otherwise be used when the system is turned on:",
@@ -39551,9 +39563,9 @@
     "en": "Checked means on: every call is checked against the active permission scheme; turning it on first brings the scheme's instance up to date with the Portal's current objects. Unchecked means off: signed-in Users and Residents can view, use, change and delete every object, the Permission entries tab is hidden and permission schemes take no part in decisions; personal AMA, personal secrets, retracting your own messages and personal todos still belong only to their owner. Applies system-wide and reaches every Portal service within seconds.",
     "zh-CN": "勾选即开启：每次调用都按启用的权限方案检查权限；开启时先把方案的实例补齐到 Portal 现有对象。不勾选即关闭：已登录的 User 与 Resident 可以查看、使用、修改和删除所有对象，“权限表项”分栏隐藏，权限方案不参与判定；个人 AMA、个人秘密、撤回自己的消息和个人待办仍只属于本人。全系统生效，几秒内到达所有 Portal 服务。"
   },
-  "权限系统按启用的方案判定。每个方案保存自己的实例（权限树和表项）；换用其他方案时先把它的实例补齐到 Portal 现有对象，再切换，各方案实例中的修改都原样保留。方案内容在“权限方案”分栏查看和编辑。": {
-    "en": "The permission system decides with the active scheme. Every scheme keeps its own instance (permission trees and entries); switching to another scheme first brings its instance up to date with the Portal's current objects, then switches, and the changes in every scheme's instance are kept as they are. View and edit schemes in the Permission schemes tab.",
-    "zh-CN": "权限系统按启用的方案判定。每个方案保存自己的实例（权限树和表项）；换用其他方案时先把它的实例补齐到 Portal 现有对象，再切换，各方案实例中的修改都原样保留。方案内容在“权限方案”分栏查看和编辑。"
+  "权限系统开启时，Portal 按当前方案检查访问。切换方案时会先补齐实例。你可以在“权限方案”分栏查看和编辑规则与实例。": {
+    "en": "When the permission system is on, Portal checks access against the current scheme. Switching schemes updates the instance first. View and edit rules and instances in Permission schemes.",
+    "zh-CN": "权限系统开启时，Portal 按当前方案检查访问。切换方案时会先补齐实例。你可以在“权限方案”分栏查看和编辑规则与实例。"
   },
   "新账号的权限由启用的权限方案决定：本人对自己的账号和个人空间有 admin，其余按方案规则。": {
     "en": "A new account's permissions come from the active permission scheme: the user has admin on their own account and personal space, and the scheme rules decide the rest.",
@@ -39566,14 +39578,6 @@
   "先把这份方案的实例补齐到 Portal 现有对象：新增 {p0} 条、删除 {p1} 条表项，移动 {p2} 个节点；实例中的修改原样保留。": {
     "en": "The scheme's instance is first brought up to date with the Portal's current objects: {p0} entries added, {p1} removed, {p2} nodes moved; changes in the instance are kept as they are.",
     "zh-CN": "先把这份方案的实例补齐到 Portal 现有对象：新增 {p0} 条、删除 {p1} 条表项，移动 {p2} 个节点；实例中的修改原样保留。"
-  },
-  "启用权限方案「{p0}」？": {
-    "en": "Activate permission scheme “{p0}”?",
-    "zh-CN": "启用权限方案「{p0}」？"
-  },
-  "之后所有判定按这份方案进行。": {
-    "en": "Every decision then follows this scheme.",
-    "zh-CN": "之后所有判定按这份方案进行。"
   },
   "正在补齐权限实例…": {
     "en": "Bringing the permission instance up to date…",
@@ -39667,9 +39671,9 @@
     "en": "Delete entries in bulk?",
     "zh-CN": "批量删除表项？"
   },
-  "一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。": {
-    "en": "A permission scheme is its rules and its instance. The rules state how the Portal's principals, actions and resources are placed in the three permission trees and which entries a new object brings; the instance is the trees and permission table generated from the rules. Decisions read only the instance, which can be edited row by row. Built-in schemes' rules are read-only; to change them, copy the scheme to a new one first. A built-in scheme itself can be activated as it is, and its instance edited directly.",
-    "zh-CN": "一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。"
+  "规则定义主体、动作和资源在权限树中的位置，以及新对象的表项。实例包含生成的权限树和权限表。权限系统开启时，Portal 按当前方案的实例检查访问。内置方案的规则只读，复制后可以修改。实例表项可以直接编辑。": {
+    "en": "Rules define the placement of principals, actions and resources in the trees and the entries for new objects. An instance contains the generated trees and permission table. When the permission system is on, Portal checks access against the current scheme’s instance. Copy a built-in scheme to edit its rules. You can edit instance entries directly.",
+    "zh-CN": "规则定义主体、动作和资源在权限树中的位置，以及新对象的表项。实例包含生成的权限树和权限表。权限系统开启时，Portal 按当前方案的实例检查访问。内置方案的规则只读，复制后可以修改。实例表项可以直接编辑。"
   },
   "实例 {p0} 条表项": {
     "en": "Instance: {p0} entries",
@@ -40155,9 +40159,9 @@
     "en": "move {p0} nodes",
     "zh-CN": "移动 {p0} 个节点"
   },
-  "所有判定立即按这套方案进行。": {
-    "en": "Every decision follows this scheme at once.",
-    "zh-CN": "所有判定立即按这套方案进行。"
+  "权限系统开启时才会按此方案检查访问。": {
+    "en": "Portal checks access against this scheme only when the permission system is on.",
+    "zh-CN": "权限系统开启时才会按此方案检查访问。"
   },
   "内置方案的规则跟随代码发布，只读；要改规则先复制。实例可以直接编辑。": {
     "en": "A built-in scheme's rules follow the code's releases and are read-only; copy the scheme to change them. The instance can be edited directly.",
@@ -40187,9 +40191,9 @@
     "en": "{p0} stays under {p1}",
     "zh-CN": "{p0} 仍在 {p1} 下"
   },
-  "这套方案还没有实例：启用它时按规则和 Portal 现有对象生成，之后才能在这里添加表项。": {
-    "en": "This scheme has no instance yet: one is generated from the rules and the Portal's current objects when it is activated, and entries can be added here after that.",
-    "zh-CN": "这套方案还没有实例：启用它时按规则和 Portal 现有对象生成，之后才能在这里添加表项。"
+  "这套方案还没有实例。设为当前方案时会按规则和 Portal 现有对象生成实例，之后即可添加表项。": {
+    "en": "This scheme has no instance yet. Set it as the current scheme to generate an instance from its rules and existing Portal objects, then add entries here.",
+    "zh-CN": "这套方案还没有实例。设为当前方案时会按规则和 Portal 现有对象生成实例，之后即可添加表项。"
   },
   "加入 {p0} 个节点": {
     "en": "add {p0} nodes",
@@ -40214,10 +40218,6 @@
   "实例不需要补齐。": {
     "en": "The instance is already up to date.",
     "zh-CN": "实例不需要补齐。"
-  },
-  "方案已启用。": {
-    "en": "Scheme activated.",
-    "zh-CN": "方案已启用。"
   },
   "删除方案 {p0}？": {
     "en": "Delete scheme {p0}?",
@@ -40375,17 +40375,17 @@
     "en": "Delete the {p0} selected entries?",
     "zh-CN": "删除所选的 {p0} 条表项？"
   },
-  "试判定在当前启用方案的实例上进行。启用这套方案（并保存全部修改）后才能在这里试判定。": {
-    "en": "Trial decisions run on the active scheme's instance. Activate this scheme (with all changes saved) to try decisions here.",
-    "zh-CN": "试判定在当前启用方案的实例上进行。启用这套方案（并保存全部修改）后才能在这里试判定。"
+  "试判定仅适用于当前方案。请先保存修改并将此方案设为当前方案。": {
+    "en": "To test a decision, save your changes and set this as the current scheme.",
+    "zh-CN": "试判定仅适用于当前方案。请先保存修改并将此方案设为当前方案。"
   },
-  "按当前启用方案的实例判定，只看执行者自身的权限。": {
-    "en": "Decided on the active scheme's instance, using only the executor's own permissions.",
-    "zh-CN": "按当前启用方案的实例判定，只看执行者自身的权限。"
+  "按当前方案的实例模拟判定，只看执行者自身的权限。": {
+    "en": "Simulate a decision using the current scheme’s instance and only the caller’s own permissions.",
+    "zh-CN": "按当前方案的实例模拟判定，只看执行者自身的权限。"
   },
-  "按当前启用方案的实例判定这次调用": {
-    "en": "Decide this call on the active scheme's instance",
-    "zh-CN": "按当前启用方案的实例判定这次调用"
+  "按当前方案模拟判定这次调用": {
+    "en": "Test this call against the current scheme",
+    "zh-CN": "按当前方案模拟判定这次调用"
   },
   "只列出前 {p0} 条，共 {p1} 条；完整的表在 Portal 管理的“权限方案 · 实例表”中。": {
     "en": "Only the first {p0} of {p1} are listed; the full table is under \"Permission schemes · Instance table\" in Portal Management.",

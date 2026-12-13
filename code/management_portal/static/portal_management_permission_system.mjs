@@ -70,9 +70,9 @@ export default (function () {
           : t("先把这份方案的实例补齐到 Portal 现有对象：新增 {p0} 条、删除 {p1} 条表项，移动 {p2} 个节点；实例中的修改原样保留。",
             {p0: impact.added_entries || 0, p1: impact.removed_entries || 0, p2: impact.moved_nodes || 0});
         const approved = await window.PortalUI.confirm({
-          title: t("启用权限方案「{p0}」？", {p0: impact.title || schemeId}),
-          message: [work, t("之后所有判定按这份方案进行。")].join(" "),
-          metadata: authRows, confirmLabel: t("启用"), tone: "danger",
+          title: t("将「{p0}」设为当前方案？", {p0: impact.title || schemeId}),
+          message: [work, t("权限系统开启时才会按此方案检查访问。")].join(" "),
+          metadata: authRows, confirmLabel: t("设为当前方案"), tone: "danger",
         });
         if (panelState.destroyed) return;
         if (!approved) { schemeSelect.value = activeScheme; return; }

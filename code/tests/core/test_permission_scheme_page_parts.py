@@ -19,7 +19,11 @@ const {pathToFileURL} = require('node:url');
 globalThis.window = globalThis;
 const calls = [];
 const state = {schemes: []};
-const answers = {GetPermissionSystem: {scheme: {scheme_id: 'first'}}, GetPermissionScheme: {scheme_id:'first', rules:{}}, ListPermissionSchemes: {schemes: []}};
+const answers = {
+  GetPermissionSystem: {enabled: false, scheme: {scheme_id: 'first'}},
+  GetPermissionScheme: {scheme_id:'first', active: true, rules:{}},
+  ListPermissionSchemes: {schemes: [{scheme_id: 'first', active: true}, {scheme_id: 'second', active: false}]},
+};
 const creating = import(pathToFileURL(PART).href).then(({default: part}) => part.createLoading({
   clone: value => structuredClone(value), dirty: () => false, freshInstanceState: () => ({}),
   mountState: {compileSerial: 0}, nodeTitles: {},
@@ -30,9 +34,16 @@ const creating = import(pathToFileURL(PART).href).then(({default: part}) => part
 (async () => {
   const loading = await creating;
   await loading.load();
-  answers.GetPermissionSystem = {scheme: {scheme_id: 'second'}};
+  assert.equal(state.system.enabled, false);
+  assert.equal(state.current.active, true);
+  state.draft.title = 'unsaved';
+  answers.GetPermissionSystem = {enabled: true, scheme: {scheme_id: 'second'}};
   await loading.refreshSystem();
   assert.equal(state.system.scheme.scheme_id, 'second');
+  assert.equal(state.system.enabled, true);
+  assert.deepEqual(state.schemes.map(item => item.active), [false, true]);
+  assert.equal(state.current.active, false);
+  assert.equal(state.draft.title, 'unsaved');
   assert.deepEqual(calls.filter(call => Array.isArray(call)), []);
   assert.deepEqual(calls.filter(call => call !== 'render'), ['GetPermissionSystem', 'ListPermissionSchemes', 'GetPermissionScheme', 'GetPermissionSystem']);
 })().catch(error => { console.error(error); process.exit(1); });

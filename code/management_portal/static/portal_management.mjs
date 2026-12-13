@@ -83,7 +83,7 @@ export default (function () {
           </label>
           <label class="settingsPreferenceRow">
             <span class="settingsPreferenceCopy"><strong>权限方案</strong>
-              <small>权限系统按启用的方案判定。每个方案保存自己的实例（权限树和表项）；换用其他方案时先把它的实例补齐到 Portal 现有对象，再切换，各方案实例中的修改都原样保留。方案内容在“权限方案”分栏查看和编辑。</small>
+              <small>权限系统开启时，Portal 按当前方案检查访问。切换方案时会先补齐实例。你可以在“权限方案”分栏查看和编辑规则与实例。</small>
             </span>
             <select data-permission-scheme disabled></select>
           </label>

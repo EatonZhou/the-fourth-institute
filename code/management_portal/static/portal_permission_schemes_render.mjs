@@ -58,7 +58,13 @@ export default (() => {
     function listHtml() {
       const system = state.system;
       const title = system?.scheme?.title || system?.scheme?.scheme_id || "";
-      const status = title && !state.schemes.some(item => item.active && item.scheme_id === system.scheme?.scheme_id) ? `<p class="permSchemeMuted" data-system-status>${esc(tx`当前启用：${title}`)}</p>` : "";
+      const status = [];
+      if (typeof system?.enabled === "boolean") {
+        status.push(system.enabled ? t("权限系统已开启") : t("权限系统已关闭"));
+      }
+      if (title && !state.schemes.some(item => item.active && item.scheme_id === system.scheme.scheme_id)) {
+        status.push(tx`当前方案：${title}`);
+      }
       const items = state.schemes.map(item => {
         const selected = item.scheme_id === state.current?.scheme_id;
         const badges = [item.builtin ? `<span class="permSchemeBadge">${esc(t("内置"))}</span>` : "",
@@ -72,9 +78,10 @@ export default (() => {
           <span class="permSchemeListTitle"><strong>${esc(item.title || item.scheme_id)}</strong>${badges}</span>
           ${count}</button>${copy}</div>`;
       }).join("");
-      return `<aside class="permSchemeList"><h2>${esc(t("权限方案"))}</h2>${status}
+      return `<aside class="permSchemeList"><h2>${esc(t("权限方案"))}</h2>
+        ${status.length ? `<p class="permSchemeMuted" data-system-status>${status.map(esc).join("<br>")}</p>` : ""}
         <div class="permSchemeListItems">${items}</div>
-        <details class="permSchemeDisclosure" data-scheme-note="rules"><summary>${esc(t("规则与实例"))}</summary><p class="permSchemeHelp">${esc(t("一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。"))}</p></details></aside>`;
+        <details class="permSchemeDisclosure" data-scheme-note="rules"><summary>${esc(t("规则与实例"))}</summary><p class="permSchemeHelp">${esc(t("规则定义主体、动作和资源在权限树中的位置，以及新对象的表项。实例包含生成的权限树和权限表。权限系统开启时，Portal 按当前方案的实例检查访问。内置方案的规则只读，复制后可以修改。实例表项可以直接编辑。"))}</p></details></aside>`;
     }
 
     function editorHtml() {
@@ -136,7 +143,7 @@ export default (() => {
       }
       buttons.push(`<button type="button" class="portalButton is-compact" data-action="copy" ${allowed("CreatePermissionScheme") && !dirty() ? "" : "disabled"}>${esc(t("复制为新方案"))}</button>`);
       if (!current.active) {
-        const label = dirty() ? t("保存后才能启用") : t("启用");
+        const label = dirty() ? t("保存后才能切换") : t("设为当前方案");
         buttons.push(`<button type="button" class="portalButton is-compact" data-action="activate" ${allowed("ActivatePermissionScheme") && !dirty() && !state.pendingActivate ? "" : "disabled"}>${esc(label)}</button>`);
       }
       if (!current.builtin && !current.active) buttons.push(`<button type="button" class="portalButton is-compact is-danger" data-action="delete" ${allowed("DeletePermissionScheme") ? "" : "disabled"}>${esc(t("删除方案"))}</button>`);

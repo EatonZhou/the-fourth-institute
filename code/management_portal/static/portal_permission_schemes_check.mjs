@@ -50,17 +50,17 @@ export default (() => {
         : `<div class="permSchemeCheckResult" data-allowed="${Boolean(result.allowed)}"><strong>${esc(result.allowed ? t("允许") : t("拒绝"))}</strong>
             <ul>${(result.requests || []).map(item => `<li><code>${esc(item.action || "")}</code> · <code>${esc(item.resource || "")}</code>：${esc(reason(item))}${item.permit ? ` · permit <code>${esc(item.permit.entry_id || "")}</code>` : ""}${item.deny ? ` · deny <code>${esc(item.deny.entry_id || "")}</code>` : ""}</li>`).join("")}</ul></div>`;
       if (!active) {
-        return `<div class="permSchemeCheckView"><p class="permSchemeHelp">${esc(t("试判定在当前启用方案的实例上进行。启用这套方案（并保存全部修改）后才能在这里试判定。"))}</p></div>`;
+        return `<div class="permSchemeCheckView"><p class="permSchemeHelp">${esc(t("试判定仅适用于当前方案。请先保存修改并将此方案设为当前方案。"))}</p></div>`;
       }
       return `<div class="permSchemeCheckView">
-        <p class="permSchemeHelp">${esc(t("按当前启用方案的实例判定，只看执行者自身的权限。"))}</p>
+        <p class="permSchemeHelp">${esc(t("按当前方案的实例模拟判定，只看执行者自身的权限。"))}</p>
         <div class="permSchemeInline">
           <label class="portalField"><span>${esc(t("执行者（留空为自己）"))}</span><input data-check="principal" data-focus="check-principal" value="${esc(input.principal)}" placeholder="resident_… / username" /></label>
           <label class="portalField"><span>${esc(t("指令"))}</span><input list="permSchemeInstructions" data-check="instruction" data-focus="check-instruction" value="${esc(input.instruction)}" /></label>
           <datalist id="permSchemeInstructions">${options}</datalist>
         </div>
         <div class="permSchemeInline">${args || (input.instruction ? `<span class="permSchemeMuted">${esc(elementsOf(input.instruction).length ? t("这条指令只有固定槽，没有要填的参数。") : t("Portal 中没有这条指令。"))}</span>` : "")}</div>
-        <button type="button" class="portalButton is-primary is-compact" data-check-run data-portal-tooltip="${esc(t("按当前启用方案的实例判定这次调用"))}" ${state.checking || !input.instruction ? "disabled" : ""}>${esc(state.checking ? t("正在判定…") : t("试判定"))}</button>
+        <button type="button" class="portalButton is-primary is-compact" data-check-run data-portal-tooltip="${esc(t("按当前方案模拟判定这次调用"))}" ${state.checking || !input.instruction ? "disabled" : ""}>${esc(state.checking ? t("正在判定…") : t("试判定"))}</button>
         ${resultHtml}</div>`;
     }
 

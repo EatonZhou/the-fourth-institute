@@ -21,14 +21,22 @@ export default (() => {
     } = dependencies;
 
     // ---- loading ------------------------------------------------------------------
+    function applySystem(system) {
+      state.system = system;
+      const id = system.scheme?.scheme_id;
+      if (!id) return;
+      for (const item of state.schemes) item.active = item.scheme_id === id;
+      if (state.current) state.current.active = state.current.scheme_id === id;
+    }
+
     async function load(selectId = "") {
       state.loading = true;
       render();
       try {
         const [system, list] = await Promise.all([run("GetPermissionSystem"), run("ListPermissionSchemes")]);
         if (state.destroyed) return;
-        state.system = system;
         state.schemes = list.schemes || [];
+        applySystem(system);
         if (!Array.isArray(list.schemes)) setNotice(t("服务端没有返回方案列表。"), "error");
         const target = selectId || state.current?.scheme_id || system.scheme?.scheme_id || state.schemes[0]?.scheme_id;
         state.loading = false;
@@ -47,10 +55,14 @@ export default (() => {
       try {
         const system = await run("GetPermissionSystem");
         if (state.destroyed) return;
-        state.system = system;
+        applySystem(system);
         render();
       } catch (error) {
-        if (!state.destroyed) { setNotice(error.message, "error"); render(); }
+        if (!state.destroyed) {
+          if (state.system) state.system = {...state.system, enabled: undefined};
+          setNotice(error.message, "error");
+          render();
+        }
       }
     }
 

@@ -129,7 +129,7 @@ export default (() => {
         await busy(async () => {
           await run("ActivatePermissionScheme", {scheme_id: pending.scheme_id}, "permission-scheme-activate");
           state.pendingActivate = null;
-          setNotice(t("方案已启用。"));
+          setNotice(t("权限方案已切换。"));
           await load(pending.scheme_id);
         });
       } else if (action === "cancel-activate") {

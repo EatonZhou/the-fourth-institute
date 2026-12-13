@@ -103,14 +103,14 @@ export default (() => {
           tx`生成 ${preview.added_nodes ?? 0} 个节点、${preview.added_entries ?? 0} 条表项${preview.removed_entries ? tx`，替换原有 ${preview.removed_entries} 条表项` : ""}。`]
         : [t("Portal 加载这套方案保存的实例并补齐：停用期间新增的对象按规则加入，删除的对象及引用它们的表项删除；实例中修改过的部分保持原样。"),
           fill ? tx`补齐：${fill}。` : t("实例不需要补齐。")];
-      const message = [...effect, t("所有判定立即按这套方案进行。")];
-      const compared = t("对比启用中的方案：");
-      return `<section class="permSchemePendingSave" data-pending-activate role="alertdialog" aria-label="${esc(tx`启用 ${title}？`)}">
-        <p><strong>${esc(tx`启用 ${title}？`)}</strong></p>
+      const message = [...effect, t("权限系统开启时才会按此方案检查访问。")];
+      const compared = t("与当前方案对比：");
+      return `<section class="permSchemePendingSave" data-pending-activate role="alertdialog" aria-label="${esc(tx`将「${title}」设为当前方案？`)}">
+        <p><strong>${esc(tx`将「${title}」设为当前方案？`)}</strong></p>
         <p>${esc(message.join(" "))}</p>
         ${preview.auth_diff ? `<p class="permSchemeMuted">${esc(compared)}</p>${authDiffHtml(preview.auth_diff, state.draft)}` : ""}
         <div class="permSchemeButtons">
-          <button type="button" class="portalButton is-danger is-compact" data-action="confirm-activate" ${state.busy ? "disabled" : ""}>${esc(t("启用"))}</button>
+          <button type="button" class="portalButton is-danger is-compact" data-action="confirm-activate" ${state.busy ? "disabled" : ""}>${esc(t("设为当前方案"))}</button>
           <button type="button" class="portalButton is-compact" data-action="cancel-activate">${esc(t("取消"))}</button>
         </div></section>`;
     }
