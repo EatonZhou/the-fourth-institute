@@ -16,6 +16,15 @@
         min-height: 0;
         overflow: hidden;
       }
+      /* Until the editor host takes this exact panel, give its message
+         viewport a real size independent of the saved workbench layout. */
+      .lineageOpeningChat {
+        position: fixed;
+        inset: var(--portal-site-header-height, 52px) 0 0;
+        max-width: 850px;
+        margin-inline: auto;
+        background: var(--panel, var(--bg));
+      }
       body.resizingComposer { cursor: row-resize; user-select: none; }
       .agentsToolbar {
         position: relative;

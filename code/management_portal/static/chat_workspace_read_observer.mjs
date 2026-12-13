@@ -63,7 +63,7 @@ export default /* @__PURE__ */ (() => {
         return;
       }
       if (this.disposed || !this.observation || document.hidden || this.panel.presented === false
-        || !this.root.isConnected || this.panel.pendingProtocol
+        || !this.root.isConnected || this.root.closest?.("[inert]") || this.panel.pendingProtocol
         || this.panel.workspace.isLoading() || Date.now() < this.retryAfter
         || this.observation.residentId !== this.panel.target().resident_id) return;
       if (this.root.checkVisibility && !this.root.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return;

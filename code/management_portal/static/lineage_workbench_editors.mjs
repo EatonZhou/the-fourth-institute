@@ -194,6 +194,7 @@ export default (() => {
           options: {
             target: binding,
             refsScope: "lineage",
+            takeOpeningPanel: instanceId === "chat" ? dependencies.takeOpeningPanel : undefined,
             title: window.PortalI18n.t("Chat Workspace"),
             subtitle: window.PortalI18n.t("选择一个 Resident。"),
             onPreviewRequest: request => window.PortalPreview.request(request),

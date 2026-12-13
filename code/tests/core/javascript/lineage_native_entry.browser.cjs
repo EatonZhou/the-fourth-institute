@@ -297,6 +297,7 @@ async function checkFavoriteSelection(browser, origin) {
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
   const rootReads = [], residentReads = [];
   const openingReads = [];
+  let navigationGate, conversationGate;
   const workspaceId = 'workspace_1234567890ab';
   const page = await browser.newPage({viewport:{width:1600,height:900}});
   let finishRecommendation, recommendationRequested = false;
@@ -305,6 +306,10 @@ async function checkFavoriteSelection(browser, origin) {
     await page.route('**/api/instructions/execute', async route => {
       const {instruction, arguments:args} = route.request().postDataJSON();
       const resident = residents.find(r => r.resident_id === args.resident_id);
+      if (instruction === 'GetResidentNavigationTarget' && navigationGate) {
+        if (!await navigationGate) return route.fulfill({status:403, json:{error:'access denied'}});
+      }
+      if (instruction === 'GetConversation' && conversationGate) await conversationGate;
       if (['GetResidentChatProjection', 'GetResidentNavigationTarget', 'GetConversation'].includes(instruction)) {
         openingReads.push([instruction, args.resident_id, args.history_limit]);
       }
@@ -346,26 +351,69 @@ async function checkFavoriteSelection(browser, origin) {
       }
       await route.fulfill({json:{status:'committed', result}});
     });
-    // Delay the page shell itself. Authorized reads can finish before the
-    // workbench loads, but the preparation step must never mount a chat.
+    // The Chat paints with no Workbench registry, editor shell or page
+    // controller. The same node and subscription must survive attachment.
     let releaseShell;
     const blockedShell = new Promise(resolve => { releaseShell = resolve; });
     const shell = '**/static/lineage_page_shell.mjs*';
     await page.route(shell, async route => { await blockedShell; await route.continue(); });
+    const workbench = '**/static/portal_workbench.mjs*';
+    await page.route(workbench, async route => { await blockedShell; await route.continue(); });
     const target = residents[0].resident_id;
-    const loading = page.goto(origin + '/lineage?resident=' + target + '&open_chat=1');
+    const direct = origin + '/lineage?resident=' + target + '&open_chat=1';
+    const firstRow = page.locator('.lineageOpeningChat [data-message-key="msg_' + target + '"]');
+    const waitProjection = () => page.waitForFunction(id =>
+      window.PortalResidentProjection?.peek(id)?.resident_id === id, target, {timeout:5000});
     try {
-      await page.waitForRequest(request => request.url().includes('/api/instructions/execute')
-        && request.postDataJSON().instruction === 'GetConversation', {timeout: 5000});
-      assert.equal(await page.locator('[data-message-key]').count(), 0);
+      // No chat may be disclosed by a completed projection alone, even
+      // with the conversation available and the editor still downloading.
+      let allowNavigation;
+      navigationGate = new Promise(resolve => { allowNavigation = resolve; });
+      await page.goto(direct, {waitUntil:'commit'});
+      await waitProjection();
+      await page.waitForFunction(() => document.readyState === 'complete');
+      assert.equal(await firstRow.count(), 0);
+      const denied = page.waitForResponse(r => r.status() === 403);
+      allowNavigation(false);
+      await denied;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await firstRow.count(), 0);
+      navigationGate = null;
+      await page.goto(direct, {waitUntil:'commit'});
+      await firstRow.waitFor({state:'visible', timeout:5000});
+      await page.evaluate(() => window.PortalIdentity.clear());
+      assert.equal(await page.locator('.lineageOpeningChat').count(), 0);
+
+      openingReads.length = 0;
+      await page.goto(direct, {waitUntil:'commit'});
+      await firstRow.waitFor({state:'visible', timeout:5000});
+      assert.equal(await firstRow.evaluate(node => {
+        window.firstChatRow = node;
+        return !window.PortalWorkbench && node.closest('.lineageOpeningChat').inert;
+      }), true);
     } finally { releaseShell(); }
-    await loading;
     await page.unroute(shell);
+    await page.unroute(workbench);
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
     await page.locator('[data-message-key="msg_' + target + '"]:visible').waitFor();
+    assert(await page.evaluate(() => window.firstChatRow.isConnected
+      && document.getElementById('lineageWorkbenchRoot').contains(window.firstChatRow)
+      && !window.firstChatRow.closest('[inert]') && !document.querySelector('.lineageOpeningChat')));
     assert.deepEqual(openingReads.sort(), [
       ['GetConversation', target, 16], ['GetResidentChatProjection', target, undefined],
       ['GetResidentNavigationTarget', target, undefined],
     ], 'opening reads must transfer to the selected panel without duplication');
+    // A stalled conversation must leave the sidebar usable. Its eventual
+    // response belongs to the host, never to a second standalone panel.
+    let resolveConversation;
+    conversationGate = new Promise(resolve => { resolveConversation = resolve; });
+    await page.goto(direct);
+    try {
+      await page.locator('[data-activity-view="favorites"]').first().waitFor({state:'visible', timeout:5000});
+      assert.equal(await page.locator('[data-message-key="msg_' + target + '"]').count(), 0);
+    } finally { resolveConversation(); conversationGate = null; }
+    await page.locator('#lineageWorkbenchRoot [data-message-key="msg_' + target + '"]:visible').waitFor({timeout:5000});
+    assert.equal(await page.locator('.lineageOpeningChat').count(), 0);
     await page.goto(origin + '/lineage');
     await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
     await page.evaluate(() => {

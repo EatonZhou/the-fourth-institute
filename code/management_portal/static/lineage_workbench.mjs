@@ -1,5 +1,5 @@
 import createWorkspaceBinding from "./lineage_workbench_workspace.mjs";
-import { takeOpening } from "./lineage_chat_start.mjs";
+import { startOpeningHost, takeOpening, takeOpeningPanel } from "./lineage_chat_start.mjs";
 import PortalResidentDiscoveryService from "./portal_resident_discovery_service.mjs";
 import PortalTemplateWorkshopLoader from "./portal_template_workshop_loader.mjs";
 import PortalLineageWorkbenchLocation from "./lineage_workbench_location.mjs";
@@ -533,6 +533,7 @@ export default (async () => {
         terminalAllowed, terminalEditorType, lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
         currentLineageEditorResource, lineageEditorDescriptor, lineageHatgWorkspace,
       } = PortalLineageWorkbenchEditors.createEditors({
+        takeOpeningPanel,
         activateLineageChatWorkspace, activePreviewPayload, apiGet, apiPost, bindChatMarkdownLinks,
         bindLineageChatWorkspace, chatTargetForPanel, completeResidentFork, currentAgentPreviewSource,
         currentInitialLineageReadyResolved: () => initialLineageReadyResolved,
@@ -918,6 +919,7 @@ export default (async () => {
       }
 
       function initLineageWorkbench() {
+        startOpeningHost();
         const { split, stack } = window.PortalWorkbench.model;
         const openingBindings = {
           ...(openingNavigation.residentId ? { chat: {

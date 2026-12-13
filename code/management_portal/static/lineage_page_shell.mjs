@@ -31,7 +31,12 @@ import "./resident_projection.js";
 import "./portal_image_editor.js";
 import "./portal_model_api_settings.js";
 import "./portal_resident_runtime_controller.js";
-import "./portal_chat_workspace.mjs";
+import Chat from "./portal_chat_workspace.mjs";
 import "./portal_command_palette.js";
 import "./markdown.js";
 import "./principal_navigation.js";
+
+// A direct conversation can mount its own panel before the editor registry exists.
+if (!window.PortalWorkbench.registeredPanelPackages().some(pkg => pkg.type === "chat")) {
+  window.PortalWorkbench.registerPanelPackage(Chat.panelPackage);
+}

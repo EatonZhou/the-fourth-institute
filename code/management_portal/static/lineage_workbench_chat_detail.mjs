@@ -240,7 +240,16 @@ export default (() => {
       if (state.lineageDeleteSaving === activeLineageId()) return;
       const selection = currentChatTarget();
       try {
-        await currentAgentChatPanel().setResident({
+        const panel = currentAgentChatPanel();
+        // An independently mounted Chat may already have applied this detail
+        // before the host's selection existed. Publish it to the host once.
+        const mounted = !force && !state.detail && panel.isReadyFor?.({ resident_id: residentId })
+          && panel.currentDetail?.();
+        if (mounted) {
+          handleLineageChatPanelDetail(mounted, panel);
+          return;
+        }
+        await panel.setResident({
           resident_id: residentId,
           lineage_id: activeLineageId(),
           title: resident.title || resident.name || selection?.title || "",

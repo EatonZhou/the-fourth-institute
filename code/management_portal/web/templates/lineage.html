@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title data-portal-site-title="[&quot;Society&quot;]">Society</title>
     <script type="module" src="/static/lineage_chat_start.mjs"></script>
+    <script type="module" data-portal-navigation src="/static/lineage_chat_surface.mjs"></script>
     <link rel="stylesheet" href="/static/portal_components.css" />
     <link rel="stylesheet" href="/static/portal_components_markdown.css" />
     <link rel="stylesheet" href="/static/portal_components_chat_frame.css" />
@@ -242,7 +243,7 @@
     <div class="agentCardMenu" id="agentFloatingMenu" aria-hidden="true" hidden>
     </div>
 
-    <!-- release-peer --><script type="module" data-portal-navigation src="/static/lineage_page_shell.mjs"></script>
-    <script type="module" src="/static/lineage_workbench.mjs"></script>
+    <!-- release-peer --><link rel="modulepreload" data-portal-page-module href="/static/lineage_page_shell.mjs" />
+    <!-- release-peer --><link rel="modulepreload" data-portal-page-module href="/static/lineage_workbench.mjs" />
   </body>
 </html>

@@ -59,10 +59,11 @@ export default (() => {
           applyComposerInputLayout({ height });
         }) : null;
     observer?.observe(root);
-    if (composerResizeEnabled && els.composerSplitter) {
-      if (!window.PortalWorkbench.layout) {
-        throw new Error("PortalWorkbench.layout must be loaded before resizable Chat Workspaces.");
-      }
+    let bound = false;
+    const bindComposerSplitter = () => {
+      if (bound || destroyed || !composerResizeEnabled || !els.composerSplitter) return;
+      if (!window.PortalWorkbench?.layout) return;
+      bound = true;
       unbindSplitter = window.PortalWorkbench.layout.bindSplitter({
         handle: els.composerSplitter,
         axis: "y",
@@ -83,7 +84,8 @@ export default (() => {
         },
       });
       window.addEventListener("resize", handleWindowResize);
-    }
+    };
+    bindComposerSplitter();
     applyComposerInputLayout();
 
     const destroyComposerHeight = () => {
@@ -94,6 +96,7 @@ export default (() => {
     };
 
     return {
+      bindComposerSplitter,
       applyComposerInputLayout: () => applyComposerInputLayout({ height: panelHeight }),
       destroyComposerHeight,
     };

@@ -812,7 +812,7 @@ export default (function () {
       },
     });
 
-    const { applyComposerInputLayout, destroyComposerHeight } = PortalChatWorkspaceComposerHeight
+    const { applyComposerInputLayout, bindComposerSplitter, destroyComposerHeight } = PortalChatWorkspaceComposerHeight
       .createComposerHeight({
         composerResizeEnabled, els, followTailAfterResize, id, options, root, saveActiveDraft, state,
       });
@@ -1187,6 +1187,7 @@ export default (function () {
       },
     });
     const controller = {
+      bindComposerSplitter,
       favoriteAddressFor,
       setFavoriteLineage(residentId, lineageId) {
         favoriteLineage = lineageId ? { residentId, lineageId } : null;
@@ -2376,6 +2377,8 @@ export default (function () {
       return true;
     }
 
+    get root() { return this.workspace.root; }
+
     instanceId() {
       return String(this.options.panelId || this.workspace?.id || "");
     }
@@ -3348,6 +3351,19 @@ export default (function () {
   }
 
   function createResidentPanel(options = {}) {
+    const existing = options.takeOpeningPanel?.(options);
+    if (existing instanceof ResidentChatPanel) {
+      // Only the host has changed. Keep the mounted DOM, read subscription,
+      // draft, projections and history window with their original owner.
+      for (const key of ["onDetail", "onAcknowledgement", "onError", "onForkCreated",
+        "onWatchboardAction", "conversationView", "emit"]) {
+        existing.options[key] = options[key];
+      }
+      existing.workspace.controller.bindComposerSplitter();
+      if (!existing.workspace.unobservePin) existing.workspace.loadPin();
+      existing.readObserver.schedule();
+      return existing;
+    }
     return new ResidentChatPanel(options);
   }
 
