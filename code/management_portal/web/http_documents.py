@@ -123,8 +123,7 @@ def _serve_authenticated_document(
 
 def serve_template(request, name: str, **options):
     """Authenticated page from the installed features' shared template catalog."""
-    from management_portal.web import frontend_publication
-    return _serve_authenticated_document(request, 200, frontend_publication.template(name), **options)
+    return _serve_authenticated_document(request, 200, frontend_assets.template(name), **options)
 
 
 def _prepare_knowledge_html(

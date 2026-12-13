@@ -48,15 +48,15 @@ def attempt(kind, task_id, run, *, error=None, advance_clock=True):
 
 
 def terminal(task_id, error=None):
-    from management_portal.society_service import terminal_outbox
+    from management_portal.society_service import terminal_handlers, terminal_outbox
 
-    return attempt(terminal_outbox.KIND, task_id, terminal_outbox.run, error=error)
+    return attempt(terminal_outbox.KIND, task_id, terminal_handlers.run, error=error)
 
 
 def followup(task_id, error=None):
-    from management_portal.society_service import followup_tasks
+    from management_portal.society_service import followup_handlers, followup_tasks
 
-    return attempt(followup_tasks.KIND, task_id, followup_tasks.run, error=error)
+    return attempt(followup_tasks.KIND, task_id, followup_handlers.run, error=error)
 
 
 def pending_ids():

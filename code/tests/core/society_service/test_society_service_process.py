@@ -822,10 +822,10 @@ def test_read_pools_split_the_cores_between_dev_and_release(monkeypatch):
 
 
 def test_owner_task_delivers_resident_terminal(monkeypatch):
-    from management_portal.society_service import terminal_outbox
+    from management_portal.society_service import terminal_handlers, terminal_outbox
     from management_portal.society_service.state_store import get_lineage_data_store
     seen = []
-    monkeypatch.setattr(terminal_outbox, "_deliver", lambda item: seen.append(item["execution_id"]))
+    monkeypatch.setattr(terminal_handlers, "_deliver", lambda item: seen.append(item["execution_id"]))
     db = get_lineage_data_store().database
     db.write(lambda c: terminal_outbox.enqueue_confirmation(c,"resident_0123456789ab","test-eid"))
     job, = pub.active(terminal_outbox.KIND)

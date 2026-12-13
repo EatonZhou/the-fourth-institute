@@ -6,9 +6,9 @@ from copy import deepcopy
 from typing import Any
 
 from .effect_script_journal import call_summary
-from management_common.database.time import instant, iso_time
+from management_common.database.time import iso_time
 from management_common.location_records import located_record
-from .program_runtime import _iso_now, _item_id, component_state_transaction
+from .program_runtime import _iso_now, _item_id
 from ..state_store import get_lineage_data_store
 
 
@@ -64,17 +64,6 @@ def effect_result_projection(
     if diagnostic:
         projection["error"] = diagnostic[:1000]
     return deepcopy(projection)
-
-
-def record_latest_effect(lineage_id, effect_id, step_id, status, finished_at):
-    at = instant(finished_at)
-    with component_state_transaction(lineage_id, effect_id) as state:
-        previous = state.get("latest_effect") or {}
-        if not previous or (at, step_id) >= (instant(previous["finished_at"]), previous["step_id"]):
-            state["latest_effect"] = {
-                "finished_at": iso_time(at), "step_id": step_id,
-                "status": {"succeeded": "completed", "timed_out": "failed"}.get(status, status),
-            }
 
 
 def effect_runtime_view(

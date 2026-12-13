@@ -1,7 +1,7 @@
 """Stage an ordered Resident publication in the admission transaction."""
 
 from .. import publication_tasks as tasks
-from ..domain_ports import resident_domain_port
+from ..domain_ports import resident_domain_port, resident_delivery_port
 
 
 def stage(connection, resident_id, message_id, revision, terminal=None, actor="", *, immediate=True):
@@ -47,8 +47,7 @@ def enqueue_terminal(connection, resident_id, message_id, actor="", *, confirm=F
     revision = connection.execute("SELECT nextval('resident_execution_revision') AS rev").fetchone()["rev"]
     task_id = stage(connection, resident_id, message_id, revision, True, actor, immediate=not confirm)
     if confirm:
-        from . import delivery_work
-        tasks.after_commit(lambda: tasks.run_inline(tasks.DELIVERY, task_id, delivery_work.run))
+        tasks.after_commit(lambda: tasks.run_inline(tasks.DELIVERY, task_id, resident_delivery_port.run))
 
 
 def reopen(connection, resident_id, message_id):

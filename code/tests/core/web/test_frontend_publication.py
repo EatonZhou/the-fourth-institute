@@ -76,11 +76,11 @@ def test_publish_during_request_keeps_old_page_and_switches_next_request(tmp_pat
 
     def read():
         with delivery.request():
-            return http_static_files._version_static_asset_urls(delivery.template('fixture.html'))
+            return http_static_files._version_static_asset_urls(frontend_assets.template('fixture.html'))
 
     with delivery.request():
         first = read()
-        in_progress = delivery.template('fixture.html')
+        in_progress = frontend_assets.template('fixture.html')
         build('second')
         with ThreadPoolExecutor(max_workers=4) as pool:
             following = list(pool.map(lambda _: read(), range(8)))
@@ -172,4 +172,4 @@ def test_api_and_release_bypass_without_page_reads(monkeypatch):
     monkeypatch.setattr(delivery, '_release', delivery.Publications(Path('no-such-release')))
     with delivery.request():
         pass
-    assert delivery.current() is None
+    assert frontend_assets.current_publication() is None

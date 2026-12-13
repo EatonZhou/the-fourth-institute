@@ -434,7 +434,7 @@ class WorkflowBindings:
             arguments["payload"] = data
         try:
             # A lost receipt is recovered by reads, never another TriggerEvent.
-            from .paper_summary import current
+            from .summary_context import current
             summary = current()
             context = {}
             if summary is not None:

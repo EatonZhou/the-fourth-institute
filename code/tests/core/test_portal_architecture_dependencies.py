@@ -47,6 +47,18 @@ def test_runtime_cycles_ignore_type_only_imports_and_package_forwarders(tmp_path
     assert groups['including_local']['edges'] == 5
 
 
+def test_cycle_examples_include_the_exact_deferred_edge(tmp_path):
+    result = report(tmp_path, {
+        'management_portal/web/a.py': 'from . import b',
+        'management_portal/web/b.py': 'def run():\n    from . import c',
+        'management_portal/web/c.py': 'from . import a',
+    })
+    assert result['cycles']['top_level']['sizes'] == []
+    example = result['cycles']['including_local']['sizes'][0]['example']
+    assert [(x['path'].split('/')[-1], x['line'], x['target'].split('.')[-1], x['deferred'])
+            for x in example] == [('a.py', 1, 'b', False), ('b.py', 2, 'c', True), ('c.py', 1, 'a', False)]
+
+
 def test_recognizes_dynamic_providers_deferred_names_worker_paths_scripts_and_configuration(tmp_path):
     files = {
         'management_portal/resources/providers/__init__.py': 'Plugin(f"{__name__}.indexed")',

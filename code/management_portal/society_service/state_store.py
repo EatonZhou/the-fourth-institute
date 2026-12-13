@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from typing import Any
 
-from management_common.portal.database import portal_database
+from .database import society_database
 from .family import relay_storage
 from .graph import path_storage as trigger_path_storage; from .family import chat_storage, storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
 from .resident import prepared_input_storage as resident_prepared_input_storage
@@ -216,7 +216,7 @@ STORED_INPUT_MESSAGE = lineage_data_mailbox.STORED_INPUT_MESSAGE
 def install_input_binding_fence(connection, schema):
     """Mirror admission, retry and terminal state into Execution's transactional binding port."""
     from management_common.terminal_status import TERMINAL_STATUS_SQL
-    from .execution_client import install_input_binding_port
+    from management_portal.execution.transaction_facts import install_input_binding_port
 
     port = install_input_binding_port(connection)
     inputs = f'"{schema}".conversation_input_states'
@@ -262,7 +262,7 @@ class LineageDataStore:
     lineage_resource_projection = domain_work_storage.repository("lineage_resource_projection")
 
     def __init__(self, database: Any | None = None) -> None:
-        self.database = database if database is not None else portal_database(schema="society")
+        self.database = database if database is not None else society_database()
         self.family_relays = relay_storage.RelayRepository(self.database)
         self.database_identity = self.database.identity
         self.project_graphs = lineage_data_project_graphs.ProjectGraphs(self.database)
@@ -536,7 +536,7 @@ _STORES: dict[str, LineageDataStore] = {}
 
 
 def get_lineage_data_store() -> LineageDataStore:
-    database = portal_database(schema="society")
+    database = society_database()
     store = _STORES.get(database.identity)
     if store is None:
         store = _STORES.setdefault(database.identity, LineageDataStore(database))

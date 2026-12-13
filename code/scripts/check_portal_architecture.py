@@ -701,6 +701,25 @@ def error_code(error):
     return type(error).__name__
 
 
+def unowned_sources(repo, modules, files):
+    """Check the reverse direction too, including entry points with no Design links."""
+    paths = set()
+    globs = set()
+    for module in modules:
+        for path in module.get('code_paths', ()):
+            if any(mark in path for mark in '*?['):
+                globs.add(path)
+            else:
+                paths.add(path.rstrip('/'))
+    for path in sorted(files):
+        if not path.endswith(('.py', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.css', '.html')):
+            continue
+        if path in paths or any(str(parent) in paths for parent in PurePosixPath(path).parents):
+            continue
+        if not any(repo.matches(path, pattern) for pattern in globs):
+            yield path
+
+
 def audit(repo, mapping, spec, improve, evolution, documents, instructions, read_errors=None,
           resolve_resource=None):
     findings = []
@@ -896,6 +915,8 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
     for pid in sorted(graph):
         visit(pid)
     feature_files = repo.product_files()
+    for path in unowned_sources(repo, modules, feature_files):
+        note('module.source_unowned', path)
     inventory = feature_inventory(repo, mapping, feature_files)
     features, requires, feature_findings = inventory
     core_areas, core_findings = core_registry(repo, feature_files, features) if requires is not None else (set(), [])

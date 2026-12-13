@@ -14,7 +14,7 @@ from tests.support.family_familize_test_support import charters  # noqa: F401
 from tests.support.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 from tests.support import permission_test_support
 
-from management_portal.society_service.family.resource_projection import enqueue
+from management_portal.society_service.family.projection_tasks import enqueue
 from tests.support.collaboration_projection_task_support import reconcile_projection
 
 REAL_SYNC_LINEAGE = resource_client.sync_lineage

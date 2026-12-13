@@ -66,7 +66,7 @@ class RoleKind:
             seen.add(memory['key'])
             if memory['level'] == 'trigger' or not function_block_authoring.normalize_memory({k: memory[k] for k in ('level', 'prompt')}):
                 raise TemplateError('角色常驻记忆使用 turn、session 或 on_demand；触发提示词归职责')
-        from .family_duty_sources import normalize_duties
+        from .structure import normalize_duties
         body['duties'] = normalize_duties(body['duties'], body['role_key'])
         return template
 

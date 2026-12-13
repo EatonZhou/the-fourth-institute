@@ -363,7 +363,7 @@ def test_terminal_fact_reaches_observer_in_another_lineage(
         ACTOR,
     )
 
-    from management_portal.society_service import terminal_outbox
+    from management_portal.society_service import terminal_handlers, terminal_outbox
     mid = "job_external_source_done"
     eid = lineage_test_support.record_terminal_execution(WORK_A, mid, ACTOR)
     db = state_store.get_lineage_data_store().database
@@ -377,7 +377,7 @@ def test_terminal_fact_reaches_observer_in_another_lineage(
     pub.terminal(summary[0])
     assert len(rows) == 1
     # A worker can stop after the effect commits but before deleting its delivery.
-    terminal_outbox._deliver(rows[0]["fact"])
+    terminal_handlers._deliver(rows[0]["fact"])
     for _ in range(2):
         pub.terminal(rows[0][0])
     assert sent == [WORK_B]

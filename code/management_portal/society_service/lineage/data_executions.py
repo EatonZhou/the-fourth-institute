@@ -217,7 +217,7 @@ class ResidentExecutions:
                   and (not same_execution or not previous.get("completion_applied_at"))):
                 status = "cancelled" if payload.get("execution_terminal_status") == "cancelled" else "completed"
                 terminal_outbox.enqueue_terminal(connection, resident_id, payload, status, payload["completion_applied_at"])
-            from ..resident.execution_work import input_items
+            from ..resident.execution_inputs import input_items
             if previous.get('execution_id') and not same_execution:
                 previous_input = previous.get("user_message_id")
                 input_retained = any(item.get("user_message_id") == previous_input

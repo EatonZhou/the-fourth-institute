@@ -5,8 +5,67 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
-from tests.features.paper.test_page_tools import client
+from tests.features.paper.test_page_tools import call as call_tool, client
 from tests.support.security_http_support import session_headers
+
+
+@pytest.fixture
+def translate(client, monkeypatch):
+    from management_portal.features.paper import translation_service
+    from management_portal.web.page_api_auth import authorize
+    from tests.support.paper_translation_service_test_support import FakeGoogle, request
+
+    google = FakeGoogle()
+    service = translation_service.ReaderTranslationService(
+        authenticate=authorize, configuration=lambda _: {}, execution=None, google=google,
+        authorize_document=lambda context, doc: translation_service.authorize_translation_document(
+            authorize(context), doc))
+    monkeypatch.setattr(translation_service, "production_service", lambda: service)
+
+    def submit(operation_id, selection):
+        body = dict(request("google"), operation_id=operation_id, document=selection)
+        return call_tool(client, "RequestPaperReaderTranslation", {"expected_principal": "alice", "request": body})
+
+    return submit, google
+
+
+def test_paper_translation_without_article(translate, tmp_path, monkeypatch):
+    from management_portal.features import registry
+    from management_portal.features.paper import reader_service
+
+    submit, google = translate
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-1.4 paper")
+    reader = reader_service.ReaderService(locate=lambda _: (tmp_path, pdf),
+                                          authorize=lambda *_: None, deleted=lambda _: False)
+    document = reader.open("alice", "paper_fixture")["document"]
+    monkeypatch.setattr(reader_service, "production_service", lambda: reader)
+    monkeypatch.setattr(registry, "FEATURES", tuple(f for f in registry.FEATURES if f.key != "article"))
+    registry.contributions.cache_clear()
+    try:
+        missing = submit("absent", {"article_id": "article_0123456789ab", "pdf_version": "v1"})
+        assert missing.status_code == 404, missing.text
+        assert google.calls == 0
+        translated = submit("paper", document)
+        assert translated.status_code == 200, translated.text
+        assert translated.json()["result"]["status"] == "succeeded" and google.calls == 1
+    finally:
+        registry.contributions.cache_clear()
+
+
+def test_article_translation_rejects_missing_and_superseded_builds(translate, monkeypatch):
+    from management_portal.features.paper import translation_service
+
+    submit, google = translate
+    document = {"article_id": "article_0123456789ab", "pdf_version": "v1"}
+    matches = Mock(side_effect=[FileNotFoundError("private/path.pdf"), False])
+    monkeypatch.setattr(translation_service, "contribution", lambda hook: matches)
+    missing = submit("missing", document)
+    assert missing.status_code == 404 and "private/path.pdf" not in missing.text
+    stale = submit("stale", document)
+    assert stale.status_code == 409, stale.text
+    matches.assert_called_with(actor="alice", article_id=document["article_id"], expected_version="v1")
+    assert google.calls == 0
 
 
 @pytest.mark.parametrize("operation,payload,field", [

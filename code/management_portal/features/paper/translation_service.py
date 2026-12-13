@@ -4,6 +4,7 @@ No Resident route, daemon scheduler, browser identity, or provider credentials.
 Only the existing ExecutionService executes DeepSeek model requests.
 """
 from management_common.tasks import store as task_store
+from management_common.feature_contributions import contribution
 
 from management_common.runtime_configuration import configuration as process_configuration
 import hashlib
@@ -15,6 +16,7 @@ from psycopg.types.json import Jsonb
 from management_common.tasks.attempts import attempt_scope
 from management_common.tasks.store import current_attempt
 from .job_ownership import OwnershipLost
+from .reader_annotations import Conflict
 from . import job_records
 from management_portal.features.paper.translation_cache import TranslationCache
 from management_portal.features.paper.translation_google import GoogleTransport, GoogleTimeout
@@ -446,12 +448,10 @@ _production = None
 
 def authorize_translation_document(actor, document):
     if 'article_id' in document:
-        from management_portal.resources import get_resource_service
-        from management_portal.features.article.build_results import compiled_article_pdf, pdf_version
-        from .reader_annotations import Conflict
-        article_id = document['article_id']
-        get_resource_service().get(article_id, actor=actor)
-        if pdf_version(compiled_article_pdf(article_id).stat()) != document['pdf_version']:
+        matches = contribution('resource.article_pdf_version_matches')
+        if matches is None:
+            raise KeyError('Article PDF support is not installed')
+        if not matches(actor=actor, article_id=document['article_id'], expected_version=document['pdf_version']):
             raise Conflict('Compiled Article PDF changed')
     else:
         from .reader_service import production_service as reader_service

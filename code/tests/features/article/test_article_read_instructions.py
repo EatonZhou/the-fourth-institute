@@ -126,6 +126,8 @@ def test_compiled_translation_cache_rechecks_article_pdf_and_access(article, tmp
         service.get('alice', first['task_id'])
     with pytest.raises(Conflict):
         translate('old-selection')
+    with pytest.raises(Conflict):
+        service.cancel('alice', first['task_id'])
     assert http_reader().pdf_read(None, urlsplit('/?artifact_version=' + version), '', {'article_id': article_id})[0] == 409
     selection['document']['pdf_version'] = build_results.pdf_version(pdf.stat())
     second = translate('new-build')
@@ -135,6 +137,24 @@ def test_compiled_translation_cache_rechecks_article_pdf_and_access(article, tmp
         service.get('alice', second['task_id'])
     with pytest.raises((KeyError, PermissionError)):
         translate('revoked')
+
+
+def test_compiled_pdf_check_requires_current_access_before_inspecting_build(article, tmp_path, monkeypatch):
+    from management_common.feature_contributions import contribution
+
+    article_id, _, permissions = article
+    permissions.deny('bob', article_id)
+    monkeypatch.setattr(build_results, 'DEFAULT_BUILD_ROOT', tmp_path)
+    matches = contribution('resource.article_pdf_version_matches')
+    selection = dict(article_id=article_id, expected_version='old')
+    with pytest.raises(PermissionError):
+        matches(actor='', **selection)
+    with pytest.raises((KeyError, PermissionError)):
+        matches(actor='bob', **selection)
+    with pytest.raises(FileNotFoundError):
+        matches(actor='alice', **selection)
+    (tmp_path / (article_id + '.pdf')).write_bytes(b'new PDF')
+    assert matches(actor='alice', **selection) is False
 
 
 def test_tree_search_paging_primary_file_and_revocation(article):

@@ -194,7 +194,7 @@ def recover(database, repo, item, family, states):
 
                 message = repo.message(rid, mid)
                 if message and (solo := routing_policy.routing_snapshot(facade, message)["solo_member_id"]):
-                    from .chat_preferences import solo_route
+                    from .routing_policy import solo_route
                     from .roster import is_relay_target
 
                     hop = solo_route(facade, solo)

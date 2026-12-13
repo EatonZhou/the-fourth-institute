@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from management_portal.features.projects.map_history import instant
+
 STATE_KEY = "research_map.digest_until"
 
 STANCE_LABELS = {"candidate": "候选", "focus": "主攻", "explore": "探索", "watch": "观望", "concluded": "已收束", "dropped": "放弃"}
@@ -25,15 +27,14 @@ def _clip(text: Any, limit: int = DIGEST_LINE) -> str:
 def _since(value: Any, until: datetime) -> datetime:
     if value in (None, ""):
         return until - timedelta(hours=24)
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise ValueError(f"since 不是 ISO 8601 时间：{value}") from exc
-    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    since = value if isinstance(value, datetime) else instant(str(value))
+    if since > until:
+        raise ValueError("research_map.digest_until 不能晚于本次截止时间")
+    return since
 
 
 def _iso(moment: datetime) -> str:
-    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _change_lines(change: dict[str, Any], directions: dict[str, dict[str, Any]],
@@ -97,16 +98,13 @@ def _digest_prompt(project_id: str, revision: int, since: str, until: str, entri
     return "\n".join(lines)
 
 
-
-def build_digest(current, revisions, *, caller, since=None, until=None):
+def build_digest(current, revisions, outputs, *, caller, since=None, until=None):
     until = until or datetime.now(timezone.utc).replace(microsecond=0)
     since = _since(since, until)
-    if since > until:
-        raise ValueError("research_map.digest_until 不能晚于本次截止时间")
     directions = {item["direction_id"]: item for item in current["directions"]}
     touched, goal_changes = {}, []
     for entry in revisions:
-        if entry["changed_by"] == caller or not since < _since(entry["changed_at"], until) <= until:
+        if entry["changed_by"] == caller or not since < instant(entry["changed_at"]) <= until:
             continue
         at_revision = {item["direction_id"]: item for item in entry["directions"]}
         for change in entry["changes"]:
@@ -118,12 +116,16 @@ def build_digest(current, revisions, *, caller, since=None, until=None):
                 goal_changes.append(line)
             for direction_id in ids:
                 touched.setdefault(direction_id, []).append(line)
-    fresh = {
-        direction_id: [item for item in items if item.get("modified_at")
-                       and since < _since(item["modified_at"], until) <= until
-                       and item.get("modified_by") != caller]
-        for direction_id, items in current.get("outputs", {}).items()
-    }
+    fresh = {}
+    for item in outputs:
+        if item["modified_by"] == caller or not since < instant(item["modified_at"]) <= until:
+            continue
+        for identifier in item["direction_ids"]:
+            if identifier not in directions:
+                raise ValueError("研究地图产出与方向修订不一致")
+            fresh.setdefault(identifier, []).append(item)
+    for items in fresh.values():
+        items.sort(key=lambda item: instant(item["modified_at"]), reverse=True)
     order = list(directions) + [identifier for identifier in touched if identifier not in directions]
     entries = []
     for direction_id in order:
@@ -140,36 +142,67 @@ def build_digest(current, revisions, *, caller, since=None, until=None):
                                      entries, goal_changes) if count else ""}
 
 
+def _read_changes(call, current, view, **options):
+    """Stream one complete revision range or one consistent authorized resource scan."""
+    revision = current["revision"]
+    history = view == "revisions"
+    snapshot = None
+    cursor, offset = "", 0
+    while True:
+        page = call("ListResearchMapChanges", project_id=current["project_id"], view=view,
+                    limit=500 if history else 5000, **options, **({"cursor": cursor} if cursor else {}))
+        if history:
+            items = page["changes"]
+            if any(row["revision"] != i for i, row in enumerate(items, offset + 1)):
+                raise ValueError("研究地图修订不连续")
+            end, total = offset + len(items), revision
+        else:
+            if page["revision"] != revision:
+                raise ValueError("研究地图产出与方向修订不一致")
+            stamp = page["index_updated_at"], page["total"]
+            if snapshot is not None and stamp != snapshot:
+                raise ValueError("读取产出时资源索引已变化")
+            snapshot = stamp
+            items = page["output_changes"]
+            end, total = offset + page["scanned"], page["total"]
+        cursor = page.get("next_cursor") or ""
+        if end > total or (cursor and (end <= offset or cursor != str(end) or end == total)):
+            raise ValueError("研究地图分页未向前推进或超出范围")
+        if not cursor and end != total:
+            raise ValueError("研究地图分页未完整读取")
+        yield from items
+        if not cursor:
+            return
+        offset = end
+
+
 def run(call, *, lineage_id, caller, target, until=None):
     """Collect all pages. A rejected/unknown delivery never advances the watermark."""
     if not lineage_id or not caller or not target:
         raise ValueError("RunScript 身份、Lineage 和投递目标不能为空")
-    until = until or datetime.now(timezone.utc).replace(microsecond=0)
+    # The index and map stamp writes to the second. Leave the open second for tomorrow.
+    until = until or datetime.now(timezone.utc).replace(microsecond=0) - timedelta(seconds=1)
     lineage = call("GetLineage", lineage_id=lineage_id)["lineage"]
     project_id = lineage.get("project_id")
     if not project_id:
         raise ValueError("每日研究地图整理需要 Project Lineage")
-    reviewed = call("GetSharedState", lineage_id=lineage_id, key=STATE_KEY).get("value")
-    current = call("GetResearchMap", project_id=project_id, include_outputs=True)
-    revisions, cursor, seen = [], "", set()
-    while True:
-        page = call("ListResearchMapChanges", project_id=project_id, limit=500, **({"cursor": cursor} if cursor else {}))
-        revisions.extend(page["changes"])
-        cursor = page.get("next_cursor") or ""
-        if not cursor:
-            break
-        if cursor in seen:
-            raise ValueError("研究地图修改记录分页未向前推进")
-        seen.add(cursor)
-    digest = build_digest(current, revisions, caller=caller, since=reviewed, until=until)
+    reviewed = call("GetSharedState", lineage_id=lineage_id, key=STATE_KEY)["value"]
+    since = _since(reviewed, until)
+    current = call("GetResearchMap", project_id=project_id, include_outputs=False)
+    if current["project_id"] != project_id:
+        raise ValueError("研究地图所属 Project 已变化")
+    revisions = _read_changes(call, current, "revisions", through_revision=current["revision"])
+    outputs = _read_changes(call, current, "outputs", since=_iso(since), until=_iso(until))
+    digest = build_digest(current, revisions, outputs, caller=caller, since=since, until=until)
     # Check for a concurrent/manual watermark change before sending anything.
-    if call("GetSharedState", lineage_id=lineage_id, key=STATE_KEY).get("value") != reviewed:
+    if call("GetSharedState", lineage_id=lineage_id, key=STATE_KEY)["value"] != reviewed:
         raise RuntimeError("研究地图整理水位已变化；本次未投递")
     result = {"status": "quiet", "count": digest["count"], "until": digest["until"]}
     if digest["count"]:
         sent = call("DeliverMessage", resident_id=target,
                     message={"content_parts": [{"type": "text", "text": digest["prompt"]}]})
-        if not sent.get("message_id") or sent.get("accepted") is False:
+        if (not isinstance(sent.get("message_id"), str) or not sent["message_id"].strip()
+                or sent.get("accepted", True) is not True):
             raise RuntimeError("研究地图整理投递未确认；保留水位")
         result.update(status="requested", message_id=sent["message_id"])
     updated = call("UpdateSharedState", lineage_id=lineage_id, key=STATE_KEY,

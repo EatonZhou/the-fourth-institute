@@ -6,10 +6,12 @@ Attempts and outcomes are supplied by the runtime owner, never stored here.
 from __future__ import annotations
 
 from typing import Any
+
 from management_common.location_records import located_record, stored_record
 
 from ..definition_collections import column, declarations, decode, matches_encoded_row, typed_values, upsert_many, validate_fields
 
+WIRE_TYPES = ("route", "target", "watch", "attach")
 ITEM_FIELDS = {
     'label': 'text', 'source_workspace_id': 'text', 'source_path': 'text', 'source_scope': 'text',
     'transfer_mode': 'text', 'transfer_method': 'text', 'transfer_parameters': 'object',

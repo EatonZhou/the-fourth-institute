@@ -102,7 +102,7 @@
         .map(note => ({ at: note.noted_at, kind: note.kind, label: t(NOTE_KINDS[note.kind] || note.kind), text: note.text, by: note.noted_by, refs: note.refs || [] }));
       const outputs = (context.map.outputs?.[direction.direction_id] || [])
         .map(item => ({ at: item.modified_at, kind: "output", label: common().resourceLabel(item.resource_type), text: item.title, url: item.url, refs: [] }));
-      const entries = [...notes, ...outputs].sort((left, right) => String(right.at).localeCompare(String(left.at)));
+      const entries = [...notes, ...outputs].sort((left, right) => (Date.parse(right.at) || 0) - (Date.parse(left.at) || 0));
       const items = entries.map(entry => `<li class="mapTimelineItem" data-kind="${esc(entry.kind)}">
           <span class="mapTimelineDot" aria-hidden="true"></span>
           <div><div class="mapTimelineMeta"><span class="mapTimelineKind">${esc(entry.label)}</span>

@@ -59,6 +59,18 @@ def compiled_article_pdf(
     return path
 
 
+def matches_compiled_pdf_version(*, actor: str, article_id: str, expected_version: str) -> bool:
+    """Check current read access before inspecting the published PDF.
+
+    Only a readable, present PDF can return a version mismatch. Missing
+    resources, denied access and missing builds keep their own errors.
+    """
+    if not actor or not actor.strip():
+        raise PermissionError("Article reader required")
+    get_resource_service().get(article_id, actor=actor)
+    return pdf_version(compiled_article_pdf(article_id).stat()) == expected_version
+
+
 def load_article_build_report(
     article_id: str,
     *,

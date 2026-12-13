@@ -163,7 +163,7 @@ def runtime(tmp_path, monkeypatch):
         result = executions.cancel(mid, actor=actor)
         repository.set_input_state(rid, mid, "cancelled")
         return result
-    monkeypatch.setattr(domain, "cancel_resident_invocation", cancel)
+    monkeypatch.setattr(resident_handoff, "cancel_resident_invocation", cancel)
     def wait(**kwargs):
         try:
             saved = original_state(kwargs['resident_id'], kwargs['actor'], kwargs['message_id'])

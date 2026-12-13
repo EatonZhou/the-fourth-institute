@@ -171,8 +171,8 @@ def test_router_failure_without_trigger_path_leaves_original_open(configured_fam
     family_recovery.route_task_failed(router, mid)
     assert repository.input_state(family['facade'], root)['state'] == initial
     assert repository.message_business_ref(router, mid) == f"family-route/{family['facade']}/message/{root}"
-    from management_portal.society_service import terminal_outbox
-    terminal_outbox._deliver({"observer": "family_failure", "fact": {
+    from management_portal.society_service import terminal_handlers
+    terminal_handlers._deliver({"observer": "family_failure", "fact": {
         "resident_id": router, "message_id": mid, "terminal_status": "failed"}})
     assert repository.input_state(family["facade"], root)["state"] == initial
     family_recovery.route_task_failed(router, mid)

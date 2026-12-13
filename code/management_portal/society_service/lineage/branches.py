@@ -262,10 +262,9 @@ def create_lineage_branch(
                 followup_tasks.settle_attachment(c, created_resident_id)
             # The durable operation also covers process loss. Try it once after
             # the attachment scope unwinds, using the scanner's ownership fence.
-            from ..resident.lifecycle_steps_domain import resume_resident_lifecycle_operation
             after_attachment.callback(
                 db.after_commit, lambda: invariant_locks.defer_until_state_unlock(
-                    lambda: resume_resident_lifecycle_operation(operation_id)
+                    lambda: resident_domain.resume_resident_lifecycle_operation(operation_id)
                 ),
             )
             raise

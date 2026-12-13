@@ -1,6 +1,6 @@
 from collections import Counter
 
-from management_portal.society_service import background_tasks as tasks
+from management_portal.society_service import background_handlers, background_tasks as tasks
 from management_portal.society_service.resident import recovery_tasks
 from management_portal.society_service.state_store import get_lineage_data_store
 from scripts import migrate_p62_runtime as migration
@@ -63,11 +63,11 @@ def test_duty_callback_releases_only_matching_notice(catalog):
     with db.transaction() as c:
         duty = tasks.admit(c, tasks.DUTY, key, {})
         notice = tasks.admit(c, tasks.NOTICE, key[:1], {"resident_id": key[1], "message_id": key[2]})
-        tasks.release_duty_slot("superseded", {"key": key})
+        background_handlers.release_duty_slot("superseded", {"key": key})
         assert tasks.current(c, tasks.NOTICE, key[:1])["task_id"] == notice
-        tasks.release_duty_slot(duty, {"key": key})
+        background_handlers.release_duty_slot(duty, {"key": key})
         assert tasks.current(c, tasks.NOTICE, key[:1]) is None
-        tasks.release_duty_slot(duty, {"key": key}, "expired")
+        background_handlers.release_duty_slot(duty, {"key": key}, "expired")
         assert tasks.store.read_task(c, tasks.NOTICE, notice)["state"] == "succeeded"
 
 

@@ -179,6 +179,9 @@ class _ProgramFlowGateway(_BoundHost):
     def event_authority(self) -> lineage_program_event_dispatch.ProgramEventAuthority:
         return self._host._program_event_authority()
 
+    def dispatch_program_packets(self, *args: Any, **options: Any) -> dict[str, Any]:
+        return lineage_program_execution.dispatch_program_packets(*args, **options)
+
     def effect_authority(self) -> lineage_program_effect_execution.ProgramEffectAuthority:
         return self._host._program_event_authority()
 

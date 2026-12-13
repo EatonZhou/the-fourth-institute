@@ -30,6 +30,10 @@ LINEAGE_TASK = 'resource-lineage-creation'
 RESIDENT_TASK = 'resource-creation'
 KINDS = (RESIDENT_TASK, FORK_TASK, LINEAGE_TASK)
 FROZEN_FIELDS = {"resident_id", "lineage_id", "record", "lineage", "runtime_settings"}
+def terminal_failure(failure):
+    return failure.get('commit_state') == 'not_committed' and failure.get('retryable') is False
+
+
 def task_kind(key):
     kind = key.partition(':')[0]
     if kind in FORK_KINDS:
@@ -165,7 +169,6 @@ class CreationIntent:
                     yield self
             except Exception as original:
                 from management_common.operation.errors import failure_payload
-                from .resident.creation_recovery import terminal_failure
                 if self.key.partition(':')[0] in FORK_KINDS and terminal_failure(failure_payload(original)):
                     # Read the committed journal after the owner's transaction
                     # unwinds. A failed COMMIT acknowledgement alone proves nothing.

@@ -16,6 +16,7 @@ from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
 from . import path_storage as storage
+from .input_transitions import _apply_input_state, _held_info, _lock_missing_input, input_state_changed_in as input_state_changed_in
 
 TERMINAL = storage.TERMINAL
 _TRIGGER_RUNTIME_PAYLOAD_FIELDS = (
@@ -403,7 +404,7 @@ def event_occurrence(lineage_id: str, event_id: str) -> dict[str, Any] | None:
 
 
 def get(lineage_id: str, identity: str) -> dict[str, Any] | None:
-    from .path_observation import history
+    from .path_history import history
     with data_store().database.snapshot() as connection:
         view = history(connection, lineage_id, identity)
     if view is None:
@@ -414,7 +415,7 @@ def get(lineage_id: str, identity: str) -> dict[str, Any] | None:
 
 def list_paths(lineage_id: str, *, limit: int = 50, cursor: str | None = None, resident_id: str = "",
                instruction_id: str = "") -> dict[str, Any]:
-    from .path_observation import decode_path
+    from .path_history import decode_path
     source = "trigger_paths p"
     params = []
     if resident_id:
@@ -477,50 +478,6 @@ def admit_resident(lineage_id: str, *, resident_id: str, message_id: str, trigge
     return resident_input(lineage_id, resident_id, message_id)
 
 
-def _lock_missing_input(connection, resident_id, message_id):
-    # An input can be registered before its first state row exists. Coordinate
-    # that admission with a concurrent first INSERT, which a row lock cannot see.
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                       (storage.encode(["path-input", resident_id, message_id]),))
-
-
-def _held_info(connection, resident_id, message_id):
-    return bool(connection.execute(
-        "SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s AND place='info'",
-        (resident_id, message_id),
-    ).fetchone())
-
-
-def _apply_input_state(connection, identity, step_id, state, at, *, as_info=False):
-    if as_info:
-        state = "completed"
-    if state not in TERMINAL and state != "running":
-        return
-    work = storage.work_in(connection, identity)
-    step = work["steps"].get(step_id) if work else None
-    if not step or step["status"] in storage.STEP_TERMINAL or step["status"] == state:
-        return
-    storage.transition_step(connection, step_id, status=state, at=iso_time(instant(at)),
-                            result={"disposition": {"delivery": "info"}} if as_info else None)
-
-
-def input_state_changed_in(connection, resident_id, message_id, state, at, *, step_id=None):
-    """Project a committed input transition into every originating graph in this transaction."""
-    as_info = state == "queued" and _held_info(connection, resident_id, message_id)
-    if not as_info and state not in TERMINAL and state != "running":
-        return
-    _lock_missing_input(connection, resident_id, message_id)
-    query = ("SELECT trigger_path_id,step_id FROM trigger_path_steps "
-             "WHERE kind='resident' AND node_id=%s AND input_message_id=%s")
-    params = [resident_id, message_id]
-    if step_id is not None:
-        query += " AND step_id=%s"
-        params.append(step_id)
-    rows = connection.execute(query + " ORDER BY trigger_path_id,step_id", params).fetchall()
-    for row in rows:
-        _apply_input_state(connection, row["trigger_path_id"], row["step_id"], state, at, as_info=as_info)
-
-
 def resident_inputs(lineage_id: str, *, resident_id: str, message_id: str) -> list[dict[str, Any]]:
     with data_store().database.read_current() as connection:
         rows = connection.execute(
@@ -579,7 +536,7 @@ def effect_finished(lineage_id: str, activation_key: str) -> dict[str, Any] | No
 
 
 def effect_settled(lineage_id: str, activation_key: str, record: Mapping[str, Any]) -> bool:
-    from ..lineage.program_effect_results import record_latest_effect
+    from ..lineage.program_runtime import record_latest_effect
 
     with data_store().database.transaction() as connection:
         step_id = record.get("trigger_step_id")

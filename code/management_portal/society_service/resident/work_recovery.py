@@ -256,3 +256,31 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                 ))
             changed += 1
     return changed
+
+
+def run_recovery(task_id, payload):
+    from . import record_domain
+    from .conversation_stream import get_repository
+    from .execution_work import read_control
+
+    rid, mid = payload["key"]
+    record = record_domain.find_resident(rid)
+    if not record:
+        return
+    states = get_repository().input_statuses_by_id([(rid, mid)])
+    state = states.get((rid, mid), {}).get("state")
+    entry = recovery_tasks.entries(record, mid).get(mid, {})
+    if entry.get("disabled") or state in {None, "cancelled", "completed"}:
+        return
+    if state != "failed" and not entry.get("provider_update"):
+        return
+    _reconcile_failed_work([record], {"network": {}, "jobs": {rid: read_control(rid)["state"]},
+                                                   "message_id": mid})
+    if get_repository().input_statuses_by_id([(rid, mid)]).get((rid, mid), {}).get("state") == "failed":
+        error = get_repository().input_state(rid, mid).get("error") or {}
+        if (is_network_failure(error) or is_egress_block_failure(error) or failure_code(error) in {"network", "timeout"}
+                or entry.get("provider_update")):
+            if int(entry.get("attempts") or 0) < MAX_RECOVERY_ATTEMPTS or entry.get("provider_update"):
+                return RECHECK_SECONDS
+    if recovery_tasks.entries(record, mid).get(mid, {}).get("provider_update"):
+        return RECHECK_SECONDS

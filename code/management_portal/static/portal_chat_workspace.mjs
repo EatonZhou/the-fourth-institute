@@ -1752,11 +1752,14 @@ export default (function () {
         },
         onSubagentFinished: run => this.noticeSubagentFinished(run),
       }).mount();
-      this.workspace.root?.addEventListener("click", event => this.onSubagentClick(event));
+      this.subagentClick = event => this.onSubagentClick(event);
+      this.workspace.root?.addEventListener("click", this.subagentClick);
       this.openDisplayAction = event => { void this.displayActions.open(event).catch(error => this.reportError(error)); };
       this.workspace.root?.addEventListener("click", this.openDisplayAction);
       this.questions = new ResidentQuestionCards(this);
-      this.readObserver = new ResidentReadObserver(this, { suspended: options.deferReadUntilAttached });
+      this.attached = !options.deferReadUntilAttached;
+      this.presented = true;
+      this.readObserver = new ResidentReadObserver(this, { suspended: !this.attached });
       if (options.autoLoad !== false && this.workspace.target().resident_id) {
         // Initial load failures already have a local, non-editable Panel state.
         // Restoring Editors must not turn that same failure into global toasts.
@@ -3313,11 +3316,25 @@ export default (function () {
       });
     }
 
+    attachHost(options) {
+      if (this.destroyed) throw new Error("Cannot attach a destroyed Chat panel");
+      if (this.attached) return this;
+      Object.assign(this.options, residentPanelOptions(options), { root: this.root });
+      this.workspace.attachHost();
+      this.attached = true;
+      this.readObserver.setActive(this.presented);
+      return this;
+    }
+
+    show() { this.setPresented(true); }
+    hide() { this.setPresented(false); }
+
     // Hover hosts change presentation without resizing the mounted workspace.
     setPresented(presented) {
+      if (this.destroyed || this.presented === Boolean(presented)) return;
       this.presented = Boolean(presented);
       this.workspace.controller.setRoundRailPresented(this.presented);
-      this.readObserver.schedule();
+      this.readObserver.setActive(this.attached && this.presented);
     }
     target() { return this.workspace.target(); }
     surface() { return this.surfaceBinding.target; }
@@ -3343,7 +3360,10 @@ export default (function () {
     setStatus(value) { return this.workspace.setStatus(value); }
     updateControls() { return this.workspace.updateControls(); }
     destroy() {
+      if (this.destroyed) return;
+      this.destroyed = true;
       this.displayActions.clear();
+      this.workspace.root?.removeEventListener("click", this.subagentClick);
       this.workspace.root?.removeEventListener("click", this.openDisplayAction);
       this.readObserver.destroy();
       this.updateFamilyStatus(null);
@@ -3364,17 +3384,7 @@ export default (function () {
 
   function createResidentPanel(options = {}) {
     const existing = options.takeOpeningPanel?.(options);
-    if (existing instanceof ResidentChatPanel) {
-      // Only the host has changed. Keep the mounted DOM, read subscription,
-      // draft, projections and history window with their original owner.
-      Object.assign(existing.options, residentPanelOptions(options), { root: existing.root });
-      existing.workspace.controller.bindComposerSplitter();
-      if (!existing.workspace.unobservePin) existing.workspace.loadPin();
-      existing.readObserver.suspended = false;
-      existing.readObserver.schedule();
-      return existing;
-    }
-    return new ResidentChatPanel(options);
+    return existing instanceof ResidentChatPanel ? existing.attachHost(options) : new ResidentChatPanel(options);
   }
 
   window.PortalChatWorkspace = {

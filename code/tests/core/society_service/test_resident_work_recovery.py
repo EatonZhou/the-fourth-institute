@@ -118,13 +118,13 @@ def test_network_outage_waits_without_spending_recovery_attempts(team, monkeypat
     :design-point:
     """
     from types import SimpleNamespace
-    from management_portal.society_service.resident import recovery_tasks
+    from management_portal.society_service.resident import work_recovery
 
     resident_id, message_id = _failed(team, monkeypatch)
     now = 1000
     monkeypatch.setattr(recovery, "time", SimpleNamespace(time=lambda: now))
     monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: "unreachable")
-    assert recovery_tasks.run("", {"key": [resident_id, message_id]}) == 60
+    assert work_recovery.run_recovery("", {"key": [resident_id, message_id]}) == 60
     entry = recovery.recovery_entry(_record(resident_id), message_id)
     assert entry.get("attempts", 0) == 0 and entry["checked_at"] == now
 

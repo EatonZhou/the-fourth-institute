@@ -7,6 +7,7 @@ Admission captures the policy in the same transaction as the facade input.
 from management_common.actor_identity import canonical_actor_id
 
 from . import chat_storage as family_chat_storage
+from .routing_policy import solo_route
 from ..domain_ports import resident_domain_port
 
 
@@ -99,11 +100,6 @@ def allowed(facade, policy):
     solo = policy.get('solo_member_id')
     hop = solo_route(facade, solo) if solo else None
     return [m for m in members if m == hop] if solo else [m for m in members if m not in policy.get('muted_member_ids', [])]
-
-
-def solo_route(facade, solo):
-    with _db().read() as c:
-        return family_chat_storage.solo_hop(c, facade['resident_id'], solo) or solo
 
 
 def validate_target(facade, message, member_id):

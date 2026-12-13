@@ -15,6 +15,12 @@ class ResidentDomainHost:
     """Application adapter for capabilities owned by the Resident domain."""
 
     @staticmethod
+    def enqueue_workspace_cleanup(connection, resident_id):
+        resident_record_domain.lifecycle_operations().enqueue_cleanup(
+            resident_id, [{"kind": "workspace_document", "resident_id": resident_id}], connection=connection
+        )
+
+    @staticmethod
     def record_accepted_input(connection, resident_id, message_id):
         from .conversation_stream import get_repository
         return get_repository().record_accepted_input(connection, resident_id, message_id)
@@ -31,6 +37,15 @@ class ResidentDomainHost:
     @staticmethod
     def family_reviewer_instructions(record):
         return family_quality_reviewers.instructions(record)
+
+    @staticmethod
+    def migrate_quota_closed_account(catalog, record, settings, account, accounts):
+        return resident_quota_intake._migrate_closed(catalog, record, settings, account, accounts)
+
+    @staticmethod
+    def settle_native_questions(connection, resident_id, *, input_id, cancelled):
+        from ..user_pending_questions import settle_native
+        settle_native(connection, resident_id, input_id=input_id, cancelled=cancelled)
 
     @staticmethod
     def prepare_pending_questions(resident_id, message, repository):
@@ -91,7 +106,7 @@ class ResidentDomainHost:
                 "directory_move_execution_scope",
                 "terminate_lineage_scripts",
             )),
-            (resident_lifecycle_steps_domain, ("apply_resident_lifecycle_step",)),
+            (resident_lifecycle_steps_domain, ("apply_resident_lifecycle_step", "resume_resident_lifecycle_operation")),
             (resident_media_domain, ("cleanup_expired_input_images",)),
             (resident_record_domain, ("sync_lineage_member_credentials",)),
             (resident_registration_domain, (

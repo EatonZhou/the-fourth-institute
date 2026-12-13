@@ -303,6 +303,15 @@ def _map_row(connection, project_id: str, *, lock: bool = False) -> dict[str, An
     return dict(row) if row else None
 
 
+def output_scope(project_id: str) -> tuple[int, set[str]]:
+    """Read the current direction IDs and their revision in one statement."""
+    with database().read() as connection:
+        row = connection.execute(
+            "SELECT revision, ARRAY(SELECT direction_id FROM directions WHERE project_id=%s) AS ids"
+            " FROM maps WHERE project_id=%s", (project_id, project_id)).fetchone()
+    return (row["revision"], set(row["ids"])) if row else (0, set())
+
+
 def _notes(connection, project_id: str, *, revision: int | None = None) -> list[dict[str, Any]]:
     """The latest notes of each direction, newest first (at or before ``revision`` when given)."""
     rows = connection.execute(
@@ -330,10 +339,11 @@ def read(project_id: str, *, revision: int | None = None, goal: str = "") -> dic
             if row is None:
                 raise LookupError(f"研究地图没有修订 {revision}")
             document, changed_at, changed_by = row["document"], row["changed_at"], row["changed_by"]
-        return {"project_id": project_id, "revision": revision if revision is not None else current["revision"],
+        selected = current["revision"] if revision is None else revision
+        return {"project_id": project_id, "revision": selected,
                 "updated_at": _iso(changed_at), "updated_by": changed_by, **document,
                 "layout": current["layout"], "layout_revision": current["layout_revision"],
-                "notes": _notes(connection, project_id, revision=revision)}
+                "notes": _notes(connection, project_id, revision=selected)}
 
 
 def _versions(connection, project_id, *, after=0, until=None, limit=None):
@@ -352,15 +362,16 @@ def _versions(connection, project_id, *, after=0, until=None, limit=None):
                 break
 
 
-def history(project_id: str, *, after: int = 0, limit: int = 100) -> list[dict[str, Any]]:
+def history(project_id: str, *, after: int = 0, limit: int = 100, through: int | None = None) -> list[dict[str, Any]]:
     """Revisions after ``after`` in order: who changed what, and the directions as they then stood."""
     with database().read() as connection:
-        rows = list(_versions(connection, project_id, after=after, limit=limit)) if limit else []
+        rows = list(_versions(connection, project_id, after=after, until=through, limit=limit)) if limit else []
         note_ids = [change["note_id"] for row in rows for change in row["changes"] if change.get("note_id")]
         notes = {row["note_id"]: dict(row) for row in connection.execute(
             "SELECT note_id, text, refs FROM notes WHERE project_id=%s AND note_id = ANY(%s)",
             (project_id, note_ids)).fetchall()} if note_ids else {}
     return [{"revision": row["revision"], "changed_at": _iso(row["changed_at"]), "changed_by": row["changed_by"],
+             "goal": row["document"]["goal"], "relations": row["document"]["relations"],
              "changes": [{**change, **notes.get(change.get("note_id"), {})} for change in row["changes"]],
              "directions": [{key: item.get(key) for key in ("direction_id", "parent_id", "title", "stance", "teams",
                                                          "proposal_reason", "conclusion")}
@@ -393,9 +404,9 @@ def apply(project_id: str, expected_revision: int, changes: list[Any], *, actor:
     """Commit ``changes`` as the next revision, refusing a map that moved past ``expected_revision``."""
     from psycopg.types.json import Jsonb
 
-    now = utc_now_iso()
     with database().transaction(key=project_id) as connection:
         current = _map_row(connection, project_id, lock=True)
+        now = utc_now_iso()
         revision = current["revision"] if current else 0
         if expected_revision != revision:
             raise MapConflict(revision)

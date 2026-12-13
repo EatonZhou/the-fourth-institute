@@ -24,6 +24,7 @@ const MAP = {
   ],
   relations: [{ from: 'direction_bbbbbbbbbbbb', to: 'direction_cccccccccccc', kind: 'builds_on' }],
   notes: [{ note_id: 'note_1', direction_id: 'direction_aaaaaaaaaaaa', kind: 'progress', text: 'Baseline grasps 80%', refs: [], noted_at: at, noted_by: 'resident_cccccccccccc', revision: 6 }],
+  output_counts: { direction_aaaaaaaaaaaa: 54 },
   outputs: { direction_aaaaaaaaaaaa: [{ resource_id: 'decision_aaaaaaaaaaaa', resource_type: 'decision', title: 'Grasp design', url: '/resource/knowledge?item=decision_aaaaaaaaaaaa', modified_at: at }] },
 };
 const PROJECT = {
@@ -32,7 +33,7 @@ const PROJECT = {
     lineages: [{ lineage_id: 'lineage_bbbbbbbbbbbb', title: 'Vision', leader_resident_id: 'resident_cccccccccccc', member_count: 4, running_count: 1 }] },
 };
 const HISTORY = [
-  { revision: 1, changed_at: '2026-10-20T09:00:00Z', changed_by: 'weihao', changes: [{ op: 'add_direction', direction_id: 'direction_aaaaaaaaaaaa', title: 'Grasping', stance: 'explore' }],
+  { revision: 1, goal: 'First goal', changed_at: '2026-10-20T09:00:00Z', changed_by: 'weihao', changes: [{ op: 'add_direction', direction_id: 'direction_aaaaaaaaaaaa', title: 'Grasping', stance: 'explore' }],
     directions: [{ direction_id: 'direction_aaaaaaaaaaaa', parent_id: '', title: 'Grasping', stance: 'explore', teams: [] }] },
   { revision: 2, changed_at: '2026-10-21T09:00:00Z', changed_by: 'resident_aaaaaaaaaaaa', changes: [{ op: 'add_direction', direction_id: 'direction_cccccccccccc', title: 'Sim2Real', stance: 'candidate' }],
     directions: [{ direction_id: 'direction_aaaaaaaaaaaa', parent_id: '', title: 'Grasping', stance: 'explore', teams: [] },
@@ -70,12 +71,17 @@ const HISTORY = [
       window.PortalInstructionClient = { execute: async (name, args) => {
         f.calls.push([name, JSON.parse(JSON.stringify(args))]);
         // f.hold keeps the slow reads (the team and the outputs) back while set.
-        if (name === 'GetResearchMap' && args.include_outputs === false) return JSON.parse(JSON.stringify({ ...map, outputs: {} }));
-        if (name === 'GetResearchMap') { await f.hold; return JSON.parse(JSON.stringify(map)); }
+        if (name === 'GetResearchMap' && args.include_outputs === false) return JSON.parse(JSON.stringify({ ...map, output_counts: {}, outputs: {} }));
+        if (name === 'GetResearchMap' && args.view === 'outputs') {
+          await f.hold;
+          return { project_id: map.project_id, revision: f.outputRevision ?? map.revision,
+            output_counts: map.output_counts, outputs: map.outputs };
+        }
         if (name === 'GetProject') { await f.hold; return JSON.parse(JSON.stringify(project)); }
         if (name === 'ListResidentStates') return { states: [{ resident_id: 'resident_cccccccccccc', state: { work_state: 'running' } }] };
         if (name === 'GetResidentSummaries') return { summaries: [{ resident_id: 'resident_cccccccccccc', summary: { current_focus: 'Tuning the gripper', recent_results: [] } }] };
-        if (name === 'ListResearchMapChanges') return { changes: JSON.parse(JSON.stringify(history)) };
+        if (name === 'ListResearchMapChanges') return args.cursor
+          ? { changes: history.slice(1) } : { changes: history.slice(0, 1), next_cursor: '1' };
         if (name === 'UpdateResearchMapLayout') return { layout: args.positions, layout_revision: 1 };
         if (name === 'ApplyResearchMapChanges') {
           if (f.conflict) { f.conflict = false; throw Object.assign(new Error('changed'), { code: 'instruction.version_conflict' }); }
@@ -108,6 +114,8 @@ const HISTORY = [
     assert.equal(await page.$('[data-node="direction_aaaaaaaaaaaa"] .mapNodeCount'), null);
     assert.deepEqual(await page.evaluate(() => f.calls.filter(([name]) => name === 'GetProject').map(([, args]) => args)),
       [{ project_id: 'Alpha', view: 'team' }]);
+    assert.deepEqual(await page.evaluate(() => f.calls.filter(([name]) => name === 'GetResearchMap').map(([, args]) => args)),
+      [{ project_id: 'Alpha', include_outputs: false }, { project_id: 'Alpha', view: 'outputs' }]);
     await page.evaluate(() => f.release());
     await page.waitForFunction(() => f.team === 'resident_aaaaaaaaaaaa');
 
@@ -118,7 +126,7 @@ const HISTORY = [
     assert.equal(await page.$eval('.mapRevision', node => node.textContent.startsWith('修订 7')), true);
     await page.waitForSelector('[data-node="direction_aaaaaaaaaaaa"].is-running');
     await page.waitForSelector('[data-node="direction_aaaaaaaaaaaa"] .mapNodeCount');
-    assert.equal(await page.$eval('[data-node="direction_aaaaaaaaaaaa"] .mapNodeCount', node => node.textContent), '1');
+    assert.equal(await page.$eval('[data-node="direction_aaaaaaaaaaaa"] .mapNodeCount', node => node.textContent), '54');
     assert.equal(await page.$eval('[data-node="direction_aaaaaaaaaaaa"] .mapNodeLine', node => node.textContent), 'Baseline grasps 80%');
     assert.equal(await page.$$eval('.mapRelation', items => items.length), 1);
     await page.check('[data-map-dropped]');
@@ -219,6 +227,10 @@ const HISTORY = [
     assert.deepEqual(await nodes(), [['direction_aaaaaaaaaaaa', 'focus'], ['direction_cccccccccccc', 'candidate']]);
     await page.click('[data-replay-index="0"]');
     assert.deepEqual(await nodes(), [['direction_aaaaaaaaaaaa', 'explore']]);
+    assert.equal(await page.$eval('.mapGoal p', node => node.textContent), 'First goal');
+    assert.equal(await page.$('.mapNodeCount'), null);
+    assert.deepEqual(await page.evaluate(() => f.calls.filter(([name]) => name === 'ListResearchMapChanges')
+      .map(([, args]) => [args.through_revision, args.cursor || ''])), [[7, ''], [7, '1']]);
     assert.equal(await page.$eval('.mapReplayInfo p', node => node.textContent), '新增「Grasping」（探索）');
     assert.equal(await page.$('[data-map-add]'), null, 'nothing is added while replaying');
     await page.click('[data-map-replay]');
@@ -229,6 +241,13 @@ const HISTORY = [
     const before = await quickReads();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:change', { detail: { projection_changes: { 'research-map': { Alpha: {} } } } })));
     await page.waitForFunction(count => f.calls.filter(([name, args]) => name === 'GetResearchMap' && args.include_outputs === false).length === count + 1, before);
+
+    // Neither a newer nor an older output projection can replace the current map.
+    for (const revision of [8, 6]) {
+      await page.evaluate(async revision => { f.outputRevision = revision; await map.load('Alpha'); }, revision);
+      assert.equal(await page.$('.mapNodeCount'), null);
+      assert.equal(await page.evaluate(() => map.snapshot().map.revision), 7);
+    }
 
     // An empty map invites the first direction.
     await page.evaluate(async () => {

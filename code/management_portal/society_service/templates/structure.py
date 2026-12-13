@@ -406,7 +406,6 @@ class StructureKind:
 
     def preview(self, ctx):
         if "organization" in ctx.template["body"]:
-            from .family_duty_sources import standalone
             return standalone(ctx,dry_run=True)
         """What applying would find, delete, update and create, without changing anything."""
         body = ctx.template["body"]
@@ -425,7 +424,6 @@ class StructureKind:
 
     def apply(self, ctx):
         if "organization" in ctx.template["body"]:
-            from .family_duty_sources import standalone
             return standalone(ctx,dry_run=False)
         from ..graph import block_domain as function_block_domain
         from . import structure_layout
@@ -693,3 +691,74 @@ def from_selection(lineage_id, element_ids, actor):
 
 
 KIND = StructureKind()
+
+
+def normalize_duties(entries, holder):
+    """Validate each declaration with the standalone structure template contract."""
+    from .normalization import normalize_template
+
+    if not isinstance(entries, list):
+        raise TemplateError('职责须为有序列表')
+    seen = set()
+    normalized = []
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {'key', 'title', 'parameters', 'body'}:
+            raise TemplateError('职责需要 key、标题、参数与结构正文')
+        template = normalize_template(deepcopy({**entry, 'kind': 'structure', 'targets': ['resident']}), KIND)
+        owner = template['body'].get('organization', {})
+        key = owner.get('task')
+        if not key or key != entry['key'] or key in seen or owner.get('holder') != holder:
+            raise TemplateError('职责 key 必须唯一并与持有者和工作场景一致')
+        seen.add(key)
+        normalized.append({field:template[field] for field in entry})
+    return normalized
+
+
+def standalone(ctx, *, dry_run):
+    from ..family import role_composition as family_role_composition, roles as family_roles; from ..lineage import graph_edits as lineage_graph_edits
+    from .family_reconcile import reconcile_in_body
+    from .family_duty_sources import validate_dependencies, bind_local_members
+
+    targets=ctx.target['resident_ids']
+    if len(targets)!=1:
+        raise TemplateError('请选择组织范围内唯一的职责持有者')
+    source=ctx.template
+    relative=source['body']['organization']
+    holder,task=relative['holder'],relative['task']
+    key='facade' if holder=='organization' else holder
+
+    def edit(body):
+        parent=next((row for row in body['function_blocks'] if row.get('family',{}).get(key)==targets[0]),None)
+        if not parent or parent['family'].get('personal_ama_id'):
+            raise TemplateError('职责需要绑定普通 Family 的对应持有者')
+        if task=='review':
+            from ..family.definition import find_review_duty
+            if find_review_duty(body,parent):
+                raise TemplateError('此 Family 已安装周期组织回顾；请编辑或先撤下现有职责')
+        children = [d for role in family_roles.role_blocks(body,parent) for d in family_roles.duties(body,role)]
+        children.extend(family_roles.organization_duties(body,parent))
+        sources = {}
+        for child in children:
+            structure=child['duty']['parameters'].get('family_structure')
+            if structure:
+                metadata=structure['organization']
+                sources[(metadata['holder'],metadata['task'])]=structure
+        sources[(holder,task)]=source['body']
+        validate_dependencies(sources,(holder,task))
+        if holder=='organization':
+            block=family_role_composition.install_organization_duty(body,parent,source,ctx.actor,ctx.parameters)
+        else:
+            role=next((row for row in family_roles.role_blocks(body,parent) if row['role']['key']==holder),None)
+            if not role:
+                raise TemplateError('请先安装对应角色')
+            block=family_role_composition.install_source_duty(body,parent,role,source,ctx.actor,ctx.parameters)
+        bind_local_members(body, parent, members)
+        reconcile_in_body(body,parent,ctx.actor,installing=True)
+        return block['id']
+
+    from ..lineage.member_staging import MemberStaging
+    with MemberStaging(ctx.actor, preview=dry_run) as members:
+        _,bid=lineage_graph_edits.commit_lineage_edit(ctx.lineage_id,ctx.actor,edit,
+            reason='施加组织相对职责',dry_run=dry_run,members=members)
+    return result('预览施加职责' if dry_run else '已施加职责',function_block_ids=[] if dry_run else [bid],
+                  preview=[{'title':source['title'],'summary':task}] if dry_run else [])

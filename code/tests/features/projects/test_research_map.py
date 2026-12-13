@@ -221,8 +221,14 @@ def test_handlers_read_outputs_check_teams_and_tell_open_pages(monkeypatch):
     assert result["outputs"] == {direction_id: [{"resource_id": "decision_0123456789ab", "resource_type": "decision",
                                                  "title": "Use RTC", "url": "/r/d", "modified_at": "2026-10-28T00:00:00Z",
                                                  "modified_by": ""}]}
-    assert web.get_research_map(invocation(project_id=project, revision=1))["outputs"] == {}
-    assert web.get_research_map(invocation(project_id=project, include_outputs=False))["outputs"] == {}
+    assert result["output_counts"] == {direction_id: 1}
+    preview = web.get_research_map(invocation(project_id=project, view="outputs"))
+    assert preview == {key: result[key] for key in ("project_id", "revision", "outputs", "output_counts")}
+    for options in ({"revision": 1}, {"include_outputs": False}):
+        plain = web.get_research_map(invocation(project_id=project, **options))
+        assert plain["outputs"] == plain["output_counts"] == {}
+    with pytest.raises(InstructionError):
+        web.get_research_map(invocation(project_id=project, view="outputs", revision=1))
 
     team = {"op": "update_direction", "direction_id": direction_id, "fields": {"teams": ["lineage_000000000002"]}}
     assert web.apply_research_map_changes(invocation(project_id=project, expected_revision=1, changes=[team]))["revision"] == 2
@@ -236,6 +242,9 @@ def test_handlers_read_outputs_check_teams_and_tell_open_pages(monkeypatch):
     assert stale.value.code == "instruction.version_conflict"
     assert stale.value.details["current_revision"] == 2
 
+    pinned = web.list_research_map_changes(invocation(project_id=project, through_revision=1, limit=1))
+    assert [row["revision"] for row in pinned["changes"]] == [1]
+    assert "next_cursor" not in pinned
     first = web.list_research_map_changes(invocation(project_id=project, limit=1))
     assert [entry["revision"] for entry in first["changes"]] == [1] and first["next_cursor"] == "1"
     rest = web.list_research_map_changes(invocation(project_id=project, limit=1, cursor=first["next_cursor"]))
@@ -270,9 +279,11 @@ def test_the_digest_lists_what_others_changed_and_produced(monkeypatch):
     ]
     monkeypatch.setattr(resources, "get_resource_service", lambda: Resources(records))
 
-    current = web.get_research_map(invocation(caller=steward, project_id=project))
+    current = web.get_research_map(invocation(caller=steward, project_id=project, include_outputs=False))
+    outputs = web.list_research_map_changes(invocation(caller=steward, project_id=project, view="outputs",
+        since="2026-10-01T00:00:00Z", until="2026-10-28T00:00:00Z"))["output_changes"]
     history = web.list_research_map_changes(invocation(caller=steward, project_id=project))["changes"]
-    digest = build_digest(current, history, caller=steward, since="2026-10-01T00:00:00Z")
+    digest = build_digest(current, history, outputs, caller=steward, since="2026-10-01T00:00:00Z")
     assert (digest["count"], digest["revision"], digest["since"]) == (2, 3, "2026-10-01T00:00:00Z")
     by_id = {entry["direction_id"]: entry for entry in digest["directions"]}
     assert [change["summary"] for change in by_id[speed]["changes"]] == [
@@ -283,10 +294,10 @@ def test_the_digest_lists_what_others_changed_and_produced(monkeypatch):
     assert "《Speed》" in digest["prompt"] and "write-research-map/daily-tidy.md" in digest["prompt"]
     assert "新产出：experiment《Grip test》experiment_0123456789ab" in digest["prompt"]
 
-    later = build_digest(current, history, caller=steward, since=digest["until"])
+    later = build_digest(current, history, outputs, caller=steward, since=digest["until"])
     assert (later["count"], later["directions"], later["prompt"]) == (0, [], "")
     with pytest.raises(ValueError, match="ISO 8601"):
-        build_digest(current, history, caller=steward, since="yesterday")
+        build_digest(current, history, outputs, caller=steward, since="yesterday")
 
 
 def test_the_first_map_change_draws_the_daily_digest_into_the_project_lineage(monkeypatch):

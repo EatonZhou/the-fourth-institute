@@ -158,3 +158,33 @@ def register_handlers():
     register(tasks.RUN, reconcile, expire_run, on_cancel=reconcile)
     register(tasks.DELIVERY, deliver, expire_delivery)
     register(tasks.RETENTION, retain, expire_retention)
+
+
+def delete_scoped_script_run(identifier, scope_id):
+    """Retire a closed test allocation and finish its directory effect in Society."""
+    from management_common.resource.lifecycle import LifecycleStore
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.directory.retention import enqueue_directory_cleanup
+    lifecycle = LifecycleStore()
+    scope = lifecycle.scope(scope_id)
+    if not scope or scope["state"] != "closing" or not lifecycle.owns(scope_id, identifier):
+        raise PermissionError("Script cleanup requires its closing allocation scope")
+    queue = get_directory_cleanup_store()
+    record = store.get(identifier)
+    if record:
+        if (record.get("identity") or {}).get("resource_lifecycle_id") != scope_id:
+            raise ValueError("Script run and test allocation have different scopes")
+        service.cancel(identifier, record["caller_id"], lineage_id=record["lineage_id"])
+        deliver_before_deletion(identifier)
+        with store.domain().transaction() as connection:
+            queue.lock(connection)
+            row = store._read(connection, identifier, lock=True)
+            if row and row["status"] not in service.TERMINAL:
+                raise RuntimeError("Test ScriptRun has not stopped")
+            connection.execute("DELETE FROM runs WHERE script_run_id=%s", (identifier,))
+            enqueue_directory_cleanup(runtime.RUN_ROOT / identifier, owner_id=identifier,
+                                      operation_id="test-end:"+identifier, actor="directory-retention",
+                                      connection=connection)
+    queue.advance_owner(identifier)
+    if queue.status(owner_id=identifier, unfinished=True):
+        raise RuntimeError("Script cleanup is still pending")

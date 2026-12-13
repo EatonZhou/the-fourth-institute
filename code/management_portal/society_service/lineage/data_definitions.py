@@ -467,8 +467,8 @@ class LineageDefinitions:
             lineage_data_runtime.lock_live_lineage(connection, lineage_id)
             from .definition_versions import check_definition_version
             check_definition_version(connection, lineage_id)
-            from .effect_script_journal import ensure_deletion_can_settle
-            ensure_deletion_can_settle(lineage_id)
+            from ..domain_ports import graph_retirement_port
+            graph_retirement_port.ensure_deletion_can_settle(lineage_id)
             projects = self.project_graphs.lineage_projects(connection, [lineage_id])
             deleted_at = now_iso_millis()
             from ..directory_owner import delete_folder

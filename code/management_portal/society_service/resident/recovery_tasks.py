@@ -31,32 +31,3 @@ def update(record, mid, values, *, remove=()):
         task_id = ensure(c, record["resident_id"], mid)
         tasks.store.record(c, tasks.RECOVERY, task_id, merge={"progress": values},
                            remove={"progress": [[key] for key in remove]} if remove else None)
-
-
-def run(task_id, payload):
-    from . import record_domain, work_recovery
-    from .conversation_stream import get_repository
-    from .execution_work import read_control
-
-    rid, mid = payload["key"]
-    record = record_domain.find_resident(rid)
-    if not record:
-        return
-    states = get_repository().input_statuses_by_id([(rid, mid)])
-    state = states.get((rid, mid), {}).get("state")
-    entry = entries(record, mid).get(mid, {})
-    if entry.get("disabled") or state in {None, "cancelled", "completed"}:
-        return
-    if state != "failed" and not entry.get("provider_update"):
-        return
-    work_recovery._reconcile_failed_work([record], {"network": {}, "jobs": {rid: read_control(rid)["state"]},
-                                                   "message_id": mid})
-    if get_repository().input_statuses_by_id([(rid, mid)]).get((rid, mid), {}).get("state") == "failed":
-        from management_portal.execution.providers.failures import failure_code, is_egress_block_failure, is_network_failure
-        error = get_repository().input_state(rid, mid).get("error") or {}
-        if (is_network_failure(error) or is_egress_block_failure(error) or failure_code(error) in {"network", "timeout"}
-                or entry.get("provider_update")):
-            if int(entry.get("attempts") or 0) < work_recovery.MAX_RECOVERY_ATTEMPTS or entry.get("provider_update"):
-                return work_recovery.RECHECK_SECONDS
-    if entries(record, mid).get(mid, {}).get("provider_update"):
-        return work_recovery.RECHECK_SECONDS

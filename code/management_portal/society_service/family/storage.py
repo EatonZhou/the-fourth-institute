@@ -1,7 +1,7 @@
 """Typed Family facts and the read projection on Function Blocks."""
 from __future__ import annotations
 
-from .resource_projection import enqueue
+from .projection_tasks import enqueue
 from typing import Any
 from management_common.json_columns import json_text
 from management_common.location_records import located_record

@@ -178,3 +178,28 @@ def apply_resident_lifecycle_step(operation_id: str, step: dict[str, Any]) -> No
     if handler is None:
         raise ValueError(f"Unknown Resident lifecycle effect: {step['kind']}")
     handler(operation_id, step)
+
+
+def register_handlers():
+    from management_common.tasks.runtime import register
+    from management_common.tasks import store as tasks
+    from .. import invariant_locks
+    from .lifecycle import TASK_KINDS
+
+    def run(operation_id, payload):
+        # The shared scanner may acquire its lease while prepare() still holds
+        # the advisory lock. Defer and let that identity transaction finish.
+        return None if resume_resident_lifecycle_operation(operation_id) else 1
+
+    def expired(operation_id, payload, reason):
+        operations = resident_record_domain.lifecycle_operations()
+        job = tasks.current_attempt()
+        with invariant_locks.resident_lifecycle_lock(operation_id) as owned:
+            if not owned:
+                raise RuntimeError("Resident lifecycle effect still executing")
+            operations.store.database.write(
+                lambda c: tasks.finish(c, job, state="failed", error=reason)
+            )
+
+    for kind in TASK_KINDS:
+        register(kind, run, expired)

@@ -24,10 +24,10 @@ def _failed(team, monkeypatch, error="connection error"):
 
 def run_input_recovery(resident_id, message_id):
     """Run one input's recovery task as the background task runner does; 1 when it put the failed input back."""
-    from management_portal.society_service.resident import recovery_tasks
+    from management_portal.society_service.resident import work_recovery
     repository = resident_conversation_stream.get_repository()
     before = repository.input_state(resident_id, message_id).get("state")
-    recovery_tasks.run("", {"key": [resident_id, message_id]})
+    work_recovery.run_recovery("", {"key": [resident_id, message_id]})
     return int(before == "failed" and repository.input_state(resident_id, message_id).get("state") != "failed")
 
 

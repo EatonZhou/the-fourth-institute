@@ -22,8 +22,8 @@ def deletion_scope(conn):
 
 def remove_graph_objects(conn, lineage_id, selected, *, actor, at, include_residents=False):
     from management_common.state import reads
-    from .graph_storage import WIRE_TYPES
-    from .retirement import retire_wires_in
+    from .edge_storage import WIRE_TYPES
+    from ..domain_ports import graph_retirement_port
 
     ids = sorted(set(selected))
     if not ids:
@@ -60,7 +60,7 @@ def remove_graph_objects(conn, lineage_id, selected, *, actor, at, include_resid
             if edge["edge_type"] in WIRE_TYPES:
                 wires[edge["lineage_id"]].append(edge["edge_id"])
     for lid, retired in wires.items():
-        retire_wires_in(conn, lid, retired)
+        graph_retirement_port.retire_wires_in(conn, lid, retired)
     edge_ids = [edge["edge_id"] for edge in edges]
     removed = node_ids + edge_ids
     if removed:
@@ -77,11 +77,11 @@ def remove_graph_objects(conn, lineage_id, selected, *, actor, at, include_resid
 
 def cleanup_edges(objects, cause):
     from . import delivery_storage
-    from ..state_store import get_lineage_data_store
+    from ..database import society_database
 
     if not objects:
         return
-    with get_lineage_data_store().database.transaction() as conn:
+    with society_database().transaction() as conn:
         for item in objects:
             wire_id = item["resource_id"]
             decision = deletions.get(conn, "edge", wire_id)

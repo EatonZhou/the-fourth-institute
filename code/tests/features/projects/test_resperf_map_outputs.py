@@ -12,7 +12,7 @@ from management_portal.features.projects import map_web_isa
 def test_map_keeps_the_first_thirty_newest_per_direction_across_pages(monkeypatch):
     calls = []
     related = [{"kind": "related", "target_id": "A"}]
-    both = [*related, {"kind": "related", "target_id": "B"}]
+    both = [*related, *related, {"kind": "related", "target_id": "B"}]
     materialized = []
 
     class Row(dict):
@@ -33,8 +33,10 @@ def test_map_keeps_the_first_thirty_newest_per_direction_across_pages(monkeypatc
         return {"resources": rows[offset:offset + limit], "total": len(rows)}
 
     monkeypatch.setattr(resources, "get_resource_service", lambda: SimpleNamespace(query=query))
-    assert map_web_isa._outputs("P", set(), "reader") == {}
-    outputs = map_web_isa._outputs("P", {"A", "B", "C"}, "reader")
+    assert map_web_isa._outputs("P", set(), "reader") == {"outputs": {}, "output_counts": {}}
+    projection = map_web_isa._outputs("P", {"A", "B", "C"}, "reader")
+    outputs = projection["outputs"]
+    assert projection["output_counts"] == {"A": 5001, "B": 1, "C": 0}
     assert calls == [0, 5000]
     assert set(outputs) == {"A", "B"}
     assert [r["resource_id"] for r in outputs["A"]] == [r["resource_id"] for r in [rows[-1], *rows[1:30]]]

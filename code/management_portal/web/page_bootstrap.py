@@ -71,8 +71,8 @@ def inject_site_name(data: bytes) -> bytes:
     for character, escaped in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026")):
         config = config.replace(character, escaped)
     config = config.encode("ascii")
-    from . import frontend_publication
-    publication = frontend_publication.current()
+    from . import frontend_assets
+    publication = frontend_assets.current_publication()
     if publication:
         source = publication.inline["static/portal_site.js"]
     else:
@@ -125,8 +125,8 @@ def inject_page_bootstrap(data: bytes) -> bytes:
         "checks": manifest.checks,
         "navigation": manifest.has_navigation,
     }, ensure_ascii=True).replace("<", "\\u003c").encode("ascii")
-    from . import frontend_publication
-    publication = frontend_publication.current()
+    from . import frontend_assets
+    publication = frontend_assets.current_publication()
     if publication:
         source = publication.inline["static/portal_page_boot.js"]
     else:

@@ -489,8 +489,8 @@ class ResidentMailboxes:
                 "AND state='queued' FOR UPDATE", (resident_id, message_id),
             ).fetchone()
             if queued:
-                from ..graph import paths
-                paths.input_state_changed_in(connection, resident_id, message_id, "queued", now)
+                from ..graph.input_transitions import input_state_changed_in
+                input_state_changed_in(connection, resident_id, message_id, "queued", now)
             return True
 
         return bool(self.database.write(write))

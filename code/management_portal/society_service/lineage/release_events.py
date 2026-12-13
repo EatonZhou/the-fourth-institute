@@ -61,5 +61,15 @@ def pending(source_id, source, batch, fingerprint):
 
 def expire_provider_validation(task_id, payload, reason):
     if provider_validation_timeouts.expire(task_id, payload, reason):
-        from .domain import wake_provider_validation_observers
         wake_provider_validation_observers()
+
+
+def wake_provider_validation_observers():
+    """Schedule subscribed graphs when an acceptance deadline or a timeout fact commits."""
+    from management_portal.society_service.validation_timeouts import EVENT
+    from .. import changes; from ..graph import graph_storage
+    from ..state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as connection:
+        subscribers = graph_storage.observation_lineage_ids(connection, {EVENT})
+    for lineage_id in subscribers:
+        changes.lineage_changed(lineage_id, runtime=True)

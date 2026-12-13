@@ -37,18 +37,18 @@ def finished_items_in(connection, lineage_id, path_id, resident_steps, at):
 
 def deliver(lineage_id, path_id, item):
     if item["kind"] == "failed_path":
-        from .failure_notifications import notify_failed_path
-        notify_failed_path(path_id)
+        from ..domain_ports import failure_notification_port
+        failure_notification_port.notify_failed_path(path_id)
         return
     if item["kind"] != "all_finished":
         raise ValueError("Unknown trigger path notification kind")
-    from .domain import dispatch_lineage_program_event
+    from ..domain_ports import program_dispatch_port
     source_id = item["source_id"]
     residents = item["resident_ids"]
     event = make_event("residents.all_finished", occurred_at=item["occurred_at"],
                        payload={"trigger_path_id": path_id, "resident_ids": residents,
                                 "resident_count": len(residents)}, correlation=f"{source_id}:{path_id}")
-    dispatch_lineage_program_event(lineage_id, source_id, event, item["actor"],
+    program_dispatch_port.dispatch_lineage_program_event(lineage_id, source_id, event, item["actor"],
                                   cursor=f"resident-run-finished:{path_id}",
                                   expected_event_source_contract=item["source_contract"])
 

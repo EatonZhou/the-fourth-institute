@@ -6,7 +6,7 @@ from tests.support.resident_lifecycle_operations_test_support import task_relati
 from tests.support import society_publication_test_support as pub
 import pytest
 
-from management_portal.society_service import followup_tasks
+from management_portal.society_service import followup_handlers, followup_tasks
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.resident_creation_test_support import future_creation_store
 
@@ -14,7 +14,7 @@ from tests.support.resident_creation_test_support import future_creation_store
 def test_rollback_restart_duplicate_and_expiry(future_creation_store, monkeypatch):
     db = get_lineage_data_store().database
     calls = []
-    monkeypatch.setattr(followup_tasks, "_apply", lambda key, op, facts: calls.append((op, facts)))
+    monkeypatch.setattr(followup_handlers, "_apply", lambda key, op, facts: calls.append((op, facts)))
     with pytest.raises(ValueError):
         with db.transaction() as c:
             key = followup_tasks.stage(c, "test", "one", resident_id="resident_111111111111")
@@ -85,7 +85,7 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
 
 
 def test_owner_callback_defers_external_work(future_creation_store, monkeypatch):
-    monkeypatch.setattr(followup_tasks, "_apply", lambda *args: 12)
+    monkeypatch.setattr(followup_handlers, "_apply", lambda *args: 12)
     db = get_lineage_data_store().database
     key = db.write(lambda c: followup_tasks.stage(c,"test","retry"))
     assert pub.followup(key) == 12

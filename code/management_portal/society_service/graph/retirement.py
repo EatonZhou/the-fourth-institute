@@ -5,11 +5,13 @@ from __future__ import annotations
 from management_common.clock import utc_now_iso
 from .. import program_work_storage
 from . import delivery_storage, paths
+from ..lineage.effect_script_journal import (
+    ensure_deletion_can_settle as ensure_deletion_can_settle,
+    settle_delivery_activations,
+)
 
 
 def discard_queued_events_in(connection, lineage_id, wire_ids):
-    from ..lineage.effect_script_journal import settle_delivery_activations
-
     work = program_work_storage.ProgramWork(connection, lineage_id)
     for wire_id in sorted(wire_ids):
         wire = work["event_wires"].pop(wire_id, {})

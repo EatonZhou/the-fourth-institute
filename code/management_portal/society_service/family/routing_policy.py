@@ -165,6 +165,12 @@ def _unavailable_handoff(facade, message):
     return bool(selected_card(message)) and not quoted_member(facade, message)
 
 
+def solo_route(facade, solo):
+    from . import chat_storage as family_chat_storage
+    with get_lineage_data_store().database.read() as c:
+        return family_chat_storage.solo_hop(c, facade['resident_id'], solo) or solo
+
+
 def is_solo_target(facade, message, member_id):
     if (message.get("role") != "user" or answered_set(message) or selected_card(message)
             or resident_domain_port.is_personal_mobile_message(facade, message)):
@@ -172,7 +178,6 @@ def is_solo_target(facade, message, member_id):
     solo = routing_snapshot(facade, message)["solo_member_id"]
     if not solo:
         return False
-    from .chat_preferences import solo_route
 
     return solo_route(facade, solo) == member_id
 
@@ -192,7 +197,6 @@ def direct_member(facade, message, *, projection=False):
     if quoted and (answered_set(message) or selected_card(message)):
         return quoted
     if policy['solo_member_id']:
-        from .chat_preferences import solo_route
         return solo_route(facade, policy['solo_member_id'])  # Invalid/departed Solo fails; never silently route elsewhere.
     if quoted:
         return quoted

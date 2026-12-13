@@ -381,9 +381,17 @@ export default (() => {
         button.setAttribute("aria-label", button.title);
       }
 
+      attachHost() {
+        this.controller.bindComposerSplitter();
+        if (!this.unobservePin) this.loadPin();
+      }
+
       loadPin() {
         const epoch = ++this.pinEpoch, id = this.target().resident_id;
-        this.unobservePin?.(); this.pinReady = false; this.renderPin();
+        this.unobservePin?.();
+        this.unobservePin = null;
+        this.pinReady = false;
+        this.renderPin();
         const store = window.PortalConversationStore;
         if (!id || !store) return;
         this.unobservePin = store.subscribe(() => this.renderPin());

@@ -22,13 +22,14 @@ def test_read_history_supplies_full_notes_and_revision_direction_details(monkeyp
                             {"op": "update_direction", "direction_id": direction,
                              "fields": {"conclusion": "confirmed"}}], actor="alice", resident=False)
     monkeypatch.setattr(web, "_project", lambda *_: {})
-    monkeypatch.setattr(web, "_outputs", lambda *_: {direction: [{"resource_id": "experiment_000000000001",
-                                                              "modified_at": "2026-11-26T00:00:00Z"}]})
+    monkeypatch.setattr(web, "_resource_page", lambda *_: pytest.fail("replay must not scan the resource index"))
     result = web.list_research_map_changes(SimpleNamespace(caller="alice", argument={"project_id": project}.get))
     note = result["changes"][1]["changes"][0]
     assert (note["text"], note["refs"]) == ("measured", ["experiment_000000000001"])
     assert result["changes"][1]["directions"][0]["conclusion"]["text"] == "confirmed"
-    assert result["output_changes"][direction][0]["resource_id"] == "experiment_000000000001"
+    assert result["changes"][0]["directions"][0]["conclusion"] is None
+    assert result["changes"][0]["goal"] == "" and result["changes"][0]["relations"] == []
+    assert "output_changes" not in result
 
 
 def test_digest_is_not_an_instruction():
@@ -98,10 +99,16 @@ class MapCalls:
             return {"value": self.value}
         if name == "GetResearchMap":
             assert arguments["project_id"] == "RenamedProject"
+            assert arguments["include_outputs"] is False
             return {"project_id": "RenamedProject", "revision": 3, "directions": [self.direction], "outputs": {}}
         if name == "ListResearchMapChanges":
-            # The last page contains the relevant item; the script must not just inspect page one.
-            return {"changes": [self.record]} if arguments.get("cursor") else {"changes": [], "next_cursor": "2"}
+            if arguments["view"] == "outputs":
+                assert (arguments["since"], arguments["until"]) == (SINCE, "2026-11-26T12:00:00Z")
+                return {"revision": 3, "scanned": 0, "total": 0, "index_updated_at": "", "output_changes": []}
+            assert arguments["through_revision"] == 3
+            if arguments.get("cursor"):
+                return {"changes": [self.record]}
+            return {"changes": [dict(self.record, revision=i, changed_by=CALLER) for i in (1, 2)], "next_cursor": "2"}
         if name == "DeliverMessage":
             assert arguments["resident_id"] == TARGET
             assert "measured" in arguments["message"]["content_parts"][0]["text"]
@@ -193,7 +200,7 @@ def test_output_read_preserves_requesting_actor_and_index_author(monkeypatch):
                                               "version": {"updated_by": {"agent": CALLER, "user": "alice"}},
                                               "relations": [{"kind": "related", "target_id": DIRECTION}, "invalid"]}}]}
     monkeypatch.setattr(resources, "get_resource_service", lambda: SimpleNamespace(query=query))
-    result = web._outputs("P", {DIRECTION}, "bob")
+    result = web._outputs("P", {DIRECTION}, "bob")["outputs"]
     assert calls[0]["actor"] == "bob"
     assert result[DIRECTION][0]["modified_by"] == CALLER
     assert result[DIRECTION][0]["modified_at"] == SINCE
@@ -203,15 +210,16 @@ def test_outputs_use_true_time_window_and_author_and_keep_unknown_author():
     from scripts.research_map_digest import build_digest
 
     def output(identifier, date, author="alice"):
-        return {"resource_id": identifier, "resource_type": "experiment", "title": "result",
+        return {"direction_ids": [DIRECTION], "resource_id": identifier, "resource_type": "experiment", "title": "result",
                 "modified_at": date, "modified_by": author}
-    current = {"project_id": "P", "revision": 0, "directions": [MapCalls().direction], "outputs": {DIRECTION: [
+    current = {"project_id": "P", "revision": 0, "directions": [MapCalls().direction]}
+    outputs = [
         output("old", "2026-11-25T12:00:00Z"), output("future", "2026-11-26T12:00:01Z"),
         output("mine", "2026-11-26T10:00:00Z", CALLER),
         output("other", "2026-11-26T11:00:00+01:00"),
-        output("unknown", "2026-11-26T12:00:00Z", "")]}}
-    digest = build_digest(current, [], caller=CALLER, since=SINCE, until=UNTIL)
-    assert [item["resource_id"] for item in digest["directions"][0]["outputs"]] == ["other", "unknown"]
+        output("unknown", "2026-11-26T12:00:00Z", "")]
+    digest = build_digest(current, [], outputs, caller=CALLER, since=SINCE, until=UNTIL)
+    assert [item["resource_id"] for item in digest["directions"][0]["outputs"]] == ["unknown", "other"]
 
 
 def test_main_uses_runscript_identity_not_arguments(monkeypatch):
@@ -229,3 +237,110 @@ def test_main_uses_runscript_identity_not_arguments(monkeypatch):
         isa=object(), set_output=lambda value: captured.update(output=value)))
     research_map_digest.main()
     assert captured == {"caller": CALLER, "lineage_id": LINEAGE, "target": TARGET, "output": {"status": "quiet"}}
+
+
+@pytest.mark.parametrize("mine", [29, 30, 31, 70])
+def test_daily_script_reads_past_preview_and_empty_index_page(monkeypatch, mine):
+    from management_portal import resources
+    from scripts.research_map_digest import run
+
+    project = "RenamedProject"
+    direction = store.apply(project, 0, [{"op": "add_direction", "title": "Speed", "key": "a"}],
+                            actor=CALLER, resident=True)["created"]["a"]
+    def row(i, at, author):
+        return {"resource_id": f"decision_{i:012x}", "resource_type": "decision", "title": str(i),
+                "source": {"modified_at": at}, "attributes": {"version": {"updated_by": {"agent": author}},
+                    "relations": [{"kind": "related", "target_id": direction}] * 2}}
+
+    rows = [row(i, SINCE, "other") for i in range(500)]
+    rows += [row(500, "2026-11-26T09:30:00+01:00", "other")]
+    rows += [row(501 + i, "2026-11-26T09:00:00Z", CALLER) for i in range(mine)]
+    offsets = []
+    def query(*, actor, projects, limit, offset, include_attributes):
+        assert (actor, projects, include_attributes) == (CALLER, [project], True)
+        offsets.append(offset)
+        # The owner may return pages smaller than the requested limit.
+        return {"resources": rows[offset:offset + min(limit, 500)], "offset": offset, "total": len(rows), "index_updated_at": "v1"}
+
+    monkeypatch.setattr(web, "_project", lambda *_: {})
+    monkeypatch.setattr(resources, "get_resource_service", lambda: SimpleNamespace(query=query))
+    base = MapCalls(quiet=True)
+    messages = []
+    def call(name, **args):
+        if name in web.HANDLERS:
+            return web.HANDLERS[name](SimpleNamespace(caller=CALLER, argument=args.get))
+        if name == "DeliverMessage":
+            messages.append(args["message"]["content_parts"][0]["text"])
+            return {"message_id": "msg_123"}
+        return base(name, **args)
+
+    preview = call("GetResearchMap", project_id=project, view="outputs")
+    assert preview["output_counts"] == {direction: len(rows)}
+    assert len(preview["outputs"][direction]) == 30
+    assert (rows[500]["resource_id"] in [item["resource_id"] for item in preview["outputs"][direction]]) == (mine < 30)
+    offsets.clear()
+    result = run(call, lineage_id=LINEAGE, caller=CALLER, target=TARGET, until=UNTIL)
+    assert result["status"] == "requested" and base.value == result["until"]
+    assert offsets == [0, 500]
+    assert len(messages) == 1 and messages[0].count("新产出") == 1 and rows[500]["resource_id"] in messages[0]
+
+
+@pytest.mark.parametrize("failure", ["truncated", "cycle", "index", "revision", "denied", "hole"])
+def test_incomplete_output_scan_never_sends_or_advances(failure):
+    from scripts.research_map_digest import run
+
+    base = MapCalls()
+    def call(name, **args):
+        if args.get("view") != "outputs":
+            return base(name, **args)
+        page = dict(revision=3, scanned=1, total=2, index_updated_at="v1", output_changes=[])
+        if not args.get("cursor"):
+            if failure != "truncated":
+                page["next_cursor"] = "1"
+            return page
+        if failure == "denied":
+            raise PermissionError(name)
+        return dict(page, **{"cycle": {"next_cursor": "1"}, "index": {"index_updated_at": "v2"},
+                             "revision": {"revision": 4}, "hole": {"scanned": 0}}[failure])
+
+    with pytest.raises((ValueError, PermissionError)):
+        run(call, lineage_id=LINEAGE, caller=CALLER, target=TARGET, until=UNTIL)
+    assert base.value == SINCE
+    assert not {"DeliverMessage", "UpdateSharedState"}.intersection(name for name, _ in base.calls)
+
+
+@pytest.mark.parametrize("receipt", [{}, {"message_id": " "}, {"message_id": "msg", "accepted": False}])
+def test_unconfirmed_notification_keeps_watermark(receipt):
+    from scripts.research_map_digest import run
+
+    base = MapCalls()
+    def call(name, **args):
+        return receipt if name == "DeliverMessage" else base(name, **args)
+
+    with pytest.raises(RuntimeError, match="投递未确认"):
+        run(call, lineage_id=LINEAGE, caller=CALLER, target=TARGET, until=UNTIL)
+    assert base.value == SINCE
+
+
+def test_window_streams_all_matching_resources_including_equal_times_across_pages(monkeypatch):
+    from management_portal import resources
+    from scripts.research_map_digest import build_digest, _read_changes
+
+    direction = MapCalls().direction
+    current = dict(project_id="P", revision=1, directions=[direction])
+    rows = [{"resource_id": f"decision_{i:012x}", "title": str(i), "resource_type": "decision",
+             "source": {"modified_at": "2026-11-26T12:00:00Z" if i % 2 else "2026-11-26T13:00:00+01:00"},
+             "attributes": {"relations": [{"kind": "related", "target_id": DIRECTION}]}} for i in range(74)]
+    def query(*, offset, **kwargs):
+        return {"resources": rows[offset:offset + 23], "total": len(rows)}
+    monkeypatch.setattr(resources, "get_resource_service", lambda: SimpleNamespace(query=query))
+    monkeypatch.setattr(web, "_project", lambda *_: {})
+    monkeypatch.setattr(store, "output_scope", lambda *_: (1, {DIRECTION}))
+    def call(name, **args):
+        return web.HANDLERS[name](SimpleNamespace(caller=CALLER, argument=args.get))
+    outputs = _read_changes(call, current, "outputs", since=SINCE, until=UNTIL.isoformat())
+    result = build_digest(current, [], outputs, caller=CALLER, since=SINCE, until=UNTIL)
+    assert [item["title"] for item in result["directions"][0]["outputs"]] == [str(i) for i in range(74)]
+    assert result["prompt"].count("新产出") == 74
+    assert [item["title"] for item in call("GetResearchMap", project_id="P", view="outputs")["outputs"][DIRECTION]] == [
+        str(i) for i in range(30)]

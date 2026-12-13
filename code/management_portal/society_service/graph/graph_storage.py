@@ -12,7 +12,9 @@ from typing import Any
 from management_common.database.time import decode_times
 from management_common.json_columns import json_text
 
-from .. import blackboard_storage; from . import edge_storage
+from .. import blackboard_storage
+from . import edge_storage
+from .edge_storage import WIRE_TYPES
 from ..lineage.definition_contract import EDGE_FAMILIES, PROGRAM_SCHEMA
 from ..definition_collections import column, declarations, decode, matches_encoded_row, typed_values, upsert_many, validate_fields
 
@@ -20,7 +22,6 @@ from ..definition_collections import column, declarations, decode, matches_encod
 # Historical decision components keep their stored kind when the board constraint is widened.
 NODE_TYPES = ("resident", "event_source", "effect", "seed", "function_block", "blackboard",
               "loop", "filter", "selector", "reducer")
-WIRE_TYPES = ("route", "target", "watch", "attach")
 RELATION_TYPES = ("inheritance", "absorption", "handoff", "candidate_fork")
 COMPONENT_FIELDS = {"title": "text", "client_key": "text", "config": "object", "created_by_principal_id": "text"}
 CONTROL_FIELDS = {"control_kind":"text", "control_settings":"object"}

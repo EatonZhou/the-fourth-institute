@@ -18,7 +18,7 @@ from threading import Lock
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
 
 from management_common.frontend_module_edges import module_edges as scan_module_edges
-from management_portal.web import frontend_assets, frontend_publication, http_files
+from management_portal.web import frontend_assets, http_files
 from management_portal.web import http_auth, http_instance, http_responses
 from management_portal.web.http_routes import RouteDefinition
 from management_portal.web.http_validators import if_none_match_matches
@@ -91,7 +91,7 @@ def _rewrite_references(data: bytes, assets: dict) -> bytes:
 
 def _version_static_asset_urls(data: bytes) -> bytes:
     key = _document_key(data)
-    publication = frontend_publication.current()
+    publication = frontend_assets.current_publication()
     assets, tags = publication.plan(key) if publication else _document_plan(key)
     document = _rewrite_references(data, assets)
     if not tags:
@@ -361,7 +361,7 @@ def _static_fallback_file(path: str, *, candidates: dict[str, list[Path]] | None
         if prefix == "assets" and not http_files._media_content_type(file):
             return None
         return file
-    publication = frontend_publication.current()
+    publication = frontend_assets.current_publication()
     if publication:
         # The index selects an owner. Keep the real path-containment check
         # for the one file being served, including replacements by symlinks.
@@ -463,7 +463,7 @@ def _route_private_static(request, parsed, _actor):
 def _route_static(request, parsed, content_type):
     # Route selection and authentication already ran. Only exact, installed
     # URLs can use the immutable build bytes, never arbitrary manifest paths.
-    publication = frontend_publication.current()
+    publication = frontend_assets.current_publication()
     if publication is not None:
         relative = publication.asset_name(parsed.path)
         if relative in publication.inline:

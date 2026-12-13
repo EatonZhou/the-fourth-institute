@@ -17,7 +17,7 @@ from management_common.clock import utc_now_iso_millis as utc_now
 from .conversation_events import ConversationEvents
 from .conversation_messages import ConversationMessages
 from .conversation_records import INPUT_STATES, INPUT_STATE_CHANGED, MESSAGE_UPDATED, TERMINAL_INPUT_STATES, compact_json, final_reply, input_state_value, message_from_storage, message_header, required_resident_id
-from ..graph import paths as trigger_paths
+from ..graph.input_transitions import input_state_changed_in
 from ..state_store import LineageDataStore
 
 
@@ -163,7 +163,7 @@ class ConversationInputs:
         message_id = value["message_id"]
         self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED,
                                  {"input_state": value, **metadata}, subject_id=message_id)
-        trigger_paths.input_state_changed_in(connection, resident_id, message_id, value["state"], value["updated_at"])
+        input_state_changed_in(connection, resident_id, message_id, value["state"], value["updated_at"])
         if value["state"] == "failed":
             from .recovery_tasks import ensure
             ensure(connection, resident_id, message_id)
@@ -235,8 +235,8 @@ class ConversationInputs:
                 (stream_id, target, clean_state, compact_json(value.get("error", {})), value["updated_at"]),
             )
             if clean_state in TERMINAL_INPUT_STATES:
-                from ..user_pending_questions import settle_native
-                settle_native(connection, stream_id, input_id=target, cancelled=clean_state == "cancelled")
+                from ..domain_ports import resident_domain_port
+                resident_domain_port.settle_native_questions(connection, stream_id, input_id=target, cancelled=clean_state == "cancelled")
                 # Usage is read from the now-settled Execution. The selected
                 # reply may already have streamed before continuation ended;
                 # publish its header again so live readers rehydrate the footer.

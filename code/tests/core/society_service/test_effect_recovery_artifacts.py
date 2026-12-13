@@ -26,9 +26,9 @@ from tests.support.lineage_primitives_test_support import primitive_store
 def _cleanup_scanner():
     from management_common.tasks import store
     from management_common.tasks.runtime import Scanner
-    from management_portal.society_service import background_tasks
+    from management_portal.society_service import background_handlers, background_tasks
     store.install()
-    return Scanner({background_tasks.EFFECT: (background_tasks.cleanup, background_tasks.expire_cleanup)},
+    return Scanner({background_tasks.EFFECT: (background_handlers.cleanup, background_handlers.expire_cleanup)},
                    owner_service="SocietyService")
 
 

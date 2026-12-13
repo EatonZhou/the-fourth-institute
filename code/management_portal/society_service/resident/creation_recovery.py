@@ -2,13 +2,9 @@
 
 from management_portal.resources import get_resource_service
 from management_portal.resources.creation import cancel_resource_creation
-from ..creation_intents import resident_creation_intent, record_intent_cancellation
+from ..creation_intents import resident_creation_intent, record_intent_cancellation, terminal_failure
 from . import record_domain as resident_record_domain
 from .lifecycle import LifecyclePermanentFailure, LifecycleStepPending
-
-
-def terminal_failure(failure):
-    return failure.get('commit_state') == 'not_committed' and failure.get('retryable') is False
 
 
 def validate_unregistered_creation(intent, resource_id, row):

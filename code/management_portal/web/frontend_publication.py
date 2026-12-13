@@ -7,7 +7,6 @@ No request, identity or rendered user data belongs in a publication.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from contextvars import ContextVar
 from functools import lru_cache
 import json
 import os
@@ -75,9 +74,6 @@ class Publication:
                 http_documents.prepare_static_page(data, self)
 
 
-_bound = ContextVar('portal_document_publication', default=None)
-
-
 class Publications:
     """One reader per Web process. The installer replaces the file, never edits it."""
     def __init__(self, root: Path):
@@ -99,11 +95,8 @@ class Publications:
                 if self.active is not None and self.active[0] == stamp:
                     return self.active[1]
                 publication = Publication(self.root, json.load(source))
-            token = _bound.set(lambda: publication)
-            try:
+            with frontend_assets.bind_publication(lambda: publication):
                 publication.prepare()
-            finally:
-                _bound.reset(token)
             self.active = stamp, publication
             return publication
 
@@ -130,23 +123,5 @@ def request():
     if _release is None:
         yield
         return
-    token = _bound.set(lru_cache(maxsize=1)(_release.current))
-    try:
+    with frontend_assets.bind_publication(lru_cache(maxsize=1)(_release.current)):
         yield
-    finally:
-        _bound.reset(token)
-
-
-def current() -> Publication | None:
-    reader = _bound.get()
-    return reader() if reader else None
-
-
-def template(name: str) -> bytes:
-    publication = current()
-    if publication is None:
-        return frontend_assets.catalog().template(name).read_bytes()
-    path = publication.pages.get(name)
-    if path is None:
-        raise FileNotFoundError(name)
-    return publication.templates[path]

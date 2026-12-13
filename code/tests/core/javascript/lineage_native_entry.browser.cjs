@@ -16,7 +16,7 @@ const html = python([
   'import sys',
   published ? 'frontend_publication._release = frontend_publication.Publications(frontend_assets.ROOT)' : '',
   'with frontend_publication.request():',
-  '    document = frontend_publication.template("lineage.html")',
+  '    document = frontend_assets.template("lineage.html")',
   '    document = frontend_manifest.expand_feature_pages(document)',
   '    document = frontend_manifest.declare_workbench_entry(document, "/lineage")',
   '    sys.stdout.buffer.write(page_bootstrap.inject_page_bootstrap(frontend_manifest.inject(http_static_files._version_static_asset_urls(document))))',

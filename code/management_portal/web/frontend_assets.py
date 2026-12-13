@@ -1,6 +1,8 @@
 """Frontend contributions owned by installed features and core URL resolution."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from html import escape
 import os
@@ -184,3 +186,31 @@ def catalog(root: Path = ROOT) -> Catalog:
         installed = {key: feature.frontend for key, feature in contributions("features.manifest")
                      if (root / "features" / key).is_dir()}
     return Catalog(root, installed)
+
+
+_bound = ContextVar('portal_document_publication', default=None)
+
+
+@contextmanager
+def bind_publication(reader):
+    """Bind a lazy reader for one request or a single snapshot during preparation."""
+    token = _bound.set(reader)
+    try:
+        yield
+    finally:
+        _bound.reset(token)
+
+
+def current_publication():
+    reader = _bound.get()
+    return reader() if reader else None
+
+
+def template(name: str) -> bytes:
+    publication = current_publication()
+    if publication is None:
+        return catalog().template(name).read_bytes()
+    path = publication.pages.get(name)
+    if path is None:
+        raise FileNotFoundError(name)
+    return publication.templates[path]

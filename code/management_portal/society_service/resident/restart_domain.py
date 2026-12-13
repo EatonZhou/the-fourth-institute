@@ -832,8 +832,8 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
     if restart.intake_transition_id:
         resident_execution_domain.resume_resident_execution(resident_id)
     elif not target.same_route and current.get("intake_open") is False:
-        from ..resident_quota_intake import recheck_quota_closed_intake
-        recheck_quota_closed_intake(current, account_switched=True)
+        from ..domain_ports import resident_domain_port
+        resident_domain_port.recheck_quota_closed_intake(current, account_switched=True)
     return copy.deepcopy(state)
 
 

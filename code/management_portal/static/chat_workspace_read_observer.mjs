@@ -16,7 +16,7 @@ export default /* @__PURE__ */ (() => {
       this.retryTimer = 0;
       this.confirmed = null;
       this.disposed = false;
-      this.suspended = suspended;
+      this.suspended = true;
       this.schedule = () => {
         if (this.disposed || this.suspended || this.frame) return;
         this.frame = window.requestAnimationFrame(() => {
@@ -29,20 +29,36 @@ export default /* @__PURE__ */ (() => {
         this.schedule();
       };
       this.deferRetry = () => {
-        if (this.disposed) return;
+        if (this.disposed || this.suspended) return;
         this.retryAfter = Date.now() + 5000;
         if (!this.retryTimer) this.retryTimer = window.setTimeout(() => {
           this.retryTimer = 0;
           this.schedule();
         }, 5000);
       };
-      this.unsubscribe = window.PortalConversationStore?.subscribe?.(() => {
-        this.schedule();
-      });
       this.resizeObserver = new ResizeObserver(this.schedule);
+      if (!suspended) this.setActive(true);
+    }
+
+    setActive(active) {
+      if (this.disposed || this.suspended === !active) return;
+      this.suspended = !active;
+      if (!active) {
+        if (this.frame) window.cancelAnimationFrame(this.frame);
+        if (this.retryTimer) window.clearTimeout(this.retryTimer);
+        this.frame = this.retryTimer = 0;
+        this.unsubscribe?.();
+        this.unsubscribe = null;
+        this.resizeObserver.disconnect();
+        document.removeEventListener("visibilitychange", this.resume);
+        window.removeEventListener("focus", this.resume);
+        return;
+      }
+      this.unsubscribe = window.PortalConversationStore?.subscribe?.(this.schedule);
       this.resizeObserver.observe(this.root);
       document.addEventListener("visibilitychange", this.resume);
       window.addEventListener("focus", this.resume);
+      if (this.observation) this.resume();
     }
 
     update(snapshot) {
@@ -115,13 +131,8 @@ export default /* @__PURE__ */ (() => {
     }
 
     destroy() {
+      this.setActive(false);
       this.disposed = true;
-      if (this.frame) window.cancelAnimationFrame(this.frame);
-      if (this.retryTimer) window.clearTimeout(this.retryTimer);
-      this.unsubscribe?.();
-      this.resizeObserver.disconnect();
-      document.removeEventListener("visibilitychange", this.resume);
-      window.removeEventListener("focus", this.resume);
       this.observation = null;
     }
   }

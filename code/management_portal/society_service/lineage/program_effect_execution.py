@@ -246,7 +246,7 @@ def _execute_program_effect_component(
     lineage: dict[str, Any], plan: dict[str, Any], effect_id: str,
     invocation: lineage_primitives.EffectInvocation, actor: str, *, host: ProgramEffectAuthority,
 ) -> dict[str, Any]:
-    from ..graph.disposition import activation_guard
+    from ..graph.activation_guard import activation_guard
 
     lineage_id = str(lineage.get("lineage_id") or "")
     key = effect_idempotency_key(lineage_id, effect_id, invocation)
@@ -776,8 +776,6 @@ _direct_deliveries = ContextVar("effect_direct_deliveries", default=None)
 
 
 def _route_effect_output(lineage, plan, effect_id, event, packets, actor, wires, ports):
-    from .program_execution import dispatch_program_packets
-
     pending = _direct_deliveries.get()
     job = ((lineage, plan, effect_id, event, packets, actor), wires, ports)
     if pending is not None:
@@ -789,7 +787,7 @@ def _route_effect_output(lineage, plan, effect_id, event, packets, actor, wires,
     try:
         while pending:
             args, routes, authority = pending.popleft()
-            receipts.append(dispatch_program_packets(*args, packet_wires=routes, ports=authority))
+            receipts.append(authority.flow.dispatch_program_packets(*args, packet_wires=routes, ports=authority))
     finally:
         _direct_deliveries.reset(token)
     first, *followups = receipts

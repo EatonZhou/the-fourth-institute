@@ -1,19 +1,22 @@
 """Portal Web handlers of the research map tool capabilities (``tools.handlers``).
 
-The declarations are in ``research_map_instructions.py``; the map itself in
-``research_map_store.py``.  A direction's outputs come from the resource
+The declarations are in ``map_instructions.py``; the map itself in
+``map_store.py``.  A direction's outputs come from the resource
 index: the readable resources of the Project whose ``links.related`` name it.
 """
 from __future__ import annotations
 
 OWNER = "web"
 
+from datetime import datetime, timezone
 from heapq import heappush, heapreplace
 from typing import Any
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.declarations import cursor_offset, offset_cursor
 from management_portal.hatg.kernel import Invocation
+
+from .map_history import instant
 
 PROJECTION = "research-map"
 OUTPUTS_PER_DIRECTION = 30
@@ -38,47 +41,89 @@ def _project(project_id: str, actor: str) -> dict[str, Any]:
     return item
 
 
-def _outputs(project_id: str, direction_ids: set[str], actor: str) -> dict[str, list[dict[str, Any]]]:
+def _resource_page(project_id, actor, offset, limit):
     from management_portal.resources import get_resource_service
 
-    if not direction_ids:
-        return {}
-    # Keep the oldest retained item first. Earlier discovery wins ties
-    # across pages, just as in a stable descending sort by modification time.
-    outputs: dict[str, list[tuple[str, int, dict[str, Any]]]] = {}
-    service = get_resource_service()
-    offset = 0
-    while True:
-        page = service.query(actor=actor, projects=[project_id], include_attributes=True, limit=5000, offset=offset)
-        start = offset
-        for item in page.get("resources") or []:
-            if not isinstance(item, dict):
-                continue
-            offset += 1
-            attributes = item.get("attributes") or {}
-            for relation in attributes.get("relations") or []:
-                if not isinstance(relation, dict):
-                    continue
-                target = relation.get("target_id")
-                if relation.get("kind") != "related" or target not in direction_ids:
-                    continue
-                recent = outputs.setdefault(target, [])
-                moment = str((item.get("source") or {}).get("modified_at") or "")
+    page = get_resource_service().query(actor=actor, projects=[project_id], include_attributes=True,
+                                        limit=limit, offset=offset)
+    rows, total = page["resources"], page["total"]
+    end = offset + len(rows)
+    if (page.get("offset", offset) != offset or len(rows) > limit or end > total
+            or (not rows and offset < total)):
+        raise InstructionError("instruction.version_conflict", "研究地图产出分页不完整，请重新读取")
+    return rows, total, page.get("index_updated_at", "")
+
+
+def _related(rows, direction_ids):
+    for row in rows:
+        attributes = row.get("attributes") or {}
+        targets = {link["target_id"] for link in attributes.get("relations") or []
+                   if isinstance(link, dict) and link.get("kind") == "related"
+                   and link.get("target_id") in direction_ids}
+        if targets:
+            yield row, targets, str((row.get("source") or {}).get("modified_at") or "")
+
+
+def _entry(row, modified_at):
+    author = ((row.get("attributes") or {}).get("version") or {}).get("updated_by") or {}
+    return {"resource_id": row["resource_id"], "resource_type": str(row.get("resource_type") or ""),
+            "title": str(row.get("title") or ""), "url": str(row.get("url") or ""),
+            "modified_at": modified_at,
+            "modified_by": (author.get("agent") or author.get("user") or "") if isinstance(author, dict) else str(author)}
+
+
+def _outputs(project_id: str, direction_ids: set[str], actor: str) -> dict[str, Any]:
+    """Count all readable links, retaining only the newest details per direction."""
+    counts = dict.fromkeys(direction_ids, 0)
+    heaps = {}
+    offset = order = 0
+    snapshot = None
+    while direction_ids:
+        rows, total, stamp = _resource_page(project_id, actor, offset, 5000)
+        if snapshot is not None and snapshot != (total, stamp):
+            raise InstructionError("instruction.version_conflict", "读取产出时资源索引已变化，请重新读取")
+        snapshot = total, stamp
+        for row, targets, modified_at in _related(rows, direction_ids):
+            order += 1
+            # Ties preserve the resource query's stable order across page boundaries.
+            key = (instant(modified_at) if modified_at else datetime.min.replace(tzinfo=timezone.utc), -order)
+            entry = None
+            for target in targets:
+                counts[target] += 1
+                recent = heaps.setdefault(target, [])
                 full = len(recent) == OUTPUTS_PER_DIRECTION
-                if full and moment <= recent[0][0]:
+                if full and key <= recent[0][0]:
                     continue
-                author = (attributes.get("version") or {}).get("updated_by") or {}
-                entry = {
-                    "resource_id": str(item.get("resource_id") or ""), "resource_type": str(item.get("resource_type") or ""),
-                    "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
-                    "modified_at": moment,
-                    "modified_by": (author.get("agent") or author.get("user") or "") if isinstance(author, dict) else str(author),
-                }
-                (heapreplace if full else heappush)(recent, (moment, -offset, entry))
-        if offset == start or offset >= int(page.get("total") or 0):
+                if entry is None:
+                    entry = _entry(row, modified_at)
+                (heapreplace if full else heappush)(recent, (key, entry))
+        offset += len(rows)
+        if offset == total:
             break
-    return {direction_id: [entry for _, _, entry in sorted(items, reverse=True)]
-            for direction_id, items in outputs.items()}
+    return {"output_counts": counts,
+            "outputs": {target: [entry for _, entry in sorted(items, reverse=True)]
+                        for target, items in heaps.items()}}
+
+
+def _output_changes(project_id, actor, after, limit, since, until):
+    if not since or not until:
+        raise invalid("产出时间窗需要 since 和 until")
+    try:
+        start, stop = instant(since), instant(until)
+    except ValueError as exc:
+        raise invalid(str(exc)) from exc
+    if start > stop:
+        raise invalid("since 不能晚于 until")
+    revision, ids = _store().output_scope(project_id)
+    rows, total, stamp = _resource_page(project_id, actor, after, limit) if ids else ([], 0, "")
+    # The cursor counts authorized resources, including non-matches. An empty
+    # window page can still have a successor. Emit a multi-direction hit once.
+    changes = [{**_entry(row, at), "direction_ids": sorted(targets)}
+               for row, targets, at in _related(rows, ids) if at and start < instant(at) <= stop]
+    end = after + len(rows)
+    return {"revision": revision, "output_changes": changes, "scanned": len(rows),
+            "total": total, "index_updated_at": stamp,
+            "next_cursor": offset_cursor(end) if end < total else ""}
 
 
 def _changed(project_id: str, actor: str, fields: list[str]) -> None:
@@ -91,6 +136,11 @@ def get_research_map(inv: Invocation) -> dict[str, Any]:
     project_id = inv.argument("project_id")
     project = _project(project_id, inv.caller)
     revision = inv.argument("revision")
+    if inv.argument("view") == "outputs":
+        if revision is not None or inv.argument("include_outputs") is False:
+            raise invalid("产出视图只支持当前地图，不能指定 revision 或关闭 include_outputs")
+        current, ids = _store().output_scope(project_id)
+        return {"project_id": project_id, "revision": current, **_outputs(project_id, ids, inv.caller)}
     try:
         result = _store().read(project_id, revision=revision, goal=str(project.get("summary") or ""))
     except LookupError as exc:
@@ -98,7 +148,7 @@ def get_research_map(inv: Invocation) -> dict[str, Any]:
     # Outputs are what the index holds now, so a past revision shows none.
     wanted = revision is None and inv.argument("include_outputs") is not False
     ids = {item["direction_id"] for item in result["directions"]}
-    result["outputs"] = _outputs(project_id, ids, inv.caller) if wanted else {}
+    result.update(_outputs(project_id, ids, inv.caller) if wanted else {"outputs": {}, "output_counts": {}})
     return result
 
 
@@ -141,18 +191,21 @@ def list_research_map_changes(inv: Invocation) -> dict[str, Any]:
     _project(project_id, inv.caller)
     limit = inv.argument("limit") or 100
     after = cursor_offset(inv.argument("cursor"))
-    changes = _store().history(project_id, after=after, limit=limit + 1)
+    since, until = inv.argument("since"), inv.argument("until")
+    through = inv.argument("through_revision")
+    if inv.argument("view") == "outputs":
+        if through is not None:
+            raise invalid("产出视图不能指定 through_revision")
+        return _output_changes(project_id, inv.caller, after, limit, since, until)
+    if since is not None or until is not None:
+        raise invalid("since 和 until 只用于产出视图")
+    if limit > 500:
+        raise invalid("每页最多读取 500 条修订")
+    changes = _store().history(project_id, after=after, limit=limit + 1, through=through)
     page = {"changes": changes[:limit]}
-    # Output links are current index facts, not a historical map snapshot.
-    # Supply them once, alongside the first page, with their own time/author.
-    if not after:
-        current = _store().read(project_id)
-        page["output_changes"] = _outputs(project_id, {item["direction_id"] for item in current["directions"]}, inv.caller)
     if len(changes) > limit:
         page["next_cursor"] = offset_cursor(changes[limit - 1]["revision"])
     return page
-
-
 
 
 def update_research_map_layout(inv: Invocation) -> dict[str, Any]:

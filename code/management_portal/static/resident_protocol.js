@@ -9,6 +9,23 @@
   const resumeSnapshots = new Map();
   const RESUME_TTL_MS = 5 * 60 * 1000;
 
+  // The last subscriber releases the store's private JSON tree. Charge a
+  // bounded estimate for strings and container slots without building a
+  // second representation of the history. Skip unusually deep responses.
+  function resumeCost(value, budget, depth = 0) {
+    if (depth > 64) return Infinity;
+    if (value == null || typeof value !== "object") {
+      return typeof value === "string" ? 8 + value.length : 8;
+    }
+    let cost = 24;
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
+      cost += 8 + key.length + resumeCost(value[key], budget - cost, depth + 1);
+      if (cost > budget) return Infinity;
+    }
+    return cost;
+  }
+
   function retainSnapshot(store) {
     resumeSnapshots.delete(store.residentId);
     if (!store.snapshot) return;
@@ -16,16 +33,15 @@
     // Keep that window reusable, without extending its original expiry.
     const at = store.snapshot.cache_restored ? store.resumeSnapshotAt : Date.now();
     if (!Number.isFinite(at) || Date.now() - at >= RESUME_TTL_MS) return;
-    const value = JSON.stringify({ snapshot: store.snapshot, limit: store.snapshotHistoryLimit,
-      historyWindow: store.historyWindow });
-    // Bound both individual conversations and total retained memory. Never
-    // persist conversation bodies to browser storage.
-    if (value.length > 2_000_000) return;
-    resumeSnapshots.set(store.residentId, { value, at });
-    let size = [...resumeSnapshots.values()].reduce((sum, entry) => sum + entry.value.length, 0);
+    const saved = { snapshot: store.snapshot, limit: store.snapshotHistoryLimit,
+      historyWindow: store.historyWindow, at };
+    const cost = resumeCost(saved, 2_000_000);
+    if (!Number.isFinite(cost)) return;
+    resumeSnapshots.set(store.residentId, { ...saved, cost });
+    let size = [...resumeSnapshots.values()].reduce((sum, entry) => sum + entry.cost, 0);
     while (resumeSnapshots.size > 8 || size > 4_000_000) {
       const key = resumeSnapshots.keys().next().value;
-      size -= resumeSnapshots.get(key).value.length;
+      size -= resumeSnapshots.get(key).cost;
       resumeSnapshots.delete(key);
     }
   }
@@ -834,13 +850,12 @@
       // together. Reuse that reader's depth after the identity wait settles;
       // only an explicit request for more history expands the shared snapshot.
       historyLimit ??= this.loadingHistoryLimit || this.snapshotHistoryLimit || 200;
-      const retained = resumeSnapshots.get(this.residentId);
+      const saved = resumeSnapshots.get(this.residentId);
       resumeSnapshots.delete(this.residentId);
-      if (resume && !force && !this.snapshot && retained && Date.now() - retained.at < RESUME_TTL_MS) {
-        const saved = JSON.parse(retained.value);
+      if (resume && !force && !this.snapshot && saved && Date.now() - saved.at < RESUME_TTL_MS) {
         if (saved.limit >= historyLimit) {
           this.snapshot = saved.snapshot;
-          this.resumeSnapshotAt = retained.at;
+          this.resumeSnapshotAt = saved.at;
           this.snapshot.cache_restored = true;
           // Cached capabilities are not current authorization. Keep the
           // restored body readable while waiting for fresh controls.

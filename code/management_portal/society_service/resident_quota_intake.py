@@ -2,8 +2,6 @@
 import logging
 import time
 
-from management_portal.execution.accounts.quota import MAX_SAMPLE_AGE_SECONDS, finite_number
-
 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 
 from .family import facade as family_facade; from .resident import backend as resident_backend, catalog as resident_catalog, input_queue_domain as resident_input_queue_domain
@@ -12,29 +10,7 @@ from .family import low_quota
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
 from .resident.intake_reason import should_switch_closed_account
-from .resident.quota_account_routes import _resident_quota_account_resolver
-
-
-def _observed_intake(account, now):
-    if not account:
-        return "open"  # No observation can sustain our automatic Close.
-    quota = account.get("quota_reserve") or {}
-    threshold = quota.get("close_threshold") or {}
-    if quota.get("credits_active") is True:
-        return "open"
-    if quota.get("used_up") is True:
-        return "closed"
-    if (account.get("status") not in {"ok", "available"}
-            or quota.get("fresh") is not True or quota.get("complete") is not True
-            or quota.get("status") not in {"available", "reserved"}
-            or not threshold.get("supported") or not finite_number(threshold.get("value"))
-            or not finite_number(quota.get("remaining"))):
-        return "open"  # An unconfirmed reading can only release our own Close.
-    observed = quota.get("observed_at")
-    if (not finite_number(observed) or not 0 <= now - observed <= (quota.get("max_age_seconds") or MAX_SAMPLE_AGE_SECONDS)
-            or quota.get("valid_until") is not None and now >= quota["valid_until"]):
-        return "open"
-    return "closed" if quota["remaining"] < threshold["value"] else "open"
+from .resident.quota_account_routes import _observed_intake, _resident_quota_account_resolver
 
 
 def _needs_change(record, target):

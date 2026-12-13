@@ -48,6 +48,10 @@ class _ProjectDomainPort:
 
 
 project_domain_port = _ProjectDomainPort()
+program_dispatch_port = _BoundPort("Lineage Program event dispatch")
+graph_retirement_port = _BoundPort("Graph retirement")
+followup_port = _BoundPort("Post-commit Society operations")
+resident_delivery_port = _BoundPort("Resident delivery confirmation")
 family_relay_port = _BoundPort("Family relay lookup")
 family_template_port = _BoundPort("Family template lifecycle")
 

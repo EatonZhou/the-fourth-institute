@@ -176,7 +176,8 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
 
 def _cleanup_failed_registration(intent, actor, error):
     from management_common.operation.errors import OperationError, failure_payload
-    from .creation_recovery import cancel_failed_registration, terminal_failure
+    from .creation_recovery import cancel_failed_registration
+    from ..creation_intents import terminal_failure
 
     failure = failure_payload(error)
     if not terminal_failure(failure):

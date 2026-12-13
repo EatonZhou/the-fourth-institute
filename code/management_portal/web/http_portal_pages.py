@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 from management_common.operation.errors import OperationError
-from management_portal.web import frontend_assets, frontend_publication, http_documents, http_responses, web_accounts
+from management_portal.web import frontend_assets, http_documents, http_responses, web_accounts
 from management_portal.web.views import resident_workspace_adapter
 from management_portal.web.http_errors import instruction_error_payload
 from management_portal.web.http_routes import RouteDefinition
@@ -30,7 +30,7 @@ _HOME_SCRIPT = b'<script defer src="/static/home.js"></script>'
 def home_page(root: Path) -> bytes:
     """Home with the installed features' panels (web.home_panel) before Home's own script."""
     catalog = frontend_assets.catalog(frontend_assets.ROOT if root == frontend_assets.ROOT / "web" else root)
-    publication = frontend_publication.current() if catalog.root == frontend_assets.ROOT else None
+    publication = frontend_assets.current_publication() if catalog.root == frontend_assets.ROOT else None
     if publication:
         return publication.home
     return assemble_home(catalog, Path.read_bytes)

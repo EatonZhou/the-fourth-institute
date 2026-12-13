@@ -53,8 +53,8 @@ def test_ordinary_event_profile_removed_after_terminal_notification(future_creat
     mid = "msg_terminal_profile"
     lineage_program_resident_inputs.record_delivery_profile(lid, mid, {"isolated": True})
     resident_conversation_stream.get_repository().set_input_state(rid, mid, status)
-    from management_portal.society_service import terminal_outbox
-    terminal_outbox._deliver({"observer":"profiles","fact":{"resident_id":rid,"message_id":mid,
+    from management_portal.society_service import terminal_handlers
+    terminal_handlers._deliver({"observer":"profiles","fact":{"resident_id":rid,"message_id":mid,
         "lineage_id":lid,"terminal_status":status}})
     assert lineage_program_resident_inputs.delivery_profile(lid, mid) == {}
 

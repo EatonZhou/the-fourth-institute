@@ -398,28 +398,3 @@ class ResidentLifecycleOperations:
                 (list(TASK_KINDS),),
             ).fetchone()
         return dict(row)
-
-
-def register_handlers():
-    from management_common.tasks.runtime import register
-    from .lifecycle_steps_domain import resume_resident_lifecycle_operation
-
-    def run(operation_id, payload):
-        # The shared scanner may acquire its lease while prepare() still holds
-        # the advisory lock. Defer and let that identity transaction finish.
-        return None if resume_resident_lifecycle_operation(operation_id) else 1
-
-    def expired(operation_id, payload, reason):
-        from .record_domain import lifecycle_operations
-
-        operations = lifecycle_operations()
-        job = tasks.current_attempt()
-        with invariant_locks.resident_lifecycle_lock(operation_id) as owned:
-            if not owned:
-                raise RuntimeError("Resident lifecycle effect still executing")
-            operations.store.database.write(
-                lambda c: tasks.finish(c, job, state="failed", error=reason)
-            )
-
-    for kind in TASK_KINDS:
-        register(kind, run, expired)

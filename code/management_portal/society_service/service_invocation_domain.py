@@ -3,14 +3,14 @@ from __future__ import annotations
 import hashlib
 
 from management_common.principal.principal_core import validate_user_id
-from management_portal.society_service.resident.handoff import deliver_resident_message, cancel_resident_invocation
+from management_portal.society_service.resident.handoff import deliver_resident_message
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 from management_portal.tools.semantic_search_surfaces import canonical_surface, search_binding
 from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA, digest as _digest, input_fingerprint, plan_fingerprint, plan_fingerprint_matches, validate_manifest
 
 from .resident import catalog as resident_catalog, protocol as resident_protocol, input_scope as resident_input_scope
 from .domain_ports import resource_port
-from .service_invocation_store import TERMINAL_STATUSES, ServiceInvocationConflict, get_store as _store
+from .service_invocation_store import TERMINAL_STATUSES, ServiceInvocationConflict, get_store as _store, _cancel_pending
 from .lineage import aggregate as lineage_aggregate
 
 
@@ -61,21 +61,6 @@ def _authorize_new(job, binding):
     return {"actor": actor, "invoke_policy": "active_portal_users", "lineage_revision": lineage.get("revision"),
             "resident_id": resident_id, "lineage_id": lineage_id, "membership_verified": True,
             "target_lifecycle_verified": True, "definition_metadata_actor": actor}
-
-
-def _cancel_pending(job, surface):
-    failures = []
-    for batch in _store().cancellation_targets(job, surface):
-        try:
-            cancel_resident_invocation(batch["resident_id"], batch["created_by"], batch["message_id"])
-        except KeyError:
-            continue
-        except Exception as exc:
-            failures.append(str(exc))
-            continue
-        _store().mark_cancelled(batch, surface, batch["batch_id"], batch["plan_fingerprint"])
-    if failures:
-        raise RuntimeError("parent fenced but Resident input cancellation is pending: " + "; ".join(failures))
 
 
 def prepare_batches(*, job: dict, surface: str, batches: list[dict]) -> dict:

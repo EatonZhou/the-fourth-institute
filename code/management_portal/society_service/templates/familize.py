@@ -718,7 +718,7 @@ class FamilizeKind:
 
     def normalize(self, template: dict) -> dict:
         body = dict(template.get("body") or {})
-        from .family_duty_sources import normalize_duties
+        from .structure import normalize_duties
         entries = normalize_duties(body.pop('duties', []), 'organization')
         orders = body.pop('role_duty_orders', {})
         refs = body.pop('role_templates', {})

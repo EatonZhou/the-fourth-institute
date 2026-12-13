@@ -711,16 +711,6 @@ def register_provider_validation(provider, candidate, limit_seconds):
 
     attempt_id = str(uuid4())
     provider_validation_timeouts.register(attempt_id, provider, candidate, limit_seconds)
+    from .release_events import wake_provider_validation_observers
     wake_provider_validation_observers()
     return attempt_id
-
-
-def wake_provider_validation_observers():
-    """Schedule subscribed graphs when an acceptance deadline or a timeout fact commits."""
-    from management_portal.society_service.validation_timeouts import EVENT
-    from .. import changes; from ..graph import graph_storage
-    from ..state_store import get_lineage_data_store
-    with get_lineage_data_store().database.read() as connection:
-        subscribers = graph_storage.observation_lineage_ids(connection, {EVENT})
-    for lineage_id in subscribers:
-        changes.lineage_changed(lineage_id, runtime=True)

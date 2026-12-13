@@ -130,6 +130,10 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     workspace.setMessages(conversation(ids));
     await settle();
     assert.equal(rendered.length, 0, 'an unchanged list is not drawn');
+    const projection = {};
+    workspace.setMessages(conversation(ids), { messageProjectionKey: projection });
+    await settle();
+    assert.equal(rendered.length, 0, 'confirming identical cached messages does not redraw the list');
     assert.equal(row('m3'), kept);
 
     // An edited last reply redraws only the tail.

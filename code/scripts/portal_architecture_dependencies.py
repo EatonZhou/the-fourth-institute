@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 import hashlib
 from fnmatch import fnmatchcase
 from importlib.util import resolve_name
@@ -125,6 +125,7 @@ class SourceVisitor(ast.NodeVisitor):
             return
         if self.module in self.index.all_edges and target in self.index.all_edges:
             self.index.all_edges[self.module].add(target)
+            self.index.import_lines.setdefault((self.module, target, bool(self.deferred)), line)
             if not self.deferred:
                 self.index.top_edges[self.module].add(target)
         if self.module in self.index.modules and target in self.index.stores and owner(target) != owner(self.module):
@@ -296,6 +297,7 @@ class DependencyIndex:
         plain = sorted(m for m, p in modules.items() if not p.endswith('/__init__.py'))
         self.top_edges = {m: set() for m in plain}
         self.all_edges = {m: set() for m in plain}
+        self.import_lines = {}
         self.stores = {m for m in modules if storage_module(m)}
         self.referenced = set()
         self.sites = defaultdict(set)
@@ -349,6 +351,32 @@ class DependencyIndex:
                 self.referenced.add(target)
 
 
+def cycle_example(index, graph, members):
+    """One shortest return path through the first member, with actual import sites."""
+    start = min(members)
+    queue = deque([start])
+    parent = {start: None}
+    while queue:
+        source = queue.popleft()
+        if start in graph[source]:
+            chain = [source]
+            while chain[-1] != start:
+                chain.append(parent[chain[-1]])
+            chain.reverse()
+            chain.append(start)
+            example = []
+            for a, b in zip(chain, chain[1:]):
+                local = b not in index.top_edges[a]
+                example.append(dict(path=index.modules[a], line=index.import_lines[a, b, local],
+                                    target=b, deferred=local))
+            return example
+        for target in sorted(graph[source] & members):
+            if target not in parent:
+                parent[target] = source
+                queue.append(target)
+    raise ValueError(f'No cycle through {start}')
+
+
 def dependency_report(repo, *, module_name, import_cycles, instructions=None):
     """Measure one source snapshot. Findings never enter the release deviation count."""
     paths = set(repo.scan_paths(extra_suffixes=('.ts', '.tsx', '.jsx', '.cfg', '.ini', '.txt'), root_files=CONFIG_NAMES))
@@ -400,6 +428,7 @@ def dependency_report(repo, *, module_name, import_cycles, instructions=None):
             members = set(group)
             only_local = sum(len((graph[m] - index.top_edges[m]) & members) for m in group)
             sizes.append({'first_module': group[0], 'size': len(group),
+                          'example': cycle_example(index, graph, members),
                           'by_owner': dict(sorted(Counter(map(owner, group)).items())),
                           'local_only_internal_edges': only_local})
         return dict(groups=groups, sizes=sizes, edges=sum(map(len, graph.values())), modules_in_cycles=sum(map(len, groups)),

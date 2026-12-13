@@ -208,9 +208,9 @@ def _page(request, parsed, actor):
 
 
 def _catalog_page(request, parsed, actor):
-    from management_portal.web import frontend_publication
+    from management_portal.web import frontend_assets
     from management_portal.web.http_documents import _serve_bytes
-    return _serve_bytes(request, 200, frontend_publication.template("resource_catalog.html"), "text/html; charset=utf-8")
+    return _serve_bytes(request, 200, frontend_assets.template("resource_catalog.html"), "text/html; charset=utf-8")
 
 
 def routes(_shell=None):

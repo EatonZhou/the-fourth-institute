@@ -1,12 +1,11 @@
 """Authority for the single published Paper summary workflow and its original input."""
 from contextlib import contextmanager
-from contextvars import ContextVar
+from .summary_context import _current, current as current
 from dataclasses import dataclass
 
 from management_common.feature_contributions import contributions
 
 ROLE = "paper:summary"
-_current = ContextVar("paper_summary", default=None)
 
 
 class SummarySubmissionDenied(PermissionError):
@@ -111,7 +110,3 @@ def summary_scope(*, paper_id, job_id, actor):
         yield
     finally:
         _current.reset(token)
-
-
-def current():
-    return _current.get()

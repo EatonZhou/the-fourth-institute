@@ -278,10 +278,25 @@ def get_store():
         return _STORES[database.identity]
 
 
+def _cancel_pending(job, surface):
+    from .resident.handoff import cancel_resident_invocation
+    failures = []
+    for batch in get_store().cancellation_targets(job, surface):
+        try:
+            cancel_resident_invocation(batch["resident_id"], batch["created_by"], batch["message_id"])
+        except KeyError:
+            continue
+        except Exception as exc:
+            failures.append(str(exc))
+            continue
+        get_store().mark_cancelled(batch, surface, batch["batch_id"], batch["plan_fingerprint"])
+    if failures:
+        raise RuntimeError("parent fenced but Resident input cancellation is pending: " + "; ".join(failures))
+
+
 def cleanup_invocations(objects, cause):
     from management_common.state import deletions
     from .research_state import INVOCATION_REFERENCES
-    from .service_invocation_domain import _cancel_pending
 
     store = get_store()
     for rule in INVOCATION_REFERENCES:

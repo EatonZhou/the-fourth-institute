@@ -17,9 +17,9 @@ ACTIVE = store.ACTIVE
 
 def after_commit(callback):
     from . import invariant_locks
-    from .state_store import get_lineage_data_store
+    from .database import society_database
 
-    get_lineage_data_store().database.after_commit(lambda: invariant_locks.defer_until_state_unlock(callback))
+    society_database().after_commit(lambda: invariant_locks.defer_until_state_unlock(callback))
 
 
 def advance_after_commit(kind, task_id):
@@ -85,14 +85,3 @@ def stage(connection, kind, task_id, payload, subject, actor="", *, immediate=Fa
 
 def expired(task_id, payload, reason):
     """The owner scanner records the terminal error on this task."""
-
-
-def register():
-    from .resident import delivery_work, released_executions, resource_projection
-
-    for kind, handler in (
-        (DELIVERY, delivery_work.run),
-        (RELEASE, released_executions.run),
-        (PROJECTION, resource_projection.run),
-    ):
-        task_runtime.register(kind, handler, expired)

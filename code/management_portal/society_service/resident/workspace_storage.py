@@ -24,11 +24,10 @@ WORKSPACE_SCHEMA_SQL = (
 def cleanup_deleted_workspace_bindings(objects, cause):
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_common.state import deletions
-    from ..state_store import get_lineage_data_store
-    from . import record_domain
+    from ..database import society_database
+    from ..domain_ports import resident_domain_port
 
-    store = get_lineage_data_store()
-    with store.database.transaction() as conn:
+    with society_database().transaction() as conn:
         get_directory_cleanup_store().lock(conn)
         for workspace in objects:
             wid = workspace["resource_id"]
@@ -44,8 +43,8 @@ def cleanup_deleted_workspace_bindings(objects, cause):
                 ORDER BY resident_id""", (wid, wid)).fetchall()
             for row in affected:
                 rid = row["resident_id"]
-                record_domain.lifecycle_operations().enqueue_cleanup(
-                    rid, [{"kind": "workspace_document", "resident_id": rid}], connection=conn
+                resident_domain_port.enqueue_workspace_cleanup(
+                    conn, rid
                 )
 
 

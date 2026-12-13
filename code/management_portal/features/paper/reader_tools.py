@@ -78,6 +78,8 @@ def translation_operation(inv):
         raise InstructionError("instruction.conflict", "Operation or document changed") from exc
     except TranslationConfigurationUnavailable as exc:
         raise InstructionError("instruction.owner_unavailable", "Selected translation API configuration unavailable") from exc
+    except FileNotFoundError as exc:
+        raise InstructionError("instruction.not_found", "Translation document missing") from exc
     except (KeyError, ValueError, PermissionError):
         raise
     except TypeError as exc:

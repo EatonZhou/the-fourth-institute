@@ -6,8 +6,8 @@ from psycopg.rows import dict_row
 from management_common.portal.database import _database_schema, portal_database_url
 from management_common.tasks import store
 from management_common.tasks.attempts import attempt_scope
-from management_portal.society_service import background_tasks as tasks
-from management_portal.society_service.family import maintenance, maintenance_store as duties, resource_projection
+from management_portal.society_service import background_handlers, background_tasks as tasks
+from management_portal.society_service.family import maintenance, maintenance_store as duties, projection_tasks, resource_projection
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service.user_pending_questions import Pending
 
@@ -50,7 +50,7 @@ def test_recovery_through_owner_store():
     assert not society.complete_effect_cleanup("cutover-l", "act", expected_instructions={"caller":["first"]})
     assert society.effect_cleanup_tasks(lineage_id="cutover-l") == [effect]
     assert society.complete_effect_cleanup("cutover-l", "act", expected_instructions=effect["instructions"])
-    for job, callback in ((duty, maintenance.run), (repair, tasks.repair)):
+    for job, callback in ((duty, maintenance.run), (repair, background_handlers.repair)):
         with store.database().transaction() as c:
             claim = store.claim_one(c, "cutover-worker", job["kind"], job["task_id"],
                                     owner_service="SocietyService", lease_seconds=90)
@@ -86,7 +86,7 @@ def test_concurrent_family_slot_and_deleted_projection():
     with portal_database(schema="resource_registry").install_schema() as c:
         deletions.initialize(c)
         deletions.record(c, "family", "family_000000000123", cause="retire", deleted_by="test")
-    society.database.write(lambda c: resource_projection.enqueue(c, "family_000000000123", task_id="retired"))
+    society.database.write(lambda c: projection_tasks.enqueue(c, "family_000000000123", task_id="retired"))
     assert run_inline(resource_projection.KIND, "retired", resource_projection.publish)
     with store.database().read() as c:
         assert store.read_task(c, resource_projection.KIND, "retired")["state"] == "succeeded"
@@ -159,3 +159,36 @@ def test_facade_replays_one_frozen_queue_message():
     with society.database.read() as c:
         terminal = store.read_task(c, tasks.DUTY, invalid["task_id"])
         assert (terminal["state"], terminal["last_error"]) == ("failed", "instruction.invalid: bad input")
+
+
+def test_registered_program_resume_only_polls_the_claimed_lineage(monkeypatch):
+    import pytest
+    from management_common.tasks import runtime
+    from management_portal.society_service import startup
+    from management_portal.society_service.lineage import domain, program_polling
+
+    callbacks = {}
+
+    def collect(kind, run, expired, *, on_cancel=None):
+        assert kind not in callbacks
+        callbacks[kind] = (run, expired, on_cancel)
+
+    monkeypatch.setattr(runtime, "register", collect)
+    startup.register_business_tasks()
+    resume, _, _ = callbacks[tasks.PROGRAM]
+    _, expire, cancel = callbacks[tasks.DUTY]
+    assert expire is cancel is background_handlers.release_duty_slot
+    ports = object()
+    monkeypatch.setattr(domain, "_program_polling_ports", lambda: ports)
+    results = iter([{"retry_lineage_ids": ["elsewhere"]}, {"retry_lineage_ids": ["mine"]},
+                    {"failure_samples": [{"error": "resume failed"}]}])
+
+    def poll(**options):
+        assert options == {"ports": ports, "recovery_only": True, "only_lineage": "mine"}
+        return next(results)
+
+    monkeypatch.setattr(program_polling, "poll_all_system_events", poll)
+    assert resume("task", {"lineage_id": "mine"}) is None
+    assert resume("task", {"lineage_id": "mine"}) == 5
+    with pytest.raises(RuntimeError, match="resume failed"):
+        resume("task", {"lineage_id": "mine"})

@@ -6,7 +6,7 @@ import pytest
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 from management_common.tasks import store as business_tasks_store
-from management_portal.society_service import terminal_outbox as outbox
+from management_portal.society_service import terminal_handlers, terminal_outbox as outbox
 from management_portal.society_service.state_store import get_lineage_data_store
 
 
@@ -48,7 +48,7 @@ def test_terminal_outbox_transaction_replay_and_observer_failure(monkeypatch):
         if item == pending[failed]:
             raise OSError("observer unavailable")
         seen.append(item)
-    monkeypatch.setattr(outbox, "_deliver", deliver)
+    monkeypatch.setattr(terminal_handlers, "_deliver", deliver)
     summary = next(k for k,r in pending.items() if r["observer"] == "summary")
     assert pub.terminal(failed) == 1
     pub.terminal(summary)
@@ -119,9 +119,9 @@ def test_failed_confirmation_backfill_uses_committed_chat_and_verified_owner(mon
 def test_registered_in_cold_business_task_discovery(monkeypatch):
     from management_portal.features.registry import contributions
     registered = []
-    monkeypatch.setattr(outbox.task_runtime, "register", lambda *args, **kwargs: registered.append(args))
+    monkeypatch.setattr(terminal_handlers.task_runtime, "register", lambda *args, **kwargs: registered.append(args))
     dict(contributions("business_tasks.handlers.SocietyService"))["society"]()
-    assert (outbox.KIND, outbox.run, outbox.settle_terminal) in registered
+    assert (outbox.KIND, terminal_handlers.run, terminal_handlers.settle_terminal) in registered
     assert {pub.tasks.PROJECTION, pub.tasks.DELIVERY, pub.tasks.RELEASE, "society.followup"} <= {
         kind for kind, *_ in registered
     }

@@ -203,7 +203,7 @@ def _ask(repo, resident_id, input_author, *, text=CARD, origin_initiator=""):
 
 def _run_repair():
     from management_common.tasks.attempts import attempt_scope
-    from management_portal.society_service import background_tasks as tasks
+    from management_portal.society_service import background_handlers, background_tasks as tasks
     from management_portal.society_service.state_store import get_lineage_data_store
 
     with get_lineage_data_store().database.transaction() as c:
@@ -215,7 +215,7 @@ def _run_repair():
             job = tasks.store.claim_one(c, "test-worker", tasks.REPAIR, row["task_id"],
                                         owner_service="SocietyService", lease_seconds=90)
         with attempt_scope(job):
-            tasks.repair(row["task_id"], job["payload"])
+            background_handlers.repair(row["task_id"], job["payload"])
 
 
 def _answer(repo, resident_id, source):

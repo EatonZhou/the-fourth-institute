@@ -41,9 +41,9 @@ def test_summary_read_returns_only_the_eligible_maintenance_reminder(setup_work,
 
 
 def test_terminal_runtime_records_the_gap_before_effects_read_it(setup_work, monkeypatch):
-    from management_portal.society_service import terminal_outbox
+    from management_portal.society_service import terminal_handlers
     item = {"observer": "summary", "fact": {"resident_id": A, "message_id": "one",
                                             "terminal_status": "completed"}}
-    terminal_outbox._deliver(item)
-    terminal_outbox._deliver(item)
+    terminal_handlers._deliver(item)
+    terminal_handlers._deliver(item)
     assert work.maintenance_view(C, A)["missing_message_ids"] == ["one"]

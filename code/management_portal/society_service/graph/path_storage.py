@@ -126,9 +126,9 @@ def save_work_in(connection, identity, checkpoint):
     saved = connection.execute("UPDATE trigger_path_work SET checkpoint_json=%s WHERE trigger_path_id=%s "
                                "RETURNING lineage_id", (encode(checkpoint), identity)).fetchone()
     if checkpoint["outbox"]:
-        from ..state_store import get_lineage_data_store
+        from ..database import society_database
         lineage_id = saved["lineage_id"]
-        get_lineage_data_store().database.after_commit(
+        society_database().after_commit(
             lambda: defer_until_state_unlock(lambda: failure_notification_port.drain_path(lineage_id, identity))
         )
     return status if done else "active"

@@ -95,6 +95,7 @@
       const lineages = teams();
       const assigned = direction.teams.map(id => lineages.find(item => item.lineage_id === id)).filter(Boolean);
       const running = assigned.some(item => state.states.get(item.leader_resident_id)?.work_state === "running");
+      const count = shownMap().output_counts?.[direction.direction_id];
       const outputs = (shownMap().outputs || {})[direction.direction_id] || [];
       const notes = (shownMap().notes || []).filter(note => note.direction_id === direction.direction_id);
       const summary = assigned.map(item => state.summaries.get(item.leader_resident_id)?.summary).find(Boolean) || {};
@@ -107,7 +108,7 @@
           data-node="${esc(direction.direction_id)}" data-stance="${esc(direction.stance)}" tabindex="0" role="button"
           aria-label="${esc(`${t(STANCE_LABELS[direction.stance])} · ${direction.title}`)}"
           style="left:${position.x}px;top:${position.y}px;--heat:${heat.toFixed(2)}">
-        <div class="mapNodeHead"><span class="mapNodeStance">${esc(t(STANCE_LABELS[direction.stance]))}</span>${outputs.length ? `<span class="mapNodeCount" title="${esc(t("产出"))}">${outputs.length}</span>` : ""}</div>
+        <div class="mapNodeHead"><span class="mapNodeStance">${esc(t(STANCE_LABELS[direction.stance]))}</span>${count ? `<span class="mapNodeCount" title="${esc(t("产出"))}">${count}</span>` : ""}</div>
         <strong class="mapNodeTitle">${esc(direction.title)}</strong>
         ${!state.replay ? `<button class="mapNodeFrontier" type="button" data-frontier-direction="${esc(direction.direction_id)}">${esc(t('Map'))} ↗</button>` : ""}
         ${line ? `<p class="mapNodeLine">${esc(line)}</p>` : ""}
@@ -274,13 +275,10 @@
         root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "loading", title: t("正在读取研究地图…"), message: "" });
       }
       const project = state.project ? null : execute("GetProject", { project_id: projectId, view: "team" });
-      const complete = mapCall("GetResearchMap", { project_id: projectId });
       project?.catch(() => null);
-      complete.catch(() => null);
       const map = await mapCall("GetResearchMap", { project_id: projectId, include_outputs: false });
       if (current !== state.generation) return null;
-      // Until the outputs arrive the map keeps the ones it showed before.
-      state.map = { ...map, outputs: first ? {} : state.map?.outputs || {} };
+      state.map = map;
       if (!state.replay) render();
       if (first) fit();
       if (selected) select(selected);
@@ -296,11 +294,15 @@
       } else {
         void loadLive(current);
       }
-      complete.then(result => {
-        if (current !== state.generation || result.revision < state.map.revision) return;
-        state.map = result;
-        if (!state.replay) render();
-      }, () => {});
+      if (map.directions.length) {
+        mapCall("GetResearchMap", { project_id: projectId, view: "outputs" }).then(result => {
+          if (current !== state.generation || result.revision !== state.map.revision) return;
+          // Keep the current layout, drafts and structure, including edits made during the scan.
+          state.map.outputs = result.outputs;
+          state.map.output_counts = result.output_counts;
+          if (!state.replay) render();
+        }, () => {});
+      }
       return state.map;
     }
 
@@ -419,13 +421,15 @@
     }
 
     async function startReplay() {
-      const entries = [];
+      const entries = [], generation = state.generation, through_revision = state.map.revision;
       let cursor = "";
       do {
-        const page = await mapCall("ListResearchMapChanges", { project_id: state.projectId, limit: 500, ...(cursor ? { cursor } : {}) });
-        entries.push(...(page.changes || []));
+        const page = await mapCall("ListResearchMapChanges", { project_id: state.projectId, through_revision, limit: 500, ...(cursor ? { cursor } : {}) });
+        if (generation !== state.generation) return;
+        if (page.next_cursor && !(Number(page.next_cursor) > Number(cursor))) throw new Error(t("研究地图读取失败"));
+        entries.push(...page.changes);
         cursor = page.next_cursor || "";
-      } while (cursor && entries.length < 5000);
+      } while (cursor);
       if (!entries.length) { window.PortalUI.toast(t("这张地图还没有修订可以回放"), "info"); return; }
       drawer?.close();
       state.replay = { entries, index: entries.length - 1, playing: false, timer: 0 };
@@ -436,9 +440,9 @@
       const replay = state.replay;
       replay.index = Math.max(0, Math.min(replay.entries.length - 1, index));
       const entry = replay.entries[replay.index];
-      replay.map = { revision: entry.revision, updated_at: entry.changed_at, updated_by: entry.changed_by, goal: state.map.goal,
-        directions: entry.directions.map(item => ({ ...item, question: "", approach: "", expectation: "", conclusion: null, teams: item.teams || [] })),
-        relations: [], layout: {}, notes: [], outputs: {} };
+      replay.map = { revision: entry.revision, updated_at: entry.changed_at, updated_by: entry.changed_by, goal: entry.goal,
+        directions: entry.directions.map(item => ({ ...item, question: "", approach: "", expectation: "", teams: item.teams || [] })),
+        relations: entry.relations || [], layout: {}, notes: [], outputs: {}, output_counts: {} };
       render();
     }
 

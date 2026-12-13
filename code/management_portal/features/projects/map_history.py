@@ -1,4 +1,14 @@
-"""Replayable edits to a map's ordered directions and relations."""
+"""Time comparisons and replay for the research map."""
+from datetime import datetime, timezone
+
+
+def instant(value: str) -> datetime:
+    """Compare index timestamps and map revisions on a common UTC timeline."""
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"不是 ISO 8601 时间：{value}") from exc
+    return moment.astimezone(timezone.utc) if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def delta(before, after):

@@ -134,6 +134,9 @@ export default (() => {
         ...renderOptions,
         chatResidentId: contractResidentId(),
         messageRenderState: options.messageRenderState?.(),
+        // A fresh projection token invalidates cached item signatures, not
+        // the rows themselves. Their recomputed signatures decide reuse.
+        messageProjectionKey: undefined,
         runtimeDetails: undefined,
         runtimeLive: undefined,
         runtimePhase: undefined,

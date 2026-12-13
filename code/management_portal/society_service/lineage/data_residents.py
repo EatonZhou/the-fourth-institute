@@ -512,8 +512,7 @@ class ResidentRecords:
                 self.project_graphs.synchronize(connection, self.project_graphs.lineage_projects(
                     connection, [lineage_id, *(() if prior is None else (prior['lineage_id'],))],
                 ))
-            from .data_projection_outbox import current as current_publication
-            if current_publication(connection, resident_id, active=True):
+            if self.outbox.current(connection, resident_id, active=True):
                 # Session/configuration updates can advance identity metadata
                 # while its publication is pending. Fence the old receipt and
                 # coalesce the outstanding work with the committed identity.

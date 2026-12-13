@@ -501,3 +501,15 @@ def migrate_objects(source_id: str, target_id: str, object_ids: set[str], *, dro
                 if object_id in target[field]:
                     raise ValueError("目标 Lineage 已存在相同 ID 的运行状态：" + object_id)
                 target[field][object_id] = source[field].pop(object_id)
+
+
+def record_latest_effect(lineage_id, effect_id, step_id, status, finished_at):
+    from management_common.database.time import instant, iso_time
+    at = instant(finished_at)
+    with component_state_transaction(lineage_id, effect_id) as state:
+        previous = state.get("latest_effect") or {}
+        if not previous or (at, step_id) >= (instant(previous["finished_at"]), previous["step_id"]):
+            state["latest_effect"] = {
+                "finished_at": iso_time(at), "step_id": step_id,
+                "status": {"succeeded": "completed", "timed_out": "failed"}.get(status, status),
+            }

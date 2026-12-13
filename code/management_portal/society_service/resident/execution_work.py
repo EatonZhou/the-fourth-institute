@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .execution_inputs import input_items, send_now_inputs
+
 import copy
 import secrets
 import threading
@@ -1131,17 +1133,6 @@ def _canonical_queue_input_message(
     return message
 
 
-def input_items(job: Mapping[str, object]):
-    """Inputs owned by the turn, Send now intents and waiting groups."""
-    def members(item):
-        yield item
-        for member in item.get("mailbox_members") or []:
-            yield from members(member)
-    yield from members(job)
-    for item in [*(job.get("queue") or []), *send_now_inputs(job)]:
-        yield from members(item)
-
-
 def input_location(resident_id: str, message_id: str, job: Mapping[str, object]):
     """Return the durable owner of an input, including held background info."""
     owned = job if is_active(job) else {key: value for key, value in job.items() if key not in {"user_message_id", "mailbox_members"}}
@@ -1189,11 +1180,6 @@ def normalized_queue(
     return normalized
 
 
-
-
-def send_now_inputs(job: Mapping[str, object]) -> list[dict[str, Any]]:
-    return [copy.deepcopy(item) for item in job.get("send_now_inputs") or []
-            if isinstance(item, dict)]
 
 
 def waiting_input_queue(job: Mapping[str, object]) -> list[dict[str, Any]]:

@@ -22,7 +22,7 @@ module.exports = async ({ page, output }) => {
       },
       inputHistory: async () => ({ entries: [] }), runtimeSettings: async () => ({ settings: {} }), runtimeCatalog: async () => ({})
     };
-    window.panel = PortalChatWorkspace.panelPackage.create({ root: document.getElementById('chat'), id: 'resume', autoLoad: false });
+    window.panel = PortalChatWorkspace.panelPackage.create({ root: document.getElementById('chat'), id: 'resume', autoLoad: false, deferReadUntilAttached: true });
     window.open = id => panel.setResident({ resident_id: id }, { load: true });
   });
   await page.evaluate(async () => {
@@ -30,6 +30,14 @@ module.exports = async ({ page, output }) => {
     try { await open('resident_111111111111'); } finally { reader.destroy(); }
   });
   assert.deepEqual(await page.evaluate(() => calls), [{ id: 'resident_111111111111', historyLimit: 16 }]);
+  const adopted = await page.evaluate(() => {
+    const row = panel.root.querySelector('[data-message-key]');
+    const original = panel;
+    const adopt = () => PortalChatWorkspace.panelPackage.create({ takeOpeningPanel: () => original });
+    panel = adopt();
+    return [panel === original && adopt() === panel, !!row && panel.root.contains(row), calls.length];
+  });
+  assert.deepEqual(adopted, [true, true, 1]);
   await page.locator('[data-message-key="resident_111111111111-message8"]').scrollIntoViewIfNeeded();
   await page.locator('.paneBody').first().hover(); await page.mouse.wheel(0, -20); await page.waitForTimeout(100);
   const anchorY = await page.locator('[data-message-key="resident_111111111111-message8"]').evaluate(n => n.getBoundingClientRect().top);
@@ -80,6 +88,23 @@ module.exports = async ({ page, output }) => {
   const boundaries = await page.evaluate(async () => {
     gated = false;
     const acquire = id => PortalResidentProtocol.acquire(id, () => {}, { load: false });
+    const first = acquire('private');
+    const live = await first.load({ historyLimit: 2 });
+    first.destroy();
+    live.messages.length = 0;
+    const next = acquire('private');
+    const resumed = await next.load({ historyLimit: 2, resume: true });
+    next.destroy();
+    if (!resumed.cache_restored || resumed.messages.length !== 2) throw Error('mutable caller snapshot leaked into cache');
+    const original = PortalResidentService.snapshot;
+    PortalResidentService.snapshot = async (...args) => ({ ...await original(...args), extra: 'x'.repeat(2_000_001) });
+    const large = acquire('large');
+    await large.load({ historyLimit: 2 });
+    large.destroy();
+    PortalResidentService.snapshot = original;
+    const retry = acquire('large');
+    if ((await retry.load({ historyLimit: 2, resume: true })).cache_restored) throw Error('oversized snapshot retained');
+    retry.destroy();
     // Idle snapshots are bounded independently of state-only subscriptions.
     for (let n = 0; n < 10; n++) {
       const sub = acquire('cache-' + n); await sub.load({ historyLimit: 2 }); sub.destroy();
@@ -106,5 +131,24 @@ module.exports = async ({ page, output }) => {
     return { evicted, expired, repeatExpired, late: result };
   });
   assert.deepEqual(boundaries, { evicted: true, expired: true, repeatExpired: true, late: 'AbortError' });
+  // Host visibility and conversation changes are independent. Showing a
+  // hidden panel must revalidate progress once, without accumulating observers.
+  const visibility = await page.evaluate(async () => {
+    let active = 0;
+    panel.hide();
+    window.PortalConversationStore = {
+      entry: () => null,
+      subscribe: () => { active++; return () => { active--; }; },
+    };
+    const before = calls.length;
+    panel.show(); panel.show();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const shown = active;
+    panel.hide(); panel.hide();
+    const hidden = active;
+    panel.destroy(); panel.destroy();
+    return { shown, hidden, disposed: active, refreshes: calls.length - before };
+  });
+  assert.deepEqual(visibility, { shown: 1, hidden: 0, disposed: 0, refreshes: 1 });
   console.log(JSON.stringify({ restored, checks: ['A-B-A visible before network', 'one background read', 'fresh body replaces cache', '403 removes body and cache', 'identity clears retained snapshots'] }));
 };

@@ -7,6 +7,21 @@ from string import Template
 from ..family.definition import FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT
 from .registry import TemplateError
 
+# Defaults populate the editable duty title once. Views read that title from
+# the recipe; Event names and runtime task guides keep their own semantics.
+DUTY_TITLES = {
+    'route': '门面收到消息后，将消息路由到最合适的成员处',
+    'queue': '成员等待队列积压时，先整理待办，再按剩余工作安排分流或增员',
+    'review': '回顾周期到期且期间有业务活动时，检查分工与近期活动，处理有依据的组织问题',
+    'summary': '业务成员有待归纳的摘要时，归纳其阶段与长期认知并更新门面摘要',
+    'recruit': 'Router 找不到合适承接者时，招募成员或调整分工，并把原请求交给确定的承接者',
+    'route_review': '路由需要复核时，核对原请求与转交状态，必要时纠正同一请求的承接者',
+    'recovery': '工作失败或接单阻塞时，核验故障并恢复原任务，保留取消和停止的决定',
+    'organization': 'Family 初始化或名册变化时，核对分工是否完整、不重叠，并完成必要的交接或调整',
+    'info_forward': '门面收到告知时，判断它与哪些成员有关，只向这些成员定向转告',
+}
+
+
 ORDER = {
     'router': ('route',),
     'steward': ('queue', 'summary', 'review', 'organization', 'info_forward',
@@ -43,29 +58,6 @@ PARAMETERS = {
 }
 CONTEXT_KEYS = {*RESIDENTS,'members','family_id','lineage_id','family_title','goal',
                 'human_familizer_id','review_interval_seconds','route_threshold','recovery_members'}
-
-
-def normalize_duties(entries, holder):
-    """Validate each declaration with the standalone structure template contract."""
-    from .kinds import normalize
-
-    if not isinstance(entries, list):
-        raise TemplateError('职责须为有序列表')
-    seen = set()
-    normalized = []
-    for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != {'key', 'title', 'parameters', 'body'}:
-            raise TemplateError('职责需要 key、标题、参数与结构正文')
-        template = normalize({**entry, 'kind': 'structure', 'targets': ['resident']})
-        owner = template['body'].get('organization', {})
-        key = owner.get('task')
-        if not key or key != entry['key'] or key in seen or owner.get('holder') != holder:
-            raise TemplateError('职责 key 必须唯一并与持有者和工作场景一致')
-        seen.add(key)
-        normalized.append({field:template[field] for field in entry})
-    return normalized
-
-
 
 
 def _catalog():
@@ -120,7 +112,6 @@ def _body(holder, task, description, guide, prompt):
 
 def definitions(holder):
     from ..family.tasks import TASKS
-    from .role_recipes import DUTY_TITLES
 
     for task in ORDER[holder]:
         if task in TASKS:
@@ -137,7 +128,7 @@ def definitions(holder):
 
 def family_choices(recipe, roles, organization):
     """Merge duty defaults, explicit organization overrides and application choices."""
-    from .role_recipes import duties
+    from .role_duties import duties
     from .values import parameters
 
     names = {'goal','route_threshold','review_interval_seconds'}
@@ -215,7 +206,7 @@ def validate(body):
 
 def validate_composition(roles, organization):
     """Resolve declared dependencies before the Family creates any objects."""
-    from .role_recipes import duties
+    from .role_duties import duties
 
     sources={(holder,entry['key']):entry['structure']
              for holder,source in roles.items() for entry in duties(source['body'])}
@@ -266,56 +257,6 @@ def bind_local_members(body, parent, members):
             rid = members.add(body, parameters["family_task"] + "/" + key, placed)
             bindings[key] = rid
             child["elements"].append({"kind":"resident", "id":rid, "key":key})
-
-
-def standalone(ctx, *, dry_run):
-    from ..family import role_composition as family_role_composition, roles as family_roles; from ..lineage import graph_edits as lineage_graph_edits
-    from .family_reconcile import reconcile_in_body
-    from .registry import result
-
-    targets=ctx.target['resident_ids']
-    if len(targets)!=1:
-        raise TemplateError('请选择组织范围内唯一的职责持有者')
-    source=ctx.template
-    relative=source['body']['organization']
-    holder,task=relative['holder'],relative['task']
-    key='facade' if holder=='organization' else holder
-
-    def edit(body):
-        parent=next((row for row in body['function_blocks'] if row.get('family',{}).get(key)==targets[0]),None)
-        if not parent or parent['family'].get('personal_ama_id'):
-            raise TemplateError('职责需要绑定普通 Family 的对应持有者')
-        if task=='review':
-            from ..family.definition import find_review_duty
-            if find_review_duty(body,parent):
-                raise TemplateError('此 Family 已安装周期组织回顾；请编辑或先撤下现有职责')
-        children = [d for role in family_roles.role_blocks(body,parent) for d in family_roles.duties(body,role)]
-        children.extend(family_roles.organization_duties(body,parent))
-        sources = {}
-        for child in children:
-            structure=child['duty']['parameters'].get('family_structure')
-            if structure:
-                metadata=structure['organization']
-                sources[(metadata['holder'],metadata['task'])]=structure
-        sources[(holder,task)]=source['body']
-        validate_dependencies(sources,(holder,task))
-        if holder=='organization':
-            block=family_role_composition.install_organization_duty(body,parent,source,ctx.actor,ctx.parameters)
-        else:
-            role=next((row for row in family_roles.role_blocks(body,parent) if row['role']['key']==holder),None)
-            if not role:
-                raise TemplateError('请先安装对应角色')
-            block=family_role_composition.install_source_duty(body,parent,role,source,ctx.actor,ctx.parameters)
-        bind_local_members(body, parent, members)
-        reconcile_in_body(body,parent,ctx.actor,installing=True)
-        return block['id']
-
-    from ..lineage.member_staging import MemberStaging
-    with MemberStaging(ctx.actor, preview=dry_run) as members:
-        _,bid=lineage_graph_edits.commit_lineage_edit(ctx.lineage_id,ctx.actor,edit,
-            reason='施加组织相对职责',dry_run=dry_run,members=members)
-    return result('预览施加职责' if dry_run else '已施加职责',function_block_ids=[] if dry_run else [bid],
-                  preview=[{'title':source['title'],'summary':task}] if dry_run else [])
 
 
 def emit(body, block, put):

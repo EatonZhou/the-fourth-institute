@@ -118,7 +118,7 @@ def ensure_deletion_can_settle(lineage_id: str, effect_ids: set[str] | None = No
 
 def settle_delivery_activations(lineage_id, wire_id, event_id, *, status, reason, occurred_at, connection=None):
     """Fence execution before closing each journal owned by the departing delivery."""
-    from ..graph.disposition import activation_guard, has_unknown_calls
+    from ..graph.activation_guard import activation_guard, has_unknown_calls
 
     store = get_lineage_data_store()
     from contextlib import nullcontext
@@ -147,7 +147,7 @@ def settle_delivery_activations(lineage_id, wire_id, event_id, *, status, reason
 
 def recover_orphaned_activations():
     """Check interrupted executions once, under the same wire lock as a retry."""
-    from ..graph.disposition import activation_guard, has_unknown_calls
+    from ..graph.activation_guard import activation_guard, has_unknown_calls
     from .program_runtime import _runtime_transaction
 
     store = get_lineage_data_store()

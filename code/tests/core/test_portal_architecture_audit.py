@@ -26,6 +26,20 @@ def fixture(tmp_path):
     return check.Repository(tmp_path), mapping, docs
 
 
+def test_reverse_ownership_includes_unlinked_entries_and_respects_directory_boundaries(tmp_path):
+    repo, mapping, docs = fixture(tmp_path)
+    root = tmp_path / 'management_portal'
+    root.mkdir()
+    for name in ('view.ts', 'view.mjs', 'shell.html', 'theme.css', 'worker.py', 'notes.txt'):
+        (root / name).touch()
+    mapping['modules'][0]['code_paths'].extend(['management_portal/*.ts', 'management_portal/shell.html'])
+    findings = runtime_audit(repo, mapping, docs)['findings']
+    assert {f['subject'] for f in findings if f['code'] == 'module.source_unowned'} == {
+        'management_portal/view.mjs', 'management_portal/theme.css', 'management_portal/worker.py'}
+    files = {'src/owned.py', 'src/sub/deep.js', 'src2/unrelated.py'}
+    assert list(check.unowned_sources(repo, mapping['modules'], files)) == ['src2/unrelated.py']
+
+
 def test_catalog_ignores_prose_fences_and_thinking():
     """Design 目录只从表格提取 ID，忽略正文和代码块中的 ID"""
     text = f'{D}\n\n| Name | ID |\n| --- | --- |\n| One | `{D}` |\n\n```\n| X | decision_222222222222 |\n```\n'
@@ -638,7 +652,8 @@ def write_feature(root, key, *, requires=(), contributions=None, store_source=''
 
 def test_default_audit_checks_directory_layers_in_top_level_and_deferred_imports(tmp_path, monkeypatch, capsys):
     mapping = {
-        'modules': [],
+        'modules': [{'id': 'product', 'level': 'runtime', 'layer': 'service', 'title': 'Product',
+                     'code_paths': ['management_portal', 'management_common'], 'instruction_owners': []}],
         'view': {'layers': ['service', 'entry']},
         'reorganization': {'layers': ['web', 'resources', 'management_common']},
     }

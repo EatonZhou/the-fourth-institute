@@ -41,6 +41,8 @@ def current(connection, resident_id, *, active=False):
 
 
 class ResidentProjectionOutbox:
+    current = staticmethod(current)
+
     def __init__(self, database):
         self.database = database
 

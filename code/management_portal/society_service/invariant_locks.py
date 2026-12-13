@@ -122,8 +122,8 @@ def diagnostic_scope(scope_id: str, operation: str = "") -> Iterator[None]:
 
 
 def _database():
-    from .state_store import get_lineage_data_store
-    return get_lineage_data_store().database
+    from .database import society_database
+    return society_database()
 
 
 def _lock_key(schema, scope_id):

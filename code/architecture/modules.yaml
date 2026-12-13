@@ -349,6 +349,7 @@ modules:
   responsibility: 在浏览器呈现资源、团队、聊天与投影；维护局部交互状态，通过宿主 API 读取权威数据。
   instruction_owners: []
   code_paths:
+  - management_portal/features/backup/static/resource_backup_page.mjs
   - management_portal/features/paper/static/paper_catalog_cache.js
   - management_portal/features/article/static/article_workspace.css
   - management_portal/features/article/static/article_workspace.js
@@ -403,6 +404,7 @@ modules:
   - management_portal/features/paper/static/paper_research_controls.js
   - management_portal/features/paper/static/paper_reviews.js
   - management_portal/features/paper/static/paper_workspace_view.js
+  - management_portal/features/projects/static/projects_page.mjs
   - management_portal/features/pulse/templates/home_pulse_panels.html
   - management_portal/features/repo/static/portal_repository_panels.css
   - management_portal/features/repo/static/portal_repository_panels.js
@@ -430,10 +432,14 @@ modules:
   - management_portal/features/repo/static/repo_workspace_navigation.js
   - management_portal/features/repo/static/repo_workspace_responsive.css
   - management_portal/features/repo/static/repo_workspace_shell.js
+  - management_portal/features/test_framework/live_demo_bundle.js
   - management_portal/features/test_framework/static/portal_demo_player.js
   - management_portal/features/test_framework/static/test_demo_components.css
   - management_portal/features/test_framework/static/test_demo_components.js
+  - management_portal/features/test_framework/static/test_demo_components_page.mjs
   - management_portal/features/test_framework/templates/test_demo_components.html
+  - management_portal/features/wall/static/wall.css
+  - management_portal/features/wall/static/wall_native_entry.mjs
   - management_portal/static/assets/ATTRIBUTIONS.md
   - management_portal/static/assets/deep-sea-agent-glow-masks.png
   - management_portal/static/assets/deep-sea-agent-sprites.png
@@ -1595,7 +1601,10 @@ modules:
   - management_portal/resources/office_preview.py
   - management_portal/resources/tool_gateway.py
   - management_portal/runtime/portal_changes.py
+  - management_portal/watchboards/distribution.py
   - management_portal/web/asgi.py
+  - management_portal/web/chat_workspace_bundle.mjs
+  - management_portal/web/frontend_assets.py
   - management_portal/web/frontend_manifest.py
   - management_portal/web/frontend_publication.py
   - management_portal/web/http_account_directories.py
@@ -1622,9 +1631,16 @@ modules:
   - management_portal/web/http_terminal.py
   - management_portal/web/http_timing.py
   - management_portal/web/http_validators.py
+  - management_portal/web/lineage_workbench_bundle.mjs
+  - management_portal/web/localization.py
+  - management_portal/web/native_knowledge_isa.py
+  - management_portal/web/native_view_isa.py
   - management_portal/web/page_api_auth.py
   - management_portal/web/page_bootstrap.py
   - management_portal/web/page_renderers.py
+  - management_portal/web/portal_workbench_bundle.mjs
+  - management_portal/web/portal_workspace_surface_bundle.mjs
+  - management_portal/web/read_cache.py
   - management_portal/web/serve_management_portal.py
   - management_portal/web/web_clients.py
   - management_portal/web/web_inbox.py
@@ -1656,6 +1672,16 @@ modules:
   instruction_owners:
   - resource
   code_paths:
+  - management_portal/resources/content_change_storage.py
+  - management_portal/resources/content_directories.py
+  - management_portal/resources/content_retention.py
+  - management_portal/resources/discovery_store.py
+  - management_portal/resources/lifecycle_record_store.py
+  - management_portal/resources/live_source_store.py
+  - management_portal/resources/projection_release_store.py
+  - management_portal/resources/provider_registry.py
+  - management_portal/resources/registration_control_store.py
+  - management_portal/resources/resource_favorites.py
   - management_portal/resources/state_inventory.py
   - management_portal/resources/task_reads.py
   - management_portal/resources/society_facts.py
@@ -1725,7 +1751,14 @@ modules:
   instruction_owners:
   - lineage
   code_paths:
+  - management_portal/society_service/background_handlers.py
   - management_portal/society_service/background_tasks.py
+  - management_portal/society_service/database.py
+  - management_portal/society_service/followup_handlers.py
+  - management_portal/society_service/graph/activation_guard.py
+  - management_portal/society_service/graph/input_transitions.py
+  - management_portal/society_service/graph/path_history.py
+  - management_portal/society_service/service_invocation_handlers.py
   - management_portal/society_service/state_inventory.py
   - management_portal/society_service/publication_tasks.py
   - management_portal/society_service/resident_context/tasks.py
@@ -1754,6 +1787,8 @@ modules:
   - management_portal/society_service/contracts.py
   - management_portal/society_service/conversation_projection.py
   - management_portal/society_service/coordinator.py
+  - management_portal/society_service/templates/normalization.py
+  - management_portal/society_service/terminal_handlers.py
   - management_portal/society_service/terminal_outbox.py
   - management_portal/society_service/creation_intents.py
   - management_portal/society_service/definition_collections.py
@@ -1876,6 +1911,7 @@ modules:
   - management_portal/society_service/status_projection.py
   - management_portal/society_service/system_workflow_switches.py
   - management_portal/society_service/transport.py
+  - management_portal/society_service/validation_timeouts.py
   - management_portal/society_service/watchboard_lineage.py
   - management_portal/society_service/workspace_attachments.py
   - management_portal/society_service/workspace_contracts.py
@@ -1901,6 +1937,14 @@ modules:
   instruction_owners:
   - execution
   code_paths:
+  - management_portal/execution/activity_redaction.py
+  - management_portal/execution/appended_input_projection.py
+  - management_portal/execution/chat/execution_annotations.py
+  - management_portal/execution/control_messages.py
+  - management_portal/execution/input/variant_trace.py
+  - management_portal/execution/prompt/business_context.py
+  - management_portal/execution/quota_reset_time.py
+  - management_portal/execution/schema.py
   - management_portal/execution/subscription_profile.py
   - management_portal/execution/recovery_checkpoint.py
   - management_portal/execution/local_file_read.py
@@ -1915,6 +1959,7 @@ modules:
   - management_portal/execution/service_settings.py
   - management_portal/execution/shutdown_diagnostics.py
   - management_portal/execution/transport.py
+  - management_portal/execution/unattributed_usage.py
   designs:
   - decision_25eb93d803a4
   layer: service
@@ -1984,6 +2029,7 @@ modules:
   - management_portal/notifications/mailbox.py
   - management_portal/notifications/task_changes.py
   - management_portal/notifications/__init__.py
+  - management_portal/notifications/view_changes.py
   responsibility: 转发轻量变化通知，帮助订阅者失效缓存并重新读真值；不保存业务状态或代替可靠事件账本。
   runtime: nats-server
   deployment:
@@ -1997,8 +2043,15 @@ modules:
   title: PostgreSQL
   layer: storage
   code_paths:
+  - management_common/database/database_core.py
+  - management_common/database/identifiers.py
+  - management_common/database/time.py
+  - management_common/json_columns.py
+  - management_common/postgres/admission.py
+  - management_common/relational_rows.py
   - management_common/state/__init__.py
   - management_common/state/audit.py
+  - management_common/state/derived.py
   - management_common/state/task_write_audit.py
   - management_common/state/changes.py
   - management_common/state/deletions.py
@@ -2035,23 +2088,30 @@ modules:
   code_paths:
   - management_common/cache_retention_lock.py
   - management_common/directory/cleanup_store.py
+  - management_common/directory/deletion_schema.py
   - management_common/directory/dependencies.py
   - management_common/directory/links.py
   - management_common/directory/move_store.py
   - management_common/directory/paths.py
   - management_common/directory/retention.py
+  - management_common/directory/retention_layout.py
+  - management_common/disk_accounting.py
   - management_common/file/durability.py
   - management_common/file/lock.py
   - management_common/file/permissions.py
   - management_common/file/retention.py
   - management_common/filesystem_paths.py
   - management_common/lifetime_execution_lease.py
+  - management_common/location_records.py
   - management_common/owned_path_deletion.py
   - management_common/path_containment.py
   - management_common/portal/paths.py
   - management_common/resource/lifecycle.py
+  - management_common/resource/turn_artifacts.py
   - management_common/secure_paths.py
+  - management_common/upload/layout.py
   - management_common/upload/retention.py
+  - management_common/workspace_venv_relocation.py
   responsibility: 保存知识正文、Workspace 文件、附件、脚本输出和应用包；共享文件操作辅助库提供私有文件操作、目录链接和平台 I/O 路径适配。路径与资源地址由负责服务解析，文件不是
     Lineage 或 Execution 状态真值。
   runtime: 共享文件系统与不可变产物目录；非独立 Python 服务
@@ -2063,9 +2123,37 @@ modules:
   responsibility: 把 Dev 的提交按文件发布到 Release，重启受影响组件，检查健康并记录发布事实；运行容量维护脚本通过 Lineage 定时或手动触发。
   instruction_owners: []
   code_paths:
+  - management_portal/distribution/api.py
+  - management_portal/distribution/application_flows.py
+  - management_portal/distribution/archive_sql.py
+  - management_portal/distribution/candidate_records.py
+  - management_portal/distribution/candidates.py
+  - management_portal/distribution/content.py
+  - management_portal/distribution/core_skills.py
+  - management_portal/distribution/database.py
+  - management_portal/distribution/engineering.py
+  - management_portal/distribution/features.py
+  - management_portal/distribution/file_scope.py
+  - management_portal/distribution/history.py
+  - management_portal/distribution/layout.py
+  - management_portal/distribution/lineage_options.py
+  - management_portal/distribution/native_switches.py
+  - management_portal/distribution/page.py
+  - management_portal/distribution/permissions.py
+  - management_portal/distribution/privacy.py
+  - management_portal/distribution/projection_dependencies.py
+  - management_portal/distribution/resource_dependencies.py
+  - management_portal/distribution/sanitize.py
+  - management_portal/distribution/seed_initialization.py
+  - management_portal/distribution/selection.py
+  - management_portal/distribution/service.py
+  - management_portal/distribution/skill_scope.py
+  - management_portal/distribution/stage_progress.py
+  - management_portal/distribution/store.py
   - management_portal/distribution/tasks.py
   - management_portal/distribution/__init__.py
   - management_portal/distribution/projection_evidence.py
+  - management_portal/distribution/team.py
   designs: []
   layer: service
   entrypoints:
@@ -2109,6 +2197,29 @@ modules:
   responsibility: 提供时钟格式、规范 JSON 与摘要、文本值、退避间隔和执行终态等公共机制；各业务 owner 保留字段、重试预算与状态机语义。
   instruction_owners: []
   code_paths:
+  - management_common/__init__.py
+  - management_common/account_concurrency.py
+  - management_common/background_observation.py
+  - management_common/configuration_files.py
+  - management_common/cpu_profile.py
+  - management_common/execution/association.py
+  - management_common/execution/context_file.py
+  - management_common/knowledge/metadata.py
+  - management_common/limit_contract.py
+  - management_common/loopback_http.py
+  - management_common/message_identity.py
+  - management_common/native_output.py
+  - management_common/portal/agent_http.py
+  - management_common/principal/presentation.py
+  - management_common/projection_receipts.py
+  - management_common/provider/interactions.py
+  - management_common/provider/user_input.py
+  - management_common/resident_handoff_cards.py
+  - management_common/scan_cancellation.py
+  - management_common/secret_environment.py
+  - management_common/skill_paths.py
+  - management_common/society_rpc_client.py
+  - management_common/ssh_runtime.py
   - management_common/tasks/__init__.py
   - management_common/tasks/attempts.py
   - management_common/tasks/business_tasks.py
@@ -2123,7 +2234,12 @@ modules:
   - management_common/isa_tool_metadata.py
   - management_common/portal_runtime_ports.py
   - management_common/terminal_status.py
+  - management_common/test_source_paths.py
   - management_common/text_values.py
+  - management_common/transfer_network.py
+  - management_portal/runtime/runtime_identity_headers.py
+  - management_portal/runtime/shared_storage_observation.py
+  - management_portal/runtime/status_cache_store.py
   designs: []
   layer: service
   level: runtime
@@ -2148,6 +2264,10 @@ modules:
   instruction_owners:
   - entry
   code_paths:
+  - management_portal/hatg/catalog/administration.py
+  - management_portal/hatg/catalog/native_views.py
+  - management_portal/hatg/installation_receipts.py
+  - management_portal/hatg/page_admission.py
   - management_portal/state_cleanup_receipts.py
   - management_common/principal/lock.py
   - management_common/actor_identity.py
@@ -2388,6 +2508,8 @@ modules:
   - management_portal/resources/git/checkout.py
   - management_portal/resources/git/credentials_backend.py
   - management_portal/resources/git/git.py
+  - management_portal/resources/git/git_credential_portal.py
+  - management_portal/resources/git/git_ssh_askpass_portal.py
   - management_portal/resources/git/history.py
   - management_portal/resources/git/network.py
   - management_portal/resources/git/scoped_git.py
@@ -2460,6 +2582,11 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/society_service/graph/deletions.py
+  - management_portal/society_service/lineage/control_edit.py
+  - management_portal/society_service/lineage/control_nodes.py
+  - management_portal/society_service/lineage/member_staging.py
+  - management_portal/society_service/lineage/path_notifications.py
+  - management_portal/society_service/lineage/release_initialization.py
   - management_portal/society_service/research_state.py
   - management_portal/society_service/watch_state.py
   - management_portal/society_service/templates/role_duties.py
@@ -2553,6 +2680,7 @@ modules:
   responsibility: 保存消息、Mailbox 与输入状态，组装上下文并衔接执行结果，处理恢复和实际发送记录。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/resident/execution_inputs.py
   - management_portal/society_service/resident/input_constraints.py
   - management_portal/society_service/resident/delivery_context.py
   - management_common/async_questions.py
@@ -2621,7 +2749,9 @@ modules:
   - management_portal/society_service/resident/projection.py
   - management_portal/society_service/resident/protocol.py
   - management_portal/society_service/resident/questions.py
+  - management_portal/society_service/resident/quota_rejection.py
   - management_portal/society_service/resident/record_domain.py
+  - management_portal/society_service/resident/recovery_tasks.py
   - management_portal/society_service/resident/registration_domain.py
   - management_portal/society_service/resident/released_executions.py
   - management_portal/society_service/resident/reporting.py
@@ -2630,6 +2760,7 @@ modules:
   - management_portal/society_service/resident/resource_changes.py
   - management_portal/society_service/resident/restart_domain.py
   - management_portal/society_service/resident/restart_handoff.py
+  - management_portal/society_service/resident/retirement.py
   - management_portal/society_service/resident/runtime_domain.py
   - management_portal/society_service/resident/runtime_payload.py
   - management_portal/society_service/resident/session_backend_domain.py
@@ -2642,6 +2773,7 @@ modules:
   - management_portal/society_service/resident/unread.py
   - management_portal/society_service/resident/usage_projection.py
   - management_portal/society_service/resident/user_authorization.py
+  - management_portal/society_service/resident/watchboard_changes.py
   - management_portal/society_service/resident/watchboard_domain.py
   - management_portal/society_service/resident/turn_continuation.py
   - management_portal/society_service/resident/work_origin.py
@@ -2683,6 +2815,7 @@ modules:
   responsibility: 将事件和 Packet 沿显式连线求值；记录激活身份、Effect、脚本与恢复游标。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/workflow/paper_summary.py
   - management_portal/society_service/workflow/scheduled_changes.py
   - management_portal/society_service/runtime/search_batch_execution.py
   - management_portal/runtime/service_invocation_contract.py
@@ -2759,6 +2892,9 @@ modules:
   - management_portal/society_service/service_invocation_domain.py
   - management_portal/society_service/service_invocation_storage.py
   - management_portal/society_service/service_invocation_store.py
+  - management_portal/society_service/workflow/summary_context.py
+  - management_portal/society_service/workflow/system_application_flows.py
+  - management_portal/society_service/workflow/workflow_bindings_store.py
   - management_portal/society_service/workflow/workflow_delivery_policy.py
   designs:
   - decision_71ba0494b93e
@@ -2790,6 +2926,7 @@ modules:
   responsibility: 维护请求、调度租约与并发配额，拥有执行账号登记和路线选择，归集账号容量和用量观察，向 Worker 提供可恢复领取。
   instruction_owners: []
   code_paths:
+  - management_portal/execution/accounts/backends.py
   - management_portal/execution/state.py
   - management_portal/execution/usage/normalization.py
   - management_portal/execution/scheduler/channels.py
@@ -2866,6 +3003,23 @@ modules:
   responsibility: 按能力声明准备会话、上下文和原生调用，归一事件与中断结果；适配器由通用 Worker 调用。
   instruction_owners: []
   code_paths:
+  - management_portal/execution/providers/antigravity/cli.py
+  - management_portal/execution/providers/antigravity/cli_backend.py
+  - management_portal/execution/providers/antigravity/history.py
+  - management_portal/execution/providers/antigravity/workspace.py
+  - management_portal/execution/providers/antigravity_account_host.py
+  - management_portal/execution/providers/antigravity_account_server.py
+  - management_portal/execution/providers/claude/reset_cards.py
+  - management_portal/execution/providers/claude_message_identity.py
+  - management_portal/execution/providers/claude_stream_adapter.py
+  - management_portal/execution/providers/jev_provider.py
+  - management_portal/execution/providers/kimi/account_login.py
+  - management_portal/execution/providers/kimi/runtime_patch.py
+  - management_portal/execution/providers/model_api/api_catalog.py
+  - management_portal/execution/providers/model_api/api_probe.py
+  - management_portal/execution/providers/package_cleanup.py
+  - management_portal/execution/providers/provider_session_relocation.py
+  - management_portal/execution/providers/provider_websocket.py
   - management_portal/execution/providers/unit_control.py
   - management_portal/execution/providers/opencode_account_lease.py
   - management_portal/execution/providers/edition.py
@@ -3023,6 +3177,8 @@ modules:
   - management_portal/execution/session/retention.py
   - management_portal/execution/session/tools.py
   - management_portal/execution/slash_commands.py
+  - management_portal/opencode_api_defaults.mjs
+  - management_portal/opencode_session_tools.mjs
   - scripts/antigravity_account.py
   - scripts/claude_code_account.py
   - scripts/prepare_agent_runtimes.py
@@ -3039,6 +3195,7 @@ modules:
   responsibility: 拥有用户登录、凭据再认证、账号管理与档案；提供 User、Resident、Lineage 和 Project 共用的头像存储。
   instruction_owners: []
   code_paths:
+  - management_portal/identity/derived_rows.py
   - management_portal/identity/state_inventory.py
   - management_portal/identity/agent_token_auth.py
   - management_portal/identity/authentication_attempts.py
@@ -3350,9 +3507,11 @@ modules:
   - management_portal/features/telepus/translations.json
   - management_portal/features/test_framework/translations.json
   - management_portal/features/wall/translations.json
+  - management_portal/static/portal_account_surface.mjs
   - management_portal/static/portal_api.js
   - management_portal/static/portal_board_shell.js
   - management_portal/static/portal_board_toolbar.js
+  - management_portal/static/portal_bulk_account_switch.mjs
   - management_portal/static/portal_command_palette.js
   - management_portal/static/portal_command_registry.js
   - management_portal/static/portal_components.css
@@ -3369,30 +3528,39 @@ modules:
   - management_portal/static/portal_form_controls.js
   - management_portal/static/portal_identity.js
   - management_portal/static/portal_instruction_client.js
+  - management_portal/static/portal_join.mjs
+  - management_portal/static/portal_json.mjs
   - management_portal/static/portal_lineage_catalogs.js
   - management_portal/static/portal_live_tour.js
   - management_portal/static/portal_management_backend.css
   - management_portal/static/portal_management_backend.js
+  - management_portal/static/portal_management_page.mjs
   - management_portal/static/portal_management_resource_types.js
   - management_portal/static/portal_nav.js
   - management_portal/static/portal_navigation.js
   - management_portal/static/portal_overlay.js
   - management_portal/static/portal_page_boot.js
   - management_portal/static/portal_page_state.js
+  - management_portal/static/portal_password_recovery.mjs
   - management_portal/static/portal_permission_schemes.css
   - management_portal/static/portal_project_creation.js
   - management_portal/static/portal_refresh_coordinator.js
+  - management_portal/static/portal_resident_menu_frame.mjs
   - management_portal/static/portal_resident_service.mjs
+  - management_portal/static/portal_signed_in_shell.mjs
   - management_portal/static/portal_site.js
   - management_portal/static/portal_society_service.js
   - management_portal/static/portal_state.js
   - management_portal/static/portal_theme.js
   - management_portal/static/portal_tool_settings.js
   - management_portal/static/portal_toolbar.js
+  - management_portal/static/portal_translation_loader.js
   - management_portal/static/portal_ui.js
   - management_portal/static/portal_ui_primitives.js
   - management_portal/static/principal_backpack.css
+  - management_portal/static/principal_backpack_page.mjs
   - management_portal/static/principal_navigation.js
+  - management_portal/static/settings_page.mjs
   - management_portal/translations/resident_reporting.json
   - management_portal/translations/workspace.json
   - management_portal/web/templates/login.html
@@ -3429,6 +3597,8 @@ modules:
   - management_portal/static/frontier_graph.js
   - management_portal/static/frontier_model.js
   - management_portal/static/frontier_template.js
+  - management_portal/static/hatg_control_settings.js
+  - management_portal/static/hatg_gate_geometry.js
   - management_portal/static/hatg_graph_projection.js
   - management_portal/static/hatg_panel.css
   - management_portal/static/hatg_panel.js
@@ -3469,6 +3639,7 @@ modules:
   - management_portal/static/lineage_graph_selection.js
   - management_portal/static/lineage_graph_viewport.js
   - management_portal/static/lineage_graph_wiring.js
+  - management_portal/static/lineage_page_shell.mjs
   - management_portal/static/lineage_primitive_definitions.json
   - management_portal/static/lineage_template_graph.js
   - management_portal/static/lineage_template_resident_menu.js
@@ -3518,6 +3689,7 @@ modules:
   - management_portal/static/lineage_workbench_state.mjs
   - management_portal/static/lineage_workbench_watchboard.js
   - management_portal/static/lineage_workbench_which_resident.mjs
+  - management_portal/static/lineage_workbench_workspace.mjs
   - management_portal/static/portal_design_live_workbench.js
   - management_portal/static/portal_editor_open_commands.js
   - management_portal/static/portal_editor_open_service.js
@@ -3576,6 +3748,7 @@ modules:
   - management_portal/static/projection_libraries/sync.py
   - management_portal/static/projection_sdk.js
   - management_portal/static/resident_projection.js
+  - management_portal/static/template_duty_summary.js
   - management_portal/static/template_information.js
   - management_portal/static/template_store.css
   - management_portal/static/template_store.mjs
@@ -3583,14 +3756,17 @@ modules:
   - management_portal/static/template_workshop_entry.js
   - management_portal/static/template_workshop_page.mjs
   - management_portal/static/template_workshop_panel.html
+  - management_portal/static/template_workshop_shell.mjs
   - management_portal/static/template_workshop_surface.js
   - management_portal/static/watchboard_applications/registry.js
   - management_portal/static/workbench_studio.css
   - management_portal/static/workbench_studio.mjs
   - management_portal/static/workbenches_entry.mjs
+  - management_portal/static/workshop_prompt_card.js
   - management_portal/web/templates/frontier.html
   - management_portal/web/templates/hatg-panel.html
   - management_portal/web/templates/lineage.html
+  - management_portal/workbench/development_app/build.mjs
   - management_portal/workbench/development_app/src/architecture/agent-data-mechanisms.css
   - management_portal/workbench/development_app/src/architecture/agent-data-mechanisms.js
   - management_portal/workbench/development_app/src/architecture/agent-data-mechanisms.model.js
@@ -3763,9 +3939,11 @@ modules:
   - management_portal/workbench/development_app/src/shared/content-digest.js
   - management_portal/workbench/development_app/src/shared/current-module-map.js
   - management_portal/workbench/development_app/src/shared/current-sources.js
+  - management_portal/workbench/development_app/src/shared/feedback.js
   - management_portal/workbench/development_app/src/shared/lifecycle.js
   - management_portal/workbench/development_app/src/shared/markdown.js
   - management_portal/workbench/development_app/src/shared/resources.js
+  - management_portal/workbench/development_app/src/shared/source-anchors.js
   designs:
   - decision_f5ab721f3d5d
   - decision_82deabe891a5
@@ -3787,12 +3965,15 @@ modules:
   responsibility: 呈现对话轨迹、执行活动、配置和反馈状态；为知识条目、文章和仓库的资源讨论统一适配会话读取与发送准备。
   instruction_owners: []
   code_paths:
+  - management_portal/static/lineage_chat_start.mjs
+  - management_portal/static/lineage_chat_surface.mjs
   - management_portal/static/portal_agent_inbox.mjs
   - management_portal/static/portal_agent_preview_source.js
   - management_portal/static/portal_chat_navigation.mjs
   - management_portal/static/portal_chat_workspace.mjs
   - management_portal/static/portal_conversation_store.js
   - management_portal/static/portal_resident_runtime_controller.js
+  - management_portal/static/resident_chat_opening.mjs
   - management_portal/static/resident_protocol.js
   designs:
   - decision_f560803947c6
@@ -3810,8 +3991,34 @@ modules:
   instruction_owners: []
   code_paths:
   - knowledge_board_lan/knowledge_board.html
+  - management_portal/features/article/static/article_workspace_page.mjs
   - management_portal/features/article/templates/article_workspace.html
+  - management_portal/features/paper/reader_app/ai_panel.jsx
+  - management_portal/features/paper/reader_app/reader.jsx
+  - management_portal/features/paper/reader_app/reader_operations.js
+  - management_portal/features/paper/reader_app/translation_client.js
+  - management_portal/features/paper/reader_app/translation_contract.js
+  - management_portal/features/paper/reader_app/translation_panel.jsx
+  - management_portal/features/paper/reader_app/zotero_adapter.js
+  - management_portal/features/paper/reader_app/zotero_prototype/host.js
+  - management_portal/features/paper/reader_app/zotero_prototype/http_transport.js
+  - management_portal/features/paper/reader_app/zotero_prototype/persistence.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/115.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/317.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/903.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/build/pdf.mjs
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/build/pdf.worker.mjs
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/web/viewer.css
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/web/viewer.mjs
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/web/wasm/jbig2_nowasm_fallback.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/web/wasm/openjpeg_nowasm_fallback.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/pdf/web/wasm/quickjs-eval.js
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/reader.css
+  - management_portal/features/paper/reader_app/zotero_prototype/upstream/reader.js
+  - management_portal/features/paper/static/paper_page.mjs
   - management_portal/features/paper/templates/paper.html
+  - management_portal/features/repo/static/repo_tool.js
+  - management_portal/features/repo/static/repo_workspace_page.mjs
   - management_portal/features/repo/templates/repo_workspace.html
   - management_portal/static/knowledge_board.css
   - management_portal/static/knowledge_board.js
@@ -3826,6 +4033,7 @@ modules:
   - management_portal/static/knowledge_board_loading.js
   - management_portal/static/knowledge_board_map.js
   - management_portal/static/knowledge_board_map_canvas.js
+  - management_portal/static/knowledge_board_page.mjs
   - management_portal/static/knowledge_board_radar.js
   - management_portal/static/knowledge_board_render.js
   - management_portal/static/knowledge_board_search.js
@@ -3872,6 +4080,7 @@ modules:
   - management_portal/static/portal_workspace_surface_tabs_view.mjs
   - management_portal/static/resource_catalog.css
   - management_portal/static/resource_catalog.js
+  - management_portal/static/resource_catalog_page.mjs
   - management_portal/static/resource_tabs.css
   - management_portal/static/resource_tabs.js
   - management_portal/web/templates/resource_catalog.html
@@ -3896,6 +4105,7 @@ modules:
   code_paths:
   - management_portal/features/home_report/static/home_explanation_authoring.md
   - management_portal/features/home_report/static/home_explanation_video_contract.md
+  - management_portal/features/home_report/static/home_report.js
   - management_portal/features/notice_board/static/notice_board_home.css
   - management_portal/features/notice_board/static/notice_board_home.js
   - management_portal/features/notice_board/templates/notice_board_home.html
@@ -3910,6 +4120,7 @@ modules:
   - management_portal/static/home_explanation.css
   - management_portal/static/home_explanation.js
   - management_portal/static/home_map_view.js
+  - management_portal/static/home_page_shell.mjs
   - management_portal/static/home_report.css
   - management_portal/static/home_scheduled_triggered.js
   - management_portal/static/home_status_markup.js
@@ -3936,7 +4147,14 @@ modules:
     与 macOS 安装打包入口组装程序、种子与按摘要核验的原生依赖，运行库安装属于该交付职责；持久化数据的准备和转换由相应领域拥有，新实例通过公开安装入口建立当前结构，不分发历史装机迁移脚本。
   instruction_owners: []
   code_paths:
+  - management_common/distribution/features.py
+  - management_common/frontend_module_edges.py
+  - management_common/installation_progress.py
+  - management_common/instance/assets.py
+  - management_common/instance_seed.py
+  - management_common/linux_service_accounts.py
   - management_common/portal/state_inventory.py
+  - management_common/release_dependencies.py
   - management_common/state/cleanup_rpc.py
   - management_common/loaded_modules.py
   - config/release-native-dependencies.json
@@ -4126,6 +4344,7 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/features/test_framework/state_inventory.py
+  - management_portal/workbench/development_app/tests/feedback-cancel.browser.mjs
   - tests/core/management_common/test_cleanup_service_boundaries.py
   - tests/core/management_common/test_state_cache_callers.py
   - tests/core/permission_system/test_committed_versions.py
@@ -7157,6 +7376,7 @@ modules:
   title: PAR 权限系统
   layer: service
   code_paths:
+  - management_portal/permission_system/access/access_audit_store.py
   - management_portal/permission_system/state_inventory.py
   - management_portal/permission_system/state_declaration.py
   - management_portal/permission_system/versions.py
@@ -7212,8 +7432,22 @@ modules:
   title: 通用门面转交与 Family 组合
   layer: service
   code_paths:
+  - management_portal/society_service/family/arrival_authority.py
+  - management_portal/society_service/family/chat_projection.py
+  - management_portal/society_service/family/message_facts.py
+  - management_portal/society_service/family/projection_events.py
+  - management_portal/society_service/family/projection_tasks.py
+  - management_portal/society_service/family/question_projection.py
+  - management_portal/society_service/family/relay_ledger.py
+  - management_portal/society_service/family/relay_marks.py
+  - management_portal/society_service/family/relay_protocol.py
+  - management_portal/society_service/family/relay_reference.py
+  - management_portal/society_service/family/relay_storage.py
   - management_portal/society_service/family/reply_lookup.py
   - management_portal/society_service/family/availability.py
+  - management_portal/society_service/family/roster.py
+  - management_portal/society_service/family/routing_policy.py
+  - management_portal/society_service/family/steward_notifications.py
   - management_portal/society_service/family/task_ownership.py
   - management_portal/society_service/facade_members.py
   - management_portal/society_service/family/activity.py
@@ -7261,6 +7495,11 @@ modules:
   title: AgentData 与对话投影
   layer: service
   code_paths:
+  - management_portal/execution/agent_data/artifacts.py
+  - management_portal/execution/agent_data/compact_keys.py
+  - management_portal/execution/agent_data/execution_facts.py
+  - management_portal/execution/agent_data/operations.py
+  - management_portal/execution/agent_data/sequence_storage.py
   - management_portal/execution/input/variants.py
   - management_portal/execution/transaction_facts.py
   - management_portal/execution/input/variant_contract.py
@@ -7401,6 +7640,10 @@ modules:
   code_paths:
   - management_portal/features/home_report/state_inventory.py
   - management_portal/web/home_changes.py
+  - management_portal/web/views/native_agent_lifecycle.py
+  - management_portal/workbench/derived_rows.py
+  - management_portal/workbench/native_page_isa.py
+  - management_portal/workbench/page_instructions.py
   - management_portal/workbench/reading_state.py
   - management_portal/execution/usage/token_usage_snapshot_cache.py
   - management_portal/features/home_report/explanation_instructions.py
@@ -8070,7 +8313,7 @@ protocols:
   - decision_4adcc1ff2f2c
   - decision_8b510cbd9c58
   description: 发布事实携带 publication_id、完整 commit、previous_commit 与 source；事件源使用游标消费，核对报告绑定对应提交。
-  example: 发布提交 C 完成 → Lineage 从事实游标读到 C → RunScript 用 --commit C 核对冻结地图 → 报告列出 Design、路径及协议偏离。
+  example: 发布提交 C 完成 → Lineage 从事实游标读到 C → RunScript 用 --commit C 核对冻结地图 → 报告列出 Design、路径与协议偏离、遗漏归属的产品源码及循环导入示例。
 - id: application-target
   title: 应用目标配置与 TAU 接收协议
   modules:
@@ -8130,7 +8373,7 @@ protocols:
   - decision_ce44377c3257
   - decision_e30897dd3dc3
   - decision_ed57c4ad1001
-  description: PortalWorkbench将panel package描述转为descriptor/context，按布局协调面板可见性与DOM挂载。
+  description: 工作台根据面板声明协调容器、可见性和运行上下文。独立打开的聊天面板挂载时沿用原实例，由面板管理订阅、编辑状态和释放。
   example: 工作台切换当前面板：布局协调器按 package 描述传入 context 并挂载所选 DOM，面板失活后按生命周期清理。
 - id: browser-ui-lifecycle
   title: 浏览器公共控件、命令与生命周期
@@ -8609,6 +8852,29 @@ protocols:
     引用，放行状态读取核验账号、范围及有效 credits 观察。Fork 初始化也由 Society 持有本次确认：RetryResidentInitialization
     核对人类身份、当前初始化 ID、目标账号与幂等键，只授权当前创建或首轮前压缩步骤的唯一 Execution；完成后先同步实际 Session 授权，再恢复原队列。已提交结果只补授权同步，换用新候选须重新确认，确认不进入普通输入偏好。取消或失败只收尾候选授权，其他
     Session 和 Family 角色不继承本次确认。
+- id: compiled-article-translation
+  title: 阅读器翻译目标与 Article 编译产物
+  modules:
+  - web.workflows
+  - resources.types
+  designs: []
+  related_designs:
+  - decision_528bf9985705
+  - decision_956154cd02f6
+  description: Article 通过可选贡献 resource.article_pdf_version_matches 接收调用者、文稿标识和预期产物标识，负责判断当前 PDF 是否匹配。普通 Paper 附件不依赖此贡献。
+  example: 阅读器恢复翻译任务 → Article 检查文稿和编译产物 → 产物已替换时拒绝处理旧选区。
+- id: research-map-output-views
+  title: 研究地图概览与每日整理
+  modules:
+  - web.community
+  - interface
+  - resources
+  - lineage.automation
+  designs: []
+  related_designs:
+  - decision_9d15ae2053c4
+  description: GetResearchMap 提供方向结构、可读总数和最近明细。ListResearchMapChanges 分页提供修订和指定时间窗内的可读产出。每日整理使用完整分页，独立于展示上限。
+  example: 每日整理固定截止时刻与地图修订 → 读完修订和产出 → 排除调用者自身改动 → 无变化或取得投递回执后比较更新截止时刻。
 - id: feature-authoritative-resource-records
   title: 功能权威资源与索引表示贡献
   modules:
@@ -8943,22 +9209,6 @@ protocols:
     owner 迁移和启动；Worker 沿既有交接继续在途执行。
   example: 管理页定位固定脚本与运维 Lineage → RunScript 鉴权受理 → 脚本核验当前运行身份并执行领域操作 → GetScriptRun
     返回结果；发布失败保留已提交与推送失败的独立事实。
-- id: workflow-domain-script-migration
-  title: 领域原配脚本的当前定义迁移
-  modules:
-  - lineage.definition
-  - lineage.automation
-  - web.community
-  - delivery.services
-  designs: []
-  related_designs:
-  - decision_9d15ae2053c4
-  - decision_898b8911a2ff
-  description: 已安装领域通过 portal_features 贡献纯脚本升级函数；Society 和种子导出复用同一规范化入口。研究地图仅精确匹配原配脚本，保留原
-    Project Lineage、Leader 与摘要水位。自定义脚本中的不可等价旧调用生成位置诊断并阻止切换，当前定义通过领域版本写入；历史版本、在途 journal
-    和待审稿不改写。
-  example: 只读预检列出待升级原配 Effect → 确认无阻塞 → 按 Lineage 行锁复核并迁移当前定义 → 以后由原研究图流程调用摘要脚本，通知确认后
-    CAS 更新水位。
 - id: session-context-preservation
   title: 会话上下文保全准备与准入引用
   modules:
