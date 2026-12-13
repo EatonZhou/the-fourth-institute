@@ -779,7 +779,7 @@ export default (function () {
         contractResidentId, currentController: () => controller, currentConversationSearch: () => conversationSearch,
         els, familyWorkGroups, historyScope, inheritanceViewFor: (...args) => inheritanceViewFor(...args), folds, messageAfterKey,
         messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
-        messageRenderKey, messageRole, messageViewportMeasurable, normalizeMessageStream, openImagePreview, options,
+        messageRenderKey, messageRole, messageViewportMeasurable, openImagePreview, options,
         patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList, rememberSubagentPlaces,
         requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
         captureReadingPosition, restoreReadingPosition,
@@ -930,6 +930,7 @@ export default (function () {
       updateControls();
     };
     const clearWorkspaceLoading = () => {
+      if (!state.loading) return;
       root.querySelector("[data-workspace-history-search]").disabled = false;
       state.loading = false;
       state.loadingMessage = "";
@@ -948,7 +949,11 @@ export default (function () {
       updateControls();
     };
     let stopPending = false;
+    // Draft restoration, attachment binding and the composer all request
+    // the same control update. Paint the complete contract once.
+    let applyingContract = false;
     const updateControls = () => {
+      if (applyingContract) return;
       if (els.input) {
         const disabled = state.composer.can_edit === false
           || (state.composer.can_send === false && state.composer.input_read_only === true);
@@ -1172,7 +1177,6 @@ export default (function () {
       refreshSlashCommandMenu();
       controller.refreshRefs();
       options.onComposerRendered?.(controller);
-      updateControls();
     };
     const submissions = PortalChatWorkspaceComposerDrafts.createSubmissionController({
       drafts, newMessageIdentity, remember: (scope, item) => history.remember(scope, item),
@@ -1232,7 +1236,7 @@ export default (function () {
         state.statusNotice = "";
         state.subtitle = String(subtitle || "");
         state.subtitleParts = normalizeWorkspaceSubtitleParts(parts);
-        renderSubtitle();
+        if (!applyingContract) renderSubtitle();
       },
       setStopPending(value) { stopPending = Boolean(value); updateControls(); },
       setComposer(nextComposer = {}) {
@@ -1278,14 +1282,8 @@ export default (function () {
           queue: JSON.stringify(normalizedComposer.queue || null),
         });
         state.composer = normalizedComposer;
-        renderSubtitle();
         syncHistory();
-        if (signature === state.composerSignature) {
-          if (draftScopeChanged) restoreDraftScope(nextDraftScope, { force: true });
-          updateControls();
-          return;
-        }
-        renderComposerNow(normalizedComposer, signature);
+        if (signature !== state.composerSignature) renderComposerNow(normalizedComposer, signature);
         if (draftScopeChanged) restoreDraftScope(nextDraftScope, { force: true });
         updateControls();
       },
@@ -1430,42 +1428,17 @@ export default (function () {
       quotaSubmitted,
       applyContract(contract, renderOptions = {}) {
         if (!contract || typeof contract !== "object") return;
-        state.contract = contract;
-        setFavoriteTarget(favoriteAddressFor(contract.target));
-        followContractResident();
-        const runtime = contract.runtime && typeof contract.runtime === "object" ? contract.runtime : {};
-        const rendering = contract.rendering && typeof contract.rendering === "object" ? contract.rendering : {};
-        const composerCfg = contract.composer && typeof contract.composer === "object" ? { ...contract.composer } : {};
-        if (!Array.isArray(composerCfg.capabilities) && Array.isArray(contract.capabilities)) {
-          composerCfg.capabilities = contract.capabilities;
+        const nested = applyingContract;
+        applyingContract = true;
+        try {
+          applyWorkspaceContract(contract, renderOptions);
+        } finally {
+          applyingContract = nested;
+          updateControls();
         }
-        const header = contract.header && typeof contract.header === "object" ? contract.header : {};
-        controller.setTitle(contract.title || options.title || "Chat Workspace");
-        controller.setSubtitle(
-          contract.subtitle || composerCfg.meta || options.subtitle || "",
-          header.subtitle_parts || [],
-        );
-        controller.setComposer(composerCfg);
-        controller.setMessages(Array.isArray(contract.messages) ? contract.messages : [], {
-          ...renderOptions,
-          runtimeDetails: Array.isArray(runtime.details) ? runtime.details : [],
-          runtimeLive: !!runtime.live,
-          runtimePhase: String(runtime.phase || ""),
-          emptyText: window.PortalI18n.t(rendering.empty_text || renderOptions.emptyText || options.emptyText || "暂无对话。"),
-          userName: rendering.user_name || renderOptions.userName || options.userName,
-          assistantName: rendering.assistant_name || renderOptions.assistantName || options.assistantName || "Agent",
-          history: contract.history && typeof contract.history === "object" ? contract.history : {},
-          inheritance: contract.inheritance && typeof contract.inheritance === "object" ? contract.inheritance : null,
-          autoCollapseAgentGroups: rendering.auto_collapse_agent_groups === undefined
-            ? renderOptions.autoCollapseAgentGroups
-            : !!rendering.auto_collapse_agent_groups,
-        });
-        clearWorkspaceLoading();
-        roundRail.updateProgress(contract.request_progress);
-        updateControls();
         options.onContractApplied?.(contract, controller);
       },
-      // The host is changing the Resident; the runtime controls wait for its contract.
+      // The host is changing the Resident. Runtime controls wait for its contract.
       releaseResidentRuntime() {
         releaseRuntimeTarget();
       },
@@ -1487,6 +1460,40 @@ export default (function () {
         }
       },
     };
+    function applyWorkspaceContract(contract, renderOptions) {
+      state.contract = contract;
+      setFavoriteTarget(favoriteAddressFor(contract.target));
+      followContractResident();
+      const runtime = contract.runtime && typeof contract.runtime === "object" ? contract.runtime : {};
+      const rendering = contract.rendering && typeof contract.rendering === "object" ? contract.rendering : {};
+      const composerCfg = contract.composer && typeof contract.composer === "object" ? { ...contract.composer } : {};
+      if (!Array.isArray(composerCfg.capabilities) && Array.isArray(contract.capabilities)) {
+        composerCfg.capabilities = contract.capabilities;
+      }
+      const header = contract.header && typeof contract.header === "object" ? contract.header : {};
+      controller.setTitle(contract.title || options.title || "Chat Workspace");
+      controller.setSubtitle(
+        contract.subtitle || composerCfg.meta || options.subtitle || "",
+        header.subtitle_parts || [],
+      );
+      controller.setComposer(composerCfg);
+      controller.setMessages(Array.isArray(contract.messages) ? contract.messages : [], {
+        ...renderOptions,
+        runtimeDetails: Array.isArray(runtime.details) ? runtime.details : [],
+        runtimeLive: !!runtime.live,
+        runtimePhase: String(runtime.phase || ""),
+        emptyText: window.PortalI18n.t(rendering.empty_text || renderOptions.emptyText || options.emptyText || "暂无对话。"),
+        userName: rendering.user_name || renderOptions.userName || options.userName,
+        assistantName: rendering.assistant_name || renderOptions.assistantName || options.assistantName || "Agent",
+        history: contract.history && typeof contract.history === "object" ? contract.history : {},
+        inheritance: contract.inheritance && typeof contract.inheritance === "object" ? contract.inheritance : null,
+        autoCollapseAgentGroups: rendering.auto_collapse_agent_groups === undefined
+          ? renderOptions.autoCollapseAgentGroups
+          : !!rendering.auto_collapse_agent_groups,
+      });
+      clearWorkspaceLoading();
+      roundRail.updateProgress(contract.request_progress);
+    }
     const bindComposer = () => {
       bindWorkspaceComposer({
         input: els.input,
@@ -2450,7 +2457,7 @@ export default (function () {
       if (scope && !installed && options.force !== true && this.initialLoad?.scope === scope) {
         return this.initialLoad.promise;
       }
-      const promise = this.loadResidentTarget(residentId, options);
+      const promise = this.loadResidentTarget(target, options);
       if (scope && !installed) {
         const entry = { scope, promise };
         this.initialLoad = entry;
@@ -2462,12 +2469,7 @@ export default (function () {
       return promise;
     }
 
-    async loadResidentTarget(residentId, options = {}) {
-      const target = normalizeResidentTarget(
-        residentId && typeof residentId === "object"
-          ? residentId
-          : { ...options, resident_id: residentId },
-      );
+    async loadResidentTarget(target, options) {
       const current = this.workspace.target();
       const sameTarget = residentSessionScope(current) === residentSessionScope(target);
       this.readingPositions ||= new Map();
@@ -2519,13 +2521,14 @@ export default (function () {
         this.showEmpty();
         return target;
       }
-      const previousProtocol = this.protocol;
+      let previousProtocol = this.protocol;
       if (!sameTarget || !previousProtocol) this.workspace.setLoading("正在读取对话…", target.title || target.resident_id);
       if (!sameTarget && previousProtocol) {
         // The old conversation is no longer the navigation target. Keeping its
         // subscription until the new snapshot finishes lets a stream reset
         // start another GetConversation for a Resident that is already gone.
         previousProtocol.destroy?.();
+        previousProtocol = null;
         this.protocol = null;
         this.unsubscribeProjection?.();
         this.unsubscribeProjection = null;

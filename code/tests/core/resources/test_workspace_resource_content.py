@@ -54,6 +54,25 @@ def test_registered_workspace_reference_and_live_content(workspace, actor):
     assert service.read_content(ADDRESS, actor=actor)[0] == b"Changed directly on disk"
 
 
+def test_search_encoded_file_is_exact_and_checks_current_access(workspace, monkeypatch):
+    from urllib.parse import quote
+
+    name = "报告 %2F.txt"
+    file = workspace.root / name
+    file.write_text("test")
+    address = WORKSPACE + "/file/" + quote(name, safe="")
+    service = workspace.service
+    monkeypatch.setattr(service._index(), "query", lambda **_: pytest.fail("exact address fell back to search"))
+    result = service.query(q=address, actor="alice")
+    item, = result["resources"]
+    assert (item["title"], item["score"]) == (name, 1000)
+    assert service.query(q=address, actor="alice", resource_types=["repo"])["total"] == 0
+    with pytest.raises(PermissionError):
+        service.query(q=address, actor="bob")
+    file.unlink()
+    assert service.query(q=address, actor="alice")["total"] == 0
+
+
 def test_workspace_root_never_reads_descriptor_yaml(workspace):
     """Workspace 根地址不返回描述符文件内容
 

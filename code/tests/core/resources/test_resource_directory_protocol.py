@@ -38,6 +38,82 @@ def test_scan_prunes_nested_exclusions_and_checks_only_possible_markers(tmp_path
     assert set(probes) == {marker}
 
 
+def test_empty_and_overlapping_scan_roots(tmp_path, monkeypatch):
+    nested = tmp_path / 'outer' / 'nested'
+    nested.mkdir(parents=True)
+    marker = nested / '.git'
+    marker.write_text('invalid gitfile')
+    monkeypatch.setattr(repos, 'DEFAULT_SCAN_ROOTS', (tmp_path,))
+    assert repos.discover_git_checkouts([]) == ([], [])
+    expected = repos.discover_git_checkouts()
+    assert [item['path'] for item in expected[1]] == [str(marker)]
+    assert repos.discover_git_checkouts([tmp_path, nested, nested]) == expected
+    assert repos.discover_git_checkouts([nested, tmp_path]) == expected
+
+
+def test_empty_repo_sync_does_not_load_registries(tmp_path, monkeypatch):
+    def unexpected(*args):
+        pytest.fail('empty scan loaded a registry')
+
+    monkeypatch.setattr(get_registry_store(), 'documents', unexpected)
+    monkeypatch.setattr(repos, '_project_roots', unexpected)
+    report = repos.scan_and_sync_repo_registry([tmp_path], apply=True)
+    assert report['checkout_count'] == report['logical_repo_count'] == 0
+    assert report['created'] == report['updated'] == report['unchanged'] == []
+
+
+def test_reconcile_distinguishes_article_roots_descendants_and_siblings(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.resources import resource_auto_registration as auto
+
+    article = tmp_path / 'paper'
+    paths = [article, article / 'nested', tmp_path / 'paper-other']
+    for path in paths:
+        path.mkdir()
+    source = Mock()
+    source.discover_roots.return_value = ([{'path': str(article)}], [])
+    source.records.return_value = ([{'roots': [{'path': str(article)}]}], [])
+    monkeypatch.setattr(auto, 'contribution', lambda _: source)
+    monkeypatch.setattr(auto.project_registry, 'project_roots', lambda: [('synthetic', tmp_path)])
+    service = Mock()
+    registrar = auto.ResourceAutoRegistrar(service=service)
+    records = [{'id': f'repo_{i:012x}', 'source_kind': 'exported_tree', 'canonical_checkout': str(path)}
+               for i, path in enumerate(paths)]
+    monkeypatch.setattr(registrar, '_repo_records', lambda _: records)
+    report = registrar.reconcile()
+    assert report['removed'] == [record['id'] for record in records[:2]]
+    assert not report['resource_errors']
+    service.register.assert_not_called()
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_repo_sync_checks_suppressions_for_discovered_paths_only(tmp_path, monkeypatch, apply):
+    root = tmp_path / 'ignored'
+    _make_repo(root, 'https://example.invalid/ignored.git')
+    store = get_registry_store()
+    with store.writer('auto_registration_ignore') as writer:
+        for path in (root, tmp_path / 'other'):
+            writer.put('auto_registration_ignore', 'repo:' + str(path.resolve()),
+                       {'resource_type': 'repo', 'path': str(path)})
+
+    from management_portal.resources.registry_store import RegistryWriter
+    source = RegistryWriter if apply else type(store)
+    get_many = source.get_many
+    reads = []
+
+    def read(self, collection, ids):
+        records = get_many(self, collection, ids)
+        if collection == 'auto_registration_ignore':
+            reads.extend(records)
+        return records
+
+    monkeypatch.setattr(source, 'get_many', read)
+    report = repos.scan_and_sync_repo_registry([root], apply=apply)
+    assert report['checkout_count'] == 1
+    assert report['created_count'] == report['updated_count'] == report['unchanged_count'] == 0
+    assert reads == ['repo:' + str(root.resolve())]
+
+
 def test_repeat_registration_uses_matched_id_without_reloading_collection(tmp_path, monkeypatch):
     root = tmp_path / 'checkout'
     root.mkdir()

@@ -123,10 +123,6 @@ def _listing(fd: int, root_id: str, parts: tuple[str, ...], *, cursor=None,
         with secure_paths.scandir(fd) as items:
             for entry in items:
                 try:
-                    info = entry.stat(follow_symlinks=False)
-                except FileNotFoundError:
-                    continue
-                try:
                     portable_parts("/".join((*parts, entry.name)))
                 except ValueError:
                     hidden_count += 1
@@ -134,18 +130,23 @@ def _listing(fd: int, root_id: str, parts: tuple[str, ...], *, cursor=None,
                 if hidden((*parts, entry.name)):
                     hidden_count += 1
                     continue
-                yield entry.name, info
+                yield entry
 
-    # Exact counts still require walking the directory, but only the returned
-    # page's metadata needs to be retained and sorted.
+    # scandir often knows the type without a stat. Keep the directory handle
+    # open while loading full, non-following metadata for the selected page.
     page = paginate(
         candidates(), scope=(directory_scope(root_id, '/'.join(parts), binding)
                              if binding is not None else json.dumps([root_id, parts])),
-        key=lambda item: directory_key(item[0], stat.S_ISDIR(item[1].st_mode)),
+        key=lambda entry: directory_key(entry.name, entry.is_dir(follow_symlinks=False)),
         cursor=cursor, limit=limit,
     )
     entries = []
-    for name, info in page['entries']:
+    for entry in page['entries']:
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        name = entry.name
         relative = "/".join((*parts, name))
         reference = file_reference_for(root_id, relative)
         address = f"{root_id}/file/{relative.replace('%', '%25')}"

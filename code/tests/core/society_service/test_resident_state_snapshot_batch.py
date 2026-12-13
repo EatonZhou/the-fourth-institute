@@ -163,3 +163,99 @@ def test_batch_projection_uses_joined_live_identities(monkeypatch):
     assert list(batch) == [empty, live]
     assert batch[empty]["cursor"] == 0 and batch[live]["cursor"] == 17
     assert len(statements) == 1
+
+
+def test_state_and_counts_bound_mailbox_reads(monkeypatch):
+    """State counts queue heads only. Message counts also include members and pending inputs."""
+    from types import SimpleNamespace
+
+    repo, (rid, other) = _population(2)
+    db = repo.state_store.database
+    with db.transaction() as connection:
+        connection.execute("""
+            INSERT INTO resident_mailbox (resident_id, message_id, place, position, accepted_at, updated_at, message_json)
+            SELECT %s, 'item_' || n, 'queue', n, now(), now(), '{"role":"user","content_parts":[]}'
+            FROM generate_series(1, 100) n
+        """, (rid,))
+        connection.execute("""
+            INSERT INTO resident_mailbox (resident_id, message_id, place, group_id, accepted_at, updated_at, message_json)
+            VALUES (%s, 'member', 'group', 'item_1', now(), now(), '{"content_parts":[]}'),
+                   (%s, 'info', 'info', '', now(), now(), '{"role":"agent","content_parts":[]}'),
+                   (%s, 'pending', 'pending', '', now(), now(), '{"role":"","content_parts":[]}'),
+                   (%s, 'placeholder', 'queue', '', now(), now(), '{}')
+        """, (rid, rid, rid, other))
+        connection.execute("""UPDATE conversation_states SET state_json = '{"work_state":"running"}'
+                              WHERE resident_id = %s""", (rid,))
+        connection.execute("""
+            INSERT INTO resident_execution_work
+                (resident_id, revision, execution_id, input_message_id, event_cursor, preparation_json, progress_json)
+            VALUES (%s, 1, 'exec', 'head', 0, '{}', '{"actor":"sample_admin","stop_requested_at":"now"}')
+        """, (rid,))
+    repo.activity.agent_data = SimpleNamespace(chat_user_counts=lambda requested: {rid: 2})
+    rows = []
+
+    class Measure(QueryGuard):
+        def execute(self, *args, **kwargs):
+            cursor = super().execute(*args, **kwargs)
+            rows.append(cursor.rowcount)
+            return cursor
+
+    @contextmanager
+    def measure(read):
+        with read() as connection:
+            yield Measure(connection)
+
+    for name in ("read", "read_transaction"):
+        monkeypatch.setattr(db, name, partial(measure, getattr(db, name)))
+    ids = [other, rid, rid]
+    snapshots = repo.state_snapshots(ids)
+    assert snapshots[rid]["state"] == dict(work_state="stopping", active_message_id="head",
+                                           queued_count=100, intake_state="open")
+    assert snapshots[other]["state"]["queued_count"] == 1
+    assert rows == [2]
+    rows.clear()
+    assert repo.states(ids) == {key: value["state"] for key, value in snapshots.items()}
+    assert rows == [2]
+    rows.clear()
+    assert repo.user_message_counts(ids) == {rid: 104}
+    assert len(rows) == 1 and rows[0] <= 4
+    rows.clear()
+    board = repo.projection.runboard_activity(ids)
+    assert list(board) == [rid, other]
+    assert board[other]["queued_messages"] == []
+    assert board[rid]["queued_messages"] == [{"message_id": f"item_{n}"} for n in range(1, 101)]
+    assert rows == [2]
+
+
+def test_visible_page_only_resolves_returned_routes(monkeypatch):
+    """A filtered page binds only visible rows up to its limit and resumes at the last returned row."""
+    from types import SimpleNamespace
+    from management_portal.society_service.resident import directory_domain as directory
+    from management_common.database.time import instant
+
+    ids = [f"resident_{n:012x}" for n in range(8)]
+    at = "2026-12-12T12:00:00Z"
+    pages = [{"activity": dict.fromkeys(ids[:2], at), "next_page_token": "more"},
+             {"activity": dict.fromkeys(ids[2:], at), "next_page_token": ""}]
+    repo = SimpleNamespace(dismissed_activity=lambda actor: {ids[0]: instant(at)},
+                           iter_actor_activity_pages=lambda *args, **kwargs: iter(pages),
+                           activity_page_token=lambda rid, when: (rid, when))
+    monkeypatch.setattr(directory.resident_conversation_stream, "get_repository", lambda: repo)
+    seen = []
+
+    def visible(requested, actor, service):
+        seen.extend(requested)
+        return [{"resident_id": rid} for rid in requested if rid != ids[2]]
+
+    routes = []
+    monkeypatch.setattr(directory.resident_access, "visible_resident_records", visible)
+    monkeypatch.setattr(directory.resident_backend, "execution_binding_id", lambda record: record["resident_id"])
+    monkeypatch.setattr(directory.resident_backend, "session_routes_for_bindings", lambda keys: routes.extend(keys) or {})
+    monkeypatch.setattr(directory.resident_backend, "account_id", lambda record, binding: "test")
+    monkeypatch.setattr(directory.resident_conversation_projection_domain, "conversation_family_summaries",
+                        lambda ids, actor: {})
+    page = directory.list_resident_conversation_activity("sample_admin", page_size=2)
+    assert [row["resident_id"] for row in page["residents"]] == [ids[1], ids[3]]
+    assert page["next_page_token"] == (ids[3], at)
+    assert seen == ids[1:]
+    assert routes == [ids[1], ids[3]]

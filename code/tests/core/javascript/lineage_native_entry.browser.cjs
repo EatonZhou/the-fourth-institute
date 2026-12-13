@@ -297,6 +297,7 @@ async function checkFavoriteSelection(browser, origin) {
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
   const rootReads = [], residentReads = [];
   const openingReads = [];
+  let assistant = null;
   let navigationGate, conversationGate;
   const workspaceId = 'workspace_1234567890ab';
   const page = await browser.newPage({viewport:{width:1600,height:900}});
@@ -346,7 +347,15 @@ async function checkFavoriteSelection(browser, origin) {
         case 'GetConversation':
           result = {resident, cursor:1, state:{work_state:'idle'}, controls:{can_send:true}, queue:{items:[]},
             messages:[{message_id:'msg_' + resident.resident_id, role:'user', content_parts:[{type:'text', text:resident.title}]}]}; break;
-        case 'GetLineage': result = {lineage:lineages.find(l => l.lineage_id === args.lineage_id)}; break;
+        case 'ListUIAssociations':
+          if (!assistant || args.namespace !== 'lineage-workbench.personal-assistant') return route.fallback();
+          result = {items:[{key:'primary',value:assistant}]}; break;
+        case 'GetLineage':
+          result = {lineage:lineages.find(l => l.lineage_id === args.lineage_id)};
+          if (assistant && args.node_summary && args.lineage_id === assistant.lineage_id) {
+            result.lineage = {...result.lineage,nodes:[{id:assistant.resident_id,title:assistant.title}]};
+          }
+          break;
         default: return route.fallback();
       }
       await route.fulfill({json:{status:'committed', result}});
@@ -423,6 +432,7 @@ async function checkFavoriteSelection(browser, origin) {
     } finally { resolveConversation(); conversationGate = null; }
     await page.locator('#lineageWorkbenchRoot [data-message-key="msg_' + target + '"]:visible').waitFor({timeout:5000});
     assert.equal(await page.locator('.lineageOpeningChat').count(), 0);
+    assistant = residents[0];
     await page.goto(origin + '/lineage');
     await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
     await page.evaluate(() => {
@@ -483,6 +493,25 @@ async function checkFavoriteSelection(browser, origin) {
     await files.locator('[data-platform-files] [data-workspace-tree]').filter({hasText:'README.md'})
       .nth(1).waitFor({timeout:5000});
     assert.deepEqual(rootReads.sort(), [workspaceId, second.resident_id, second.lineage_id].map(id => id + '/file').sort());
+
+    // Exercise a direct Resident card separately from a favorite Lineage.
+    const agents = page.locator('[data-activity-view="agents"]').first();
+    await agents.hover();
+    const card = page.locator('#agentList [data-resident-select="' + first.resident_id + '"]');
+    await card.waitFor({state:'visible', timeout:4000});
+    const messages = page.locator('[data-message-key="msg_' + first.resident_id + '"]:visible');
+    await card.click({timeout:4000});
+    await messages.first().waitFor({timeout:4000});
+    const before = await page.evaluate(() => PortalWorkbench.get('lineage').getPanelsByType('chat').length);
+    await tab.hover();
+    await list.locator(`[data-lineage-open="${second.lineage_id}"]`).click({timeout:4000});
+    await page.locator('[data-message-key="msg_' + second.resident_id + '"]:visible').first().waitFor({timeout:4000});
+    await agents.hover();
+    await card.dblclick({timeout:4000});
+    await page.waitForFunction(n => PortalWorkbench.get('lineage').getPanelsByType('chat').length === n + 1, before, {timeout:4000});
+    await messages.first().waitFor({timeout:4000});
+    await page.waitForFunction(id => PortalWorkbench.get('lineage').getPanel('chat').target().resident_id === id,
+      second.resident_id, {timeout:4000});
   } finally { await page.close(); }
 }
 

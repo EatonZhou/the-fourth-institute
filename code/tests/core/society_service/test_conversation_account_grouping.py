@@ -45,7 +45,7 @@ def test_conversation_accounts_use_visible_residents_and_bulk_canonical_routes(m
     monkeypatch.setattr(resident_backend, "session_routes_for_bindings", routes)
     monkeypatch.setattr(resident_backend, "session_record", Mock(side_effect=AssertionError("Must batch route reads")))
 
-    result = resident_directory_domain._engaged_conversation_records([item["resident_id"] for item in records], "sample_admin")
+    result = resident_directory_domain.list_resident_mailbox_identities([item["resident_id"] for item in records], "sample_admin")
 
     # Each Resident's account is its session's route, whatever its Provider.
     assert [item["account_id"] for item in result] == ["codex_four", "codex_one", "other", "claude_two"]

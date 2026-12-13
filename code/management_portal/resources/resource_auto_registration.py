@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 from management_common.feature_contributions import contribution
@@ -60,15 +60,11 @@ def prune_missing_suppressions() -> list[str]:
     return stale
 
 
-def _contained(path: str | Path, roots: Iterable[str]) -> bool:
+def _contained(path: str | Path, roots: set[Path]) -> bool:
+    if not roots:
+        return False
     candidate = Path(path).resolve(strict=False)
-    for raw_root in roots:
-        try:
-            candidate.relative_to(Path(raw_root))
-        except ValueError:
-            continue
-        return True
-    return False
+    return candidate in roots or not roots.isdisjoint(candidate.parents)
 
 
 class ResourceAutoRegistrar:
@@ -145,19 +141,15 @@ class ResourceAutoRegistrar:
             registered_articles, article_errors = article_source.records()
             errors.extend(article_errors)
             ignored_articles = suppressed_paths("article")
-        article_paths = {
-            _normalized_path(item["path"]) for item in articles
-        } | {
-            _normalized_path(item["path"])
-            for item in skipped
-            if item.get("path")
-        } | ignored_articles
-        for record in registered_articles:
-            article_paths.update(
-                _normalized_path(root["path"])
-                for root in record.get("roots") or []
-                if isinstance(root, dict) and root.get("path")
-            )
+        known_article_paths = {
+            _normalized_path(root["path"])
+            for record in registered_articles
+            for root in record.get("roots") or []
+            if isinstance(root, dict) and root.get("path")
+        }
+        article_paths = {Path(path) for path in known_article_paths | ignored_articles}
+        article_paths.update(Path(_normalized_path(item["path"])) for item in articles)
+        article_paths.update(Path(_normalized_path(item["path"])) for item in skipped if item.get("path"))
 
         removed: list[str] = []
         registered_repos = self._repo_records(errors)
@@ -204,7 +196,6 @@ class ResourceAutoRegistrar:
                 retained_repos.append(record)
 
         registered: list[str] = []
-        ignored_repos = suppressed_paths("repo")
         checkouts, invalid_markers = (
             resource_identity_backend.discover_git_checkouts(
                 project_roots,
@@ -212,6 +203,7 @@ class ResourceAutoRegistrar:
             )
             if project_roots else ([], [])
         )
+        ignored_repos = suppressed_paths("repo") if checkouts else set()
         known_repo_paths = {
             _normalized_path(path)
             for record in retained_repos
@@ -239,12 +231,6 @@ class ResourceAutoRegistrar:
                 )
 
         # Article Git roots are Article storage, not Repo resources.
-        known_article_paths = {
-            _normalized_path(root["path"])
-            for record in registered_articles
-            for root in record.get("roots") or []
-            if isinstance(root, dict) and root.get("path")
-        }
         for article in articles:
             path = _normalized_path(article["path"])
             if path in known_article_paths or path in ignored_articles:

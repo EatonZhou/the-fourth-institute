@@ -10,7 +10,7 @@ changed.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Hashable, Iterable
@@ -151,17 +151,20 @@ class RegistrySync:
         store = get_registry_store()
         from management_common.directory.cleanup_store import get_directory_cleanup_store
         queue = get_directory_cleanup_store()
-        with self._indexed_records(apply) as (writer, stored, index):
+        source = self._indexed_records(apply) if groups else nullcontext((None, {}, {}))
+        with source as (writer, stored, index):
             if forced_id and forced_id not in stored:
                 raise KeyError(f"{kind} id is not registered: {forced_id}")
-            used_ids = set(stored)
             created: list[Record] = []
             updated: list[Record] = []
             unchanged: list[str] = []
-            ignores = (writer if writer else store).documents('auto_registration_ignore') if scanning else {}
+            if scanning and groups:
+                keys = {item["path"]: self.collection + ":" + resolved_path(item["path"])
+                        for group in groups for item in group}
+                ignores = (writer or store).get_many("auto_registration_ignore", keys.values())
             for group in groups:
                 if scanning:
-                    group = [item for item in group if self.collection + ':' + resolved_path(item['path']) not in ignores
+                    group = [item for item in group if keys[item['path']] not in ignores
                              and not queue.pending_at(item['path'], connection=writer.connection if writer else None)]
                     if not group:
                         continue
@@ -181,8 +184,7 @@ class RegistrySync:
                     raise ValueError(
                         f"{self.location} already belongs to {sorted(matches)}; cannot attach it to {forced_id}"
                     )
-                record_id = forced_id or next(iter(matches), "") or service.new_id(kind, used_ids)
-                used_ids.add(record_id)
+                record_id = forced_id or next(iter(matches), "") or service.new_id(kind, stored.keys())
                 existing = stored.get(record_id)
                 merged = merge(existing, record_id, group)
                 if existing is None:

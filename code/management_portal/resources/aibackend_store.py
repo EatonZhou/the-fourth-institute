@@ -15,12 +15,13 @@ entries; the manager needs no grantee of its own.
 from __future__ import annotations
 
 from management_common.clock import utc_now_offset_auto
+from management_common.location_records import located_record
 from typing import Any, Iterable, Mapping
 
 from management_common.resource.identity import get_resource_type_registry
 from management_common.principal.principal_core import EVERYONE
 
-from .registry_store import announce_registry_changes, get_registry_store
+from .registry_store import announce_registry_changes, collection_table, get_registry_store
 
 RESOURCE_TYPE = COLLECTION = "aibackend"
 
@@ -53,7 +54,14 @@ def get(resource_id: str) -> dict[str, Any]:
 
 
 def by_key(key: str) -> dict[str, Any] | None:
-    return next((record for record in get_registry_store().documents(COLLECTION).values() if record.get("key") == key), None)
+    # read_current reuses the locked transaction in ensure and remove.
+    with get_registry_store().database.read_current() as connection:
+        row = connection.execute(
+            f"SELECT document_json FROM {collection_table(COLLECTION)} "
+            "WHERE collection=%s AND document_json->'key'=to_jsonb(%s::text) ORDER BY document_id LIMIT 1",
+            (COLLECTION, key),
+        ).fetchone()
+    return located_record(row["document_json"]) if row else None
 
 
 def _sync(record: Mapping[str, Any], connection: Any) -> None:
@@ -74,15 +82,15 @@ def ensure(key: str, *, title: str = "", actor: str = "", grantees: Iterable[str
     if not key or key.endswith(":"):
         raise ValueError("An AI backend needs the account or model API it stands for")
     created = None
-    with get_registry_store().writer(COLLECTION) as writer:
-        records = writer.documents(COLLECTION)
-        current = next((record for record in records.values() if record.get("key") == key), None)
+    store = get_registry_store()
+    with store.writer(COLLECTION) as writer:
+        current = by_key(key)
         if current is not None:
             return current
         from management_portal import permission_system
 
         now = utc_now_offset_auto()
-        created = {"resource_id": get_resource_type_registry().new_id(RESOURCE_TYPE, records),
+        created = {"resource_id": get_resource_type_registry().new_id(RESOURCE_TYPE, store.ids(COLLECTION)),
                    "resource_type": RESOURCE_TYPE, "key": key, "title": title or key.split(":", 1)[1],
                    **(permission_system.creation_fields(actor) if actor else {}),
                    "grantees": sorted(dict.fromkeys(grantees)), "version": 1, "created_at": now, "updated_at": now}
@@ -133,7 +141,7 @@ def set_grantees(resource_id: str, grantees: Iterable[Any]) -> dict[str, Any]:
 def remove(key: str) -> str:
     """Forget the backend standing for ``key``; returns its ID, or "" when there was none."""
     with get_registry_store().writer(COLLECTION) as writer:
-        current = next((record for record in writer.documents(COLLECTION).values() if record.get("key") == key), None)
+        current = by_key(key)
         if current is None:
             return ""
         writer.delete(COLLECTION, current["resource_id"])

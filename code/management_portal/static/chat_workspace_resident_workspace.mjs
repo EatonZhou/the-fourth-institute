@@ -34,8 +34,8 @@ export default (() => {
   }
 
   function residentSessionScope(value = {}) {
-    const target = normalizeResidentTarget(value);
-    return target.resident_id ? `resident-session:${target.resident_id}` : "resident-session:none";
+    const residentId = String(value?.resident_id || "").trim();
+    return residentId ? `resident-session:${residentId}` : "resident-session:none";
   }
 
   const residentChromeIdSuffixes = Object.freeze({
@@ -414,7 +414,6 @@ export default (() => {
         if (previousScope !== nextScope) {
           this.controller?.releaseResidentRuntime?.();
           this.saveDraft({ immediate: true });
-          this.followLatest();
         }
         this.residentTarget = next;
         this.historyTarget = next;

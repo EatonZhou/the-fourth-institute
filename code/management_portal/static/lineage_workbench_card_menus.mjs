@@ -193,16 +193,18 @@ export default (() => {
         openPrincipal({ residentId: button.dataset.principalOpen || "", lineageId: button.dataset.lineageOpen || "" });
       }));
       root.querySelectorAll("[data-resident-select]").forEach(btn => {
-        let residentSelectTimer = 0;
+        let previous;
         btn.addEventListener("click", event => {
           if (event.detail > 1) return;
-          const residentId = btn.dataset.residentSelect || "";
-          residentSelectTimer = window.setTimeout(() => handleResidentCardClick(residentId), 300);
+          const panel = currentAgentChatPanel();
+          previous = event.detail === 1 && panel
+            ? { id: panel.instanceId(), target: panel.target(), actor: window.PortalIdentity.username() }
+            : null;
+          handleResidentCardClick(btn.dataset.residentSelect).catch(error => window.PortalUI.toast(error.message, "error"));
         });
         btn.addEventListener("dblclick", event => {
           event.preventDefault();
           event.stopPropagation();
-          window.clearTimeout(residentSelectTimer);
           const residentId = String(btn.dataset.residentSelect || "").trim();
           const recommendation = String(state.recommendationResident?.resident_id || "") === residentId
             ? state.recommendationResident
@@ -210,8 +212,19 @@ export default (() => {
           const target = menuTargetById(`resident:${residentId}`)
             || (recommendation ? { type: "resident", item: recommendation } : null);
           if (!target) return;
-          void openNavigationEditor(target, "new-tab")
-            .catch(error => window.PortalUI.toast(window.PortalI18n.text`打开编辑器失败：${error.message || error}`, "error"));
+          // The first click already selected this card. Once the new tab
+          // owns it, keep the original tab on the conversation it came from.
+          const origin = previous;
+          previous = null;
+          const panel = currentAgentChatPanel();
+          void openNavigationEditor(target, "new-tab").then(() => {
+            if (!origin?.target || origin.target.resident_id === residentId || !panel
+                || window.PortalIdentity.username() !== origin.actor || selectedResidentId() !== residentId
+                || panel === currentAgentChatPanel() || currentLineageWorkbench()?.getPanel(origin.id) !== panel) return;
+            if (panel.target() === origin.target || panel.target().resident_id === residentId) {
+              return panel.setResident(origin.target);
+            }
+          }).catch(error => window.PortalUI.toast(window.PortalI18n.text`打开编辑器失败：${error.message || error}`, "error"));
         });
       });
       root.querySelectorAll("[data-resident-member-select]").forEach(btn => {

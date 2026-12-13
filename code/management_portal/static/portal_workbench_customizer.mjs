@@ -49,6 +49,8 @@ export default (function (global) {
     }
 
     function renderMenu() {
+      // openMenu reads the current catalog, presets and saved layouts.
+      if (menu.hidden) return;
       const nameInput = menu.querySelector('.portalWorkbenchSaveForm input[name="name"]');
       const draftName = nameInput?.value || "";
       const focused = document.activeElement;

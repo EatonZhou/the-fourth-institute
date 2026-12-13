@@ -58,7 +58,7 @@ def test_conversation_activity_resolves_accounts_once_for_all_residents(monkeypa
                         lambda _ids, _actor, _entry: records)
     monkeypatch.setattr(resident_backend, "session_routes_for_bindings", lambda _ids: {})
 
-    summaries = resident_directory_domain._engaged_conversation_records(
+    summaries = resident_directory_domain.list_resident_mailbox_identities(
         [record["resident_id"] for record in records], "alice")
 
     assert [item["account_id"] for item in summaries] == [

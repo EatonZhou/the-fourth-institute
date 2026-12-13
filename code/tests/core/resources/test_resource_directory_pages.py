@@ -38,6 +38,39 @@ def test_read_resource_continues_past_500(folders):
     assert 'secrets' not in str(first) and '.claude' not in str(first)
 
 
+def test_page_reads_metadata_only_for_selected_names(folders, monkeypatch):
+    from contextlib import contextmanager
+    from management_common import secure_paths
+
+    directory = folders.resident / 'notes'
+    for name in ['b', 'a', 'A', '.hidden', 'secrets']:
+        (directory / name).touch()
+    (directory / 'z').mkdir()
+    scanned = []
+    original = secure_paths.scandir
+
+    class Tracked:
+        def __init__(self, entry):
+            self.name = entry.name
+            self.is_dir = entry.is_dir
+            self.entry = entry
+
+        def stat(self, *, follow_symlinks):
+            assert not follow_symlinks
+            scanned.append(self.name)
+            return self.entry.stat(follow_symlinks=False)
+
+    @contextmanager
+    def track(fd):
+        with original(fd) as items:
+            yield map(Tracked, items)
+
+    monkeypatch.setattr(secure_paths, 'scandir', track)
+    first = listing(RESIDENT + '/file/notes', limit=2)
+    assert [row['name'] for row in first['entries']] == ['z', 'A']
+    assert scanned == ['z', 'A']
+
+
 def test_wrong_directory_and_replaced_directory_cursor(folders):
     address = RESIDENT + '/file'
     cursor = listing(address, limit=1)['next_cursor']

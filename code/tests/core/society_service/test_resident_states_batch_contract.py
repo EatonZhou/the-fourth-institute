@@ -366,7 +366,7 @@ def test_conversation_directory_reuses_visible_identity_and_binding_batches(monk
                         lambda *a, **kw: pytest.fail("directory duplicated checked read access"))
     monkeypatch.setattr(resident_backend, "session_routes_for_bindings", bindings)
     monkeypatch.setattr(resident_backend, "account_id", lambda record, *, binding: binding["backend_route_id"])
-    result = resident_directory_domain._engaged_conversation_records(ids + [ids[0]], "CASE-A")
+    result = resident_directory_domain.list_resident_mailbox_identities(ids + [ids[0]], "CASE-A")
     assert visible_reads == [(ids, "CASE-A", "portal")]
     assert binding_reads == [[f"resident:{rid}" for rid in ids]]
     assert [row["resident_id"] for row in result] == ids

@@ -40,6 +40,23 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const toasts = [];
 w.PortalUI.toast = (message, tone) => toasts.push([String(message), tone]);
 
+// Plain messages, encoded references and cloned controls share the real renderers.
+const plainBody = '<p>普通消息 <strong>hello</strong></p>';
+assert.equal(w.PortalResourceChips.linkifyHtml(plainBody), plainBody);
+for (const [html, address] of [
+  ['<p>resident&#95;0123456789ab</p>', 'resident_0123456789ab'],
+  ['<code>testrun_0123456789abcdef</code>', 'testrun_0123456789abcdef'],
+]) {
+  const host = w.document.createElement('div');
+  host.innerHTML = w.PortalResourceChips.linkifyHtml(html);
+  assert.ok(host.querySelector('a,button,[data-resource-chip],[data-navigation-reference]'), address);
+  assert.equal(host.textContent.trim(), address);
+}
+const icon = w.PortalUIPrimitives.createIcon("search", "local");
+icon.replaceChildren();
+const nextIcon = w.PortalUIPrimitives.createIcon("search");
+assert.ok(nextIcon.children.length && !nextIcon.classList.contains("local"));
+assert.equal(w.PortalUIPrimitives.createIcon("unknown-icon"), null);
 const chat = w.PortalChatWorkspace;
 const { ResidentChatWorkspace, residentSessionActions } = w.PortalChatWorkspaceResidentWorkspace.createResidentWorkspace({
   createWorkspace: chat.createWorkspace,

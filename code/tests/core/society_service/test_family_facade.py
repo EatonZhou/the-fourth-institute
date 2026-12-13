@@ -495,8 +495,9 @@ def test_a_relayed_copy_does_not_make_the_member_one_of_the_senders_conversation
     from management_portal.society_service.resident import conversation_projection_domain as resident_conversation_projection_domain
 
     # Only which Residents are listed matters here, not how each record is read.
-    monkeypatch.setattr(resident_directory_domain, "_engaged_conversation_records",
-                        lambda resident_ids, actor: [{"resident_id": item} for item in resident_ids])
+    monkeypatch.setattr(resident_directory_domain.resident_access, "visible_resident_records",
+                        lambda ids, actor, service: [{"resident_id": item} for item in ids])
+    monkeypatch.setattr(resident_directory_domain, "_mailbox_identities", lambda records: records)
     monkeypatch.setattr(resident_conversation_projection_domain, "conversation_family_summaries",
                         lambda resident_ids, actor: {})
     listed = lambda: [  # noqa: E731

@@ -328,6 +328,22 @@ class ResidentMailboxes:
                 entries[row["resident_id"]].append([row["message_id"], row["place"], iso_time(row["updated_at"])])
         return entries
 
+    def user_message_counts(self, resident_ids):
+        """Aggregate real messages without fetching or ordering individual envelopes."""
+        counts = defaultdict(int)
+        if resident_ids:
+            with self.database.read() as connection:
+                rows = connection.execute(
+                    "SELECT resident_id, message_json -> 'role' AS role, count(*) AS total "
+                    "FROM resident_mailbox WHERE resident_id = ANY(%s) "
+                    "AND jsonb_typeof(message_json -> 'content_parts') = 'array' "
+                    "GROUP BY resident_id, role", (resident_ids,),
+                ).fetchall()
+            for row in rows:
+                if (row["role"] or "user") == "user":
+                    counts[row["resident_id"]] += row["total"]
+        return counts
+
     def activity_inputs(self, resident_ids, *, author=None):
         """Return only envelope fields. Preserve mailbox order for summary ties."""
         if resident_ids == []:

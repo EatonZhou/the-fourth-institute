@@ -22,6 +22,12 @@ if TYPE_CHECKING:
     from .conversation_stream import ResidentConversationRepository
 
 
+# Both reads join the live Resident as r. Groups contribute only their queue head.
+_QUEUE_IDS = """ARRAY(SELECT m.message_id FROM resident_mailbox m
+                      WHERE m.resident_id = r.resident_id AND m.place = 'queue'
+                      ORDER BY m.position) AS queued_ids"""
+
+
 class ConversationProjection:
     """Each Resident's current work state, activities and queue, and the snapshots that show them with recent messages."""
 
@@ -265,22 +271,20 @@ class ConversationProjection:
             return {}
         with self.state_store.database.read() as connection:
             rows = connection.execute(
-                "SELECT c.resident_id, c.state_json, m.message_id FROM conversation_states c "
+                f"SELECT c.resident_id, c.state_json, {_QUEUE_IDS} FROM conversation_states c "
                 "JOIN residents r USING (resident_id) "
-                "LEFT JOIN resident_mailbox m ON m.resident_id=c.resident_id AND m.place='queue' "
-                "WHERE c.resident_id=ANY(%s) ORDER BY c.resident_id,m.position",
+                "WHERE c.resident_id=ANY(%s) ORDER BY c.resident_id",
                 (selected,),
             ).fetchall()
         activities = {}
         for row in rows:
-            rid = row["resident_id"]
-            if rid not in activities:
-                state = normalized_state(row["state_json"] or {}, strict=False)
-                activities[rid] = {"status": state["work_state"], "work_phase": state.get("work_phase", ""),
-                                   "message_id": state["active_message_id"], "queued_messages": []}
-            activity = activities[rid]
-            if row["message_id"] and activity["status"] in {"queued", "running", "stopping"}:
-                activity["queued_messages"].append({"message_id": row["message_id"]})
+            state = normalized_state(row["state_json"] or {}, strict=False)
+            waiting = row["queued_ids"] if state["work_state"] in {"queued", "running", "stopping"} else ()
+            activities[row["resident_id"]] = {
+                "status": state["work_state"], "work_phase": state.get("work_phase", ""),
+                "message_id": state["active_message_id"],
+                "queued_messages": [{"message_id": mid} for mid in waiting if mid],
+            }
         return activities
 
     def states(self, resident_ids):
@@ -294,16 +298,16 @@ class ConversationProjection:
         return self._states(resident_ids, include_snapshot=True)
 
     @staticmethod
-    def _snapshot_rows(connection, selected):
-        # Probe the (resident, state, updated_at) index once per kind. Compare
-        # only those candidates, before transferring or formatting timestamps.
-        # Keeping the input lookup under the cursor join also skips Residents
-        # with no conversation. A missing live Resident must never get a row.
-        return connection.execute(
-            """
-            SELECT r.resident_id, r.intake_open, c.cursor,
-                   latest.message_id, latest.state, latest.updated_at
-            FROM residents AS r
+    def _state_rows(connection, selected, *, include_snapshot):
+        # The queue IDs retain ordering and validation against the turn and
+        # Send now inputs. Neither the preparation nor the messages are needed.
+        columns = joins = ""
+        params = [selected]
+        if include_snapshot:
+            columns = ", c.cursor, latest.message_id, latest.state, latest.updated_at"
+            params.insert(0, sorted(INPUT_STATES))
+            # Probe the input index once per kind, only for existing conversations.
+            joins = """
             LEFT JOIN conversation_states AS c USING (resident_id)
             LEFT JOIN LATERAL (
                 SELECT candidate.*
@@ -316,9 +320,16 @@ class ConversationProjection:
                 ) AS candidate
                 ORDER BY candidate.updated_at DESC, candidate.message_id COLLATE "C" DESC LIMIT 1
             ) AS latest ON true
+            """
+        return connection.execute(
+            f"""
+            SELECT r.resident_id, r.intake_open, t.execution_id, t.input_message_id,
+                   t.event_cursor, t.progress_json, {_QUEUE_IDS}{columns}
+            FROM residents r
+            LEFT JOIN resident_execution_work t USING (resident_id)
+            {joins}
             WHERE r.resident_id = ANY(%s)
-            """,
-            (sorted(INPUT_STATES), selected),
+            """, params,
         ).fetchall()
 
     def _states(self, resident_ids: Iterable[object], *, include_snapshot: bool) -> dict[str, dict[str, Any]]:
@@ -328,28 +339,13 @@ class ConversationProjection:
         selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
         if not selected:
             return {}
-        with self.state_store.database.read_transaction() as connection:
-            if include_snapshot:
-                rows = self._snapshot_rows(connection, selected)
-            else:
-                rows = connection.execute(
-                    "SELECT resident_id, intake_open FROM residents WHERE resident_id = ANY(%s)",
-                    (selected,),
-                ).fetchall()
-            if not rows:
-                return {}
-            turns = resident_execution_storage.read(connection, selected, content=False)
-            queued = {}
-            for row in connection.execute(
-                "SELECT resident_id, message_id FROM resident_mailbox "
-                "WHERE resident_id = ANY(%s) AND place = 'queue' ORDER BY resident_id, position",
-                (selected,),
-            ).fetchall():
-                queued.setdefault(row["resident_id"], []).append({"user_message_id": row["message_id"]})
-
+        with self.state_store.database.read() as connection:
+            rows = self._state_rows(connection, selected, include_snapshot=include_snapshot)
+        turns = {row["resident_id"]: resident_execution_storage.unpack(row, content=False)
+                 for row in rows if row["execution_id"] is not None}
         requested = {
             job["execution_id"]: job["actor"]
-            for _revision, job in turns.values()
+            for job in turns.values()
             if resident_domain_port.submitted_execution_id(job) and job.get("actor")
             and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job)
             and not job.get("stop_requested_at") and not (job.get("finalization_retry") or {}).get("opened_at")
@@ -365,8 +361,8 @@ class ConversationProjection:
             row = by_id.get(resident_id)
             if row is None:
                 continue
-            job = turns.get(resident_id, (0, {}))[1]
-            job["queue"] = queued.get(resident_id, [])
+            job = turns.get(resident_id, {})
+            job["queue"] = [{"user_message_id": mid} for mid in row["queued_ids"]]
             intake = "closed" if row["intake_open"] is False else "open"
             job["intake_state"] = intake
             state = resident_domain_port.conversation_state(

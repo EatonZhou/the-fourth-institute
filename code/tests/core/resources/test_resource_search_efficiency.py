@@ -78,6 +78,36 @@ def test_single_pass_input_exact_id_precedes_filters_and_denied_rows_do_not_fill
     assert [r['title'] for r in result['resources']] == ['title 03', 'title 05']
 
 
+def test_late_exact_id_discards_text_scores_even_if_filtered_or_denied():
+    target = 'skill_0123456789ab'
+    rows = [record('skill_1123456789ab', target), {**record(), 'search_terms': ['other']},
+            record('skill_2123456789ab', target)]
+    scores = {}
+    query = ResourceQuery(q=target)
+    assert search.filter_query_candidates(iter(rows), query, scores=scores) == [rows[1]]
+    assert scores == {id(rows[1]): 1000}
+    policy = Mock()
+    policy.readable_ids.return_value = {rows[0]['resource_id'], rows[2]['resource_id']}
+    assert search.query_records(rows, query, access_policy=policy)['total'] == 0
+    scores = {}
+    archived = ResourceQuery.from_kwargs({'q': target, 'statuses': ['archived']})
+    assert search.filter_query_candidates(iter(rows), archived, scores=scores) == []
+    assert not scores
+
+
+def test_out_of_range_page_counts_without_sorting():
+    class NoTitle(dict):
+        def get(self, key, default=None):
+            assert key != 'title'
+            return super().get(key, default)
+
+    rows = [NoTitle(record(f'skill_{i:012x}')) for i in range(4)]
+    policy = Mock()
+    policy.readable_ids.return_value = {rows[0]['resource_id'], rows[2]['resource_id']}
+    result = search.query_records(rows, ResourceQuery(offset=4), access_policy=policy)
+    assert result['resources'] == [] and result['total'] == 2
+
+
 def test_keyword_exact_score_and_unrequested_metadata_stop_at_the_match():
     class Unused(list):
         def __iter__(self):

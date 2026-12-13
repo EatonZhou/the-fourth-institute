@@ -74,7 +74,10 @@ def list_resident_mailbox_identities(
     ))
     if not requested:
         return []
-    visible = resident_access.visible_resident_records(requested, actor, "portal")
+    return _mailbox_identities(resident_access.visible_resident_records(requested, actor, "portal"))
+
+
+def _mailbox_identities(visible):
     # The account is the route the Resident's session runs on, for every Provider.
     binding_ids = [resident_backend.execution_binding_id(record) for record in visible]
     bindings = resident_backend.session_routes_for_bindings(binding_ids) if binding_ids else {}
@@ -174,7 +177,7 @@ def list_resident_conversation_activity(
             raise ValueError("Conversation page size must be between 1 and 100")
         actor_id = canonical_actor_id(actor)
         repository = resident_conversation_stream.get_repository()
-        residents: list[dict[str, Any]] = []
+        visible = []
         next_token = page_token
         activity: dict[str, str] = {}
         # "清除全部" hides a conversation until its activity passes the clear
@@ -182,28 +185,22 @@ def list_resident_conversation_activity(
         # before their records and summaries are read, so that a page fills
         # with conversations the Mailbox shows (one user had hidden conversations).
         hidden = repository.dismissed_activity(actor_id)
-        # Permission filtering can require several candidate pages for one
-        # response. They share one lazy account build, just like a single page.
-        # Each candidate page groups all of the actor's activity whatever its
-        # size (a large input history took under a second), so read the most a page allows.
-        with shared_account_configuration():
-            for page in repository.iter_actor_activity_pages(
-                actor_id, limit=100, page_token=page_token,
-            ):
-                activity.update(page["activity"])
-                shown = [
-                    resident_id for resident_id, at in page["activity"].items()
-                    if resident_id not in hidden or instant(at) > hidden[resident_id]
-                ]
+        # Candidate pages are already in activity order. Visibility preserves
+        # request order. Resolve session routes only for the rows we will return.
+        for page in repository.iter_actor_activity_pages(actor_id, limit=100, page_token=page_token):
+            activity.update(page["activity"])
+            shown = [
+                rid for rid, at in page["activity"].items()
+                if rid not in hidden or instant(at) > hidden[rid]
+            ]
+            if shown:
                 with resident_lineage.access_snapshot_scope():
-                    residents.extend(list_resident_mailbox_identities(shown, actor_id))
-                next_token = page["next_page_token"]
-                if len(residents) >= size or not next_token:
-                    break
-        order = {resident_id: index for index, resident_id in enumerate(activity)}
-        residents.sort(key=lambda item: order[str(item["resident_id"])])
-        has_more = bool(next_token) or len(residents) > size
-        residents = residents[:size]
+                    visible.extend(resident_access.visible_resident_records(shown, actor_id, "portal"))
+            next_token = page["next_page_token"]
+            if len(visible) >= size or not next_token:
+                break
+        has_more = bool(next_token) or len(visible) > size
+        residents = _mailbox_identities(visible[:size])
         summaries = resident_conversation_projection_domain.conversation_family_summaries(
             [str(item["resident_id"]) for item in residents], actor_id,
         )

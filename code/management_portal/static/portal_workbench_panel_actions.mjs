@@ -28,18 +28,21 @@ export default (function (global) {
       const descriptor = descriptors.get(String(panelId));
       if (!descriptor) return false;
       if (isLayoutLocked() && !canFocusFixedPanel(descriptor.id)) return false;
+      const mobile = global.PortalResponsive?.isMobile?.();
+      const stack = !mobile && findPanel(shellState.model, descriptor.id)?.stack;
+      // No layout, persistence or resize notifications on repeated focus.
+      if (!shellState.hidden.has(descriptor.id) && !descriptor.element.hidden
+          && (descriptor.openSource || shellState.activeOpenTargetPanelId === descriptor.id)
+          && (mobile ? shellState.mobileActivePanelId === descriptor.id
+            : !shellState.collapsed.has(descriptor.id) && stack?.activePanelId === descriptor.id
+              && shellState.focusedStackId === stack.id)) return true;
       shellState.mobileActivePanelId = descriptor.id;
       if (!descriptor.openSource) shellState.activeOpenTargetPanelId = descriptor.id;
       if (shellState.hidden.has(descriptor.id)) return showPanel(descriptor.id);
-      if (global.PortalResponsive?.isMobile?.()) {
-        render("focus-panel");
-        return true;
-      }
-      shellState.collapsed.delete(descriptor.id);
-      const placement = findPanel(shellState.model, descriptor.id);
-      if (placement?.stack) {
-        placement.stack.activePanelId = descriptor.id;
-        shellState.focusedStackId = placement.stack.id;
+      if (!mobile) shellState.collapsed.delete(descriptor.id);
+      if (stack) {
+        stack.activePanelId = descriptor.id;
+        shellState.focusedStackId = stack.id;
       }
       render("focus-panel");
       return true;

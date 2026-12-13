@@ -34,8 +34,8 @@ class ConversationActivity:
     def user_message_counts(self, resident_ids: Sequence[object]) -> dict[str, int]:
         requested = [required_resident_id(item) for item in resident_ids if str(item or "").strip()]
         counts = self.agent_data.chat_user_counts(requested)
-        for entry in self._waiting(requested):
-            counts[entry["resident_id"]] = counts.get(entry["resident_id"], 0) + 1
+        for rid, total in self.state_store.mailboxes.user_message_counts(requested).items():
+            counts[rid] = counts.get(rid, 0) + total
         return counts
 
     def _outcome_activity(self, actor: str) -> dict[str, datetime]:
@@ -107,7 +107,8 @@ class ConversationActivity:
             )).items():
                 engaged[resident_id] = max(engaged[resident_id], at)
         engaged = with_outcomes(engaged, outcomes)
-        known = {resident_id: at for resident_id, at in outcomes.items() if resident_id not in mailbox}
+        known = {rid: iso_time(at) for rid, at in outcomes.items() if rid not in mailbox}
+        excluded = tuple(mailbox)
         if actor_id:
             # Once for all the pages of this listing.
             self.agent_data.bring_chat_current()
@@ -115,7 +116,7 @@ class ConversationActivity:
         while True:
             rows = self.agent_data.chat_actor_activity_page(
                 actor_id, after=after, limit=size + 1,
-                exclude_agent_ids=tuple(mailbox), known_times={key: iso_time(at) for key, at in known.items()},
+                exclude_agent_ids=excluded, known_times=known,
             ) if actor_id else []
             merged = [*((resident_id, instant(at)) for resident_id, at in rows), *(
                 (resident_id, at) for resident_id, at in engaged.items()

@@ -237,34 +237,32 @@ def discover_git_checkouts(
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     checkouts: list[dict[str, Any]] = []
     invalid_markers: list[dict[str, str]] = []
-    visited_roots: set[str] = set()
     seen_checkouts: set[str] = set()
     exclusions = {
         Path(value).expanduser().resolve(strict=False)
         for value in excluded_roots
     }
 
-    for raw_root in roots or DEFAULT_SCAN_ROOTS:
-        root = Path(raw_root).expanduser().resolve(strict=False)
-        root_key = str(root)
-        if (
-            root_key in visited_roots
-            or not root.is_dir()
-            or root in exclusions
-            or not exclusions.isdisjoint(root.parents)
-        ):
+    scan_roots = dict.fromkeys(
+        Path(value).expanduser().resolve(strict=False)
+        for value in (DEFAULT_SCAN_ROOTS if roots is None else roots)
+    )
+    # Each explicit root has its own walk, even inside a normally pruned
+    # directory. Stop the outer walk at that boundary to inspect markers once.
+    boundaries = exclusions | scan_roots.keys()
+    parents = {path.parent for path in boundaries}
+    for root in scan_roots:
+        if root in exclusions or not exclusions.isdisjoint(root.parents) or not root.is_dir():
             continue
-        visited_roots.add(root_key)
-        # The root may be inside an exclusion. Below it, top-down pruning
-        # only needs to match the immediate child against the excluded roots.
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             current = Path(dirpath)
             has_marker = any(name.casefold() == ".git" for group in (dirnames, filenames) for name in group)
+            check_children = current in parents
             dirnames[:] = [
                 name
                 for name in dirnames
                 if name != ".git" and name not in PRUNED_DIR_NAMES and not name.startswith(".nox")
-                and (not exclusions or current / name not in exclusions)
+                and (not check_children or current / name not in boundaries)
             ]
             if not has_marker:
                 continue
@@ -623,7 +621,7 @@ def scan_and_sync_repo_registry(
     groups = group_logical_repos(checkouts)
     report = REPO_REGISTRY.sync(
         groups,
-        merge=functools.partial(_merge_record, project_roots=_project_roots()),
+        merge=functools.partial(_merge_record, project_roots=_project_roots() if groups else []),
         apply=apply,
         scanning=True,
     )

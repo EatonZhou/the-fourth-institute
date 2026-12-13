@@ -15,7 +15,7 @@ export default (() => {
     "bindResponseSourcePaths", "contractResidentId", "currentController", "currentConversationSearch", "els",
     "familyWorkGroups", "draftScope", "historyScope", "inheritanceViewFor", "folds", "messageAfterKey",
     "messageIdentity", "messageInstanceKey", "messageInstanceSelector", "messageListHtml",
-    "messageRenderKey", "messageRole", "messageViewportMeasurable", "normalizeMessageStream", "openImagePreview",
+    "messageRenderKey", "messageRole", "messageViewportMeasurable", "openImagePreview",
     "options", "patchSubagentLive", "preserveRuntimeDisclosureState", "reconcileMessageList",
     "rememberSubagentPlaces", "requestWorkspacePreview", "requireImageEditor", "resetMessageScrollGesture",
     "restoreDraftScope", "revealFinishedSubagents", "runtimeStreamHtml", "state",
@@ -31,7 +31,7 @@ export default (() => {
       bindResponseSourcePaths, contractResidentId, currentController, currentConversationSearch, els,
       familyWorkGroups, draftScope, historyScope, inheritanceViewFor, folds, messageAfterKey,
       messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
-      messageRenderKey, messageRole, messageViewportMeasurable, normalizeMessageStream, openImagePreview,
+      messageRenderKey, messageRole, messageViewportMeasurable, openImagePreview,
       options, patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList,
       rememberSubagentPlaces, requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
       restoreDraftScope, revealFinishedSubagents, runtimeStreamHtml, state,
@@ -321,11 +321,10 @@ export default (() => {
         && previousMessages.length > 0 && items.length > 0 && contextUnchanged
         && els.messages.firstElementChild?.classList.contains("messageList");
       renderContext = context;
-      const renderedStream = normalizeMessageStream(items, { ...options, ...renderOptions });
-      byKey = new Map(renderedStream.messages.map((item) => [
-        messageIdentity(item),
-        item,
-      ]));
+      if (items !== previousMessages || signatures !== previousSignatures) {
+        byKey = new Map();
+        for (const item of items) byKey.set(messageIdentity(item), item);
+      }
       if (scopeChanged) {
         // Another conversation opens at its newest message.
         setFollowing(true);

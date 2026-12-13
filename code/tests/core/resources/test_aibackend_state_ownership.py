@@ -69,6 +69,7 @@ def exercise_backend_store(configured, source, record_property):
         assert backends.by_key(doc["key"]) == doc
         assert backends.ensure(doc["key"], title="Existing scope must survive") == doc
     assert [doc for _, _, doc in source] == backends.backends()
+    assert backends.by_key("account:absent") is None
     record_property("verified_original_records", len(source))
     new = backends.ensure("api:cutover-isolated", title="Isolated backend", grantees=[])
     granted = backends.set_grantees(new["resource_id"], [backends.EVERYONE])
@@ -95,6 +96,10 @@ def exercise_backend_store(configured, source, record_property):
                 f"SELECT revision,document_json FROM {target} WHERE document_id=%s",
                 (rid,),
             ).fetchone() == {"revision": rev, "document_json": doc}
+    assert backends.remove(new["key"]) == new["resource_id"]
+    assert backends.by_key(new["key"]) is None
+    assert backends.remove(new["key"]) == ""
+    assert [doc for _, _, doc in source] == backends.backends()
 
 
 def test_backend_store_preserves_scope_and_revisions(configured, record_property):
@@ -113,4 +118,6 @@ def test_backend_store_preserves_scope_and_revisions(configured, record_property
             },
         )
     ]
+    other = "aibackend_1123456789ab"
+    source.append((other, 25, {**source[0][2], "resource_id": other, "key": "account:fixture-2"}))
     check_backend_round_trip(configured, source, record_property)

@@ -200,6 +200,11 @@ def test_mount_adapter_validation_uses_actual_portal_names():
         assert doc == before
 
 
+def test_exact_search_does_not_replace_missing_tool_child_with_root(service):
+    tool = service.register('tool', FIELDS, actor='alice')
+    assert service.query(q=tool['resource_id'] + '/missing', actor='alice')['total'] == 0
+
+
 def test_search_catalog_and_isa_versioned_update(service):
     from management_portal.resources import isa
     from management_portal.hatg.contracts import InstructionCall, InstructionContext

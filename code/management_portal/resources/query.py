@@ -145,15 +145,25 @@ def filter_query_candidates(
     scores: dict[int, float] | None = None,
 ) -> list[Mapping[str, Any]]:
     """Apply all actor-independent filters after dynamic record projection."""
-    # Only a keyword query needs a second pass for exact ID precedence.
-    if query.q and not isinstance(records, Sequence):
-        records = list(records)
-    exact_resource_id = _exact_resource_id(records, query)
+    # A reusable sequence can find an exact ID before scoring unrelated text.
+    streaming = bool(query.q) and not isinstance(records, Sequence)
+    exact_resource_id = "" if streaming else _exact_resource_id(records, query)
     selected = []
     for record in records:
+        # An exact ID rules out even earlier text matches, including when
+        # the exact record itself fails a filter. Don't buffer the whole input.
+        if streaming and stripped_text(record.get("resource_id")) == query.q:
+            streaming = False
+            exact_resource_id = query.q
+            if scores is not None:
+                for match in selected:
+                    scores.pop(id(match), None)
+            selected.clear()
         if not _matches_query(record, query, exact_resource_id=exact_resource_id):
             continue
-        score = _score(record, query.q) if query.q else 1.0
+        score = 1000.0 if exact_resource_id else 1.0
+        if query.q and not exact_resource_id:
+            score = _score(record, query.q)
         if score <= 0:
             continue
         selected.append(record)
@@ -176,13 +186,14 @@ def query_records(
     must not mutate records between that pass and ranking. Never cache access.
     """
     mark = time.perf_counter()
-    candidates = list(records)
+    candidates = records if isinstance(records, Sequence) else list(records)
     exact_resource_id = _exact_resource_id(candidates, query) if _filtered_scores is None else ""
     access_policy = access_policy or ResourceAccessPolicy()
     readable = access_policy.readable_ids(
         [str(record.get("resource_id") or "") for record in candidates], actor=query.actor,
     )
     total = 0
+    can_fill_page = query.offset < len(candidates)
 
     def ranked():
         nonlocal total
@@ -192,12 +203,13 @@ def query_records(
             if _filtered_scores is not None:
                 score = _filtered_scores.get(id(record), 0.0)
             elif _matches_query(record, query, exact_resource_id=exact_resource_id):
-                score = 1000.0 if exact_address else _score(record, query.q)
+                score = 1000.0 if exact_address or exact_resource_id else _score(record, query.q)
             else:
                 continue
             if score > 0:
                 total += 1
-                yield score, record
+                if can_fill_page:
+                    yield score, record
 
     rank_key = lambda row: (
         -row[0],

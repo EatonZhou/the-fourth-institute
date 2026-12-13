@@ -80,6 +80,11 @@ async function registeredPackageContract(options) {
       ['create', 'automatic', 'initial'], ['connect'], ['restore', 7], ['context', 'initial'], ['show'],
     ], 'package initialization order');
     assert.equal(shows, 1, 'show callback is not reentered on initial focus');
+    let layouts = 0;
+    root.addEventListener("portal:workbench-before-layout", () => { layouts += 1; });
+    assert.equal(wb.focusPanel("automatic"), true);
+    assert.equal(layouts, 0, "reselecting a focused panel preserves its layout");
+    assert.equal(root.querySelector("[data-workbench-reset]"), null, "closed menu waits for first use");
     const ready = { workbenchId: 'lifecycle-workbench', sourcePanelId: 'automatic', event: 'ready', detail: { panelId: 'automatic' } };
     assert.deepEqual(events[0], ready, 'callback receives production ready event');
     assert.deepEqual(domEvents[0], ready, 'actual DOM event receives ready identity');

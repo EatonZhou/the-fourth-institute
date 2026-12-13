@@ -220,9 +220,6 @@ export default (() => {
         if (options.revealInGraph === true || !lineageHatgTargetMatches(chatTarget)) {
           await syncSelectedGraph(chatTarget);
         }
-        if (options.forceView === true) {
-          currentLineageWorkbench()?.focusPanel?.(currentAgentChatPanel()?.instanceId?.() || "chat");
-        }
         return true;
       }
       const switched = rememberChatWorkspaceBeforeSwitch(chatTarget);
@@ -257,10 +254,8 @@ export default (() => {
         writeLastSelection();
         void syncSelectedGraph(chatTarget);
       }
+      // Focus belongs to the click. Never steal it back after a slow response.
       publishConversationSelection(chatTarget);
-      if (options.forceView === true) {
-        currentLineageWorkbench()?.focusPanel?.(currentAgentChatPanel()?.instanceId?.() || "chat");
-      }
       return true;
     }
 

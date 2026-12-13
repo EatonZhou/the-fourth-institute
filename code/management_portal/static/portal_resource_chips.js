@@ -37,6 +37,9 @@
     RESOURCE_ADDRESS_PATTERN,
     ...NAVIGATION_REFERENCE_ROUTES.map(item => `(?:${item.pattern})`),
   ].join("|");
+  // Text addresses always contain an underscore. Navigation aliases may
+  // have a different shape, and HTML entities can encode either kind.
+  const aliasPatterns = NAVIGATION_REFERENCE_ROUTES.map(route => new RegExp(route.pattern));
   const PORTAL_REFERENCE_RE = new RegExp(
     `(^|[^A-Za-z0-9_./\\\\])(${PORTAL_REFERENCE_PATTERN})(?![A-Za-z0-9_])`,
     "g",
@@ -489,6 +492,7 @@
   function linkifyHtml(html) {
     const source = String(html || "");
     if (!source || typeof document === "undefined") return source;
+    if (!/[_&]/.test(source) && !aliasPatterns.some(pattern => pattern.test(source))) return source;
     const template = document.createElement("template");
     template.innerHTML = source;
     linkifyElement(template.content);

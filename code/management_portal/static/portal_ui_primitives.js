@@ -385,24 +385,36 @@
     return ICON_ALIASES[key] || key;
   }
 
-  function iconHtml(name, options = {}) {
-    const key = canonicalIconName(name);
-    const html = ICONS[key] || "";
-    if (!html || !options.className) return html;
-    const classes = String(options.className)
+  function iconClasses(className) {
+    return String(className || "")
       .split(/\s+/)
       .map(value => value.replace(/[^a-zA-Z0-9_-]/g, ""))
       .filter(Boolean)
       .join(" ");
+  }
+
+  function iconHtml(name, options = {}) {
+    const html = ICONS[canonicalIconName(name)];
+    if (typeof html !== "string") return "";
+    const classes = iconClasses(options.className);
     return classes
       ? html.replace('class="portalIcon"', `class="portalIcon ${classes}"`)
       : html;
   }
 
+  // Cache only catalog shapes. Each caller owns a fresh node and its classes.
+  const iconShapes = new Map();
   function createIcon(name, className = "") {
-    const template = document.createElement("template");
-    template.innerHTML = iconHtml(name, { className });
-    const svg = template.content.firstElementChild;
+    const key = canonicalIconName(name);
+    if (typeof ICONS[key] !== "string") return null;
+    if (!iconShapes.has(key)) {
+      const template = document.createElement("template");
+      template.innerHTML = ICONS[key];
+      iconShapes.set(key, template.content.firstElementChild);
+    }
+    const svg = iconShapes.get(key).cloneNode(true);
+    const classes = iconClasses(className);
+    if (classes) svg.setAttribute("class", "portalIcon " + classes);
     return svg;
   }
 

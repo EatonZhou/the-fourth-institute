@@ -52,34 +52,20 @@ def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
             parsed = service.parse_address(query.q)
         except ValueError:
             parsed = None
-        if parsed is not None and parsed.value == query.q.strip("/"):
-            if parsed.resource_type == "mailbox_todo":
-                return query_records((), query, exact_address=True)
-            if parsed.resource_type not in enabled_types:
+        if parsed is not None:
+            if parsed.resource_type == "mailbox_todo" or parsed.resource_type not in enabled_types:
                 return query_records((), query, exact_address=True)
             try:
-                if parsed.resource_type == "tool":
+                if parsed.resource_type == "tool" and not parsed.suffix:
                     from .providers.tool import ToolRegistryProjection
                     record = service.get(parsed.root_id, actor=query.actor)
-                    return query_records((ToolRegistryProjection().project(record, adapter="resource_registry"),),
-                                         query, exact_address=True)
-                reference = service.reference(
-                    parsed.value,
-                    actor=query.actor,
-                )
+                    reference = ToolRegistryProjection().project(record, adapter="resource_registry")
+                else:
+                    # reference parses the address itself. Keep literal percent escapes intact.
+                    reference = service.reference(query.q, actor=query.actor)
             except (KeyError, FileNotFoundError):
-                return query_records(
-                    (),
-                    query,
-                    exact_address=True,
-
-                )
-            return query_records(
-                (reference,),
-                query,
-                exact_address=True,
-
-            )
+                return query_records((), query, exact_address=True)
+            return query_records((reference,), query, exact_address=True)
     # Private Todos are discovered only with an explicit owner scope, even in
     # open permission mode; broad catalog queries never expose their snippets.
     if not query.resource_types:
