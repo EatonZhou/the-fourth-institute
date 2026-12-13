@@ -41,7 +41,7 @@ def native(request, tmp_path, monkeypatch):
     adapter = tfi_release_platform_windows if platform == "win32" else tfi_release_platform_macos
     directory = tmp_path / "definitions"
     monkeypatch.setattr(units, "sys", SimpleNamespace(platform=platform))
-    monkeypatch.setattr(instance_services, "platform_name", lambda: "windows" if platform == "win32" else "macos")
+    monkeypatch.setattr("management_common.instance_service_definitions.sys", units.sys)
     monkeypatch.setattr(instance_services, "definition_directory", lambda instance: directory)
     control = FakeControl(directory, adapter.unit_path)
     monkeypatch.setattr(instance_services, "controller", lambda instance: control)

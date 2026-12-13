@@ -11,6 +11,7 @@ from management_common.database.time import instant, iso_time, decode_times
 from management_common.state.registry import ObjectKind, Reading, StateDeclaration, Table
 
 from .derived_rows import RULES
+from .errors import ProjectionError
 
 STATE = StateDeclaration(
     references=RULES,
@@ -113,7 +114,6 @@ def manifest(connection, row, revision=None):
     revision = row['revision'] if revision is None else revision
     page = connection.execute('SELECT title,description,html,path,updated_at,manifest,panels,application,build,project_ids FROM versions WHERE app_id=%s AND revision=%s', (app_id,revision)).fetchone()
     if page is None:
-        from .store import ProjectionError
         raise ProjectionError('projection.revision', '工作台修订不存在', 404)
     bindings = {r['alias']: {'lineage_id': r['lineage_id'], 'residents': {}, 'events': {}}
                 for r in connection.execute('SELECT alias,lineage_id FROM bindings WHERE app_id=%s AND revision=%s ORDER BY alias', (app_id,revision))}
@@ -149,7 +149,6 @@ def directory_manifests(connection, rows, *, catalog):
     for row in rows:
         page = by_id.get(row['id'])
         if page is None:
-            from .store import ProjectionError
             raise ProjectionError('projection.revision', '工作台修订不存在', 404)
         del page['app_id']
         bindings = {}

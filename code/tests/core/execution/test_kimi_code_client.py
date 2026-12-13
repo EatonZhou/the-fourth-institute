@@ -35,7 +35,7 @@ class KimiCodeClientTest(unittest.TestCase):
             ],
         )
         events = []
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             result = client.resume_turn(session_id="s", prompt_id="prompt-1", event_callback=events.append)
         self.assertEqual(result.response, "complete answer")
         items = [e["params"]["item"] for e in events if e["method"] == "item/completed"]
@@ -87,7 +87,7 @@ class KimiCodeClientTest(unittest.TestCase):
         ], self.events_root)
         events = []
 
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             with self.assertRaisesRegex(KimiCodeTurnFailed, "without a final response"):
                 client.run_turn(
                     session_id="session-empty", prompt="hello", tools=[],
@@ -112,7 +112,7 @@ class KimiCodeClientTest(unittest.TestCase):
             {"type": "turn.ended", "payload": {"agentId": "main", "turnId": 1, "reason": "completed"}},
         ]
 
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             result = client.run_turn(session_id="session-streamed", prompt="hello", tools=[])
 
         self.assertEqual(result.response, "current streamed answer")
@@ -135,7 +135,7 @@ class KimiCodeClientTest(unittest.TestCase):
         ], self.events_root)
         events = []
         client.live_frames = live_answer('done')
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             result = client.run_turn(
                 session_id="session-one", prompt="hello", tools=[],
                 event_callback=events.append,
@@ -240,7 +240,7 @@ class KimiCodeClientTest(unittest.TestCase):
         ])
 
         client.live_frames = live_answer('done')
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             result = client.run_turn(
                 session_id=session_id,
                 prompt="hello",
@@ -281,7 +281,7 @@ class KimiCodeClientTest(unittest.TestCase):
         ], self.events_root)
 
         client.live_frames = live_answer('finished')
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             result = client.run_turn(
                 session_id="session_test-policy",
                 prompt="inspect",
@@ -309,7 +309,7 @@ class KimiCodeClientTest(unittest.TestCase):
             _snapshot(seq=0, busy=False),
             _snapshot(seq=4, busy=False, reason="completed", messages=[message, answer]),
         ], self.events_root, [message, answer])
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             with self.assertRaisesRegex(KimiCodeTurnFailed, "live event stream"):
                 client.run_turn(session_id="s", prompt="hello", tools=[])
         self.assertFalse(any(path.endswith("/messages") for _, path, _ in client.requests))
@@ -330,7 +330,7 @@ class KimiCodeClientTest(unittest.TestCase):
             (2, {"type": "turn.step.interrupted", "message": "Model not set"}),
         ])
 
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             with self.assertRaisesRegex(KimiCodeTurnFailed, "Model not set"):
                 client.run_turn(
                     session_id=session_id,
@@ -398,7 +398,7 @@ class KimiCodeClientTest(unittest.TestCase):
         events: list[dict] = []
 
         client.live_frames = live_answer('live only')
-        with mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+        with mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
             result = client.run_turn(
                 session_id=session_id,
                 prompt="inspect",

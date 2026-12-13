@@ -14,7 +14,7 @@ from management_portal.execution.contracts import (
     ExecutionRequest, ExecutionTurnSettingsControl, SessionOptions,
 )
 from management_portal.execution.scheduler.service import Scheduler
-from management_portal.hatg import routing, socket_rpc
+from management_portal.hatg import routing, socket_rpc, socket_server
 from management_portal.hatg.contracts import InstructionContext
 from tests.support.hatg_isa_kernel_test_support import fake, kernel, scheduler_call  # noqa: F401
 from management_portal.execution.prompt.agent_prompt_context import portal_system_instructions
@@ -66,7 +66,7 @@ def test_unreadable_owner_bytes_keep_original_receipt_queryable(kernel, fake, mo
     def send(encoded):
         payload = json.loads(encoded)
         sent.append(payload)
-        socket_rpc.serve(payload["params"], payload["id"], replies.append,
+        socket_server.serve(payload["params"], payload["id"], replies.append,
                          owner="execution", verified_caller="alice")
 
     connection.sendall.side_effect = send

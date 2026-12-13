@@ -13,7 +13,8 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from . import inline, temporary
+from . import inline
+from .credential_terms import MAX_SECONDS, LoanRefused, credential, party_key, valid_seconds
 from .engine import Grants
 from .engine.model import Entry, PERMIT
 from .engine.store import Store, new_entry_id
@@ -71,13 +72,13 @@ def authorize(
 
     if resident_id == issuer:
         raise ValueError("不能给自己签发临时凭证")
-    if temporary._party(resident_id) == temporary._party(issuer):
+    if party_key(resident_id) == party_key(issuer):
         raise ValueError("个人 AMA 的 Resident 与其主人是同一身份，主人的权限它已经拥有，不能在两者之间签发临时凭证")
 
     from management_common.state import deletions
     deletions.lock_identity(connection, resident_id)
     if deletions.get(connection, "resident", resident_id):
-        raise temporary.LoanRefused("已删除的 Resident 不能获得授权")
+        raise LoanRefused("已删除的 Resident 不能获得授权")
     previous = store.user_authorizations(connection, resident_id, message_id)
     if any(
         row["issuer"] != issuer
@@ -89,7 +90,7 @@ def authorize(
         or row["lifetime_seconds"] != expires_in_seconds
         for row in previous
     ):
-        raise temporary.LoanRefused("原授权的来源或权限方案已变化，不能重新签发")
+        raise LoanRefused("原授权的来源或权限方案已变化，不能重新签发")
 
     loans = {
         loan.entry_id: loan
@@ -144,20 +145,20 @@ def authorize(
             or (loan.p, loan.a, loan.r, loan.issued_by) != (resident_id, row["a_node"], row["r_node"], issuer)
             or loan.message_id != expected_message_id
         ):
-            raise temporary.LoanRefused("原授权凭证已失效，不能凭同一条消息重新签发")
+            raise LoanRefused("原授权凭证已失效，不能凭同一条消息重新签发")
 
     if grants is not None:
         for a, resource in to_check:
             if a not in scheme.trees["A"].nodes:
                 if allow_invalid_a_refusal:
-                    raise temporary.LoanRefused(f"签发者 {issuer} 对 {resource} 没有 {a}，不能签发")
+                    raise LoanRefused(f"签发者 {issuer} 对 {resource} 没有 {a}，不能签发")
                 raise ValueError(f"{a} 不是 A 树的节点")
             if not grants.decide(
                 scheme.trees["A"].element_path(a),
                 resource_paths.get(resource) or scheme.trees["R"].element_path(resource),
                 now,
             ).allowed:
-                raise temporary.LoanRefused(f"签发者 {issuer} 对 {resource} 没有 {a}，不能签发")
+                raise LoanRefused(f"签发者 {issuer} 对 {resource} 没有 {a}，不能签发")
 
     authorization_id = previous[0]["authorization_id"] if previous else "authorization_" + uuid4().hex
     activated: list[Entry] = []
@@ -184,7 +185,7 @@ def authorize(
             recorded[(entry.a, entry.r)] = {"credential_id": entry.entry_id}
 
     result = [
-        temporary.credential(loans[recorded[(a, resource)]["credential_id"]])
+        credential(loans[recorded[(a, resource)]["credential_id"]])
         for a, resource in requests
         if (a, resource) in recorded
     ]
@@ -223,7 +224,7 @@ def request(
     ):
         raise ValueError("需要当前执行输入的完整来源证明")
     if expires_in_seconds is not None:
-        temporary._seconds(expires_in_seconds)
+        valid_seconds(expires_in_seconds)
     requests = validate_requests(credentials, allow_empty=False)
     for a, _resource in requests:
         if a not in scheme.trees["A"].nodes:
@@ -232,7 +233,7 @@ def request(
     store = engine.store
     with store.transaction(connection) as connection:
         inline.lock(connection, bound_input_message_id)
-        lasting = temporary.MAX_SECONDS if expires_in_seconds is None else temporary._seconds(expires_in_seconds)
+        lasting = MAX_SECONDS if expires_in_seconds is None else valid_seconds(expires_in_seconds)
         bound_message_id = bound_input_message_id if expires_in_seconds is None else ""
 
         def activate(to_authorize: list[tuple[str, str]], now: float) -> list[Entry]:

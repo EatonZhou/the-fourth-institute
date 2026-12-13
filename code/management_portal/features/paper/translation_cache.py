@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.tasks.attempts import current_attempt
 from . import job_records
-from .task_queue import enqueue
+from .task_admission import enqueue
 from management_portal.features.paper.reader_annotations import _canonical, Conflict
 
 DDL = '''
@@ -128,10 +128,9 @@ class TranslationCache:
         if error is None and (not isinstance(result, str) or not result or len(result.encode()) > 256 * 1024):
             raise ValueError('bounded successful translation required')
         with self.database.transaction() as db:
-            from .job_ownership import OwnershipLost
             try:
                 job_records.lock_attempt(db, token)
-            except OwnershipLost as exc:
+            except job_records.OwnershipLost as exc:
                 raise Conflict('expired or superseded lease') from exc
             if token["kind"] != "paper-translation" or token["task_id"] != task_id:
                 raise Conflict("wrong translation lease")

@@ -24,7 +24,7 @@ from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, chi
 @pytest.mark.parametrize('failure', ['observation', 'guard'])
 def test_native_release_closes_every_pin_despite_retained_error(tmp_path, monkeypatch, failure):
     """清理一项失败仍释放其余父侧句柄，未知原生回执保留待重试。"""
-    from management_common import lifetime_execution_lease as lease; from management_common.process import runtime as process_runtime
+    from management_common import lifetime_execution_lease as lease; from management_common.process import native as process_runtime
     monkeypatch.setattr(lease, 'instance_runtime_root', lambda: tmp_path)
     armed = [False]
     original_lock = lease.file_lock.lock_stream

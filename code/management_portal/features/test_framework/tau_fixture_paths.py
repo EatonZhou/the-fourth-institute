@@ -8,7 +8,7 @@ from pathlib import Path
 
 from management_portal.runtime.shared_state import atomic_replace_json
 from management_common.file.permissions import assert_private_directory
-from management_common.directory.paths import remove_path
+from management_common.owned_path_deletion import remove_path
 
 
 def fixture_root(root: Path) -> Path:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
-from .core import HARNESS_FEATURES
+from .features import HARNESS_FEATURES
 from .policy_table import HarnessPolicyParameters
 
 

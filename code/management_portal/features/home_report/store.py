@@ -16,18 +16,16 @@ import uuid
 from io import BytesIO
 from zipfile import ZipFile, BadZipFile
 from contextlib import contextmanager, nullcontext
-from pathlib import Path
 
-from management_common.portal.paths import path as portal_path
 from management_portal.features.home_report.report import build_report, reauthorize
 from management_portal.features.home_report.quality import bind, quality, correction
 from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.resources.registry_store import get_registry_store
 
-COLLECTION = "report"
-ORIGINS = "report_origin"
-EXPLANATIONS = "report_explanation"
-IDENTITY = re.compile(r"report_[0-9a-f]{12}")
+from .report_reader import (
+    COLLECTION, EXPLANATIONS, IDENTITY, ORIGINS, ReportReader,
+    require_permission as require_permission, revision_number,
+)
 
 
 def authored_package_required():
@@ -40,39 +38,9 @@ def authored_package_required():
     )
 
 
-def require_permission(actor, instruction, resource_id):
-    from management_portal import permission_system
-    parameter = "address" if instruction == "ReadResource" else "resource_id"
-    if not actor or resource_id not in permission_system.permitted_ids(actor, instruction, parameter, [resource_id]):
-        raise PermissionError("无权访问此汇报")
-
-
-def revision_number(value):
-    if isinstance(value, bool) or not re.fullmatch(r"[1-9][0-9]{0,8}", str(value)):
-        raise ValueError("汇报版本必须是正整数")
-    return int(value)
-
-
-class ReportStore:
-    def __init__(self, *, registry=None, root=None, authorize=None, read=None):
-        self.registry = registry or get_registry_store()
-        self.root = Path(root) if root is not None else portal_path("features") / "home-reports"
-        self.authorize = authorize or require_permission
-        self.read = read
-
-    @staticmethod
-    def origin_id(actor, key):
-        if not actor or not isinstance(key, str) or not re.fullmatch(r"home-message/v1:[a-f0-9]{64}|home-request/v1:[a-f0-9-]{32,36}", key):
-            raise ValueError("需要稳定的origin_key")
-        return hashlib.sha256(json.dumps([actor, key], ensure_ascii=False).encode()).hexdigest()
-
+class ReportStore(ReportReader):
     def origin(self, actor, key):
-        binding = self.registry.get(ORIGINS, self.origin_id(actor, key))
-        if not binding:
-            raise FileNotFoundError("此请求尚未生成持久汇报")
-        if self.registry.get(COLLECTION,binding['report_id']) is None:
-            from management_portal.resources.errors import ResourceOperationError
-            raise ResourceOperationError('report.deleted','此请求的汇报已删除；新汇报需要新的请求',410)
+        binding = self.origin_binding(actor, key)
         return self.response(binding["report_id"], actor, binding["revision"])
 
     def reopen_origin(self, payload, actor):
@@ -98,14 +66,6 @@ class ReportStore:
                 raise FileNotFoundError('汇报已删除')
             yield writer
 
-    def directory(self, identifier):
-        if not IDENTITY.fullmatch(str(identifier)):
-            raise ValueError("汇报ID无效")
-        path = self.root / identifier
-        if path.is_symlink() or self.root.is_symlink():
-            raise PermissionError("汇报目录不能是符号链接")
-        return path
-
     @contextmanager
     def lock(self, identifier):
         # Cross-process lock outside the asset subtree also serializes deletion.
@@ -114,28 +74,6 @@ class ReportStore:
         locks.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (locks / identifier).open("a+b") as stream, lock_stream(stream):
             yield
-
-    def record(self, identifier):
-        self.directory(identifier)
-        record = self.registry.get(COLLECTION, identifier)
-        if not record:
-            raise FileNotFoundError("汇报不存在或已删除")
-        return record
-
-    def get(self, identifier, actor, revision=None):
-        record = self.record(identifier)
-        self.authorize(actor, "ReadResource", identifier)
-        number = revision_number(record["revision"] if revision is None else revision)
-        stored = record["revisions"].get(str(number))
-        if stored is None:
-            raise FileNotFoundError("汇报版本不存在")
-        snapshot = copy.deepcopy(stored["report"])
-        if snapshot.get('content_kind') == 'explanation':
-            from management_portal.features.home_report.explanations import load
-            load(snapshot['explanation_target'], actor)
-        else:
-            reauthorize(snapshot, actor=actor, read=self.read)
-        return record, number, snapshot
 
     @staticmethod
     def require_template(snapshot):
@@ -154,7 +92,7 @@ class ReportStore:
             return {**snapshot, 'report_id': identifier, 'revision': number, 'latest_revision': record['revision'],
                     'reference': self.reference(identifier, number, snapshot),
                     'exports': self.exports(identifier, number, snapshot)}
-        from management_portal.features.home_report.persistent_media import PersistentMedia
+        from management_portal.features.home_report.media_bundles import PersistentMedia
         from management_portal.features.home_report.review import status
         return {**snapshot, "report_id": identifier, "revision": number, "latest_revision": record["revision"],
                 "reference": self.reference(identifier, number, snapshot),
@@ -296,10 +234,10 @@ class ReportStore:
             raise ResourceVersionConflict("来源已改变，请重新核对后保存")
         imported = None
         if payload.get("import_job"):
-            from management_portal.features.home_report.persistent_media import import_candidate
+            from management_portal.features.home_report.media_bundles import import_candidate
             imported = import_candidate(payload["import_job"], snapshot, actor, read=self.read)
         elif snapshot.get('content_kind') != 'explanation':
-            from management_portal.features.home_report.persistent_media import discover_candidate
+            from management_portal.features.home_report.media_bundles import discover_candidate
             imported = discover_candidate(snapshot,actor,read=self.read)
         with self.writer(identifier, creating=True) as writer:
             existing = self.registry.get(COLLECTION, identifier)
@@ -320,7 +258,7 @@ class ReportStore:
             record['directories'] = [{'path':stored_location(self.directory(identifier)), 'owner_id':identifier}]
             record['directory'] = {'owner_id':identifier}
             if imported:
-                from management_portal.features.home_report.persistent_media import install_import
+                from management_portal.features.home_report.media_bundles import install_import
                 try:
                     install_import(self, identifier, 1, imported, version=snapshot['version'])
                 except (OSError,ValueError):
@@ -432,7 +370,7 @@ class ReportStore:
         from management_portal.features.home_report.media import FILES
         matched = re.fullmatch(r'(low|medium|high)-(.+)', name)
         if matched and matched[2] in FILES:
-            from management_portal.features.home_report.persistent_media import PersistentMedia
+            from management_portal.features.home_report.media_bundles import PersistentMedia
             return PersistentMedia(self).file(identifier, number, matched[2], actor, quality=matched[1])
         types = {"report.json": "application/json", "report.html": "text/html; charset=utf-8", "report.md": "text/markdown; charset=utf-8",
                  "slides.pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
@@ -448,7 +386,7 @@ class ReportStore:
             return path, types[name]
         if name not in FILES:
             raise FileNotFoundError("汇报资产不存在")
-        from management_portal.features.home_report.persistent_media import PersistentMedia
+        from management_portal.features.home_report.media_bundles import PersistentMedia
         return PersistentMedia(self).file(identifier, number, name, actor)
 
     @staticmethod

@@ -9,9 +9,11 @@ from management_common.directory.retention import RetentionStore, utc_now
 from management_common.directory.paths import cleanup_location, cleanup_path
 from management_common.portal.database import _database_schema
 
+from . import application_build
+from .application_build import register_build as register_build
+
 
 def reconcile(connection, *, now=None, deleted_hashes=()):
-    from .application_build import _artifact_root
     store = RetentionStore()
     store.queue.lock(connection)
     now = now or utc_now()
@@ -23,8 +25,8 @@ def reconcile(connection, *, now=None, deleted_hashes=()):
         build = row['build']
         if row['revision'] in {row['current'], row['current'] - 1, row['published']}:
             if build.get('status') == 'ready':
-                protected.add(cleanup_location(_artifact_root() / build['artifact_hash']))
-    deleted = {cleanup_location(_artifact_root() / digest) for digest in deleted_hashes}
+                protected.add(cleanup_location(application_build._artifact_root() / build['artifact_hash']))
+    deleted = {cleanup_location(application_build._artifact_root() / digest) for digest in deleted_hashes}
     artifacts = connection.execute(f"SELECT * FROM {store.table} WHERE category='workbench_build' FOR UPDATE").fetchall()
     for row in artifacts:
         location = row['location']
@@ -36,18 +38,3 @@ def reconcile(connection, *, now=None, deleted_hashes=()):
         elif row['eligible_at'] is None:
             connection.execute(f'UPDATE {store.table} SET eligible_at=%s WHERE location=%s',
                                (now + timedelta(days=7), location))
-
-
-def register_build(digest, *, connection, now=None):
-    from .application_build import _artifact_root
-    store = RetentionStore()
-    now = now or utc_now()
-    store.queue.lock(connection)
-    location = cleanup_location(_artifact_root() / digest)
-    exists = connection.execute(f'SELECT 1 FROM {store.table} WHERE location=%s', (location,)).fetchone()
-    store.declare(_artifact_root() / digest, category='workbench_build', owner_id='build:' + digest,
-                  created_at=now, connection=connection)
-    # An uncommitted build has no app reference; its staging lease lasts 7 days.
-    if not exists:
-        connection.execute(f'UPDATE {store.table} SET eligible_at=%s WHERE location=%s',
-                           (now + timedelta(days=7), location))

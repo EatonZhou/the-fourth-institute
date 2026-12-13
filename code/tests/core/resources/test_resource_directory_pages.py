@@ -152,11 +152,11 @@ def test_workspace_current_state_on_every_page(directory_workspace, monkeypatch,
     else:
         from management_portal import permission_system
         from management_portal.society_service.lineage import access_policy as lineage_access_policy
-        from management_portal.permission_system import temporary
+        from management_portal.permission_system import personal_ama
         from tests.support.permission_test_support import install_domain_test_backend
         install_domain_test_backend(monkeypatch)
         monkeypatch.setattr(permission_system.active(), 'current', lambda: (None, None, None), raising=False)
-        monkeypatch.setattr(temporary, 'delegated_ids', lambda *a, **k: set())
+        monkeypatch.setattr(personal_ama, 'delegated_ids', lambda *a, **k: set())
         monkeypatch.setattr(lineage_access_policy, 'personal_folders',
                             lambda: [(str(w.root), 'lineage_aaaaaaaaaaaa', 'other-owner')])
     with pytest.raises((KeyError, FileNotFoundError, PermissionError, ValueError)):
@@ -230,8 +230,8 @@ def test_resident_current_lifecycle_and_privacy(folders, monkeypatch, change):
             value['attributes']['personal_owner_id'] = 'someone-else'
         return value
     index.get_resource.side_effect = record
-    from management_portal.permission_system import temporary
-    monkeypatch.setattr(temporary, 'delegated_ids', lambda *a, **k: set())
+    from management_portal.permission_system import personal_ama
+    monkeypatch.setattr(personal_ama, 'delegated_ids', lambda *a, **k: set())
     with pytest.raises((KeyError, FileNotFoundError, PermissionError, ValueError)):
         service.list_files(RESIDENT + '/file', actor='alice', cursor=first['next_cursor'])
 

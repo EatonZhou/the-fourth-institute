@@ -6,12 +6,10 @@ Its initialization actions are consumed only by the independent installer.
 
 from management_common.feature_contributions import contributions
 from copy import deepcopy
-import json
-import re
 
-# Releases carry the Portal System Lineage under this ID; installers bind
-# deployment.system_workflow to it. Distribution modules share this one value.
-SYSTEM = 'lineage_ed619225d417'
+from .lineage_options import SYSTEM
+from .release_inputs import normalize_snapshot
+
 SCHEMA = 'tfi.release-feature-states'
 SWITCH_KEYS = {'system:request-timing:enabled': 'model_request_timing'}
 
@@ -76,31 +74,6 @@ def catalog(source=None):
             if not events or len(aliases) > 1:
                 item['mapping_error'] = 'Flow has no unique supported event-source enable mapping'
     return {'schema': SCHEMA, 'features': list(by_id.values())}
-
-
-def normalize_snapshot(snapshot):
-    """Save a single map for new configs/runs; never mutate historical records."""
-    value = deepcopy(snapshot)
-    if 'resource_lineage_options' in value:
-        from .lineage_options import normalize_preferences
-        value['resource_lineage_options'] = normalize_preferences(value['resource_lineage_options'])
-    from .native_switches import FIELD, minimal_site_config
-    if FIELD in value:
-        value[FIELD] = minimal_site_config(value[FIELD])
-    retired = {'optional_features', 'categories', 'projects_page', 'test_view',
-               'legacy_mandatory_content', 'feature_states_origin'}
-    if retired.intersection(value):
-        raise ValueError('Convert the saved release selection before using it with this package')
-    states = value.setdefault('feature_states', {})
-    if not isinstance(states, dict):
-        raise ValueError('feature_states must be an object')
-    for identity, state in states.items():
-        if not isinstance(identity, str) or not re.fullmatch(r'[a-z][a-z0-9_:.-]{0,127}', identity) or not isinstance(state, dict) or set(state) - {'included','default_enabled'}:
-            raise ValueError('Invalid feature state')
-        if any(state.get(key) is not None and type(state[key]) is not bool for key in ('included','default_enabled')):
-            raise ValueError('Feature included/default_enabled must be boolean or null')
-        states[identity] = {'included': state.get('included'), 'default_enabled': state.get('default_enabled')}
-    return value
 
 
 def structural_requirements(snapshot):

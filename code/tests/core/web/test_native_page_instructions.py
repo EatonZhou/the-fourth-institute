@@ -9,7 +9,7 @@ from management_portal.workbench.page_instructions import DECLARATIONS as WORKBE
 from management_portal.features.home_report.explanation_instructions import DECLARATIONS as REPORT_PAGES
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import InstructionKernel
-from management_portal.hatg import page_admission, socket_rpc
+from management_portal.hatg import page_admission, socket_rpc, socket_server
 from management_portal.hatg.store import ExecutionStore
 from management_portal.resources import isa as resource_isa
 from management_portal.web import http_auth, web_isa
@@ -221,7 +221,7 @@ def test_session_admission_is_scoped_and_never_round_trips():
         page_admission.require(decl, call, InstructionContext.from_payload(params["context"]))
     for context in (params["context"], dict(params["context"], page_access="session")):
         replies = []
-        socket_rpc.serve({**params, "context": context}, "request", replies.append, owner="web", verified_caller="alice")
+        socket_server.serve({**params, "context": context}, "request", replies.append, owner="web", verified_caller="alice")
         assert replies[0]["error"]["code"] == "instruction.forbidden"
 
 
@@ -251,7 +251,7 @@ def test_resource_rpc_checks_principal_again_and_does_not_grant_session(monkeypa
     monkeypatch.setattr(routing, "kernel_for", lambda owner, required=False: kernel)
     def receive(payload, authenticated):
         replies = []
-        socket_rpc.serve(payload, "id", replies.append, owner="resource", verified_caller=authenticated)
+        socket_server.serve(payload, "id", replies.append, owner="resource", verified_caller=authenticated)
         return replies[0]
     assert receive(params, actor)["result"]["status"] == "committed"
     assert receive(params, "other")["error"]["code"] == "instruction.forbidden"

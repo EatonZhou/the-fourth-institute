@@ -19,7 +19,7 @@ import pytest
 from management_common.portal import paths as portal_paths
 from management_portal.execution.accounts import setup as setup; from management_portal.execution.providers import updates as updates
 from management_portal.hatg.contracts import InstructionError
-from management_portal.execution.providers import service_units as units
+from management_portal.execution.providers import service_units as units, unit_control
 
 REAL_RUN = subprocess.run
 
@@ -95,7 +95,7 @@ def control(monkeypatch, tmp_path):
             assert "claude_code_daemon" in " ".join(args)
         return subprocess.CompletedProcess(args, 0, stdout="2.1.288 (Claude Code)" if args[0] != "systemctl" else "", stderr="")
 
-    monkeypatch.setattr(units.subprocess, "run", run)
+    monkeypatch.setattr(unit_control.subprocess, "run", run)
     yield state
     assert real_provider_links() == links
 
@@ -221,9 +221,9 @@ def test_concurrent_first_start_installs_and_starts_once(control):
 def test_native_first_start_prepares_daemon_before_start(control, monkeypatch, platform):
     # A native distribution may have an SDK without a packaged daemon. First
     # onboarding must use the same package/validation owner as standard install.
-    monkeypatch.setattr(units, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(unit_control, "sys", SimpleNamespace(platform=platform))
     install = Mock(side_effect=lambda **kwargs: units._define("claude-code"))
-    monkeypatch.setattr(units, "_install_claude_backend", install)
+    monkeypatch.setattr(updates, "_install_claude_backend", install)
     start = control.service.start
 
     def start_after_install(*names):
@@ -238,7 +238,7 @@ def test_native_first_start_prepares_daemon_before_start(control, monkeypatch, p
 
 
 def test_shared_kimi_first_start_is_owned_and_idempotent(control, monkeypatch):
-    monkeypatch.setattr(units, '_install_claude_backend', Mock(side_effect=AssertionError('Kimi must not install Claude')))
+    monkeypatch.setattr(updates, '_install_claude_backend', Mock(side_effect=AssertionError('Kimi must not install Claude')))
     units.start_kimi_service()
     units.start_kimi_service()
     assert control.service.active == {'tfi-fixture-kimi-code.service'}
@@ -348,7 +348,7 @@ def test_start_failure_is_retryable_and_does_not_queue(control, check, monkeypat
             raise subprocess.CalledProcessError(1, args, output="private service details")
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(units, "_run", fail)
+    monkeypatch.setattr(unit_control, "_run", fail)
     with pytest.raises(InstructionError) as error:
         setup.check(inv)
     assert error.value.details["reason"] == "account.service_start_failed"
@@ -379,18 +379,18 @@ def test_real_import_package_is_repeatable_after_install_failure(control, monkey
     python = control.sdk / "bin/python"
     python.unlink()
     python.symlink_to(sys.executable)
-    control_run = units.subprocess.run
+    control_run = unit_control.subprocess.run
 
     def run(args, **kwargs):
         return control_run(args, **kwargs) if args[0] == "systemctl" else REAL_RUN(args, **kwargs)
 
-    monkeypatch.setattr(units.subprocess, "run", run)
+    monkeypatch.setattr(unit_control.subprocess, "run", run)
     install = units.install_claude_unit
     if first_unit_failure:
-        monkeypatch.setattr(units, "install_claude_unit", Mock(side_effect=OSError("fixture unit failure")))
+        monkeypatch.setattr(unit_control, "install_claude_unit", Mock(side_effect=OSError("fixture unit failure")))
         with pytest.raises(OSError, match="fixture unit failure"):
             units.install_claude_backend(app_server_only=True)
-        monkeypatch.setattr(units, "install_claude_unit", install)
+        monkeypatch.setattr(unit_control, "install_claude_unit", install)
     else:
         units.install_claude_backend(app_server_only=True)
     units.install_claude_backend(app_server_only=True)

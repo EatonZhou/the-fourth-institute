@@ -16,6 +16,7 @@ from urllib.request import urlopen
 
 from management_common.antigravity_platform import platform_key
 from management_portal.execution.providers import updates as updates
+from .runtime_paths import antigravity_binary as binary_path
 from management_portal.execution.native.transport import NativeAgentUnavailable
 
 VERSION = "1.5.18"
@@ -52,10 +53,6 @@ def latest_distribution():
             or not re.fullmatch(r"[0-9a-f]{128}", str(item.get("sha512", "")))):
         raise ValueError("Invalid official Antigravity release manifest")
     return item
-
-
-def binary_path(root):
-    return root / ("agy.exe" if sys.platform == "win32" else "agy")
 
 
 def protect_installation(root):

@@ -2,11 +2,7 @@
 
 from management_common.resource.lifecycle import LifecycleStore
 from management_portal.hatg.contracts import InstructionError
-
-
-def delete_script_run(identifier, scope_id):
-    from management_portal.society_service import get_society_service
-    get_society_service().lineage.delete_scoped_script_run(identifier, scope_id)
+from .tau_fixtures import delete_script_run as delete_script_run
 
 
 def finish_run(run_id):

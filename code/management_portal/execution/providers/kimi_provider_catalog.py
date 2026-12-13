@@ -33,7 +33,7 @@ def catalog(account):
                 "context_windows": {name: int(model.get("max_context_size") or 32768)
                                     for name, model in entries.items()}}
     if account["kind"] == "service":
-        from .kimi_code_server import model_catalog
+        from .kimi_settings import model_catalog
         return model_catalog()
     entry = profile(account)
     models = AIProviderRegistry.harness_models(entry)

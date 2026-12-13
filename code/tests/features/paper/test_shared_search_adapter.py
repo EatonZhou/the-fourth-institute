@@ -306,7 +306,7 @@ def test_failed_cancellation_still_removes_frozen_input(surface_jobs, monkeypatc
         return original(worker, step, service)
     monkeypatch.setattr(cleanup_rpc, 'dispatch', unavailable)
     with attempt_scope(attempt), pytest.raises(RuntimeError, match='SocietyService unavailable'):
-        deletions.run_cleanup(attempt['task_id'], attempt['payload'])
+        cleanup_rpc.run_cleanup(attempt['task_id'], attempt['payload'])
     with store.database().transaction() as connection:
         assert store.finish(connection, attempt, delay=1, error='SocietyService unavailable')
     assert jobs.getter(job['search_id']) is None

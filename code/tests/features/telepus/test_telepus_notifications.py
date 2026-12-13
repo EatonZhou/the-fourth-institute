@@ -32,14 +32,14 @@ def test_defaults_command_and_self_admin_permissions(reminder, monkeypatch):
     r = reminder
     assert r.notices.preferences(ACTOR) == {'mention': False, 'question': False}
     from management_portal.features.telepus import portal_client, weixin_binding
-    from management_portal.features.telepus import watchboard as telepus
+    from management_portal.features.telepus import contact_access
     from management_portal import permission_system
     monkeypatch.setattr(weixin_binding, 'WeixinBinding', lambda: r.binding)
     def client(channel):
         assert channel == 'weixin'
         return r.portal
     monkeypatch.setattr(portal_client, 'PortalClient', client)
-    monkeypatch.setattr(telepus, '_contact_user', lambda name, **kw: name)
+    monkeypatch.setattr(contact_access, 'contact_user', lambda name, **kw: name)
     monkeypatch.setattr(permission_system, 'user_category', lambda actor: 'portal_admin' if actor == 'admin' else 'user')
     assert settings(ACTOR, changes={'mention': True})['mention']
     with pytest.raises(PermissionError):

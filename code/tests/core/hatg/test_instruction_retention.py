@@ -243,16 +243,16 @@ def test_recovery_release_rpc_preserves_caller_assertion_and_key(store, monkeypa
     :design-point:
     """
     from types import SimpleNamespace
-    from management_portal.hatg import routing, socket_rpc
+    from management_portal.hatg import routing, socket_server
     ident = completed(store, "effect-rpc", recovery_key="effect:1")
     monkeypatch.setattr(routing, "kernel_for", lambda *a, **k: SimpleNamespace(store=store))
     params = {"context": InstructionContext("alice", "lineage", recovery_key="effect:1").to_payload(),
               "recovery_release": {"key": "effect:1", "instruction_ids": [ident]}}
     replies = []
-    socket_rpc.serve(params, "ack", replies.append, owner="execution", verified_caller="bob")
+    socket_server.serve(params, "ack", replies.append, owner="execution", verified_caller="bob")
     assert not replies[-1]["ok"]
     assert store.prune(now=AFTER) == 0
-    socket_rpc.serve(params, "ack", replies.append, owner="execution", verified_caller="alice")
+    socket_server.serve(params, "ack", replies.append, owner="execution", verified_caller="alice")
     assert replies[-1]["result"]["released"] == 1
     assert store.prune(now=AFTER) == 1
 

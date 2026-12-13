@@ -15,7 +15,8 @@ from copy import deepcopy
 from psycopg.types.json import Jsonb
 from management_common.tasks.attempts import attempt_scope
 from management_common.tasks.store import current_attempt
-from .job_ownership import OwnershipLost
+from .job_records import OwnershipLost
+from .state_schema import database as state_database
 from .reader_annotations import Conflict
 from . import job_records
 from management_portal.features.paper.translation_cache import TranslationCache
@@ -422,8 +423,7 @@ def cancel_task(task_id, payload):
 
 
 def expire_task(task_id, payload, reason):
-    from .state_store import database
-    with database().transaction() as db:
+    with state_database().transaction() as db:
         row = db.execute("SELECT cache_key FROM reader_translation_tasks WHERE task_id=%s", (task_id,)).fetchone()
         if not row:
             return
@@ -436,7 +436,6 @@ def expire_task(task_id, payload, reason):
             if attempt is None:
                 return
         if (attempt["kind"], attempt["task_id"]) != (kind, task_id):
-            from .job_ownership import OwnershipLost
             raise OwnershipLost("Wrong translation expiry attempt")
         job_records.lock_attempt(db, attempt)
         job_records.change(db, "translation", task_id, {"status": "error", "error": str(reason)})

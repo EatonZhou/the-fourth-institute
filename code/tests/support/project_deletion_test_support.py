@@ -78,7 +78,7 @@ def isolated_cleanup_worker(monkeypatch):
         assert attempt is not None
         try:
             with attempt_scope(attempt):
-                deletions.run_cleanup(cause, attempt['payload'])
+                cleanup_rpc.run_cleanup(cause, attempt['payload'])
         except Exception as exc:
             with tasks.database().transaction() as conn:
                 assert tasks.finish(conn, attempt, delay=0.001, error=str(exc))

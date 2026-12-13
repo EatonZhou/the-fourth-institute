@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import re
-import secrets
 import time
 from datetime import date
 from pathlib import Path
@@ -19,6 +18,7 @@ from urllib.parse import quote, unquote
 
 import yaml
 
+from management_portal.resources.text_publication import write_text_atomic as _write_text_atomic
 from management_common.filesystem_paths import filesystem_path, logical_path
 from management_common.knowledge.metadata import document_metaness
 from management_common.knowledge.resource_types import MUTABLE_RESOURCE_TYPES
@@ -149,26 +149,6 @@ def _set_frontmatter_kb_id(text: str, kb_id: str) -> str:
             lines.insert(insert_at, f"{indent}kb_id: {kb_id}{newline}")
             return bom + "".join(lines)
     return f"{bom}---{newline}kb_id: {kb_id}{newline}---{newline}{newline}{clean.lstrip()}"
-
-
-def _write_text_atomic(path: Path, text: str, *, exclusive=False) -> None:
-    mode = None if exclusive else filesystem_path(path).stat().st_mode & 0o7777
-    temporary = path.with_name(
-        f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
-    )
-    try:
-        from management_common.file.permissions import prepare_atomic_permissions
-        with filesystem_path(temporary).open("x", encoding="utf-8") as stream:
-            if mode is not None:
-                prepare_atomic_permissions(temporary, path, mode)
-            stream.write(text)
-        from management_portal.resources.content_changes import publish_staged_file
-        publish_staged_file(temporary, path, exclusive=exclusive)
-    finally:
-        try:
-            filesystem_path(temporary).unlink()
-        except FileNotFoundError:
-            pass
 
 
 def _raw_knowledge_entries() -> tuple[list[dict], list[Path]]:

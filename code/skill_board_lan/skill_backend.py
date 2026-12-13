@@ -653,11 +653,11 @@ def _save_address_text_locked(address, text, *, actor, expected_version):
     if expected_version is not None and str(expected_version).strip() != current:
         return 409, {"error": "Skill 已被其他修改更新；请重新加载后再保存", "current_version": current}
     before = path.read_text(encoding="utf-8")
-    from knowledge_board_lan.knowledge_backend import _write_text_atomic
+    from management_portal.resources.text_publication import write_text_atomic
     from management_portal.resources.content_changes import file_change_batch
     with file_change_batch(skill_id):
         record_text_change(address, path, before, body)
-        _write_text_atomic(path, body)
+        write_text_atomic(path, body)
     _MD_CACHE.pop(str(path.resolve()), None)
     return 200, {
         "ok": True,

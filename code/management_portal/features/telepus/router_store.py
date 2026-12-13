@@ -123,8 +123,7 @@ def _install_schema(pid, dsn, schema):
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ("portal:schema:" + schema,))
         conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
         if not conn.execute("SELECT to_regclass(current_schema() || '.meta')").fetchone()[0]:
-            from .notifications import DDL as NOTIFICATION_DDL
-            from .weixin_store import init_tables, install_route_notifications
+            from .weixin_schema import NOTIFICATION_DDL, init_tables, install_route_notifications
 
             conn.executescript(SCHEMA_DDL)
             init_tables(conn)

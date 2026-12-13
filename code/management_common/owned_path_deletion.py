@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 from uuid import uuid4
 
 from . import secure_paths as fs
@@ -22,6 +23,24 @@ from .portal.database import portal_database
 
 
 from .directory.deletion_schema import initialize_owned_deletion_schema
+
+
+def remove_path(path: Path, *, identity=None) -> None:
+    """Delete directory entries relative to pinned, non-following ancestors.
+
+    Identity claims include durable recovery even if the public name is gone.
+    Without a claim, delete the current tree through pinned parent handles.
+    """
+    if identity is not None:
+        OwnedPathDeletionStore().remove(path, identity)
+        return
+    path = lexical_path(path)
+    try:
+        with fs.open_directory(path.parent) as parent:
+            validate_removal(path)
+            _remove_entry(parent, path.name, identity=identity)
+    except FileNotFoundError:
+        return
 
 
 def _identity(info):
@@ -146,9 +165,9 @@ class OwnedPathDeletionStore:
         reservation, including the claimed path's descendants and ancestors.
         Hold the registration lock across observation and filesystem effect.
         """
-        from .directory.cleanup_store import get_directory_cleanup_store
+        from .directory.claims import DirectoryClaims
         from .directory.paths import overlaps
-        queue = get_directory_cleanup_store()
+        queue = DirectoryClaims()
         with self.db.read() as conn:
             rows = conn.execute(f'SELECT location,identity FROM {self.table} ORDER BY claim_id').fetchall()
         errors = []

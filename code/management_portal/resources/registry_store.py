@@ -17,8 +17,8 @@ from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
-from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
-from . import content_directories, repo_store, discovery_store, live_source_store, projection_release_store, registration_control_store, lifecycle_record_store
+from .registry_directory_records import COLLECTIONS, GUARD_CONDITION as GUARD_CONDITION
+from . import content_directories, repo_records, discovery_store, live_source_store, projection_release_store, registration_control_store, lifecycle_record_store
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry"
@@ -39,7 +39,7 @@ def _encode(document: Mapping[str, Any]) -> str:
 _COLLECTION_TABLES = {
     'aibackend': 'aibackend_records',
     **dict.fromkeys(content_directories.KINDS, content_directories.TABLE),
-    'repo': repo_store.TABLE,
+    'repo': repo_records.TABLE,
     **dict.fromkeys(discovery_store.KINDS, discovery_store.TABLE),
     **dict.fromkeys(live_source_store.KINDS, live_source_store.TABLE),
     **dict.fromkeys(projection_release_store.KINDS, projection_release_store.TABLE),
@@ -86,7 +86,7 @@ def initialize_current_owner_tables(connection, schema):
     from .registry_import import create_record_table
     create_record_table(connection, schema, "aibackend","aibackend_records")
     content_directories.initialize(connection, schema)
-    repo_store.initialize(connection, schema)
+    repo_records.initialize(connection, schema)
     discovery_store.initialize(connection, schema)
     live_source_store.initialize(connection, schema)
     projection_release_store.initialize(connection, schema)
@@ -212,7 +212,7 @@ class RegistryWriter:
         if collection in content_directories.KINDS:
             content_directories.validate(document, collection=collection)
         elif collection == 'repo':
-            repo_store.validate(document)
+            repo_records.validate(document)
         elif collection in discovery_store.KINDS:
             discovery_store.validate(document)
         elif collection in lifecycle_record_store.KINDS:
@@ -370,7 +370,7 @@ class RegistryStore:
                 if not projected:
                     initialize_current_owner_tables(connection, self.database.schema)
                 from management_common.state.registry import StateDeclaration, install_notifications
-                from .state_declaration import REGISTRY_REVISION
+                from .state_inventory import REGISTRY_REVISION
                 install_notifications(connection, [StateDeclaration("resource-registry", notifications=(REGISTRY_REVISION,))])
             self._ready = True
 

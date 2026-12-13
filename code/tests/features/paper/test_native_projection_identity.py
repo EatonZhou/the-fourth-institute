@@ -288,7 +288,10 @@ def test_promote_published_projection_preserves_identity_and_is_not_personal(ent
         "bindings": {"main": {"lineage_id": MAIN, "residents": {"facade": RESIDENT}}}}, "alice")
     store.publish(app_id, "alice", app["revision"])
     monkeypatch.setattr(service, "check_bindings", lambda *_: None)
-    monkeypatch.setattr(native, "activation_report", lambda app, actor: {"ready": True})
+    monkeypatch.setattr(
+        "management_portal.workbench.binding_validation.activation_report",
+        lambda app, actor, *, read_graph: {"ready": True},
+    )
     monkeypatch.setattr(store, "authorized", type(store).authorized)
     assert store.list("bob") == []
     payload = {"expected_revision": app["revision"], "activate_builtin": True, "builtin": "development", "previous_app_id": ""}

@@ -26,6 +26,34 @@ def test_actor_checks_need_an_active_user_or_a_resident():
     assert not is_active_user_or_resident("bob")
 
 
+def test_disabled_account_keeps_tokens_revoked_after_reactivation(isolated_portal_case):
+    """停用账号只撤销该用户的令牌，事务回滚或仅注销会话时保留令牌。"""
+    from management_portal.permission_system.access import identity_store
+    from management_portal.permission_system.access.portal_access_control import PortalAccessStore, PortalCredentialStore
+    from management_portal.permission_system.access.user_enrollment import UserEnrollment, revoke_user_tokens
+
+    identity_store.install()
+    access = PortalAccessStore()
+    enrollment = UserEnrollment(access, PortalCredentialStore())
+    for username, digest in (("first-user", "a" * 64), ("other-user", "b" * 64)):
+        access.upsert_user(username, actor="portal", status="active")
+        enrollment.create_token(username, digest)
+
+    access.upsert_user("first-user", actor="portal", revoke_sessions=True, revoke_personal_tokens=False)
+    assert enrollment.list_tokens("first-user")[0]["status"] == "active"
+    with pytest.raises(RuntimeError, match="rollback"):
+        with access.state.transaction():
+            access.upsert_user("first-user", actor="portal", status="disabled")
+            raise RuntimeError("rollback")
+    assert enrollment.list_tokens("first-user")[0]["status"] == "active"
+
+    access.upsert_user("first-user", actor="portal", status="disabled")
+    access.upsert_user("first-user", actor="portal", status="active")
+    assert enrollment.list_tokens("first-user")[0]["status"] == "revoked"
+    assert enrollment.list_tokens("other-user")[0]["status"] == "active"
+    assert revoke_user_tokens("first-user") == 0
+
+
 @pytest.mark.parametrize("actor", ["bob", RESIDENT_ID])
 def test_users_and_residents_read_when_permission_system_is_off(actor):
     """权限系统关闭时已登录用户与 Resident 可读取普通资源"""

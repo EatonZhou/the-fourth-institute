@@ -383,7 +383,7 @@ class WindowsInstallerTests(unittest.TestCase):
             (platform / "code").mkdir(parents=True)
             instance = load(write_instance(base / "instance", code=platform / "code"))
             directory = instance.root / "runtime/service-units"
-            with code_environment(), patch("management_common.instance_services.platform_name", return_value="windows"):
+            with code_environment(), patch("management_common.instance_service_definitions.sys", SimpleNamespace(platform="win32")):
                 windows.register_services(directory, {instance.service_name("web"):
                                                       windows.manifest_unit_text(instance, "web")})
                 unrelated = directory / "other-installation.json"

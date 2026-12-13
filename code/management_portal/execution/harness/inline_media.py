@@ -8,8 +8,9 @@ import logging
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .core import AgentLoopToolBatch, AgentLoopToolBatchTransform, HarnessFeatureOutcome, capabilities_of
-from .capabilities import INPUT_IMAGE_DETAIL, PORTAL_TOOLS, requires
+from .contracts import AgentLoopToolBatch, AgentLoopToolBatchTransform, HarnessFeatureOutcome, capabilities_of
+from .capability_names import INPUT_IMAGE_DETAIL, PORTAL_TOOLS
+from .requirements import requires
 from .history import bounded_int, serialized_bytes
 
 LOGGER = logging.getLogger(__name__)

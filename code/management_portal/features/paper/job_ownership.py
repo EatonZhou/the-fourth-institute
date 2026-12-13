@@ -1,16 +1,13 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import time
-from . import job_records
 
+from . import job_records
+from .job_records import OwnershipLost
 from . import state_store as store
 
 CONFIRMATION_SECONDS = 15 * 60
 _owner = ContextVar("paper_deep_read_owner", default=None)
-
-
-class OwnershipLost(RuntimeError):
-    pass
 
 
 class TableAdapter:
@@ -51,22 +48,25 @@ def _job_lock(adapter, job_id):
     return adapter.locked()  # File adapters carry the identity in their binding.
 
 
-def current_identity():
+def _current_owner():
     owner = _owner.get()
-    if not owner:
+    if owner is None:
         raise OwnershipLost("Task has no execution owner")
-    return owner[0]
+    return owner
+
+
+def current_identity():
+    return _current_owner()[0]
 
 
 def attempt_token():
-    attempt = _owner.get()[1]
+    _, attempt, _ = _current_owner()
     return f"{attempt['lease_owner']}-{attempt['attempts']}"
 
 
 def metadata():
-    owner = _owner.get()
-    adapter = owner[2] if len(owner) > 2 else TableAdapter()
-    return (adapter.get(owner[0]) or {}).get("resident_handoff") or {}
+    identity, _, adapter = _current_owner()
+    return (adapter.get(identity) or {}).get("resident_handoff") or {}
 
 
 def checkpoint(key, value):
@@ -188,9 +188,8 @@ def fenced_write(job_id):
 
 def worker_write(job_id, patch):
     """Merge a fenced patch while preserving the adapter's execution envelope."""
-    owner = _owner.get()
-    adapter = owner[2] if owner and len(owner) > 2 else TableAdapter()
     with fenced_write(job_id) as job:
+        _, _, adapter = _current_owner()
         patch = dict(patch)
         if "resident_handoff" in patch:
             patch["resident_handoff"] = {**(job.get("resident_handoff") or {}), **patch["resident_handoff"]}

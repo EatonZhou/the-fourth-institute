@@ -2,15 +2,51 @@
 from dataclasses import replace
 from datetime import timedelta
 
+from management_common.directory.dependencies import READINESS
 from management_common.knowledge.resource_types import KNOWLEDGE_TYPES
-from management_common.state.registry import DerivedRows, ObjectKind, Stream, StreamSource, Table
+from management_common.state.derived import Reference
+from management_common.state.registry import (
+    DerivedRows, Notification, ObjectKind, StateDeclaration, Stream, StreamSource, Table,
+)
 from management_common.tasks.kinds import TaskKind, cleanup_kind
-from .state_declaration import STATE as base
+
+
+REGISTRY_REVISION = Notification(
+    "resource_registry.registry_collections",
+    "registry",
+    "collection",
+    ("revision",),
+    "revision",
+)
+
+PROJECT_HINT = Notification("resource_registry.project_registration_records", "project", maintained_by="project_registration_changed")
+WORKSPACE_HINT = Notification("workspace.workspaces", "workspace", "workspace_id",
+                              ("path", "title", "summary", "owner_id", "operation_id", "updated_at", "created_by", "created_for", "created_at"))
+
+
+def install_hint(connection, rule):
+    from management_common.state.registry import install_notifications
+    install_notifications(connection, (StateDeclaration("resource", notifications=(rule,)),))
+
+
+base = StateDeclaration(
+    "resource",
+    tables=(
+        Table("resource_registry.registry_collections", "business", "keep"),
+        Table("resource_registry.deleted_identities", "history", "omit"),
+        Table("workspace.workspaces", "business", "keep"),
+        Table("directory_lifecycle.directory_dependency_state", "runtime", "clear"),
+    ),
+    notifications=(
+        REGISTRY_REVISION,
+        READINESS,
+        WORKSPACE_HINT,
+        PROJECT_HINT,
+    ),
+)
 
 
 CREATIONS = DerivedRows("directory_lifecycle.resource_creations", "resource_id")
-
-from management_common.state.derived import Reference
 
 MOVE_REFERENCES = (
     Reference("directory_lifecycle.moves", "project", "t.owner_id=d.resource_id"),

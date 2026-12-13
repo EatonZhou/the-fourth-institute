@@ -22,7 +22,7 @@ def stop_instance(root, *, application_only=False, timeout=SHUTDOWN_SECONDS, exc
     from management_common.instance.manifest import load
     started = time.monotonic()
     from management_common.instance_control_jobs import supervisor_environment
-    from management_common.instance_services import ON_DEMAND_JOBS, job_unit, owned_units, unit_name
+    from management_common.instance_service_definitions import ON_DEMAND_JOBS, job_unit, owned_units, unit_name
     instance = load(root)
     prefix = instance.service_prefix
     if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", prefix):

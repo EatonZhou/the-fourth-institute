@@ -12,7 +12,7 @@ from pathlib import Path
 from management_portal.hatg.contracts import InstructionError
 from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
 from management_portal.features.test_framework.tau_residents import TAU_ACTOR
-from management_common.directory.paths import remove_path
+from management_common.owned_path_deletion import remove_path
 from management_common.resource.identity import get_resource_type_registry
 
 
@@ -179,6 +179,11 @@ def _closed_test_project_is_absent(resource_id, scope_id):
     return absent is not None and absent(resource_id, TAU_ACTOR)
 
 
+def delete_script_run(identifier, scope_id):
+    from management_portal.society_service import get_society_service
+    get_society_service().lineage.delete_scoped_script_run(identifier, scope_id)
+
+
 def _release_resource_once(resource_id: str, key: str) -> dict | None:
     """Use the lifecycle owner, including when the UI already removed it."""
     from management_portal.hatg import isa_client
@@ -188,7 +193,6 @@ def _release_resource_once(resource_id: str, key: str) -> dict | None:
         remove_upload(resource_id)
         return
     if resource_id.startswith('script_run_'):
-        from .run_cleanup import delete_script_run
         delete_script_run(resource_id, _release_scope_id(resource_id, key))
         return
 

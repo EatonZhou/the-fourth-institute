@@ -15,7 +15,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.process import runtime as runtime
+from management_common.process import native, runtime
 from management_common import _process_windows as windows
 
 
@@ -301,8 +301,8 @@ def test_native_lifetime_uses_process_identity_without_version_gate(tag):
     receipt.pop("version")
     if tag is not None:
         receipt["version"] = tag
-    assert runtime.native_lifetime_alive({**receipt, "platform": "win32"})
-    assert runtime.native_lifetime_alive({**receipt, "namespace": None})
-    assert runtime.native_lifetime_alive({**receipt, "boot": "unknown"})
-    assert runtime.native_lifetime_alive({**receipt, "start": "unknown"})
-    assert not runtime.native_lifetime_alive({**receipt, "start": str(int(receipt["start"]) + 1)})
+    assert native.native_lifetime_alive({**receipt, "platform": "win32"})
+    assert native.native_lifetime_alive({**receipt, "namespace": None})
+    assert native.native_lifetime_alive({**receipt, "boot": "unknown"})
+    assert native.native_lifetime_alive({**receipt, "start": "unknown"})
+    assert not native.native_lifetime_alive({**receipt, "start": str(int(receipt["start"]) + 1)})

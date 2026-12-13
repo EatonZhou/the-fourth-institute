@@ -41,6 +41,7 @@ from itertools import combinations
 from typing import Any
 
 from .engine.model import DENY
+from .fact_projection import FactProjection, creator_owners
 from .scheme.compiler import CompiledScheme
 from .scheme.vocabulary import RECORDS, REGISTERABLE_TYPES
 
@@ -68,13 +69,11 @@ class View:
 
     @classmethod
     def generated(cls, scheme: CompiledScheme, store, facts: Iterable[Any]) -> "View":
-        """The instance ``scheme`` would generate from ``facts`` (live, flattened), computed in memory."""
-        from .facts import Instance
-
-        instance = Instance(scheme, store)
+        """Project the live, flattened facts in memory. The store argument is retained for callers."""
+        projection = FactProjection(scheme)
         active = {fact.id: fact for fact in facts if fact.active}
-        rows = instance.generated(active.values(), instance.creators(active))
-        return cls(scheme, instance.targets(active), dict.fromkeys(rows, False))
+        rows = projection.generated(active.values(), projection.creators(active))
+        return cls(scheme, projection.targets(active), dict.fromkeys(rows, False))
 
     def path(self, tree: str, element: str) -> tuple[str, ...]:
         """Where ``element`` sits: its stored place, else under the tree's default node (as decisions place it)."""
@@ -481,8 +480,6 @@ def _moved_cells(moves, before: View, after: View, p_classes, r_classes, kinds, 
             return True
         key = (id(view), slot.place, principal)
         if key not in caller_places:
-            from .facts import creator_owners
-
             caller = creator_owners(principal)
             fixed = {related: caller[related] for related, paths in slot.place
                      if "$caller" in paths and related in caller}

@@ -423,7 +423,7 @@ class DatabaseSnapshot:
         return output
 
     def export_policies(self):
-        from management_common.state.registry import declarations
+        from management_common.state.catalog import declarations
         return {tuple(table.name.split(".")): table for owner in declarations() for table in owner.tables}
 
     def prepare_references(self, selected, archive):

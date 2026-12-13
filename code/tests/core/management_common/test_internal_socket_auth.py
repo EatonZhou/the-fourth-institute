@@ -13,7 +13,7 @@ import pytest
 
 from management_common.rpc_auth import RpcAuthenticator, request_auth, sign_rpc_auth, rpc_signing_key_file
 from management_portal.execution.transport import ExecutionServiceClient
-from management_portal.hatg import socket_rpc
+from management_portal.hatg import socket_rpc, socket_server
 from management_portal.hatg.contracts import InstructionContext
 from management_portal.society_service.transport import SocietyServiceClient
 
@@ -173,7 +173,7 @@ def receiving_socket(request, tmp_path, monkeypatch):
             seen.append(method)
             return {'ok': True}
         server.dispatch = dispatch
-        server.serve_instruction = lambda params, request_id, write_line, verified_caller: socket_rpc.serve(params, request_id, write_line, owner=owner, verified_caller=verified_caller)
+        server.serve_instruction = lambda params, request_id, write_line, verified_caller: socket_server.serve(params, request_id, write_line, owner=owner, verified_caller=verified_caller)
         thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=.01), daemon=True)
         thread.start()
         def send(params, auth=None, method='instruction.execute'):
@@ -242,7 +242,7 @@ def test_instruction_dispatch_never_trusts_an_unverified_caller(owner):
     """指令分发不信任未经签名验证的调用者"""
     params={'context':InstructionContext(caller='alice',entry='web').to_payload(),'call':{'instruction':'GetUser','arguments':{'username':'alice'}}}
     replies=[]
-    socket_rpc.serve(params,'test',replies.append,owner=owner)
+    socket_server.serve(params,'test',replies.append,owner=owner)
     assert replies[-1]['error']['code'] == 'instruction.forbidden'
 
 

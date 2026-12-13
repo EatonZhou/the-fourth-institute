@@ -5,7 +5,7 @@ from management_common.tasks import store as task_store
 
 from management_common.database.time import epoch_seconds
 from management_common.tasks.attempts import current_attempt
-from . import job_records, state_store
+from . import job_records, state_schema, task_admission
 
 
 def records(paper, kind="", identity="", *, newest_first=True, latest_assets=False):
@@ -25,7 +25,7 @@ def records(paper, kind="", identity="", *, newest_first=True, latest_assets=Fal
         query += f" ORDER BY created_at {order},task_id {order}"
     if identity or latest_assets:
         query += " LIMIT 1"
-    with state_store.database().read() as db:
+    with state_schema.database().read() as db:
         rows = db.execute(query, args).fetchall()
     for row in rows:
         facts, progress = row["payload"], row["progress"]
@@ -78,8 +78,6 @@ RUN_FIELDS = {
 
 
 def save(paper, job):
-    from .task_queue import enqueue
-
     kind, job_id = job["kind"], job["job_id"]
     identity = job.get("attempt_id") or job_id
     attempt = current_attempt()
@@ -87,7 +85,7 @@ def save(paper, job):
         identity = attempt["task_id"]
         if attempt["kind"] != "paper-" + kind:
             raise ValueError("Wrong Paper run kind")
-    with state_store.database().transaction() as db:
+    with state_schema.database().transaction() as db:
         if attempt:
             job_records.lock_attempt(db, attempt)
         old = db.execute(
@@ -107,7 +105,7 @@ def save(paper, job):
             for key in ("created_at_ns", "attempt", "retry_of"):
                 if key in job:
                     facts[key] = job[key]
-            enqueue(
+            task_admission.enqueue(
                 kind,
                 identity,
                 facts,

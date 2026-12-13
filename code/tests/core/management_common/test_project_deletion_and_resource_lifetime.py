@@ -217,7 +217,7 @@ def test_figure_dedupe_stale_metadata_and_scoped_delete(figure_store, monkeypatc
     """相同重绘请求复用在途项，即使元数据很旧也不重投；终态后新建，删除只影响指定项"""
     paper, metadata = figure_store
     launch = Mock(return_value="")
-    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", launch)
+    monkeypatch.setattr("management_portal.features.paper.task_admission.enqueue", launch)
     payload = {"paper_id": paper["id"], "figure_id": "fig-001", "request": "fixture", "source_generated_id": "base"}
     first = paper_figure_jobs.start_figure_draft(payload, "alice")
     second = paper_figure_jobs.start_figure_draft(payload, "alice")

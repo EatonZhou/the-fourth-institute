@@ -7,6 +7,8 @@ from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import read_rows as sql_rows, sync_rows as sql_sync
 from management_common.database.time import encode_times, decode_times
 
+NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board"
+
 STATE = StateDeclaration(
     owner="notice_board",
     tables=(Table("portal_notice.posts", "business", "keep"),
@@ -95,7 +97,6 @@ class NoticeState:
             return self.read_snapshot(connection)
 
     def read_snapshot(self, c):
-        from .backend import NOTICE_BOARD_SCHEMA
         if self.kind=='posts':
             posts = {r['post_id']: {**r,'replies':[]} for r in read_rows(c,'posts')}
             for r in sorted(read_rows(c,'replies'),key=lambda r:r['position']):

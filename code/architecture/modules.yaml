@@ -1675,9 +1675,13 @@ modules:
   - management_portal/resources/content_change_storage.py
   - management_portal/resources/content_directories.py
   - management_portal/resources/content_retention.py
+  - management_portal/resources/creation_dependencies.py
+  - management_portal/resources/creation_files.py
+  - management_portal/resources/directory/deletion_receipts.py
   - management_portal/resources/discovery_store.py
   - management_portal/resources/lifecycle_record_store.py
   - management_portal/resources/live_source_store.py
+  - management_portal/resources/project_deletion_plan.py
   - management_portal/resources/projection_release_store.py
   - management_portal/resources/provider_registry.py
   - management_portal/resources/registration_control_store.py
@@ -1725,6 +1729,7 @@ modules:
   - management_portal/resources/service_reads.py
   - management_portal/resources/society_ports.py
   - management_portal/resources/storage.py
+  - management_portal/resources/text_publication.py
   - management_portal/resources/tool_contracts.py
   - management_portal/resources/tool_store.py
   - management_portal/resources/aibackend_store.py
@@ -2051,6 +2056,7 @@ modules:
   - management_common/relational_rows.py
   - management_common/state/__init__.py
   - management_common/state/audit.py
+  - management_common/state/catalog.py
   - management_common/state/derived.py
   - management_common/state/task_write_audit.py
   - management_common/state/changes.py
@@ -2087,14 +2093,18 @@ modules:
   layer: storage
   code_paths:
   - management_common/cache_retention_lock.py
+  - management_common/directory/claims.py
   - management_common/directory/cleanup_store.py
   - management_common/directory/deletion_schema.py
   - management_common/directory/dependencies.py
+  - management_common/directory/dependency_index.py
   - management_common/directory/links.py
+  - management_common/directory/move_authority.py
   - management_common/directory/move_store.py
   - management_common/directory/paths.py
   - management_common/directory/retention.py
   - management_common/directory/retention_layout.py
+  - management_common/directory/startup.py
   - management_common/disk_accounting.py
   - management_common/file/durability.py
   - management_common/file/lock.py
@@ -2109,6 +2119,7 @@ modules:
   - management_common/resource/lifecycle.py
   - management_common/resource/turn_artifacts.py
   - management_common/secure_paths.py
+  - management_common/upload/chat_metadata.py
   - management_common/upload/layout.py
   - management_common/upload/retention.py
   - management_common/workspace_venv_relocation.py
@@ -2132,6 +2143,7 @@ modules:
   - management_portal/distribution/core_skills.py
   - management_portal/distribution/database.py
   - management_portal/distribution/engineering.py
+  - management_portal/distribution/export_files.py
   - management_portal/distribution/features.py
   - management_portal/distribution/file_scope.py
   - management_portal/distribution/history.py
@@ -2142,7 +2154,9 @@ modules:
   - management_portal/distribution/permissions.py
   - management_portal/distribution/privacy.py
   - management_portal/distribution/projection_dependencies.py
+  - management_portal/distribution/release_inputs.py
   - management_portal/distribution/resource_dependencies.py
+  - management_portal/distribution/run_storage.py
   - management_portal/distribution/sanitize.py
   - management_portal/distribution/seed_initialization.py
   - management_portal/distribution/selection.py
@@ -2268,6 +2282,7 @@ modules:
   - management_portal/hatg/catalog/native_views.py
   - management_portal/hatg/installation_receipts.py
   - management_portal/hatg/page_admission.py
+  - management_portal/hatg/socket_server.py
   - management_portal/state_cleanup_receipts.py
   - management_common/principal/lock.py
   - management_common/actor_identity.py
@@ -2357,9 +2372,11 @@ modules:
   - management_portal/resources/portal.py
   - management_portal/resources/query.py
   - management_portal/resources/registration.py
+  - management_portal/resources/lifecycle_receipts.py
   - management_portal/resources/lifecycle_tasks.py
   - management_portal/resources/registry_directory_records.py
   - management_portal/resources/registry_import.py
+  - management_portal/resources/repo_records.py
   - management_portal/resources/repo_store.py
   - management_portal/resources/registry_store.py
   - management_portal/resources/registry_sync.py
@@ -2927,6 +2944,7 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/execution/accounts/backends.py
+  - management_portal/execution/accounts/login_hooks.py
   - management_portal/execution/state.py
   - management_portal/execution/usage/normalization.py
   - management_portal/execution/scheduler/channels.py
@@ -3003,6 +3021,7 @@ modules:
   responsibility: 按能力声明准备会话、上下文和原生调用，归一事件与中断结果；适配器由通用 Worker 调用。
   instruction_owners: []
   code_paths:
+  - management_portal/execution/providers/activation_watch.py
   - management_portal/execution/providers/antigravity/cli.py
   - management_portal/execution/providers/antigravity/cli_backend.py
   - management_portal/execution/providers/antigravity/history.py
@@ -3015,11 +3034,15 @@ modules:
   - management_portal/execution/providers/jev_provider.py
   - management_portal/execution/providers/kimi/account_login.py
   - management_portal/execution/providers/kimi/runtime_patch.py
+  - management_portal/execution/providers/kimi_http_client.py
+  - management_portal/execution/providers/kimi_settings.py
   - management_portal/execution/providers/model_api/api_catalog.py
   - management_portal/execution/providers/model_api/api_probe.py
+  - management_portal/execution/providers/model_api/kinds.py
   - management_portal/execution/providers/package_cleanup.py
   - management_portal/execution/providers/provider_session_relocation.py
   - management_portal/execution/providers/provider_websocket.py
+  - management_portal/execution/providers/runtime_paths.py
   - management_portal/execution/providers/unit_control.py
   - management_portal/execution/providers/opencode_account_lease.py
   - management_portal/execution/providers/edition.py
@@ -3260,9 +3283,11 @@ modules:
   - management_portal/features/chatroom/declaration.py
   - management_portal/features/projects/declaration.py
   - management_portal/features/projects/map_history.py
+  - management_portal/features/telepus/contact_access.py
   - management_portal/features/telepus/conversation_watch.py
   - management_portal/features/telepus/declaration.py
   - management_portal/features/telepus/notification_retry.py
+  - management_portal/features/telepus/notification_state.py
   - management_portal/features/telepus/outbound_tasks.py
   - management_portal/features/telepus/feature.py
   - management_portal/features/projects/feature.py
@@ -3315,6 +3340,7 @@ modules:
   - management_portal/features/telepus/question_reminder.py
   - management_portal/features/telepus/quote_text.py
   - management_portal/features/telepus/refresh_service.py
+  - management_portal/features/telepus/refresh_workers.py
   - management_portal/features/telepus/router_core.py
   - management_portal/features/telepus/router_service.py
   - management_portal/features/telepus/router_store.py
@@ -3324,6 +3350,7 @@ modules:
   - management_portal/features/telepus/telegram_client.py
   - management_portal/features/telepus/telegram_format.py
   - management_portal/features/telepus/telegram_presentation.py
+  - management_portal/features/telepus/telegram_queue.py
   - management_portal/features/telepus/tool_declarations.py
   - management_portal/features/telepus/tools.py
   - management_portal/features/telepus/waiting.py
@@ -3334,8 +3361,10 @@ modules:
   - management_portal/features/telepus/weixin_format.py
   - management_portal/features/telepus/weixin_http.py
   - management_portal/features/telepus/weixin_quote.py
+  - management_portal/features/telepus/weixin_schema.py
   - management_portal/features/telepus/weixin_service.py
   - management_portal/features/telepus/weixin_store.py
+  - management_portal/features/telepus/weixin_text.py
   - management_portal/resources/mailbox_todos.py
   - management_portal/resources/project_registry.py
   - management_portal/resources/project_rename.py
@@ -3375,10 +3404,13 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/features/paper/declaration.py
+  - management_portal/features/paper/state_schema.py
+  - management_portal/features/paper/task_admission.py
   - management_portal/features/wall/cleanup_tasks.py
   - management_portal/features/wall/declaration.py
   - management_portal/features/paper/job_records.py
   - management_portal/features/paper/run_records.py
+  - management_portal/features/wall/registration.py
   - management_portal/features/wall/schedules.py
   - management_portal/features/wall/job_tasks.py
   - management_portal/features/paper/feature.py
@@ -4154,6 +4186,7 @@ modules:
   - management_common/instance_seed.py
   - management_common/linux_service_accounts.py
   - management_common/portal/state_inventory.py
+  - management_common/process/native.py
   - management_common/release_dependencies.py
   - management_common/state/cleanup_rpc.py
   - management_common/loaded_modules.py
@@ -4202,6 +4235,7 @@ modules:
   - management_common/tfi_release_platform_windows.py
   - management_common/tfi_shutdown.py
   - management_common/tfi_windows_user_services.py
+  - management_common/windows_scm.py
   - management_portal/__init__.py
   - management_portal/distribution/initialization.py
   - management_portal/distribution/seed_site.py
@@ -4343,6 +4377,7 @@ modules:
   responsibility: 管理测试目录、计划、接收冻结和测试执行记录，按应用配置把新任务送入目标 Lineage。
   instruction_owners: []
   code_paths:
+  - management_portal/features/test_framework/executor_launch.py
   - management_portal/features/test_framework/state_inventory.py
   - management_portal/workbench/development_app/tests/feedback-cancel.browser.mjs
   - tests/core/management_common/test_cleanup_service_boundaries.py
@@ -7377,6 +7412,9 @@ modules:
   layer: service
   code_paths:
   - management_portal/permission_system/access/access_audit_store.py
+  - management_portal/permission_system/account_categories.py
+  - management_portal/permission_system/credential_terms.py
+  - management_portal/permission_system/fact_projection.py
   - management_portal/permission_system/state_inventory.py
   - management_portal/permission_system/state_declaration.py
   - management_portal/permission_system/versions.py
@@ -7579,8 +7617,10 @@ modules:
   - management_portal/execution/harness/auto_selection.py
   - management_portal/execution/harness/capabilities.py
   - management_portal/execution/harness/content_recall.py
+  - management_portal/execution/harness/contracts.py
   - management_portal/execution/harness/core.py
   - management_portal/execution/harness/early_compaction.py
+  - management_portal/execution/harness/features.py
   - management_portal/execution/harness/history.py
   - management_portal/execution/harness/inline_media.py
   - management_portal/execution/harness/isa_tool.py
@@ -7591,6 +7631,7 @@ modules:
   - management_portal/execution/harness/policy_table.py
   - management_portal/execution/harness/provider_error_continue.py
   - management_portal/execution/harness/read_dedup.py
+  - management_portal/execution/harness/requirements.py
   - management_portal/execution/harness/retention.py
   - management_portal/execution/harness/reference_index.py
   - management_portal/execution/harness/settings.py
@@ -7638,10 +7679,17 @@ modules:
   title: 页面与工作台宿主
   layer: entry
   code_paths:
+  - management_portal/features/home_report/explanation_package.py
+  - management_portal/features/home_report/media_bundles.py
+  - management_portal/features/home_report/media_state.py
+  - management_portal/features/home_report/report_reader.py
   - management_portal/features/home_report/state_inventory.py
   - management_portal/web/home_changes.py
   - management_portal/web/views/native_agent_lifecycle.py
+  - management_portal/workbench/application_container_control.py
+  - management_portal/workbench/binding_validation.py
   - management_portal/workbench/derived_rows.py
+  - management_portal/workbench/errors.py
   - management_portal/workbench/native_page_isa.py
   - management_portal/workbench/page_instructions.py
   - management_portal/workbench/reading_state.py

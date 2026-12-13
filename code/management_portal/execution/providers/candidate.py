@@ -70,8 +70,8 @@ def _environment(home):
 
 
 def _run(provider, version, script, env, work, check):
-    from .updates import ROOT, ClaudeRuntime, venv_python
-    interpreter = venv_python(ClaudeRuntime().selected_sdk(version)) if provider == "claude" else sys.executable
+    from .runtime_paths import ROOT, selected_claude_sdk, venv_python
+    interpreter = venv_python(selected_claude_sdk(version)) if provider == "claude" else sys.executable
     command = [str(interpreter), str(ROOT / "scripts" / script), provider, str(version.resolve(strict=True))]
     try:
         run_process(command, env=env, cwd=work, check=True,
@@ -83,8 +83,8 @@ def _run(provider, version, script, env, work, check):
 def _validate(provider, root, active, set_stage):
     previous = active.resolve() if active.exists() else root
     if provider == "antigravity":
-        from management_portal.execution.providers.antigravity_runtime import binary_path
-        if not binary_path(previous).is_file():
+        from .runtime_paths import antigravity_binary
+        if not antigravity_binary(previous).is_file():
             previous = root
 
     with phase("interface_validation"), tempfile.TemporaryDirectory(prefix="tfi-probe-") as home:

@@ -10,15 +10,11 @@ from pathlib import Path
 
 from management_portal.society_service.workflow.lineage_workflows import WorkflowBindings
 
-from .store import ProjectionError
+from .errors import ProjectionError
+from .studio_credentials import FLOWS
 from management_common.clock import utc_now_iso
 
 
-FLOWS = {
-    "generate": ("生成投影页面", "设计 Portal 业务内容片段。只交付页面草稿，不修改目标团队、不启动任务、不发布页面。"),
-    "optimize": ("优化投影页面", "在保留绑定与有效业务行为的前提下优化页面。只交付草稿，不修改目标团队、不启动任务、不发布页面。"),
-    "reverse": ("反投影 · 分析流程", "分析页面行为和现有 Lineage，提出最小可审核增量。复用现有成员、Event、Effect 和历史；纯 UI 不进入图。只分析，不执行修改。"),
-}
 ALLOWED = {"CreateResident", "ApplyLineageChanges"}
 PLACEMENT_FIELDS = {"near_resident_id", "placement", "x", "y"}
 COMPONENT_FIELDS = {"kind", "title", "config", "client_key"}
@@ -241,7 +237,7 @@ def _creation_receipt(arguments, result):
 def apply_reverse(service, payload, actor):
     from management_portal.society_service.workflow.lineage_workflows import lineage_graph
 
-    from .service import isa
+    from management_portal.hatg.isa_client import call as isa
 
     job_id = str(payload["job_id"])
     with service.lock(f"generation:{job_id}"):

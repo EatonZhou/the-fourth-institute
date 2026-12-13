@@ -1,7 +1,7 @@
 """Freeze only native binding inputs; the native owner validates semantics."""
 from copy import deepcopy
 
-from .features import SYSTEM
+from .lineage_options import SYSTEM
 
 NAMES = ('pulse', 'architecture_audit')
 FIELD = 'native_switch_site_config'

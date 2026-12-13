@@ -2,6 +2,10 @@
 from copy import deepcopy
 import re
 
+# Releases carry the Portal System Lineage under this ID; installers bind
+# deployment.system_workflow to it. Distribution modules share this one value.
+SYSTEM = 'lineage_ed619225d417'
+
 
 def normalize_preferences(value):
     if not isinstance(value, dict):

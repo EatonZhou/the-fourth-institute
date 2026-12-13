@@ -15,7 +15,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..contracts import ExecutionControlSignal
-from .core import HARNESS_FEATURES, HARNESS_TIMING_AFTER_TOOL_BATCH, HARNESS_TIMING_BEFORE_TURN, AgentLoopProviderEventProcessor, AgentLoopToolBatch, AgentLoopToolBatchProcessor, AgentLoopToolBatchTransform, HarnessFeature, capabilities_of, feature_supports_operation, harness_timing_includes
+from .features import HARNESS_FEATURES
+from .contracts import HARNESS_TIMING_AFTER_TOOL_BATCH, HARNESS_TIMING_BEFORE_TURN, AgentLoopProviderEventProcessor, AgentLoopToolBatch, AgentLoopToolBatchProcessor, AgentLoopToolBatchTransform, HarnessFeature, capabilities_of, feature_supports_operation, harness_timing_includes
 from collections.abc import Mapping
 from .observer import ContextSavingsObserver
 

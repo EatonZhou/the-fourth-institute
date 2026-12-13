@@ -470,7 +470,7 @@ def test_forked_context_cannot_release_parent_lease():
 
 @pytest.mark.parametrize('observation', ['live', 'unknown', 'ended', 'foreign-session'])
 def test_windows_job_receipt_controls_unlocked_holder(monkeypatch, observation):
-    from management_common import _process_windows as windows; from management_common.process import runtime as runtime
+    from management_common import _process_windows as windows
     from management_common.lifetime_execution_lease import execution_lease, inherit_execution_leases, _registry
     from tests.support.process_runtime_test_support import FakeJob
     monkeypatch.setattr(windows, '_session_id', lambda: 4)
@@ -481,7 +481,8 @@ def test_windows_job_receipt_controls_unlocked_holder(monkeypatch, observation):
             raise PermissionError('Job observation unavailable')
         return job
     monkeypatch.setattr(windows.Job, 'open', open_job)
-    monkeypatch.setattr(runtime, 'native_lifetime_alive', windows.lifetime_alive)
+    from management_common.process import native
+    monkeypatch.setattr(native, 'native_lifetime_alive', windows.lifetime_alive)
     shard, _ = _registry('job-test', 'job')
     with execution_lease('job', namespace='job-test'):
         with inherit_execution_leases() as (_, record, paths):
@@ -546,7 +547,10 @@ def test_windows_receipt_precedes_suspended_launch(monkeypatch):
     from management_common.process import runtime as runtime; from management_common import _process_windows as windows
     from management_common.lifetime_execution_lease import execution_lease, _registry
     from tests.support.process_runtime_test_support import FakeJob
+    from management_common.process import native
     monkeypatch.setattr(runtime, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(native, 'sys', runtime.sys)
+    monkeypatch.setattr(native, '_backend', lambda: runtime._backend())
     monkeypatch.setattr(windows, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(runtime, '_backend', lambda: windows)
     monkeypatch.setattr(windows, '_session_id', lambda: 4)
@@ -581,7 +585,7 @@ def test_windows_receipt_precedes_suspended_launch(monkeypatch):
 
 def test_receipt_io_obeys_mandatory_lock_handle_contract(monkeypatch):
     """Emulate mandatory byte-lock I/O: another handle cannot write byte zero."""
-    from management_common.file import lock as file_lock; from management_common.process import runtime as runtime
+    from management_common.file import lock as file_lock
     from management_common.lifetime_execution_lease import execution_lease, inherit_execution_leases
     locked = {}
     original_lock, original_open = file_lock.try_lock_descriptor, Path.open
@@ -611,7 +615,8 @@ def test_receipt_io_obeys_mandatory_lock_handle_contract(monkeypatch):
         return MandatoryStream(stream) if path.suffix == '.lease' else stream
     monkeypatch.setattr(file_lock, 'try_lock_descriptor', lock)
     monkeypatch.setattr(Path, 'open', open_stream)
-    monkeypatch.setattr(runtime, 'native_lifetime_alive', lambda _: False)
+    from management_common.process import native
+    monkeypatch.setattr(native, 'native_lifetime_alive', lambda _: False)
     with execution_lease('mandatory', namespace='native-io'):
         with inherit_execution_leases() as (_, record, _):
             record({'version': 1, 'tree_id': 'planned-job'})
@@ -622,7 +627,10 @@ def test_failed_windows_launch_reclaims_only_confirmed_rollback(monkeypatch, unc
     from types import SimpleNamespace
     from management_common.process import runtime as runtime
     from management_common.lifetime_execution_lease import execution_lease, _registry
+    from management_common.process import native
     monkeypatch.setattr(runtime, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(native, 'sys', runtime.sys)
+    monkeypatch.setattr(native, '_backend', lambda: runtime._backend())
     def spawn(*args, **kwargs):
         if uncertain:
             raise runtime.ProcessCleanupError('rollback unconfirmed')

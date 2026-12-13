@@ -11,7 +11,7 @@ from management_portal.execution.accounts import login as account_login; from ma
 
 @pytest.mark.parametrize("platform,executable", [("linux", "systemctl"), ("darwin", "launchctl"), ("win32", "sc.exe")])
 def test_provider_control_uses_platform_service_owner(monkeypatch, tmp_path, platform, executable):
-    from management_common import portal_service_control; from management_portal.execution.providers import service_units as portal_service_units
+    from management_common import portal_service_control; from management_portal.execution.providers import unit_control as portal_service_units
     calls = []
     def run(command, **kwargs):
         calls.append((command, kwargs))

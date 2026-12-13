@@ -9,9 +9,9 @@ from management_common.feature_contributions import contributions
 
 from . import layout
 from .content import registered_content_path
-from .features import SYSTEM
+from .lineage_options import SYSTEM
 from .sanitize import RESOURCE_ID, ANONYMIZATION
-from .store import digest
+from .release_inputs import digest
 
 BASE_TYPES = {"user", "project", "lineage", "resident", "family", "workspace", "workbench"}
 TEXT_SCOPE_REASON = "Resident must resolve this natural-language scope"
@@ -576,7 +576,7 @@ class _ExportScope:
 
     def _collect_resource_files(self):
         # External files and knowledge are copied once; links never add instances.
-        from .core_skills import canonical_resources
+        from .skill_scope import canonical_resources
         core_resources = canonical_resources()
         for identity in sorted(self.ids - set(self.residents) - set(self.workspaces) - self.projects):
             if identity in self.projection_scope['repositories']:

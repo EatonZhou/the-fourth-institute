@@ -16,6 +16,7 @@ import yaml
 
 from management_common.actor_identity import canonical_actor_id, same_actor
 from management_portal.watchboards import service; from management_portal.features.telepus import watchboard as telepus
+from management_portal.permission_system.access import portal_access_control
 
 
 RESIDENT_ID = "resident_aaaaaaaaaaaa"
@@ -176,7 +177,7 @@ def test_authenticated_users_manage_only_their_own_telepus_contact(application, 
     from management_common.operation.errors import OperationError
 
     application.payload["watchboard"]["view_manifest"] = {"payload": {"layout": "telepus-channels"}}
-    monkeypatch.setattr(telepus, "get_portal_access_store", lambda: SimpleNamespace(user=lambda name: {"username": name, "configured": True, "status": "active"}))
+    monkeypatch.setattr(portal_access_control, 'get_portal_access_store', lambda: SimpleNamespace(user=lambda name: {"username": name, "configured": True, "status": "active"}))
 
     def dashboard(resident_id, actor):
         payload = copy.deepcopy(application.payload)
@@ -231,7 +232,7 @@ def test_telepus_contacts_are_the_rows_the_telegram_router_reads(monkeypatch):
     deleted.parent.mkdir(parents=True, exist_ok=True)
     deleted.write_text(json.dumps({"999999": {"name": "mallory", "portal_actor": "mallory"}}), encoding="utf-8")
     before = deleted.read_bytes()
-    monkeypatch.setattr(telepus, "get_portal_access_store", lambda: SimpleNamespace(user=lambda name: {"username": name, "configured": True, "status": "active"}))
+    monkeypatch.setattr(portal_access_control, 'get_portal_access_store', lambda: SimpleNamespace(user=lambda name: {"username": name, "configured": True, "status": "active"}))
     telepus.bind_contact("alice", "123456")
     telepus.bind_contact("bob", "654321")
     telepus.unbind_contact("bob", "654321")

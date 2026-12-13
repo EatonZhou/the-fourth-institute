@@ -6,27 +6,18 @@ Call terminate_process_tree even after the leader exits to release descendants.
 """
 from __future__ import annotations
 
-import importlib
-import math
 import os
-import re
 import signal
 import subprocess
 import sys
 import threading
 from uuid import uuid4
 
+from .native import _backend
+
 
 class ProcessCleanupError(RuntimeError):
     """Process creation failed and rollback could not prove the tree empty."""
-
-
-def _backend():
-    if sys.platform in {"linux", "darwin"}:
-        return importlib.import_module("management_common._process_posix")
-    if sys.platform == "win32":
-        return importlib.import_module("management_common._process_windows")
-    raise NotImplementedError(f"Unsupported process platform: {sys.platform}")
 
 
 def spawn_options() -> dict:
@@ -68,25 +59,6 @@ def spawn_process(*args, tree_id=None, kill_on_owner_exit=True, **kwargs):
             raise
         process._portal_execution_leases = paths
         return process
-
-
-def native_lifetime_alive(receipt):
-    """Observe a durable native receipt. Unknown identities never prove end."""
-    if not isinstance(receipt, dict) or receipt.get('platform') != sys.platform:
-        return True
-    if sys.platform == 'win32':
-        if not isinstance(receipt.get('tree_id'), str) or type(receipt.get('session')) is not int:
-            return True
-    elif sys.platform == 'darwin':
-        start = receipt.get('start')
-        if type(start) is not float or not math.isfinite(start) or start <= 0:
-            return True
-    elif sys.platform == 'linux':
-        boot, namespace = receipt.get('boot'), receipt.get('namespace')
-        if (not isinstance(boot, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot)
-                or not isinstance(namespace, str) or not re.fullmatch(r'pid:\[\d+\]', namespace)):
-            return True
-    return _backend().lifetime_alive(receipt)
 
 
 def terminate_process_tree(process, timeout=15, force=False, *, tree_id=None):

@@ -9,8 +9,9 @@ from dataclasses import replace
 from typing import Any, Callable
 
 from ..contracts import ExecutionControlSignal
-from .core import AgentLoopProviderEventProcessor, HarnessFeatureOutcome, capabilities_of
-from .capabilities import ACTIVE_TURN_INPUT, NATIVE_TOOL_EVENTS, TURN_REASONING_EFFORT, requires
+from .contracts import AgentLoopProviderEventProcessor, HarnessFeatureOutcome, capabilities_of
+from .capability_names import ACTIVE_TURN_INPUT, NATIVE_TOOL_EVENTS, TURN_REASONING_EFFORT
+from .requirements import requires
 from .history import bounded_int
 from .native_items import approximate_inline_media_bytes, approximate_output_bytes, item_identity, native_tool_item, read_profile, runs_tests, semantic_read_keys, tool_failed
 from ..control_messages import AGENT_HARNESS_RUNTIME_CHECKPOINT_TAG

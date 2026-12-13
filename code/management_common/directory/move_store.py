@@ -8,6 +8,7 @@ dependencies, then enqueues old-directory cleanup.
 from management_common.tasks.schema import ACTIVE
 from contextlib import contextmanager
 from contextvars import ContextVar
+from .move_authority import MoveAuthority, MoveWriterUnavailable, _LOCKED, _COMMITTING
 import hashlib
 import json
 import logging
@@ -18,12 +19,11 @@ from uuid import uuid4
 
 from .cleanup_store import get_directory_cleanup_store
 from .retention import enqueue_directory_cleanup
-from .paths import cleanup_location, cleanup_path, lexical_path, remove_path, validate_removal, rename_directory_no_replace, validate_filename
+from .paths import cleanup_location, cleanup_path, lexical_path, validate_removal, rename_directory_no_replace, validate_filename
+from ..owned_path_deletion import remove_path
 from ..operation.errors import OperationError
 from ..process.observation import process_identity, process_is_alive
 
-_LOCKED = ContextVar('directory_move_locks', default={})
-_COMMITTING = ContextVar('directory_move_registration', default=None)
 _WRITER_PREFIX = 'directory-move-writer-v1:'
 _PARTICIPANTS = {}
 
@@ -31,13 +31,6 @@ _PARTICIPANTS = {}
 def register_move_participant(kind, participant):
     """An installed directory owner supplies select/prepare/verify/finish hooks."""
     _PARTICIPANTS[kind] = participant
-
-
-class MoveWriterUnavailable(OperationError):
-    """The previous writer has not ended, or this execution lost authority."""
-
-    code = 'directory.move_writer_unavailable'
-    http_status = 409
 
 
 def _receipt(purpose):
@@ -143,19 +136,14 @@ def relocate_pending_cleanup(connection, relocate):
             queue.update_paths(connection, row, location, cuts)
 
 
-class DirectoryMoveStore:
+class DirectoryMoveStore(MoveAuthority):
     def __init__(self):
-        self.cleanup = get_directory_cleanup_store()
-        self.database = self.cleanup.database
-        self.table = f'"{self.database.schema}".moves'
+        super().__init__(get_directory_cleanup_store())
 
     def install(self):
         """Install the move journal after the cleanup owner has installed."""
         with self.database.install_schema() as connection:
             initialize_move_schema(connection, self.database.schema)
-
-    def _execution_key(self, operation_id):
-        return self.database.dsn, self.database.schema, operation_id
 
     def _participant_selection(self, row, connection):
         from . import dependencies as deps
@@ -206,61 +194,6 @@ class DirectoryMoveStore:
                 if kind not in _PARTICIPANTS:
                     raise ValueError('Directory move participant is not installed')
                 _PARTICIPANTS[kind].finish(row['operation_id'], connection=connection, read_journal=self.get)
-
-    def _writer(self, operation_id):
-        writer = _LOCKED.get().get(self._execution_key(operation_id))
-        if writer is None:
-            raise MoveWriterUnavailable('Directory move has no owning execution')
-        writer.check_session()
-        return writer
-
-    def _assert_writer(self, operation_id, connection):
-        writer = self._writer(operation_id)
-        if writer.location is not None:
-            row = connection.execute(f'SELECT purpose FROM {self.cleanup.reservations} '
-                'WHERE operation_id=%s AND location=%s', (operation_id, writer.location)).fetchone()
-            if row is None or row['purpose'] != writer.purpose():
-                raise MoveWriterUnavailable('Directory move writer receipt changed')
-        return writer
-
-    def _require_registration_transaction(self, operation, connection):
-        writer = self._assert_writer(operation, connection)
-        row = connection.execute(f'SELECT phase,xmin::text AS tx,pg_current_xact_id()::text AS current_tx '
-                                 f'FROM {self.table} WHERE operation_id=%s', (operation,)).fetchone()
-        # Single moves run their owner callback before the phase update.
-        # Batch moves publish membership just after it, still in that TX.
-        if row and ((row['phase'] == 'files_ready' and _COMMITTING.get() == (writer, row['current_tx']))
-                    or (row['phase'] == 'committed' and writer.registration_tx == row['current_tx']
-                        and row['tx'] == str(int(row['current_tx']) & 0xffffffff))):
-            return
-        raise MoveWriterUnavailable('Identity home change requires its directory move transaction')
-
-    def require_identity_transfer(self, connection, identity, source, target):
-        """A home change enlists in this exact file move and DB transaction."""
-        operations = [op for dsn, schema, op in _LOCKED.get()
-                      if (dsn, schema) == (self.database.dsn, self.database.schema)]
-        if operations:
-            row = connection.execute(f'SELECT operation_id FROM {self.table} WHERE operation_id=ANY(%s) '
-                                     'AND owner_id=%s AND source=%s AND target=%s',
-                                     (operations, identity, cleanup_location(source), cleanup_location(target))).fetchone()
-            if row:
-                return self._require_registration_transaction(row['operation_id'], connection)
-        raise MoveWriterUnavailable('Identity home change requires its directory move transaction')
-
-    def require_identity_move_writer(self, connection, paths):
-        """Only the journal's live writer may re-register an overlapping identity.
-
-        Called under the path lock, in the same transaction as the authority
-        change. A committed reservation survives the physical move and restart.
-        """
-        from . import dependencies
-        from .paths import DirectoryComparison
-        reservations = {entry['object_id'] for path in paths for entry in dependencies.overlaps(
-            connection, path, comparison=DirectoryComparison(), kinds=['reservation'])}
-        if reservations:
-            for row in connection.execute(f'SELECT operation_id FROM {self.table} '
-                    'WHERE operation_id=ANY(%s)', (sorted(reservations),)).fetchall():
-                self._require_registration_transaction(row['operation_id'], connection)
 
     def _check_writer(self, operation_id):
         self._writer(operation_id)  # reject copied/forked execution before using any DB connection

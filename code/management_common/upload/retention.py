@@ -1,6 +1,6 @@
 """Upload writer/consumer hooks and reconciliation of directly removed files."""
 from contextlib import contextmanager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import json
 import os
 import stat
@@ -14,44 +14,7 @@ from ..directory.paths import cleanup_location, lexical_path
 from ..resource.lifecycle import record_allocation
 from ..secure_paths import directory_unchanged, open_child, open_directory, stat_child
 from .layout import payload_parent
-
-
-CHAT_PURPOSE = 'conversation_attachment'
-
-
-def _chat_metadata(directory):
-    try:
-        with open_directory(directory) as parent:
-            fd = open_child(parent, 'meta.json', os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0))
-            with os.fdopen(fd, 'rb') as stream:
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
-                    raise ValueError('Invalid upload metadata')
-                meta = json.loads(stream.read(65537))
-    except FileNotFoundError:
-        return None
-    if not isinstance(meta, dict):
-        raise ValueError('Invalid upload metadata')
-    if meta.get('purpose') != CHAT_PURPOSE:
-        return None
-    if meta.get('upload_id') != directory.name:
-        raise ValueError('Upload handle differs from metadata')
-    # Early flat-layout records sometimes lack created_at. The metadata write
-    # is the earliest observable upload event still available for them.
-    if not meta.get('created_at'):
-        meta['created_at'] = datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()
-    return meta
-
-
-def legacy_chat_registration(row):
-    """Old rows can be selected by Resident deletion before the first hourly pass."""
-    from ..directory.paths import cleanup_path
-    from ..portal.paths import path
-    if row['category'] not in ('object_data', 'unused_upload'):
-        return False
-    directory = cleanup_path(row['location'])
-    return (directory.name.startswith('upload_') and directory.parent == path('uploads')
-            and _chat_metadata(directory) is not None)
+from .chat_metadata import CHAT_PURPOSE, chat_metadata
 
 
 def _queue_chat(directory, store, connection):
@@ -76,7 +39,7 @@ def sweep_chat(root, *, now=None):
     store = RetentionStore()
 
     def eligible(directory, parent):
-        meta = _chat_metadata(directory)
+        meta = chat_metadata(directory)
         if meta is None:
             return False
         stamp = datetime.fromisoformat(meta['created_at'].replace('Z', '+00:00'))
@@ -137,7 +100,7 @@ def created(directory, *, upload_id, created_at, purpose=None, connection=None):
 
 
 def consumed(directory, *, owner_id, connection=None):
-    meta = _chat_metadata(directory)
+    meta = chat_metadata(directory)
     if meta is not None:
         if not meta.get('ready') or RetentionStore().queue.pending_at(directory, connection=connection):
             raise ValueError('Chat attachment is unavailable')
@@ -146,7 +109,7 @@ def consumed(directory, *, owner_id, connection=None):
 
 
 def deleted(directory, *, connection=None):
-    if _chat_metadata(directory) is not None:
+    if chat_metadata(directory) is not None:
         store = RetentionStore()
         with upload_write_lock(directory), (nullcontext(connection) if connection is not None
                                            else store.database.transaction()) as conn:
@@ -251,7 +214,7 @@ def reconcile_missing(root):
                             report['released'] += 1
                             report['missing_directories' if reason == 'directory' else 'missing_payloads'] += 1
                         else:
-                            if _chat_metadata(directory) is not None:
+                            if chat_metadata(directory) is not None:
                                 retention.forget_upload_registration(cleanup_location(directory), connection=connection)
                             report['kept'] += 1
                 except FileExistsError:

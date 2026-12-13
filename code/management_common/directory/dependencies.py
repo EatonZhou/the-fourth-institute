@@ -9,9 +9,8 @@ never repairs or scans owner tables to compensate for missing migration.
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from .paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
-from ..portal.database import _database_schema
-from ..instance.manifest import current_instance
+from .paths import cleanup_location, cleanup_path, DirectoryComparison
+from .dependency_index import available as available, installed, overlaps as overlaps, path_keys, schema
 
 
 from management_common.state.registry import Notification, StateDeclaration, install_notifications
@@ -37,37 +36,9 @@ def rebuilding_index(connection):
         _REBUILD_CONNECTION.reset(token)
 
 
-def schema():
-    return '"' + _database_schema('directory_lifecycle') + '"'
-
-
-def installed(connection):
-    return connection.execute('SELECT to_regclass(%s)',
-        (schema() + '.directory_dependencies',)).fetchone()[0] is not None
-
-
-def available(connection):
-    if not installed(connection):
-        return False
-    row = connection.execute(f'SELECT ready FROM {schema()}.directory_dependency_state WHERE singleton').fetchone()
-    return bool(row and row['ready'])
-
-
 def prepare_write(connection):
     """Version fence: a waiting old structural writer must fail, then retry."""
     connection.execute("SELECT set_config('tfi.directory_dependency_writer','v1',true)")
-
-
-def path_keys(path):
-    # A conservative candidate index, independent of changing native case
-    # flags. Native DirectoryComparison makes the final membership decision.
-    path = lexical_path(path)
-    instance = current_instance()
-    from .paths import FIXED_ARTIFACT_SCOPES
-    roots = {instance.directory(scope) for scope in FIXED_ARTIFACT_SCOPES}
-    ancestors = [cleanup_location(p).casefold() if any(p.is_relative_to(root) for root in roots)
-                 else p.as_posix().casefold() for p in (path, *path.parents)]
-    return ancestors[0], ancestors
 
 
 def retired(connection, identity):
@@ -121,8 +92,8 @@ def require_ready(connection):
 
 
 def _installed_queue(connection):
-    from .cleanup_store import DirectoryCleanupStore
-    queue = DirectoryCleanupStore()
+    from .claims import DirectoryClaims
+    queue = DirectoryClaims()
     if any(connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None
            for table in (queue.tasks, queue.reservations)):
         raise DirectoryDependenciesMissing('Directory claim storage requires installation')
@@ -196,8 +167,8 @@ def replace(connection, kind, object_id, entries, *, registration_paths=None):
     old = {row['location'] for row in connection.execute(
         f'SELECT location FROM {s}.directory_dependencies WHERE kind=%s AND object_id=%s', (kind, object_id)).fetchall()}
     if kind == 'identity' and entries and not rebuilding:
-        from .move_store import DirectoryMoveStore
-        DirectoryMoveStore().require_identity_move_writer(connection,
+        from .move_authority import MoveAuthority
+        MoveAuthority(queue).require_identity_move_writer(connection,
             [*(cleanup_path(location) for location in old), *(path for _, _, path, _ in entries)])
     for _, owner, path, disposition in entries:
         if disposition == 'owned' and retired(connection, owner):
@@ -205,7 +176,7 @@ def replace(connection, kind, object_id, entries, *, registration_paths=None):
         if not rebuilding and disposition != 'claim' and cleanup_location(path) not in old:
             pending = queue.pending_at(path, connection=connection)
             if pending:
-                from .cleanup_store import DirectoryPendingCleanup
+                from .claims import DirectoryPendingCleanup
                 raise DirectoryPendingCleanup(pending[0])
     _write_entries(connection, kind, object_id, entries)
 
@@ -219,19 +190,6 @@ def _write_entries(connection, kind, object_id, entries):
             '(kind,object_id,slot,owner_id,location,path_key,ancestors,disposition) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)',
             (kind, object_id, slot, owner, cleanup_location(path), key, ancestors, disposition))
     connection.execute(f'DELETE FROM {s}.directory_dependency_dirty WHERE kind=%s AND object_id=%s', (kind, object_id))
-
-
-def overlaps(connection, path, *, comparison, kinds=None):
-    key, ancestors = path_keys(path)
-    native = lexical_path(path)
-    legacy_key = native.as_posix().casefold()
-    # Keep in-flight legacy claims discoverable until their owners settle them.
-    if key != legacy_key:
-        ancestors += [item.as_posix().casefold() for item in (native, *native.parents)]
-    rows = connection.execute(f'SELECT * FROM {schema()}.directory_dependencies '
-        'WHERE (path_key=ANY(%s::text[]) OR ancestors @> ARRAY[%s]::text[] OR ancestors @> ARRAY[%s]::text[]) '
-        'AND (%s::text[] IS NULL OR kind=ANY(%s::text[]))', (ancestors, key, legacy_key, kinds, kinds)).fetchall()
-    return [dict(row) for row in rows if comparison.overlaps(path, cleanup_path(row['location']))]
 
 
 def install_source_guard(connection, *, table, kind, key, watched, condition='TRUE'):

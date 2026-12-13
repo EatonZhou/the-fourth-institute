@@ -19,7 +19,7 @@ def after_table(connection, schema, table):
 
 def install_project_notifications(connection, schema):
     from management_common.state.registry import StateDeclaration, install_notifications, physical_name
-    from .state_declaration import PROJECT_HINT
+    from .state_inventory import PROJECT_HINT
     from psycopg import sql
     install_notifications(connection, (StateDeclaration("resource", notifications=(PROJECT_HINT,)),))
     function = sql.Identifier(schema, "project_registration_changed")

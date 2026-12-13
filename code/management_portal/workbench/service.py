@@ -10,7 +10,10 @@ from management_portal.society_service.resident import handoff as resident_hando
 from management_portal.hatg.contracts import InstructionError
 from management_portal.execution.providers.failures import failure_message, is_usage_limit_failure
 from management_portal.resources import get_resource_service
-from .store import builtins, DEFINITION_FIELDS, FAVORITE_SURFACE, IDENTITY, ProjectionError, Store, validate_manifest
+from . import binding_validation
+from .binding_validation import members
+from .errors import ProjectionError
+from .store import builtins, DEFINITION_FIELDS, FAVORITE_SURFACE, IDENTITY, Store, validate_manifest
 
 
 from management_portal.hatg import isa_client
@@ -45,10 +48,6 @@ def bound_lineage_graph(binding: dict, actor: str, *, nodes_only: bool = False) 
         code = "projection.lineage_forbidden" if status == 403 else "projection.lineage_unbound"
         message = "无权访问已绑定的 Lineage" if status == 403 else "已绑定的 Lineage 不存在或已删除"
         raise ProjectionError(code, f"{message}：{lineage_id}；请在工作台设置中检查绑定和访问权限，刷新页面无法修复此绑定", status if status == 403 else 409) from error
-
-
-def members(graph: dict) -> dict[str, dict]:
-    return {node.get("id"): node for node in graph.get("nodes", []) if str(node.get("id") or "").startswith("resident_")}
 
 
 def workbench_record(record: dict) -> dict:
@@ -156,8 +155,9 @@ class ProjectionService:
                 if "main" not in current["bindings"]:
                     raise ProjectionError("projection.lineage_unbound", "启用业务入口前必须确认主 Lineage", 409)
                 self.check_bindings(current["bindings"], actor)
-                from .native import activation_report
-                report = activation_report({**current, "builtin": name}, actor)
+                report = binding_validation.activation_report(
+                    {**current, "builtin": name}, actor, read_graph=bound_lineage_graph
+                )
                 if not report["ready"]:
                     raise ProjectionError("projection.activation_incomplete", "业务迁移未完成：" + "；".join(issue["message"] for issue in report["issues"]), 409)
                 return self.store.activate_builtin(app_id, actor, previous_app_id=str(payload["previous_app_id"]), name=name)
@@ -232,8 +232,7 @@ class ProjectionService:
 
     def initialize(self, name: str, actor: str) -> dict:
         app = self.builtin_application(name, actor)
-        from .native import validate_native_bindings
-        return validate_native_bindings(app, actor)
+        return binding_validation.validate_native_bindings(app, actor, read_graph=bound_lineage_graph)
 
     def require_role(self, app: dict, actor: str, role: str, *, title: str = "", backend: str = "codex", backend_route_id: str = "", settings: dict | None = None) -> tuple[dict, str]:
         from .personal_bindings import personal_scope

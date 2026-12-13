@@ -15,15 +15,12 @@ from urllib.parse import urlencode
 
 from management_common.file.lock import lock_stream
 from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
-from management_common.provider.account_paths import account_runtime, runtime_root
+from management_common.provider.account_paths import account_runtime
 from management_common.provider.account_paths import registered_home
 from management_common.process.runtime import terminate_process_tree
-from management_portal.execution.providers import kimi_code_server, kimi_portal_tools, model_api_store
+from management_portal.execution.providers import kimi_portal_tools, model_api_store
+from .kimi_settings import DEFAULT_BINARY, root
 from management_portal.execution.accounts.registrations import registrations
-
-
-def root():
-    return runtime_root() / "kimi"
 
 
 def account_for_route(route):
@@ -256,7 +253,7 @@ def client_for_route(route, *, for_control=False, probe_timeout=3):
         marker = control(account) / "server.json"
         state = _read(marker)
         version = _version(account)
-        binary = Path(kimi_code_server.DEFAULT_BINARY)
+        binary = Path(DEFAULT_BINARY)
         runtime = str(binary.resolve())
         if _owned_process(target, state) is not None:
             client = _client(target, state["port"])

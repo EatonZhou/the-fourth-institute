@@ -500,7 +500,7 @@ def test_kimi_stops_one_subagent_by_cancelling_its_task_while_the_turn_goes_on()
     """
     from unittest import mock
 
-    from management_portal.execution.providers import kimi_code_client
+    from management_portal.execution.providers import kimi_code_client, kimi_http_client
     from management_portal.execution.providers.kimi import backend as kimi_backend
 
     tasks = [
@@ -535,7 +535,7 @@ def test_kimi_stops_one_subagent_by_cancelling_its_task_while_the_turn_goes_on()
         return Response({"code": 0, "data": {"cancelled": True}})
 
     client = kimi_code_client.KimiCodeClient("http://kimi.test/api/v1")
-    with mock.patch.object(kimi_code_client, "urlopen", urlopen), \
+    with mock.patch.object(kimi_http_client, "urlopen", urlopen), \
             mock.patch.object(kimi_backend, "shared_kimi_client", return_value=client):
         def stop(call: str) -> tuple[bool, str]:
             return kimi_backend.KimiBackend().deliver_turn_input(

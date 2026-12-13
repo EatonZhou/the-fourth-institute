@@ -13,7 +13,7 @@ from management_common.terminal_status import TERMINAL_STATUSES, canonical_statu
 from management_common.provider.user_input import REQUEST_ITEM, RESULT_ITEM, validate_response
 from management_common.provider.subagent_runs import PROGRESS_METHOD, SubagentRuns
 
-from .kimi_code_client import (KimiCodeClient, KimiCodeDetached, KimiCodeObservationLost,
+from .kimi_http_client import (KimiCodeClient, KimiCodeDetached, KimiCodeObservationLost,
                                KimiCodeTurnFailed, KimiCodeTurnResult, KimiCodeUnavailable,
                                SNAPSHOT_RECOVERY_SECONDS)
 from .kimi_live_events import KimiLiveStream, KimiSessionNotFound, UnsupportedKimiProtocol

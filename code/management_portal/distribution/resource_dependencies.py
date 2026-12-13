@@ -4,13 +4,13 @@ from management_common.feature_contributions import contributions
 from copy import deepcopy
 
 from .sanitize import RESOURCE_ID
-from .store import digest
+from .lineage_options import SYSTEM
+from .release_inputs import digest, normalize_snapshot
 
 SCHEMA = 'tfi.release-resource-dependencies'
 
 
 def input_digest(snapshot):
-    from .features import normalize_snapshot
     return digest({**{key: snapshot.get(key) for key in ('resource_types', 'document_indexes', 'lineages', 'projections')},
                    **{key: snapshot.get(key) for key in ('projects', 'manual_projects', 'resource_lineage_options')},
                    'projects_selected': normalize_snapshot(snapshot)['feature_states'].get('projects', {}).get('included') is True,
@@ -27,7 +27,6 @@ def projection_owners():
 
 
 def presentation_selection(snapshot):
-    from .features import normalize_snapshot
     states = normalize_snapshot(snapshot)['feature_states']
     return sorted(owner['selection_feature'] for owner in projection_owners().values()
                   if owner['selection_feature'] and states.get(owner['selection_feature'], {}).get('included') is True)
@@ -41,7 +40,6 @@ def type_reasons(snapshot, additional_ids=()):
     reasons = {}
     for item in snapshot.get('resource_types', []):
         reasons.setdefault(item['type'], set()).add('resource_types.' + item['type'])
-    from .features import normalize_snapshot
     if normalize_snapshot(snapshot)['feature_states'].get('projects', {}).get('included') is True:
         reasons.setdefault('project', set()).add('feature_states.projects')
     for identity in snapshot.get('manual_projects', []):
@@ -195,7 +193,6 @@ def resolve(snapshot, source, *, additional_ids=()):
     # when no optional flows are selected. Freeze its Project ownership and
     # principal entry together with the other dependencies, before selection
     # verifies that the source bindings have not changed.
-    from .features import SYSTEM
     system_definitions = source.rows('society', 'lineages', predicates={'lineage_id': {SYSTEM}})
     if any(row['lineage_id'] == SYSTEM for row in system_definitions):
         include(lineages, SYSTEM, 'portal_core')

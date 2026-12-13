@@ -1,56 +1,11 @@
 """Recover the Web admission and observe stage reports from the release Family."""
 
-from management_common.tasks.schema import task_table as tasks
-from management_common.tasks import store as task_store
-
-from management_common.tasks.store import current_attempt
-
-KIND = "distribution.run"
-TERMINALS = {"succeeded", "failed", "cancelled", "needs_configuration"}
-
-
-def runs():
-    return f"""(SELECT r.*, CASE WHEN t.state='cancelled' THEN 'cancelled' ELSE t.progress->>'step' END AS state, t.created_at, t.updated_at
-                FROM runs r JOIN {tasks()} t ON t.kind='distribution.run' AND t.task_id=r.task_id)"""
-
-
-def write_stage(connection, task_id, step, *, run_id, reason=""):
-    attempt = current_attempt()
-    if attempt and (attempt["kind"], attempt["task_id"]) != (KIND, task_id):
-        attempt = None
-    terminal = step in TERMINALS
-    state = step if step in {"succeeded", "cancelled"} else "failed"
-    values = {"progress": {"step": step}, "last_error": reason, "result_ref": {"run_id": run_id}}
-    if terminal:
-        values["ended_at"] = task_store.NOW
-    updated = task_store.record(connection, KIND, task_id, match=task_store.Match(attempt=attempt),
-                                terminal=state if terminal else None, values=values)
-    if attempt and not updated:
-        raise RuntimeError("Distribution task lease expired")
-
-
-def dispatch_pending(run):
-    from .service import dispatch_run
-    from .store import database
-
-    with database().read() as connection:
-        receipt = connection.execute(
-            f"""SELECT 1 FROM {tasks()} WHERE kind=%s AND task_id=%s
-                                      AND ended_at IS NULL AND NOT (progress ? 'dispatched')""",
-            (KIND, run["task_id"]),
-        ).fetchone()
-    if not receipt:
-        return
-    dispatch_run(run)
-    # A lost acknowledgement reuses the Family message identity derived from run_id.
-    with database().transaction() as connection:
-        task_store.record(connection, KIND, run["task_id"], match=task_store.Match(states=task_store.OPEN_STATES),
-                          merge={"progress": {"dispatched": True}}, touch=False)
+from .run_storage import KIND, TERMINALS, runs as runs, write_stage as write_stage
+from .service import dispatch_pending
+from .store import ReleaseStore
 
 
 def advance(identifier, payload):
-    from .store import ReleaseStore
-
     run = ReleaseStore().get_run(payload["run_id"])
     if run["task_id"] != identifier or run["state"] in TERMINALS:
         return None
@@ -60,8 +15,6 @@ def advance(identifier, payload):
 
 
 def expire(identifier, payload, reason):
-    from .store import ReleaseStore
-
     store = ReleaseStore()
     run = store.get_run(payload["run_id"])
     if run["task_id"] == identifier and run["state"] not in TERMINALS:

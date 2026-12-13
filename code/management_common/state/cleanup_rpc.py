@@ -120,3 +120,41 @@ def receive(service, caller, *, cause, kind, attempt, step):
                     )
                 receipt.commit()
     return {"cause": cause, "step": step, "committed": True}
+
+
+def run_cleanup(cause, payload):
+    job = store.current_attempt()
+    if not job or job["task_id"] != cause or job["kind"] != cleanup_kind(job["owner_service"]):
+        raise RuntimeError("Cleanup requires the owning leased attempt")
+    for name in job["payload"]["steps"]:
+        with store.database().transaction() as conn:
+            current = store.owned_attempt(conn, job)
+            if not current:
+                raise RuntimeError("Lost deletion cleanup lease")
+            if name in current["progress"].get("completed", ()):
+                continue
+        dispatch(job, name, current["payload"]["routes"][name])
+        with store.database().transaction() as conn:
+            current = store.owned_attempt(conn, job)
+            if not current:
+                raise RuntimeError("Lost deletion cleanup lease")
+            progress = current["progress"]
+            completed = progress.get("completed", [])
+            if name not in completed and not store.update_progress(
+                conn, job, {**progress, "completed": [*completed, name]}, force=True
+            ):
+                raise RuntimeError("Lost deletion cleanup lease")
+
+
+def _expired_cleanup(key, payload, reason):
+    """The scanner records the terminal deadline on the cleanup task."""
+    return None
+
+
+def register_handlers(service, register):
+
+    register(
+        cleanup_kind(service),
+        run_cleanup,
+        _expired_cleanup,
+    )

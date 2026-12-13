@@ -22,8 +22,10 @@ from uuid import uuid4
 import yaml
 
 from management_common.directory.cleanup_store import get_directory_cleanup_store
-from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
+from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace
+from management_common.owned_path_deletion import remove_path
 from management_common.instance.locations import located_path, stored_location
+from management_common.knowledge.resource_types import MUTABLE_RESOURCE_TYPES
 from management_portal import permission_system
 from .directory.registrations import directory_writer, is_deleted, locations
 from . import knowledge_move_task
@@ -78,7 +80,6 @@ def _manifest(path):
 
 
 def _request(target, payload, actor):
-    from .providers.knowledge import MUTABLE_RESOURCE_TYPES
     if not isinstance(target, str) or not target.strip() or not actor:
         raise ValueError("Knowledge move requires target Project and actor")
     if not isinstance(payload, dict) or set(payload) - {"items", "operation_id"}:

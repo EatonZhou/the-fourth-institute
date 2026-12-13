@@ -3,9 +3,6 @@
 Registry documents stay authoritative. This inventory is a view, not another
 path index; callers enlist mutations in the object owner's transaction.
 """
-from management_common.tasks.kinds import cleanup_kind
-from management_common.tasks import store as task_store
-
 from management_common.clock import utc_now_offset_auto
 from pathlib import Path
 from contextlib import contextmanager
@@ -16,8 +13,10 @@ from management_common.directory.retention import enqueue_directory_cleanup
 from management_common.instance.locations import located_path
 from management_common.instance.locations import stored_location
 
-from ..registry_store import get_registry_store, registered_paths
-from ..registry_directory_records import COLLECTIONS, locations, refresh_directory_dependency
+from ..creation_dependencies import CreationDependencyUnknown, creation_dependency_record
+from .deletion_receipts import freeze_directory, record_removal
+from ..registry_store import get_registry_store, registered_paths as registered_paths
+from ..registry_directory_records import COLLECTIONS, locations, refresh_directory_dependency as refresh_directory_dependency
 
 IGNORE_COLLECTION = 'auto_registration_ignore'
 PROJECTION_RELEASES = 'resource_projection_releases'
@@ -76,35 +75,6 @@ def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()
     RetentionStore().release_owner(resource_id, connection=connection,
                                                        preserved_paths=preserved_paths)
     _unregister_identity_metadata(resource_id, connection=connection, actor=actor)
-
-
-def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", owner_id="", project_id="", deleted_at=None, cleanup=None):
-    from management_common.state import deletions
-    from management_portal.hatg.kernel import current_instruction_id
-    active=deletions.current_operation()
-    service=active[0] if active else "ResourceService"
-    cause=(active[1] if active else current_instruction_id()) or conn.execute("SELECT 'resource-delete:'||pg_current_xact_id()::text AS cause").fetchone()["cause"]
-    if not deletions.record(conn,kind,resource_id,cause=cause,deleted_by=actor,title=title,parent_id=parent_id,
-                            owner_id=owner_id,project_id=project_id,deleted_at=deleted_at):
-        return
-    item=dict(kind=kind,resource_id=resource_id,title=title,parent_id=parent_id,owner_id=owner_id,project_id=project_id)
-    if cleanup:
-        item["cleanup"] = cleanup
-    routes=deletions.routes_for((kind,))
-    steps=list(routes)
-    # Freeze the complete cascade in the deleting transaction. Only a row created
-    # by this transaction may grow; a committed operation cannot acquire new victims.
-    task_kind = cleanup_kind(service)
-    admitted = task_store.Match(actor=actor, admitted_here=True)
-    job = task_store.locked_task(conn, task_kind, cause, match=admitted)
-    if job:
-        payload = job["payload"]
-        combined = {"objects": [*payload["objects"], item],
-                    "steps": sorted(set(payload["steps"]).union(routes)),
-                    "routes": {**payload["routes"], **routes}}
-        task_store.record(conn, task_kind, cause, match=admitted, merge={"payload": combined}, touch=False)
-    else:
-        deletions.enqueue_cleanup(conn,service,cause,objects=[item],steps=steps,actor=actor,subject=resource_id)
 
 
 def _unregister_identity_metadata(resource_id, *, connection, actor='', release_projections=True):
@@ -236,10 +206,8 @@ def retire_workspace_registration(row, *, connection, actor, pending_dependency=
     No paths are rewritten and no physical cleanup is scheduled, even if the
     original parent is later restored. Keep that decision in the retirement log.
     """
-    import json
     from management_common.directory import dependencies as deps
     from management_common.directory.paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
-    from ..creation import creation_dependency_record, CreationDependencyUnknown
     from ..workspace.store import get_workspace_store, now
 
     identity = row['workspace_id']
@@ -317,7 +285,6 @@ def retire_workspace_registration(row, *, connection, actor, pending_dependency=
     # Registration-only retirement must not schedule that indirect cascade.
     _unregister_identity_metadata(identity, connection=connection, actor=actor,
                                   release_projections=False)
-    from .identity_lifecycle import freeze_directory
     freeze_directory(connection, identity, location, plan)
     return plan
 

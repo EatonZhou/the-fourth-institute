@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from management_common.text_values import stripped_text
-from .core import DEFAULT_ENABLED_AGENT_HARNESS_FEATURE_IDS, HARNESS_FEATURES, HARNESS_TIMING_AFTER_TOOL_BATCH, HARNESS_TIMING_BEFORE_TURN
+from .features import DEFAULT_ENABLED_AGENT_HARNESS_FEATURE_IDS, HARNESS_FEATURES
+from .contracts import HARNESS_TIMING_AFTER_TOOL_BATCH, HARNESS_TIMING_BEFORE_TURN
 from .early_compaction import EARLY_CONTEXT_COMPACTION_FEATURE_ID
 from .artifact_search import ARTIFACT_SEARCH_AND_SLICE_FEATURE_ID
 from .history import bounded_int

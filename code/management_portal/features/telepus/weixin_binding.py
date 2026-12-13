@@ -6,6 +6,8 @@ import io
 import re
 import secrets
 
+from . import contact_access
+from .notification_state import NotificationState
 from .router_store import RouterStore
 from .weixin_client import API, WeixinClient, WeixinError, trusted_url
 from .weixin_store import WeixinStore
@@ -40,11 +42,10 @@ class WeixinBinding:
     @staticmethod
     def user(actor):
         from management_common.principal.principal_core import actor_principal
-        from management_portal.features.telepus.watchboard import _contact_user
         principal = actor_principal(actor)
         if principal.kind != 'user':
             raise ValueError('微信绑定需要认证 User 身份')
-        return _contact_user(principal.id)
+        return contact_access.contact_user(principal.id)
 
     @staticmethod
     def public(account):
@@ -61,21 +62,19 @@ class WeixinBinding:
 
     def target(self, caller, user_id='', *, require_active=True):
         from management_common.actor_identity import canonical_actor_id
-        from management_portal.features.telepus.watchboard import _contact_user
 
         actor = self.user(caller)
         target = canonical_actor_id(user_id or actor)
         if not self.can_manage(actor, target):
             raise PermissionError('只有本人或 Portal 管理员可以操作微信绑定')
-        return _contact_user(target, require_active=require_active)
+        return contact_access.contact_user(target, require_active=require_active)
 
     def catalog(self, caller):
         from management_common.actor_identity import canonical_actor_id, same_actor
         from management_common.principal.principal_core import actor_principal
 
         actor = canonical_actor_id(caller)
-        from .notifications import Notifications
-        notifications = Notifications(self.store.router)
+        notifications = NotificationState(self.store.router)
         users = self.store.public_accounts()
         service_error = self.service_error() if any(u['status'] == 'active' for u in users) else ''
         if actor_principal(actor).kind == 'user' and not any(same_actor(actor, u['portal_actor']) for u in users):
@@ -211,8 +210,7 @@ class WeixinBinding:
 
     def unbind(self, actor):
         with self.store.lock(actor):
-            from .notifications import Notifications
-            Notifications(self.store.router).clear(actor)
+            NotificationState(self.store.router).clear(actor)
             account = self.store.account(actor)
             if account:
                 self._stop(account)

@@ -3,6 +3,7 @@
 These are permission elements, not callable ISA aliases. Society derives the
 ApplyLineageChanges requirements from the actual graph before authorization.
 """
+from management_portal.hatg.authorization_contract import Unresolved
 from management_portal.hatg.declarations import On
 
 LINEAGE_OPERATIONS = (
@@ -26,8 +27,6 @@ def decision_slots(name, catalog):
 
 
 def arguments(instruction, values):
-    from .requests import Unresolved
-
     if instruction not in {"ApplyLineageChanges", "GetLineageChangesPreview"}:
         return values
     requirements = values.get("_permission_operations")

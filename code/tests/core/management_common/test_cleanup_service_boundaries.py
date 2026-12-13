@@ -134,7 +134,7 @@ def claim(owner):
 
 def run(job):
     with attempt_scope(job):
-        deletions.run_cleanup(job["task_id"], job["payload"])
+        cleanup_rpc.run_cleanup(job["task_id"], job["payload"])
 
 
 def retry(job):

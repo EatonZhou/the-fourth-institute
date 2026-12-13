@@ -97,6 +97,24 @@ def test_owner_failed_install_rolls_back_new_schema(configured, name, monkeypatc
     assert db.database.schema not in schemas(configured)
 
 
+@pytest.mark.usefixtures('configured')
+def test_paper_storage_and_status_reads_do_not_start_workers():
+    from management_common.tasks import runtime as task_runtime, store
+    from management_portal.features.paper import asset_status, state_store, storage_installation
+    from management_portal.features.paper.translation_cache import TranslationCache
+
+    store.install()
+    with patch.object(task_runtime, 'register') as register, patch.object(store, 'enqueue') as enqueue:
+        storage_installation.install()
+        assert state_store.get('notes', 'missing') is None
+        assert asset_status.assets_job_status('paper_0123456789ab') == {}
+        cache = TranslationCache(authenticate=lambda actor: actor, prepare=None, authorize_access=None)
+        with pytest.raises(KeyError, match='translation task missing'):
+            cache.get('reader', 'missing')
+        register.assert_not_called()
+        enqueue.assert_not_called()
+
+
 def test_web_install_owner_coverage_and_idempotent_existing_data(configured):
     from management_portal.feature_storage import install_feature_storage
     install_feature_storage()

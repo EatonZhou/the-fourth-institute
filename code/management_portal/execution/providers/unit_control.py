@@ -268,3 +268,48 @@ def codex_instance_state(account_id: str) -> dict[str, Any]:
             "pid": int(values.get("MainPID") or 0), "enabled": values.get("UnitFileState") == "enabled"}
 
 
+def install_claude_unit(runtime: Path, package: Path) -> Path:
+    """Install a packaged daemon whose environment contains only its instance."""
+    from management_common.code_environment import provider_entry
+    instance = _instance()
+    provider_runtime_services('portal-claude-code.service')
+    if (runtime != provider_entry('claude_runtime_current', instance)
+            or package != provider_entry('claude_app_server_current', instance)):
+        raise ValueError('Claude service requires the code-owned current runtime and package')
+    _define('claude-code')
+    provider_runtime_services('portal-claude-code.service')
+    return _definition_path(_instance(), 'claude-code')
+
+
+def start_daemon(component, prepare_definition, *, state_root: Path, wait_ready=None) -> None:
+    from management_common.instance_services import controller, unit_name
+    state_root.mkdir(parents=True, exist_ok=True)
+    lock_name = component.removesuffix('-code') + '-backend-install.lock'
+    with (state_root / lock_name).open("a+") as stream, lock_stream(stream):
+        instance = _instance()
+        needs_listener = (component in {'kimi', 'kimi-code'}
+                          and component not in instance.document['network'].get('listeners', {}))
+        if not needs_listener and provider_runtime_services('portal-' + component + '.service'):
+            if wait_ready:
+                wait_ready()
+            return
+        created = not (component in instance.document['services']['components']
+                       and _definition_path(instance, component).exists())
+        if created or needs_listener:
+            prepare_definition()
+        instance = _instance()
+        name = unit_name(instance, component)
+        control = controller(instance)
+        try:
+            if sys.platform in {"win32", "darwin"}:
+                control.start(name)
+            else:
+                # enable --now is idempotent; unlike restart it preserves running turns.
+                _run("systemctl", "--user", "enable", "--now", name)
+            if wait_ready:
+                wait_ready()
+        except Exception:
+            control.stop(name)
+            if created:
+                _undefine(component)
+            raise

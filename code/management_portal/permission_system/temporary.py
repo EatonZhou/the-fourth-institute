@@ -33,71 +33,17 @@ the other issued, or hand back what the other received.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 from . import inline
-from .engine import Engine, Grants
-from .engine.model import DENY, PERMIT, Entry
+from .credential_terms import DEFAULT_SECONDS, MAX_SECONDS, LoanRefused, credential, party_key, valid_seconds
+from .engine import Engine
+from .engine.model import PERMIT, Entry
 from .engine.store import ReadOnlyStore, Store, new_entry_id
+from .personal_ama import delegated_ids as delegated_ids
 from .scheme.compiler import CompiledScheme
-
-DEFAULT_SECONDS = 24 * 3600
-MAX_SECONDS = 7 * 24 * 3600
-
-
-class LoanRefused(PermissionError):
-    pass
-
-
-def delegated_ids(engine: Engine, *, principal: str, owners: Mapping[str, str], action: str) -> set[str]:
-    """Exact resources their owners lent to this principal for this action.
-
-    A private resource's visibility cannot come from an administrator, a
-    group grant, an ancestor resource or a recipient's onward loan. Only
-    temporary rows addressed to this principal (or its represented User)
-    and issued by that resource's owner qualify. Current deny rows still
-    apply. Reading grants checks the instance version on every call, and
-    expiry is checked even when those grants are cached.
-    """
-    if not principal or not owners or not action:
-        return set()
-    from .personal_ama import owner_of, owners_of
-
-    _path, grants, paths = engine.grants(principal, owners)
-    now = engine.clock()
-    recipients = {principal, owner_of(principal)} - {""}
-    candidates = [entry for entry in grants.entries
-                  if entry.effect == PERMIT and entry.expires_at is not None and not entry.disabled
-                  and entry.live(now) and entry.issued_by and entry.p in recipients and entry.r in owners]
-    if not candidates:
-        return set()
-    issuers = owners_of(entry.issued_by for entry in candidates)
-    loans: dict[str, list[Entry]] = {}
-    for entry in candidates:
-        if (issuers.get(entry.issued_by) or entry.issued_by).casefold() == owners[entry.r].casefold():
-            loans.setdefault(entry.r, []).append(entry)
-    denies = [entry for entry in grants.entries if entry.effect == DENY and not entry.disabled]
-    a_path = engine.a_path(action)
-    # Even in a batch containing both parent and child, a loan for the parent
-    # must not open the child. Resource ancestry is still used for deny rows.
-    return {resource for resource, entries in loans.items()
-            if Grants([*entries, *denies], engine.a_path)
-            .decide(a_path, paths[resource], now).allowed}
-
-
-def _party(principal: str) -> str:
-    """Who ``principal`` acts as: the owner of a personal AMA's Resident, otherwise itself."""
-    from management_portal.permission_system.personal_ama import party
-
-    return party(principal).casefold()
-
-
-def _seconds(value: Any) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or not 60 <= value <= MAX_SECONDS:
-        raise ValueError(f"有效期为 60 至 {MAX_SECONDS} 秒")
-    return value
 
 
 def _new_loan(engine, scheme, *, issuer, recipient, a, resource, seconds, message_id):
@@ -106,11 +52,11 @@ def _new_loan(engine, scheme, *, issuer, recipient, a, resource, seconds, messag
         raise ValueError(f"{a} 不是 A 树的节点")
     if recipient == issuer:
         raise ValueError("不能给自己签发临时凭证")
-    if _party(recipient) == _party(issuer):
+    if party_key(recipient) == party_key(issuer):
         raise ValueError("个人 AMA 的 Resident 与其主人是同一身份，主人的权限它已经拥有，不能在两者之间签发临时凭证")
     if message_id and not recipient.startswith("resident_"):
         raise ValueError("随消息签发的临时凭证只能交给收到这条消息的 Resident")
-    lasting = MAX_SECONDS if message_id and seconds is None else _seconds(DEFAULT_SECONDS if seconds is None else seconds)
+    lasting = MAX_SECONDS if message_id and seconds is None else valid_seconds(DEFAULT_SECONDS if seconds is None else seconds)
     _path, grants, paths = engine.grants(issuer, [resource])
     now = engine.clock()
     if not grants.decide(engine.a_path(a), paths[resource], now).allowed:
@@ -146,7 +92,7 @@ def issue_prepared(engine: Engine, scheme: CompiledScheme, *, issuer: str, recip
     if not message_id or not recipient.startswith("resident_"):
         raise ValueError("任务凭证需要已准备的 Resident 输入")
     if seconds is not None:
-        _seconds(seconds)
+        valid_seconds(seconds)
     store = engine.store
     with store.transaction() as connection:
         inline.lock(connection, message_id)
@@ -288,23 +234,6 @@ def activate_approved(connection, *, issuer: str, resident_id: str, message_id: 
     return outcome["activated_count"]
 
 
-def credential(loan: Entry) -> dict[str, Any]:
-    """Describe a live grant without mistaking its storage deadline for task completion.
-
-    The engine's expires_at remains the hard cutoff for both kinds of grant.
-    A task can end earlier at an unknown time; a receipt cannot promise that
-    the grant will survive until that cutoff (or a later background call).
-    """
-    value = {"credential_id": loan.entry_id, "principal_id": loan.p, "a": loan.a, "resource_id": loan.r,
-             "issued_by": loan.issued_by, "issued_at": loan.issued_at,
-             "state": "inactive" if loan.disabled else "active",
-             "lifetime": "task" if loan.message_id else "duration",
-             "deadline_at": loan.expires_at, "expires_at": None if loan.message_id else loan.expires_at}
-    if loan.message_id:
-        value["message_id"] = loan.message_id
-    return value
-
-
 def _loan(store: Store, connection, credential_id: str) -> Entry:
     found = store.entries(connection, where="entry_id = %s AND expires_at IS NOT NULL", parameters=(credential_id,))
     if not found:
@@ -314,11 +243,11 @@ def _loan(store: Store, connection, credential_id: str) -> Entry:
 
 def renew(store: Store, credential_id: str, *, actor: str, seconds: Any) -> dict[str, Any]:
     """The issuer extends a credential issued for a time, to at most seven days after it was issued."""
-    lasting = _seconds(seconds)
+    lasting = valid_seconds(seconds)
     now = time.time()
     with store.transaction() as connection:
         loan = _loan(store, connection, credential_id)
-        if _party(actor) != _party(loan.issued_by):
+        if party_key(actor) != party_key(loan.issued_by):
             raise PermissionError("只有签发者可以续期临时凭证")
         if loan.message_id:
             raise ValueError("随消息签发的临时凭证在任务结束时失效，不能续期")
@@ -338,7 +267,7 @@ def revoke(store: Store, credential_id: str, *, actor: str) -> dict[str, Any]:
     """The issuer takes a credential back and the recipient hands it back; nobody else revokes it."""
     with store.transaction() as connection:
         loan = _loan(store, connection, credential_id)
-        if _party(actor) not in {_party(loan.issued_by), _party(loan.p)}:
+        if party_key(actor) not in {party_key(loan.issued_by), party_key(loan.p)}:
             raise PermissionError("只有签发者或接收者可以撤销临时凭证")
         store.delete(connection, where="entry_id = %s", parameters=(credential_id,))
     return {"revoked": credential_id}

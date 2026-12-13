@@ -96,13 +96,11 @@ class WorkspaceStore:
         self._descriptors = GenerationCache()
         self.table = f'"{self.database.schema}".workspaces'
         self.cleanup = get_directory_cleanup_store()
-        # Load the Portal composition, including directory move participants.
-        from management_portal.resources import directory_move_owner  # noqa: F401
 
     def install(self):
         with self.database.install_schema() as connection:
             self._initialize(connection)
-            from ..state_declaration import WORKSPACE_HINT, install_hint
+            from ..state_inventory import WORKSPACE_HINT, install_hint
             install_hint(connection, WORKSPACE_HINT)
 
     def _record_registrant(self, connection, workspace_id, actor) -> bool:
@@ -388,7 +386,7 @@ class WorkspaceStore:
     def mark_deleted(self, workspace_id, *, deleted_at, deleted_by, connection):
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
-        from ..directory.registrations import record_removal
+        from ..directory.deletion_receipts import record_removal
         row=connection.execute(f"DELETE FROM {self.table} WHERE workspace_id=%s RETURNING owner_id,title",
                                (workspace_id,)).fetchone()
         if row:

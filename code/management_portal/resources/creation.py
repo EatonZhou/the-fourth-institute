@@ -14,11 +14,21 @@ from uuid import uuid4
 from management_common.database.time import decode_times
 from management_common.filesystem_paths import filesystem_path
 from management_common.directory.cleanup_store import get_directory_cleanup_store
-from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
+from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace
 from management_common.portal.database import portal_database
 from management_common.resource.lifecycle import current_lifecycle, LifecycleStore
 from management_common.process.observation import process_identity, process_is_alive
 from management_common.lifetime_execution_lease import execution_lease
+
+from .creation_dependencies import (
+    CreationDependencyUnknown,
+    _same_workspace_dependencies,
+    _workspace_dependency_document,
+    creation_dependency_record,
+    pending_creation_workspace_dependency as pending_creation_workspace_dependency,
+)
+from .creation_files import _assert_identity, _identity, _remove_owned
+from .lifecycle_receipts import CREATION, archive_completed_creation, enqueue_deadline, retired_project_creation
 
 
 _OPERATION = ContextVar('resource_creation_operation', default='')
@@ -123,7 +133,6 @@ def _creation_lock_key(key):
 def retire_deleted_creation(connection, kind, resource_id, cause):
     """Called under the matching deletion generation lock, in its owner's transaction."""
     from management_common.portal.database import _database_schema
-    from .lifecycle_tasks import archive_completed_creation
 
     table = f'"{_database_schema("directory_lifecycle")}".resource_creations'
     row = connection.execute(f"SELECT * FROM {table} WHERE resource_id=%s AND completed AND NOT aborted FOR UPDATE NOWAIT",
@@ -167,121 +176,6 @@ def creation_operation_key(actor, operation_id):
     return 'resource-create:' + hashlib.sha256((actor + '\0' + operation_id).encode()).hexdigest()
 
 
-class CreationDependencyUnknown(ValueError):
-    """No complete owner evidence exists; absence must not imply independence."""
-
-
-def _workspace_dependency_document(ids):
-    from management_common.resource.identity import get_resource_type_registry
-    if isinstance(ids, (str, bytes, dict)):
-        raise ValueError('Workspace dependencies must be an iterable of Workspace IDs')
-    values = list(ids)
-    registry = get_resource_type_registry()
-    for value in values:
-        if not isinstance(value, str) or value != value.strip():
-            raise ValueError('Workspace dependencies require canonical Workspace IDs')
-        registry.validate(value, 'workspace')
-    return {'version': 1, 'workspace_ids': sorted(set(values))}
-
-
-def _workspace_dependency_ids(declaration):
-    if (type(declaration) is not dict or set(declaration) - {'version', 'workspace_ids'}
-            or not isinstance(declaration.get('workspace_ids'), list)):
-        raise ValueError('Workspace dependency declaration requires workspace_ids array')
-    ids = declaration['workspace_ids']
-    if ids != _workspace_dependency_document(ids)['workspace_ids']:
-        raise ValueError('Workspace dependency IDs must be unique and sorted')
-    return ids
-
-
-def _same_workspace_dependencies(left, right):
-    if left is None or right is None:
-        return left is None and right is None
-    try:
-        return _workspace_dependency_ids(left) == _workspace_dependency_ids(right)
-    except (KeyError, TypeError, ValueError):
-        return False
-
-
-def creation_dependency_record(operation_id, *, connection):
-    """Read one target/staging operation in the caller's transaction, without DDL.
-
-    This is an internal owner contract, not an externally exposed journal. A
-    legacy NULL declaration remains unknown. Domain readers still interpret
-    their own frozen intent and final bindings; path containment is not proof.
-    """
-    from management_common.portal.database import _database_schema
-    table = '"' + _database_schema('directory_lifecycle') + '".resource_creations'
-    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
-        raise CreationDependencyUnknown('Creation dependency storage is unavailable')
-    rows = connection.execute(f'SELECT operation_id,resource_id,actor,payload,scope_id,artifacts,'
-        f'completed,aborted,cleanup_complete,workspace_dependencies FROM {table} '
-        'WHERE operation_id=%s OR artifacts @> %s',
-        (operation_id, json.dumps([{'stage_operation': operation_id}]))).fetchall()
-    if not rows:
-        return None
-    if len(rows) != 1:
-        raise CreationDependencyUnknown('Creation dependency operation is ambiguous')
-    result = dict(rows[0])
-    declaration = result['workspace_dependencies']
-    if declaration is not None:
-        try:
-            _workspace_dependency_ids(declaration)
-            valid = True
-        except (KeyError, TypeError, ValueError):
-            valid = False
-        if not valid:
-            raise CreationDependencyUnknown('Creation dependency declaration is invalid')
-    artifacts = result.pop('artifacts')
-    if not isinstance(artifacts, list) or any(not isinstance(a, dict) for a in artifacts):
-        raise CreationDependencyUnknown('Creation artifact correlation is invalid')
-    stages = [a['stage_operation'] for a in artifacts if 'stage_operation' in a]
-    if any(not isinstance(stage, str) or not stage for stage in stages):
-        raise CreationDependencyUnknown('Creation artifact correlation is invalid')
-    result['claim_operation_ids'] = sorted({result['operation_id'], *stages})
-    return result
-
-
-def pending_creation_workspace_dependency(workspace_id, *, connection, diagnostics=None):
-    """Classify all unpublished identity dependencies, including outside paths.
-
-    No owner initialization, payload interpretation, or hidden operation details
-    escape this internal read. Unknown old declarations cannot be treated as an
-    empty dependency set. A positive match takes precedence over unknown rows.
-    """
-    from management_common.portal.database import _database_schema
-    def note(reason):
-        # This bounded public diagnostic names a proof category, never an
-        # operation, path, actor, or count from another owner's private state.
-        item = {'source': 'resource_creation', 'reason': reason}
-        if diagnostics is not None and item not in diagnostics:
-            diagnostics.append(item)
-    if not connection.in_transaction:
-        raise RuntimeError('Creation dependency classification requires the owner transaction')
-    _workspace_dependency_document([workspace_id])
-    table = '"' + _database_schema('directory_lifecycle') + '".resource_creations'
-    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
-        note('schema_unavailable')
-        return 'unknown'
-    unknown = False
-    for row in connection.execute(f'SELECT workspace_dependencies FROM {table} WHERE NOT completed AND NOT aborted'):
-        declaration = row['workspace_dependencies']
-        if declaration is None:
-            note('missing_declaration')
-            unknown = True
-            continue
-        try:
-            _workspace_dependency_ids(declaration)
-        except (KeyError, TypeError, ValueError):
-            unknown = True
-            note('invalid_declaration')
-            continue
-        if workspace_id in declaration['workspace_ids']:
-            note('declared_reference')
-            return 'dependent'
-    return 'unknown' if unknown else 'independent'
-
-
 @contextmanager
 def creation_operation(operation_id):
     token = _OPERATION.set(operation_id)
@@ -305,37 +199,6 @@ def initialize_creation_schema(connection, schema):
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         expiry_review TEXT, society_checkpoint JSONB
     )''')
-
-
-def _identity(path):
-    info = filesystem_path(path).lstat()
-    if filesystem_path(path).is_symlink():
-        raise FileExistsError('Creation path is a symbolic link: ' + str(path))
-    return [info.st_dev, info.st_ino]
-
-
-def _assert_identity(path, expected):
-    for parent in path.parents:
-        if filesystem_path(parent).is_symlink():
-            raise FileExistsError('Creation parent was redirected: ' + str(parent))
-    if not expected or _identity(path) != expected:
-        raise FileExistsError('Creation path was replaced: ' + str(path))
-
-
-def _remove_owned(path, identity):
-    # Do not hand an inode claim to the generic path-only cleanup queue: the
-    # path can be replaced before that worker executes it. Creation retains
-    # both the claim and reservation until its own deletion succeeds.
-    for parent in path.parents:
-        if filesystem_path(parent).is_symlink():
-            raise FileExistsError('Creation parent was redirected: ' + str(parent))
-    if identity is None:
-        if filesystem_path(path).exists() or filesystem_path(path).is_symlink():
-            raise FileExistsError('Creation path has no ownership proof: ' + str(path))
-        return
-    # A missing public path may already have been claimed before interruption.
-    # The deletion owner must recover that persisted effect before completion.
-    remove_path(path, identity=identity)
 
 
 def _sync(path):
@@ -397,7 +260,6 @@ class Creation:
                                               (self.resource_id,)).fetchone()
                 if (previous['operation_id'] if previous else None) != key:
                     raise RuntimeError('Previous creation changed before name reuse')
-                from .lifecycle_tasks import retired_project_creation
                 if previous is None:
                     previous = retired_project_creation(connection, self.resource_id, cause)
                     if previous is None:
@@ -413,7 +275,6 @@ class Creation:
                         self.queue.assert_available(path, connection=connection)
                 if key is None:
                     return  # Already archived by the deletion cleanup transaction.
-                from .lifecycle_tasks import archive_completed_creation
                 archive_completed_creation(connection, decode_times(previous, ("created_at",)))
                 connection.execute(f'DELETE FROM {self.table} WHERE operation_id=%s', (key,))
             yield archive
@@ -490,7 +351,6 @@ class Creation:
                                   current_lifecycle(), json.dumps(self.artifacts),
                                   json.dumps(self.workspace_dependencies) if self.workspace_dependencies is not None else None))
                     if not self.scope_id and not self.owner_handles_expiry:
-                        from .lifecycle_tasks import CREATION, enqueue_deadline
                         enqueue_deadline(conn, CREATION, self.key, subject=self.resource_id, actor=self.actor)
                     self.completed = False
                 if not self.completed:

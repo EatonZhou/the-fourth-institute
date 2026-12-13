@@ -24,7 +24,7 @@ def relocate_nested(connection, source, target):
     from management_common.directory.retention import relocate_artifacts
     from management_common.directory.move_store import relocate_pending_cleanup
     from management_portal.resources.workspace.store import get_workspace_store
-    from management_portal.resources.directory.registrations import COLLECTIONS, locations
+    from management_portal.resources.registry_directory_records import COLLECTIONS, locations
     from management_portal.resources.registry_store import get_registry_store
     workspace = get_workspace_store()
     workspace.cleanup.lock(connection)

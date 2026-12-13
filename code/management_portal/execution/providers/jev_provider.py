@@ -9,7 +9,7 @@ from typing import Any
 from .ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 
 
-JEV_PROVIDER_KIND = "typesafe_system_one"
+from .model_api.kinds import JEV_KIND as JEV_PROVIDER_KIND
 JEV_PROVIDER_ID = "jev_primary"
 JEV_ENDPOINT = "systemone"
 MAX_REQUEST_BYTES = 2_000_000

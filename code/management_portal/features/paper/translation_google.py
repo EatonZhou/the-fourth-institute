@@ -11,6 +11,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from management_common.tasks.attempts import current_attempt
+from .job_records import effect_guard
+from .state_schema import database
+
 
 class GoogleTimeout(TimeoutError):
     def __init__(self, elapsed_ms):
@@ -34,10 +38,7 @@ class GoogleTransport:
         if not self.slots.acquire(blocking=False): raise RuntimeError('Google transport capacity unavailable')
         started, done = threading.Event(), threading.Event()
         state = {}
-        from management_common.tasks.store import current_attempt
-        from .job_records import effect_guard
         attempt = current_attempt()
-        from .state_store import database
         claim_database = database() if attempt is not None else None
         def network():
             # Budget begins HERE, immediately before the real HTTP transport.

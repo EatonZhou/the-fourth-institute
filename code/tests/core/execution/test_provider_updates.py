@@ -402,6 +402,7 @@ def test_failed_refresh_preserves_pending_runtime(monkeypatch, tmp_path):
 
 def test_activation_watch_uses_manifest_code_and_only_instance_root(monkeypatch, tmp_path):
     from management_portal.execution import provider_activation_jobs as script
+    from management_portal.execution.providers import activation_watch
     from tests.support.instance_test_support import write_instance
     root = write_instance(tmp_path / 'instance')
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(root))
@@ -410,7 +411,7 @@ def test_activation_watch_uses_manifest_code_and_only_instance_root(monkeypatch,
     commands, verified = [], []
     # The watcher is the instance's own job: an existing one must select this instance.
     monkeypatch.setattr(tfi_shutdown, 'verify_job', lambda unit, selected: verified.append((unit, selected)))
-    monkeypatch.setattr(script.subprocess, 'run', lambda command, **kwargs: (
+    monkeypatch.setattr(activation_watch.subprocess, 'run', lambda command, **kwargs: (
         commands.append(command) or SimpleNamespace(returncode=1 if command[0] == 'systemctl' else 0)))
     script._start_job("--activate-pending")
     assert verified == [('tfi-fixture-provider-activation.service', root)]
@@ -423,8 +424,9 @@ def test_activation_watch_uses_manifest_code_and_only_instance_root(monkeypatch,
 
 def test_activation_watch_requires_explicit_instance(monkeypatch):
     from management_portal.execution import provider_activation_jobs as script
+    from management_portal.execution.providers import activation_watch
     monkeypatch.delenv('PORTAL_INSTANCE_ROOT', raising=False)
-    monkeypatch.setattr(script.subprocess, 'run', lambda *args, **kwargs: pytest.fail('No service manager without an instance'))
+    monkeypatch.setattr(activation_watch.subprocess, 'run', lambda *args, **kwargs: pytest.fail('No service manager without an instance'))
     with pytest.raises(ValueError, match='Select an instance'):
         script._start_job("--activate-pending")
 
@@ -759,7 +761,8 @@ def test_candidate_account_gate_runs_once_on_exact_target(monkeypatch, tmp_path,
     staged.mkdir()
     from management_portal.execution.providers.antigravity_runtime import binary_path
     binary_path(active).touch()
-    monkeypatch.setattr(updates.ClaudeRuntime, "selected_sdk", lambda self, version: version)
+    from management_portal.execution.providers import runtime_paths
+    monkeypatch.setattr(runtime_paths, "selected_claude_sdk", lambda version: version)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient-secret")
     attempts = []
 
@@ -859,10 +862,11 @@ def test_live_failure_blocks_acceptance(monkeypatch, tmp_path, validation_superv
 
 def test_watcher_finishes_on_interface_failure(monkeypatch):
     from management_portal.execution import provider_activation_jobs as script
+    from management_portal.execution.providers import activation_watch
 
-    monkeypatch.setattr(script, "pending_provider_updates", lambda: {"kimi": "/candidate"})
-    monkeypatch.setattr(script, "activate_pending_provider", lambda *args: {"status": "failed", "phase": "interface_validation"})
-    monkeypatch.setattr(script.time, "sleep", lambda _: pytest.fail("retry on next update pass"))
+    monkeypatch.setattr(updates, "pending_provider_updates", lambda: {"kimi": "/candidate"})
+    monkeypatch.setattr(updates, "activate_pending_provider", lambda *args: {"status": "failed", "phase": "interface_validation"})
+    monkeypatch.setattr(activation_watch.time, "sleep", lambda _: pytest.fail("retry on next update pass"))
     assert script._watch_pending() == 1
 
 
@@ -918,7 +922,7 @@ def test_claude_account_migration_waits_and_routes_only_after_health(monkeypatch
     from contextlib import nullcontext
     from management_common.instance import manifest as instance_manifest
     from management_portal.execution.providers import claude_code_client as clients
-    from management_portal.execution.providers import service_units as portal_service_units
+    from management_portal.execution.providers import unit_control as portal_service_units
     _isolated(monkeypatch, tmp_path)
     key, route = "claude-account@claude_one", "claude_one"
     instance = instance_manifest.load()

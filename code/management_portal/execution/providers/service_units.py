@@ -8,22 +8,18 @@ same instance; nothing here operates a service outside that inventory.
 """
 from __future__ import annotations
 
-import subprocess
 import sys
-import os
 from pathlib import Path
-from typing import Any
 
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 if str(SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(SOURCE_ROOT))
 sys.dont_write_bytecode = True
-from management_common.file.lock import lock_stream
-from management_common import code_environment
-from management_common.code_environment import provider_entry
 
 from management_portal.execution.providers.unit_control import (
     _instance as _instance,
+    install_claude_unit as install_claude_unit,
+    start_daemon,
     _daemon_component as _daemon_component,
     _definition_path as _definition_path,
     installation_service_name as installation_service_name,
@@ -48,88 +44,19 @@ from management_portal.execution.providers.unit_control import (
 )
 
 
-def install_claude_unit(runtime: Path, package: Path) -> Path:
-    """Install a packaged daemon whose environment contains only its instance."""
-    instance = _instance()
-    provider_runtime_services('portal-claude-code.service')
-    if (runtime != provider_entry('claude_runtime_current', instance)
-            or package != provider_entry('claude_app_server_current', instance)):
-        raise ValueError('Claude service requires the code-owned current runtime and package')
-    _define('claude-code')
-    provider_runtime_services('portal-claude-code.service')
-    return _definition_path(_instance(), 'claude-code')
-
-
-def _install_claude_backend(*, app_server_only: bool) -> Path:
-    from management_portal.execution.providers import updates as updates
-    from management_portal.execution.claude_app_server_package import stage_release
-
-    instance = _instance()
-    provider_runtime_services("portal-claude-code.service")
-    runtime = updates.ClaudeRuntime()
-    current = runtime.activation_link()
-    sdk = runtime.selected_sdk(current)
-    found = updates._claude_sdk(updates.venv_python(sdk))
-    if found:
-        root = stage_release(SOURCE_ROOT, current.parent, *found)
-    elif app_server_only:
-        raise RuntimeError("Claude Agent SDK runtime is missing")
-    else:
-        root = runtime.stage(runtime.available())
-    unit = install_claude_unit(provider_entry("claude_runtime_current", instance), current)
-    updates._link(current, root)
-    return unit
-
-
 def install_claude_backend(*, app_server_only: bool = False) -> Path:
-    """The standard installer and onboarding share one serialized install owner."""
-    from management_portal.execution.providers.updates import STATE_ROOT
-    STATE_ROOT.mkdir(parents=True, exist_ok=True)
-    with (STATE_ROOT / "claude-backend-install.lock").open("a+") as stream, lock_stream(stream):
-        return _install_claude_backend(app_server_only=app_server_only)
+    from management_portal.execution.providers.updates import install_claude_backend as install
+    return install(app_server_only=app_server_only)
 
 
 def start_claude_service(*, wait_ready=None) -> None:
-    _start_daemon('claude-code', lambda: _install_claude_backend(app_server_only=True), wait_ready=wait_ready)
+    from management_portal.execution.providers.updates import start_claude_service as start
+    start(wait_ready=wait_ready)
 
 
 def start_kimi_service(*, wait_ready=None) -> None:
-    _start_daemon('kimi-code', lambda: _define('kimi-code'), wait_ready=wait_ready)
-
-
-def _start_daemon(component, prepare_definition, *, wait_ready=None) -> None:
     from management_portal.execution.providers.updates import STATE_ROOT
-    from management_common.instance_services import controller, unit_name
-    STATE_ROOT.mkdir(parents=True, exist_ok=True)
-    lock_name = component.removesuffix('-code') + '-backend-install.lock'
-    with (STATE_ROOT / lock_name).open("a+") as stream, lock_stream(stream):
-        instance = _instance()
-        needs_listener = (component in {'kimi', 'kimi-code'}
-                          and component not in instance.document['network'].get('listeners', {}))
-        if not needs_listener and provider_runtime_services('portal-' + component + '.service'):
-            if wait_ready:
-                wait_ready()
-            return
-        created = not (component in instance.document['services']['components']
-                       and _definition_path(instance, component).exists())
-        if created or needs_listener:
-            prepare_definition()
-        instance = _instance()
-        name = unit_name(instance, component)
-        control = controller(instance)
-        try:
-            if sys.platform in {"win32", "darwin"}:
-                control.start(name)
-            else:
-                # enable --now is idempotent; unlike restart it preserves running turns.
-                _run("systemctl", "--user", "enable", "--now", name)
-            if wait_ready:
-                wait_ready()
-        except Exception:
-            control.stop(name)
-            if created:
-                _undefine(component)
-            raise
+    start_daemon("kimi-code", lambda: _define("kimi-code"), state_root=STATE_ROOT, wait_ready=wait_ready)
 
 
 def main() -> None:

@@ -30,6 +30,7 @@ from typing import Any
 
 from management_portal.hatg.authorization_contract import Unresolved
 
+from .fact_projection import creator_owners
 from .runtime_ports import RecordReader as RecordReader
 from .scheme.compiler import CompiledScheme, Slot
 from .scheme.vocabulary import NAMED_TYPES
@@ -69,8 +70,6 @@ def _placed_under(slot: Slot, arguments: Mapping[str, Any], caller: str = "") ->
     owners = {}
     for related, paths in slot.place:
         if "$caller" in paths:
-            from .facts import creator_owners
-
             if given := creator_owners(caller).get(related):
                 owners[related] = given
             continue

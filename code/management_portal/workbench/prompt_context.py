@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from .store import ProjectionError
+from .errors import ProjectionError
 
 
 PROMPT_BUDGET = 14000

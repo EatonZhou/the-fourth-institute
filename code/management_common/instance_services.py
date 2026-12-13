@@ -13,18 +13,15 @@ import shlex
 import stat
 import os
 from pathlib import Path
-import sys
 import subprocess
 import time
 
 from management_common.instance.manifest import load, service_configuration_errors
 from management_common import host_instances
-from management_common.instance_service_definitions import components, render
+from management_common.instance_service_definitions import (
+    components, job_unit as job_unit, owned_units as owned_units, platform_name, render, unit_name,
+)
 
-# Transient jobs the code starts for an instance, under its service prefix.
-# They are owned like registered components: stop includes them after their
-# environment proves the same instance; startup never starts them.
-ON_DEMAND_JOBS = ('provider-activation',)
 CREATION_RECORD = 'runtime/creation.json'
 
 
@@ -46,36 +43,8 @@ def wait_database(instance, timeout=60):
     raise RuntimeError('Instance PostgreSQL did not become ready before starting its clients')
 
 
-def platform_name():
-    if sys.platform == 'win32':
-        return 'windows'
-    if sys.platform == 'darwin':
-        return 'macos'
-    if sys.platform.startswith('linux'):
-        return 'linux'
-    raise ValueError('Unsupported instance service platform')
-
-
 def adapter():
     return importlib.import_module('management_common.tfi_release_platform_' + platform_name())
-
-
-def unit_name(instance, component):
-    return instance.service_name(component) + ('' if platform_name() == 'windows' else '.service')
-
-
-def job_unit(instance, job):
-    if job not in ON_DEMAND_JOBS:
-        raise ValueError('Unknown instance job')
-    return f'{instance.service_prefix}-{job}.service'
-
-
-def owned_units(instance):
-    """Every service name this instance may run: components and its jobs."""
-    names = {unit_name(instance, c) for c in components(instance)}
-    if platform_name() == 'linux':
-        names |= {job_unit(instance, job) for job in ON_DEMAND_JOBS}
-    return names
 
 
 def definition_directory(instance):

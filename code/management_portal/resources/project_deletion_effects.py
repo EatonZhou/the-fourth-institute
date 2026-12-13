@@ -5,13 +5,14 @@ Maintenance and the foreground share this worker; no paths or threads are owned
 here. Each feature owns its relation mutation and each effect is idempotent.
 """
 from management_common.tasks.kinds import cleanup_kind
-from management_common.tasks import store as task_store
 
 from hashlib import sha256
-from copy import deepcopy
 from contextlib import contextmanager
 
+from . import project_deletion_plan
+from .project_deletion_plan import freeze as freeze
 from .registry_store import get_registry_store
+
 
 def _job(connection, project_id):
     from management_common.state import deletions
@@ -34,25 +35,7 @@ def _job(connection, project_id):
     return row, dict(job) if job else None
 
 
-def freeze(connection, project_id, project, receipt, cause):
-    from management_common.state import deletions
-    from .directory.registrations import record_removal
-    actor=receipt["deleted_by"]
-    record_removal(connection,"project",project_id,actor=actor,title=project.get("title") or project_id,
-                   deleted_at=receipt["deleted_at"],project_id=project_id)
-    record=deletions.get(connection,"project",project_id)
-    if record["cause"]!=cause or record["deleted_by"]!=actor:
-        raise ValueError("Project deletion generation changed")
-    facts={key:value for key,value in receipt.items() if key!="effects"}
-    changed=task_store.record(connection, cleanup_kind("SocietyService"), cause, match=task_store.Match(actor=actor, admitted_here=True),
-                              merge={"payload": {"project": facts, "effects": [name for name, _ in _effects()]}},
-                              touch=False)
-    if changed != 1:
-        raise ValueError("Committed project cleanup cannot acquire a new generation")
-
-
 def receipt_for_actor(project_id, actor):
-    from management_portal.resources import project_registry
     if not actor:
         return None
     registry=get_registry_store()
@@ -81,36 +64,6 @@ def registration_release_complete(project_id):
     with get_registry_store().database.readonly_snapshot() as conn:
         row,job=_job(conn,project_id)
         return not row or bool(job and job["state"]=="succeeded")
-
-
-def _permissions(entry):
-    from management_portal import permission_system
-    return permission_system.unregister_resources(entry['resource_ids'])
-
-
-def _index(entry):
-    from . import get_resource_service
-    index = get_resource_service()._index()
-    for resource_id in entry.get('workbench_ids', ()):
-        index.project_unregistered('workbench', resource_id)
-    return index.project_unregistered('project', entry['project_id'])
-
-
-def _effects():
-    from management_common.feature_contributions import contributions
-    effects = [
-        *[('relation:' + feature, lambda entry, relate=relate: relate(entry['project_id']))
-          for feature, relate in contributions('project.relations')],
-        ('permissions', _permissions),
-    ]
-    claimed = {name for name, _apply in effects} | {'index'}
-    for feature, callbacks in contributions('project.deletion_effects'):
-        for cursor, apply in callbacks.items():
-            if not isinstance(cursor, str) or not cursor or cursor in claimed:
-                raise ValueError(f'Duplicate or invalid Project deletion cursor from {feature}: {cursor}')
-            claimed.add(cursor)
-            effects.append((cursor, apply))
-    return [*effects, ('index', _index)]
 
 
 @contextmanager
@@ -149,7 +102,7 @@ def resume_deletion(project_id, *, deleted_by, deleted_at, deletion_id=None):
         if job["state"]!="running":
             return status_for_actor(project_id,deleted_by)["effects"]
         completed=dict(job["progress"].get("effects",{}))
-        effects=dict(_effects())
+        effects=dict(project_deletion_plan.deletion_effects())
         for step in job["payload"]["effects"]:
             if step in completed:
                 continue

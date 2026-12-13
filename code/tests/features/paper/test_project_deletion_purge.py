@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common import feature_contributions
-from management_portal.resources import isa, project_deletion_effects as effects
+from management_portal.resources import isa, project_deletion_effects as effects, project_deletion_plan
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.society_service import project_domain
 from tests.support.project_deletion_test_support import _configure_project, finish_project_cleanup
@@ -26,10 +26,11 @@ def project_hooks(monkeypatch, callback):
 def deletion(monkeypatch, tmp_path):
     root, registry, _, _ = _configure_project(monkeypatch, tmp_path)
     from management_portal import society_service
-    monkeypatch.setattr(society_service, 'get_society_service',
-                        lambda: SimpleNamespace(project=project_domain))
+    service = society_service.get_society_service()
+    monkeypatch.setattr(service, 'project', project_domain)
+    monkeypatch.setattr(society_service, 'get_society_service', lambda: service)
     project_hooks(monkeypatch, lambda key: [])
-    monkeypatch.setattr(effects, '_index', lambda entry: None)
+    monkeypatch.setattr(project_deletion_plan, '_index', lambda entry: None)
     inv = SimpleNamespace(caller='alice', argument=lambda key: 'Example')
     return root, inv
 
@@ -70,7 +71,7 @@ def test_effect_failure_keeps_committed_identity_and_retries_durably(deletion, m
         project_hooks(monkeypatch, lambda key: [('presentation', {'avatar': fail})]
                       if key == 'project.deletion_effects' else [])
     else:
-        monkeypatch.setattr(effects, '_' + failed_effect, fail)
+        monkeypatch.setattr(project_deletion_plan, '_' + failed_effect, fail)
     result = isa.delete_project(inv)
     assert result['registration_status'] == 'unregistered'
     assert result['effects']['status'] == 'pending'
@@ -84,7 +85,7 @@ def test_effect_failure_keeps_committed_identity_and_retries_durably(deletion, m
         project_hooks(monkeypatch, lambda key: [('presentation', {'avatar': lambda entry: calls.append('retried')})]
                       if key == 'project.deletion_effects' else [])
     else:
-        monkeypatch.setattr(effects, '_' + failed_effect, lambda entry: calls.append('retried'))
+        monkeypatch.setattr(project_deletion_plan, '_' + failed_effect, lambda entry: calls.append('retried'))
     # Simulate another process using the durable receipt and no external grants.
     finish_project_cleanup('Example', monkeypatch)
     entry = effects.status_for_actor('Example', inv.caller)

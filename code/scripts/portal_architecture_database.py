@@ -199,7 +199,7 @@ def observe_database(repo):
             observed_at = connection.execute("SELECT CURRENT_TIMESTAMP").fetchone()[0].isoformat()
             import management_portal  # assemble the installed feature declarations
             from management_common.state.audit import catalog_report, source_report
-            from management_common.state.registry import declarations
+            from management_common.state.catalog import declarations
             try:
                 with connection.raw.transaction():
                     entries = declarations()

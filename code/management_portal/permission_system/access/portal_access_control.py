@@ -4,7 +4,7 @@ from management_common.state import deletions
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from . import access_audit_store
-from .identity_store import IdentityState, session_account
+from .identity_store import IdentityState, revoke_user_tokens, session_account
 
 import copy
 import hashlib
@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from management_common.principal.principal_core import is_user_or_resident, validate_user_id
 from management_common.text_values import stripped_text
-from management_portal.permission_system.categories import CATEGORIES as USER_CATEGORIES, DEFAULT as USER_CATEGORY_DEFAULT
+from management_portal.permission_system.account_categories import CATEGORIES as USER_CATEGORIES, DEFAULT as USER_CATEGORY_DEFAULT
 
 
 ACCESS_SCHEMA = "tfi.portal-access"
@@ -322,7 +322,6 @@ class PortalAccessStore:
             if revoke_sessions:
                 current["session_version"] += 1
             if (revoke_sessions and revoke_personal_tokens) or current["status"] == "disabled":
-                from .user_enrollment import revoke_user_tokens
                 revoke_user_tokens(clean_username)
             current["created_at"] = current["created_at"] or now
             current["updated_at"] = now
@@ -384,7 +383,6 @@ class PortalAccessStore:
             current = payload["users"].pop(clean_username, None)
             if current is None:
                 raise KeyError(clean_username)
-            from .user_enrollment import revoke_user_tokens
             from management_portal.hatg.kernel import current_instruction_id
             cause = current_instruction_id() or f"delete-user:{clean_username}"
             deletions.record(connection, "user", clean_username, title=current["display_name"],

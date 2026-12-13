@@ -10,6 +10,8 @@ from management_common.process.runtime import run_process
 
 from management_common.directory.paths import cleanup_location, cleanup_path
 
+from .creation_files import _assert_identity, _identity, _remove_owned
+
 
 def _git(repo, *args, input=None, missing_ok=False, timeout=1800):
     result = run_process(['git', '-C', str(repo), *args], input=input, text=True, encoding='utf-8',
@@ -40,7 +42,6 @@ class GitWorktreeCreation:
         self.capture_admin()
 
     def capture_admin(self):
-        from .creation import _assert_identity, _identity
         dependency = self.artifact['git_dependency']
         if dependency.get('admin'):
             return
@@ -86,7 +87,6 @@ class GitWorktreeCreation:
         self._git(target, 'checkout', branch)
 
     def cleanup(self):
-        from .creation import _remove_owned
         self.capture_admin()
         dependency = self.artifact['git_dependency']
         repo = cleanup_path(dependency['repo'])

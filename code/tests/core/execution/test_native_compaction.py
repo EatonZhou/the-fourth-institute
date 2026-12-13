@@ -297,7 +297,7 @@ def test_kimi_compact_without_wire_replacement_records_no_checkpoint():
     with mock.patch.object(client, "_request", return_value={"as_of_seq": 42}), \
             mock.patch.object(client, "get_status", return_value={"busy": False}), \
             mock.patch('management_portal.execution.native.session_compaction.kimi_wire_path', return_value=None), \
-            mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+            mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
         result = client.compact_session("empty-wire")
     assert result["compacted"] is False and result["reason"] == "nothing_to_compact"
     backend_result, _, recorded = _compact(claude_backend.ClaudeBackend, result)
@@ -319,7 +319,7 @@ def test_unavailable_kimi_compaction_obeys_worker_control(control):
             mock.patch.object(client, "get_status", side_effect=KimiCodeUnavailable("offline")), \
             mock.patch.object(client, "abort_session") as abort, \
             mock.patch('management_portal.execution.native.session_compaction.kimi_wire_path', return_value=None), \
-            mock.patch('management_portal.execution.providers.kimi_code_client.time.sleep'):
+            mock.patch('management_portal.execution.providers.kimi_http_client.time.sleep'):
         with pytest.raises(InterruptedError if control == "cancelled" else KimiCodeDetached):
             client.compact_session("s", **{control: check})
     assert abort.called is (control == "cancelled")

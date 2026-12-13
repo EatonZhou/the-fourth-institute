@@ -5,22 +5,13 @@ import re
 from management_common.skill_paths import IDENTITY_SKILL, REQUIRED_SKILLS, SYSTEM_SKILL
 from management_portal.execution.prompt.agent_skill_context import PORTAL_ROLE_FILES, materialize_portal_skills
 
+from .skill_scope import canonical_resources as canonical_resources
+
 CORE_SUPPORT_FILES = ('SKILL.md', 'scripts/resource_id.py')
 
 
-def canonical_resources():
-    """The shipped rule manifests own their identities and canonical folders."""
-    import yaml
-    root = Path(__file__).resolve().parents[2] / 'core_skills'
-    resources = {}
-    for name in (SYSTEM_SKILL, IDENTITY_SKILL, *REQUIRED_SKILLS):
-        text = (root / name / 'SKILL.md').read_text(encoding='utf-8')
-        metadata = yaml.safe_load(text.split('---', 2)[1])
-        resources[metadata['metadata']['id']] = root / name
-    return resources
-
 def export_core_skills(destination, *, source_root=None, source_usernames=()):
-    from .engineering import checksum, copy_content
+    from .export_files import checksum, copy_content
     from .sanitize import private_path
 
     repository = Path(__file__).resolve().parents[2]

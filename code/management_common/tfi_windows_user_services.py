@@ -343,8 +343,8 @@ class WindowsServiceControl:
             value = json.loads(path.read_text(encoding="utf-8"))
             if value.get("mode") == "user":
                 return owned_definition(value, name)
-            from management_common.tfi_release_platform_windows import verify_service
-            verify_service(name, path.read_text(encoding="utf-8"))
+            from management_common.windows_scm import verify_registration
+            verify_registration(name, value)
         return None
 
     def status(self, name):

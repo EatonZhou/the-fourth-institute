@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from .job_records import effect_guard
 from contextvars import ContextVar
 import hashlib
 import http.client
@@ -13,6 +12,8 @@ import re
 from urllib.parse import urlencode
 import urllib.request
 
+from . import task_admission
+from .job_records import effect_guard
 from management_common.file.lock import lock_stream
 from management_common.file.retention import cache_file, cache_operation
 from management_portal.features.paper.records import _now, _slugify
@@ -479,11 +480,12 @@ def expire_task(task_id, payload, reason):
 
 def _start_ccf_enrichment_task(cache_path, paper, actor, *, include_web, web_only):
     import secrets
-    from .task_queue import enqueue
     task_id = "ccf-" + secrets.token_hex(12)
     fields = ("dblp_key", "doi", "dblp_url", "ee", "title", "authors", "venue", "booktitle", "year")
-    enqueue("ccf", task_id, {"paper": {k: str(paper[k]) for k in fields if paper.get(k)},
-                             "actor": actor, "include_web": include_web, "web_only": web_only})
+    task_admission.enqueue("ccf", task_id, {
+        "paper": {k: str(paper[k]) for k in fields if paper.get(k)},
+        "actor": actor, "include_web": include_web, "web_only": web_only,
+    })
     return {"business_task_id": task_id}
 
 

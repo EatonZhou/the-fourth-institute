@@ -34,7 +34,7 @@ def test_registered_area_symlink_deletes_only_link(workspace):
 
 @pytest.mark.skipif(os.name == 'nt', reason='Windows pins parents against renaming')
 def test_cleanup_parent_swap_cannot_redirect_deletion(tmp_path, monkeypatch):
-    from management_common.directory import paths as directory_paths
+    from management_common import owned_path_deletion as directory_paths
     parent, outside = tmp_path / 'parent', tmp_path / 'outside'
     victim = parent / 'victim'
     victim.mkdir(parents=True)
@@ -56,7 +56,8 @@ def test_cleanup_parent_swap_cannot_redirect_deletion(tmp_path, monkeypatch):
 @pytest.mark.parametrize('name', ['literal\\directory', 'with\nnewline'])
 def test_area_cleanup_keeps_native_filename(name):
     from management_common.instance.manifest import current_instance
-    from management_common.directory.paths import cleanup_location, cleanup_path, remove_path
+    from management_common.directory.paths import cleanup_location, cleanup_path
+    from management_common.owned_path_deletion import remove_path
     from management_common.instance.locations import located_path
     path = current_instance().area('projects') / name
     path.mkdir(parents=True)

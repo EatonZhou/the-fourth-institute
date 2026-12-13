@@ -277,3 +277,18 @@ def _revision_reader(db):
             return int(connection.execute("SELECT revision FROM account_revision WHERE singleton").fetchone()[0])
 
     return VersionReader(db.database, "account", read_revision)
+
+
+def revoke_user_tokens(username):
+    """Persist revocation independently of the browser session version."""
+    state = IdentityState("user_enrollment")
+    with state.transaction():
+        payload = state.read({"invitations": {}, "tokens": {}})
+        changed = 0
+        for row in payload["tokens"].values():
+            if row["username"] == username and row["status"] == "active":
+                row["status"] = "revoked"
+                changed += 1
+        if changed:
+            state.replace(payload)
+        return changed

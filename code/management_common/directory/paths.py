@@ -79,26 +79,6 @@ def validate_removal(path: Path) -> None:
             raise ValueError('Cannot delete a directory belonging to another instance')
 
 
-def remove_path(path: Path, *, identity=None) -> None:
-    """Delete directory entries relative to pinned, non-following ancestors.
-
-    Identity claims include durable recovery even if the public name is gone.
-    Without a claim, delete the current tree through pinned parent handles.
-    """
-    if identity is not None:
-        from ..owned_path_deletion import OwnedPathDeletionStore
-        OwnedPathDeletionStore().remove(path, identity)
-        return
-    from ..secure_paths import open_directory
-    path = lexical_path(path)
-    try:
-        with open_directory(path.parent) as parent:
-            validate_removal(path)
-            _remove_entry(parent, path.name, identity=identity)
-    except FileNotFoundError:
-        return
-
-
 def deletion_roots(root, preserved_paths=()):
     """Split cleanup around independent owners without traversing their data.
 

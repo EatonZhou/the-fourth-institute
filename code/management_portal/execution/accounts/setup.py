@@ -48,6 +48,27 @@ def signature(row):
             "api_version": api_version(row["config"]["api_id"]) if row["kind"] == "api_profile" else None}
 
 
+_local_catalog = None
+
+
+def attach_catalog_reader(reader):
+    """Use the in-process monitor when serving Execution instructions locally."""
+    global _local_catalog
+    _local_catalog = reader
+
+
+def observed_account_catalog(account_id):
+    if _local_catalog is not None:
+        return _local_catalog(account_id)
+    from ..service_client import get_execution_service
+    snapshot = get_execution_service().accounts(force_refresh=False)
+    for account in snapshot.get("accounts", ()):
+        if account.get("account_id") == account_id:
+            catalog = account.get("selection_catalog") or {}
+            return catalog if catalog.get("fresh") else {}
+    return {}
+
+
 def get_setup(inv):
     from .login import observed_login_state
     row = account(inv.argument("account_id"))
@@ -62,7 +83,6 @@ def get_setup(inv):
               "models": [], "default_model": "", "catalog_error": ""}
     try:
         if row["kind"] == "subscription_login" and row["provider"] in {"codex", "kimi"}:
-            from ..isa import observed_account_catalog
             info = observed_account_catalog(row["account_id"]) if runtime_ready else {}
             if not info.get("models"):
                 result["catalog_error"] = "尚无模型目录观察。"

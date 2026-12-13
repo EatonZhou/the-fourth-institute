@@ -13,17 +13,14 @@ from functools import lru_cache
 from hashlib import sha256
 from uuid import uuid4
 
-from .paths import DirectoryComparison, cleanup_location, cleanup_path, lexical_path, remove_path
-from ..portal.database import _database_schema, portal_database, portal_database_url
+from .paths import DirectoryComparison, cleanup_location, cleanup_path, lexical_path
+from ..owned_path_deletion import remove_path
+from ..portal.database import _database_schema, portal_database_url
 from ..database.time import decode_times
 from ..runtime_configuration import configuration
 from ..tasks import store as tasks
-from ..tasks.kinds import SERVICES, cleanup_kind, declaration
-
-
-DIRECTORY_KINDS = {component: cleanup_kind(service, directory=True) for service, component in SERVICES.items()}
-KINDS = tuple(DIRECTORY_KINDS.values())
-_KIND_SQL = ','.join(repr(kind) for kind in KINDS)
+from ..tasks.kinds import declaration
+from .claims import DirectoryClaims, DirectoryPendingCleanup, DIRECTORY_KINDS, KINDS as KINDS, _KIND_SQL
 
 
 def current_kind():
@@ -42,12 +39,6 @@ class _RegistrationPathLocks:
     def require(self, connection, path):
         if connection is not self.connection or lexical_path(path) not in self.paths:
             raise ValueError('Path outside locked registration')
-
-
-class DirectoryPendingCleanup(FileExistsError):
-    def __init__(self, cleanup_id: str):
-        self.cleanup_id = cleanup_id
-        super().__init__('Directory is reserved for pending cleanup: ' + cleanup_id)
 
 
 def initialize_directory_schema(connection, schema):
@@ -105,46 +96,7 @@ def initialize_reservations_schema(connection, schema):
     )''')
 
 
-def install_directory_storage():
-    """Install directory owners before ResourceService accepts work.
-
-    Only current structures and guards are installed. Dependency rows, dirty
-    evidence and readiness belong to the explicit full-owner bootstrap and
-    are never rebuilt or certified by ordinary service startup.
-    """
-    from . import dependencies as deps
-    from .move_store import initialize_move_schema
-    from .retention import RetentionStore
-    from ..owned_path_deletion import OwnedPathDeletionStore
-    from ..resource.lifecycle import LifecycleStore
-
-    queue = DirectoryCleanupStore()
-    with queue.database.install_schema() as connection:
-        initialize_directory_schema(connection, queue.database.schema)
-        install_cleanup_indexes(connection)
-        initialize_move_schema(connection, queue.database.schema)
-        deps.initialize(connection)
-        install_cleanup_guard(connection)
-        deps.install_claim_guard(connection, table=queue.reservations, kind='reservation', key='operation_id')
-    RetentionStore().install()
-    LifecycleStore().install()
-    OwnedPathDeletionStore().install()
-
-
-class DirectoryCleanupStore:
-    def __init__(self):
-        self.database = portal_database(schema='directory_lifecycle')
-        self.lock_namespace = f'"{self.database.schema}".cleanup'
-        self.tasks = task_table()
-        # A relational projection lets existing directory observations keep
-        # their semantics and lets PostgreSQL push subject and state predicates down.
-        self.rows = f"""(SELECT task_id AS cleanup_id,subject AS owner_id,actor,
-            payload->>'operation_id' AS operation_id,payload->>'location' AS location,
-            payload->'preserved_locations' AS preserved_locations,created_at,next_attempt_at AS available_at,
-            CASE WHEN state='succeeded' THEN ended_at END AS completed_at,
-            attempts,last_error,state,kind FROM {self.tasks} WHERE kind IN ({_KIND_SQL})) AS cleanup"""
-        self.reservations = f'"{self.database.schema}".path_reservations'
-
+class DirectoryCleanupStore(DirectoryClaims):
     def install(self):
         """Explicit owner startup; commit schema and queue tables together."""
         tasks.install()
@@ -209,12 +161,6 @@ class DirectoryCleanupStore:
         return [{'cleanup_id': row['cleanup_id'], 'location': row['location'],
                  'completed_at': row['completed_at'].isoformat()} for row in matches]
 
-    def lock(self, connection):
-        # Serialize short path decisions, never the physical filesystem walk.
-        # Durable reservations protect overlapping paths between transactions.
-        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
-                           (self.lock_namespace + ':paths',))
-
     def lock_registration_paths(self, connection, paths):
         """Known locations share the legacy gate. Ancestors conflict with descendants.
 
@@ -236,23 +182,6 @@ class DirectoryCleanupStore:
             connection.execute(f'SELECT {function}(hashtextextended(%s,0))',
                                (self.lock_namespace + ':registration-location:' + key,))
         return _RegistrationPathLocks(connection, paths)
-
-    def pending_at(self, path, *, connection=None, include_descendants=True):
-        target = lexical_path(path)
-        with nullcontext(connection) if connection is not None else self.database.read() as conn:
-            from . import dependencies as deps
-            if deps.available(conn):
-                candidates = deps.overlaps(conn, target, comparison=DirectoryComparison(), kinds=['cleanup'])
-                rows = conn.execute(f'SELECT cleanup_id,location FROM {self.rows} '
-                    f"WHERE state IN {ACTIVE} AND cleanup_id=ANY(%s::text[])",
-                    ([row['object_id'] for row in candidates],)).fetchall()
-            else:
-                rows = conn.execute(f'SELECT cleanup_id,location FROM {self.rows} '
-                                    f"WHERE state IN {ACTIVE} ORDER BY created_at,cleanup_id").fetchall()
-        comparison = DirectoryComparison()
-        return [row['cleanup_id'] for row in rows
-                if (comparison.overlaps(target, cleanup_path(row['location'])) if include_descendants
-                    else comparison.contains(cleanup_path(row['location']), target))]
 
     def assert_available(self, path, *, connection, operation_id=None, registration_paths=None):
         self._assert_available(path, connection=connection, operation_id=operation_id,

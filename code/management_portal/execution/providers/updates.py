@@ -35,6 +35,7 @@ from urllib.request import urlopen
 import psycopg
 from packaging.version import Version
 
+from .runtime_paths import ROOT, venv_python, selected_claude_sdk
 from .activation_state import _link, _remove_windows_link, _active_executions
 from management_common.portal.database import portal_database
 from management_common.file.lock import lock_stream, try_lock_descriptor
@@ -46,7 +47,6 @@ from .activation import RECONCILE_SECONDS, activation_window, notify_pending_upd
 
 LOGGER = logging.getLogger(__name__)
 ACTIVATION_WAIT_SECONDS = 72 * 60 * 60
-ROOT = Path(__file__).resolve().parents[3]
 RUNTIMES = provider_directory()
 STATE_ROOT = portal_path("provider-state")
 
@@ -54,10 +54,6 @@ STATE_ROOT = portal_path("provider-state")
 def npm_binary(root: Path, name: str) -> Path:
     """npm --global --prefix writes Windows shims at the prefix root."""
     return root / (f"{name}.cmd" if sys.platform == "win32" else f"bin/{name}")
-
-
-def venv_python(root: Path) -> Path:
-    return root / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
 def codex_cli_version(output: str) -> str:
@@ -78,7 +74,7 @@ def _service_control():
         from management_common.instance_services import controller
         return controller(load())
     from management_common.portal_service_control import ServiceControl
-    from management_portal.execution.providers.service_units import _run as run_unit_command
+    from .unit_control import _run as run_unit_command
     def run(*command, check=True):
         if command[:2] == ("systemctl", "--user"):
             return run_unit_command(*command, check=check)
@@ -283,7 +279,7 @@ class CodexRuntime(ProviderRuntime):
         states = (codex_instance_state(row["account_id"]) for row in registrations("codex"))
         services = tuple(state["unit"] for state in states if state["active"] == "active")
         if services and sys.platform in {"win32", "darwin"}:
-            from management_portal.execution.providers.service_units import verify_native_codex_services
+            from .unit_control import verify_native_codex_services
             verify_native_codex_services(services)
         return services
 
@@ -354,7 +350,6 @@ class ClaudeRuntime(ProviderRuntime):
 
     @diagnosed("service_activation")
     def ensure_ready(self):
-        from management_portal.execution.providers.service_units import start_claude_service
         if self.ready():
             return
         def wait_ready():
@@ -367,7 +362,7 @@ class ClaudeRuntime(ProviderRuntime):
 
     @property
     def services(self) -> tuple[str, ...]:
-        from management_portal.execution.providers.service_units import provider_account_services, provider_runtime_services
+        from .unit_control import provider_account_services, provider_runtime_services
         return provider_runtime_services(self.unit_files[0]) + provider_account_services("claude")
 
     def available(self) -> tuple[str, ...]:
@@ -393,8 +388,7 @@ class ClaudeRuntime(ProviderRuntime):
         return provider_version(versions[1], int(versions[2]))
 
     def selected_sdk(self, package):
-        from management_portal.execution.providers.claude_runtime import release_sdk
-        return release_sdk(package, provider_entry("claude_runtime_current"))
+        return selected_claude_sdk(package)
 
     def installed(self) -> tuple[str, ...]:
         package = self.link().resolve()
@@ -457,6 +451,41 @@ class ClaudeRuntime(ProviderRuntime):
     def activation_link(self) -> Path:
         return provider_entry("claude_app_server_current")
 
+
+def _install_claude_backend(*, app_server_only: bool) -> Path:
+    from .unit_control import _instance, provider_runtime_services, install_claude_unit
+    from management_portal.execution.claude_app_server_package import stage_release
+
+    instance = _instance()
+    provider_runtime_services("portal-claude-code.service")
+    runtime = ClaudeRuntime()
+    current = runtime.activation_link()
+    sdk = runtime.selected_sdk(current)
+    found = _claude_sdk(venv_python(sdk))
+    if found:
+        root = stage_release(ROOT, current.parent, *found)
+    elif app_server_only:
+        raise RuntimeError("Claude Agent SDK runtime is missing")
+    else:
+        root = runtime.stage(runtime.available())
+    unit = install_claude_unit(provider_entry("claude_runtime_current", instance), current)
+    _link(current, root)
+    return unit
+
+
+def install_claude_backend(*, app_server_only: bool = False) -> Path:
+    """The standard installer and onboarding share one serialized install owner."""
+    STATE_ROOT.mkdir(parents=True, exist_ok=True)
+    with (STATE_ROOT / "claude-backend-install.lock").open("a+") as stream, lock_stream(stream):
+        return _install_claude_backend(app_server_only=app_server_only)
+
+
+def start_claude_service(*, wait_ready=None) -> None:
+    from .unit_control import start_daemon
+    start_daemon("claude-code", lambda: _install_claude_backend(app_server_only=True),
+                 state_root=STATE_ROOT, wait_ready=wait_ready)
+
+
 class KimiRuntime(ProviderRuntime):
     # Automatic updates stay on the deployed series. The transcript client for
     # 2.5.3 can be staged explicitly; standalone subagent stop differs.
@@ -485,7 +514,7 @@ class KimiRuntime(ProviderRuntime):
 
     @property
     def services(self) -> tuple[str, ...]:
-        from management_portal.execution.providers.service_units import provider_runtime_services
+        from .unit_control import provider_runtime_services
         return provider_runtime_services(self.unit_files[0])
 
     def available(self) -> tuple[str, ...]:
@@ -1156,6 +1185,18 @@ def pending_activation_failures():
     return _read_state().get("activation_failures", {})
 
 
+def watch_pending_activation() -> int:
+    from .activation_watch import watch_pending
+    return watch_pending(
+        deadline=time.monotonic() + ACTIVATION_WAIT_SECONDS,
+        workers=len(runtimes()),
+        pending_provider_updates=pending_provider_updates,
+        pending_activation_failures=pending_activation_failures,
+        wait_for_installation_unlock=wait_for_installation_unlock,
+        activate_pending_provider=activate_pending_provider,
+    )
+
+
 def resume_pending_activation():
     """Rearm a lost watcher from local state on execution service startup/maintenance."""
     if not (STATE_ROOT / "provider-updates.json").is_file():
@@ -1163,12 +1204,12 @@ def resume_pending_activation():
     state = _read_state()
     failures = state.get("activation_failures", {})
     if any(failures.get(name) != path for name, path in state.get("pending", {}).items()):
-        from management_portal.execution import provider_activation_jobs
         if sys.platform.startswith("linux"):
-            provider_activation_jobs._start_job("--activate-pending")
+            from .activation_watch import start_job
+            start_job("--activate-pending")
         else:
             from management_common.tasks import business_tasks
-            business_tasks.start("provider-activation", provider_activation_jobs._watch_pending)
+            business_tasks.start("provider-activation", watch_pending_activation)
 
 
 def pending_provider_updates():
@@ -1312,7 +1353,7 @@ def register_migrations(versions, claude_accounts, *, review=()):
 def _activate_account_migration(key, account_id, deadline):
     from management_common.instance.manifest import load
     from management_portal.execution.providers.claude_code_client import ClaudeCodeClient, ClaudeCodeUnavailable, account_socket
-    from management_portal.execution.providers.service_units import claude_account_service
+    from .unit_control import claude_account_service
 
     route = _claude_route(account_id)
     if key != "claude-account@" + route:

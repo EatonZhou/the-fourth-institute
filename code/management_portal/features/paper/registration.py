@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 import secrets
 
+from . import task_admission
+from .job_records import claimed
 from .registration_drafts import (
     _paper_registration_draft, _paper_registration_draft_dir, _paper_registration_draft_pdf,
     _paper_registration_draft_state_path, _set_paper_registration_draft,
@@ -141,10 +143,9 @@ def create_paper_registration_draft(payload: dict, actor: str) -> dict:
         "error": "",
         "usage": {},
     }
-    from .task_queue import enqueue
     from management_portal.runtime.shared_state import exclusive_file_lock
     with exclusive_file_lock(draft_dir / "admission.lock"):
-        enqueue("registration-draft", upload_id, {"actor": actor})
+        task_admission.enqueue("registration-draft", upload_id, {"actor": actor})
         _write_json(_paper_registration_draft_state_path(upload_id), draft)
     return _public_paper_registration_draft(
         _paper_registration_draft(upload_id, actor=actor)
@@ -180,7 +181,6 @@ def _run_paper_registration_draft(upload_id: str) -> dict:
     draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
     if not draft:
         raise KeyError("paper registration upload not found")
-    from .job_records import claimed
     with claimed("paper-registration-draft", upload_id) as attempt:
         if attempt is None:
             return _public_paper_registration_draft(draft)

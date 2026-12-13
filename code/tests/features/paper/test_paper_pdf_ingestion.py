@@ -108,20 +108,19 @@ def test_copied_local_bytes_are_validated_before_publication(store, tmp_path):
 
 def test_registration_tasks_rollback_and_replay(store, monkeypatch):
     from management_portal.resources import registry_store; from management_common.tasks import store as business_tasks_store
-    from management_portal.features.paper import task_queue
     business_tasks_store.install()
     monkeypatch.setattr(paper_registration, 'get_paper_detail', lambda paper_id: {'id': paper_id})
     actor, paper_id = 'alice', 'paper_0123456789ab'
     payload = {'id': paper_id, 'title': 'Atomic registration'}
     def register():
         return paper_registration.register_paper(payload, actor, operation_id='registration-queue')
-    original = task_queue.store.enqueue
+    original = business_tasks_store.enqueue
     def fail_assets(connection, **kwargs):
         if kwargs['kind'] == 'paper-assets':
             raise RuntimeError('assets enqueue unavailable')
         return original(connection, **kwargs)
     with monkeypatch.context() as patch:
-        patch.setattr(task_queue.store, 'enqueue', fail_assets)
+        patch.setattr(business_tasks_store, 'enqueue', fail_assets)
         with pytest.raises(RuntimeError, match='assets enqueue unavailable'):
             register()
     assert registry_store.get_registry_store().get('paper', paper_id) is None

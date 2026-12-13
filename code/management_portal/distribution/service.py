@@ -8,7 +8,9 @@ import json
 from pathlib import Path
 import subprocess
 
-from .store import ReleaseStore, canonical, digest
+from .release_inputs import canonical, digest
+from .run_storage import mark_dispatched, needs_dispatch
+from .store import ReleaseStore, database
 
 
 def _matches_selection(run, manifest):
@@ -20,9 +22,18 @@ def start_run(arguments, actor):
     store = ReleaseStore()
     run = store.create_run(actor=actor, **arguments)
     if run['state'] in {'resolving', 'awaiting_supervisor'} and run['revision'] == 1:
-        from .tasks import dispatch_pending
         dispatch_pending(run)
     return store.get_run(run["run_id"])
+
+
+def dispatch_pending(run):
+    with database().read() as connection:
+        if not needs_dispatch(connection, run["task_id"]):
+            return
+    dispatch_run(run)
+    # A lost acknowledgement reuses the Family message identity derived from run_id.
+    with database().transaction() as connection:
+        mark_dispatched(connection, run["task_id"])
 
 
 def dispatch_run(run):
@@ -205,7 +216,6 @@ def rebuild_code_run(run_id, *, data_manifest, expected_manifest_sha256, attempt
 
 
 def store_database_run_lock(run_id):
-    from .store import database
     # Session lock is independent of stage transactions: a failed generation
     # must not roll back the durable failure report or hide live progress.
     key = int.from_bytes(hashlib.sha256(('distribution:generation:' + run_id).encode()).digest()[:8], 'big', signed=True)

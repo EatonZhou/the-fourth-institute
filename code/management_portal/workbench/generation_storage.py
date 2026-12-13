@@ -1,4 +1,6 @@
 """Generation task identity, progress and bounded result contracts."""
+from datetime import timedelta
+
 from management_common.tasks.schema import OPEN_STATES
 from management_common.tasks.schema import task_table as tasks
 from management_common.tasks import store as task_store
@@ -10,6 +12,11 @@ from management_common.tasks.store import current_attempt
 
 GENERATION = "workbench.generation"
 TERMINALS = {"completed": "succeeded", "cancelled": "cancelled", "conflict": "failed", "failed": "failed"}
+
+
+def enqueue_generation(connection, job_id, created_at, subject, actor):
+    return task_store.enqueue(connection, kind=GENERATION, task_id=job_id, payload={}, subject=subject, actor=actor,
+                              deadline_at=created_at + timedelta(days=1))
 
 
 TEXT = (

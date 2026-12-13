@@ -128,9 +128,9 @@ def test_workspace_files_inside_a_personal_ama_folder_answer_only_to_that_ama(wo
     from management_portal.resources import isa as resource_isa
 
     # This fixture grants no temporary delegation from the AMA owner.
-    from management_portal.permission_system import temporary
+    from management_portal.permission_system import personal_ama
     monkeypatch.setattr(permission_system.active(), "current", lambda: (None, None, None), raising=False)
-    monkeypatch.setattr(temporary, "delegated_ids", lambda *_args, **_kwargs: set())
+    monkeypatch.setattr(personal_ama, "delegated_ids", lambda *_args, **_kwargs: set())
     from tests.support.permission_test_support import install_domain_test_backend
     install_domain_test_backend(monkeypatch)
     ama_lineage, ama = "lineage_aaaaaaaaaaaa", "resident_aaaaaaaaaaaa"

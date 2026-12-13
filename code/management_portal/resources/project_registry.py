@@ -145,7 +145,7 @@ def deleting_project(project_id, *, connection):
             writer.put(COLLECTION, DOCUMENT_ID, {
                 **document, "projects": [p for p in projects if p.get("id") != project_id],
             })
-            from .project_deletion_effects import freeze
+            from .project_deletion_plan import freeze
             freeze(connection, project_id, record, receipt, cause)
 
         yield record, retire

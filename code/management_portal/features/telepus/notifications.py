@@ -9,35 +9,21 @@ from uuid import uuid4
 
 from management_common.tasks import store as tasks
 from management_common.state import reads
-from . import notification_retry as retry
 from management_common.backoff import delay_at
+from .notification_state import (
+    CATEGORIES as CATEGORIES, KIND as RETRY_KIND, NotificationState,
+    active as active_retry, defer as defer_retry, reset as reset_retry,
+)
+from .weixin_schema import NOTIFICATION_DDL
 from .router_store import now_iso
 from .weixin_store import WeixinStore, chat_key
 
-# Mailbox categories that are watched and reminded about.
-CATEGORIES = ('mention', 'question')
+DDL = NOTIFICATION_DDL
 # How question reminders are pushed; 'each' is the original one-per-question behavior.
 QUESTION_MODES = ('each', 'digest', 'off')
 DIGEST_SECONDS = 1800
 # Platform failure notices (business_ref lineage-failure:*) forwarded as proactive messages.
 LINEAGE_FAILURE_PREFIX = 'lineage-failure:'
-DDL = """
-CREATE TABLE IF NOT EXISTS notification_preferences (
- portal_actor TEXT NOT NULL, category TEXT NOT NULL,
- enabled BOOLEAN NOT NULL DEFAULT FALSE, enabled_at TIMESTAMPTZ,
- baseline_ready BOOLEAN NOT NULL DEFAULT FALSE,
- mode TEXT NOT NULL DEFAULT '',
- PRIMARY KEY(portal_actor,category)
-);
-CREATE TABLE IF NOT EXISTS notification_deliveries (
- key TEXT PRIMARY KEY, portal_actor TEXT NOT NULL, category TEXT NOT NULL,
- source_resident_id TEXT NOT NULL DEFAULT '', source_message_id TEXT NOT NULL,
- chatroom_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
- discovered_at DOUBLE PRECISION NOT NULL, sent_at TIMESTAMPTZ,
- invalid_reason TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS notification_pending ON notification_deliveries(portal_actor,status,discovered_at);
-"""
 
 
 def candidates(actor, snapshot):
@@ -91,10 +77,10 @@ def transient_read_failure(exc):
             and getattr(exc, 'telepus_instruction', '') in _RESTART_READS)
 
 
-class Notifications:
+class Notifications(NotificationState):
     """All methods run under the existing per-user Weixin lock unless documented."""
     def __init__(self, router_store, portal=None, *, clock=time.time):
-        self.router = router_store
+        super().__init__(router_store)
         self.store = WeixinStore(router_store)
         self.portal = portal
         self.clock = clock
@@ -105,32 +91,6 @@ class Notifications:
     def _discard_transient(self, actor):
         """Retire local watch state even when another process changed settings."""
         self._snapshots.pop(actor, None)
-
-    def _rows(self, actor):
-        self.router.init_schema()
-        with self.router.connect() as c:
-            return {r['category']: dict(r) for r in c.execute(
-                'SELECT category,enabled,mode FROM notification_preferences WHERE portal_actor=?', (actor,)).fetchall()}
-
-    def preferences(self, actor):
-        """Which Mailbox categories are watched (question is on for each and digest)."""
-        rows = self._rows(actor)
-        return {category: bool((rows.get(category) or {}).get('enabled')) for category in CATEGORIES}
-
-    def settings_view(self, actor):
-        """The user-facing settings: mention on/off, question each/digest/off, lineage_failure on/off."""
-        rows = self._rows(actor)
-        question = rows.get('question') or {}
-        failure = rows.get('lineage_failure')
-        return {'mention': bool((rows.get('mention') or {}).get('enabled')),
-                'question': (question.get('mode') or 'each') if question.get('enabled') else 'off',
-                'lineage_failure': True if failure is None else bool(failure['enabled'])}
-
-    def question_mode(self, actor):
-        return self.settings_view(actor)['question']
-
-    def forwards_lineage_failure(self, actor):
-        return self.settings_view(actor)['lineage_failure']
 
     def update(self, actor, **changes):
         """Apply mention (bool), question (each/digest/off; booleans mean each/off) and lineage_failure (bool)."""
@@ -173,7 +133,7 @@ class Notifications:
                 c.execute("INSERT INTO notification_preferences(portal_actor,category,enabled,enabled_at,baseline_ready) "
                           "VALUES(?,'lineage_failure',?,?,TRUE) ON CONFLICT(portal_actor,category) DO UPDATE SET "
                           "enabled=excluded.enabled,enabled_at=excluded.enabled_at", (actor, failure, now_iso()))
-            retry.reset(c.raw, actor)
+            reset_retry(c.raw, actor)
             reads.forget_conversation(c.raw, self.watch_key(actor))
             if any(self.preferences(actor).values()):
                 reads.merge_data(c.raw, actor, self.watch_key(actor), {"generation": uuid4().hex})
@@ -181,15 +141,7 @@ class Notifications:
 
     def clear(self, actor):
         self._discard_transient(actor)
-        with self.router.connect() as c:
-            c.execute('DELETE FROM notification_preferences WHERE portal_actor=?', (actor,))
-            c.execute('DELETE FROM meta WHERE key=?', ('notification-digest:' + actor,))
-            c.execute('DELETE FROM notification_deliveries WHERE portal_actor=?', (actor,))
-            retry.reset(c.raw, actor)
-            reads.forget_conversation(c.raw, self.watch_key(actor))
-            from . import outbound_tasks as outbound
-            outbound.tasks.record(c.raw, outbound.WEIXIN, match=outbound.tasks.Match(actor=actor, states=outbound.tasks.OPEN_STATES, payload_contains={"item": {"notification_actor": actor}}), cancelled_at=outbound.tasks.NOW,
-                                  values={"next_attempt_at": outbound.tasks.NOW}, touch=False)
+        super().clear(actor)
 
     def card_sent(self, actor, source):
         resident, message = source.get('resident_id'), source.get('message_id')
@@ -242,10 +194,6 @@ class Notifications:
                 "ON p.portal_actor=d.portal_actor AND p.category=d.category WHERE d.portal_actor=? AND p.enabled=TRUE "
                 "AND d.status='pending' ORDER BY d.discovered_at,d.key", (actor,)).fetchall()]
 
-    @staticmethod
-    def watch_key(actor):
-        return "telepus:watch:" + reads.actor_key(actor)
-
     def scan(self, actor, *, on_pending=None, retry_id=None):
         """One long watch/read pass; return the retry delay, or None when disabled."""
         # Network wait is outside the send lock. Settings/binding are re-read inside it.
@@ -255,7 +203,7 @@ class Notifications:
         key = self.watch_key(actor)
         with self.router.connect() as c:
             state = reads.read_data(c.raw, actor, key)
-            pending_retry = retry.active(c.raw, actor)
+            pending_retry = active_retry(c.raw, actor)
         if retry_id and (not pending_retry or pending_retry["task_id"] != retry_id):
             return
         if pending_retry and not retry_id:
@@ -297,7 +245,7 @@ class Notifications:
                         if on_pending is not None and current is not None:
                             self._snapshots[actor] = (snapshot_completed, current)
                     if retry_id:
-                        tasks.record(c.raw, retry.KIND, retry_id, terminal="succeeded")
+                        tasks.record(c.raw, RETRY_KIND, retry_id, terminal="succeeded")
                 state = boundary
             if pending and on_pending is not None:
                 try:
@@ -316,12 +264,12 @@ class Notifications:
                             return 1
                         if retry_id and not self._owns_retry(c, retry_id):
                             return
-                        previous = retry.active(c.raw, actor)
+                        previous = active_retry(c.raw, actor)
                         if previous and not retry_id:
                             return 1
                         failures = min((previous["progress"].get("failures", 0) if previous else 0) + 1, 7)
                         delay = delay_at(1, 300, failures)
-                        retry.defer(c.raw, actor, failures, self.clock() + delay, previous)
+                        defer_retry(c.raw, actor, failures, self.clock() + delay, previous)
                     transient = transient_read_failure(exc)
                     if (not transient and failures == 1) or (transient and failures == 4):
                         self.diagnostic(actor, exc)
@@ -331,7 +279,7 @@ class Notifications:
     @staticmethod
     def _owns_retry(c, task_id):
         attempt = tasks.current_attempt()
-        return (attempt is not None and (attempt["kind"], attempt["task_id"]) == (retry.KIND, task_id)
+        return (attempt is not None and (attempt["kind"], attempt["task_id"]) == (RETRY_KIND, task_id)
                 and tasks.lock_attempt(c.raw, attempt, state="running", unexpired=True, uncancelled=True))
 
     @staticmethod
@@ -414,7 +362,7 @@ class Notifications:
             # Questions held for the next digest keep the queue open.
             return digest or (None if rows else [])
         available = max(1, available - len(digest))
-        from .weixin_format import notification_text, without_links
+        from .weixin_text import notification_text, without_links
         from .mention_reply import enrich, fingerprint
         from .question_reminder import read_questions
         keys = [r['key'] for r in ready[:5]]

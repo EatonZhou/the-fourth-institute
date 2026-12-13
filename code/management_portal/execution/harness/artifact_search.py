@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from .core import HarnessFeatureOutcome, attach_harness_tools, harness_feature_enabled, has_harness_tool
-from .capabilities import PORTAL_TOOLS, requires
+from .contracts import HarnessFeatureOutcome, attach_harness_tools, harness_feature_enabled, has_harness_tool
+from .capability_names import PORTAL_TOOLS
+from .requirements import requires
 from .artifact_recall import READ_HARNESS_ARTIFACT_TOOL_NAME, SEARCH_HARNESS_ARTIFACT_TOOL_NAME, artifact_recall_tools, artifact_scope_for_invocation, attach_artifact_recall_tools
 from .artifacts import HarnessArtifactStore
 from .history import approximate_value_tokens

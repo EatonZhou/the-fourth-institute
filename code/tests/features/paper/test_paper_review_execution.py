@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from management_portal.features.paper import job_records, task_queue
+from management_portal.features.paper import job_records, task_admission
 from unittest import mock
 
 import pytest
@@ -210,8 +210,8 @@ def test_paper_review_runs_as_portal_business_task(
             "get_resource_service",
         ) as resource_service,
         mock.patch(
-            'management_portal.features.paper.task_queue.enqueue',
-            wraps=task_queue.enqueue,
+            'management_portal.features.paper.task_admission.enqueue',
+            wraps=task_admission.enqueue,
         ) as start,
     ):
         resource_service.return_value.new_id.return_value = review["review_id"]

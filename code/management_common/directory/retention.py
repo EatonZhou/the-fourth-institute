@@ -296,7 +296,7 @@ class RetentionStore:
         refresh_artifact(connection, location)
 
     def _detach_chat_uploads(self, rows, connection):
-        from ..upload.retention import legacy_chat_registration
+        from ..upload.chat_metadata import legacy_chat_registration
         keep = []
         for row in rows:
             if legacy_chat_registration(row):

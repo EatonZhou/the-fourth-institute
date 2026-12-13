@@ -10,7 +10,7 @@ from threading import Event
 import pytest
 
 from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
-from management_portal.resources import creation as module
+from management_portal.resources import creation as module, creation_files
 from management_portal.resources.creation import Creation
 from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
 from management_portal.features.test_framework.run_cleanup import finish_run
@@ -169,7 +169,7 @@ def test_cleanup_failure_retries_without_releasing_reservation(tmp_path, monkeyp
         with creation.prepare([(target, 'directory')]):
             creation.publish(lambda *_: None)
     with monkeypatch.context() as patch:
-        patch.setattr(module, 'remove_path', lambda *a, **k: (_ for _ in ()).throw(PermissionError('busy')))
+        patch.setattr(creation_files, 'remove_path', lambda *a, **k: (_ for _ in ()).throw(PermissionError('busy')))
         assert finish_run('run-failed')['status'] == 'incomplete'
     with creation.db.transaction() as conn:
         with pytest.raises(FileExistsError):
@@ -308,13 +308,13 @@ def test_cleanup_rechecks_owned_inode_at_deletion_boundary(tmp_path, monkeypatch
         creation = attempt(target)
         with creation.prepare([(target, 'directory')]):
             creation.publish(lambda *_: None)
-    remove = module.remove_path
+    remove = creation_files.remove_path
     def replace_then_remove(path, **kwargs):
         path.rename(tmp_path / 'saved-original')
         path.mkdir()
         (path / 'foreign').write_text('foreign')
         return remove(path, **kwargs)
-    monkeypatch.setattr(module, 'remove_path', replace_then_remove)
+    monkeypatch.setattr(creation_files, 'remove_path', replace_then_remove)
     result = finish_run('run-failed')
     assert result['status'] == 'incomplete', result
     assert (target / 'foreign').read_text() == 'foreign'

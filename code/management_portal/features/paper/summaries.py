@@ -14,7 +14,7 @@ from management_portal.features.paper.records import _now
 from management_portal.features.paper.resident import _clean_summary_paragraph
 from management_portal.features.paper.store import _analysis_text, _paper_by_id, _paper_store_file, _pdf_text_for_paper, _update_paper_run_record, _write_paper_run_record, _paper_run_record_by_job_id, _paper_run_records, _paper_run_lock, PAPER_STORE_ROOT
 from management_portal.runtime.shared_state import atomic_replace_json
-from management_portal.features.paper import summary_input as paper_summary_input
+from . import summary_input as paper_summary_input, task_admission
 
 
 def retry_summary(payload: dict, actor: str) -> dict:
@@ -77,16 +77,15 @@ def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str
             "step": "queued",
             "error": "",
             "retry_of": retry_of,
-            "summary_input": paper_summary_input.new_input(),
+            "summary_input": task_admission.new_summary_input(),
         })
         return True
 
 
 def _start_summary_task(paper_id: str, *, actor: str, job_id="", retry_of="", connection=None):
-    from .task_queue import enqueue
     job_id = job_id or f"summary-{int(time.time())}-{secrets.token_hex(5)}"
     payload = {"paper_id": paper_id, "actor": actor, "retry_of": retry_of}
-    enqueue("summary", job_id, payload, connection=connection)
+    task_admission.enqueue("summary", job_id, payload, connection=connection)
     if connection is None:
         _create_summary_job(paper_id, actor=actor, job_id=job_id, retry_of=retry_of)
 

@@ -18,7 +18,8 @@ from pathlib import Path
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        from management_portal.hatg.socket_rpc import METHOD, serve, write_response_line
+        from management_portal.hatg.socket_server import serve
+        from management_portal.hatg.socket_rpc import METHOD, write_response_line
 
         write_line = partial(write_response_line, self.wfile)
         request_id = ""

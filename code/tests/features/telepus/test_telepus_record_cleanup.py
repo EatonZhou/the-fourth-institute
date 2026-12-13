@@ -87,7 +87,7 @@ def test_callback_expiry_is_bounded_and_keeps_live_payloads_and_receipts(reminde
 
 @pytest.mark.parametrize('fail', [False, True])
 def test_refresh_maintains_expiry_once_per_minute_without_blocking_replies(monkeypatch, fail):
-    from management_portal.features.telepus import cli, refresh_service, weixin_adapter
+    from management_portal.features.telepus import cli, refresh_workers, weixin_adapter
     now = [0]
     ticks = iter([3, 60, 63])
     cleanups, replies, diagnostics = [], [], []
@@ -105,7 +105,7 @@ def test_refresh_maintains_expiry_once_per_minute_without_blocking_replies(monke
     monkeypatch.setattr(cli, 'TelegramClient', lambda: object())
     monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(router=SimpleNamespace(store=SimpleNamespace(prune_processed_updates=cleanup, prune_expired_attachments=lambda: 0)), refresh_routes=refresh))
     monkeypatch.setattr(weixin_adapter, 'WeixinAdapter', lambda: SimpleNamespace(quotes=SimpleNamespace(prune=lambda: 0), store=SimpleNamespace(active_actors=lambda: []), notifications=SimpleNamespace(diagnostic=lambda *args: diagnostics.append(args))))
-    monkeypatch.setattr(refresh_service, 'NotificationScheduler', lambda _: SimpleNamespace(start=lambda: None, close=lambda: None))
+    monkeypatch.setattr(refresh_workers, 'NotificationScheduler', lambda _: SimpleNamespace(start=lambda: None, close=lambda: None))
     assert cli.run_telegram_refresh_daemon(['--max-iterations', '4']) == 0
     assert cleanups == [0, 60]
     assert replies == [0, 3, 60, 63]

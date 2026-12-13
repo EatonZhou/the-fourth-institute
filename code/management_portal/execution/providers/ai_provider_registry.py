@@ -13,9 +13,11 @@ from management_common.backoff import linear_delay
 from management_portal.execution.providers import model_api_store
 from management_portal.execution.providers.provider_transport_diagnostics import ProviderTransportObservation
 
+from .model_api.kinds import CHAT, KINDS, MESSAGES, MODEL_API_KINDS, RESPONSES
+
 # Wire protocols an agent harness speaks to a Model API; each AgentProvider
 # names the one its API-key accounts need.
-HARNESS_PROTOCOLS = ("openai_chat", "openai_responses", "anthropic_messages")
+HARNESS_PROTOCOLS = (CHAT, RESPONSES, MESSAGES)
 # Options a registration may declare per protocol; chat follows ``kind``.
 DECLARED_PROTOCOL_OPTIONS = {"openai_chat": frozenset({"supports_prompt_cache_key"}), "openai_responses": frozenset(),
                              "anthropic_messages": frozenset({"base_url", "auth"}),
@@ -79,8 +81,7 @@ class AIProviderRegistry:
 
     @staticmethod
     def supports_model_api(item: dict[str, Any]) -> bool:
-        from .model_api.api_protocols import PROTOCOLS
-        return AIProviderRegistry.is_enabled(item) and item.get("kind") in PROTOCOLS
+        return AIProviderRegistry.is_enabled(item) and item.get("kind") in MODEL_API_KINDS
 
     @staticmethod
     def models(item: dict[str, Any]) -> list[str]:
@@ -109,7 +110,6 @@ class AIProviderRegistry:
         The primary protocol follows kind; others are declared. A DeepSeek
         registration that declares nothing keeps its historical Anthropic route.
         """
-        from .model_api_wire import KINDS
         primary = KINDS.get(item.get("kind"))
         chat = primary == "openai_chat"
         protocols: dict[str, dict[str, Any]] = {primary: {}} if primary else {}

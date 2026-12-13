@@ -299,7 +299,7 @@ def test_hidden_workspace_registration_still_blocks_fixture_removal(tmp_path, mo
 
 
 def test_closing_scope_resumes_original_project_effects_after_release_interruption(tmp_path, monkeypatch):
-    from management_portal.resources import project_deletion_effects as effects
+    from management_portal.resources import project_deletion_effects as effects, project_deletion_plan
     from management_portal.society_service import project_domain
     from tests.support.project_deletion_test_support import _configure_project
 
@@ -325,7 +325,7 @@ def test_closing_scope_resumes_original_project_effects_after_release_interrupti
         if len(attempts) == 1:
             raise RuntimeError('temporarily unavailable')
 
-    monkeypatch.setattr(effects, '_effects', lambda: [('first', lambda entry: completed.append(entry['project_id'])),
+    monkeypatch.setattr(project_deletion_plan, 'deletion_effects', lambda: [('first', lambda entry: completed.append(entry['project_id'])),
                                                        ('recovering', recovering)])
     original = project_domain.delete_project('Example', 'test-actor')
     assert original['effects']['attempts'] == 0
@@ -355,7 +355,7 @@ def test_closing_scope_resumes_original_project_effects_after_release_interrupti
 @pytest.mark.parametrize('control', ['open', 'released', 'other_scope', 'other_actor', 'other_deleter',
                                      'wrong_generation', 'registered_again'])
 def test_scoped_project_effects_refuse_unmatched_receipts(tmp_path, monkeypatch, control):
-    from management_portal.resources import project_deletion_effects as effects
+    from management_portal.resources import project_deletion_effects as effects, project_deletion_plan
     from management_portal.society_service import project_domain
     from tests.support.project_deletion_test_support import _configure_project
     from tests.support.registry_support import write_projects
@@ -372,7 +372,7 @@ def test_scoped_project_effects_refuse_unmatched_receipts(tmp_path, monkeypatch,
     original = project_domain.delete_project('Example', 'someone-else' if control == 'other_deleter' else 'test-actor')
     if control == 'registered_again':
         write_projects({'projects': [{'id': 'Example', 'description': 'replacement'}]})
-    monkeypatch.setattr(effects, '_effects', lambda: pytest.fail('no effects may run'))
+    monkeypatch.setattr(project_deletion_plan, 'deletion_effects', lambda: pytest.fail('no effects may run'))
     with pytest.raises(ValueError):
         effects.resume_scoped_deletion('Example', scope_id=scope,
                                        actor='someone-else' if control == 'other_actor' else 'test-actor',

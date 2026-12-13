@@ -25,6 +25,7 @@ from management_common.secure_paths import open_target
 import base64
 import errno
 import hashlib
+from datetime import timedelta
 from html.parser import HTMLParser
 import json
 import os
@@ -45,7 +46,7 @@ from management_common.process import runtime as process_runtime
 from management_common.site.config import read_site_config
 from .content import ContentTemplateError
 from .page import validate_application
-from .store import ProjectionError
+from .errors import ProjectionError
 
 
 SOURCE_LIMIT = 32 * 1024 * 1024
@@ -195,7 +196,7 @@ def _docker_cli(argv: list[str], *, env: dict[str, str], timeout: float, limit: 
 
 
 def _container_command(project: Path, command: list[str], **kwargs) -> bytes:
-    from .application_container_owner import run
+    from .application_container_control import run
     return run(project, command, config=_container_settings(), **kwargs)
 
 
@@ -909,6 +910,22 @@ def _artifact_root() -> Path:
     return portal_path("features") / "projection_applications"
 
 
+def register_build(digest, *, connection, now=None):
+    from management_common.directory.paths import cleanup_location
+    from management_common.directory.retention import RetentionStore, utc_now
+    store = RetentionStore()
+    now = now or utc_now()
+    store.queue.lock(connection)
+    location = cleanup_location(_artifact_root() / digest)
+    exists = connection.execute(f'SELECT 1 FROM {store.table} WHERE location=%s', (location,)).fetchone()
+    store.declare(_artifact_root() / digest, category='workbench_build', owner_id='build:' + digest,
+                  created_at=now, connection=connection)
+    # An uncommitted build has no app reference; its staging lease lasts 7 days.
+    if not exists:
+        connection.execute(f'UPDATE {store.table} SET eligible_at=%s WHERE location=%s',
+                           (now + timedelta(days=7), location))
+
+
 def _store(index: dict, contents: dict[str, bytes]) -> str:
     digest = hashlib.sha256(_canonical(index)).hexdigest()
     return _store_files(index, contents, digest, _artifact_root())
@@ -917,7 +934,6 @@ def _store(index: dict, contents: dict[str, bytes]) -> str:
 def _store_files(index, contents, digest, root):
     from management_common.directory.retention import RetentionStore
     from management_common.file.retention import temporary_directory
-    from .application_retention import register_build
     root.mkdir(parents=True, exist_ok=True)
     # The allocation commits before the build transaction. Keep the existing
     # final-artifact path lock across registration and atomic publication.

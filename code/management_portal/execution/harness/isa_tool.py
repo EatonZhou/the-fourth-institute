@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from management_common.isa_tool_metadata import instruction_tool_description
 
-from .core import HarnessTool, attach_harness_tools, current_tool_call_id, stable_json_result
+from .contracts import HarnessTool, attach_harness_tools, current_tool_call_id, stable_json_result
 
 LOGGER = logging.getLogger(__name__)
 

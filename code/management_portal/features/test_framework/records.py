@@ -660,7 +660,7 @@ class RunCoordinator:
         self._launched_at: dict[str, float] = {}
 
     def _launch_unit(self, run_id: str) -> None:
-        from management_portal.features.test_framework.executor import launch_unit
+        from .executor_launch import launch_unit
 
         launch_unit(run_id, self.records.path.parent, tau=is_tau_run(self.records.get(run_id)))
 

@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from .core import HarnessFeatureOutcome, ProviderErrorRecoveryPolicy
-from .capabilities import ERROR_CONTINUATION, requires
+from .contracts import HarnessFeatureOutcome, ProviderErrorRecoveryPolicy
+from .capability_names import ERROR_CONTINUATION
+from .requirements import requires
 
 
 PROVIDER_ERROR_CONTINUE_FEATURE_ID = "provider_error_continue"

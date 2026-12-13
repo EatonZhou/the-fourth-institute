@@ -10,6 +10,7 @@ import json
 import time
 
 from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
+from .kinds import CHAT_KIND, JEV_KIND, MESSAGES, RESPONSES
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,7 @@ def _anthropic_messages(messages):
 
 
 class ChatProtocol:
-    name = "openai_compatible_chat"
+    name = CHAT_KIND
     settings_view = "chat"
     default_history = True
     timeout_max = 259200
@@ -154,7 +155,7 @@ class ChatProtocol:
 
 
 class JevProtocol:
-    name = "typesafe_system_one"
+    name = JEV_KIND
     settings_view = "jev"
     default_history = False
     timeout_max = 360
@@ -181,8 +182,8 @@ class JevProtocol:
 
 
 class ResponsesProtocol(ChatProtocol):
-    name = "openai_responses"
-    wire_protocol = "openai_responses"
+    name = RESPONSES
+    wire_protocol = RESPONSES
     endpoint = "responses"
     parameters = frozenset({"temperature", "top_p", "max_tokens", "max_completion_tokens",
                             "response_format", "reasoning_effort"})
@@ -234,8 +235,8 @@ class ResponsesProtocol(ChatProtocol):
 
 
 class MessagesProtocol(ResponsesProtocol):
-    name = "anthropic_messages"
-    wire_protocol = "anthropic_messages"
+    name = MESSAGES
+    wire_protocol = MESSAGES
     endpoint = "v1/messages"
 
 

@@ -69,7 +69,7 @@ def test_replayed_inbound_after_admission_has_one_local_reply(bridge, monkeypatc
 
 
 def test_telegram_worker_recovers_reference_only_reply(chat, monkeypatch):
-    from management_portal.features.telepus import cli, telegram_client, telegram_outbox
+    from management_portal.features.telepus import router_core, telegram_client, telegram_outbox
     chat.send('hello')
     chat.portal.answer(FACADE, chat.portal.delivered[-1][2]['message_id'], 'out','reply body')
     key, = telegram_outbox.collect(chat.core, chat.store.get_chat_state('c1'), force=True)
@@ -78,7 +78,7 @@ def test_telegram_worker_recovers_reference_only_reply(chat, monkeypatch):
         def send_message(self, **kwargs):
             sent.append(kwargs['text'])
             return {'result': {'message_id': 821}}
-    monkeypatch.setattr(cli, 'router_core', lambda: chat.core)
+    monkeypatch.setattr(router_core, 'RouterCore', lambda: chat.core)
     monkeypatch.setattr(telegram_client, 'TelegramClient', Telegram)
     handlers = {}
     monkeypatch.setattr(telegram_outbox.task_runtime, 'register',

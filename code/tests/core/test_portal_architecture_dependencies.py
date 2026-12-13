@@ -1,4 +1,4 @@
-"""Behavior of report-only architecture observations on small source snapshots.
+"""Architecture observations and the product Python dependency invariant.
 
 :module: spec.design-governance
 :design: decision_15aab18c0ab3
@@ -187,3 +187,12 @@ def test_dependency_cli_does_not_report_a_clean_scan_for_the_wrong_root(tmp_path
     assert measured['source']['modules'] == 1
     assert measured['source']['errors'] == []
     assert measured['counts']['top_level_sccs'] == 0
+
+
+def test_product_python_imports_remain_acyclic():
+    """Include function-local imports so deferring an import cannot hide a cycle."""
+    report = check.observe_dependencies(check.Repository(check.ROOT))
+    assert not report["source"]["errors"], report["source"]["errors"][:5]
+    assert report["source"]["modules"] > 0
+    cycles = report["cycles"]["including_local"]["groups"]
+    assert not cycles, cycles[:5]

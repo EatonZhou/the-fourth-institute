@@ -51,6 +51,7 @@ def attach_server(server: Any) -> None:
 
     global _SERVER
     _SERVER = server
+    attach_catalog_reader(server.quota_monitor.observed_catalog if server is not None else None)
 
 
 def _client():
@@ -791,16 +792,6 @@ def _accounts_snapshot(refresh: bool, *, account_facts=None) -> dict[str, Any]:
     return _client().accounts(force_refresh=refresh)
 
 
-def observed_account_catalog(account_id):
-    if _SERVER is not None:
-        return _SERVER.quota_monitor.observed_catalog(account_id)
-    for account in _accounts_snapshot(False).get("accounts", ()):
-        if account.get("account_id") == account_id:
-            catalog = account.get("selection_catalog") or {}
-            return catalog if catalog.get("fresh") else {}
-    return {}
-
-
 def _public_observation_time(sample: dict[str, Any]) -> dict[str, Any]:
     if "observed_at" not in sample:
         return sample
@@ -1107,7 +1098,9 @@ def get_usage(inv: Invocation) -> dict[str, Any]:
 
 from .providers.usage_events import get_provider_usage_events
 from .accounts.login import HANDLERS as LOGIN_HANDLERS
-from .accounts.setup import HANDLERS as SETUP_HANDLERS
+from .accounts.setup import (
+    HANDLERS as SETUP_HANDLERS, attach_catalog_reader, observed_account_catalog as observed_account_catalog,
+)
 from .accounts.configuration import HANDLERS as CONFIGURATION_HANDLERS
 
 

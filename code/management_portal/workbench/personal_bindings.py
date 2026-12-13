@@ -1,7 +1,7 @@
 """Reserved personal declarations are migration sources, never shared roles."""
 import re
 
-from .store import ProjectionError
+from .errors import ProjectionError
 
 PATTERN = re.compile(r'^surface-chat:([^:]+):paper:(.+)$')
 

@@ -16,22 +16,18 @@ from contextlib import contextmanager
 
 from management_common.portal.database import portal_database
 from management_common.clock import utc_now_iso
-from management_portal.resources import ResourceOperationError
+from .errors import ProjectionError
 from management_portal.permission_system.access.portal_access_control import is_active_user_or_resident
 
 
 IDENTITY = re.compile(r"^workbench_[0-9a-f]{12}$")
 ALIAS = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
-from management_portal.web.frontend_manifest import CORE_BUILTINS, builtins
+from management_portal.web.frontend_manifest import CORE_BUILTINS as CORE_BUILTINS, builtins
 # Directory stars live with the other personal favorites (presentation_store).
 FAVORITE_SURFACE = "workbench"
 DEFINITION_FIELDS = frozenset({
     "title", "description", "html", "bindings", "navigation", "manifest", "panels", "application", "project_ids",
 })
-
-
-class ProjectionError(ResourceOperationError):
-    pass
 
 
 def _changeable(actor: str, app_ids) -> set[str]:
@@ -528,13 +524,13 @@ class Store:
                     return stored
                 if row is None:
                     from management_common.database.time import instant
-                    from .durable_tasks import enqueue_generation
                     app = connection.execute('SELECT id FROM apps WHERE id=%s FOR KEY SHARE',
                                              (data.get("workbench_id"),)).fetchone()
                     if not app:
                         raise ProjectionError("projection.job_workbench", "所属工作台已删除", 409)
-                    enqueue_generation(connection, job_id, instant(data.get("created_at")) or utc_now(),
-                                       data["workbench_id"], actor)
+                    generation_storage.enqueue_generation(
+                        connection, job_id, instant(data.get("created_at")) or utc_now(), data["workbench_id"], actor
+                    )
                 if row and data == stored:
                     return stored
                 generation_storage.save(connection, job_id, data["created_by"], data)

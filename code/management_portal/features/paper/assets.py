@@ -10,7 +10,8 @@ from typing import Any
 
 from .asset_status import _latest_assets_job, assets_job_status
 from management_common.file.lock import lock_stream
-from .task_queue import enqueue
+from .task_admission import enqueue
+from .job_records import claimed
 from management_portal.features.paper.figures import extract_figures
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.refs import extract_refs
@@ -100,14 +101,12 @@ def run_task(task_id, payload):
 def expire_task(task_id, payload, reason):
     paper_id, job_id = payload["paper_id"], payload["job_id"]
     with _admission_path(paper_id).open("a+b") as stream, lock_stream(stream):
-        if _paper_by_id(paper_id):
-            job = _admit_attempt(task_id, payload)
-            expected = task_id
-        else:
+        if not _paper_by_id(paper_id):
             return
-        if (job.get("kind") == "assets" and job.get("attempt_id") == expected
+        job = _admit_attempt(task_id, payload)
+        if (job.get("kind") == "assets" and job.get("attempt_id") == task_id
                 and job.get("status") in {"queued", "running"}):
-            _update_paper_run_record(paper_id, {"job_id": job_id, "attempt_id": expected, "task_expired": True, "status": "error", "step": "error",
+            _update_paper_run_record(paper_id, {"job_id": job_id, "attempt_id": task_id, "task_expired": True, "status": "error", "step": "error",
                                                "finished_at": _now(), "error": str(reason)})
 
 
@@ -146,7 +145,6 @@ def _run_assets_job(paper_id: str, *, actor: str = "", job_id: str = "",
             "step": "queued",
             "errors": [],
         })
-    from .job_records import claimed
     identity = attempt_id or (existing or {}).get("attempt_id") or job_id
     with claimed("paper-assets", identity) as attempt:
         if attempt is None:

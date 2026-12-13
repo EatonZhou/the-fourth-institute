@@ -1,6 +1,7 @@
 """Report adapters for the shared, authenticated independent-review authority."""
 from management_portal.features.home_report.home_explanation_review import ReviewService, AuthoringService
 from management_portal.features.home_report.report import digest
+from .media_state import read_media_state
 from management_portal.features.home_report.origin import recheck
 
 
@@ -48,6 +49,15 @@ def status(store, identifier, number, actor, *, media=None, service=None):
     return service.current(service.identifier(value), actor) or {'status': 'not_requested'}
 
 
+def media_status(store, identifier, number, actor, quality, *, include_review=True):
+    number, result = read_media_state(store, identifier, number, actor, quality)
+    if result is None:
+        return authoring_status(store, identifier, number, actor, quality) if quality != 'low' else None
+    if quality == 'high' and result['status'] == 'ready' and include_review:
+        result['review'] = status(store, identifier, number, actor, media=result)
+    return result
+
+
 def submit(store, identifier, number, actor, *, media=None, service=None):
     store.authorize(actor, 'UpdateResource', identifier)
     value = subject(store, identifier, number, actor, media=media)
@@ -60,8 +70,7 @@ def submit(store, identifier, number, actor, *, media=None, service=None):
     if previous_number > 0:
         previous_media = None
         if media is not None:
-            from management_portal.features.home_report.persistent_media import PersistentMedia
-            previous_media = PersistentMedia(store).status(identifier,previous_number,actor,quality='high',include_review=False)
+            previous_media = media_status(store, identifier, previous_number, actor, 'high', include_review=False)
         if media is None or previous_media and previous_media.get('status') == 'ready':
             previous = subject(store,identifier,previous_number,actor,media=previous_media)
             prior = service.current(service.identifier(previous),actor) if previous else None

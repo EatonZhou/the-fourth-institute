@@ -93,7 +93,6 @@ def test_leased_worker_resumes_reader_cleanup_after_lost_reply(tmp_path, monkeyp
     reader.open('user_fixture', paper)
     library.delete_paper(paper)
     _, _, cause = reader_cleanup(paper)
-    from management_common.state import deletions
     from management_common.tasks.attempts import attempt_scope
     from tests.support.project_deletion_test_support import isolated_cleanup_worker
     isolated_cleanup_worker(monkeypatch)
@@ -110,7 +109,7 @@ def test_leased_worker_resumes_reader_cleanup_after_lost_reply(tmp_path, monkeyp
     with monkeypatch.context() as patch, attempt_scope(job):
         patch.setattr(cleanup_rpc, 'dispatch', lose_reply)
         with pytest.raises(ConnectionError, match='acknowledgement lost'):
-            deletions.run_cleanup(cause, job['payload'])
+            cleanup_rpc.run_cleanup(cause, job['payload'])
     assert not reader._head(paper)
     # The first receiver committed. The sender restarts before saving its progress.
     cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')

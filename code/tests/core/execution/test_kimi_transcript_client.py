@@ -1,11 +1,34 @@
 """
 :module: platform.core
 """
+import json
 from unittest.mock import Mock
 
 import pytest
 
 from management_portal.execution.providers.kimi_transcript_client import KimiTranscriptClient, TurnItems
+
+
+@pytest.mark.parametrize("version, marked", [(None, False), ("2.2.0", True), ("2.5.3", False), ("2.5.3", True)])
+def test_account_client_follows_installed_version_and_question_marker(tmp_path, version, marked):
+    from management_portal.execution.providers.kimi.runtime_patch import package_directory
+    from management_portal.execution.providers.kimi_code_client import KimiCodeClient, runtime_client
+    from management_portal.execution.providers.session_features import MARKER
+
+    if version:
+        package = package_directory(tmp_path)
+        package.mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({"version": version}))
+    if marked:
+        (tmp_path / MARKER).touch()
+    client = runtime_client(tmp_path, "http://kimi.invalid/api/v1", home=tmp_path)
+    assert isinstance(client, KimiCodeClient)
+    assert client.home == tmp_path
+    if version == "2.5.3":
+        assert isinstance(client, KimiTranscriptClient)
+        assert client.native_questions is marked
+    else:
+        assert type(client) is KimiCodeClient
 
 
 def test_transcript_replay_after_disconnect_keeps_final_text_once():

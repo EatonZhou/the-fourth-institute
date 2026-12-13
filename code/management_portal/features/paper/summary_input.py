@@ -8,9 +8,11 @@ from . import projection as projection
 from . import store as store
 from .resident import normalize_task_result
 from .records import _now
+from . import task_admission
 from ...society_service.workflow.lineage_workflows import WorkflowFailed, WorkflowPending
 
-SCHEMA = "tfi.paper-summary-input"
+SCHEMA = task_admission.SUMMARY_INPUT_SCHEMA
+new_input = task_admission.new_summary_input
 CONFIRMATION_SECONDS = 900
 FIRST_RECHECK_SECONDS = 5
 MAX_RECHECK_SECONDS = 60
@@ -37,10 +39,6 @@ def confirmation_failure(state, exc, now):
     return {"status": "running", "step": "confirming submission", "error": str(exc),
             "summary_input": {**state, "confirmation_deadline": deadline,
                               "recheck_delay": delay, "recheck_at": min(deadline, now + delay)}}
-
-
-def new_input() -> dict:
-    return {"schema": SCHEMA, "phase": "new"}
 
 
 def require_paper_read(paper_id, actor):

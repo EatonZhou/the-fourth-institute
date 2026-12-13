@@ -7,7 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.tasks import business_tasks; from management_portal.features.paper import store as paper_store, summaries as summaries; from management_portal import permission_system
+from management_portal import permission_system
+from management_portal.features.paper import store as paper_store, summaries, task_admission
 
 PAPER = "paper_0123456789ab"
 
@@ -23,9 +24,8 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(summaries, "PAPER_STORE_ROOT", tmp_path)
     monkeypatch.setattr(summaries, "_paper_by_id", lambda _: {"id": PAPER})
     monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, *_: {PAPER} if actor == "caller" else set())
-    from management_portal.features.paper import task_queue
-    launch = Mock(wraps=task_queue.enqueue)
-    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", launch)
+    launch = Mock(wraps=task_admission.enqueue)
+    monkeypatch.setattr(task_admission, "enqueue", launch)
     summaries._write_paper_run_record(PAPER, {"job_id": "failed-summary", "kind": "summary", "status": "error", "queued_at": 1, "actor": "old-caller"})
     launch.reset_mock()
     return launch

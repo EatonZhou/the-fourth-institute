@@ -3,13 +3,18 @@ from management_common.tasks.kinds import cleanup_kind
 
 from contextlib import contextmanager
 
-from management_common.directory.dependencies import READINESS
 from management_common.state.cleanup_rpc import SERVICE_ACTORS
-from management_common.state.registry import (
-    Notification,
-    StateDeclaration,
-    Table,
+
+from .state_inventory import (
+    MOVE_REFERENCES,
+    PROJECT_HINT as PROJECT_HINT,
+    REGISTRY_REVISION as REGISTRY_REVISION,
+    WORKSPACE_HINT as WORKSPACE_HINT,
+    base,
+    install_hint as install_hint,
 )
+
+STATE = base
 
 
 def cleanup_resources(objects, cause):
@@ -63,7 +68,6 @@ def apply_cleanup(service, cause, kind, attempt, actor):
             marker = deletions.get(conn, object_kind, rid)
             if not marker or marker["cause"] != cause:
                 continue
-            from .state_inventory import MOVE_REFERENCES
             from management_common.directory.move_store import retire_owner_receipts
             if any(rule.kind == object_kind for rule in MOVE_REFERENCES):
                 retire_owner_receipts(conn, rid)
@@ -94,38 +98,3 @@ def apply_cleanup(service, cause, kind, attempt, actor):
             object_kind, rid, guard=current_deletion(object_kind, rid)
         )
     return {"processed": len(targets)}
-
-
-REGISTRY_REVISION = Notification(
-    "resource_registry.registry_collections",
-    "registry",
-    "collection",
-    ("revision",),
-    "revision",
-)
-
-PROJECT_HINT = Notification("resource_registry.project_registration_records", "project", maintained_by="project_registration_changed")
-WORKSPACE_HINT = Notification("workspace.workspaces", "workspace", "workspace_id",
-                              ("path", "title", "summary", "owner_id", "operation_id", "updated_at", "created_by", "created_for", "created_at"))
-
-
-def install_hint(connection, rule):
-    from management_common.state.registry import install_notifications
-    install_notifications(connection, (StateDeclaration("resource", notifications=(rule,)),))
-
-
-STATE = StateDeclaration(
-    "resource",
-    tables=(
-        Table("resource_registry.registry_collections", "business", "keep"),
-        Table("resource_registry.deleted_identities", "history", "omit"),
-        Table("workspace.workspaces", "business", "keep"),
-        Table("directory_lifecycle.directory_dependency_state", "runtime", "clear"),
-    ),
-    notifications=(
-        REGISTRY_REVISION,
-        READINESS,
-        WORKSPACE_HINT,
-        PROJECT_HINT,
-    ),
-)

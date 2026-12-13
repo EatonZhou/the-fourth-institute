@@ -138,7 +138,7 @@ def test_upload_use_and_object_delete(tmp_path):
 @pytest.mark.empty_execution_registrations
 def test_explicit_retention_install_preserves_rows_and_cleanup(tmp_path, release):
     from management_common.directory.retention import RetentionStore
-    from management_common.directory.cleanup_store import install_directory_storage
+    from management_common.directory.startup import install_directory_storage
     install_directory_storage()
     store = RetentionStore()
     now = datetime.now(timezone.utc)

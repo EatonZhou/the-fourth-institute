@@ -60,6 +60,7 @@ MODULES = {
         "database",
     ),
     "management_common/process": (
+        "native",
         "runtime",
     ),
     "management_common/provider": (
@@ -103,6 +104,7 @@ MODULES = {
     ),
     "management_portal/execution/providers/model_api": (
         "api_protocols",
+        "kinds",
     ),
     "management_portal/execution/resident": (
         "shell_environment",
@@ -140,7 +142,7 @@ def build_package(source: Path, destination: Path, version: str | None = None) -
 def stage_release(source: Path, directory: Path, sdk: Path, sdk_version: str, *, expected_cli: str | None = None) -> Path:
     """Validate adapter and SDK together before making their release selectable."""
     from management_portal.execution.providers.claude_runtime import provider_version, PROVIDER_REVISION
-    from management_portal.execution.providers.updates import venv_python
+    from management_portal.execution.providers.runtime_paths import venv_python
     from packaging.version import Version
 
     sdk = sdk.resolve(strict=True)

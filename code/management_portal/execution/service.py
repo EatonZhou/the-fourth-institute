@@ -165,7 +165,8 @@ class _ExecutionRequestHandler(socketserver.StreamRequestHandler):
 
 
     def _serve_instruction(self, params: dict[str, Any], request_id: str, verified_caller: str) -> None:
-        from management_portal.hatg.socket_rpc import serve, write_response_line
+        from management_portal.hatg.socket_server import serve
+        from management_portal.hatg.socket_rpc import write_response_line
 
         try:
             serve(params, request_id, partial(write_response_line, self.wfile),

@@ -134,16 +134,18 @@ def test_watcher_queues_on_postgres_without_blocking_other_updates(monkeypatch, 
         switched.append((provider, path.name))
         return True
 
+    activate_pending = updates.activate_pending_provider
+
     def activate(provider, path, deadline):
-        result = updates.activate_pending_provider(provider, path, deadline)
+        result = activate_pending(provider, path, deadline)
         if provider == "claude" and result["status"] == "activated":
             other_finished.set()
         return result
 
-    monkeypatch.setattr(script, "activate_pending_provider", activate)
+    monkeypatch.setattr(updates, "activate_pending_provider", activate)
     monkeypatch.setattr(updates, "_switch_if_ready", switch)
     # Bound the SQL wait even if the test fails before releasing the claim.
-    monkeypatch.setattr(script, "ACTIVATION_WAIT_SECONDS", 10)
+    monkeypatch.setattr(updates, "ACTIVATION_WAIT_SECONDS", 10)
     db = portal_database(schema="execution_runtime")
     try:
         with ThreadPoolExecutor(max_workers=1) as executor, db.connect() as holder:
@@ -293,10 +295,11 @@ def test_new_candidate_wakes_listener_while_another_provider_waits(monkeypatch, 
     state_path = tmp_path / "provider-updates.json"
     state_path.write_text(json.dumps({"pending": {"kimi": "old"}}))
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)
-    monkeypatch.setattr(script, "ACTIVATION_WAIT_SECONDS", 120)
+    monkeypatch.setattr(updates, "ACTIVATION_WAIT_SECONDS", 120)
     sleeping, release, second = (threading.Event() for _ in range(3))
     waits = []
-    real_select = script.select.select
+    from management_portal.execution.providers import activation_watch
+    real_select = activation_watch.select.select
 
     def wait(readers, writers, errors, timeout):
         waits.append(timeout)
@@ -304,7 +307,7 @@ def test_new_candidate_wakes_listener_while_another_provider_waits(monkeypatch, 
         return real_select(readers, writers, errors, timeout)
 
     from types import SimpleNamespace
-    monkeypatch.setattr(script, "select", SimpleNamespace(select=wait))
+    monkeypatch.setattr(activation_watch, "select", SimpleNamespace(select=wait))
 
     def validate(provider, path, baseline):
         if provider == "kimi":
@@ -332,9 +335,9 @@ def test_new_candidate_wakes_listener_while_another_provider_waits(monkeypatch, 
 def test_activation_failure_waits_for_another_update_request(monkeypatch):
     from management_portal.execution import provider_activation_jobs as script
 
-    monkeypatch.setattr(script, "pending_provider_updates", lambda: {"kimi": "candidate"})
+    monkeypatch.setattr(updates, "pending_provider_updates", lambda: {"kimi": "candidate"})
     activate = Mock(return_value={"status": "failed", "phase": "service_activation"})
-    monkeypatch.setattr(script, "activate_pending_provider", activate)
+    monkeypatch.setattr(updates, "activate_pending_provider", activate)
     assert script._watch_pending() == 1
     activate.assert_called_once()
 
@@ -407,12 +410,12 @@ def test_listener_reconnect_samples_idle_without_a_second_release(monkeypatch):
 
 def test_execution_maintenance_rearms_only_an_actionable_local_candidate(monkeypatch, tmp_path):
     import json
-    from management_portal.execution import provider_activation_jobs as script
+    from management_portal.execution.providers import activation_watch
     from types import SimpleNamespace
     monkeypatch.setattr(updates, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)
     start = Mock()
-    monkeypatch.setattr(script, "_start_job", start)
+    monkeypatch.setattr(activation_watch, "start_job", start)
     pending = {"codex": "/candidate"}
     for state in ({}, {"pending": pending, "activation_failures": pending}, {"pending": pending}):
         (tmp_path / "provider-updates.json").write_text(json.dumps(state))

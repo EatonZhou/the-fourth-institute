@@ -60,7 +60,7 @@ def test_ccf_enrichment_uses_portal_business_task_and_shared_result(
         ),
         mock.patch.object(paper_store, "DATA_ROOT", tmp_path / "data"),
         mock.patch(
-            'management_portal.features.paper.task_queue.enqueue',
+            'management_portal.features.paper.task_admission.enqueue',
             return_value=True,
         ) as start,
     ):

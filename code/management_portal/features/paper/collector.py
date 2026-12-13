@@ -5,8 +5,7 @@ created_by field to manufacture authentication or launch the standalone crawler.
 """
 from __future__ import annotations
 
-from .job_records import effect_guard
-from .job_ownership import OwnershipLost
+from .job_records import OwnershipLost, effect_guard
 from contextlib import contextmanager
 from copy import deepcopy
 import json

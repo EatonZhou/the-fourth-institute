@@ -46,12 +46,12 @@ class _Publisher:
 
 def test_read_instructions_use_process_pool_without_routing_mutations_or_streams(monkeypatch):
     """只有非流式读指令进入进程池，写、Watch、未知或格式错误的指令留在主进程处理"""
-    from management_portal.hatg import socket_rpc
+    from management_portal.hatg import socket_server
     server = object.__new__(SocietyServiceServer)
     routed, inline, responses = [], [], []
     server.read_pool = SimpleNamespace(workers=2, call_instruction=lambda *args: routed.append(args) or {"id": args[1], "ok": True})
     server._finish_changes = lambda changes: None
-    monkeypatch.setattr(socket_rpc, "serve", lambda *args, **kwargs: inline.append((args, kwargs)))
+    monkeypatch.setattr(socket_server, "serve", lambda *args, **kwargs: inline.append((args, kwargs)))
     params = {"call": {"instruction": "GetLineage", "arguments": {"lineage_id": "lineage_test"}},
               "context": {"caller": "CASE-A", "entry": "web"}}
     server.serve_instruction(params, "read-1", responses.append, verified_caller="CASE-A")
@@ -86,12 +86,12 @@ def test_read_instruction_worker_rechecks_verified_caller_and_rejects_mutations(
 
 
 def _initialize_instruction_contract_worker():
-    from management_portal.hatg import socket_rpc
+    from management_portal.hatg import socket_server
     import os
     def serve(params, request_id, write_line, *, owner, verified_caller):
         write_line({"id": request_id, "ok": True, "pid": os.getpid(), "caller": verified_caller,
                     "call": params.get("call")})
-    socket_rpc.serve = serve
+    socket_server.serve = serve
 
 
 def test_read_instruction_pool_executes_in_child_and_preserves_caller(monkeypatch):

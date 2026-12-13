@@ -19,7 +19,7 @@ def test_both_archive_paths_remove_local_data():
         ('custom','declared'): {'id':1,'title':'private'},
     }
     tables = {key: SimpleNamespace(columns=row.keys()) for key, row in rows.items()}
-    from management_common.state.registry import declarations
+    from management_common.state.catalog import declarations
     policies = {tuple(t.name.split(".")): t for owner in declarations() for t in owner.tables}
     policies["custom", "declared"] = Table("custom.declared", "business", "keep", ("title",))
     tables["custom", "unknown"] = SimpleNamespace(columns=("id",))
@@ -79,10 +79,10 @@ def test_committed_configuration_recovers_lost_kernel_receipt(monkeypatch):
         assert replay.result == {'config_id': 'client-id', 'name': 'Saved name'}
         assert kernel.execute(call, context).result == replay.result
     assert store.ReleaseStore().get_config('client-id')['name'] == 'Saved name'
-    from management_portal.distribution import tasks, team
+    from management_portal.distribution import service, team
     monkeypatch.setattr(team, 'release_team', lambda: {'responsible': 'fixture', 'supervisor': 'fixture'})
     dispatches = []
-    monkeypatch.setattr(tasks, 'dispatch_pending', lambda run: dispatches.append(run['run_id']))
+    monkeypatch.setattr(service, 'dispatch_pending', lambda run: dispatches.append(run['run_id']))
     run_name = 'StartReleaseRun'
     run_declaration = instruction_catalog(scope="script")[run_name]
     binding = OwnerBinding(run_declaration.owners[0], handlers={run_name: workbench}, observed_outcomes=OBSERVED_OUTCOMES)

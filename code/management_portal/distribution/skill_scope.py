@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+from management_common.skill_paths import IDENTITY_SKILL, REQUIRED_SKILLS, SYSTEM_SKILL
+
 
 class SkillScope:
     """One export's cache; never retain classification across export runs."""
@@ -55,10 +57,20 @@ class SkillScope:
         return result
 
 
+def canonical_resources():
+    """The shipped rule manifests own their identities and canonical folders."""
+    root = Path(__file__).resolve().parents[2] / 'core_skills'
+    resources = {}
+    for name in (SYSTEM_SKILL, IDENTITY_SKILL, *REQUIRED_SKILLS):
+        text = (root / name / 'SKILL.md').read_text(encoding='utf-8')
+        metadata = yaml.safe_load(text.split('---', 2)[1])
+        resources[metadata['metadata']['id']] = root / name
+    return resources
+
+
 def excluded_skill_ids(index, identities):
     """Use registered content roots, not private IDs or name heuristics."""
     from .content import registered_content_path
-    from .core_skills import canonical_resources
     canonical = canonical_resources()
     scope = SkillScope()
     return {identity for identity in identities

@@ -14,11 +14,10 @@ from management_common.clock import utc_now as _now_datetime, utc_now_iso_micros
 from management_common.state import deletions, reads
 from ...web.views.mailbox_sources import MailboxSource
 from ...notifications import publish_projection_change
-from .store import NoticeState, database, post_revision, read_positions
+from .store import NOTICE_BOARD_SCHEMA, NoticeState, database, post_revision, read_positions
 
 
 
-NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board"
 NOTICE_BOARD_CATEGORIES = (
     {"id": "bug", "label": "Bug"},
     {"id": "request", "label": "需求"},

@@ -6,28 +6,9 @@ from datetime import timedelta
 from management_common.clock import utc_now
 from management_common.file.lock import try_lock_descriptor
 
-LOGIN = "execution.after_login"
+from .accounts.login_hooks import LOGIN, enqueue_login as enqueue_login, finish_login_hook
+
 BIND = "execution.failed_session_binding"
-
-
-def enqueue_login(connection, session, provider):
-    account_id = session["account_id"]
-    started_at = session["started_at"]
-    task_store.enqueue(
-        connection, kind=LOGIN, task_id=f"{account_id}:{started_at}",
-        subject=account_id,
-        payload={"account_id": account_id, "started_at": started_at, "provider": provider},
-        deadline_at=utc_now() + timedelta(hours=1),
-    )
-
-
-def finish_login_hook(store, session, provider):
-    from .accounts.login_environment import _login_profile
-    _login_profile(provider).hook("after_login")(session["account_id"], store)
-    with store.connection() as connection:
-        connection.execute("UPDATE login_states SET hook_state='completed' "
-                           "WHERE account_id=%s AND started_at=%s AND hook_state='pending'",
-                           (session["account_id"], session["started_at"]))
 
 
 def run_login(task_id, payload):

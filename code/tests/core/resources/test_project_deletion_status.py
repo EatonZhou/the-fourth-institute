@@ -10,7 +10,7 @@ from management_common.tasks.kinds import cleanup_kind
 import pytest
 
 from management_portal.resources import project_registry
-from management_portal.resources import project_deletion_effects as effects
+from management_portal.resources import project_deletion_effects as effects, project_deletion_plan
 
 
 def seed_receipt(state):
@@ -34,7 +34,7 @@ def test_original_deleter_observes_real_effect_status_without_running_effects(mo
     :profiles: local.fixture
     """
     seed_receipt(state)
-    monkeypatch.setattr(effects, '_effects', lambda: pytest.fail('read must not retry effects'))
+    monkeypatch.setattr(project_deletion_plan, 'deletion_effects', lambda: pytest.fail('read must not retry effects'))
     result = effects.status_for_actor('sample', 'owner')
     assert result == {'project_id': 'sample', 'registration_status': 'unregistered',
                       'deleted_at': 'original-time', 'deleted_by': 'owner',

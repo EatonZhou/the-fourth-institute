@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from ..config import execution_state_root
-from .core import HARNESS_TIMING_AFTER_TOOL_BATCH, AgentLoopToolBatch, AgentLoopToolBatchTransform, PORTAL_CONTROLLED_TOOL_RESULT_SOURCES, harness_feature_config, harness_feature_enabled, harness_timing_includes
-from .capabilities import PORTAL_TOOLS, requires
+from .contracts import HARNESS_TIMING_AFTER_TOOL_BATCH, AgentLoopToolBatch, AgentLoopToolBatchTransform, PORTAL_CONTROLLED_TOOL_RESULT_SOURCES, harness_feature_config, harness_feature_enabled, harness_timing_includes
+from .capability_names import PORTAL_TOOLS
+from .requirements import requires
 from .artifact_recall import READ_HARNESS_ARTIFACT_TOOL_NAME, SEARCH_HARNESS_ARTIFACT_TOOL_NAME, artifact_scope_for_invocation, attach_artifact_recall_tools
 from .artifacts import HarnessArtifactReference, HarnessArtifactStore
 from .history import bounded_int, clean_tool_names

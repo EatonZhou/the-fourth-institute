@@ -9,10 +9,10 @@ from management_common.feature_contributions import contribution
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
-from management_common.canonical_json import canonical_json, canonical_json_digest
 from management_common.state.registry import StateDeclaration, Table
 from management_common.tasks.store import enqueue
-from . import tasks
+from . import run_storage
+from .release_inputs import canonical, digest, normalize_snapshot
 
 import uuid
 from functools import lru_cache
@@ -25,7 +25,7 @@ STATE = StateDeclaration("distribution", (
     Table("distribution.stages", "history", "omit"),
     Table("distribution.page_preferences", "business", "omit"),
 ), tasks={
-        tasks.KIND: TaskKind("Web", timedelta(hours=168)),
+        run_storage.KIND: TaskKind("Web", timedelta(hours=168)),
     })
 
 
@@ -49,14 +49,6 @@ CREATE TABLE IF NOT EXISTS page_preferences(actor TEXT PRIMARY KEY,value JSONB N
 """
 STATES = {"awaiting_supervisor", "resolving", "generating", "generated", "installing",
           "checking", "succeeded", "failed", "needs_configuration"}
-
-
-def canonical(value):
-    return canonical_json(value, allow_nan=False)
-
-
-def digest(value):
-    return canonical_json_digest(value, allow_nan=False)
 
 
 def record(row):
@@ -89,7 +81,6 @@ class ReleaseStore:
             raise ValueError("Invalid configuration ID")
         with database().transaction("config:" + config_id) as c:
             from management_common.distribution.targets import normalize_targets, target_origin
-            from .features import normalize_snapshot
             snapshot = normalize_snapshot(snapshot)
             from .resource_dependencies import freeze
             snapshot = freeze(snapshot)
@@ -126,7 +117,7 @@ class ReleaseStore:
                                "tau_validation": tau_validation, "provenance": provenance})
         from management_portal.hatg.owner_outcomes import confirmed
         with database().transaction("request:" + actor + ":" + request_key) as c:
-            old = c.execute(f"SELECT * FROM {tasks.runs()} run WHERE actor=%s AND request_key=%s", (actor, request_key)).fetchone()
+            old = c.execute(f"SELECT * FROM {run_storage.runs()} run WHERE actor=%s AND request_key=%s", (actor, request_key)).fetchone()
             if old:
                 if old["request_hash"] != request_hash:
                     raise ValueError("Idempotency key reused with different release inputs")
@@ -140,7 +131,6 @@ class ReleaseStore:
             if not isinstance(selected, dict):
                 raise ValueError("A configuration or snapshot is required")
             from management_common.distribution.targets import normalize_targets, target_origin
-            from .features import normalize_snapshot
             selected = normalize_snapshot(selected)
             from .resource_dependencies import freeze
             # A named configuration already pins its reviewed relationships.
@@ -160,27 +150,27 @@ class ReleaseStore:
                 (run_id, run_id, actor, request_key, request_hash, config_id,
                  canonical(selected), canonical(source), mode, tau_validation, team['responsible'],
                  team['supervisor'] if mode == "full_test" else ""))
-            enqueue(c, kind=tasks.KIND, task_id=run_id, subject=config_id or run_id, actor=actor, payload={"run_id":run_id})
-            tasks.write_stage(c, run_id, "awaiting_supervisor" if mode == "full_test" else "resolving", run_id=run_id)
+            enqueue(c, kind=run_storage.KIND, task_id=run_id, subject=config_id or run_id, actor=actor, payload={"run_id":run_id})
+            run_storage.write_stage(c, run_id, "awaiting_supervisor" if mode == "full_test" else "resolving", run_id=run_id)
             confirmed("StartReleaseRun", {"request_key": request_key}, {"run_id": run_id}, connection=c)
-            return {**record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
+            return {**record(c.execute(f"SELECT * FROM {run_storage.runs()} run WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
 
     def get_run(self, run_id):
         with database().read() as c:
-            run = record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone())
+            run = record(c.execute(f"SELECT * FROM {run_storage.runs()} run WHERE run_id=%s", (run_id,)).fetchone())
             run["stages"] = [record(row) for row in c.execute("SELECT * FROM stages WHERE run_id=%s ORDER BY sequence", (run_id,)).fetchall()]
             return run
 
     def list_runs(self, config_id=None):
         with database().read() as c:
-            return [record(row) for row in c.execute(f"SELECT * FROM {tasks.runs()} run WHERE (%s::text IS NULL OR config_id=%s) ORDER BY created_at DESC LIMIT 100", (config_id, config_id)).fetchall()]
+            return [record(row) for row in c.execute(f"SELECT * FROM {run_storage.runs()} run WHERE (%s::text IS NULL OR config_id=%s) ORDER BY created_at DESC LIMIT 100", (config_id, config_id)).fetchall()]
 
     def report(self, run_id, *, state, stage, evidence, expected_revision):
         """Internal worker/supervisor API, deliberately absent from browser API."""
         if state not in STATES or not isinstance(evidence, dict):
             raise ValueError("Invalid release stage report")
         with database().transaction("run:" + run_id) as c:
-            run = record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone())
+            run = record(c.execute(f"SELECT * FROM {run_storage.runs()} run WHERE run_id=%s", (run_id,)).fetchone())
             if expected_revision != run["revision"]:
                 raise ValueError("Run revision changed")
             task_id = run["task_id"]
@@ -189,16 +179,16 @@ class ReleaseStore:
             if new_attempt and run["state"] != "succeeded":
                 next_task = f"{run_id}.attempt-{attempt}"
                 if next_task != task_id:
-                    if not enqueue(c, kind=tasks.KIND, task_id=next_task,
+                    if not enqueue(c, kind=run_storage.KIND, task_id=next_task,
                                    subject=run["config_id"] or run_id, actor=run["actor"],
                                    payload={"run_id":run_id}):
                         raise ValueError("Cannot resume an earlier release attempt")
-                    task_store.record(c, tasks.KIND, task_id, terminal="cancelled", match=task_store.Match(states=task_store.OPEN_STATES),
+                    task_store.record(c, run_storage.KIND, task_id, terminal="cancelled", match=task_store.Match(states=task_store.OPEN_STATES),
                                       values={"last_error": "Superseded by a new attempt"})
                     task_id = next_task
-                elif run["state"] in tasks.TERMINALS:
+                elif run["state"] in run_storage.TERMINALS:
                     raise ValueError("Start a new attempt after a terminal result")
-            elif run["state"] in tasks.TERMINALS:
+            elif run["state"] in run_storage.TERMINALS:
                 raise ValueError("A completed run is immutable; start a new run")
             if state == "succeeded":
                 if not evidence.get("manifest") or not evidence.get("checks_passed"):
@@ -222,5 +212,5 @@ class ReleaseStore:
                 reason = "Responsible Resident must correct the release configuration and start a new run"
             elif state == "failed":
                 reason = str(evidence.get("reason") or evidence.get("error") or stage)
-            tasks.write_stage(c, task_id, state, run_id=run_id, reason=reason)
+            run_storage.write_stage(c, task_id, state, run_id=run_id, reason=reason)
         return self.get_run(run_id)

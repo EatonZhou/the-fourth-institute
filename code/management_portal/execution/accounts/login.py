@@ -20,6 +20,7 @@ from management_common.file.lock import try_lock_descriptor
 from management_common.local_ipc import LocalListener, connect_local
 from management_common.process.runtime import run_process, spawn_process, terminate_process_tree
 from management_portal.hatg.contracts import InstructionError, invalid
+from .login_hooks import finish_login_hook
 from .hosting import account_home, ensure_account_home, start_codex_instance
 from ..providers.account_operations import account_operation, unsupported, validate_fields
 from ..providers.declarations import DECLARATIONS
@@ -309,7 +310,6 @@ class LoginManager:
                                                     error="" if success else parser.error or "Provider 未确认登录成功，请重试",
                                                     hook_provider=provider if hook else "")
                     if changed and hook:
-                        from ..durable_tasks import finish_login_hook
                         try:
                             finish_login_hook(self.store, session, provider)
                         except Exception as exc:

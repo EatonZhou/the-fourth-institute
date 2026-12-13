@@ -9,22 +9,7 @@ import time
 from management_common.principal.principal_core import validate_user_id
 from management_common.database.time import instant
 from .portal_access_control import PortalAccessStore, PortalCredentialStore
-from .identity_store import IdentityState
-
-
-def revoke_user_tokens(username):
-    """Persist revocation independently of the browser session version."""
-    state = IdentityState("user_enrollment")
-    with state.transaction():
-        payload = state.read({"invitations": {}, "tokens": {}})
-        changed = 0
-        for row in payload["tokens"].values():
-            if row["username"] == username and row["status"] == "active":
-                row["status"] = "revoked"
-                changed += 1
-        if changed:
-            state.replace(payload)
-        return changed
+from .identity_store import IdentityState, revoke_user_tokens as revoke_user_tokens
 
 
 class UserEnrollment:

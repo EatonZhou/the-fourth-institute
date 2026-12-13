@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .core import HARNESS_TIMING_BEFORE_TURN, HarnessFeatureOutcome
-from .capabilities import AUTO_COMPACT_THRESHOLD, requires
+from .contracts import HARNESS_TIMING_BEFORE_TURN, HarnessFeatureOutcome
+from .capability_names import AUTO_COMPACT_THRESHOLD
+from .requirements import requires
 
 
 EARLY_CONTEXT_COMPACTION_FEATURE_ID = "early_context_compaction"

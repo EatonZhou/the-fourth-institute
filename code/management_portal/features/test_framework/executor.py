@@ -1,11 +1,8 @@
 'Test executor: runs one Test run outside the Portal Web process.\n\n``RunCoordinator`` starts it as a systemd user unit (``tfi-testrun-<id>``)\non Linux, or as an independent Windows Job with a lifetime launch lock,\nwith ``python -m management_portal.features.test_framework.executor --state-root <dir> <run_id>``. The\nunit is outside the Web cgroup and has a low CPU weight, so tests neither\ncompete with Portal on equal terms nor stop when Web restarts. The executor\nclaims the run and writes progress through ``RunRecords``: a local run runs\nall groups of its plan concurrently within the host-wide slot budget; a TAU\nCampaign runs its module groups against the real DEV (``tau_campaign``).\n'
 from __future__ import annotations
-from management_common.runtime_configuration import configuration, launch_environment
 
 import argparse
-import os
-import re
-import subprocess
+import subprocess as subprocess
 import sys
 import threading
 import time
@@ -18,82 +15,17 @@ from typing import Any, Callable
 from management_common.process.observation import process_identity
 from management_portal.features.test_framework.catalog import ROOT
 from management_portal.features.test_framework.local_runs import PytestGroup, group_runner
-from management_portal.features.test_framework.paths import instance_name
+from .executor_launch import (
+    UNIT_PREFIX as UNIT_PREFIX, SECRET_NAME as SECRET_NAME, launch_unit as launch_unit,
+    postgres_environment_file as postgres_environment_file, unit_environment as unit_environment,
+    unit_name as unit_name,
+)
 from management_portal.features.test_framework.run_source import prepared_source
 from management_portal.features.test_framework.records import TERMINAL, RunRecords, aggregate_status, failure_class, is_tau_run, now_iso
 
 
 FLUSH_SECONDS = 2.0
-from management_common.site.config import read_site_config
-
-UNIT_PREFIX = "tfi-testrun-"
-if not isinstance(UNIT_PREFIX, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+-", UNIT_PREFIX):
-    raise ValueError("test_framework.unit_prefix must be a unit-name prefix")
 FAILED_STATUSES = {"failed", "error"}
-
-
-SECRET_NAME = re.compile(r"DATABASE_URL|TOKEN|SECRET|PASSWORD|_KEY\b")
-
-
-def unit_name(run_id: str) -> str:
-    return UNIT_PREFIX + run_id.removeprefix("testrun_")
-
-
-def postgres_environment_file() -> str:
-    from management_common.postgres.configuration import postgres_env_file
-    return str(postgres_env_file())
-
-
-def unit_environment(*, tau: bool) -> dict[str, str]:
-    """The environment of an executor unit; it never carries a secret.
-
-    A TAU Campaign gets the Portal service routing and test settings of the
-    launching process; the unit reads the database URL from the PostgreSQL
-    environment file, so the URL never appears in a command line.
-    """
-    environment = {
-        **launch_environment(configuration().manifest, ""),
-        "PORTAL_DEPLOYMENT": instance_name(),
-        **{
-            key: os.environ[key]
-            for key in ("PATH", "PLAYWRIGHT_BROWSERS_PATH")
-            if os.environ.get(key)
-        },
-    }
-    for key in ("PORTAL_TEST_STORAGE_STATE", "PORTAL_TEST_MAX_CONCURRENCY"):
-        environment[key] = str(configuration().option(key))
-    if tau:
-        # Browser binaries and the local profile belong to this instance's
-        # installation, not to the systemd user manager's default HOME/cache.
-        for key in ("HOME",):
-            if os.environ.get(key):
-                environment[key] = os.environ[key]
-        environment.update(dict(configuration().options))
-    return environment
-
-
-def launch_unit(run_id: str, state_root: Path, *, tau: bool = False) -> None:
-    """Start one executor outside the Web process's lifecycle."""
-    if sys.platform == "win32":
-        from management_portal.features.test_framework.native_executor import launch
-
-        launch(run_id, state_root, tau=tau)
-        return
-    command = [
-        "systemd-run", "--user", "--collect", "--quiet", f"--unit={unit_name(run_id)}",
-        # Tests yield to Portal under contention instead of sharing CPU equally.
-        "--property=CPUWeight=20", "--property=IOWeight=20", "--nice=10",
-        "--property=TasksMax=4096", "--property=KillMode=control-group", "--property=TimeoutStopSec=15",
-        # A TAU Campaign lasts as long as its cases; a local run is bounded.
-        "--property=RuntimeMaxSec=" + ("infinity" if tau else "28800"),
-        *(["--property=EnvironmentFile=" + postgres_environment_file()] if tau else []),
-        f"--working-directory={ROOT}",
-        *(f"--setenv={key}={value}" for key, value in unit_environment(tau=tau).items()),
-        sys.executable, "-m", 'management_portal.features.test_framework.executor', "--state-root", str(state_root), run_id,
-    ]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
-    if result.returncode:
-        raise RuntimeError("测试执行单元启动失败：" + (result.stderr or result.stdout)[-2000:])
 
 
 class _Progress:

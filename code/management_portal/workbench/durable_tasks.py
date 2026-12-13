@@ -1,17 +1,11 @@
 """Handlers for leased Workbench jobs. Only business identifiers enter the queue."""
 from management_common.tasks import runtime as task_runtime
-from datetime import timedelta
 
 from management_portal.resources.projection_release_store import TASK_KIND as RELEASE, enqueue_release
 
-from .generation_storage import GENERATION
+from .generation_storage import GENERATION, enqueue_generation as enqueue_generation
+
 ACTIVE = ("submitting", "running")
-
-
-def enqueue_generation(connection, job_id, created_at, subject, actor):
-    from management_common.tasks.store import enqueue
-    return enqueue(connection, kind=GENERATION, task_id=job_id, payload={}, subject=subject, actor=actor,
-                           deadline_at=created_at + timedelta(days=1))
 
 
 def run_generation(task_id, payload):

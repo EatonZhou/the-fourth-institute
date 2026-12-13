@@ -28,7 +28,7 @@ def windows(isolated, tmp_path, monkeypatch):
     directory = tmp_path / "service-units"
     directory.mkdir()
     monkeypatch.setattr(units, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(instance_services, "platform_name", lambda: "windows")
+    monkeypatch.setattr("management_common.instance_service_definitions.sys", units.sys)
     monkeypatch.setattr(instance_services, "definition_directory", lambda instance: directory)
     control = FakeControl(directory, adapter.unit_path)
     monkeypatch.setattr(instance_services, "controller", lambda instance: control)

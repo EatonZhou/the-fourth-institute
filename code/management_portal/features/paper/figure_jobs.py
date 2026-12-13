@@ -12,7 +12,7 @@ import secrets
 
 from PIL import Image
 
-from . import job_ownership as paper_job_ownership
+from . import job_ownership as paper_job_ownership, task_admission
 from .figure_ownership import FigureAdapter, _figure_update
 from management_portal.features.paper.figures import _figure_public, _figures_dir, _load_figures
 from management_portal.features.paper.records import _now, _slugify
@@ -466,10 +466,11 @@ def delete_generated_figure(payload: dict, actor: str) -> dict:
 
 
 def _enqueue_figure(paper_id, figure_id, actor, entry, generated_id=""):
-    from .task_queue import enqueue
     attempt = secrets.token_hex(16)
     entry["task_id"] = attempt
-    enqueue("figure", attempt, {"paper_id": paper_id, "figure_id": figure_id, "generated_id": generated_id, "actor": actor})
+    task_admission.enqueue("figure", attempt, {
+        "paper_id": paper_id, "figure_id": figure_id, "generated_id": generated_id, "actor": actor,
+    })
 
 
 def run_task(task_id, payload):

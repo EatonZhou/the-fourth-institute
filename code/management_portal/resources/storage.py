@@ -7,7 +7,7 @@ shape; historical data conversion belongs to explicit offline maintenance.
 
 def install_resource_storage(*, install_permissions=True):
     from .service_ports import service_ports
-    from management_common.directory.cleanup_store import install_directory_storage
+    from management_common.directory.startup import install_directory_storage
     from .registry_store import get_registry_store
     from .workspace.store import get_workspace_store
     from .registration import ResourceRegistrationStore

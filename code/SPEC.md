@@ -15,7 +15,7 @@
 - [Portal的语义内核与个性化前端投影](/r/thinking_6a81f20aeb57)
 - [AI社会的指令集架构：稳定规则与开放演化](/r/thinking_ca8f397a47de)
 - [人类与AI的统一操作面：共同使用与共同演化](/r/thinking_ab37a18be710)
-- [Portal 系统架构与模块归属检查](/r/decision_463fd3e76150)
+- [Portal 系统架构、依赖方向与模块归属检查](/r/decision_463fd3e76150)
 - [HATG ISA：指令格式、调用入口与执行规则](/r/decision_898b8911a2ff)
 - [HATG ISA：指令设计规范、形状规则与审查清单](/r/decision_eeaf19569e4d)
 - [HATG ISA：资源指令与知识标签资源读写](/r/decision_ad3e21094f14)

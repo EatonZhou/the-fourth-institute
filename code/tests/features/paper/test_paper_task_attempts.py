@@ -9,6 +9,42 @@ import pytest
 from management_portal.features.paper import job_records, state_store
 
 
+def test_summary_readmission_keeps_worker_checkpoint_and_rejects_changed_facts():
+    from management_common.tasks import store
+    from management_portal.features.paper import task_queue, run_records
+
+    paper, task_id = "paper_0123456789ab", "replayed-summary"
+    facts = {"paper_id": paper, "actor": "reader", "retry_of": ""}
+    assert task_queue.enqueue("summary", task_id, facts)
+    job = next(run_records.records(paper, "summary", task_id))
+    assert job["summary_input"] == {"schema": "tfi.paper-summary-input", "phase": "new"}
+    checkpoint = {**job["summary_input"], "phase": "dispatching",
+                  "receipt": {"input_message_id": "original"}}
+    with state_store.database().transaction() as db:
+        store.record(db, "paper-summary", task_id,
+                     merge={"payload": {"run_data": {"summary_input": checkpoint}}})
+        assert task_queue.enqueue("summary", task_id, facts, connection=db) is False
+    with pytest.raises(ValueError, match="different input"):
+        task_queue.enqueue("summary", task_id, {**facts, "actor": "someone-else"})
+    assert next(run_records.records(paper, "summary", task_id))["summary_input"] == checkpoint
+
+
+def test_paper_worker_registration_is_repeatable_and_separate_from_admission(monkeypatch):
+    from management_common.tasks import runtime
+    from management_portal.features.paper import registration, task_queue
+
+    calls = []
+    monkeypatch.setattr(runtime, "_HANDLERS", {})
+    monkeypatch.setattr(registration, "run_draft", lambda key, payload: calls.append((key, payload)))
+    task_queue.enqueue("registration-draft", "draft", {"actor": "reader"})
+    assert not runtime._HANDLERS and not calls
+    task_queue.register_handlers()
+    task_queue.register_handlers()
+    run, _ = runtime._HANDLERS["paper-registration-draft"]
+    run("draft", {"actor": "reader"})
+    assert calls == [("draft", {"actor": "reader"})]
+
+
 def test_shared_attempt_owns_paper_progress_and_terminal_result():
     from management_common.tasks.attempts import attempt_scope
     from management_common.tasks.store import read_task

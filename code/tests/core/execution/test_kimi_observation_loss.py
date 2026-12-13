@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.execution.providers import kimi_code_client as kimi
+from management_portal.execution.providers import kimi_http_client as kimi
 from management_portal.execution.providers.continuation import raise_provider_turn_failure
 
 
@@ -16,7 +16,7 @@ def follow(monkeypatch, tmp_path, *, recover=False, handover=False):
     monkeypatch.setattr(kimi.time, 'monotonic', lambda: clock[0])
     monkeypatch.setattr(kimi.time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     monkeypatch.setattr(kimi, 'SNAPSHOT_RECOVERY_SECONDS', 10)
-    monkeypatch.setattr('management_portal.execution.providers.kimi_code_server.model_catalog', lambda: {'context_windows': {}})
+    monkeypatch.setattr('management_portal.execution.providers.kimi_settings.model_catalog', lambda: {'context_windows': {}})
     client = kimi.KimiCodeClient('http://127.0.0.1:1', home=tmp_path)
     seen = []
     def snapshot(_session):

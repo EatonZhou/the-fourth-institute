@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .core import HarnessTool, attach_harness_tools
+from .contracts import HarnessTool, attach_harness_tools
 from .artifacts import HarnessArtifactStore
 
 

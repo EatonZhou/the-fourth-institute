@@ -6,9 +6,10 @@ from typing import Any
 
 from management_portal.execution.providers.jev_provider import JevProvider, shared_jev_provider
 
-from .core import HarnessFeatureOutcome, HarnessTool, attach_harness_tools, harness_feature_enabled, has_harness_tool
-from .capabilities import PORTAL_TOOLS, requires
-from ..providers.catalog import AGENT_PROVIDERS
+from .contracts import HarnessFeatureOutcome, HarnessTool, attach_harness_tools, harness_feature_enabled, has_harness_tool
+from .capability_names import PORTAL_TOOLS
+from .requirements import requires
+from ..providers.edition import active_declaration
 
 
 JEV_DECISION_FEATURE_ID = "jev_decision_tool"
@@ -112,7 +113,7 @@ class JevDecisionToolFeature:
         observer: Any = None,
     ) -> HarnessFeatureOutcome:
         del context, config, observer
-        definition = AGENT_PROVIDERS.get(invocation.request.provider)
+        definition = active_declaration(invocation.request.provider)
         expose = bool(getattr(invocation, "is_new_backend_session", False)) or bool(
             definition and not definition.session_tools_fixed
         )

@@ -5,7 +5,7 @@ import psycopg
 from management_common.portal.database import portal_database_url
 from management_common.state.deletions import cleanup_routes
 from management_common.state.registry import physical_name
-from management_common.state.registry import declarations
+from management_common.state.catalog import declarations
 
 
 def test_cleanup_removed_object_references():

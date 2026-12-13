@@ -90,9 +90,31 @@ def test_setup_reads_published_models_without_entering_native_catalog(facts_case
     monkeypatch.setattr(setup, "account", lambda _: row)
     monkeypatch.setattr(setup.provider_updates, "observed_preparation", lambda _: {"status": "ready"})
     monkeypatch.setattr(setup, "catalog", lambda *_: pytest.fail("live catalog read"))
+    monkeypatch.setattr(setup, "_local_catalog", None)
+    isa.attach_server(NS(quota_monitor=case.monitor))
     result = setup.get_setup(case.invoke)["setup"]
     assert result["models"] == ["model-a"] and result["default_model"] == "model-a"
     assert result["login_state"] == "logged_in"
+
+
+def test_setup_reads_only_fresh_remote_catalogs_when_detached(monkeypatch):
+    from management_portal.execution import service_client
+    from management_portal.execution.accounts import setup
+
+    fresh = {"fresh": True, "models": ["available"]}
+    stale = {"fresh": False, "models": ["gone"]}
+    def accounts(*, force_refresh):
+        assert force_refresh is False
+        return {"accounts": [{"account_id": "old", "selection_catalog": stale},
+                             {"account_id": "new", "selection_catalog": fresh}]}
+
+    monkeypatch.setattr(isa, "_SERVER", None)
+    monkeypatch.setattr(setup, "_local_catalog", lambda _: pytest.fail("detached monitor"))
+    monkeypatch.setattr(service_client, "get_execution_service", lambda: NS(accounts=accounts))
+    isa.attach_server(None)
+    assert isa.observed_account_catalog("new") == fresh
+    assert isa.observed_account_catalog("old") == {}
+    assert isa.observed_account_catalog("missing") == {}
 
 
 def test_legacy_probe_failure_remains_unavailable(facts_case, monkeypatch):

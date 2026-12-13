@@ -9,7 +9,6 @@ from __future__ import annotations
 from . import outbound_tasks as outbound
 
 import hashlib
-import json
 import re
 import secrets
 import time
@@ -50,7 +49,7 @@ INPUT_RECHECK_SECONDS = 60.0
 CREDENTIAL_APPROVE = "同意交出这些权限"
 CREDENTIAL_DECLINE = "不交出"
 
-from .telegram_presentation import BOT_COMMANDS, HELP_TEXT, TelegramPresentation
+from .telegram_presentation import BOT_COMMANDS as BOT_COMMANDS, HELP_TEXT as HELP_TEXT, TelegramPresentation
 
 
 def _failure_text(exc: Exception) -> str:
@@ -186,7 +185,7 @@ class RouterCore:
             return self._history(state, int(arg) if arg else HISTORY_DEFAULT_ROUNDS, shown=0)
         if command == "/refresh":
             if queue_telegram_replies:
-                from .telegram_outbox import collect
+                from .telegram_queue import collect
                 if collect(self, state, force=True):
                     return {"queued_replies": True}
                 return {"messages": [{"text": "当前没有新回复。"}]}

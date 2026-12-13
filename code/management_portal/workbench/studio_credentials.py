@@ -13,6 +13,11 @@ from management_common.message_identity import derived_message_identity
 from management_portal.society_service.lineage.effect_script import ScriptSyntaxError, deliver_message_script, parse, quote
 
 
+FLOWS = {
+    "generate": ("生成投影页面", "设计 Portal 业务内容片段。只交付页面草稿，不修改目标团队、不启动任务、不发布页面。"),
+    "optimize": ("优化投影页面", "在保留绑定与有效业务行为的前提下优化页面。只交付草稿，不修改目标团队、不启动任务、不发布页面。"),
+    "reverse": ("反投影 · 分析流程", "分析页面行为和现有 Lineage，提出最小可审核增量。复用现有成员、Event、Effect 和历史；纯 UI 不进入图。只分析，不执行修改。"),
+}
 REQUEST_SCHEMA = "tfi.projection-studio-request"
 JOB_FIELDS = ("id", "workbench_id", "resident_id", "lineage_id", "event_source_id",
               "effect_id", "base_revision", "request_prompt")
@@ -99,7 +104,6 @@ def _tree(source):
 def _stock():
     # The Studio owns its prompts. Lazy import keeps the migration hook pure
     # and avoids an installation/import cycle.
-    from .studio import FLOWS
     for _title, prompt in FLOWS.values():
         yield prompt, studio_script(prompt)
 

@@ -153,7 +153,7 @@ def _is_read_instruction(params: Any) -> bool:
 
 
 def _read_instruction_response(params: dict[str, Any], request_id: str, verified_caller: str) -> dict[str, Any]:
-    from management_portal.hatg.socket_rpc import serve
+    from management_portal.hatg.socket_server import serve
     from .read_snapshot import read_snapshot_scope
     from .resident.lineage import access_snapshot_scope
 
@@ -724,7 +724,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
     def serve_instruction(self, params: dict[str, Any], request_id: str, write_line: Any, *, verified_caller: str) -> None:
         """``instruction.execute`` (decision_96a887d83e8a); notifications follow the commit."""
 
-        from management_portal.hatg.socket_rpc import serve
+        from management_portal.hatg.socket_server import serve
 
         if self.read_pool.workers and _is_read_instruction(params):
             try:

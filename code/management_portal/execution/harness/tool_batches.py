@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from .core import AgentLoopToolResult
+from .contracts import AgentLoopToolResult
 
 
 def tool_result_text(item: AgentLoopToolResult) -> str:

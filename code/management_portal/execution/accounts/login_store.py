@@ -8,6 +8,7 @@ from management_common.clock import utc_now as now
 from management_common.instance.manifest import instance_runtime_root
 from management_common.portal.database import portal_database, portal_database_url
 from management_common.runtime_configuration import configuration
+from .login_hooks import enqueue_login
 from .paths import validate_account_id
 
 
@@ -80,7 +81,6 @@ class LoginSessionStore:
             if changed and state == "succeeded":
                 self._observe(c, session["account_id"], "logged_in", now())
                 if hook_provider:
-                    from ..durable_tasks import enqueue_login
                     enqueue_login(c, session, hook_provider)
                     c.execute("UPDATE login_states SET hook_state='pending' WHERE account_id=%s",
                               (session["account_id"],))

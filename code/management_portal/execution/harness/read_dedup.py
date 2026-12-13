@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .core import AgentLoopToolBatch, AgentLoopToolBatchTransform, PORTAL_CONTROLLED_TOOL_RESULT_SOURCES
-from .capabilities import PORTAL_TOOLS, requires
+from .contracts import AgentLoopToolBatch, AgentLoopToolBatchTransform, PORTAL_CONTROLLED_TOOL_RESULT_SOURCES
+from .capability_names import PORTAL_TOOLS
+from .requirements import requires
 from .history import approximate_value_tokens, bounded_int, canonical_json, value_sha256
 from .tool_batches import numeric_delta, replace_tool_result_text, tool_result_text, utf8_bytes
 

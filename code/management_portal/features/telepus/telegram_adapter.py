@@ -16,6 +16,7 @@ from typing import Any
 from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore
 from .telegram_client import TelegramClient
+from .telegram_outbox import TelegramSender, is_telegram_format_error as is_telegram_format_error
 from .telegram_format import markdown_to_telegram_html, split_telegram_text
 
 DEFAULT_TELEPUS_TELEGRAM_IMAGE_ROOT = portal_path('uploads') / 'resident_chat_images'
@@ -26,13 +27,12 @@ TELEGRAM_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 LOGGER = logging.getLogger(__name__)
 
 
-class TelegramAdapter:
+class TelegramAdapter(TelegramSender):
     """Telegram updates in, RouterCore responses out."""
 
     def __init__(self, router: RouterCore, client: TelegramClient | None = None, *,
                  background_attachment_uploads: bool = False):
-        self.router = router
-        self.client = client
+        super().__init__(router, client)
         self.background_attachment_uploads = background_attachment_uploads
         # The error each chat last recorded; a chat failing the same way on
         # every pass is audited once, until it recovers or the error changes.
@@ -248,20 +248,6 @@ class TelegramAdapter:
                 self.router.store.update_question_session(str(item["question_session"]), telegram_message_id=last_id)
         return {"update_id": update_id, "status": status, "chat_id": chat_id, "sent_count": sent_count}
 
-    def _send_chunk(self, *, chat_id: str, text: str, reply_to_message_id: int = 0,
-                    reply_markup: dict[str, Any] | None = None) -> dict[str, Any]:
-        if not self.client:
-            raise RuntimeError("telegram client required")
-        try:
-            return self.client.send_message(chat_id=chat_id, text=markdown_to_telegram_html(text),
-                                            reply_to_message_id=reply_to_message_id or None,
-                                            reply_markup=reply_markup, parse_mode="HTML")
-        except RuntimeError as exc:
-            if not is_telegram_format_error(exc):
-                raise
-            return self.client.send_message(chat_id=chat_id, text=text,
-                                            reply_to_message_id=reply_to_message_id or None, reply_markup=reply_markup)
-
     # -- attachments ------------------------------------------------------------------------
 
     def _deliver_attachment(self, chat_id: str, attachment: dict[str, Any], *, dry_run: bool, update_id: int) -> dict[str, Any]:
@@ -451,11 +437,6 @@ class TelegramAdapter:
         abs_path.with_suffix(abs_path.suffix + ".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
                                                                    encoding="utf-8")
         return meta
-
-
-def is_telegram_format_error(exc: RuntimeError) -> bool:
-    text = str(exc).lower()
-    return "can't parse" in text or "entity" in text or "parse_mode" in text
 
 
 def _safe_path_part(value: str) -> str:

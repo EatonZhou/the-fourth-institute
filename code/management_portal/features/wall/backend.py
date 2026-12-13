@@ -133,7 +133,7 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
             if existing.get("deleting"):
                 raise ValueError("工程正在取消登记")
             return existing
-        from .fixture_lifecycle import enlist
+        from .registration import enlist
         with _state_store().transaction() as connection:
             enlist(connection, item['id'], access_project)
         data["projects"][item["id"]] = item
@@ -242,7 +242,7 @@ def _release_registration(record, actor, *, orphan):
             schedule_tasks.cancel(connection, key)
             _change(remove)
             reading_state.forget_conversation(connection, "wall:" + key)
-            from .fixture_lifecycle import record_removal
+            from .registration import record_removal
             record_removal(connection, key, parent, actor,
                            "orphan_shared_admin" if orphan else "UpdateProject")
     except Exception as exc:

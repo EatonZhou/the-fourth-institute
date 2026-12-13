@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from management_common.portal.database import portal_database
-from management_portal.hatg import routing, socket_rpc
+from management_portal.hatg import routing, socket_rpc, socket_server
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.kernel import InstructionKernel
@@ -33,7 +33,7 @@ def test_lost_owner_response_retains_queryable_execution_without_replay(kernel, 
     def send(encoded):
         payload = json.loads(encoded)
         sent.append(payload)
-        socket_rpc.serve(payload["params"], payload["id"], owner_responses.append,
+        socket_server.serve(payload["params"], payload["id"], owner_responses.append,
                          owner="execution", verified_caller="alice")
 
     connection.sendall.side_effect = send

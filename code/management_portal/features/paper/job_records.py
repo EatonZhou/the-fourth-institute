@@ -1,36 +1,19 @@
 """Paper's SQL projection of shared task rows and domain results."""
-from management_common.tasks.kinds import declaration
-
-from management_common.tasks.schema import task_table as tasks
-from management_common.tasks import store as task_store
-from management_common.state import deletions
-
 from contextlib import contextmanager
-from uuid import uuid4
 from datetime import timedelta
-
-from management_common.tasks.attempts import attempt_scope
-from management_common.tasks.store import current_attempt
-
+from uuid import uuid4
 
 from management_common.database.time import instant
+from management_common.state import deletions
+from management_common.tasks import store as task_store
+from management_common.tasks.attempts import attempt_scope, current_attempt
+from management_common.tasks.kinds import declaration
+from management_common.tasks.schema import task_table as tasks
 
-KINDS = {
-    "deep_read_jobs": "deep-read",
-    "exp_jobs": "exp",
-    "review_jobs": "review",
-    "collector_jobs": "collection",
-}
-LIFECYCLE = {
-    "step",
-    "status",
-    "progress",
-    "created_by",
-    "created_at",
-    "updated_at",
-    "error",
-    "process_owner",
-}
+from . import state_schema, task_admission
+
+KINDS = state_schema.JOB_KINDS
+LIFECYCLE = state_schema.JOB_LIFECYCLE
 TERMINAL = {
     "done": "succeeded",
     "skipped": "succeeded",
@@ -41,10 +24,14 @@ TERMINAL = {
 }
 
 
+class OwnershipLost(RuntimeError):
+    """The Paper effect no longer owns its task attempt."""
+
+
 def relation(table):
     if table not in KINDS:
         return table
-    source = tasks()
+    source = f"{tasks()} t"
     extra = ""
     if table == "review_jobs":
         columns = """t.task_id AS job_id, t.subject AS paper_id, t.payload->>'paper_title' AS paper_title,
@@ -56,9 +43,7 @@ def relation(table):
         columns = "r.*"
         if table == "collector_jobs":
             columns += ", t.result_ref->'collector_process_owner' AS process_owner"
-        source += f" t JOIN {table} r ON r.job_id=t.task_id"
-    if table == "review_jobs":
-        source += " t"
+        source += f" JOIN {table} r ON r.job_id=t.task_id"
     return f"""(SELECT {columns}, t.actor AS created_by, t.created_at,t.updated_at,
         t.progress->>'step' AS step, (t.progress->>'percent')::int AS progress,
         t.last_error AS error, CASE t.state WHEN 'succeeded' THEN 'done' WHEN 'failed' THEN 'error'
@@ -67,15 +52,13 @@ def relation(table):
 
 
 def admit(connection, table, record):
-    from .task_queue import enqueue
-
     kind = KINDS[table]
     payload = {}
     if table == "collector_jobs" and record.get("created_by"):
         payload["actor"] = record["created_by"]
     elif table == "review_jobs":
         payload = {k: record[k] for k in ("paper_title", "title") if k in record}
-    return enqueue(
+    return task_admission.enqueue(
         kind,
         record["job_id"],
         payload,
@@ -120,8 +103,6 @@ def change(connection, kind, identity, patch):
 
 def lock_attempt(connection, attempt):
     if not task_store.lock_attempt(connection, attempt):
-        from .job_ownership import OwnershipLost
-
         raise OwnershipLost("Paper task lease expired or superseded")
 
 
@@ -132,8 +113,7 @@ def effect_guard(attempt=None, *, database=None):
     if attempt is None:
         yield
         return
-    from . import state_store
-    with (database or state_store.database()).transaction() as connection:
+    with (database or state_schema.database()).transaction() as connection:
         lock_attempt(connection, attempt)
         yield
 
@@ -141,8 +121,6 @@ def effect_guard(attempt=None, *, database=None):
 @contextmanager
 def claimed(kind, identity, *, lease_seconds=90):
     """Reuse the scanner claim, or compete for this exact row for inline execution."""
-    from . import state_store
-    from .job_ownership import OwnershipLost
     attempt = current_attempt()
     if attempt is not None:
         if (attempt["kind"], attempt["task_id"]) != (kind, identity):
@@ -153,7 +131,7 @@ def claimed(kind, identity, *, lease_seconds=90):
         return
     if not identity:
         raise OwnershipLost("Paper task identity missing")
-    with state_store.database().transaction() as db:
+    with state_schema.database().transaction() as db:
         attempt = claim_now(db, kind, identity, lease_seconds)
     if attempt is None:
         yield None
@@ -162,15 +140,13 @@ def claimed(kind, identity, *, lease_seconds=90):
         with attempt_scope(attempt):
             yield attempt
     finally:
-        with state_store.database().transaction() as db:
+        with state_schema.database().transaction() as db:
             release(db, attempt)
 
 
 def claim_now(connection, kind, identity, lease_seconds, *, expired=False):
     """Inline callers compete for the same row as the Web scanner."""
-    from management_common.tasks.store import claim_one
-
-    return claim_one(
+    return task_store.claim_one(
         connection,
         uuid4().hex,
         kind,

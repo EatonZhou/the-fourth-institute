@@ -115,6 +115,7 @@ def test_two_users_bind_on_same_watchboard_and_reach_their_own_amas(telepus_sche
     from types import SimpleNamespace
     from management_portal.features.telepus import weixin_binding
     from management_portal.features.telepus import watchboard as telepus
+    from management_portal.permission_system.access import portal_access_control
 
     store = RouterStore(telepus_schema)
     store.init_schema()
@@ -137,7 +138,7 @@ def test_two_users_bind_on_same_watchboard_and_reach_their_own_amas(telepus_sche
     adapter = WeixinAdapter(RouterCore(store=store, portal=UsersPortal()), client_factory=factory)
     monkeypatch.setattr(weixin_binding, 'WeixinBinding', lambda: binding)
     monkeypatch.setattr(telepus, '_read_telepus_telegram_user_contacts', lambda: {})
-    monkeypatch.setattr(telepus, 'get_portal_access_store', lambda: SimpleNamespace(
+    monkeypatch.setattr(portal_access_control, 'get_portal_access_store', lambda: SimpleNamespace(
         user=lambda name: {'username': name, 'configured': name in actors, 'status': 'active'}))
     contexts = {actor: SimpleNamespace(actor=actor, resident_id='resident_4d7f422f024f') for actor in actors}
     sessions = {actor: telepus.act(contexts[actor], 'weixin-start', {})['binding']['session_id'] for actor in actors}

@@ -11,18 +11,10 @@ import re
 from management_common.file.lock import lock_stream
 from contextlib import contextmanager
 
-from management_portal.features.home_report.home_explanation_media import Media, MAX_BUNDLE, pointer
-from management_portal.features.home_report.quality import quality
-from management_portal.resources.errors import ResourceVersionConflict
-
-
-def target(value):
-    if not isinstance(value, dict) or set(value) != {'address', 'sha256'}:
-        raise ValueError('解释包登记仅接受address和sha256')
-    pointer(value)
-    if len(value['address']) > 2048:
-        raise ValueError('解释包地址过长')
-    return dict(value)
+from management_common.clock import utc_now_offset_auto as now
+from .explanation_package import load, target
+from .quality import quality
+from .report_reader import COLLECTION, ORIGINS, EXPLANATIONS, ReportReader
 
 
 def fields(value):
@@ -32,41 +24,8 @@ def fields(value):
     return {'explanation_target': ref, 'origin_key': 'home-message/v1:' + key}
 
 
-class _PackageReader(Media):
-    def read(self, ref, actor, limit=512*1024):
-        pointer(ref)
-        try:
-            return super().read(ref, actor, limit)
-        except ValueError as exc:
-            # A valid fixed reference whose bytes no longer match cannot be
-            # silently rebound to a new version by a Report read or retry.
-            raise ResourceVersionConflict(str(exc)) from exc
-
-
-def load(ref, actor, *, service=None):
-    if not actor:
-        raise PermissionError('解释包登记需要认证主体')
-    ref = target(ref)
-    media = _PackageReader(service=service)
-    context = media.context(**ref, actor=actor)
-    # Reuse the explanation owner's declared dependency selection. No sibling
-    # directory scan, author inference, review submission or media state read.
-    remaining = MAX_BUNDLE
-    for asset in media.review_assets(context):
-        data = media.read(asset, actor, limit=remaining)
-        remaining -= len(data)
-    manifest = context['manifest']
-    for key, maximum in (('title', 4000), ('summary', 16000)):
-        value = manifest.get(key, '')
-        if not isinstance(value, str) or len(value) > maximum:
-            raise ValueError('解释包标题或摘要无效')
-    quality(manifest.get('quality'))
-    return manifest
-
-
 def snapshot(ref, actor):
     from management_portal.features.home_report.report import digest
-    from management_portal.features.home_report.store import now
     ref = target(ref)
     manifest = load(ref, actor)
     result = {'schema': 'tfi.home-report', 'content_kind': 'explanation',
@@ -89,18 +48,21 @@ class ExplanationReports:
         self.store = store
 
     def lookup(self, value, actor):
-        from management_portal.features.home_report.store import COLLECTION, ORIGINS, EXPLANATIONS
+        return self._lookup(value, actor, self.store.response)
+
+    def _lookup(self, value, actor, read):
         payload = fields(value)
         origin = self.store.origin_id(actor, payload['origin_key'])
         # Look up the origin bound by this actor’s creation request.
         if self.store.registry.get(ORIGINS, origin):
-            return self.store.origin(actor, payload['origin_key'])
+            binding = self.store.origin_binding(actor, payload['origin_key'])
+            return read(binding['report_id'], actor, binding['revision'])
         indexed = self.store.registry.get(EXPLANATIONS, payload['origin_key']) or {}
         for candidate in indexed.get('bindings', []):
             if not self.store.registry.get(COLLECTION, candidate['report_id']):
                 continue
             try:
-                return self.store.response(candidate['report_id'], actor, candidate['revision'])
+                return read(candidate['report_id'], actor, candidate['revision'])
             except (PermissionError, FileNotFoundError):
                 # Neither private identities nor another principal's deletion
                 # affect the visible result or permission to create a new one.
@@ -118,7 +80,6 @@ class ExplanationReports:
             yield
 
     def bind(self, value, actor, result):
-        from management_portal.features.home_report.store import ORIGINS
         key = fields(value)['origin_key']
         origin = self.store.origin_id(actor, key)
         identifier = result['report_id']
@@ -159,13 +120,11 @@ class ExplanationReports:
 
 def registered_responsible(ref, actor):
     """Use the authenticated creator of a currently readable fixed Report."""
-    from management_portal.features.home_report.store import ReportStore
-    store = ReportStore()
+    store = ReportReader()
     try:
-        saved = ExplanationReports(store).lookup(ref, actor)
+        record, _, snapshot = ExplanationReports(store)._lookup(ref, actor, store.get)
     except FileNotFoundError:
         return ''
-    record, _, snapshot = store.get(saved['report_id'], actor, saved['revision'])
     if snapshot.get('content_kind') != 'explanation' or snapshot.get('explanation_target') != ref:
         raise ValueError('汇报登记与解释创作的固定来源不一致')
     creator = record.get('created_by', '')

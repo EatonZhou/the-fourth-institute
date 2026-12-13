@@ -144,7 +144,7 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
     from .weixin_adapter import WeixinAdapter
     from concurrent.futures import ThreadPoolExecutor
     weixin = WeixinAdapter()
-    from .refresh_service import NotificationScheduler, route_wakeups
+    from .refresh_workers import NotificationScheduler, route_wakeups
     from .conversation_watch import Watches
     from threading import Event
     wake = Event()

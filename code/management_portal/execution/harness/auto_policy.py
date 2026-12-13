@@ -18,9 +18,9 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 from management_common.database.time import instant
 
-from .core import capabilities_of
+from .contracts import capabilities_of
 from .auto_selection import PlanInputs, select_features
-from .capabilities import ACTIVE_TURN_INPUT, NATIVE_TOOL_EVENTS, PORTAL_TOOLS, TURN_REASONING_EFFORT
+from .capability_names import ACTIVE_TURN_INPUT, NATIVE_TOOL_EVENTS, PORTAL_TOOLS, TURN_REASONING_EFFORT
 from .policy_table import HarnessPolicyParameters, context_budget_tokens, policy_parameters
 
 LOGGER = logging.getLogger(__name__)

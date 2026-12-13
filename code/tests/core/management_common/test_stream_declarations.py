@@ -1,7 +1,8 @@
 """Change stream ownership and deferred source definitions."""
 import pytest
 
-from management_common.state.registry import StateDeclaration, Stream, declarations
+from management_common.state.registry import StateDeclaration, Stream
+from management_common.state.catalog import declarations
 from management_common.state.stream_sources import CORE_SOURCES
 
 

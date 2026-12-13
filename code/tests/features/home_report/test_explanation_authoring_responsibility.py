@@ -14,7 +14,8 @@ import pytest
 
 from management_portal.features.home_report import home_explanation_http as http
 from management_portal.features.home_report import home_explanation_review as review
-from management_portal.features.home_report import store as home_report_store; from management_portal import permission_system, resources
+from management_portal.features.home_report import explanations
+from management_portal import permission_system, resources
 from management_portal.features.home_report.home_explanation_media import Media
 from management_portal.features.home_report.explanations import ExplanationReports, fields
 from management_portal.features.home_report.store import ReportStore
@@ -53,7 +54,8 @@ def authoring_case(personal, workspace, monkeypatch, tmp_path):
         permission_system.sync_resource(item, resource_type=kind)
     store = ReportStore(root=tmp_path / 'reports')
     monkeypatch.setattr(provider, 'ReportStore', lambda: store)
-    monkeypatch.setattr(home_report_store, 'ReportStore', lambda: store)
+    reader = explanations.ReportReader(registry=store.registry, root=store.root)
+    monkeypatch.setattr(explanations, 'ReportReader', lambda: reader)
     monkeypatch.setattr(resources, 'get_resource_service', lambda: workspace.service)
     workspace.service._index().project_registered = lambda *a, **kw: None
     root = Path(record['owned_workspace']['path'])
@@ -102,6 +104,19 @@ def authoring_case(personal, workspace, monkeypatch, tmp_path):
                            permissions=permissions, root=root, source=record['owned_workspace_id'],
                            authoring=authoring, reviews=reviews, media=media, post=post, calls=calls,
                            provisions=provisions, workspace=workspace, set_policy=set_policy)
+
+
+def test_responsibility_read_checks_the_fixed_source_without_dispatch(authoring_case):
+    e = authoring_case
+    ref = e.package()
+    assert explanations.registered_responsible(ref, e.author) == ''
+    e.api.register(ref, e.author)
+    assert explanations.registered_responsible(ref, e.author) == e.author
+    (e.root / 'manifest.json').write_text('{}')
+    from management_portal.resources.errors import ResourceVersionConflict
+    with pytest.raises(ResourceVersionConflict):
+        explanations.registered_responsible(ref, e.author)
+    assert not e.calls
 
 
 def test_medium_user_request_uses_authenticated_fixed_report_creator_once(authoring_case):

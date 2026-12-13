@@ -7,7 +7,7 @@ PROGRAM_WORK = ("society", "lineage_program_work")
 
 
 def cleared_tables():
-    from management_common.state.registry import declarations
+    from management_common.state.catalog import declarations
     return {tuple(table.name.split(".")) for owner in declarations()
             for table in owner.tables if table.name.startswith("society.") and table.export == "clear" and table.purpose == "runtime"}
 

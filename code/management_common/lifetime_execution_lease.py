@@ -34,7 +34,7 @@ _ACTIVE = ContextVar('execution_lease_holders', default=())
 
 def _reclaim(path):
     """Called only under the shard guard; unknown native state retains ownership."""
-    from .process.runtime import native_lifetime_alive
+    from .process.native import native_lifetime_alive
     with path.open('r+b') as probe:
         if not file_lock.try_lock_descriptor(probe.fileno()):
             return False

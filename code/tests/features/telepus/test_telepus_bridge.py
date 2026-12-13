@@ -252,7 +252,7 @@ def test_exact_route_now_injects_and_stop_clears_the_queue(chat):
 
 def test_a_reply_whose_send_failed_is_sent_after_restart(chat, monkeypatch):
     """Telepus 发送 Telegram 失败的回复在下一轮补发，已送达的不重复"""
-    from management_portal.features.telepus import cli, telegram_client, telegram_outbox
+    from management_portal.features.telepus import router_core, telegram_client, telegram_outbox
     from management_common.tasks import store as business_tasks_store
     business_tasks_store.install()
 
@@ -277,7 +277,7 @@ def test_a_reply_whose_send_failed_is_sent_after_restart(chat, monkeypatch):
     adapter = TelegramAdapter(chat.core, client=Flaky())
     assert adapter.refresh_routes()["errors"] == 0
     assert chat.store.open_inputs("c1") == []
-    monkeypatch.setattr(cli, "router_core", lambda: RouterCore(schema=chat.store.schema, portal=chat.portal))
+    monkeypatch.setattr(router_core, 'RouterCore', lambda: RouterCore(schema=chat.store.schema, portal=chat.portal))
     monkeypatch.setattr(telegram_client, "TelegramClient", lambda: adapter.client)
     with chat.store.connect() as conn:
         ids = [row[0] for row in conn.execute(f"SELECT task_id FROM {task_table()} WHERE kind=? ORDER BY created_at,task_id", (telegram_outbox.KIND,))]

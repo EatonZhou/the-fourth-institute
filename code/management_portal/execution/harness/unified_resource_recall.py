@@ -7,8 +7,9 @@ from typing import Any, Callable
 
 from management_portal.resources.resource_refs import extract_resource_addresses
 
-from .core import HarnessFeatureOutcome, HarnessTool, attach_harness_tools, harness_feature_config, harness_feature_enabled, has_harness_tool, stable_json_result
-from .capabilities import PORTAL_TOOLS, requires
+from .contracts import HarnessFeatureOutcome, HarnessTool, attach_harness_tools, harness_feature_config, harness_feature_enabled, has_harness_tool, stable_json_result
+from .capability_names import PORTAL_TOOLS
+from .requirements import requires
 from .content_recall import read_text_slice, search_text
 from .history import approximate_value_tokens
 

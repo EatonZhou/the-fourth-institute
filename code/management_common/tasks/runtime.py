@@ -297,7 +297,7 @@ def service_lifespan(owner_service, contributors=None, *, leadership_changed=Non
     try:
         from management_common.directory.cleanup_store import run_cleanup, expire_cleanup
         register(cleanup_kind(owner_service, directory=True), run_cleanup, expire_cleanup)
-        from management_common.state.deletions import register_handlers as register_deletions
+        from management_common.state.cleanup_rpc import register_handlers as register_deletions
         register_deletions(owner_service, register)
         for _, register_handlers in contributors:
             register_handlers()

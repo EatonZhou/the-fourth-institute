@@ -547,7 +547,7 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
     from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
     from management_portal.features import registry as portal_features; from management_portal.resources import tool_gateway as tools
     from management_portal.resources.providers.tool import install_portal_tools, module_definitions
-    from management_portal.hatg import catalog, socket_rpc
+    from management_portal.hatg import catalog, socket_rpc, socket_server
     from management_portal.society_service import isa
     from management_portal.tools.tool_contracts import ToolDeclaration
 
@@ -583,7 +583,7 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
                 params = request["params"]
                 caller = auth.authenticate(request["method"], params, request["auth"])
                 visited.append((caller, params["scope"]))
-                socket_rpc.serve(params, request["id"], self.reply, owner="lineage", verified_caller=caller)
+                socket_server.serve(params, request["id"], self.reply, owner="lineage", verified_caller=caller)
 
             def reply(self, result):
                 self.wfile.write(json.dumps(result).encode() + b"\n")

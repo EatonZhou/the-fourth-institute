@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from .core import HarnessFeatureOutcome
+from .contracts import HarnessFeatureOutcome
 
 
 TOOL_CALL_GRANULARITY_FEATURE_ID = "tool_call_granularity"

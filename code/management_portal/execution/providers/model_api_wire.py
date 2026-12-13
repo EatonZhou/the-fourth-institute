@@ -9,10 +9,7 @@ import base64
 import hashlib
 import json
 
-CHAT = "openai_chat"
-RESPONSES = "openai_responses"
-MESSAGES = "anthropic_messages"
-KINDS = {"openai_compatible_chat": CHAT, RESPONSES: RESPONSES, MESSAGES: MESSAGES}
+from .model_api.kinds import CHAT, KINDS, MESSAGES, RESPONSES
 
 
 class WireError(ValueError):
