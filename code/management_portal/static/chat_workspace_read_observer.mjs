@@ -5,7 +5,7 @@ export default /* @__PURE__ */ (() => {
   const DEPENDENCIES = Object.freeze([]);
 
   class ResidentReadObserver {
-    constructor(panel) {
+    constructor(panel, { suspended = false } = {}) {
       this.panel = panel;
       this.root = panel.workspace.els.messages;
       this.observation = null;
@@ -16,8 +16,9 @@ export default /* @__PURE__ */ (() => {
       this.retryTimer = 0;
       this.confirmed = null;
       this.disposed = false;
+      this.suspended = suspended;
       this.schedule = () => {
-        if (this.disposed || this.frame) return;
+        if (this.disposed || this.suspended || this.frame) return;
         this.frame = window.requestAnimationFrame(() => {
           this.frame = 0;
           this.confirm();
@@ -62,7 +63,7 @@ export default /* @__PURE__ */ (() => {
         this.confirmAfterPending = true;
         return;
       }
-      if (this.disposed || !this.observation || document.hidden || this.panel.presented === false
+      if (this.disposed || this.suspended || !this.observation || document.hidden || this.panel.presented === false
         || !this.root.isConnected || this.root.closest?.("[inert]") || this.panel.pendingProtocol
         || this.panel.workspace.isLoading() || Date.now() < this.retryAfter
         || this.observation.residentId !== this.panel.target().resident_id) return;

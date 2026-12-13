@@ -9,7 +9,7 @@ export default (function (global) {
     "SPLIT_HANDLE_SIZE", "callPanelLifecycle", "canvas", "clone", "closeMenu", "collectPanelIds", "descriptorOf",
     "descriptors", "findNode", "findPanel", "firstStack", "hiddenPanelsForLayout", "id", "isLayoutLocked",
     "lastOpenTargetByType", "minimumForNode", "normalizeCurrent", "normalizeNode", "options", "panelIds", "panelNode",
-    "panelPlacement", "placements", "registerPanelCommands", "removePanelFromNode", "render", "replaceNode", "root",
+    "panelPlacement", "placements", "refreshTabTitle", "registerPanelCommands", "removePanelFromNode", "render", "renderMenu", "replaceNode", "root",
     "runtimeContext", "shellState", "splitNode", "stackNode", "unregisterPanelCommands",
   ]);
 
@@ -20,7 +20,7 @@ export default (function (global) {
       SPLIT_HANDLE_SIZE, callPanelLifecycle, canvas, clone, closeMenu, collectPanelIds, descriptorOf, descriptors,
       findNode, findPanel, firstStack, hiddenPanelsForLayout, id, isLayoutLocked, lastOpenTargetByType,
       minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, placements,
-      registerPanelCommands, removePanelFromNode, render, replaceNode, root, runtimeContext, shellState, splitNode,
+      refreshTabTitle, registerPanelCommands, removePanelFromNode, render, renderMenu, replaceNode, root, runtimeContext, shellState, splitNode,
       stackNode, unregisterPanelCommands,
     } = dependencies;
 
@@ -266,7 +266,18 @@ export default (function (global) {
       const nextTitle = String(title || "").trim();
       if (!descriptor || !nextTitle || descriptor.title === nextTitle) return false;
       descriptor.title = nextTitle;
-      render("set-panel-title");
+      // A visible desktop tab only changes its own labels. Its body,
+      // siblings and layout are unchanged, including on a Chat switch.
+      const tab = !shellState.hidden.has(descriptor.id) && !global.PortalResponsive?.isMobile?.()
+        && [...canvas.querySelectorAll(`[data-portal-workbench-tab="${CSS.escape(descriptor.id)}"]`)]
+          .find(node => node.closest(".portalWorkbenchCanvas") === canvas);
+      if (tab) {
+        refreshTabTitle(tab, descriptor);
+        renderMenu();
+        if (descriptor.restoreOnReload) persist();
+      } else {
+        render("set-panel-title");
+      }
       return true;
     }
 

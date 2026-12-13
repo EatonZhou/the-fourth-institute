@@ -1,0 +1,99 @@
+"""Project statistics, file discovery and bounded previews on actual resource reads.
+
+:module: resource.service
+"""
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from management_portal import permission_system
+from management_portal.resources import ResourceService, isa
+from management_portal.resources import file_references
+from management_portal.resources.providers import folder_files
+from management_portal.resources.resource_index_records import resource_record
+from management_portal.society_service.shared.resource_index_store import IndexStore
+from tests.support.workspace_resource_content_test_support import ADDRESS, WORKSPACE, workspace
+
+
+def test_project_counts_skip_team_descriptors_and_recheck_resource_access(monkeypatch, isolated_portal_case):
+    with isolated_portal_case():
+        store = IndexStore()
+        members = [f"resident_{i:012x}" for i in range(512)]
+        skills = [f"skill_{i:012x}" for i in range(25)]
+        store.publish_snapshot("sample", [
+            resource_record(resource_id=rid, resource_type=rid.split("_")[0], title=rid, adapter="sample",
+                            attributes={"project_ids": ["P", "Q"]}, modified_at="2026-05-01")
+            for rid in [*members, *skills]
+        ], {})
+        projected = []
+
+        def descriptors(records):
+            projected.extend(r["resource_id"] for r in records)
+            return {rid: {"project_ids": ["P"]} for rid in projected}
+
+        service = ResourceService(index_provider=store,
+                                  collaboration_store=SimpleNamespace(attributes_for_records=descriptors))
+        allowed = set(skills[1:])
+
+        def readable(actor, instruction, parameter, ids):
+            assert actor == "alice"
+            return allowed.intersection(ids)
+
+        monkeypatch.setattr(permission_system, "permitted_ids", readable)
+        monkeypatch.setattr(isa, "_service", lambda: service)
+        monkeypatch.setattr(isa, "_project_record", lambda rid, actor: {"resource_id": rid})
+        inv = SimpleNamespace(caller="alice", argument={"project_id": "P", "view": "resources"}.get)
+        result = isa.get_project(inv)
+        assert result["resource_counts"] == {"skill": 24}
+        assert [r["resource_id"] for r in result["recent_changes"]] == skills[1:21]
+        assert len(projected) == 0
+        allowed.clear()
+        assert isa.get_project(inv) == {"resource_counts": {}, "recent_changes": []}
+
+
+@pytest.mark.parametrize("operation", ["directory", "preview", "exact_search"])
+def test_workspace_read_resolves_one_current_descriptor_per_operation(workspace, monkeypatch, operation):
+    service = workspace.service
+    monkeypatch.setattr(isa, "_service", lambda: service)
+    lookup = Mock(wraps=service._collaboration.get)
+    monkeypatch.setattr(service._collaboration, "get", lookup)
+
+    def run():
+        if operation == "exact_search":
+            return service.query(q=ADDRESS, actor="alice")["resources"][0]["title"]
+        directory = operation == "directory"
+        args = {"address": WORKSPACE + "/file/sample" if directory else ADDRESS, "preview": True, "max_bytes": 4}
+        result = isa.read_resource(SimpleNamespace(caller="alice", argument=args.get))
+        if directory:
+            return result["entries"][0]["name"]
+        assert result["truncated"] and "version" not in result
+        assert result["allows"]["UpdateWorkspaceFile"]
+        return result["text"]
+
+    assert run() == {"preview": "# Ve", "exact_search": workspace.file.name, "directory": "plans"}[operation]
+    assert lookup.call_count == 1
+    del workspace.grants["alice", WORKSPACE]
+    with pytest.raises(PermissionError):
+        run()
+    assert lookup.call_count == 2
+
+
+def test_large_directory_filters_names_before_paging_without_reparsing_ordinary_paths(tmp_path, monkeypatch):
+    root = tmp_path / "listing"
+    root.mkdir()
+    for i in range(600):
+        (root / f"file{i:04}.md").touch()
+    for name in (".cache", "PRIVATE_KEYS", "aUTh", "secrets", "Node_Modules", "credentials", "__pycache__"):
+        (root / name).mkdir()
+    (root / "Z").mkdir()
+    windows_path = Mock(wraps=file_references.PureWindowsPath)
+    monkeypatch.setattr(file_references, "PureWindowsPath", windows_path)
+    with folder_files.open_target(root, ()) as (fd, info):
+        first = folder_files._listing(fd, "resident_0123456789ab", (), limit=2, binding=info)
+    assert first["hidden_count"] == 7 and first["truncated"]
+    assert [row["name"] for row in first["entries"]] == ["Z", "file0000.md"]
+    assert windows_path.call_count == 0
+    for bad in ("C:relative", "z:/absolute", r"\\server\share\file", "//server/share/file", "../secrets"):
+        with pytest.raises(ValueError):
+            file_references.portable_parts(bad)

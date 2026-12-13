@@ -18,29 +18,41 @@ export default (function (global) {
     } = dependencies;
 
     function moveConnectedPanelElement(parent, element) {
-      if (typeof parent.moveBefore === "function") {
-        try { parent.moveBefore(element, null); }
-        catch (_error) { return false; }
-        return element.parentElement === parent && element.isConnected;
+      const atomic = typeof parent.moveBefore === "function";
+      if (!atomic) {
+        // Older browsers can reparent ordinary DOM, but disconnecting custom
+        // elements or embedded documents/media can destroy their live state.
+        const nodes = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
+        for (let node = nodes.currentNode; node; node = nodes.nextNode()) {
+          // Only an open popover has top-layer state to lose on reparenting.
+          if ((node.hasAttribute("popover") && node.showPopover && node.matches(":popover-open"))
+            || node.localName.includes("-") || node.shadowRoot
+            || node.matches("iframe, object, embed, audio, video, [is], dialog[open]")) return false;
+        }
+        if (document.fullscreenElement && element.contains(document.fullscreenElement)) return false;
       }
-      // Older browsers can reparent ordinary DOM, but disconnecting custom
-      // elements or embedded documents/media can destroy their live state.
-      const nodes = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
-      for (let node = nodes.currentNode; node; node = nodes.nextNode()) {
-        // Only an open popover has top-layer state to lose on reparenting.
-        if ((node.hasAttribute("popover") && node.showPopover && node.matches(":popover-open"))
-          || node.localName.includes("-") || node.shadowRoot
-          || node.matches("iframe, object, embed, audio, video, [is], dialog[open]")) return false;
-      }
-      if (document.fullscreenElement && element.contains(document.fullscreenElement)) return false;
       const focused = element.contains(document.activeElement) ? document.activeElement : null;
       const selection = focused && typeof focused.selectionStart === "number"
         ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
-      try { parent.append(element); }
-      catch (_error) { return false; }
-      if (focused) {
+      // moveBefore preserves focus, but browser Range endpoints inside a
+      // contenteditable can still collapse to the old parent. Save the
+      // actual nodes and direction, not a live Range that moves with them.
+      const caret = focused?.isContentEditable ? focused.ownerDocument.getSelection() : null;
+      const endpoints = caret?.rangeCount && focused.contains(caret.anchorNode) && focused.contains(caret.focusNode)
+        ? [caret.anchorNode, caret.anchorOffset, caret.focusNode, caret.focusOffset] : null;
+      try {
+        if (atomic) parent.moveBefore(element, null);
+        else parent.append(element);
+      } catch (_error) { return false; }
+      if (focused && !atomic) {
         focused.focus({ preventScroll: true });
         if (selection) focused.setSelectionRange(...selection);
+      }
+      if (endpoints && focused === document.activeElement
+          && focused.contains(endpoints[0]) && focused.contains(endpoints[2])
+          && (caret.anchorNode !== endpoints[0] || caret.anchorOffset !== endpoints[1]
+            || caret.focusNode !== endpoints[2] || caret.focusOffset !== endpoints[3])) {
+        caret.setBaseAndExtent(...endpoints);
       }
       return element.parentElement === parent && element.isConnected;
     }

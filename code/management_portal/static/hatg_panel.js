@@ -425,7 +425,7 @@ export const PortalHatgPanel = (() => {
     currentTemplateController: () => panelHost.templateController, dismissSeedSelection, displayEdgeById,
     displayGraphItemById, displayNodeById, displaySeedById, effectiveNodeStatus,
     effectScriptLabel, emitManualProgramEvent, esc, familyExpanded, familyForFacade,
-    familyMemberTag, familyRoles, familySpotlight, FIT_ALL_VIEW,
+    familyMemberTag, familyRoles, familySpotlight, FIT_ALL_VIEW, focusedFamily,
     functionBlockInstanceUnacknowledgedFailures, functionBlockSourceTitle, graphItemById,
     graphSelectedEdgeId, graphSelectedId, graphVisibleModel, handleHandoffNodeClick,
     handleProgramPortClick, HATG_WORLD_SIZE, hatgNodeControl, hatgNodeHoverActions,
@@ -598,7 +598,9 @@ export const PortalHatgPanel = (() => {
   }
 
   function renderLineageSurface() {
-    reconcileGraphInteractionState();
+    // renderGraph reconciles the selection against the exact model it draws.
+    // Frontier mounts a separate view and bypasses that step.
+    reconcileGraphInteractionState({ deferCanvasSelection: state.graphViewMode !== "frontier" });
     renderLineageHeader();
     renderGraph();
     renderProgramInspector();

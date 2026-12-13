@@ -589,6 +589,7 @@ export default (async () => {
         const { residentId: targetResidentId, lineageId: targetLineageId, chatroomId: targetChatroomId } =
           loadSeq === 1 ? openingNavigation : currentNavigation();
         const prepared = loadSeq === 1 ? takeOpening(targetResidentId) : null;
+        if (prepared?.sentTarget) rememberResidentShortcutSession(targetResidentId, prepared.sentTarget);
         // Give a direct Chat open priority, but never gate the sidebar on
         // navigation, conversation latency or a background tab painting.
         const catalogs = prepared && window.requestIdleCallback

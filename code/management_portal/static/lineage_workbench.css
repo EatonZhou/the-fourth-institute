@@ -25,6 +25,8 @@
         margin-inline: auto;
         background: var(--panel, var(--bg));
       }
+      /* The Resident settings menu needs the navigation host. */
+      .lineageOpeningChat .paneHeadActions [data-portal-icon="settings"] { display: none; }
       body.resizingComposer { cursor: row-resize; user-select: none; }
       .agentsToolbar {
         position: relative;

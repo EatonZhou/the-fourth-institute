@@ -222,29 +222,29 @@ def _directory_result(data: bytes, resolved: dict[str, Any]) -> dict[str, Any]:
 def _read_file_summary(address: str, caller: str, limit: int, *, meta_only: bool) -> dict[str, Any]:
     """A file's metadata, or a bounded text preview of it; a directory reads as its children."""
     from management_portal.resources.content_payload import resolved_media_type
+    from .service_reads import file_summary_reader
 
-    service = _service()
-    resolved = service.resolve(address, actor=caller)
-    if not resolved.get("exists"):
-        raise not_found(f"资源地址不存在：{address}")
-    if resolved.get("target_kind") == "directory":
-        data, _content_type, current = service.read_content(address, actor=caller)
-        return _directory_result(data, {**resolved, **current})
-    size = int(resolved.get("content_size") or 0)
-    result: dict[str, Any] = {
-        "content_type": resolved_media_type(resolved, fallback="application/octet-stream"), "size": size,
-        **_file_metadata(resolved), **_save_allows(resolved, caller),
-    }
-    if meta_only:
-        return result
-    result["truncated"] = size > limit
-    result["binary"] = result["kind"] in _PREVIEW_BINARY_KINDS
-    data = b""
-    if size and not result["binary"]:
-        data, _content_type, current = service.read_content_range(address, start=0, end=min(size, limit) - 1, actor=caller)
-        if current.get("content_mtime_ns") != resolved.get("content_mtime_ns"):
-            result.update(_file_metadata(current), size=int(current.get("content_size") or 0))
-            result["truncated"] = result["size"] > limit
+    with file_summary_reader(_service(), address, actor=caller) as (resolved, read_bytes, read_range):
+        if not resolved.get("exists"):
+            raise not_found(f"资源地址不存在：{address}")
+        if resolved.get("target_kind") == "directory":
+            data, _content_type, current = read_bytes()
+            return _directory_result(data, {**resolved, **current})
+        size = int(resolved.get("content_size") or 0)
+        result: dict[str, Any] = {
+            "content_type": resolved_media_type(resolved, fallback="application/octet-stream"), "size": size,
+            **_file_metadata(resolved), **_save_allows(resolved, caller),
+        }
+        if meta_only:
+            return result
+        result["truncated"] = size > limit
+        result["binary"] = result["kind"] in _PREVIEW_BINARY_KINDS
+        data = b""
+        if size and not result["binary"]:
+            data, _content_type, current = read_range(start=0, end=min(size, limit) - 1)
+            if current.get("content_mtime_ns") != resolved.get("content_mtime_ns"):
+                result.update(_file_metadata(current), size=int(current.get("content_size") or 0))
+                result["truncated"] = result["size"] > limit
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -952,13 +952,18 @@ def create_project(inv: Invocation) -> dict[str, Any]:
 def _project_resources(actor, resource_id):
     from heapq import nlargest
 
+    from .resource_types import ResourceTypes
+
+    # Team membership is projected from live descriptors, even for teams
+    # outside this Project. Exclude those types before querying the index.
+    kinds = ResourceTypes().enabled_types() - TEAM_RESOURCE_TYPES - {"project", "mailbox_todo"}
     counts: dict[str, int] = {}
 
     def visible():
-        for item in _resources(actor, projects=[resource_id]):
+        if not kinds:
+            return  # An empty resource_types filter would search all types.
+        for item in _resources(actor, projects=[resource_id], resource_types=sorted(kinds)):
             kind = str(item.get("resource_type") or "")
-            if kind == "project" or kind in TEAM_RESOURCE_TYPES:
-                continue
             counts[kind] = counts.get(kind, 0) + 1
             yield item
 

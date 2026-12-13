@@ -207,7 +207,9 @@ export default (function (global) {
     }
 
     function renderMobileSwitcher(mobileMode, mobilePanels) {
-      mobileSwitcher.replaceChildren();
+      mobileSwitcher.hidden = !mobileMode || !mobilePanels.length;
+      if (mobileSwitcher.childElementCount) mobileSwitcher.replaceChildren();
+      if (!mobileMode) return;
       mobilePanels.forEach(descriptor => {
         const button = document.createElement("button");
         button.type = "button";
@@ -223,7 +225,6 @@ export default (function (global) {
         button.addEventListener("click", event => executeCommand(`panel.${descriptor.id}.focus`, event, "mobile-switcher"));
         mobileSwitcher.append(button);
       });
-      mobileSwitcher.hidden = !mobileMode || !mobilePanels.length;
     }
 
     return {

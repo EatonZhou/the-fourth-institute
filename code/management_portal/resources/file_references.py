@@ -38,7 +38,9 @@ def file_reference_parts(value):
 
 
 def portable_parts(relative):
-    if PureWindowsPath(relative).drive:
+    # Only drive letters, UNC and device paths can have a Windows drive.
+    # Avoid constructing a second path for every ordinary directory entry.
+    if (":" in relative or "\\" in relative or relative.startswith("//")) and PureWindowsPath(relative).drive:
         raise ValueError("relative_path requires / separators and no drive")
     # Slash is always the separator. Other characters retain the current
     # filesystem's filename semantics: a POSIX literal backslash/newline is

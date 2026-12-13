@@ -59,6 +59,17 @@ export default (function (global) {
       }));
     }
 
+    function refreshTabTitle(tab, descriptor) {
+      const label = tab.querySelector(":scope > span");
+      if (label && label.textContent !== descriptor.title) label.textContent = descriptor.title;
+      const close = tab.parentElement?.querySelector(":scope > .portalWorkbenchTabClose");
+      if (close) {
+        const title = window.PortalI18n.text`关闭 ${descriptor.title}`;
+        if (close.title !== title) close.title = title;
+        if (close.getAttribute("aria-label") !== title) close.setAttribute("aria-label", title);
+      }
+    }
+
     function renderTabSlot(stack, descriptor, active) {
       const tabSlot = document.createElement("span");
       tabSlot.className = "portalWorkbenchTabSlot";
@@ -70,7 +81,6 @@ export default (function (global) {
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", String(active));
       const tabLabel = document.createElement("span");
-      tabLabel.textContent = descriptor.title;
       tab.append(tabLabel);
       tab.addEventListener("click", () => activatePanel(stack, descriptor.id));
       bindTabDrag(tab, descriptor.id);
@@ -80,14 +90,13 @@ export default (function (global) {
         close.className = "portalWorkbenchTabClose";
         close.type = "button";
         close.dataset.portalIcon = "close";
-        close.setAttribute("aria-label", window.PortalI18n.text`关闭 ${descriptor.title}`);
-        close.title = window.PortalI18n.text`关闭 ${descriptor.title}`;
         close.addEventListener("click", event => {
           event.stopPropagation();
           executeCommand(`panel.${descriptor.id}.${descriptor.closable ? "close" : "toggle-visibility"}`, event, "panel-tab");
         });
         tabSlot.append(close);
       }
+      refreshTabTitle(tab, descriptor);
       return tabSlot;
     }
 
@@ -195,13 +204,7 @@ export default (function (global) {
         tab.classList.toggle("is-active", active);
         tab.dataset.portalIcon = descriptor.icon;
         tab.setAttribute("aria-selected", String(active));
-        const label = tab.querySelector(":scope > span");
-        if (label) label.textContent = descriptor.title;
-        const close = tab.parentElement?.querySelector(":scope > .portalWorkbenchTabClose");
-        if (close) {
-          close.setAttribute("aria-label", window.PortalI18n.text`关闭 ${descriptor.title}`);
-          close.title = window.PortalI18n.text`关闭 ${descriptor.title}`;
-        }
+        refreshTabTitle(tab, descriptor);
       }
       renderTabMarks(element, stack, displayedPanelId);
       return true;
@@ -392,7 +395,7 @@ export default (function (global) {
     }
 
     return {
-      refreshNode, renderNode, topologyOf, updateStackTab,
+      refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab,
     };
   }
 

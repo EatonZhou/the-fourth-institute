@@ -72,6 +72,7 @@ export const PortalHatgLayout = (() => {
     let preferenceActor = "";
     let preferenceActorRevision = 0;
     let preferenceList = null;
+    let workspaceDragPositions = null;
 
     function currentPreferenceActor() {
       const actor = String(window.PortalIdentity?.username?.() || "");
@@ -79,6 +80,7 @@ export const PortalHatgLayout = (() => {
         preferenceActor = actor;
         preferenceActorRevision += 1;
         preferenceList = null;
+        workspaceDragPositions = null;
         hatgViewPreferences.clear();
         for (const timer of hatgViewSaveTimers.values()) window.clearTimeout(timer);
         hatgViewSaveTimers.clear();
@@ -154,6 +156,8 @@ export const PortalHatgLayout = (() => {
       window.clearTimeout(hatgViewSaveTimers.get(key));
       hatgViewSaveTimers.delete(key);
       const preference = hatgViewPreferences.get(key);
+      // A queued write owns this snapshot, even while waiting for an earlier write.
+      if (preference?.workspace_positions === workspaceDragPositions) workspaceDragPositions = null;
       // Serialize writes, but let a committed structural edit wait for its
       // camera before closing its form or reading preferences again.
       const pending = (hatgViewSaveRequests.get(key) || Promise.resolve()).catch(() => {})
@@ -180,12 +184,13 @@ export const PortalHatgLayout = (() => {
       if (!key || !["workspace", "workspace_resident"].includes(node?.kind)
         || !Number.isFinite(position?.x) || !Number.isFinite(position?.y)) return false;
       const preference = hatgViewPreferences.get(key) || normalizeHatgViewPreference({});
-      hatgViewPreferences.set(key, {
-        ...preference,
-        workspace_positions: {
-          ...preference.workspace_positions, [node.id]: { x: position.x, y: position.y },
-        },
-      });
+      // Copy once after loading or saving. Keep replacing the outer preference
+      // so a concurrent load can detect edits made since it started.
+      if (workspaceDragPositions !== preference.workspace_positions) {
+        workspaceDragPositions = { ...preference.workspace_positions };
+      }
+      workspaceDragPositions[node.id] = { x: position.x, y: position.y };
+      hatgViewPreferences.set(key, { ...preference, workspace_positions: workspaceDragPositions });
       return true;
     }
 
@@ -195,6 +200,8 @@ export const PortalHatgLayout = (() => {
       const x = Number(position?.x);
       const y = Number(position?.y);
       if (!target || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+      // The final pointer sample is also sent at drag end. Still allow saving.
+      if (target.x === x && target.y === y) return true;
       target.x = x;
       target.y = y;
       // The position changes inside the committed Lineage object, so the canvas

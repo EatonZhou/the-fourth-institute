@@ -296,7 +296,8 @@ async function checkFavoriteSelection(browser, origin) {
   const lineages = residents.map(r => ({...team, ...r, leader_resident_id:r.resident_id, lineage_node_ids:[r.resident_id]}));
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
   const rootReads = [], residentReads = [];
-  const openingReads = [];
+  const openingReads = [], sent = [];
+  let readOnly = false;
   let assistant = null;
   let navigationGate, conversationGate;
   const workspaceId = 'workspace_1234567890ab';
@@ -316,13 +317,18 @@ async function checkFavoriteSelection(browser, origin) {
       }
       let result;
       switch (instruction) {
+        case 'DeliverMessage':
+          sent.push(args);
+          result = {resident_id:args.resident_id, message_id:args.message.message_id, input_state:{state:'queued'}};
+          break;
         case 'GetLatestResidentRecommendation':
           recommendationRequested = true;
           await recommendation;
           result = {};
           break;
         case 'GetResidentSidebar':
-          result = {ready:true, residents, lineages, principal_hierarchy:{projects:[], user_residents:[]}}; break;
+          result = {ready:true, residents, lineages, principal_hierarchy:{
+            projects:[{project_id:"project_cccccccccccc",title:"Search fixture",lineages:[lineages[1]]}], user_residents:[]}}; break;
         case 'GetNavigationFavoriteStatuses':
           result = {favorites:lineages.filter(l => saved.has(l.lineage_id)).map(l => 'lineage:' + l.lineage_id)}; break;
         case 'ListResourceFavorites':
@@ -345,7 +351,7 @@ async function checkFavoriteSelection(browser, origin) {
             target:{kind:'resident', id:resident.resident_id, lineage_id:resident.lineage_id},
             title:resident.title, messages:[], composer:{can_send:false}}}; break;
         case 'GetConversation':
-          result = {resident, cursor:1, state:{work_state:'idle'}, controls:{can_send:true}, queue:{items:[]},
+          result = {resident, cursor:1, state:{work_state:'idle'}, controls:{can_send:!readOnly, input_read_only:readOnly}, queue:{items:[]},
             messages:[{message_id:'msg_' + resident.resident_id, role:'user', content_parts:[{type:'text', text:resident.title}]}]}; break;
         case 'ListUIAssociations':
           if (!assistant || args.namespace !== 'lineage-workbench.personal-assistant') return route.fallback();
@@ -388,8 +394,12 @@ async function checkFavoriteSelection(browser, origin) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await firstRow.count(), 0);
       navigationGate = null;
+      readOnly = true;
       await page.goto(direct, {waitUntil:'commit'});
       await firstRow.waitFor({state:'visible', timeout:5000});
+      assert.equal(await page.locator('.lineageOpeningChat .composerInput').isEditable(), false);
+      assert.equal(sent.length, 0);
+      readOnly = false;
       await page.evaluate(() => window.PortalIdentity.clear());
       assert.equal(await page.locator('.lineageOpeningChat').count(), 0);
 
@@ -407,8 +417,20 @@ async function checkFavoriteSelection(browser, origin) {
       await firstRow.waitFor({state:'visible', timeout:5000});
       assert.equal(await firstRow.evaluate(node => {
         window.firstChatRow = node;
-        return !window.PortalWorkbench && node.closest('.lineageOpeningChat').inert;
+        window.firstComposer = node.closest('.lineageOpeningChat').querySelector('.composerInput');
+        return !window.PortalWorkbench && !node.closest('[inert]');
       }), true);
+      const input = page.locator('.lineageOpeningChat .composerInput');
+      await input.fill('early submit');
+      const delivered = page.waitForResponse(r => r.request().method() === 'POST'
+        && r.url().includes('/api/instructions/execute') && r.request().postDataJSON().instruction === 'DeliverMessage');
+      await input.press('Control+Enter');
+      await delivered;
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].resident_id, target);
+      assert.equal(sent[0].message.content_parts[0].text, 'early submit');
+      await input.fill('draft during opening');
+      await input.press('End');
     } finally { releaseShell(); }
     await page.unroute(shell);
     await page.unroute(workbench);
@@ -417,10 +439,39 @@ async function checkFavoriteSelection(browser, origin) {
     assert(await page.evaluate(() => window.firstChatRow.isConnected
       && document.getElementById('lineageWorkbenchRoot').contains(window.firstChatRow)
       && !window.firstChatRow.closest('[inert]') && !document.querySelector('.lineageOpeningChat')));
+    assert.deepEqual(await page.evaluate(() => [
+      window.firstComposer === document.activeElement, window.firstComposer.innerText,
+    ]), [true, 'draft during opening'], 'preserve the focused editor and draft through host attachment');
+    await page.keyboard.type('!');
+    assert.equal(await page.evaluate(() => window.firstComposer.innerText), 'draft during opening!');
+    assert.equal(sent.length, 1);
     assert.deepEqual(openingReads.sort(), [
       ['GetConversation', target, 16], ['GetResidentChatProjection', target, undefined],
       ['GetResidentNavigationTarget', target, undefined],
     ], 'opening reads must transfer to the selected panel without duplication');
+    // Title changes must not trigger workbench-wide layout or replace
+    // the active editor. Desktop does not need hidden mobile buttons.
+    const titleUpdate = await page.evaluate(() => {
+      const root = document.getElementById('lineageWorkbenchRoot'), workbench = PortalWorkbench.get('lineage');
+      const tab = root.querySelector('[data-portal-workbench-tab="chat"]');
+      const events = [];
+      const record = e => events.push(e.detail.reason);
+      root.addEventListener('portal:workbench-before-layout', record);
+      const changed = workbench.setPanelTitle('chat', 'Active conversation');
+      root.removeEventListener('portal:workbench-before-layout', record);
+      return [changed, tab.textContent.trim(), events, document.activeElement === window.firstComposer,
+        root.querySelectorAll('[data-portal-workbench-mobile-panel]').length];
+    });
+    assert.deepEqual(titleUpdate, [true, 'Active conversation', [], true, 0]);
+    await page.setViewportSize({width: 580, height: 880});
+    await page.locator('[data-portal-workbench-mobile-panel="chat"]').waitFor({state:'attached',timeout:4000});
+    assert.equal(await page.evaluate(() => {
+      PortalWorkbench.get('lineage').setPanelTitle('chat', 'Mobile conversation');
+      return document.querySelector('[data-portal-workbench-mobile-panel="chat"]').getAttribute('aria-label');
+    }), 'Mobile conversation');
+    await page.setViewportSize({width:1600,height:900});
+    await page.locator('[data-portal-workbench-mobile-panel="chat"]').waitFor({state:'detached',timeout:4000});
+
     // A stalled conversation must leave the sidebar usable. Its eventual
     // response belongs to the host, never to a second standalone panel.
     let resolveConversation;
@@ -506,7 +557,17 @@ async function checkFavoriteSelection(browser, origin) {
     await tab.hover();
     await list.locator(`[data-lineage-open="${second.lineage_id}"]`).click({timeout:4000});
     await page.locator('[data-message-key="msg_' + second.resident_id + '"]:visible').first().waitFor({timeout:4000});
+    const shortcut = page.locator('#activityRecentRail [data-activity-item="resident:' + first.resident_id + '"]');
+    await shortcut.click({timeout:4000});
+    await messages.first().waitFor({timeout:4000});
+    assert.equal(await page.locator('.composerInput:visible').first().innerText(), 'draft during opening!');
     await agents.hover();
+    const filter = page.locator('#searchInput');
+    await filter.fill(second.lineage_id, {timeout:4000});
+    await page.locator('#agentList [data-lineage-open="' + second.lineage_id + '"]').first().click({timeout:4000});
+    await page.locator('[data-message-key="msg_' + second.resident_id + '"]:visible').first().waitFor({timeout:4000});
+    await agents.hover();
+    await filter.fill('', {timeout:4000});
     await card.dblclick({timeout:4000});
     await page.waitForFunction(n => PortalWorkbench.get('lineage').getPanelsByType('chat').length === n + 1, before, {timeout:4000});
     await messages.first().waitFor({timeout:4000});

@@ -951,6 +951,11 @@ export default (function () {
     let stopPending = false;
     // Draft restoration, attachment binding and the composer all request
     // the same control update. Paint the complete contract once.
+    // Attribute mutations wake the editor and accessibility observers even
+    // when their values are unchanged. In particular preserve composition.
+    const patchInputAttribute = (name, value) => {
+      if (els.input.getAttribute(name) !== value) els.input.setAttribute(name, value);
+    };
     let applyingContract = false;
     const updateControls = () => {
       if (applyingContract) return;
@@ -958,13 +963,13 @@ export default (function () {
         const disabled = state.composer.can_edit === false
           || (state.composer.can_send === false && state.composer.input_read_only === true);
         const editable = String(options.editable !== false && !disabled);
-        if (els.input.getAttribute("contenteditable") !== editable) els.input.setAttribute("contenteditable", editable);
-        els.input.setAttribute("aria-disabled", String(disabled));
+        patchInputAttribute("contenteditable", editable);
+        patchInputAttribute("aria-disabled", String(disabled));
         const placeholder = window.PortalI18n.t(disabled
           ? state.composer.disabled_reason || "当前对话暂不可发送"
           : state.composer.placeholder || "Ctrl/⌘ + Enter 发送");
-        els.input.setAttribute("data-placeholder", placeholder);
-        els.input.setAttribute("aria-label", disabled ? placeholder : COMPOSER_INPUT_LABEL);
+        patchInputAttribute("data-placeholder", placeholder);
+        patchInputAttribute("aria-label", disabled ? placeholder : COMPOSER_INPUT_LABEL);
         els.input.style.opacity = "";
         els.input.style.backgroundColor = disabled ? "color-mix(in srgb, var(--panel, #fff) 75%, var(--muted, #64748b) 25%)" : "";
         els.input.style.cursor = disabled ? "not-allowed" : "";
@@ -973,12 +978,14 @@ export default (function () {
       const failed = state.attachments.some(item => item.error);
       const canStopByContract = !!state.composer.can_stop;
       if (els.send) {
-        els.send.disabled = !canSubmit();
+        const disabled = !canSubmit();
+        if (els.send.disabled !== disabled) els.send.disabled = disabled;
         els.send.title = state.composer.can_send === false ? state.composer.disabled_reason || window.PortalI18n.t("当前对话暂不可发送") : window.PortalI18n.t("发送");
       }
       if (els.stop) {
         els.stop.disabled = stopPending || (state.contract ? !canStopByContract : !(canStopByContract || (options.canStop && options.canStop())));
-        els.stop.textContent = stopPending ? window.PortalI18n.t("正在停止…") : window.PortalI18n.t("Stop");
+        const label = stopPending ? window.PortalI18n.t("正在停止…") : window.PortalI18n.t("Stop");
+        if (els.stop.textContent !== label) els.stop.textContent = label;
         els.stop.title = stopPending ? window.PortalI18n.t("已请求停止，等待当前任务确认") : window.PortalI18n.t("停止当前任务");
         els.stop.setAttribute("aria-label", els.stop.title);
       }
@@ -1064,9 +1071,7 @@ export default (function () {
           ["role", desiredInput.getAttribute("role") || "textbox"],
           ["aria-multiline", desiredInput.getAttribute("aria-multiline") || "true"],
         ]) {
-          // Reapplying contenteditable can disturb a native composition even
-          // when a background update has not changed the editing capability.
-          if (els.input.getAttribute(name) !== value) els.input.setAttribute(name, value);
+          patchInputAttribute(name, value);
         }
       }
 
@@ -1751,7 +1756,7 @@ export default (function () {
       this.openDisplayAction = event => { void this.displayActions.open(event).catch(error => this.reportError(error)); };
       this.workspace.root?.addEventListener("click", this.openDisplayAction);
       this.questions = new ResidentQuestionCards(this);
-      this.readObserver = new ResidentReadObserver(this);
+      this.readObserver = new ResidentReadObserver(this, { suspended: options.deferReadUntilAttached });
       if (options.autoLoad !== false && this.workspace.target().resident_id) {
         // Initial load failures already have a local, non-editable Panel state.
         // Restoring Editors must not turn that same failure into global toasts.
@@ -3365,6 +3370,7 @@ export default (function () {
       Object.assign(existing.options, residentPanelOptions(options), { root: existing.root });
       existing.workspace.controller.bindComposerSplitter();
       if (!existing.workspace.unobservePin) existing.workspace.loadPin();
+      existing.readObserver.suspended = false;
       existing.readObserver.schedule();
       return existing;
     }

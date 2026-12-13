@@ -23,12 +23,14 @@ TEXT_FILE_SUFFIXES = {
 IMAGE_SUFFIXES = {".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
 
 
+def hidden_workspace_name(name: str) -> bool:
+    return name.startswith(".") or name.casefold() in {
+        "secrets", "credentials", "auth", "private_keys", "node_modules", "__pycache__",
+    }
+
+
 def _hidden_workspace_path(rel_path: str) -> bool:
-    parts = [part.casefold() for part in Path(rel_path).parts]
-    if any(part.startswith(".") for part in parts):
-        return True
-    sensitive = {"secrets", "credentials", "auth", "private_keys", "node_modules", "__pycache__"}
-    return any(part in sensitive for part in parts)
+    return any(hidden_workspace_name(part) for part in Path(rel_path).parts)
 
 
 def workspace_file_kind(name: str) -> str:

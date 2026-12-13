@@ -101,14 +101,23 @@ async function mountConversation(chat, session) {
     root.inert = true;
     const target = { resident_id: initial.residentId, lineage_id: lineage };
     const panel = chat.panelPackage.create({
-      root, panelId: "chat", target, autoLoad: false,
-      draftOwner: () => window.PortalIdentity.username() || "anonymous",
+      root, panelId: "chat", target, autoLoad: false, deferReadUntilAttached: true,
+      // Teardown may run after the identity event. A final draft write
+      // still belongs to the actor who opened the conversation.
+      draftOwner: session.username,
+      onAcknowledgement: (_, context) => {
+        if (opening === session) session.sentTarget = context.target;
+      },
       residentFeatures: { watchboard: true },
     });
+    // The inbox and its read observer resume with the host. Composition,
+    // submission and live updates belong to this same panel throughout.
     session.panel = panel;
     document.getElementById("consoleShell").append(root);
     await panel.setResident(target);
-    if (session.panel && !document.hidden) {
+    if (session.panel !== panel) return;
+    root.inert = false;
+    if (!document.hidden) {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }
   } catch (error) {
@@ -135,5 +144,5 @@ export function takeOpening(residentId) {
     ? session?.reader : null;
   if (reader) session.reader = null;
   discardOpening();
-  return reader ? { reader, navigation: session.navigation } : null;
+  return reader ? { reader, navigation: session.navigation, sentTarget: session.sentTarget } : null;
 }

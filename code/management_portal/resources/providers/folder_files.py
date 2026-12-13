@@ -23,6 +23,7 @@ from management_common import secure_paths
 from management_common.secure_paths import open_target
 from management_portal.resources.office_preview import supports_pdf_preview
 from ..directory.pagination import directory_key, directory_scope, paginate
+from ..workspace.files import _hidden_workspace_path, hidden_workspace_name, workspace_file_kind
 
 DIRECTORY_MEDIA_TYPE = "application/vnd.tfi.directory+json"
 MAX_DIRECTORY_ENTRIES = 200
@@ -56,8 +57,6 @@ def resident_folder(resident_id: str, record: dict[str, Any]) -> Path:
 
 
 def hidden(parts: tuple[str, ...]) -> bool:
-    from ..workspace.files import _hidden_workspace_path
-
     return bool(parts) and _hidden_workspace_path("/".join(parts))
 
 
@@ -93,8 +92,6 @@ def _modified_at(info: os.stat_result) -> str:
 
 
 def entry_kind(name: str, info: os.stat_result) -> str:
-    from ..workspace.files import workspace_file_kind
-
     if stat.S_ISDIR(info.st_mode):
         return "directory"
     if stat.S_ISLNK(info.st_mode):
@@ -117,17 +114,19 @@ def _listing(fd: int, root_id: str, parts: tuple[str, ...], *, cursor=None,
     from ..file_references import file_reference_for, portable_parts
 
     hidden_count = 0
+    parent_hidden = hidden(parts)
+    prefix = "/".join(parts) + "/" if parts else ""
 
     def candidates():
         nonlocal hidden_count
         with secure_paths.scandir(fd) as items:
             for entry in items:
-                try:
-                    portable_parts("/".join((*parts, entry.name)))
-                except ValueError:
+                if parent_hidden or hidden_workspace_name(entry.name):
                     hidden_count += 1
                     continue
-                if hidden((*parts, entry.name)):
+                try:
+                    portable_parts(prefix + entry.name)
+                except ValueError:
                     hidden_count += 1
                     continue
                 yield entry
@@ -147,7 +146,7 @@ def _listing(fd: int, root_id: str, parts: tuple[str, ...], *, cursor=None,
         except FileNotFoundError:
             continue
         name = entry.name
-        relative = "/".join((*parts, name))
+        relative = prefix + name
         reference = file_reference_for(root_id, relative)
         address = f"{root_id}/file/{relative.replace('%', '%25')}"
         entries.append({**metadata(info, name), "path": relative, "address": address,

@@ -297,6 +297,23 @@ class ResidentMailboxes:
                 "AND message_id=ANY(%s) AND group_id IS NOT NULL", (resident_id, message_ids),
             ).fetchall()}
 
+    def input_groups_many(self, requests: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
+        """Resolve only the (Resident, input) pairs selected by the caller."""
+        if not requests:
+            return {}
+        residents, message_ids = zip(*requests)
+        if len(set(residents)) == 1:
+            resident = residents[0]
+            return {(resident, mid): group for mid, group in self.input_groups(resident, list(message_ids)).items()}
+        with self.database.read() as connection:
+            rows = connection.execute(
+                "SELECT m.resident_id, m.message_id, m.group_id FROM conversation_input_states m "
+                "JOIN unnest(%s::text[], %s::text[]) AS wanted(resident_id, message_id) "
+                "USING (resident_id, message_id) WHERE m.group_id IS NOT NULL",
+                (list(residents), list(message_ids)),
+            ).fetchall()
+        return {(row["resident_id"], row["message_id"]): row["group_id"] for row in rows}
+
     def group_members(self, requests):
         """Return member IDs for the exact (Resident, group) pairs in mailbox order."""
         groups = {key: [] for key in requests}

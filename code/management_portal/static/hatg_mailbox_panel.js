@@ -190,8 +190,9 @@
     }
 
     function forgetMissing() {
-      const present = new Set(pendingItems().map(item => item.message_id));
-      for (const id of [...state.selected]) if (!present.has(id) || !movableIds().includes(id)) state.selected.delete(id);
+      if (!state.selected.size) return;
+      const movable = new Set(movableIds());
+      for (const id of state.selected) if (!movable.has(id)) state.selected.delete(id);
     }
 
     function focusKey() {
@@ -349,6 +350,10 @@
     async function load() {
       if (state.destroyed) return;
       if (document.hidden) { dirty = true; return; }
+      // A direct refresh covers all changes already scheduled. Changes arriving
+      // during this read still schedule a later snapshot.
+      clearTimeout(timer);
+      timer = 0;
       if (state.loading) {
         state.reloadAgain = true;
         return;
@@ -569,6 +574,7 @@
       cardOverlay.querySelector("[data-portal-detail-close]").addEventListener("click", () => cardDialog.close());
       cardOverlay.querySelector("[data-mailbox-prompt-toggle]").addEventListener("click", () => {
         state.showPrompt = !state.showPrompt;
+        renderCard();
         void loadCard();
       });
       cardOverlay.addEventListener("toggle", event => {
@@ -598,7 +604,6 @@
     async function loadCard() {
       const card = state.card;
       if (!card) return;
-      renderCard();
       const loads = [loadDetail(card.item)];
       if (state.showPrompt) {
         if (card.round) {

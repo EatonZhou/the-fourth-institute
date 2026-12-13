@@ -82,16 +82,17 @@ export default (() => {
     } = dependencies;
 
     let lineageActivityRail = null;
-    const residentNames = new Map();
+    const requestedNames = new Set();
 
     function recentResident(residentId, entry = {}) {
       const detail = residentExactId(state.detail?.resident) === residentId ? state.detail.resident : null;
       const projection = window.PortalResidentProjection?.peek?.(residentId)?.resident;
-      // Navigation rows carry the Lineage title, and older shortcuts may have cached it.
-      const key = `${window.PortalIdentity.username()}:${residentId}`;
+      // A navigation row may carry the Lineage name. Prefer the live
+      // Resident, then the name stored with this actor's recent command.
+      const saved = entry.title === residentId ? "" : entry.title;
       return {
         resident_id: residentId,
-        title: String(detail?.title || projection?.title || residentNames.get(key) || "").trim(),
+        title: String(detail?.title || projection?.title || saved || "").trim(),
         lineage_id: detail?.lineage_id || projection?.lineage_id || entry.lineage_id || residentRootForExactId(residentId)?.lineage_id || "",
       };
     }
@@ -106,27 +107,46 @@ export default (() => {
       rememberRecentAgentSession({ ...resident, type: "resident" });
     }
 
-    function restoreRecentTitle(residentId) {
+    function restoreRecentTitles(items) {
       const actor = window.PortalIdentity.username();
-      const key = `${actor}:${residentId}`;
-      if (!actor || residentNames.has(key)) return;
-      residentNames.set(key, "");
-      // A shortcut keeps the title it was saved with, so each page reads the
-      // current one once. Another User's personal assistant is not readable,
-      // but its name is public.
-      void window.PortalInstructionClient.execute("GetResident", { resident_id: residentId })
-        .then(result => result?.resident, () => window.PortalResidentService.publicIdentity(residentId)
-          .then(identity => (identity?.title ? { resident_id: residentId, title: identity.title } : null)))
-        .then(resident => {
-          if (window.PortalIdentity.username() !== actor) return;
-          if (resident?.resident_id !== residentId) return;
-          residentNames.set(key, resident.title || "");
-          window.PortalConversationStore.updateRecentResident(resident);
-          renderActivityRecentRail();
-        }).catch(() => {
-          // Keep the shortcut reachable when metadata cannot be read. A later
-          // page load can retry; an ID suffix remains distinguishable meanwhile.
-        });
+      if (!actor) return;
+      const groups = new Map();
+      for (const { residentId, lineageId, label } of items) {
+        const key = `${actor}:${residentId}`;
+        if (label !== residentId || requestedNames.has(key)) continue;
+        requestedNames.add(key);
+        if (!groups.has(lineageId)) groups.set(lineageId, []);
+        groups.get(lineageId).push(residentId);
+      }
+      const save = resident => {
+        if (window.PortalIdentity.username() !== actor || !resident?.title) return;
+        const item = window.PortalConversationStore.recent().find(row => row.resident_id === resident.resident_id);
+        if (!item || (item.title && item.title !== item.resident_id)) return;
+        window.PortalConversationStore.updateRecentResident(resident);
+      };
+      // Old ID-only shortcuts have no Lineage, and not every principal
+      // is readable through its graph. Keep the authorized name fallback.
+      const resolve = residentId => {
+        if (window.PortalIdentity.username() !== actor) return;
+        void window.PortalInstructionClient.execute("GetResident", { resident_id: residentId })
+          .then(result => result?.resident, () => window.PortalResidentService.publicIdentity(residentId)
+            .then(identity => ({ resident_id: residentId, title: identity?.title })))
+          .then(resident => { if (resident?.resident_id === residentId) save(resident); })
+          .catch(() => {}); // The ID suffix keeps the shortcut usable.
+      };
+      for (const [lineageId, ids] of groups) {
+        if (!lineageId) { ids.forEach(resolve); continue; }
+        void window.PortalInstructionClient.execute("GetLineage", {
+          lineage_id: lineageId, node_summary: true, node_ids: ids,
+        }).then(({ lineage }) => {
+          const titles = new Map((lineage?.nodes || []).filter(node => node.accessible !== false)
+            .map(node => [node.id, node.title]));
+          for (const id of ids) {
+            if (titles.get(id)) save({ resident_id: id, title: titles.get(id), lineage_id: lineageId });
+            else resolve(id);
+          }
+        }, () => ids.forEach(resolve));
+      }
     }
 
     function dismissRecentAgentSession(key) {
@@ -156,6 +176,7 @@ export default (() => {
         key: recentAgentSessionKey(entry),
         type: "resident",
         residentId,
+        resident,
         lineageId: registeredLineageIdForResident(resident) || String(entry.lineage_id || "").trim(),
         derived: false,
         label,
@@ -231,10 +252,9 @@ export default (() => {
     function renderActivityRecentRail() {
       if (!lineageActivityRail) return;
       const items = recentAgentSessionInfos().slice(0, RECENT_AGENT_SESSION_VISIBLE_LIMIT);
-      for (const item of items) {
-        const resident = recentResident(item.residentId);
+      restoreRecentTitles(items);
+      for (const { resident } of items) {
         if (resident.title) window.PortalConversationStore.updateRecentResident(resident);
-        restoreRecentTitle(item.residentId);
       }
       const glyphCounts = new Map();
       for (const item of items) glyphCounts.set(item.glyph, Number(glyphCounts.get(item.glyph) || 0) + 1);

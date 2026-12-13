@@ -1067,7 +1067,7 @@ export default (function (global) {
       render: (...args) => render(...args), replaceNode, shellState, splitNode, stackNode,
     });
 
-    const { refreshNode, renderNode, topologyOf, updateStackTab } = PortalWorkbenchLayoutView.createLayoutView({
+    const { refreshNode, refreshTabTitle, renderNode, topologyOf, updateStackTab } = PortalWorkbenchLayoutView.createLayoutView({
       announceChange: (...args) => announceChange(...args), bindSplitter,
       bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, clamp, compactExtentForNode, descriptors,
       executeCommand, expandPanel: (...args) => expandPanel(...args), isLayoutLocked, lastOpenTargetByType,
@@ -1097,7 +1097,7 @@ export default (function (global) {
       SPLIT_HANDLE_SIZE, callPanelLifecycle, canvas, clone, closeMenu, collectPanelIds, descriptorOf, descriptors,
       findNode, findPanel, firstStack, hiddenPanelsForLayout, id, isLayoutLocked, lastOpenTargetByType,
       minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, placements,
-      registerPanelCommands, removePanelFromNode, render, replaceNode, root, runtimeContext, shellState, splitNode,
+      refreshTabTitle, registerPanelCommands, removePanelFromNode, render, renderMenu, replaceNode, root, runtimeContext, shellState, splitNode,
       stackNode, unregisterPanelCommands,
     });
 

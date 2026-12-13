@@ -92,7 +92,7 @@ export const PortalHatgGraphProjection = (() => {
       };
     }
 
-    function graphVisibleModel() {
+    function graphVisibleModel({ visibilityOnly = false } = {}) {
       if (state.graphViewMode === "workspace") return workspaceGraphModel();
       const display = state.lineage;
       const mode = state.graphViewMode;
@@ -104,7 +104,6 @@ export const PortalHatgGraphProjection = (() => {
             Number(display.layout_revision || 0),
             Number(state.localVersion || 0),
             "latest",
-            [...state.expandedFamilyFacadeIds].sort().join(","),
             (display.function_blocks || []).length,
             (display.nodes || []).length,
             (display.program?.components || []).length,
@@ -120,6 +119,7 @@ export const PortalHatgGraphProjection = (() => {
         && PortalLineageProgram?.projectGraph
       )
         ? (
+            // Folding and focus are applied below, after this raw projection.
             // The projection copies the displayed nodes. Every commit installs
             // a new Lineage object, so a cache entry is reused only for the
             // object it was built from, whatever changed inside the commit.
@@ -258,7 +258,7 @@ export const PortalHatgGraphProjection = (() => {
           });
       }
       let nodes = overviewNodes.filter(node => visibleIds.has(node.id));
-      if (state.graphFocusMode && selectedId && mode !== "workspace" && !familyInFocus) {
+      if (!visibilityOnly && state.graphFocusMode && selectedId && !familyInFocus) {
         const neighbors = nodes.filter(node => node.id !== selectedId);
         const positions = new Map([[selectedId, { x: 50, y: 50 }]]);
         neighbors.forEach((node, index) => {
@@ -283,6 +283,8 @@ export const PortalHatgGraphProjection = (() => {
           )
         )
       ));
+      // Selection needs the filtered objects, but no temporary coordinates or dimming.
+      if (visibilityOnly) return { nodes, edges, functionBlockBoundaries: blockProjection?.boundaries || [] };
       if (familyInFocus) {
         const positions = PortalHatgGraph.computeBranchAwareLayout(nodes, edges, {
           ...readableAutoLayoutOptions(nodes, state.autoLayoutDensityByScope.get(autoLayoutScope())),
@@ -293,7 +295,7 @@ export const PortalHatgGraphProjection = (() => {
         });
         nodes = nodes.map(node => ({ ...node, ...positions.get(node.id), navigation_position: true }));
       }
-      const spotlight = mode === "context" ? familySpotlight() : null;
+      const spotlight = mode === "context" ? familySpotlight(folded) : null;
       if (spotlight) {
         const inFamily = familyObjectIds(spotlight);
         nodes = nodes.map(node => (inFamily.has(node.id) ? node : { ...node, _family_dimmed: true }));

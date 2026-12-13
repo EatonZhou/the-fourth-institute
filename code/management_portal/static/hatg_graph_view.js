@@ -17,7 +17,7 @@ export const PortalHatgGraphView = (() => {
     "currentProgram", "currentTemplateController", "dismissSeedSelection", "displayEdgeById",
     "displayGraphItemById", "displayNodeById", "displaySeedById", "effectiveNodeStatus",
     "effectScriptLabel", "emitManualProgramEvent", "esc", "familyExpanded", "familyForFacade",
-    "familyMemberTag", "familyRoles", "familySpotlight", "FIT_ALL_VIEW",
+    "familyMemberTag", "familyRoles", "familySpotlight", "FIT_ALL_VIEW", "focusedFamily",
     "functionBlockInstanceUnacknowledgedFailures", "functionBlockSourceTitle", "graphItemById",
     "graphSelectedEdgeId", "graphSelectedId", "graphVisibleModel", "handleHandoffNodeClick",
     "handleProgramPortClick", "HATG_WORLD_SIZE", "hatgNodeControl", "hatgNodeHoverActions",
@@ -49,7 +49,7 @@ export const PortalHatgGraphView = (() => {
       createQuickFork, currentHatgComponentOptions, currentProgram, currentTemplateController,
       dismissSeedSelection, displayEdgeById, displayGraphItemById, displayNodeById,
       displaySeedById, effectiveNodeStatus, effectScriptLabel, emitManualProgramEvent, esc,
-      familyExpanded, familyForFacade, familyMemberTag, familyRoles, familySpotlight,
+      familyExpanded, familyForFacade, familyMemberTag, familyRoles, familySpotlight, focusedFamily,
       FIT_ALL_VIEW, functionBlockInstanceUnacknowledgedFailures, functionBlockSourceTitle,
       graphItemById, graphSelectedEdgeId, graphSelectedId, graphVisibleModel,
       handleHandoffNodeClick, handleProgramPortClick, HATG_WORLD_SIZE, hatgNodeControl,
@@ -239,14 +239,10 @@ export const PortalHatgGraphView = (() => {
       }
     }
 
-    function renderGraphNavigator(model = graphVisibleModel()) {
-      renderAutoLayoutControl();
-      const hasLineage = !!state.lineage;
+    function renderGraphFocusButton(selectedId) {
       const focus = $id("graphFocusModeBtn");
-      const filter = $id("graphRelationFilter");
-      const search = $id("graphNodeSearchInput");
-      const selectedFacade = state.graphViewMode === "context" && Boolean(familyForFacade(graphSelectedId()));
-      focus.disabled = !hasLineage || (!state.graphFocusMode && !model.selectedId);
+      const selectedFacade = state.graphViewMode === "context" && Boolean(familyForFacade(selectedId));
+      focus.disabled = !state.lineage || (!state.graphFocusMode && !selectedId);
       focus.classList.toggle("active", state.graphFocusMode);
       focus.setAttribute("aria-pressed", state.graphFocusMode ? "true" : "false");
       focus.textContent = state.graphFocusMode ? window.PortalI18n.t("全图") : window.PortalI18n.t("邻域");
@@ -255,6 +251,14 @@ export const PortalHatgGraphView = (() => {
         : selectedFacade
           ? window.PortalI18n.t("只显示这个 Family：门面、steward、成员与 Router，各自保持原位置")
           : window.PortalI18n.t("只显示选中节点与一跳邻居");
+    }
+
+    function renderGraphNavigator(model) {
+      renderAutoLayoutControl();
+      renderGraphFocusButton(model.selectedId);
+      const hasLineage = !!state.lineage;
+      const filter = $id("graphRelationFilter");
+      const search = $id("graphNodeSearchInput");
       const filterOptions = state.graphViewMode === "workspace"
         ? [["all", "全部 Workspace 关系"], ["workspace_binding", "Resident 绑定"], ["handoff", "Workspace Handoff"]]
         : [["all", "全部 Context 关系"], ["program", "HATG Program"], ["inheritance", "Fork 继承"], ["handoff", "Workspace Handoff"], ["absorption", "节点吸收"]];
@@ -328,7 +332,7 @@ export const PortalHatgGraphView = (() => {
       const empty = $id("graphEmpty");
       const display = state.lineage;
       const model = graphVisibleModel();
-      reconcileCanvasSelection(model);
+      if (state.selectedCanvasObjectIds.size || state.canvasSelectionAnchorId) reconcileCanvasSelection(model);
       const nodes = model.nodes;
       const edges = model.edges;
       state.renderedFamilySpotlight = model.familySpotlightFacadeId || "";
@@ -381,25 +385,27 @@ export const PortalHatgGraphView = (() => {
     }
 
     function renderGraphSelection() {
-      if (state.graphFocusMode) return false;
+      // A one-hop neighborhood follows the selection. A Family view stays
+      // anchored to its facade while the user selects different members.
+      if (state.graphFocusMode && !focusedFamily()) return false;
       // Selecting or leaving an expanded Family's facade fades the rest of the canvas.
       if ((familySpotlight()?.roles.facade || "") !== state.renderedFamilySpotlight) return false;
       // So does selecting or leaving a Family pigeon, which draws its lines.
       if (selectedFamilyPigeonId() !== state.renderedFamilyPigeon) return false;
-      const model = graphVisibleModel();
+      const selectedId = state.graphViewMode === "context" ? graphSelectedId() : graphVisibleModel().selectedId;
       const canvasSelectionActive = (
         state.graphViewMode === "context"
         && state.selectedCanvasObjectIds.size > 0
       );
       const patched = state.graphController?.patchSelection?.({
-        selectedNodeId: canvasSelectionActive ? "" : model.selectedId,
+        selectedNodeId: canvasSelectionActive ? "" : selectedId,
         selectedNodeIds: canvasSelectionActive
           ? [...state.selectedCanvasObjectIds]
           : [],
         selectedEdgeId: graphSelectedEdgeId(),
       });
       if (!patched) return false;
-      renderGraphNavigator(model);
+      renderGraphFocusButton(selectedId);
       renderRelationInspector();
       renderProgramWireHint();
       return true;

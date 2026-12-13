@@ -8,6 +8,7 @@ from __future__ import annotations
 
 OWNER = "web"
 
+from heapq import heappush, heapreplace
 from typing import Any
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
@@ -40,33 +41,43 @@ def _project(project_id: str, actor: str) -> dict[str, Any]:
 def _outputs(project_id: str, direction_ids: set[str], actor: str) -> dict[str, list[dict[str, Any]]]:
     from management_portal.resources import get_resource_service
 
-    outputs: dict[str, list[dict[str, Any]]] = {}
     if not direction_ids:
-        return outputs
+        return {}
+    # Keep the oldest retained item first. Earlier discovery wins ties
+    # across pages, just as in a stable descending sort by modification time.
+    outputs: dict[str, list[tuple[str, int, dict[str, Any]]]] = {}
     service = get_resource_service()
     offset = 0
     while True:
         page = service.query(actor=actor, projects=[project_id], include_attributes=True, limit=5000, offset=offset)
-        resources = [item for item in page.get("resources") or [] if isinstance(item, dict)]
-        for item in resources:
+        start = offset
+        for item in page.get("resources") or []:
+            if not isinstance(item, dict):
+                continue
+            offset += 1
             attributes = item.get("attributes") or {}
-            author = (attributes.get("version") or {}).get("updated_by") or {}
-            modified_by = (author.get("agent") or author.get("user") or "") if isinstance(author, dict) else str(author)
             for relation in attributes.get("relations") or []:
                 if not isinstance(relation, dict):
                     continue
                 target = relation.get("target_id")
-                if relation.get("kind") == "related" and target in direction_ids:
-                    outputs.setdefault(target, []).append({
-                        "resource_id": str(item.get("resource_id") or ""), "resource_type": str(item.get("resource_type") or ""),
-                        "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
-                        "modified_at": str((item.get("source") or {}).get("modified_at") or ""),
-                        "modified_by": modified_by,
-                    })
-        offset += len(resources)
-        if not resources or offset >= int(page.get("total") or 0):
+                if relation.get("kind") != "related" or target not in direction_ids:
+                    continue
+                recent = outputs.setdefault(target, [])
+                moment = str((item.get("source") or {}).get("modified_at") or "")
+                full = len(recent) == OUTPUTS_PER_DIRECTION
+                if full and moment <= recent[0][0]:
+                    continue
+                author = (attributes.get("version") or {}).get("updated_by") or {}
+                entry = {
+                    "resource_id": str(item.get("resource_id") or ""), "resource_type": str(item.get("resource_type") or ""),
+                    "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
+                    "modified_at": moment,
+                    "modified_by": (author.get("agent") or author.get("user") or "") if isinstance(author, dict) else str(author),
+                }
+                (heapreplace if full else heappush)(recent, (moment, -offset, entry))
+        if offset == start or offset >= int(page.get("total") or 0):
             break
-    return {direction_id: sorted(items, key=lambda entry: entry["modified_at"], reverse=True)[:OUTPUTS_PER_DIRECTION]
+    return {direction_id: [entry for _, _, entry in sorted(items, reverse=True)]
             for direction_id, items in outputs.items()}
 
 

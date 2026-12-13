@@ -34,7 +34,7 @@ export const PortalHatgCanvasSelection = (() => {
       setBusy, showFamilyAlone, societyService, state, toast,
     } = dependencies;
 
-    function reconcileGraphInteractionState() {
+    function reconcileGraphInteractionState({ deferCanvasSelection = false } = {}) {
       if (state.selectedProgramObjectId) {
         const selectedId = state.selectedProgramObjectId;
         const valid = Boolean(
@@ -68,7 +68,9 @@ export const PortalHatgCanvasSelection = (() => {
         // Chat keeps its Resident and reports it deleted or no longer readable.
         clearNodeSelection();
       }
-      reconcileCanvasSelection();
+      if (!deferCanvasSelection && (state.selectedCanvasObjectIds.size || state.canvasSelectionAnchorId)) {
+        reconcileCanvasSelection();
+      }
       if (!state.programWireDraft) return;
       if (!state.lineage) {
         programFeature.setWireDraft(null);
@@ -324,8 +326,9 @@ export const PortalHatgCanvasSelection = (() => {
       return true;
     }
 
-    function visibleCanvasObjectIds(model = graphVisibleModel()) {
+    function visibleCanvasObjectIds(model) {
       if (state.graphViewMode !== "context") return new Set();
+      model ??= graphVisibleModel({ visibilityOnly: true });
       return new Set([
         ...model.nodes.map(node => node.id),
         ...model.functionBlockBoundaries.map(block => block.id),
@@ -333,7 +336,7 @@ export const PortalHatgCanvasSelection = (() => {
       ].filter(id => Boolean(canvasObjectById(id))));
     }
 
-    function reconcileCanvasSelection(model = graphVisibleModel()) {
+    function reconcileCanvasSelection(model) {
       const visibleIds = visibleCanvasObjectIds(model);
       programFeature.reconcileSelection(id => visibleIds.has(id));
       if (!visibleIds.has(state.canvasSelectionAnchorId)) state.canvasSelectionAnchorId = "";
@@ -348,10 +351,8 @@ export const PortalHatgCanvasSelection = (() => {
     }
 
     function applyCanvasSelection(selected) {
-      const visibleIds = visibleCanvasObjectIds();
-      programFeature.replaceSelection(
-        [...selected].filter(objectId => visibleIds.has(objectId)),
-      );
+      // Both callers start with a reconciled set and add only visible IDs.
+      programFeature.replaceSelection(selected);
       state.selectedProgramObjectId = "";
       state.selectedSeedId = "";
       state.selectedEdgeId = "";

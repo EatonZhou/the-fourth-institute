@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -161,16 +162,15 @@ def read_content(
     service._ensure_resolvers(parsed.resource_type)
     with (service._resolvers.reading(parsed.resource_type) as resolver,
           _content_resolution(service, parsed, address, actor) as resolved):
-        if resolved.get("file_reference"):
-            return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
-        if resolver.read_content is None:
-            raise ValueError(f"{parsed.resource_type} resources expose no byte content")
-        return resolver.read_content(
-            resolved,
-            address=parsed.value,
-            actor=str(actor or ""),
-            max_bytes=max_bytes,
-        )
+        return _read_bytes(resolver, parsed, resolved, actor, max_bytes=max_bytes)
+
+
+def _read_bytes(resolver, parsed, resolved, actor, *, max_bytes=4 * 1024 * 1024):
+    if resolved.get("file_reference"):
+        return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
+    if resolver.read_content is None:
+        raise ValueError(f"{parsed.resource_type} resources expose no byte content")
+    return resolver.read_content(resolved, address=parsed.value, actor=str(actor or ""), max_bytes=max_bytes)
 
 
 def open_content(
@@ -229,17 +229,31 @@ def read_content_range(
     service._ensure_resolvers(parsed.resource_type)
     with (service._resolvers.reading(parsed.resource_type) as resolver,
           _content_resolution(service, parsed, address, actor) as resolved):
-        if resolved.get("file_reference"):
-            return folder_files.read_content_range(resolved, _file_root(resolved), start=start, end=end)
-        if resolver.read_content_range is None:
-            raise ValueError(f"{parsed.resource_type} resources expose no ranged byte content")
-        return resolver.read_content_range(
-            resolved,
-            address=parsed.value,
-            actor=str(actor or ""),
-            start=start,
-            end=end,
-        )
+        return _read_range(resolver, parsed, resolved, actor, start=start, end=end)
+
+
+def _read_range(resolver, parsed, resolved, actor, *, start, end):
+    if resolved.get("file_reference"):
+        return folder_files.read_content_range(resolved, _file_root(resolved), start=start, end=end)
+    if resolver.read_content_range is None:
+        raise ValueError(f"{parsed.resource_type} resources expose no ranged byte content")
+    return resolver.read_content_range(resolved, address=parsed.value, actor=str(actor or ""), start=start, end=end)
+
+
+@contextmanager
+def file_summary_reader(service, address, *, actor):
+    """Resolve once inside ReadResource, keeping provider and registration checks around the read."""
+    if upload_files.file_reference(address) is not None:
+        # Uploads have their own readiness and payload checks.
+        yield (service.resolve(address, actor=actor), partial(service.read_content, address, actor=actor),
+               partial(service.read_content_range, address, actor=actor))
+        return
+    parsed = service.parse_address(address)
+    service._ensure_resolvers(parsed.resource_type)
+    with (service._resolvers.reading(parsed.resource_type) as resolver,
+          _content_resolution(service, parsed, address, actor) as resolved):
+        yield (resolved, partial(_read_bytes, resolver, parsed, resolved, actor),
+               partial(_read_range, resolver, parsed, resolved, actor))
 
 
 def reference(
@@ -258,8 +272,9 @@ def reference(
     if resolved.get("exists") is False:
         raise KeyError(parsed.value)
 
-    if not parsed.suffix and parsed.resource_type in COLLABORATION_TYPES:
-        # These root resolvers return the authorized descriptor record itself.
+    if parsed.resource_type in COLLABORATION_TYPES and (not parsed.suffix or parsed.suffix[0] == "file"):
+        # Folder resolution carries the same authorized root as a direct
+        # lookup. Other suffixes may instead describe a nested object.
         indexed = resolved["record"]
     else:
         try:

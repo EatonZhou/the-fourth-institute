@@ -84,3 +84,33 @@ test('old ID-only shortcuts restore names without navigation or changing command
   assert.equal(store.recent().some(item => item.resident_id === B), false, 'late metadata cannot restore a dismissed shortcut');
   assert.deepEqual(page.errors, []);
 });
+
+test('recent shortcuts reuse known titles and read missing names once per Lineage', async t => {
+  const calls = [];
+  const C = 'resident_cccccccccccc';
+  const page = await startWorkbenchPage({
+    answers: { '/api/me': { username: 'fixture' } },
+    instructions: {
+      GetLineage: args => {
+        calls.push(args);
+        return { lineage: { lineage_id: LINEAGE, nodes: [
+          {id: B, title: 'Bee'}, {id: C, title: 'Sea'},
+        ] } };
+      },
+      GetResident: () => { throw Error('unexpected full metadata read'); },
+    },
+  });
+  t.after(page.close);
+  await page.until(() => page.parts.PortalLineageWorkbenchRecent && page.window.PortalIdentity.username());
+  const store = page.window.PortalConversationStore;
+  store.restoreRecent([A, B, C].map((resident_id, index) => ({
+    resident_id, lineage_id: LINEAGE, title: index ? '' : 'Alpha', t: 10 - index,
+  })));
+  const rail = page.parts.PortalLineageWorkbenchRecent.exports;
+  rail.renderActivityRecentRail();
+  rail.renderActivityRecentRail();
+  await page.until(() => store.recent().some(entry => entry.title === 'Sea'));
+  assert.deepEqual(calls, [{lineage_id: LINEAGE, node_summary: true, node_ids: [B,C]}]);
+  assert.deepEqual(Array.from(store.recent(), entry => entry.title), ['Alpha','Bee','Sea']);
+  assert.deepEqual(page.errors, []);
+});

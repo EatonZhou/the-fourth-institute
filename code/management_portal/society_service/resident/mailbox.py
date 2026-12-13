@@ -54,8 +54,8 @@ def is_group_item(item: Mapping[str, Any]) -> bool:
     return bool(item.get("mailbox_members"))
 
 
-def _groups_of(resident_id: str, message_ids: list[str]) -> dict[str, str]:
-    return get_lineage_data_store().mailboxes.input_groups(resident_id, message_ids)
+def _groups_of(requests: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    return get_lineage_data_store().mailboxes.input_groups_many(requests) if requests else {}
 
 
 def group_of(record: Mapping[str, Any], message_id: str) -> str:
@@ -66,7 +66,8 @@ def group_of(record: Mapping[str, Any], message_id: str) -> str:
     except (KeyError, ValueError):
         return ""
     clean = str(message_id or "").strip()
-    return _groups_of(resident_id, [clean]).get(clean, "") if clean else ""
+    key = (resident_id, clean)
+    return _groups_of([key]).get(key, "") if clean else ""
 
 
 def members_of(record: Mapping[str, Any], group_id: str) -> list[str]:
@@ -237,21 +238,15 @@ def _project_group_state(state: Mapping[str, Any], group_id: str, group_state: M
 class InputProjection:
     """Read a selection of original inputs through their current Mailbox groups.
 
-    Group membership is resolved once per Resident, and states/replies once
-    for the entire selection. Original IDs and independent terminal facts
+    Group membership and states/replies are each resolved once for the
+    entire selection. Original IDs and independent terminal facts
     remain authoritative; the group supplies progress and shared replies.
     """
 
     def __init__(self, requests: Iterable[tuple[str, str]], repository: Any) -> None:
         self.repository = repository
         self.requests = list(dict.fromkeys(requests))
-        by_resident: dict[str, list[str]] = {}
-        for resident_id, message_id in self.requests:
-            by_resident.setdefault(resident_id, []).append(message_id)
-        self.groups = {(resident_id, message_id): group_id
-                       for resident_id, message_ids in by_resident.items()
-                       for message_id, group_id in _groups_of(resident_id, message_ids).items()
-                       if group_id}
+        self.groups = {key: group for key, group in _groups_of(self.requests).items() if group}
         self.read_requests = list(dict.fromkeys([
             *self.requests, *((resident_id, group_id) for (resident_id, _), group_id in self.groups.items()),
         ]))
