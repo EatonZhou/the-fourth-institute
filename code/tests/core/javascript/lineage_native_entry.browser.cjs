@@ -296,6 +296,7 @@ async function checkFavoriteSelection(browser, origin) {
   const lineages = residents.map(r => ({...team, ...r, leader_resident_id:r.resident_id, lineage_node_ids:[r.resident_id]}));
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
   const rootReads = [], residentReads = [];
+  const openingReads = [];
   const workspaceId = 'workspace_1234567890ab';
   const page = await browser.newPage({viewport:{width:1600,height:900}});
   let finishRecommendation, recommendationRequested = false;
@@ -304,6 +305,9 @@ async function checkFavoriteSelection(browser, origin) {
     await page.route('**/api/instructions/execute', async route => {
       const {instruction, arguments:args} = route.request().postDataJSON();
       const resident = residents.find(r => r.resident_id === args.resident_id);
+      if (['GetResidentChatProjection', 'GetResidentNavigationTarget', 'GetConversation'].includes(instruction)) {
+        openingReads.push([instruction, args.resident_id, args.history_limit]);
+      }
       let result;
       switch (instruction) {
         case 'GetLatestResidentRecommendation':
@@ -342,6 +346,26 @@ async function checkFavoriteSelection(browser, origin) {
       }
       await route.fulfill({json:{status:'committed', result}});
     });
+    // Delay the page shell itself. Authorized reads can finish before the
+    // workbench loads, but the preparation step must never mount a chat.
+    let releaseShell;
+    const blockedShell = new Promise(resolve => { releaseShell = resolve; });
+    const shell = '**/static/lineage_page_shell.mjs*';
+    await page.route(shell, async route => { await blockedShell; await route.continue(); });
+    const target = residents[0].resident_id;
+    const loading = page.goto(origin + '/lineage?resident=' + target + '&open_chat=1');
+    try {
+      await page.waitForRequest(request => request.url().includes('/api/instructions/execute')
+        && request.postDataJSON().instruction === 'GetConversation', {timeout: 5000});
+      assert.equal(await page.locator('[data-message-key]').count(), 0);
+    } finally { releaseShell(); }
+    await loading;
+    await page.unroute(shell);
+    await page.locator('[data-message-key="msg_' + target + '"]:visible').waitFor();
+    assert.deepEqual(openingReads.sort(), [
+      ['GetConversation', target, 16], ['GetResidentChatProjection', target, undefined],
+      ['GetResidentNavigationTarget', target, undefined],
+    ], 'opening reads must transfer to the selected panel without duplication');
     await page.goto(origin + '/lineage');
     await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
     await page.evaluate(() => {

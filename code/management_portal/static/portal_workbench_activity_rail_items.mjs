@@ -83,7 +83,10 @@ export default (function (global) {
         [...itemsRoot.children].map(slot => [String(slot.dataset.activityItemKey || ""), slot]),
       );
       const retained = new Set();
-      railState.items.slice(0, railState.controller.capacity()).forEach((item, index) => {
+      // Even the shortest rail fits one item. Don't force a layout on startup.
+      const count = railState.items.length;
+      const capacity = count <= 1 ? count : railState.controller.capacity();
+      railState.items.slice(0, capacity).forEach((item, index) => {
         const key = String(item.key || "");
         const signature = itemSignature(item, index);
         let slot = existing.get(key);
@@ -98,7 +101,8 @@ export default (function (global) {
           slot = replacement;
         }
         retained.add(slot);
-        itemsRoot.append(slot);
+        const at = itemsRoot.children[index];
+        if (at !== slot) itemsRoot.insertBefore(slot, at || null);
       });
       [...itemsRoot.children].forEach(slot => {
         if (!retained.has(slot)) slot.remove();

@@ -102,10 +102,12 @@ export default (() => {
       )) || null;
     }
 
-    async function resolveResidentNavigationTarget(chatTarget) {
+    async function resolveResidentNavigationTarget(chatTarget, prepared) {
       if (String(chatTarget?.lineage_id || "").trim()) return chatTarget;
       try {
-        const target = await residentDiscovery.resolveNavigationTarget(chatTarget?.id);
+        const result = prepared ? await prepared : null;
+        if (result?.error) throw result.error;
+        const target = result?.target || await residentDiscovery.resolveNavigationTarget(chatTarget?.id);
         return residentChatTarget(target?.resident_id, target?.lineage_id, chatTarget);
       } catch (error) {
         const status = Number(error?.status || 0);

@@ -391,6 +391,11 @@
   }
 
   const navOverflowBindings = new WeakMap();
+  // The initial scheduled measurement covers ready fonts. Subscribe once for
+  // later loads without forcing layout or retaining a detached header.
+  document.fonts?.addEventListener?.("loadingdone", () => {
+    document.querySelectorAll("[data-portal-nav]").forEach(root => navOverflowBindings.get(root)?.update());
+  });
   function navLinkLabelBounds(link) {
     return link.querySelector(":scope > .portalModuleLinkLabel")?.getBoundingClientRect()
       || link.getBoundingClientRect();
@@ -475,7 +480,6 @@
     mutations.observe(root, { childList: true, subtree: true, characterData: true });
     root.addEventListener("scroll", update, { passive: true });
     navOverflowBindings.set(root, { observer, mutations, update });
-    document.fonts?.ready.then(update);
     update();
   }
 
@@ -1372,8 +1376,14 @@
     document.querySelectorAll(".portalUser").forEach(renderUserMenu);
     hydrateItemOrder().catch(console.error);
     void hydrateWorkbenches();
-    loadResourceFavorites().catch(console.error);
-    mountAgentInbox();
+    // The navigation links and menu work without the favorites and inbox
+    // extensions. Let the visible page finish its first layout first.
+    const mountExtensions = () => {
+      loadResourceFavorites().catch(console.error);
+      mountAgentInbox();
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(mountExtensions, { timeout: 100 });
+    else mountExtensions();
     document.querySelectorAll("[data-portal-site-header]").forEach(root => window.PortalPageBoot?.ready(root));
   }
 

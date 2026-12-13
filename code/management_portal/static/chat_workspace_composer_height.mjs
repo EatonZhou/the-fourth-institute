@@ -25,16 +25,15 @@ export default (() => {
     state.composerInputHeight = keptHeight();
     let destroyed = false;
 
-    const composerInputHeightLimits = () => {
-      const rootHeight = root.getBoundingClientRect().height || window.innerHeight || 800;
+    const composerInputHeightLimits = (rootHeight = root.getBoundingClientRect().height || window.innerHeight || 800) => {
       const min = Math.max(40, Number(options.composerMinHeight || 56));
       const configuredMax = Math.max(min, Number(options.composerMaxHeight || 360));
       const max = Math.max(min, Math.min(configuredMax, Math.round(rootHeight * 0.46)));
       return { min, max };
     };
-    const applyComposerInputLayout = ({ persist = false } = {}) => {
+    const applyComposerInputLayout = ({ persist = false, height } = {}) => {
       if (!composerResizeEnabled) return;
-      const limits = composerInputHeightLimits();
+      const limits = composerInputHeightLimits(height);
       state.composerInputHeight = Math.max(limits.min, Math.min(limits.max, Number(state.composerInputHeight || defaultHeight)));
       root.style.setProperty("--portal-composer-input-h", `${Math.round(state.composerInputHeight)}px`);
       if (persist) {
@@ -48,6 +47,18 @@ export default (() => {
     };
 
     let unbindSplitter = () => {};
+    // Workbench panels are also resized by docking and restoring tabs. The
+    // observer runs before paint, after layout has resolved the actual panel.
+    // Restoring a draft can then reuse that measurement without forcing layout.
+    let panelHeight;
+    const observer = composerResizeEnabled && typeof ResizeObserver === "function"
+      ? new ResizeObserver(([entry]) => {
+          const height = entry.borderBoxSize?.[0]?.blockSize || entry.contentRect.height;
+          if (destroyed || !height || height === panelHeight) return;
+          panelHeight = height;
+          applyComposerInputLayout({ height });
+        }) : null;
+    observer?.observe(root);
     if (composerResizeEnabled && els.composerSplitter) {
       if (!window.PortalWorkbench.layout) {
         throw new Error("PortalWorkbench.layout must be loaded before resizable Chat Workspaces.");
@@ -77,11 +88,15 @@ export default (() => {
 
     const destroyComposerHeight = () => {
       destroyed = true;
+      observer?.disconnect();
       unbindSplitter();
       window.removeEventListener("resize", handleWindowResize);
     };
 
-    return { applyComposerInputLayout, destroyComposerHeight };
+    return {
+      applyComposerInputLayout: () => applyComposerInputLayout({ height: panelHeight }),
+      destroyComposerHeight,
+    };
   }
 
   return Object.freeze({ createComposerHeight, dependencies: DEPENDENCIES });

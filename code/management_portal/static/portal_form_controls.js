@@ -162,16 +162,20 @@
       return;
     }
 
-    const computed = global.getComputedStyle(input);
+    // A search field already owns its wrapper's sizing. Only a standalone
+    // input needs the surrounding layout's sizing rules copied to its wrapper.
     const wrapper = document.createElement("span");
     wrapper.className = "portalClearableInput";
-    if (computed.flexGrow !== "0" || computed.flexShrink !== "1" || computed.flexBasis !== "auto") {
-      wrapper.style.flex = computed.flex;
+    if (!input.closest(".portalSearchField")) {
+      const computed = global.getComputedStyle(input);
+      if (computed.flexGrow !== "0" || computed.flexShrink !== "1" || computed.flexBasis !== "auto") {
+        wrapper.style.flex = computed.flex;
+      }
+      if (computed.minWidth && computed.minWidth !== "0px") wrapper.style.minWidth = computed.minWidth;
+      if (computed.maxWidth && computed.maxWidth !== "none") wrapper.style.maxWidth = computed.maxWidth;
+      if (computed.justifySelf && computed.justifySelf !== "auto") wrapper.style.justifySelf = computed.justifySelf;
+      if (computed.alignSelf && computed.alignSelf !== "auto") wrapper.style.alignSelf = computed.alignSelf;
     }
-    if (computed.minWidth && computed.minWidth !== "0px") wrapper.style.minWidth = computed.minWidth;
-    if (computed.maxWidth && computed.maxWidth !== "none") wrapper.style.maxWidth = computed.maxWidth;
-    if (computed.justifySelf && computed.justifySelf !== "auto") wrapper.style.justifySelf = computed.justifySelf;
-    if (computed.alignSelf && computed.alignSelf !== "auto") wrapper.style.alignSelf = computed.alignSelf;
 
     const button = document.createElement("button");
     button.type = "button";

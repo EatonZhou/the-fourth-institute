@@ -162,7 +162,11 @@ export default (() => {
         if (currentScope !== scope()) {
           binding.close(); revision += 1; clearTimeout(timer);
           currentScope = scope(); input.value = query = ""; rows = []; nextPage = "";
-          busy = false; error = ""; render();
+          // A hidden results list has no scroll position to preserve. Clear
+          // the old scope now and let onOpen render the current one.
+          busy = false; error = "";
+          list.replaceChildren();
+          onResults?.([]);
         }
         if (messagesChanged && binding.isOpen() && !query && !busy) refresh(false, true);
       },

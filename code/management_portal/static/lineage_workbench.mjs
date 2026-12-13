@@ -1,4 +1,5 @@
 import createWorkspaceBinding from "./lineage_workbench_workspace.mjs";
+import { takeOpening } from "./lineage_chat_start.mjs";
 import PortalResidentDiscoveryService from "./portal_resident_discovery_service.mjs";
 import PortalTemplateWorkshopLoader from "./portal_template_workshop_loader.mjs";
 import PortalLineageWorkbenchLocation from "./lineage_workbench_location.mjs";
@@ -417,8 +418,6 @@ export default (async () => {
         chatSelectionContextController = null;
         agentChatPanel = panel;
         agentChatWorkspace = agentChatPanel.workspace;
-        bindWatchboardSplitter();
-        requestAnimationFrame(() => applyWatchboardLayout());
       }
 
       function renderChatHeader(resident = null) {
@@ -567,16 +566,7 @@ export default (async () => {
         }
       }
 
-      async function loadAll(options = {}) {
-        const loadSeq = ++state.loadAllSeq;
-        const initialChatTarget = state.chatTarget;
-        state.loadAllComplete = false;
-        const sideViewInteractionSeq = state.sideViewInteractionSeq;
-        const graphNavigationSequence = lineageWorkbench?.getPanel("hatg")?.getNavigationSequence?.() ?? 0;
-        $id("agentList").innerHTML = consoleStateHtml("加载 Residents…", { state: "loading" });
-        if (!state.residents.length) {
-          $id("favoriteAgentList").innerHTML = consoleStateHtml("加载收藏…", { state: "loading" });
-        }
+      function startCatalogs(options) {
         const catalogOptions = { force: options.forceCatalogs === true };
         // Initial consumers share one catalog request. Explicit refreshes
         // bypass the short-lived value while retaining in-flight coalescing.
@@ -590,9 +580,6 @@ export default (async () => {
         const shortcutRequest = residentService.shortcuts()
           .catch(() => null);
         void refreshPersonalAssistantShortcut();
-        // These catalogs do not depend on /api/me. Start them after the visible
-        // Resident projection so identity latency is not added to every other
-        // request on the Chat Workspace critical path.
         const secondaryRequests = [
           window.PortalLineageCatalogs.projectCatalog(catalogOptions).catch(() => ({ projects: [] })),
           window.PortalIdentity.listUIAssociations(PERSONAL_AMA_UI_NAMESPACE)
@@ -604,11 +591,32 @@ export default (async () => {
           window.PortalLineageCatalogs.users(catalogOptions).catch(() => []),
           window.PortalLineageCatalogs.agentBackends(catalogOptions).catch(() => null),
         ];
+        return { residentRequest, shortcutRequest, secondaryRequests };
+      }
+
+      async function loadAll(options = {}) {
+        const loadSeq = ++state.loadAllSeq;
+        const initialChatTarget = state.chatTarget;
+        state.loadAllComplete = false;
+        const sideViewInteractionSeq = state.sideViewInteractionSeq;
+        const graphNavigationSequence = lineageWorkbench?.getPanel("hatg")?.getNavigationSequence?.() ?? 0;
+        $id("agentList").innerHTML = consoleStateHtml("加载 Residents…", { state: "loading" });
+        if (!state.residents.length) {
+          $id("favoriteAgentList").innerHTML = consoleStateHtml("加载收藏…", { state: "loading" });
+        }
         const targetResidentId = loadSeq === 1 ? openingNavigation.residentId : initialResidentIdFromUrl();
         const targetLineageId = loadSeq === 1 ? openingNavigation.lineageId : initialLineageIdFromUrl();
+        const prepared = loadSeq === 1 ? takeOpening(targetResidentId) : null;
+        // Give a direct Chat open priority, but never gate the sidebar on
+        // navigation, conversation latency or a background tab painting.
+        const catalogs = prepared && window.requestIdleCallback
+          ? new Promise(resolve => window.requestIdleCallback(resolve, { timeout: 100 }))
+              .then(() => loadSeq === state.loadAllSeq ? startCatalogs(options) : null)
+          : startCatalogs(options);
         const initialResidentNavigationRequest = targetResidentId
           ? resolveResidentNavigationTarget(
               residentChatTarget(targetResidentId, targetLineageId),
+              prepared?.navigation,
             ).then(target => ({ target }), error => ({ error }))
           : null;
         let openingConversation = null;
@@ -616,7 +624,7 @@ export default (async () => {
           // Start the two Resident reads before constructing the workbench.
           // Only the resolved selection can present the result.
           if (loadSeq === 1 && targetResidentId) {
-            openingConversation = window.PortalChatWorkspace.prepareResidentConversation(targetResidentId);
+            openingConversation = prepared?.reader || window.PortalChatWorkspace.prepareResidentConversation(targetResidentId);
           }
           const me = await window.PortalIdentity.load().catch(() => ({ username: state.me }));
           if (loadSeq !== state.loadAllSeq) return;
@@ -681,6 +689,9 @@ export default (async () => {
             });
           }
           if (openExplicitResidentConversation) consumeOpenChatNavigationIntent();
+          const requests = await catalogs;
+          if (loadSeq !== state.loadAllSeq) return;
+          const { residentRequest, shortcutRequest, secondaryRequests } = requests;
           const residentResult = await residentRequest;
           if (residentResult.error) throw residentResult.error;
           const residentData = residentResult.data;
@@ -1005,7 +1016,6 @@ export default (async () => {
         initLineageWorkbench();
         applyNavigationPin();
         syncPreviewPanelControl();
-        applyWatchboardLayout();
       }
 
       function bindMountedWorkbenchEvents() {
@@ -1137,7 +1147,7 @@ export default (async () => {
 
       function bindSplitters() {
         lineageStateController.listen("page", window, "resize", () => {
-          applyWatchboardLayout();
+          if (chatElement("body")?.classList.contains("hasWatchboard")) applyWatchboardLayout();
           window.requestAnimationFrame(() => terminalController?.fit?.());
           renderActivityRecentRail();
         });
@@ -1348,7 +1358,6 @@ export default (async () => {
       });
 
       bindSplitters();
-      bindWatchboardSplitter();
       bindPreviousChatWorkspaceNavigation();
       void initializeLineageWorkbench();
 })();

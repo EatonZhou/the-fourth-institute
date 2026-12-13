@@ -246,7 +246,9 @@ export default (() => {
   }
 
   function composerSelectionSnapshot(input) {
-    if (!input) return null;
+    // An empty editor has no offset to restore. Reading the document
+    // selection here would synchronously lay out the outgoing workspace.
+    if (!input?.firstChild) return null;
     const selection = window.getSelection?.();
     if (!selection || selection.rangeCount !== 1) return null;
     const range = selection.getRangeAt(0);

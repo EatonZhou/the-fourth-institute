@@ -1,4 +1,5 @@
 import ResidentChatSurface from "./chat_workspace_surface_binding.mjs";
+import { RESIDENT_OPENING_MESSAGES, prepareResidentConversation } from "./resident_chat_opening.mjs";
 import "./portal_display_protocol.js";
 import PortalChatDisplayActions from "./chat_workspace_display_actions.mjs";
 import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
@@ -38,9 +39,6 @@ export default (function () {
 
   const resourceChips = window.PortalResourceChips;
   if (!resourceChips) throw new Error("PortalResourceChips must load before PortalChatWorkspace");
-  // Only the first screen needs to paint synchronously. Explicit history
-  // requests keep their normal page size and the server's continuation.
-  const RESIDENT_OPENING_MESSAGES = 16;
   const DEFAULT_RESIDENT_HISTORY_PAGE_SIZE = 50;
   const RESIDENT_INITIAL_LOAD_TIMEOUT_MS = 90_000;
   const RESIDENT_CHAT_WORKSPACE_SCHEMA = "portal.chat_workspace.v3";
@@ -3420,14 +3418,7 @@ export default (function () {
     residentProtocolMessageToWorkspace,
     projectResidentConversation,
     loadResidentConversation,
-    prepareResidentConversation(residentId) {
-      // Keep the snapshot alive until the panel takes over. Preloading only
-      // needs the two authorized reads, not a projected message list.
-      const reader = window.PortalResidentProtocol.acquire(residentId, () => {}, { load: false });
-      void reader.load({ historyLimit: RESIDENT_OPENING_MESSAGES }).catch(() => {});
-      void window.PortalResidentProjection.load(residentId).catch(() => {});
-      return reader;
-    },
+    prepareResidentConversation,
   };
   const panelPackage = {
     type: "chat",
