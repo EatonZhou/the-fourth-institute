@@ -29,6 +29,7 @@ def windows(isolated, tmp_path, monkeypatch):
     directory.mkdir()
     monkeypatch.setattr(units, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr("management_common.instance_service_definitions.sys", units.sys)
+    monkeypatch.setattr("management_portal.execution.providers.unit_control.sys", units.sys)
     monkeypatch.setattr(instance_services, "definition_directory", lambda instance: directory)
     control = FakeControl(directory, adapter.unit_path)
     monkeypatch.setattr(instance_services, "controller", lambda instance: control)
@@ -65,11 +66,11 @@ def test_windows_provider_services_are_instance_scoped(windows):
 
 
 def test_windows_npm_and_venv_paths(isolated, monkeypatch):
-    from management_common import code_environment
     from management_portal.execution.providers import updates as updates
 
     monkeypatch.setattr(updates, "sys", SimpleNamespace(platform="win32", executable="C:\\Python\\python.exe"))
-    monkeypatch.setattr(code_environment, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr("management_portal.execution.providers.runtime_paths.sys", updates.sys)
+    monkeypatch.setattr("management_common.code_environment.os", SimpleNamespace(name="nt"))
     runtimes = isolated.runtimes
     assert updates.npm_binary(runtimes / "codex-cli-1.2.3", "codex") == runtimes / "codex-cli-1.2.3/codex.cmd"
     assert updates.venv_python(runtimes / "claude-1.2.3") == runtimes / "claude-1.2.3/Scripts/python.exe"

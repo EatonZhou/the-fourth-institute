@@ -26,6 +26,7 @@ def native(request, monkeypatch, tmp_path):
     directory.mkdir()
     monkeypatch.setattr(units, 'sys', SimpleNamespace(platform=request.param))
     monkeypatch.setattr("management_common.instance_service_definitions.sys", units.sys)
+    monkeypatch.setattr("management_portal.execution.providers.unit_control.sys", units.sys)
     monkeypatch.setattr(instance_services, 'definition_directory', lambda instance: directory)
     controller = FakeControl(directory, adapter.unit_path)
     monkeypatch.setattr(instance_services, 'controller', lambda instance: controller)
