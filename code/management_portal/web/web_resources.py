@@ -73,12 +73,17 @@ def _resource_portal_location(address: object, actor: object = "") -> str:
 
 
 def resource_reference_rows(addresses, actor):
-    from management_portal.resources.reference_batch import validate
+    from management_portal.resources.reference_batch import MAX_ADDRESSES
 
-    validate(addresses)
+    if not isinstance(addresses, list):
+        raise ValueError("addresses must be an array")
     if not addresses:
         return []
-    rows = get_resource_service().references(addresses, actor=actor)["items"]
+    service = get_resource_service()
+    rows = []
+    for start in range(0, len(addresses), MAX_ADDRESSES):
+        batch = addresses[start:start + MAX_ADDRESSES]
+        rows.extend(service.references(batch, actor=actor)["items"])
     residents = {}
     for row in rows:
         ref = row.get("reference") or {}

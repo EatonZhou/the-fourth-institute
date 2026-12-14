@@ -50,34 +50,37 @@ def resolve_resident_identities(resident_ids: list[str], actor: str) -> dict:
     from ..errors import SocietyServiceUnavailable
     from .access import actor_can_manage_residents, personal_access_reaches
 
-    if not isinstance(resident_ids, list) or len(resident_ids) > 100:
-        raise ValueError("expected at most 100 resident IDs")
+    if not isinstance(resident_ids, list) or any(not isinstance(rid, str) for rid in resident_ids):
+        raise ValueError("expected a list of resident IDs")
     actor_id = canonical_actor_id(actor)
     if not actor_can_manage_residents(actor_id):
         return {}
-    records = resident_catalog.get_catalog().get_identity_records(resident_ids)
-    allowed = permission_system.permitted_ids(actor_id, "GetResident", "resident_id", [
-        record["resident_id"] for record in records])
+    ids = list(dict.fromkeys(resident_ids))
     routes = {}
-    for record in records:
-        rid = record["resident_id"]
-        if rid not in allowed or not resident_catalog.registration_ready(record):
-            continue
-        try:
-            if personal_access_reaches(record, actor_id, "read"):
-                routes[rid] = resident_lineage.lineage_id(record)
-        except SocietyServiceUnavailable:
-            routes[rid] = None
-        except (KeyError, PermissionError, RuntimeError, ValueError) as error:
-            # Denied or without a canonical Lineage: the reference keeps its plain address.
-            routine = isinstance(error, (PermissionError, ValueError))
-            logging.getLogger(__name__).log(logging.DEBUG if routine else logging.WARNING,
-                                            "Resident %s has no navigation route (%s)", rid, type(error).__name__)
-            continue
-        except Exception as error:
-            logging.getLogger(__name__).warning("resolve_resident_identities failed for %s (%s)", rid,
-                                                type(error).__name__)
-            routes[rid] = None
+    catalog = resident_catalog.get_catalog()
+    for start in range(0, len(ids), 100):
+        records = catalog.get_identity_records(ids[start:start + 100])
+        allowed = permission_system.permitted_ids(actor_id, "GetResident", "resident_id", [
+            record["resident_id"] for record in records])
+        for record in records:
+            rid = record["resident_id"]
+            if rid not in allowed or not resident_catalog.registration_ready(record):
+                continue
+            try:
+                if personal_access_reaches(record, actor_id, "read"):
+                    routes[rid] = resident_lineage.lineage_id(record)
+            except SocietyServiceUnavailable:
+                routes[rid] = None
+            except (KeyError, PermissionError, RuntimeError, ValueError) as error:
+                # Denied or without a canonical Lineage: the reference keeps its plain address.
+                routine = isinstance(error, (PermissionError, ValueError))
+                logging.getLogger(__name__).log(logging.DEBUG if routine else logging.WARNING,
+                                                "Resident %s has no navigation route (%s)", rid, type(error).__name__)
+                continue
+            except Exception as error:
+                logging.getLogger(__name__).warning("resolve_resident_identities failed for %s (%s)", rid,
+                                                    type(error).__name__)
+                routes[rid] = None
     return routes
 
 

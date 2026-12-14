@@ -171,30 +171,8 @@ def _pin_target(actor, key):
     return entry
 
 
-def _apply_conversation_marks(actor, key, **marks):
-    from management_portal.society_service.conversation import read_state
-    from management_portal.web.views import agent_conversation_index_backend as index, mailbox_sources
-
-    try:
-        return read_state.update_marks(actor, key, **marks)
-    except read_state.PinLimitReached:
-        # Only a full collection warrants reconciliation. The first write has
-        # rolled back. Never hold the actor lock while consulting other owners.
-        snapshot = read_state.load(actor)
-        keys = set(snapshot["pinned_keys"]) - {key}
-        ids = [k.removeprefix("resident:") for k in keys if k.startswith("resident:")]
-        entries = index.build_entries(actor, resident_ids=ids) if ids else []
-        if len(ids) < len(keys):
-            entries = [*entries, *mailbox_sources.entries(actor)]
-        missing = keys.difference(row["key"] for row in entries)
-        stale = {k: snapshot["rows"][k]["read_revision"] for k in missing
-                 if k.startswith("resident:") or mailbox_sources.source_of(k) is not None}
-        if not stale:
-            raise
-        return read_state.update_marks(actor, key, stale_pins=stale, **marks)
-
-
 def pin_inbox_item(inv: Invocation) -> dict[str, Any]:
+    from management_portal.society_service.conversation import read_state
     from management_portal.web.views import agent_conversation_index_backend
 
     key = inv.argument("key")
@@ -204,7 +182,7 @@ def pin_inbox_item(inv: Invocation) -> dict[str, Any]:
     if agent_conversation_index_backend.section_of(entry) != "conversation":
         raise invalid("通知不能置顶")
     try:
-        _apply_conversation_marks(inv.caller, key, pinned=bool(inv.argument("pinned")))
+        read_state.update_marks(inv.caller, key, pinned=bool(inv.argument("pinned")))
     except ValueError as exc:
         raise invalid(str(exc)) from exc
     web("web_read_caches")._forget_cached_inbox(inv.caller)
@@ -261,7 +239,7 @@ def update_inbox_item(inv: Invocation) -> dict[str, Any]:
         if source and source.update_marks:
             state = source.update_marks(actor, key.removeprefix(source.prefix), **marks, expected_revision=expected)
         else:
-            state = _apply_conversation_marks(actor, key, **marks, expected_revision=expected)
+            state = conversation_read_state.update_marks(actor, key, **marks, expected_revision=expected)
             state = web("web_inbox")._conversation_item(key, state)
     except conversation_read_state.VersionConflict as exc:
         raise InstructionError(

@@ -79,8 +79,7 @@ def test_public_author_batch_queries_and_freshness(monkeypatch):
 
 
 @pytest.mark.parametrize("args", [{}, {"id": "a", "ids": []}, {"ids": None},
-                                  {"ids": ["a"] * 101}, {"kind": "lineage", "ids": ["a"]},
-                                  {"kind": "project", "ids": []}])
+                                  {"ids": "invalid"}, {"kind": "lineage", "ids": ["a"]}])
 def test_rejects_invalid_shape(args):
     from management_portal.hatg.contracts import InstructionError
     with pytest.raises((ValueError, InstructionError)):
@@ -92,6 +91,7 @@ def test_rejects_invalid_shape(args):
 def test_scope_batches_reuse_public_metadata_in_input_order(kind, monkeypatch):
     """同类范围头像只查询一次，保持顺序并隔离无效项。"""
     from management_portal.identity import avatar_store
+    assert read(kind=kind, ids=[]) == {"items": []}
     ids = [f"lineage_{i:012x}" for i in range(12)]
     store = avatar_store.scope_avatar_store()
     store.update(avatar_store.scope_subject(kind, ids[0]), {"kind": "sprite", "sprite_index": 3})
@@ -106,6 +106,11 @@ def test_scope_batches_reuse_public_metadata_in_input_order(kind, monkeypatch):
     assert len(queries) == 1 and "image" not in queries[0]
     assert result[-2] is None and result[-1] == result[0] == {"avatar": avatar_store.sprite(3)}
     assert all(row == {"avatar": None} for row in result[1:12])
+    queries.clear()
+    large = [f"lineage_{i:012x}" for i in range(1, 201)] + [ids[0], ids[0]]
+    values = read(kind=kind, ids=large)["items"]
+    assert len(queries) == 3 and len(values) == len(large)
+    assert values[-2:] == [result[0], result[0]]
 
 
 def test_bad_metadata_only_affects_its_author(monkeypatch):
@@ -141,3 +146,16 @@ def test_current_instruction_permission_applies_to_batch(permissions):
     with bind(PageAdmission(call, "alice", "web", "session")):
         denied = kernel.execute(call, context)
     assert denied.error["code"] == "instruction.not_found" and denied.result is None
+
+
+def test_avatar_requests_keep_order_across_batches(monkeypatch):
+    targets = [f'resident_{i:012x}' for i in range(205)]
+    calls = []
+    def display(items):
+        calls.append(len(items))
+        return {key: {'avatar': key} for key in items}
+    monkeypatch.setattr(native_view_isa.account_avatars.resident_avatar, 'resident_avatar_store',
+                        lambda: SimpleNamespace(display_many=display))
+    ids = targets + [targets[0]]
+    assert read(kind='principal', ids=ids, include_title=False)['items'] == [{'avatar': key} for key in ids]
+    assert calls == [100, 100, 5]

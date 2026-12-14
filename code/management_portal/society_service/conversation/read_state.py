@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from management_common.state import reads as store
-from management_common.state.reads import MAX_PINNED_ITEMS, PinLimitReached, VersionConflict  # noqa: F401
+from management_common.state.reads import VersionConflict  # noqa: F401
 
 
 def _transaction(actor):
@@ -74,12 +74,9 @@ def set_pinned(actor: str, key: str, pinned: bool) -> dict[str, Any] | None:
         return store.set_pinned(connection, actor, key, pinned)
 
 
-def update_marks(actor: str, key: str, *, muted=None, pinned=None, unread=None, expected_revision=None,
-                 stale_pins=None):
+def update_marks(actor: str, key: str, *, muted=None, pinned=None, unread=None, expected_revision=None):
     """Apply personal conversation flags together under the actor's lock."""
     with _transaction(actor) as connection:
-        if pinned and stale_pins:
-            store.release_pins(connection, actor, stale_pins)
         state = None
         if unread is not None:
             state = store.set_read(connection, actor, key, unread=unread, expected_revision=expected_revision)

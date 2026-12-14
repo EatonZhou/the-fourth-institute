@@ -1051,7 +1051,7 @@ def test_mailbox_mute_uses_chatroom_owner_and_preserves_mentions(lineage, monkey
     assert not result["muted"] and result["unread_count"] == 3
 
 def test_combined_mailbox_marks_commit_together(lineage, monkeypatch):
-    """The room and personal pins roll back together on conflict or a full pin list."""
+    """The room and personal pins roll back together on conflict or a failed pin write."""
     from management_common.state import reads as conversation_receipt_store
     from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.web import web_isa
     from management_portal.hatg.contracts import InstructionError
@@ -1074,8 +1074,10 @@ def test_combined_mailbox_marks_commit_together(lineage, monkeypatch):
         call("-1")
     assert conflict.value.code == "instruction.version_conflict"
     with monkeypatch.context() as patch:
-        patch.setattr(conversation_receipt_store, "MAX_PINNED_ITEMS", 0)
-        with pytest.raises(InstructionError, match="最多置顶"):
+        def fail_pin(*args, **kwargs):
+            raise ValueError("pin write failed")
+        patch.setattr(conversation_receipt_store, "set_pinned", fail_pin)
+        with pytest.raises(InstructionError, match="pin write failed"):
             call(revision)
     assert chatroom_backend.get_chatroom(BOB, room_id)["unread_count"] == before["unread_count"]
     assert not chatroom_backend.get_chatroom(BOB, room_id)["muted"]

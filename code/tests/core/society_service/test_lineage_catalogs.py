@@ -229,6 +229,9 @@ def test_team_cards_select_only_bound_visible_lineages(monkeypatch):
     assert rows[0]["node_count"] == next(r["node_count"] for r in full if r["lineage_id"] == LINEAGE_ID)
     assert reads.list_lineages("sample_admin", team_lineage_ids=[])["lineages"] == []
     assert reads.list_lineages("sample_admin", team_lineage_ids=[other])["lineages"][0]["node_count"] == 0
+    many = [f"lineage_{i:012x}" for i in range(132)]
+    selected = [hidden, *many, LINEAGE_ID, hidden]
+    assert reads.list_lineages("sample_admin", team_lineage_ids=selected)["lineages"] == rows
     monkeypatch.setattr(reads, "_actor_can_manage_lineages", lambda actor: False)
     assert reads.list_lineages("sample_admin", team_lineage_ids=[LINEAGE_ID])["lineages"] == []
 

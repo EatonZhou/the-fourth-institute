@@ -207,14 +207,17 @@ def list_lineages(actor: str, *, team_lineage_ids: list[str] | None = None) -> d
     actor_id = _safe_actor(actor)
     catalog = lineage_aggregate.lineage_catalog_store()
     if team_lineage_ids is not None:
-        if not isinstance(team_lineage_ids, list) or len(team_lineage_ids) > 128 or any(
+        if not isinstance(team_lineage_ids, list) or any(
             not isinstance(lid, str) or not lid.strip() for lid in team_lineage_ids
         ):
-            raise ValueError("team_lineage_ids must contain at most 128 nonempty Lineage IDs")
+            raise ValueError("team_lineage_ids must contain nonempty Lineage IDs")
         selected = list(dict.fromkeys(lid.strip() for lid in team_lineage_ids))
         if not selected:
             return {"schema_version": lineage_state.SCHEMA_VERSION, "lineages": []}
-        records = catalog.listing_records(selected)
+        records = [
+            row for start in range(0, len(selected), 128)
+            for row in catalog.listing_records(selected[start:start + 128])
+        ]
     else:
         records = catalog.listing_records()
     hydrated = business_fact_views.canonical_views(

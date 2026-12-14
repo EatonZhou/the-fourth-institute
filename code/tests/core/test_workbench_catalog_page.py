@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import pytest
 
 
-def test_workbench_team_directory_preserves_caller_scope_and_batch_limit(monkeypatch):
-    """目录卡片透传用户与团队范围，空范围不能退化成全量，超限在进入服务前拒绝。"""
+def test_workbench_team_directory_preserves_caller_scope_across_batches(monkeypatch):
+    """目录卡片透传用户与团队范围，空范围不能退化成全量，跨批次仍完整传递。"""
     from management_portal.hatg.catalog.native_views import DECLARATIONS
     from management_portal.web import native_view_isa
 
@@ -31,12 +31,12 @@ def test_workbench_team_directory_preserves_caller_scope_and_batch_limit(monkeyp
         invocation = SimpleNamespace(caller="viewer", arguments=arguments)
         return native_view_isa.HANDLERS[declaration.name](invocation)["lineages"]
 
-    team_ids = [f"lineage_{i:012x}" for i in range(128)]
+    team_ids = [f"lineage_{i:012x}" for i in range(257)]
     assert read() == ["all"]
     assert read(team_lineage_ids=[]) == []
     assert read(team_lineage_ids=team_ids) == team_ids
     with pytest.raises(ValueError):
-        read(team_lineage_ids=[*team_ids, "lineage_ffffffffffff"])
+        read(team_lineage_ids="invalid")
     assert calls == [("viewer", None), ("viewer", []), ("viewer", team_ids)]
 
 

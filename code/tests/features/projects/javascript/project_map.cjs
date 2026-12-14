@@ -70,6 +70,17 @@ const HISTORY = [
       window.PortalResourceRoutes = { routes: [{ resource_type: 'decision', detail_kind: 'knowledge' }] };
       window.PortalInstructionClient = { execute: async (name, args) => {
         f.calls.push([name, JSON.parse(JSON.stringify(args))]);
+        if (f.large && name === 'GetProject') return { ...project, team: { lineages: f.large } };
+        if (f.large && name === 'GetResearchMap' && args.include_outputs === false) {
+          const teams = f.large.map(item => item.lineage_id);
+          return { ...map, notes: [], directions: [{ ...map.directions[0], teams }] };
+        }
+        if (f.large && args.resident_ids) {
+          const resident_id = f.large.at(-1).leader_resident_id;
+          const found = args.resident_ids.includes(resident_id);
+          if (name === 'ListResidentStates') return { states: found ? [{ resident_id, state: { work_state: 'running' } }] : [] };
+          if (name === 'GetResidentSummaries') return { summaries: found ? [{ resident_id, summary: { recent_results: ['Last team'] } }] : [] };
+        }
         // f.hold keeps the slow reads (the team and the outputs) back while set.
         if (name === 'GetResearchMap' && args.include_outputs === false) return JSON.parse(JSON.stringify({ ...map, output_counts: {}, outputs: {} }));
         if (name === 'GetResearchMap' && args.view === 'outputs') {
@@ -248,6 +259,23 @@ const HISTORY = [
       assert.equal(await page.$('.mapNodeCount'), null);
       assert.equal(await page.evaluate(() => map.snapshot().map.revision), 7);
     }
+
+    // A leader outside the initial batch can supply both live status and recent work.
+    await page.evaluate(async () => {
+      f.large = Array.from({ length: 129 }, (_, index) => {
+        const id = index.toString(16).padStart(12, '0');
+        return { lineage_id: 'lineage_' + id, title: id, leader_resident_id: 'resident_' + id };
+      });
+      f.batchStart = f.calls.length;
+      await map.load('ManyTeams');
+    });
+    await page.waitForFunction(() => document.querySelector('.mapNodeLive') &&
+      document.querySelector('.mapNodeLine')?.textContent === 'Last team');
+    for (const name of ['ListResidentStates', 'GetResidentSummaries']) {
+      assert.deepEqual(await page.evaluate(n => f.calls.slice(f.batchStart)
+        .filter(([key]) => key === n).map(([, args]) => args.resident_ids.length), name), [128, 1]);
+    }
+    await page.evaluate(() => { delete f.large; });
 
     // An empty map invites the first direction.
     await page.evaluate(async () => {

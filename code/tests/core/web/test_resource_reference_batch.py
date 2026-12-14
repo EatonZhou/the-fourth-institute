@@ -19,7 +19,7 @@ def invoke(**arguments):
     return isa.get_resource_reference(SimpleNamespace(arguments=arguments, caller="alice"))
 
 
-@pytest.mark.parametrize("args", [{}, {"address": "a", "addresses": []}, {"addresses": ["x"] * 101},
+@pytest.mark.parametrize("args", [{}, {"address": "a", "addresses": []}, {"addresses": "invalid"},
                                   {"addresses": None}, {"address": None}])
 def test_invalid_shapes_do_not_read(args, monkeypatch):
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: pytest.fail("unexpected RPC"))
@@ -124,6 +124,11 @@ def test_bulk_navigation_applies_actor_grants_and_personal_scope(monkeypatch):
     assert domain.resolve_resident_identities(ids, "alice") == {"0": "lineage_0123456789ab"}
     permission.assert_called_once_with("alice", "GetResident", "resident_id", ["0", "1", "3", "4"])
     catalog.get_identity_records.assert_called_once_with(ids)
+    catalog.get_identity_records.reset_mock()
+    catalog.get_identity_records.side_effect = lambda batch: [records[0]] if '0' in batch else []
+    assert domain.resolve_resident_identities([str(i) for i in range(1, 202)] + ['0'], 'alice') == {
+        "0": "lineage_0123456789ab"}
+    assert [len(c.args[0]) for c in catalog.get_identity_records.call_args_list] == [100, 100, 2]
     assert domain.resolve_resident_identities(ids, "") == {}
 
 
@@ -166,3 +171,42 @@ def test_socket_batch_rechecks_grants_between_calls(resource_connection, folders
     assert checks.call_count == method.call_count == 2
     with pytest.raises(ValueError, match="100"):
         client.references([LINEAGE] * 101, actor="alice")
+
+
+def test_long_references_keep_actor_order_and_missing_positions(monkeypatch):
+    batches = []
+    class Service:
+        def references(self, addresses, actor):
+            assert actor == 'alice'
+            batches.append(len(addresses))
+            return {'items': [{'reference': {'title': a}} if a else {} for a in addresses]}
+
+    monkeypatch.setattr(web_resources, 'get_resource_service', Service)
+    addresses = [str(i) for i in range(199)] + ['', '1']
+    assert invoke(addresses=addresses)['items'] == [{'title': a} if a else None for a in addresses]
+    assert batches == [100, 100, 1]
+
+
+def test_visible_resident_records_preserve_order_and_grants_beyond_previous_limit(monkeypatch):
+    from management_portal.society_service.resident import access
+
+    ids = [f"resident_{i:012x}" for i in range(10001)]
+    allowed, denied = "lineage_111111111111", "lineage_222222222222"
+    batches = []
+
+    def lookup(batch):
+        batches.append(len(batch))
+        return [{"resident_id": rid, "lineage_id": denied if rid == ids[500] else allowed}
+                for rid in reversed(batch)]
+
+    def grants(actor, lineages):
+        assert actor == "alice" and allowed in lineages
+        return [{"lineage_id": allowed}]
+
+    monkeypatch.setattr(access, "get_portal_access_store", lambda: SimpleNamespace(is_service_actor=lambda a: a == "portal"))
+    monkeypatch.setattr(access.resident_catalog, "get_catalog", lambda: SimpleNamespace(get_identity_records=lookup))
+    monkeypatch.setattr(access.resident_catalog, "registration_ready", lambda record: True)
+    monkeypatch.setattr(access.resident_lineage_host_port, "actor_lineage_access_records", grants)
+    rows = access.visible_resident_records(ids + ids[:1], "alice", "portal")
+    assert [row["resident_id"] for row in rows] == ids[:500] + ids[501:]
+    assert batches == [500] * 20 + [1]

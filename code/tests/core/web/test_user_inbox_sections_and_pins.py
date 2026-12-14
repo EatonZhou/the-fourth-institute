@@ -297,35 +297,24 @@ def test_sections_and_pins_share_read_authority_without_changing_unread(isolated
         assert not any(entry["pinned"] for entry in index.decorate_entries(entries, read_state.load("sample_admin"))["entries"])
 
 
-def test_pin_limit_is_atomic_and_disappeared_targets_release_their_slot(isolated_portal_case, monkeypatch):
-    """置顶数量上限原子执行且消失条目释放名额
+def test_pins_span_multiple_pages_without_rescanning_or_evicting_existing_pins(isolated_portal_case, monkeypatch):
+    """置顶数量独立于分页，置顶和取消置顶只修改目标。
 
     :importance: P1
     :design-point:
     """
     with isolated_portal_case():
-        for position in range(50):
-            read_state.set_pinned("CASE-A", f"resident:{position}", True)
-        assert not read_state.set_pinned("CASE-A", "resident:0", True)
-        with pytest.raises(ValueError, match="50"):
-            read_state.set_pinned("CASE-A", "resident:overflow", True)
-        def failed(*args, **kwargs):
-            raise RuntimeError("source down")
-
-        monkeypatch.setattr(index, "build_entries", failed)
-        with pytest.raises(RuntimeError, match="source down"):
-            web_isa._apply_conversation_marks("CASE-A", "resident:overflow", pinned=True)
-        assert len(read_state.load("CASE-A")["pinned_keys"]) == 50
-
-        def refreshed(actor, *, resident_ids):
-            assert len(resident_ids) == 50
-            read_state.set_pinned(actor, "resident:1", False)
-            read_state.set_pinned(actor, "resident:1", True)
-            return [item("resident:0")]
-
-        monkeypatch.setattr(index, "build_entries", refreshed)
-        web_isa._apply_conversation_marks("CASE-A", "resident:overflow", pinned=True)
-        assert read_state.load("CASE-A")["pinned_keys"] == ["resident:0", "resident:1", "resident:overflow"]
+        keys = [f"resident:resident_{i:012x}" for i in range(105)]
+        def unexpected(*args, **kwargs):
+            pytest.fail("pinning must not scan unrelated conversations")
+        monkeypatch.setattr(index, "build_entries", unexpected)
+        for key in keys:
+            read_state.update_marks("CASE-A", key, pinned=True)
+        assert not read_state.set_pinned("CASE-A", keys[0], True)
+        assert read_state.load("CASE-A")["pinned_keys"] == keys
+        assert not read_state.load("CASE-B")["pinned_keys"]
+        read_state.update_marks("CASE-A", keys[50], pinned=False)
+        assert read_state.load("CASE-A")["pinned_keys"] == keys[:50] + keys[51:]
 
 
 def test_old_pins_are_in_page_one_and_not_repeated_on_later_pages(monkeypatch, isolated_portal_case):

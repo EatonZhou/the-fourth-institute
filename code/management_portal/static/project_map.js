@@ -245,16 +245,23 @@
     // -- data ------------------------------------------------------------------------
 
     async function loadLive(current) {
-      const leaders = [...new Set(teams().filter(item => state.map.directions.some(direction => direction.teams.includes(item.lineage_id)))
-        .map(item => item.leader_resident_id).filter(Boolean))].slice(0, 128);
+      const assigned = new Set(state.map.directions.flatMap(direction => direction.teams));
+      const leaders = [...new Set(teams().filter(item => assigned.has(item.lineage_id))
+        .map(item => item.leader_resident_id).filter(Boolean))];
       if (!leaders.length) return;
-      const [states, summaries] = await Promise.all([
-        execute("ListResidentStates", { resident_ids: leaders, include_viewer_state: false }).catch(() => ({ states: [] })),
-        execute("GetResidentSummaries", { resident_ids: leaders, fields: ["current_focus", "recent_results"] }).catch(() => ({ summaries: [] })),
-      ]);
-      if (current !== state.generation) return;
-      state.states = new Map((states.states || []).map(item => [item.resident_id, item.state || {}]));
-      state.summaries = new Map((summaries.summaries || []).map(item => [item.resident_id, item]));
+      const states = new Map(), summaries = new Map();
+      for (let start = 0; start < leaders.length; start += 128) {
+        const resident_ids = leaders.slice(start, start + 128);
+        const [live, work] = await Promise.all([
+          execute("ListResidentStates", { resident_ids, include_viewer_state: false }).catch(() => ({ states: [] })),
+          execute("GetResidentSummaries", { resident_ids, fields: ["current_focus", "recent_results"] }).catch(() => ({ summaries: [] })),
+        ]);
+        if (current !== state.generation) return;
+        for (const item of live.states || []) states.set(item.resident_id, item.state || {});
+        for (const item of work.summaries || []) summaries.set(item.resident_id, item);
+      }
+      state.states = states;
+      state.summaries = summaries;
       if (!state.replay) render();
     }
 

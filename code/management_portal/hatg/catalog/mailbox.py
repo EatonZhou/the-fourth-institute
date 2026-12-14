@@ -57,7 +57,7 @@ DECLARATIONS = (
     _d("UpdateMailboxItem", FIXED, "更新调用者自己的 Mailbox 标记，省略的标记保持原值。通知只能修改已读状态；聊天室 @ 提及仍提醒。", (
         R("key", description="条目键；Resident 为 resident:resident_<id>"),
         P("muted", "boolean", "true 开启免打扰，false 恢复提醒"),
-        P("pinned", "boolean", "true 置顶，false 取消置顶，最多 50 个"),
+        P("pinned", "boolean", "true 置顶，false 取消置顶"),
         P("unread", "boolean", "true 标为未读，false 读到最新提醒；expected_version 可保护已看到的阅读版本"),
     ), (R("item", "object", "更新后的 Mailbox 条目或阅读状态"),),
         mutates=True, target="key", any_of=("muted", "pinned", "unread")),

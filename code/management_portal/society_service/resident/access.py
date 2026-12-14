@@ -157,9 +157,17 @@ def visible_resident_records(
     actor_id = canonical_actor_id(actor)
     requested = list(dict.fromkeys(
         str(resident_id or "").strip()
-        for resident_id in resident_ids[:10000]
+        for resident_id in resident_ids
         if str(resident_id or "").strip()
     ))
+    return [
+        record
+        for start in range(0, len(requested), 500)
+        for record in _visible_batch(requested[start:start + 500], actor_id)
+    ]
+
+
+def _visible_batch(requested: list[str], actor_id: str) -> list[dict[str, Any]]:
     records_by_id = {
         str(record.get("resident_id") or "").strip(): record
         for record in resident_catalog.get_catalog().get_identity_records(requested)
