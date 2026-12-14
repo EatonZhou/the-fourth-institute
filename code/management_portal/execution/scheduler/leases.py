@@ -359,6 +359,14 @@ class Leases:
                     "capacity_key": current_key,
                     "changed": False,
                 }
+            # Different executions hold different row locks. Serialize moves to
+            # the same destination, then read occupancy in a fresh statement.
+            # Share the key with paced claims without advancing their deadline.
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended("
+                "current_schema() || ':dispatch:' || %s, 0))",
+                (next_key,),
+            )
             destination_count = 0
             for _active_id, active_request in self.active_requests.scheduling_requests(
                 connection, exclude=execution_id,
