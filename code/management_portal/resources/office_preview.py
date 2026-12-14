@@ -11,7 +11,7 @@ import sys
 import threading
 
 from management_common.instance.manifest import instance_runtime_root
-from management_common.file.lock import try_lock_descriptor
+from management_common.file.lock import lock_stream
 from management_common.process.runtime import run_process
 from management_common.file.retention import cache_file, temporary_directory
 
@@ -88,14 +88,9 @@ def office_pdf(data: bytes, filename: str) -> Path:
     if cached.is_file():
         with cache_file(cached, group='presentation'):
             return cached
-    # One process at a time per Web worker; fail fast instead of tying up HTTP threads.
-    if not _conversion_slot.acquire(timeout=2):
-        raise OfficePreviewError("文档预览繁忙，请稍后刷新重试。")
-    lock = None
-    try:
-        lock = (root / ".convert.lock").open("a+b")
-        if not try_lock_descriptor(lock.fileno()):
-            raise OfficePreviewError("文档预览繁忙，请稍后刷新重试。")
+    # Serialize conversion across threads and processes. An earlier request
+    # may have published this exact PDF by the time our turn arrives.
+    with _conversion_slot, (root / ".convert.lock").open("a+b") as lock, lock_stream(lock):
         if cached.is_file():
             with cache_file(cached, group='presentation'):
                 return cached
@@ -139,7 +134,3 @@ def office_pdf(data: bytes, filename: str) -> Path:
             with cache_file(cached, group='presentation'):
                 output.replace(cached)
         return cached
-    finally:
-        if lock is not None:
-            lock.close()
-        _conversion_slot.release()

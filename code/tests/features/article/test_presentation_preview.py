@@ -75,6 +75,37 @@ def test_discovers_macos_application_outside_path(tmp_path, monkeypatch, applica
     assert preview.libreoffice() == '/custom/soffice'
 
 
+def test_busy_preview_waits_then_uses_pdf_published_by_another_worker(converter, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from threading import Event
+
+    waiting = Event()
+    original = preview.lock_stream
+
+    @contextmanager
+    def observed(stream):
+        waiting.set()
+        with original(stream):
+            yield
+
+    monkeypatch.setattr(preview, 'lock_stream', observed)
+    root = preview.instance_runtime_root() / "cache/presentation-preview"
+    root.mkdir(parents=True, exist_ok=True)
+    data = b'shared deck'
+    key = preview.hashlib.sha256(b"ppt-pdf-v1\0.pptx" + data).hexdigest()
+    cached = root / (key + ".pdf")
+    with ThreadPoolExecutor(1) as worker:
+        with (root / ".convert.lock").open("a+b") as lock, original(lock):
+            result = worker.submit(preview.office_pdf, data, "waiting.pptx")
+            assert waiting.wait(3)
+            assert not result.done()
+            cached.write_bytes(b"%PDF-fixture")
+        assert result.result(3) == cached
+    converter.assert_not_called()
+    assert not preview._conversion_slot.locked()
+
+
 def test_cache_uses_content_and_releases_conversion_slot(converter):
     first = preview.office_pdf(b'first', 'slides.pptx')
     assert preview.office_pdf(b'first', 'renamed.pptx') == first

@@ -239,6 +239,44 @@ def test_real_google_transport_absolute_budget_discards_trickled_late_result():
     assert .07 <= time.monotonic() - started < .3
 
 
+@pytest.mark.parametrize("cancel", [False, True])
+def test_translation_waits_for_local_capacity_without_spending_network_timeout(cancel):
+    from io import BytesIO
+    queued, stop = threading.Event(), threading.Event()
+    calls = []
+
+    class Slot(threading.BoundedSemaphore):
+        def acquire(self, *args, **kwargs):
+            queued.set()
+            return super().acquire(*args, **kwargs)
+
+    def open_request(req, timeout):
+        calls.append(timeout)
+        response = BytesIO(b'[[["translated"]]]')
+        response.status = 200
+        return response
+
+    transport = GoogleTransport(opener=open_request)
+    transport.slots = Slot(1)
+    with ThreadPoolExecutor(1) as executor:
+        with transport.slots:
+            queued.clear()
+            job = executor.submit(transport.translate, request(), timeout=1, cancelled=stop.is_set)
+            assert queued.wait(2)
+            assert not job.done() and not calls
+            if cancel:
+                stop.set()
+                with pytest.raises(InterruptedError):
+                    job.result(2)
+        if cancel:
+            assert not calls
+        else:
+            assert job.result(2)['text'] == 'translated'
+            assert calls == [1]
+    assert transport.slots.acquire(blocking=False)
+    transport.slots.release()
+
+
 def test_native_google_late_success_cannot_overwrite_fallback(owner):
     done = threading.Event()
     class Response:

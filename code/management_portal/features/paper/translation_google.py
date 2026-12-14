@@ -34,8 +34,6 @@ class GoogleTransport:
             tl=payload['target_language'], dt='t', q=payload['text']))
         request = urllib.request.Request(self.endpoint + '/translate_a/single?' + query,
             headers={'User-Agent': 'TFI-Paper-Translation/1', 'Accept': 'application/json'})
-        if cancelled(): raise InterruptedError('translation cancelled')
-        if not self.slots.acquire(blocking=False): raise RuntimeError('Google transport capacity unavailable')
         started, done = threading.Event(), threading.Event()
         state = {}
         attempt = current_attempt()
@@ -66,7 +64,14 @@ class GoogleTransport:
                 state['error'] = exc
             finally:
                 state['finish'] = time.monotonic(); done.set(); started.set(); self.slots.release()
+        # Local contention is not a provider failure. Keep queued work cancellable
+        # and start the transport timeout only when network() makes the request.
+        while not self.slots.acquire(timeout=.25):
+            if cancelled():
+                raise InterruptedError('translation cancelled')
         try:
+            if cancelled():
+                raise InterruptedError('translation cancelled')
             threading.Thread(target=network, name='paper-google-http', daemon=True).start()
         except BaseException:
             self.slots.release(); raise

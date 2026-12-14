@@ -100,12 +100,12 @@ def test_expected_version_is_optional_and_compared_when_given(kernel, fake):
     assert len(fake.calls) == 3
 
 
-def test_read_reports_capacity_contention_during_authorization(kernel, monkeypatch):
+def test_read_reports_explicit_deadline_during_authorization(kernel, monkeypatch):
     from management_common.postgres.admission import permit
     from threading import Semaphore
 
     def authorize(*args):
-        with permit(Semaphore(0), stage="domain_limit"):
+        with permit(Semaphore(0), stage="domain_limit", timeout=0):
             pytest.fail("saturated authorization read was admitted")
     monkeypatch.setattr(kernel, "_authorize", authorize)
     call = InstructionCall.from_payload({"instruction": "GetUsage",

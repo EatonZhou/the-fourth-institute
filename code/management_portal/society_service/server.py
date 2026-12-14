@@ -125,9 +125,6 @@ DEFAULT_READ_WORKERS = 12
 CONVERSATION_INDEX_WORKERS = 3
 # A restarted read pool holds its lock while the new workers start.
 READ_POOL_START_SECONDS = 60.0
-# Absorb short page-load bursts without letting a slow dependency queue
-# arbitrary amounts of work in ProcessPoolExecutor.
-READ_QUEUE_SECONDS = 0.5
 
 
 def _read_domain_response(params: dict[str, Any]) -> dict[str, Any]:
@@ -168,15 +165,14 @@ def _read_instruction_response(params: dict[str, Any], request_id: str, verified
 
 
 class _ReadAdmission:
-    """One bounded FIFO per pool. Wait in the caller, before submission."""
+    """Queue readers in arrival order. Bound active work, not how long it may wait."""
 
     def __init__(self, workers):
         self.workers = workers
-        self.limit = workers * 2
         self.lock = threading.Lock()
         self.waiters = deque()
         self.closed = False
-        self.active = self.queued = self.timeouts = self.overflow = 0
+        self.active = self.queued = 0
 
     def acquire(self):
         with self.lock:
@@ -184,24 +180,16 @@ class _ReadAdmission:
                 raise RuntimeError("Lineage read pool is stopping")
             if not self.waiters and self.active < self.workers:
                 self.active += 1
-                return True
-            if len(self.waiters) >= self.limit:
-                self.overflow += 1
-                return False
-            deadline = time.monotonic() + READ_QUEUE_SECONDS
+                return
             ticket = threading.Condition(self.lock)
             self.waiters.append(ticket)
             self.queued += 1
             try:
                 while not self.closed:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        self.timeouts += 1
-                        return False
                     if self.waiters[0] is ticket and self.active < self.workers:
                         self.active += 1
-                        return True
-                    ticket.wait(remaining)
+                        return
+                    ticket.wait()
                 raise RuntimeError("Lineage read pool is stopping")
             finally:
                 self.waiters.remove(ticket)
@@ -225,8 +213,7 @@ class _ReadAdmission:
 
     def snapshot(self):
         with self.lock:
-            return {"active": self.active, "waiting": len(self.waiters), "max_waiting": self.limit,
-                    "queued": self.queued, "timeouts": self.timeouts, "overflow": self.overflow}
+            return {"active": self.active, "waiting": len(self.waiters), "queued": self.queued}
 
 
 class LineageReadProcessPool:
@@ -309,9 +296,7 @@ class LineageReadProcessPool:
             raise RuntimeError("Lineage read pool is stopping")
         if not self.workers:
             return function(*args)
-        if not self._admission.acquire():
-            raise SocietyServiceUnavailable("Lineage read workers are busy", retryable=True,
-                                           commit_state="not_committed")
+        self._admission.acquire()
         executor = self._executor
         try:
             try:

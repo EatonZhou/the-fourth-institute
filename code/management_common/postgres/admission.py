@@ -1,29 +1,23 @@
-"""One short contention budget for all checkouts in an ordinary ISA read."""
+"""Wait for database capacity without rejecting reads on a latency target."""
 from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 import threading
-import time
 
 from management_common.operation.errors import OperationError
 
-READ_WAIT_SECONDS = 0.075
 read_checkout = ContextVar("database_read_admission", default=False)
-_remaining = ContextVar("database_read_wait_remaining", default=READ_WAIT_SECONDS)
 _counts = Counter()
 _counts_lock = threading.Lock()
 
 
 @contextmanager
 def checkout_policy(*, read_only):
-    budget = _remaining.set(READ_WAIT_SECONDS) if read_only and not read_checkout.get() else None
     token = read_checkout.set(read_only)
     try:
         yield
     finally:
         read_checkout.reset(token)
-        if budget is not None:
-            _remaining.reset(budget)
 
 
 def read_diagnostics():
@@ -39,32 +33,40 @@ def read_capacity_error(stage="unknown"):
 
 
 def wait_for_read(wait, stage, timeout=None):
-    """Called only after a failed immediate acquire. Never replay a query."""
-    remaining = _remaining.get()
-    allowed = remaining if timeout is None else min(remaining, timeout)
-    if allowed <= 0:
-        raise read_capacity_error(stage)
-    start = time.monotonic()
-    try:
-        acquired = wait(timeout=allowed)
-    finally:
-        _remaining.set(max(0.0, remaining - (time.monotonic() - start)))
-    if not acquired:
+    """Only an explicit deadline can expire. Never replay the operation."""
+    if not (wait() if timeout is None else wait(timeout=max(0, timeout))):
         raise read_capacity_error(stage)
     with _counts_lock:
         _counts[stage + "_resumed"] += 1
 
 
-@contextmanager
-def permit(gate, *, stage, timeout=None):
+def _wait_for_slot(gate, pool):
+    # Semaphore.release() only happens when a borrower returns. A pool may
+    # instead close with outstanding loans. Poll for shutdown, never for age.
+    while not pool.closed:
+        if gate.acquire(timeout=1):
+            return True
     if read_checkout.get():
-        if not gate.acquire(blocking=False):
-            wait_for_read(gate.acquire, stage, timeout)
-    elif timeout is None:
-        gate.acquire()
-    elif not gate.acquire(timeout=timeout):
-        from psycopg_pool import PoolTimeout
-        raise PoolTimeout("Timed out waiting for a database checkout")
+        raise read_capacity_error("pool_closed")
+    from psycopg_pool import PoolClosed
+    raise PoolClosed("Connection pool closed while waiting for a slot")
+
+
+@contextmanager
+def permit(gate, *, stage, timeout=None, pool=None):
+    if not gate.acquire(blocking=False):
+        if pool is not None and timeout is None:
+            def acquire():
+                return _wait_for_slot(gate, pool)
+        else:
+            acquire = gate.acquire
+        if read_checkout.get():
+            wait_for_read(acquire, stage, timeout)
+        elif timeout is None:
+            acquire()
+        elif not acquire(timeout=timeout):
+            from psycopg_pool import PoolTimeout
+            raise PoolTimeout("Timed out waiting for a database checkout")
     try:
         yield
     finally:

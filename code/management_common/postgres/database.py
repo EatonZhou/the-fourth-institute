@@ -551,11 +551,19 @@ class _PoolOwner:
                 self._connection_pool()
                 resources = self._checkout_resources
         _, pool, limit, capacity = resources
-        timeout = pool.timeout if timeout is None else timeout
-        deadline = time.monotonic() + timeout
-        with permit(limit, stage="domain_limit", timeout=timeout), permit(
-                capacity, stage="process_limit", timeout=max(0, deadline - time.monotonic())):
-            with pool.checkout((domain_settings, schema), timeout=max(0, deadline - time.monotonic())) as raw:
+        # A nested checkout can hold a transaction needed by another borrower.
+        # Keep the driver's deadlock escape for that case only. Ordinary callers
+        # do not have a deadline for waiting on domain or process capacity.
+        if timeout is None and has_enlisted_connection():
+            timeout = pool.timeout
+        deadline = None if timeout is None else time.monotonic() + timeout
+
+        def remaining():
+            return None if deadline is None else max(0, deadline - time.monotonic())
+
+        with permit(limit, stage="domain_limit", timeout=timeout, pool=pool), permit(
+                capacity, stage="process_limit", timeout=remaining(), pool=pool):
+            with pool.checkout((domain_settings, schema), timeout=remaining()) as raw:
                 _select_session(raw, schema, domain_settings, row_factory, autocommit)
                 try:
                     yield raw

@@ -105,7 +105,20 @@ _preferred_session = ContextVar("postgres_preferred_session", default=None)
 
 
 class PortalConnectionPool(ConnectionPool):
-    """Bounded checkout for ordinary reads on the shared psycopg pool."""
+    """Share physical slots without queuing reads behind driver maintenance."""
+
+    def close(self, timeout=5.0):
+        try:
+            super().close(timeout=timeout)
+        finally:
+            # An outstanding borrower need not return before shutdown.
+            if hasattr(self, "_returned"):
+                self._returned.set()
+
+    def reconnect_failed(self):
+        # The driver abandoned a connection attempt and released a growth slot.
+        self._returned.set()
+        super().reconnect_failed()
 
     def _add_to_pool(self, conn):
         super()._add_to_pool(conn)

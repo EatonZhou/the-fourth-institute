@@ -9,8 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.society_service import server
-from management_portal.society_service.errors import SocietyServiceUnavailable
 from management_portal.society_service.server import LineageReadProcessPool
 
 
@@ -48,9 +46,8 @@ def _wait_queued(pool, count):
         time.sleep(.002)
 
 
-def test_read_burst_fifo_and_bounded_overflow(single_reader, monkeypatch):
+def test_read_burst_waits_past_old_deadline_and_queue_size_in_fifo_order(single_reader):
     pool = single_reader
-    monkeypatch.setattr(server, "READ_QUEUE_SECONDS", 3.0)
     running, release = threading.Event(), threading.Event()
     served = []
 
@@ -58,51 +55,41 @@ def test_read_burst_fifo_and_bounded_overflow(single_reader, monkeypatch):
         served.append(i)
         if i == 0:
             running.set()
-            assert release.wait(5)
+            assert release.wait(10)
         return i
 
-    with ThreadPoolExecutor(max_workers=3) as callers:
-        first = callers.submit(pool._submit, read, 0)
+    with ThreadPoolExecutor(max_workers=5) as callers:
+        jobs = [callers.submit(pool._submit, read, 0)]
         try:
             assert running.wait(2)
-            second = callers.submit(pool._submit, read, 1)
-            _wait_queued(pool, 1)
-            third = callers.submit(pool._submit, read, 2)
-            _wait_queued(pool, 2)
-            with pytest.raises(SocietyServiceUnavailable, match="busy") as busy:
-                pool._submit(read, 3)
-            assert busy.value.retryable and busy.value.commit_state == "not_committed"
-            assert served == [0]
+            for i in range(1, 5):
+                jobs.append(callers.submit(pool._submit, read, i))
+                _wait_queued(pool, i)
+            # Keep the only worker busy beyond the former 500 ms cutoff.
+            assert not release.wait(.6)
+            assert served == [0] and all(not job.done() for job in jobs)
         finally:
             release.set()
-        assert [f.result(2) for f in (first, second, third)] == served == [0, 1, 2]
-    stats = pool.health()["admission"]
-    assert stats["waiting"] == stats["active"] == 0
-    assert stats["queued"] == 2 and stats["overflow"] == 1
+        assert [f.result(2) for f in jobs] == served == list(range(5))
+    assert pool.health()["admission"] == {"active": 0, "waiting": 0, "queued": 4}
 
 
-def test_timeout_never_runs_later_and_errors_release_capacity(single_reader, monkeypatch):
+def test_worker_and_submission_errors_release_capacity(single_reader, monkeypatch):
     pool = single_reader
-    monkeypatch.setattr(server, "READ_QUEUE_SECONDS", .02)
-    running, release = threading.Event(), threading.Event()
-    with ThreadPoolExecutor(max_workers=1) as caller:
-        job = caller.submit(pool._submit, lambda: (running.set(), release.wait(4)))
-        try:
-            assert running.wait(2)
-            with pytest.raises(SocietyServiceUnavailable, match="busy"):
-                pool._submit(release.set)
-            assert not release.is_set() and pool.health()["admission"]["timeouts"] == 1
-        finally:
-            release.set()
-        job.result(2)
+    with monkeypatch.context() as patch:
+        def fail(*args):
+            raise RuntimeError("executor stopped")
+        patch.setattr(pool._executor, 'submit', fail)
+        with pytest.raises(RuntimeError, match="executor stopped"):
+            pool._submit(int, "1")
+    assert not pool.health()["admission"]["active"]
     with pytest.raises(ValueError):
         pool._submit(int, "oops")
     assert pool._submit(int, "2") == 2
 
 
-def test_close_wakes_waiting_readers_without_inline_fallback(single_reader, monkeypatch):
+def test_close_wakes_waiting_readers_without_inline_fallback(single_reader):
     pool = single_reader
-    monkeypatch.setattr(server, "READ_QUEUE_SECONDS", 10.0)
     running, release = threading.Event(), threading.Event()
     with ThreadPoolExecutor(max_workers=2) as callers:
         job = callers.submit(pool._submit, lambda: (running.set(), release.wait(5)))
