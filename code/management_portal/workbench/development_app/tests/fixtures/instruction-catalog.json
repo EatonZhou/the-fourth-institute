@@ -6556,6 +6556,12 @@
             "type": "string",
             "required": false,
             "description": "状态原因"
+          },
+          {
+            "name": "via_facade_id",
+            "type": "string",
+            "required": false,
+            "description": "门面自身核验 Router 选中的下层业务成员时返回本层子门面，须另行核验后才可转交"
           }
         ],
         "target": "resident_id"
@@ -7933,7 +7939,7 @@
             "name": "project_id",
             "type": "string",
             "required": true,
-            "description": "同时作为项目名称"
+            "description": "项目实际名称就是项目 ID，不能使用统一资源 ID 格式"
           },
           {
             "name": "project_type",
@@ -21139,7 +21145,7 @@
             "name": "new_project_id",
             "type": "string",
             "required": true,
-            "description": "新 ID，1–80 个字母（含中文）、数字或 _ . @ + -，不能已存在"
+            "description": "新项目名称，1–80 个字母（含中文）、数字或 _ . @ + -，不能重名或使用统一资源 ID 格式"
           },
           {
             "name": "dry_run",
