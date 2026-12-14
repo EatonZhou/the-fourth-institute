@@ -290,7 +290,7 @@ def _waiting(row: Mapping[str, Any], place_record: Mapping[str, Any] | None, rep
 
 def settle_native(connection, holder, *, input_id="", execution_id="", cancelled=False):
     """Recheck native slots touched by an Execution, request answer or input cancellation."""
-    from .resident.conversation_stream import get_repository
+    from management_portal.execution.transaction_facts import pending_tool_slots
     from .resident import record_domain
     from .family import facade
 
@@ -302,21 +302,15 @@ def settle_native(connection, holder, *, input_id="", execution_id="", cancelled
             where += " OR (resident_id=%s AND source_resident_id<>resident_id)"
             params += (holder,)
     rows = connection.execute(
-        f"SELECT * FROM {storage.TABLE} WHERE execution_id<>'' AND ({where}) FOR UPDATE", params
+        f"SELECT * FROM {storage.TABLE} WHERE execution_id<>'' AND ({where}) "
+        "ORDER BY source_resident_id, source_message_id, slot, resident_id FOR UPDATE", params
     ).fetchall()
     if not rows:
         return
-    repo = get_repository()
-    statuses = {}
+    pending = pending_tool_slots(connection, {(r["source_resident_id"], r["source_message_id"]) for r in rows})
     for row in rows:
         source, mid, place = row["source_resident_id"], row["source_message_id"], row["resident_id"]
-        key = (source, mid)
-        if key not in statuses:
-            message = repo.message(source, mid)
-            parts = repo.tool_status_messages([message], resident_id=source)[0]["content_parts"] if message else []
-            statuses[key] = {p["result_segment_id"] for p in parts if p.get("type") == "tool_call"
-                             and p.get("tool_name") in INTERACTIVE_TOOL_NAMES and p.get("status", "pending") == "pending"}
-        if row["slot"] not in statuses[key]:
+        if (source, mid, row["slot"]) not in pending:
             storage.close_slot(connection, source, row["slot"], native=True)
         elif cancelled and source != place:
             if holder == source:

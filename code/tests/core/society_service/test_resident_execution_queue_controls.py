@@ -267,7 +267,7 @@ def test_inject_queue_message_does_not_stop_current_execution(
             assert not lock_held(), "Execution RPC under Resident state lock"
             calls.append((execution_id, actor, input))
             return {
-                "control_id": "control-222222222222222222222222",
+                "control_id": _kwargs["control_id"], "execution_id": execution_id,
                 "status": "delivered",
                 "expected_turn_id": "turn-active",
             }
@@ -422,11 +422,11 @@ def test_inject_queue_message_recovers_commit_interruption(
         @staticmethod
         def append_input(execution_id, *, actor, input, control_id, source_segment_id=""):
             append_calls.append((execution_id, actor, input, control_id))
-            return {"control_id": control_id, "status": "delivered"}
+            return {"control_id": control_id, "execution_id": execution_id, "status": "delivered"}
 
         @staticmethod
         def input_control(*_args, **_kwargs):
-            return {"status": "delivered"} if append_calls else None
+            return dict(status="delivered", execution_id=append_calls[0][0], control_id=_args[0]) if append_calls else None
 
     monkeypatch.setattr(execution_port, "service", lambda: Service())
     original_write = resident_execution_work.write
@@ -586,7 +586,7 @@ def test_inject_queue_message_waits_durably_for_execution_binding(
             return {"control_id": "control-pending", "status": "pending"}
 
         def input_control(self, *_args, **_kwargs):
-            return {"status": "delivered"} if calls else None
+            return dict(status="delivered", execution_id=calls[0][0], control_id=_args[0]) if calls else None
 
     service = Service()
     monkeypatch.setattr(execution_port, "service", lambda: service)

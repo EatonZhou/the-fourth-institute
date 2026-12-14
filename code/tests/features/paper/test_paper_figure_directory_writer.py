@@ -44,7 +44,7 @@ def test_figure_commit_promotion_keeps_dependency_index_ready(tmp_path, with_out
     store, paper, generation = prepared_generation(tmp_path)
     if with_output:
         (generation / 'figure.png').write_bytes(b'figure output')
-    paper_figures._prepare_figure_commit(store, paper, generation, [])
+    paper_figures._prepare_figure_commit(store, paper, generation, [], list(generation.iterdir()))
     row, entries, dirty = snapshot(store, generation)
     assert row['category'] == 'object_data'
     assert entries and entries[0]['owner_id'] == row['owner_id']
@@ -67,6 +67,6 @@ def test_figure_commit_refresh_failure_rolls_back_promotion(tmp_path, monkeypatc
 
     monkeypatch.setattr(directory_retention, 'refresh_artifact', fail_after_refresh)
     with pytest.raises(RuntimeError, match='injected after dependency refresh'):
-        paper_figures._prepare_figure_commit(store, paper, generation, [])
+        paper_figures._prepare_figure_commit(store, paper, generation, [], list(generation.iterdir()))
     assert snapshot(store, generation) == before
 

@@ -12,6 +12,17 @@ from .operations import next_position, put_operation
 from ..chat import position_index as chat_position_index
 
 
+def reset_provider_context_in(connection: Any, agent_id: str, *, reset_at: str, actor_ref: str) -> str:
+    operation_id = stable_segment_id("provider_context_reset", agent_id, reset_at)
+    sequence_id = locked_trace(connection, agent_id, actor_ref)
+    if connection.execute("SELECT 1 FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone():
+        return operation_id
+    put_operation(connection, operation_id=operation_id, kind="provider_context_reset", agent_id=agent_id,
+                  created_at=reset_at, data={"actor_ref": actor_ref})
+    place_operation(connection, sequence_id, operation_id, next_position(connection, sequence_id), actor_ref)
+    return operation_id
+
+
 class TraceEdits:
     """Appends, transformations, moves and context resets of Agent traces."""
 
@@ -188,16 +199,7 @@ class TraceEdits:
 
     def reset_provider_context(self, agent_id: str, *, reset_at: str, actor_ref: str) -> str:
         """Discard model context at a fresh restart while retaining chat history."""
-        operation_id = stable_segment_id("provider_context_reset", agent_id, reset_at)
-        def write(connection: Any) -> str:
-            sequence_id = locked_trace(connection, agent_id, actor_ref)
-            if connection.execute("SELECT 1 FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone():
-                return operation_id
-            put_operation(connection, operation_id=operation_id, kind="provider_context_reset", agent_id=agent_id,
-                          created_at=reset_at, data={"actor_ref": actor_ref})
-            place_operation(connection, sequence_id, operation_id, next_position(connection, sequence_id), actor_ref)
-            return operation_id
-        return self.database.write(write)
+        return self.database.write(lambda c: reset_provider_context_in(c, agent_id, reset_at=reset_at, actor_ref=actor_ref))
 
     def record_context_reset(
         self, agent_id: str, *, reset_at: str, actor_ref: str,

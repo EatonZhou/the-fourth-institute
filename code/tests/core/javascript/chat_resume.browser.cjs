@@ -10,7 +10,9 @@ module.exports = async ({ page, output }) => {
     window.PortalResidentService = {
       snapshot: async (id, { historyLimit }) => {
         calls.push({ id, historyLimit });
-        const value = { resident: { resident_id: id }, cursor: 1, state: { work_state: 'idle' }, controls: { can_send: true },
+        const running = id === 'resident_222222222222';
+        const value = { resident: { resident_id: id }, cursor: 1, state: { work_state: running ? 'running' : 'idle' },
+          controls: { can_send: true, can_stop: running },
           messages: Array.from({ length: Math.min(historyLimit, 20) }, (_, n) => ({ message_id: id + '-message' + (n || ''), role: 'user', content_parts: [{ type: 'text', text: '已打开的会话 ' + id + '\n' + '可恢复的阅读位置\n'.repeat(6) }] })),
           input_states: [], queue: { items: [] }, activities: [], next_page_token: id === 'resident_222222222222' ? 'opaque-page' : '' };
         return gated ? new Promise((resolve, reject) => pending.push({ resolve, reject, value })) : value;
@@ -41,12 +43,23 @@ module.exports = async ({ page, output }) => {
   await page.locator('[data-message-key="resident_111111111111-message8"]').scrollIntoViewIfNeeded();
   await page.locator('.paneBody').first().hover(); await page.mouse.wheel(0, -20); await page.waitForTimeout(100);
   const anchorY = await page.locator('[data-message-key="resident_111111111111-message8"]').evaluate(n => n.getBoundingClientRect().top);
-  await page.evaluate(() => open('resident_222222222222'));
+  // Opening the next target must reconcile Stop exactly once per full contract.
+  const stop = await page.evaluate(async () => {
+    const reconcile = panel.pendingTurnStopCapability;
+    let count = 0;
+    panel.pendingTurnStopCapability = function (...args) { count++; return reconcile.apply(this, args); };
+    try {
+      await open('resident_222222222222');
+      return [count, panel.workspace.state.composer.can_stop];
+    } finally { delete panel.pendingTurnStopCapability; }
+  });
+  assert.deepEqual(stop, [1, true]);
   assert.equal(await page.evaluate(() => panel.protocol.snapshot().messages.length), 16);
   await page.evaluate(async () => { await panel.loadOlder(); });
   assert.deepEqual(await page.evaluate(() => olderRequest), { id: 'resident_222222222222', pageToken: 'opaque-page', limit: 50 });
   assert.equal(await page.evaluate(() => panel.protocol.snapshot().messages.length), 66);
   await page.evaluate(() => open('resident_333333333333'));
+  assert.equal(await page.evaluate(() => panel.workspace.state.composer.can_stop), false);
   const restored = await page.evaluate(async () => {
     gated = true; const start = performance.now(); await open('resident_111111111111');
     return { elapsed: performance.now() - start, cached: panel.protocol.snapshot().cache_restored, calls: calls.length, pending: pending.length };

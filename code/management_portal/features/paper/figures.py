@@ -308,7 +308,7 @@ def _figure_reference_paths(value, paper_root: Path) -> set[Path]:
     return paths
 
 
-def _prepare_figure_commit(store: RetentionStore, paper: dict, generation: Path, existing: list[dict]):
+def _prepare_figure_commit(store: RetentionStore, paper: dict, generation: Path, existing: list[dict], outputs: list[Path]):
     """Persist possible commit and replacement intents before touching metadata."""
     root = _paper_root(paper)
     extracted = (_figures_dir(paper) / "extracted").resolve()
@@ -327,10 +327,9 @@ def _prepare_figure_commit(store: RetentionStore, paper: dict, generation: Path,
         # A referenced generation may also contain rejected duplicate images.
         # Declare its individual outputs before commit so preserving one image
         # does not hide unreferenced files from durable reconciliation.
-        for path in generation.rglob('*'):
-            if path.is_file() or path.is_symlink():
-                store.declare(path, category='object_data', owner_id=_figure_artifact_owner(paper['id']),
-                              connection=connection)
+        for path in outputs:
+            store.declare(path, category='object_data', owner_id=_figure_artifact_owner(paper['id']),
+                          connection=connection)
         for item in existing:
             rel = item.get("image_rel_path")
             path = _paper_bundle_path(root, rel) if rel else None
@@ -434,6 +433,8 @@ def extract_figures(payload: dict, actor: str) -> dict:
         try:
             generation.mkdir(parents=True)
             figures = _render_extracted_figures(pdf_path, generation, paper_root, paper_id, actor)
+            # This private generation is complete and still covered by the paper lease.
+            outputs = [path for path in generation.rglob('*') if path.is_file() or path.is_symlink()]
             with LOCK, _paper_job_store_lock(metadata_path), effect_guard():
                 current = _paper_by_id(paper_id)
                 if not current or _paper_root(current) != paper_root:
@@ -447,7 +448,7 @@ def extract_figures(payload: dict, actor: str) -> dict:
                     raise RuntimeError("PDF changed during figure extraction")
                 existing = _read_figure_extraction_metadata(metadata_path, missing_ok=True)
                 figures = _reconcile_extracted_figures(figures, existing, paper_root)
-                _prepare_figure_commit(retention, paper, generation, existing)
+                _prepare_figure_commit(retention, paper, generation, existing, outputs)
                 # A write or notification failure can happen after the atomic
                 # metadata switch. Never delete files with an uncertain commit.
                 cleanup_ready = False

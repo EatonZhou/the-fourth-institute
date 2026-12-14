@@ -155,31 +155,28 @@ class TurnControls:
     ) -> dict[str, Any]:
         target_control_id = str(control_id or "").strip()
         with self.changes.connect() as connection:
-            assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            row = connection.execute(
-                'SELECT * FROM execution_input_controls WHERE control_id = %s AND execution_id = %s',
-                (target_control_id, execution_id),
-            ).fetchone()
-            if row is None:
-                connection.rollback()
-                raise KeyError(target_control_id)
-            if str(row["status"]) != "pending":
-                connection.commit()
-                return _input_control_payload(row)
+            # Fence even an exact retry. A pending receipt can complete once.
+            assert_owner(connection.execute(
+                'SELECT owner_worker_id, claim_token FROM executions WHERE execution_id = %s FOR UPDATE',
+                (execution_id,),
+            ).fetchone(), worker_id=worker_id, claim_token=claim_token)
             status = "delivered" if delivered else "failed"
             normalized_error = "" if delivered else str(error or "delivery_failed")
             updated_at = execution_timestamp()
-            connection.execute(
-                '\n                UPDATE execution_input_controls\n                SET status = %s, error = %s, updated_at = %s\n                WHERE control_id = %s\n                ',
-                (status, normalized_error, updated_at, target_control_id),
-            )
+            row = connection.execute(
+                """UPDATE execution_input_controls SET status = %s, error = %s, updated_at = %s
+                   WHERE control_id = %s AND execution_id = %s AND status = 'pending'
+                   RETURNING *""",
+                (status, normalized_error, updated_at, target_control_id, execution_id),
+            ).fetchone()
+            if row is None:
+                existing = connection.execute(
+                    'SELECT * FROM execution_input_controls WHERE control_id = %s AND execution_id = %s',
+                    (target_control_id, execution_id),
+                ).fetchone()
+                if existing is None:
+                    raise KeyError(target_control_id)
+                return _input_control_payload(existing)
             # Receipts are shared across Scheduler instances; their transient
             # events are not. Wake peer snapshot observers via the same durable
             # execution change marker used by other runtime transitions.
@@ -187,32 +184,13 @@ class TurnControls:
                 'UPDATE executions SET updated_at = %s WHERE execution_id = %s',
                 (updated_at, execution_id),
             )
-            payload = json_object(row["input_json"])
-            is_settings = turn_control_kind(payload) == "settings"
-            self.changes.event(
-                connection,
-                execution_id,
-                (
-                    "turn_settings_control_delivered"
-                    if delivered
-                    else "turn_settings_control_failed"
-                ) if is_settings else (
-                    "input_control_delivered"
-                    if delivered
-                    else "input_control_failed"
-                ),
-                {
-                    "control_id": target_control_id,
-                    "error": normalized_error,
-                },
-            )
+            receipt = _input_control_payload(row)
+            family = "turn_settings" if turn_control_kind(receipt) == "settings" else "input"
+            self.changes.event(connection, execution_id, f"{family}_control_{status}",
+                               {"control_id": target_control_id, "error": normalized_error})
             connection.commit()
-            self.changes.notify("control")
-            row = connection.execute(
-                'SELECT * FROM execution_input_controls WHERE control_id = %s',
-                (target_control_id,),
-            ).fetchone()
-        return _input_control_payload(row)
+        self.changes.notify("control")
+        return receipt
 
     def wait_for_worker_control(
         self,
@@ -229,36 +207,26 @@ class TurnControls:
             while True:
                 seen = self.changes.change_generation("control")
                 with self.changes.connect() as connection:
-                    row = assert_owner(
-                        connection.execute(
-                            '\n                            SELECT executions.*, execution_workers.state\n                                   AS owner_worker_state\n                            FROM executions\n                            LEFT JOIN execution_workers\n                              ON execution_workers.worker_id =\n                                 executions.owner_worker_id\n                            WHERE executions.execution_id = %s\n                            ',
-                            (execution_id,),
-                        ).fetchone(),
-                        worker_id=worker_id,
-                        claim_token=claim_token,
-                    )
-                worker_state = str(row["owner_worker_state"] or "")
-                handover_requested = worker_state not in {
-                    "active",
-                }
+                    row = assert_owner(connection.execute(
+                        """SELECT e.owner_worker_id, e.claim_token, e.status, e.cancel_requested,
+                                  e.checkpoint_json->'accepted_control_ids' AS accepted, w.state AS owner_worker_state
+                           FROM executions e LEFT JOIN execution_workers w ON w.worker_id = e.owner_worker_id
+                           WHERE e.execution_id = %s""", (execution_id,),
+                    ).fetchone(), worker_id=worker_id, claim_token=claim_token)
+                    handover_requested = row["owner_worker_state"] != "active"
+                    controls = [] if handover_requested else connection.execute(
+                        """SELECT * FROM execution_input_controls
+                           WHERE execution_id = %s AND status = 'pending'
+                           ORDER BY created_at ASC, control_id ASC""", (execution_id,),
+                    ).fetchall()
                 payload = {
                     "cancel_requested": bool(row["cancel_requested"]),
                     "status": str(row["status"]),
                     "handover_requested": handover_requested,
                 }
-                controls: list[Any] = []
-                if not handover_requested:
-                    with self.changes.connect() as connection:
-                        controls = connection.execute(
-                            "\n                            SELECT * FROM execution_input_controls\n                            WHERE execution_id = %s AND status = 'pending'\n                            ORDER BY created_at ASC, control_id ASC\n                            ",
-                            (execution_id,),
-                        ).fetchall()
-                accepted = set(json_object(row["checkpoint_json"]).get("accepted_control_ids") or [])
-                excluded = accepted.union(held_control_ids)
-                turn_controls = [
-                    _input_control_payload(control)
-                    for control in controls if control["control_id"] not in excluded
-                ] if not handover_requested else []
+                excluded = set(row["accepted"] or ()).union(held_control_ids)
+                turn_controls = [_input_control_payload(control) for control in controls
+                                 if control["control_id"] not in excluded]
                 if turn_controls:
                     payload["turn_controls"] = turn_controls
                 if (

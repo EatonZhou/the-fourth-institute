@@ -69,7 +69,7 @@ def test_wait_uses_atomic_account_reassignment_result(monkeypatch, outcome):
             {}, "resident_aaaaaaaaaaaa", "alice", {}, {"has_session": False},
             SimpleNamespace(source_provider="codex", provider="codex", route="one"),
             {"context_strategy": "preserve"},
-            active_execution_policy="wait", portal_reason="", prepare_session=False,
+            active_execution_policy="wait", portal_reason="",
         )
 
     if outcome in {"permission", "unknown"}:

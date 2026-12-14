@@ -2742,6 +2742,7 @@ modules:
   - management_portal/society_service/resident/execution_links.py
   - management_portal/society_service/resident/execution_provider.py
   - management_portal/society_service/resident/execution_storage.py
+  - management_common/execution/resident_work.py
   - management_portal/society_service/resident/execution_work.py
   - management_portal/society_service/resident/finalization_retry.py
   - management_portal/society_service/resident/fork_context.py
@@ -8082,7 +8083,7 @@ protocols:
   - decision_edc470e09f5a
   - decision_c616d197abbb
   - decision_1e2eb869bc10
-  description: Lineage 负责业务输入、轮次及 Resident 操作授权。Execution 负责请求、租约、模型执行及恢复；签名 RPC 将 Fork 选择、初始会话提升、上下文重置和 ConversationHistory 只读查询交给 AgentData 属主。
+  description: Lineage 负责业务输入、轮次及 Resident 操作授权。Execution 负责请求、租约、模型执行及恢复；签名 RPC 将 Fork 选择、初始会话提升、上下文重置和 ConversationHistory 只读查询交给 AgentData 属主。初始会话提升在 Resident 锁外发起，Execution 在当前事务中通过 Society 的具名接口核对冻结的恢复意图，按工作行、轨迹、绑定的顺序锁定。
   example: Resident 输入被领取 → Lineage 提交执行请求 → Scheduler 持久化并分配 Worker → Worker 上报终态
     → Lineage 将回复归入原轮次。
 - id: society-execution-chat-read
@@ -8094,7 +8095,7 @@ protocols:
   related_designs:
   - decision_b1ab45c4b3ec
   - decision_6ad0384e020d
-  description: Society 验证页面令牌与读取范围，并组合 Lineage 输入状态。Execution 分别通过 agent_data.chat_read 和 agent_data.context_read 处理指定的对话与上下文查询，通过独立登记的命令处理消息、操作记录与上下文变更。涉及同一事务的执行状态锁和只读连接投影由 execution.transaction_facts 提供。
+  description: Society 验证页面令牌与读取范围，并组合 Lineage 输入状态。Execution 分别通过 agent_data.chat_read 和 agent_data.context_read 处理指定的对话与上下文查询，通过独立登记的命令处理消息、操作记录与上下文变更。涉及同一事务的执行状态锁、终态回复、重试归属与待答交互由 execution.transaction_facts 在当前连接上核对。已受理的旧上下文重置经 Execution 生命周期接口与重启结果共同提交。
   example: ConversationHistory 校验 Resident 身份及分页边界 → 请求 agent_data.chat_read → Execution 在 AgentData 上执行原分页查询并返回原记录 → Society 继续组合其自有输入状态与消息视图。
 - id: router-execution-schema-marker
   title: 网关读取 Execution 的 AgentData 状态

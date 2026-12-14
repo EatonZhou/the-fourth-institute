@@ -178,26 +178,28 @@ export const PortalHatgGraphFunctionBlocks = (() => {
       const boundaries = layers.nodes.selectAll("section.functionBlockBoundary")
         .data(state.model.functionBlockBoundaries || [], block => block.id)
         .join(enter => {
-          const boundary = enter.append("section").attr("class", "functionBlockBoundary");
+          const boundary = enter.append("section").attr("class", "functionBlockBoundary")
+            .attr("data-function-block-boundary", block => block.id);
           const header = boundary.append("header");
-          header.append("button").attr("type", "button").attr("class", "functionBlockBoundaryTitle");
-          header.append("button").attr("type", "button").attr("class", "functionBlockBoundaryCollapse");
+          header.append("button").attr("type", "button").attr("class", "functionBlockBoundaryTitle")
+            .on("click.hatg", (event, block) => { event.stopPropagation(); options.onFunctionBlockMenu?.(block.id); });
+          header.append("button").attr("type", "button").attr("class", "functionBlockBoundaryCollapse")
+            .text("−").attr("aria-label", window.PortalI18n.t("折叠"))
+            .on("click.hatg", (event, block) => { event.stopPropagation(); options.onFunctionBlockCollapse?.(block.id); });
           return boundary;
-        })
-        .attr("data-function-block-boundary", block => block.id);
-      boundaries.select(".functionBlockBoundaryTitle").text(block => block.title || "Function Block");
-      boundaries.select(".functionBlockBoundaryCollapse").text("−");
-      elementsById = new Map();
-      boundaries.each(function indexBoundary(block) { elementsById.set(block.id, this); });
-      boundaries.each(function bindBoundary(block) {
-          positionBoundary(this, block, footprints);
-          const boundary = d3.select(this);
-          boundary.select(".functionBlockBoundaryTitle").text(block.title || "Function Block")
-            .on("click.hatg", event => { event.stopPropagation(); options.onFunctionBlockMenu?.(block.id); });
-          boundary.select(".functionBlockBoundaryCollapse").text("−")
-            .attr("aria-label", window.PortalI18n.t("折叠"))
-            .on("click.hatg", event => { event.stopPropagation(); options.onFunctionBlockCollapse?.(block.id); });
         });
+      // Resolve all titles before measuring nested headers. A keyed frame
+      // keeps its buttons and handlers across layout and model updates.
+      elementsById = new Map();
+      boundaries.each(function indexBoundary(block) {
+        elementsById.set(block.id, this);
+        const title = this.querySelector(".functionBlockBoundaryTitle");
+        const text = block.title || "Function Block";
+        if (title.textContent !== text) title.textContent = text;
+      });
+      boundaries.each(function placeBoundary(block) {
+        positionBoundary(this, block, footprints);
+      });
     }
 
     return {

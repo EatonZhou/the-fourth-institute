@@ -45,11 +45,12 @@ def ensure_permission_instance(service: "ResourceService", *, max_removed: int) 
 
 
 def merge_permission_sources(service: "ResourceService", *, max_removed: int) -> dict[str, Any]:
-    facts: list = []
+    facts = None
 
     def collect() -> list:
-        if not facts:
-            facts.extend(service.permission_facts())
+        nonlocal facts
+        if facts is None:
+            facts = list(service.permission_facts())
         return facts
 
     return _par_permissions().follow_sources(collect, max_removed=max_removed)

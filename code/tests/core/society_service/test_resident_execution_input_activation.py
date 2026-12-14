@@ -761,7 +761,8 @@ def test_direct_injection_reuses_queue_delivery_and_identity(input_delivery, mon
     if status == "next_turn":
         service.append_input.side_effect = ValueError("execution has no active turn")
     else:
-        service.append_input.return_value = {"status": status, "control_id": "control-test"}
+        service.append_input.side_effect = lambda eid, **kw: dict(
+            status=status, control_id=kw["control_id"], execution_id=eid)
     monkeypatch.setattr(execution_port, "service", lambda: service)
     message_id = "msg_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     payload = {

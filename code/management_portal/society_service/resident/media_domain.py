@@ -15,6 +15,7 @@ from management_portal.execution.contracts import (
 )
 from pathlib import Path
 from typing import Any, Iterable
+from contextlib import ExitStack
 import os
 import re
 import shutil
@@ -62,51 +63,55 @@ def stage_resident_input_images(
     return staged
 
 
-def _cleanup_resident_input_images(runtime_dir: Path, message_id: str) -> None:
-    if not resident_message_contract.MESSAGE_IDENTITY_PATTERN.fullmatch(message_id):
-        return
-    directory = runtime_dir / "input_media" / message_id
-    if directory.is_dir() and not directory.is_symlink():
-        shutil.rmtree(directory)
-
-
 def cleanup_expired_input_images(record: dict[str, Any], *, dry_run: bool = False) -> list[str]:
-    """Remove terminal input copies after they leave the requeue window."""
-    from . import conversation_stream as resident_conversation_stream, input_checkpoints as resident_input_checkpoints, mailbox as resident_mailbox
+    """Discover without the Resident lock, detach eligible copies under it, delete after release."""
+    from . import conversation_stream, input_checkpoints, mailbox
 
-    # Requeue uses this same lock: retry checkpoints and terminal states stay valid
-    # until their staged copies have been removed.
-    with resident_record_domain.state_lock(record["resident_id"], transactional=False):
-        runtime_dir = resident_record_domain.sessions_path(record)
-        root = runtime_dir / "input_media"
-        if not root.is_dir() or root.is_symlink():
-            return []
-        retained: set[str] = set()
-        for entry in resident_input_checkpoints.checkpoints(record):
-            retained.add(str(entry.get("message_id") or ""))
-            retained.update(str(info.get("message_id") or "") for info in entry.get("infos") or [])
-            if entry.get("kind") == "group":
-                retained.update(resident_mailbox.members_of(record, str(entry.get("message_id") or "")))
+    rid = record["resident_id"]
+    root = resident_record_domain.sessions_path(record) / "input_media"
+    if not root.is_dir() or root.is_symlink():
+        return []
+    try:
+        candidates = [path for path in root.iterdir()
+                      if resident_message_contract.MESSAGE_IDENTITY_PATTERN.fullmatch(path.name)
+                      and not path.is_symlink() and path.is_dir()]
+    except FileNotFoundError:
+        return []
+    if not candidates:
+        return []
+
+    removed = []
+    # Requeue takes the same lock. Never recursively unlink a newly reused path.
+    with ExitStack() as cleanup, resident_record_domain.state_lock(rid, transactional=False):
+        retained, groups = set(), []
+        for entry in input_checkpoints.checkpoints(record):
+            mid = entry.get("message_id")
+            retained.add(mid)
+            retained.update(info.get("message_id") for info in entry.get("infos") or [])
+            if mid and entry.get("kind") == "group":
+                groups.append((rid, mid))
             for member in (entry.get("item") or {}).get("mailbox_members") or []:
-                retained.add(str(member.get("user_message_id") or member.get("message_id") or ""))
-        repository = resident_conversation_stream.get_repository()
-        removed = []
-        for directory in root.iterdir():
-            message_id = directory.name
-            if message_id in retained or directory.is_symlink() or not directory.is_dir():
+                retained.add(member.get("user_message_id") or member.get("message_id"))
+        if groups:
+            for members in mailbox.members_of_many(groups).values():
+                retained.update(members)
+        keys = [(rid, path.name) for path in candidates if path.name not in retained]
+        if not keys:
+            return []
+        states = conversation_stream.get_repository().input_statuses_by_id(keys, fresh=True)
+        trash = None
+        for key in keys:
+            if states.get(key, {}).get("state") not in input_checkpoints.FINISHED_STATES:
                 continue
-            if not resident_message_contract.MESSAGE_IDENTITY_PATTERN.fullmatch(message_id):
-                continue
-            try:
-                state = repository.input_state(record["resident_id"], message_id)
-            except KeyError:
-                continue
-            if state.get("state") not in resident_input_checkpoints.FINISHED_STATES:
+            path = root / key[1]
+            if root.is_symlink() or path.is_symlink() or not path.is_dir():
                 continue
             if not dry_run:
-                _cleanup_resident_input_images(runtime_dir, message_id)
-            removed.append(message_id)
-        return removed
+                if trash is None:
+                    trash = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=root)))
+                path.rename(trash / path.name)
+            removed.append(path.name)
+    return removed
 
 
 def _uploaded_input_media(upload_id: str, media_type: str, actor_id: str) -> dict[str, str]:

@@ -98,19 +98,23 @@ def read_in(connection: Any, execution_id: str) -> list[dict[str, Any]]:
 def latest(store: Any, agent_id: str, message_id: str) -> dict[str, Any] | None:
     """Resolve an input reference to its most recent concrete Execution."""
     with store.database.read_current() as connection:
-        row = connection.execute(
-            "SELECT e.execution_id,e.status,e.created_at,e.finished_at FROM executions e "
-            "JOIN execution_inputs i USING(execution_id) WHERE e.agent_id=%s AND i.message_id=%s "
-            "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1", (agent_id,message_id),
-        ).fetchone()
-        if row and row["status"] == "failed":
-            from .input.continuations import outcomes
-            outcome = outcomes(connection, [row])[row["execution_id"]]
-            if outcome["execution_id"] != row["execution_id"]:
-                row = connection.execute(
-                    "SELECT execution_id,status,created_at,finished_at FROM executions WHERE execution_id=%s",
-                    (outcome["execution_id"],),
-                ).fetchone()
+        return latest_in(connection, agent_id, message_id)
+
+
+def latest_in(connection, agent_id, message_id):
+    row = connection.execute(
+        "SELECT e.execution_id,e.status,e.created_at,e.finished_at FROM executions e "
+        "JOIN execution_inputs i USING(execution_id) WHERE e.agent_id=%s AND i.message_id=%s "
+        "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1", (agent_id,message_id),
+    ).fetchone()
+    if row and row["status"] == "failed":
+        from .input.continuations import outcomes
+        outcome = outcomes(connection, [row])[row["execution_id"]]
+        if outcome["execution_id"] != row["execution_id"]:
+            row = connection.execute(
+                "SELECT execution_id,status,created_at,finished_at FROM executions WHERE execution_id=%s",
+                (outcome["execution_id"],),
+            ).fetchone()
     return decode_times(row, {"created_at", "finished_at"}) if row is not None else None
 
 

@@ -26,7 +26,7 @@ def authorize(resident_id, initialization_id, actor, consent, request_id):
             'initialization_id': initialization_id, 'confirmed_by': actor, 'confirmed_at': now_iso(),
         }
         resident_execution_work.write(record, job)
-    synchronize(resident_id, job['execution_id'])
+        apply_preparation(record, job)
 
 
 def _preparation_target(record, job):
@@ -41,31 +41,40 @@ def _preparation_target(record, job):
 
 
 def synchronize(resident_id, execution_id):
-    """Publish only the current preparation step, including after a lost reply."""
+    """Confirm the current credit scope immediately before creating a session."""
     with resident_record_domain.state_lock(resident_id):
         record = resident_record_domain.find_resident(resident_id)
         job = resident_execution_work.read(record)
-        authorization = job.get('credits_authorization') or {}
-        if not authorization:
-            return
-        if (job.get('operation') != 'context_fork_create' or job.get('execution_id') != execution_id
-                or authorization['initialization_id'] != identity(job)):
-            raise ValueError('credits 确认不属于当前初始化')
-        binding, target_execution = _preparation_target(record, job)
-        previous = (resident_record_domain.resident_quota_override(record)
-                    if binding == resident_backend.execution_binding_id(record)
-                    else record.get('credits_preparation_policy') or {})
-        scope = {'account_id': authorization['account_id'], 'operation_id': authorization['operation_id'],
-                 'execution_id': target_execution}
-        policy = previous if previous.get('credits_scope') == scope and previous.get('enabled') else {
-            'binding_id': binding, 'enabled': True, 'revision': int(previous.get('revision') or 0) + 1,
-            'credits_scope': scope,
-        }
-        if binding == resident_backend.execution_binding_id(record):
-            record['quota_reserve_override'] = policy
-        else:
-            record['credits_preparation_policy'] = policy
-        resident_record_domain.save_resident_record(record, commit_configuration=True)
+        if job.get("execution_id") != execution_id:
+            raise ValueError("初始化工作已变化")
+        apply_preparation(record, job)
+
+
+def apply_preparation(record, job):
+    """Commit the step and its credit scope together under the caller's state lock."""
+    authorization = job.get('credits_authorization') or {}
+    if not authorization:
+        return
+    if (job.get('operation') != 'context_fork_create'
+            or authorization['initialization_id'] != identity(job)):
+        raise ValueError('credits 确认不属于当前初始化')
+    binding, target_execution = _preparation_target(record, job)
+    previous = (resident_record_domain.resident_quota_override(record)
+                if binding == resident_backend.execution_binding_id(record)
+                else record.get('credits_preparation_policy') or {})
+    scope = {'account_id': authorization['account_id'], 'operation_id': authorization['operation_id'],
+             'execution_id': target_execution}
+    if previous.get('credits_scope') == scope and previous.get('enabled') and previous.get('binding_id') == binding:
+        return
+    policy = {
+        'binding_id': binding, 'enabled': True, 'revision': int(previous.get('revision') or 0) + 1,
+        'credits_scope': scope,
+    }
+    if binding == resident_backend.execution_binding_id(record):
+        record['quota_reserve_override'] = policy
+    else:
+        record['credits_preparation_policy'] = policy
+    resident_record_domain.save_resident_record(record, commit_configuration=True)
 
 
 def promote(record, job):

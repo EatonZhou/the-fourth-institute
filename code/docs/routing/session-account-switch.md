@@ -42,7 +42,7 @@ Resident Menu、Chat 运行摘要和 Family 成员共用运行设置面板。只
 ### 设计点
 
 - **发起和取消会话重启需要对该 Resident 的 `@contributor` 权限。** 读取重启进度需要 `@viewer`；两者都由当前权限方案判定（decision_b820faf42218）。
-- **配置提交与会话准备分别报告。** 新迁移默认 preserve：校验 canonical 有效上下文，保存目标配置并解除旧活动绑定，返回 configuration_only=true、context_result=pending_first_input、model_operation=false。旧会话和完整 trace 保留，首条真实输入复用完整 Fork 的种子投递。配置保存失败恢复旧绑定。旧绑定上的初始化完成标记不阻止新绑定导入上下文。
+- **配置提交与会话准备分别报告。** 新迁移只接受 preserve。校验 canonical 有效上下文，保存目标配置并解除旧活动绑定，返回 configuration_only=true、context_result=pending_first_input、model_operation=false。旧会话和完整 trace 保留，首条真实输入复用完整 Fork 的种子投递。配置保存失败恢复旧绑定。旧绑定上的初始化完成标记不阻止新绑定导入上下文。
 - **候选保留完整平台配置。** 切换或重启使用当前设置 owner 的完整能力与 Prompt 配置，包括 Tools、MCP、Skills、Portal 注入策略和业务指令；按目标 Provider 验证并记录实际装配结果。只复制一个工具名称不能证明配置已保留。`hatg_instruction` 的参数定义与执行处理来自正式 ISA，Markdown 可以强调其使用方式。
 - **普通输入沿用当前会话。** 工具名称记录缺失、为空或不包含 `hatg_instruction`，均不得自动关闭接单、创建替代 Session 或执行精简交接。会话工具元数据不构成自动重建的触发条件；显式 `RestartSession` 的调用、已受理迁移的恢复与原会话故障恢复各自遵守原有契约。历史自动工具刷新记录保留用于审计，不据此发起新的重建。
 - **重启期间 Resident 暂停开始新工作。** 发起重启时，Portal 关闭这个 Resident 的接单开关；新消息照常排队，等新会话切换完成或旧会话恢复后才执行。完成后，Portal 只重新打开由本次重启关闭、且之后没有被人工改动过的接单开关。
@@ -186,4 +186,4 @@ _apply_resident_session_target 仅准备候选。提升和配置提交须同时�
 
 ### 历史原生保全消费者
 
-旧版本已持久受理的操作沿原执行事实、权限、MVCC 和条件提交规则收尾。新 RestartSession 使用 preserve，复用完整 Fork 的 canonical 上下文交付。已受理 native/local 请求只允许原提交者以精确原请求续接并归入 preserve；历史 compact/visible 材料保留恢复消费者。原 Segment/trace 不改写，不重复业务执行。
+旧版本已持久受理的操作沿原执行事实、权限、MVCC 和条件提交规则收尾。新 RestartSession 只接受 preserve，复用完整 Fork 的 canonical 上下文交付。它拒绝 resume_failed_input=true，显式 false 保留不恢复失败输入的选择。旧操作已受理的 fresh 上下文重置与重启结果在同一事务提交，失败时共同回滚。已受理 native/local 请求只允许原提交者以精确原请求续接并归入 preserve；历史 compact/visible 材料保留恢复消费者。原 Segment/trace 不改写，不重复业务执行。

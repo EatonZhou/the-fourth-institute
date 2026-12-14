@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from management_common.canonical_json import canonical_json as canonical_json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from .. import execution_inputs
@@ -97,13 +97,9 @@ class AgentDataStore:
         return self.segments.segment(segment_id)
 
     def interactive_tool_facts(self, segment_ids, execution_ids):
-        from .data_segments import read_segments
+        from .data_segments import interactive_tool_facts_in
         with self.database.snapshot() as connection:
-            segments = read_segments(connection, segment_ids, allow_missing=True)
-            executions = connection.execute("""SELECT execution_id,status,provider_turn_id FROM executions
-                WHERE execution_id=ANY(%s)""", (list(execution_ids),)).fetchall() if execution_ids else []
-        return ({row["segment_id"]: row for row in segments},
-                {row["execution_id"]: dict(row) for row in executions})
+            return interactive_tool_facts_in(connection, segment_ids, execution_ids)
 
     def add_relations(
         self,
@@ -542,16 +538,11 @@ class AgentDataStore:
     def initialization_session_fact(self, agent_id: str, binding_id: str) -> dict[str, Any]:
         return self.forks.initialization_session_fact(agent_id, binding_id)
 
-    def promote_initialization_session(self, *, agent_id: str, candidate_agent_id: str,
-                                      binding_id: str, prepared_binding_id: str,
-                                      source_binding: Mapping[str, Any], segment_ids: list[str],
-                                      compaction_execution_id: str, initialization_id: str,
-                                      actor_ref: str) -> dict[str, Any]:
+    def promote_initialization_session(self, *, agent_id: str, binding_id: str, initialization_id: str,
+                                       read_candidate: Callable, actor_ref: str) -> dict[str, Any]:
         return self.forks.promote_initialization_session(
-            agent_id=agent_id, candidate_agent_id=candidate_agent_id, binding_id=binding_id,
-            prepared_binding_id=prepared_binding_id, source_binding=source_binding,
-            segment_ids=segment_ids, compaction_execution_id=compaction_execution_id,
-            initialization_id=initialization_id, actor_ref=actor_ref,
+            agent_id=agent_id, binding_id=binding_id, initialization_id=initialization_id,
+            read_candidate=read_candidate, actor_ref=actor_ref,
         )
 
     def fork_inheritance(self, agent_id: str, *, include_compaction: bool = False) -> dict[str, Any]:

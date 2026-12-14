@@ -61,6 +61,7 @@ def row_payload(
     *,
     include_result: bool = True,
 ) -> dict[str, Any]:
+    checkpoint = json_object(row["checkpoint_json"])
     return {
         "execution_id": str(row["execution_id"]),
         "capability": str(row["capability"]),
@@ -75,10 +76,10 @@ def row_payload(
         # A cancelled turn whose lost Worker's Provider work still waits to
         # be interrupted is stopping too.
         "cancel_requested": bool(row["cancel_requested"]) or (
-            (json_object(row["checkpoint_json"]).get("abandoned") or {}).get("status") == "cancelled"
+            (checkpoint.get("abandoned") or {}).get("status") == "cancelled"
         ),
         "attempts": int(row["attempts"]),
-        "checkpoint": json_object(row["checkpoint_json"]),
+        "checkpoint": checkpoint,
         "result": json_object(row["result_json"]) if include_result else {},
         "error": str(row["error"]),
         "acknowledged_at": (iso_time(row["acknowledged_at"]) or ""),
@@ -100,6 +101,25 @@ def assert_owner(
         or row["claim_token"] != claim_token
     ):
         raise ClaimFenced("execution claim ownership changed")
+    return row
+
+
+def lock_claim(connection: Any, execution_id: str, worker_id: str, claim_token: str,
+               action: str = "", *, fields: str = "") -> Any:
+    """Lock the current claim and validate ownership before checking state.
+
+    Only select the extra columns needed by this operation (static SQL).
+    Streaming events and heartbeats must not load the full request.
+    """
+    extra = f", {fields}" if fields else ""
+    row = assert_owner(connection.execute(
+        f"SELECT status, owner_worker_id, claim_token{extra} "
+        "FROM executions WHERE execution_id = %s FOR UPDATE", (execution_id,),
+    ).fetchone(), worker_id=worker_id, claim_token=claim_token)
+    if row["status"] not in ACTIVE_STATUSES:
+        if action:
+            raise RuntimeError(f"cannot {action} in state {row['status']}")
+        raise PermissionError("execution claim is no longer active")
     return row
 
 

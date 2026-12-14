@@ -693,18 +693,27 @@ class RunCoordinator:
         """Remove evidence whose record is gone; active runs are always retained."""
         from management_common.directory.cleanup_store import get_directory_cleanup_store
         queue = get_directory_cleanup_store()
-        removed = []
-        with self.records._locked(), queue.database.transaction() as connection:
-            known = {item['run_id'] for item in self.records._read_index()}
-            for root in (self.run_root, self.records.records_root):
-                if not root.exists():
-                    continue
+        candidates = []
+        for root in (self.run_root, self.records.records_root):
+            try:
                 for path in root.iterdir():
                     name = path.stem if root == self.records.records_root else path.name
-                    if re.fullmatch(r'testrun_[0-9a-f]{16}', name) and name not in known:
-                        enqueue_directory_cleanup(path.absolute(), owner_id=name, operation_id='orphan:' + name,
-                                      actor='directory-retention', connection=connection)
-                        removed.append(name)
+                    if re.fullmatch(r'testrun_[0-9a-f]{16}', name):
+                        candidates.append((name, path))
+            except FileNotFoundError:
+                continue
+        # A concurrent creator may publish the run after the scan. The index
+        # under its writer lock, never the directory snapshot, decides ownership.
+        with self.records._locked():
+            known = {item['run_id'] for item in self.records._read_index()}
+            orphans = [(name, path) for name, path in candidates if name not in known]
+            if not orphans:
+                return []
+            with queue.database.transaction() as connection:
+                for name, path in orphans:
+                    enqueue_directory_cleanup(path.absolute(), owner_id=name, operation_id='orphan:' + name,
+                                              actor='directory-retention', connection=connection)
+        removed = [name for name, _ in orphans]
         for name in set(removed):
             queue.advance_owner(name)
         return removed

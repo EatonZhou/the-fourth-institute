@@ -5,6 +5,8 @@ import json
 from typing import Any
 from urllib.parse import urlsplit
 
+from management_common.terminal_status import TERMINAL_STATUSES
+
 
 APPROVAL_METHODS = {
     "item/commandExecution/requestApproval": "command",
@@ -13,6 +15,24 @@ APPROVAL_METHODS = {
 }
 MCP_METHOD = "mcpServer/elicitation/request"
 INTERACTIVE_TOOL_NAMES = {"request_user_input", "request_approval", "mcp_elicitation"}
+
+
+def apply_tool_statuses(parts, segments, executions):
+    """Apply the same source, result and active turn checks to Chat and pending slots."""
+    for resident_id, part in parts:
+        source = segments.get(str(part.get("segment_id") or "")) or {}
+        if source.get("created_by_agent_id") != resident_id:
+            part["status"] = "expired"
+            continue
+        content = segments.get(part.get("result_segment_id"), {}).get("content") or {}
+        if content:
+            part["status"] = content.get("status", "expired")
+            part["answers"] = content.get("answers", {})
+        else:
+            execution = executions.get(part.get("execution_id"), {})
+            turn_id = str(execution.get("provider_turn_id") or "")
+            if execution.get("status") in TERMINAL_STATUSES or (turn_id and turn_id != part.get("turn_id")):
+                part["status"] = "expired"
 
 
 def normalize_interaction(method: str, params: dict[str, Any]) -> dict[str, Any]:

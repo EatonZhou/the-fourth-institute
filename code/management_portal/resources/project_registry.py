@@ -159,7 +159,22 @@ def projects_readonly() -> list[dict[str, Any]]:
     Storage/format failures are propagated instead of becoming empty facts.
     """
     _revision, documents = get_registry_store().readonly_snapshot(COLLECTION)
-    document = documents.get(DOCUMENT_ID)
+    return copy.deepcopy(_validated_projects(documents.get(DOCUMENT_ID)))
+
+
+def project_ids_in_transaction(connection) -> set[str]:
+    """Check Workbench destinations on the caller's directory transaction."""
+    from .lifecycle_record_store import TABLES
+
+    schema = get_registry_store().database.schema
+    row = connection.execute(
+        f'SELECT document_json FROM "{schema}".{TABLES[COLLECTION]} WHERE collection=%s AND document_id=%s',
+        (COLLECTION, DOCUMENT_ID),
+    ).fetchone()
+    return {item["id"] for item in _validated_projects(row["document_json"] if row else None)}
+
+
+def _validated_projects(document):
     if document is None:
         return []
     projects = _only_known_fields(_normalized(document))['projects']
@@ -169,7 +184,7 @@ def projects_readonly() -> list[dict[str, Any]]:
         if not isinstance(identifier, str) or not PROJECT_ID.fullmatch(identifier) or identifier in identifiers:
             raise RuntimeError('Invalid or duplicate Project identity in readonly facts')
         identifiers.add(identifier)
-    return copy.deepcopy(projects)
+    return projects
 
 
 def registered_project_ids(identifiers: set[str]) -> set[str]:

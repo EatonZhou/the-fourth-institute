@@ -38,6 +38,13 @@ def _agent_transaction(connection: Any):
         connection.execute("SELECT set_config('search_path',%s,true)", (prior_path,))
 
 
+def reset_provider_context(connection: Any, agent_id: str, *, reset_at: str, actor_ref: str) -> str:
+    """Write the context boundary in the same transaction as the accepted restart."""
+    from .agent_data.data_trace_edits import reset_provider_context_in
+    with _agent_transaction(connection) as agent:
+        return reset_provider_context_in(agent, agent_id, reset_at=reset_at, actor_ref=actor_ref)
+
+
 def check_new_submission(connection: Any, execution_id: str, identity: SubmissionIdentity) -> None:
     """An expired queue receipt must never authorize re-executing a durable admission."""
     prefix = '"' + _database_schema("agent") + '".'

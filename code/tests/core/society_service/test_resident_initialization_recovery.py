@@ -142,6 +142,60 @@ def test_reply_loss_resumes_same_attempt_without_repeating_completed_operations(
     assert resident_initialization.view(record['resident_id'], 'sample_admin')['initialization_id'] == first['initialization_id']
 
 
+def test_remote_promotion_does_not_hold_resident_lock(compacted_child, monkeypatch):
+    """An unrelated state command can enter while the promotion RPC is pending."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    record = fail_initialization(compacted_child, monkeypatch)
+    prepare_retry(record, monkeypatch)
+    monkeypatch.setattr(resident_session_backend_domain, 'run_backend_session_operation', candidate_backend([]))
+    promote = execution_port.promote_initialization_session
+    entered = Event()
+    observed = []
+
+    def concurrent_command():
+        with resident_record_domain.state_lock(record['resident_id']):
+            entered.set()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def delayed(**kwargs):
+            pool.submit(concurrent_command)
+            observed.append(entered.wait(2))
+            return promote(**kwargs)
+        monkeypatch.setattr(execution_port, 'promote_initialization_session', delayed)
+        current = execute(record)
+    assert observed == [True]
+    assert current['context_compaction_state'] == 'completed', current.get('last_error')
+
+
+def test_stale_promotion_cannot_replace_binding(compacted_child, monkeypatch):
+    """A newer continuation took ownership before the previous RPC reached Execution."""
+    record = fail_initialization(compacted_child, monkeypatch)
+    prepare_retry(record, monkeypatch)
+    original = resident_backend.session_record(record)
+    monkeypatch.setattr(resident_session_backend_domain, 'run_backend_session_operation', candidate_backend([]))
+    promote = execution_port.promote_initialization_session
+    rejected = []
+
+    def superseded(**kwargs):
+        with resident_record_domain.state_lock(record['resident_id']):
+            job = resident_execution_work.read(record)
+            job['continuation_id'] = 'replacement'
+            resident_execution_work.write(record, job)
+        with pytest.raises(ValueError, match='初始化恢复已被替换'):
+            promote(**kwargs)
+        rejected.append(True)
+        raise ValueError('初始化恢复已被替换')
+
+    monkeypatch.setattr(execution_port, 'promote_initialization_session', superseded)
+    execute(record)
+    assert rejected == [True]
+    assert resident_backend.session_record(record) == original
+    assert not get_agent_data_store().initialization_session_fact(
+        record['resident_id'], resident_backend.execution_binding_id(record))['receipt']
+
+
 def test_binding_change_fences_candidate_promotion(compacted_child, monkeypatch):
     record = fail_initialization(compacted_child, monkeypatch)
     prepare_retry(record, monkeypatch)

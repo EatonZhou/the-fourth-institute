@@ -18,6 +18,7 @@ from ..state_store import LineageDataStore
 
 if TYPE_CHECKING:
     from .conversation_stream import ResidentConversationRepository
+    from .unread import Settlement
 
 
 class ConversationEvents:
@@ -67,7 +68,7 @@ class ConversationEvents:
         *,
         subject_id: str = "",
         once: bool = False,
-        settling: Mapping[str, list[str]] | None = None,
+        settling: Settlement | None = None, message: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         self.ensure_conversation(connection, resident_id)
         if once and self.event_exists(connection, resident_id, event_type, subject_id):
@@ -77,12 +78,12 @@ class ConversationEvents:
             (resident_id,),
         ).fetchone()
         return self.append_at_cursor(connection, resident_id, row["cursor"], event_type, payload,
-                                     subject_id=subject_id, settling=settling)
+                                     subject_id=subject_id, settling=settling, message=message)
 
     def append_at_cursor(
         self, connection: Any, resident_id: str, cursor: int, event_type: str,
         payload: Mapping[str, Any], *, subject_id: str = "",
-        settling: Mapping[str, list[str]] | None = None,
+        settling: Settlement | None = None, message: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Persist the event for a cursor advanced in this transaction."""
         occurred_at = utc_now()
@@ -104,7 +105,7 @@ class ConversationEvents:
         elif event_type == QUEUE_CHANGED:
             maintenance_store.observe_queue(connection, resident_id, payload["queue"]["items"])
         from . import unread as resident_unread
-        resident_unread.project_event(self.repository, connection, event, settling=settling)
+        resident_unread.project_event(self.repository, connection, event, settling=settling, message=message)
         return event
 
     def execution_settings_changed(

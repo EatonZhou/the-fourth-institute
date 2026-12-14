@@ -173,7 +173,10 @@ def test_automatic_limit_preserves_budget_but_allows_explicit_requeue(team, monk
         resident_input_recovery.requeue(resident_id, resident_id, message_id,
                                        portal_reason="environment_recovery", automatic=True)
         record = _record(resident_id)
-        resident_execution_work.retain_input_checkpoint(record, resident_execution_work.read(record), [])
+        job = resident_execution_work.read(record)
+        resident_execution_work.retain_input_checkpoint(record, job, [])
+        # Clearing an unfinished reservation cancels it. Model a failed attempt.
+        resident_execution_work.write(record, {**job, "outcome": "failed", "error": "network failure"})
         resident_execution_work.clear(record)
         resident_conversation_stream.get_repository().set_input_state(resident_id, message_id, "failed")
     with pytest.raises(MailboxConflict, match="两次"):

@@ -2,10 +2,18 @@
 :module: resident.conversation
 :importance: P1
 """
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
+
+from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
+from tests.support.team_workflow_test_support import team  # noqa: F401
+from tests.support.family_mailbox_projection_test_support import _run_group, make_grouped_family
 
 from management_portal.society_service.conversation import read_state as reads
 from management_common.state import reads as receipts
+from management_portal.execution import transaction_facts
 from management_portal.society_service.resident import conversation_stream as stream
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 from tests.support.execution_layer_test_support import bind_test_execution_owner
@@ -53,15 +61,22 @@ def test_offline_result_persists_for_sender_and_read_survives_event_replay(chat,
         say(chat, 'reply', 'agent', reply_to_message_id='request')
         assert not unread()
     lookups = []
-    lookup = chat.agent_data.chat_final_replies_many
+    lookup = transaction_facts.chat_delivery
 
-    def replies(requests):
-        lookups.append(requests)
-        return lookup(requests)
+    def delivery(connection, agent_id, ids, **kwargs):
+        assert connection.in_transaction and connection is chat.state_store.database._current_connection()
+        lookups.append((agent_id, ids, kwargs))
+        return lookup(connection, agent_id, ids, **kwargs)
 
-    monkeypatch.setattr(chat.agent_data, "chat_final_replies_many", replies)
-    chat.set_input_state(RESIDENT, 'request', outcome)
-    assert lookups == [{RESIDENT: ["request"]}]
+    def forbidden(*args, **kwargs):
+        pytest.fail("Terminal writes must not call Execution for message bodies, replies or alerts")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(transaction_facts, "chat_delivery", delivery)
+        for name in ("chat_final_replies_many", "chat_message_headers", "chat_message", "group_source_message"):
+            patch.setattr(chat.agent_data, name, forbidden)
+        chat.set_input_state(RESIDENT, 'request', outcome)
+    assert lookups == [(RESIDENT, ["request"], {"settlement": True})]
     assert unread() and not unread('CASE-A')
     # A fresh process/database handle sees the same persisted flag.
     receipts._database.cache_clear()
@@ -108,7 +123,7 @@ def test_a_late_outcome_orders_and_pages_the_conversation_by_its_time(chat, monk
     assert shown == expected and token == ''
 
 
-def test_control_receipt_does_not_notify_but_late_real_reply_does(chat):
+def test_control_receipt_does_not_notify_but_late_real_reply_does(chat, monkeypatch):
     """Resident 用户未读布尔记录
 
     test_control_receipt_does_not_notify_but_late_real_reply_does
@@ -116,11 +131,21 @@ def test_control_receipt_does_not_notify_but_late_real_reply_does(chat):
     :design: decision_15f7df737ed5
     :design-point:
     """
+    deliveries = []
+    original = transaction_facts.chat_delivery
+
+    def observe(connection, owner, ids, **kwargs):
+        deliveries.append((owner, ids, kwargs))
+        return original(connection, owner, ids, **kwargs)
+
+    monkeypatch.setattr(transaction_facts, 'chat_delivery', observe)
     say(chat, 'request')
     say(chat, 'receipt', 'system', reply_to_message_id='request')
+    assert deliveries == []  # Append already has the persisted message.
     chat.set_input_state(RESIDENT, 'request', 'completed')
     assert not unread()
     say(chat, 'answer', 'agent', reply_to_message_id='request')
+    assert deliveries == [(RESIDENT, ['request'], {'settlement': True})] * 2
     assert unread()
 
 
@@ -295,3 +320,96 @@ def test_notifiable_fallback_releases_snapshot_and_rechecks_all_requested_inputs
     result = chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})
     assert result[RESIDENT]["reply_message_ids"] == ["late-reply"]
     assert len(calls) == 2 and len(calls[0]) < len(ids) and set(calls[1]) == set(ids)
+
+
+def test_nested_group_uses_one_selection_and_atomic_alerts(team, monkeypatch):
+    case = make_grouped_family(team, nested=True)
+    reply = _run_group(case)
+    rid, group, repo = case.member_id, case.group_id, case.repository
+    database = repo.state_store.database
+    key = 'resident:' + case.facade_id
+    reads.set_read(ACTOR, key, unread_value=False)
+    before = repo.current_projection(rid)['cursor']
+    selections = []
+    original = transaction_facts.chat_delivery
+
+    def observe(connection, owner, ids, **kwargs):
+        assert connection is database._current_connection() and connection.in_transaction
+        if kwargs.get('settlement'):
+            selections.append((owner, set(ids)))
+        return original(connection, owner, ids, **kwargs)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("No AgentData RPC inside grouped settlement or its nested replay")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(transaction_facts, 'chat_delivery', observe)
+        for name in ('chat_message', 'group_source_message', 'chat_final_replies_many',
+                     'chat_message_headers', 'input_work_states', 'trace_chat_messages_many'):
+            patch.setattr(repo.agent_data, name, forbidden)
+        with pytest.raises(RuntimeError, match='undo group'):
+            with database.transaction():
+                result = repo.set_input_state(rid, group, 'failed')
+                assert result['reply_message_ids'] == [reply['message_id']]
+                assert repo.input_status(rid, case.originals[0])['state'] == 'failed'
+                raise RuntimeError('undo group')
+        assert not reads.unread({'key': key}, reads.load(ACTOR))
+        assert repo.current_projection(rid)['cursor'] == before
+        assert repo.input_status(rid, group)['state'] == 'running'
+        with database.transaction():
+            result = repo.set_input_state(rid, group, 'failed')
+            assert repo.set_input_state(rid, group, 'completed') == result
+        assert selections == [(rid, {group, *case.originals})] * 2
+    assert reads.unread({'key': key}, reads.load(ACTOR))
+    events = repo.events_after(rid, before)['events']
+    states = [e['payload']['input_state'] for e in events if e['event_type'] == resident_conversation_records.INPUT_STATE_CHANGED]
+    assert [s['state'] for s in states] == ['failed'] * 3
+    assert states[0]['message_id'] == group
+    assert {s['message_id'] for s in states[1:]} == set(case.originals)
+    assert all(s['reply_message_ids'] == [reply['message_id']] for s in states)
+
+
+def test_late_reply_racing_completion_alerts_once_and_survives_replay(chat):
+    say(chat, 'racing')
+    before = chat.current_projection(RESIDENT)['cursor']
+    ready = Barrier(2)
+
+    def reply():
+        ready.wait(timeout=10)
+        return say(chat, 'answer', 'agent', reply_to_message_id='racing')
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(reply)
+        ready.wait(timeout=10)
+        chat.set_input_state(RESIDENT, 'racing', 'completed')
+        answer = pending.result(timeout=20)
+    assert unread()
+    reads.set_read('sample_admin', KEY, unread_value=False)
+    chat.append_message(RESIDENT, answer)
+    assert chat.set_input_state(RESIDENT, 'racing', 'failed')['reply_message_ids'] == ['answer']
+    assert not unread()
+    events = chat.events_after(RESIDENT, before)['events']
+    assert [e['cursor'] for e in events] == list(range(before + 1, before + 1 + len(events)))
+    assert [e['payload']['input_state']['state'] for e in events
+            if e['event_type'] == resident_conversation_records.INPUT_STATE_CHANGED] == ['completed']
+
+
+def test_terminal_reads_waiting_sender_and_rejects_unverified_relay(chat):
+    chat.accept_user_message(RESIDENT, {
+        'message_id': 'waiting', 'role': 'user', 'author_id': 'CASE-A',
+        'created_at': '2026-10-15T10:00:00Z', 'content_parts': [{'type': 'text', 'text': 'pending'}],
+    })
+    chat.set_input_state(RESIDENT, 'waiting', 'cancelled')
+    assert unread('CASE-A') and not unread()
+    assert not chat.waiting(RESIDENT, 'waiting')
+    other = 'resident_999999999999'
+    _register_protocol_resident(other)
+    original = 'msg_' + 'a' * 32
+    chat.append_message(other, {
+        'message_id': original, 'role': 'user', 'author_id': 'sample_admin',
+        'created_at': '2026-10-15T10:01:00Z', 'content_parts': [{'type': 'text', 'text': 'original'}],
+    })
+    say(chat, 'copy', business_ref=f'{other}/message/{original}')
+    chat.set_input_state(RESIDENT, 'copy', 'failed')
+    assert not unread()
+    assert not reads.unread({'key': 'resident:' + other}, reads.load('sample_admin'))

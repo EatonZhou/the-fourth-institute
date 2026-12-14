@@ -821,3 +821,48 @@ def test_resident_session_projection_excludes_execution_storage_fields(
     assert "backend_binding" not in detail
     assert public["resident_id"] == resident_record["resident_id"]
     assert public["backend"] == "codex"
+
+
+def test_normalized_queue_and_promotion_own_separate_message_and_group_data():
+    item = {
+        "user_message_id": "next",
+        "input_message": {"message_id": "old", "content_parts": [{"text": "original"}]},
+        "mailbox_members": [{"user_message_id": "member", "input_message": {"text": "note"}}],
+    }
+    job = {"user_message_id": "current", "queue": [item], "business_ref": "previous"}
+    queued, = resident_execution_work.normalized_queue(job)
+    resident_execution_work.promote_queue_item(job, queued, [], "now")
+    assert job["input_message"]["message_id"] == "next"
+    assert "business_ref" not in job
+    assert item["input_message"]["message_id"] == "old"
+    job["input_message"]["content_parts"][0]["text"] = "active"
+    job["mailbox_members"][0]["input_message"]["text"] = "active"
+    assert queued["input_message"]["content_parts"][0]["text"] == "original"
+    assert queued["mailbox_members"][0]["input_message"]["text"] == "note"
+    queued["input_message"]["content_parts"].clear()
+    assert item["input_message"]["content_parts"] == [{"text": "original"}]
+
+
+def test_scheduler_projection_preserves_queued_values_only_until_dispatch():
+    project = resident_execution_work.execution_state_projection
+    scheduler = {"queue_position": "3", "cancel_requested": True, "dispatch_interval_remaining_seconds": -1}
+    queued = project({"status": "queued", "scheduler": scheduler})
+    assert queued["queue_position"] == 3
+    assert queued["dispatch_interval_remaining_seconds"] == 0
+    assert queued["queue_reason"] == "ready"
+    assert project({"status": "running", "scheduler": scheduler}) == {
+        "status": "running", "queue_reason": "", "cancel_requested": True,
+    }
+    assert project(None) == {}
+
+
+def test_counting_waiting_inputs_validates_ownership_without_cloning_payloads():
+    class Payload(dict):
+        def __deepcopy__(self, memo):
+            raise AssertionError("Counting messages should not copy attachments")
+
+    item = {"user_message_id": "waiting", "input_media": [Payload()]}
+    state = resident_execution_work.conversation_state
+    assert state({"queue": [item]}, intake_state="open")["queued_count"] == 1
+    with pytest.raises(ValueError, match="duplicate"):
+        state({"queue": [item, item]}, intake_state="open")

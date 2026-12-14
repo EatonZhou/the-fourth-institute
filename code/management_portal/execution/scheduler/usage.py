@@ -13,7 +13,7 @@ from ..usage.normalization import (
     merge_normalized_usage, normalize_token_usage, remaining_normalized_usage as remaining_normalized_usage,
 )
 from .changes import SchedulerChanges
-from .rows import ACTIVE_STATUSES, assert_owner, compact_json, json_object
+from .rows import compact_json, json_object, lock_claim
 
 
 TOKEN_USAGE_SCHEMA = "tfi.execution-token-usage"
@@ -101,19 +101,8 @@ class TokenUsage:
             return {"recorded": False, "duplicate": False}
         observed_at = str(occurred_at or execution_timestamp())
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot record token usage in state {row['status']}"
-                )
+            row = lock_claim(connection, execution_id, worker_id, claim_token, "record token usage",
+                             fields="request_json, usage_accounted_json")
             inserted = connection.execute(
                 '\n                INSERT INTO execution_token_usage_events (\n                    execution_id, event_id, occurred_at, usage_json\n                ) VALUES (%s, %s, %s, %s)\n                ON CONFLICT DO NOTHING\n                ',
                 (

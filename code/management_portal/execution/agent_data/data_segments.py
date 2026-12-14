@@ -229,6 +229,14 @@ def read_segments(
     return [found[item] for item in requested if item in found]
 
 
+def interactive_tool_facts_in(connection, segment_ids, execution_ids):
+    segments = read_segments(connection, segment_ids, allow_missing=True)
+    executions = connection.execute("""SELECT execution_id,status,provider_turn_id FROM executions
+        WHERE execution_id=ANY(%s)""", (list(execution_ids),)).fetchall() if execution_ids else []
+    return ({row["segment_id"]: row for row in segments},
+            {row["execution_id"]: dict(row) for row in executions})
+
+
 def existing_segment_ids(
     connection: Any,
     segment_ids: Sequence[str],

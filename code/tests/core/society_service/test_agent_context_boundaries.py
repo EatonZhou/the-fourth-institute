@@ -89,6 +89,33 @@ def test_child_context_uses_trace_boundaries_and_receipts_not_source_records():
     assert store.segment(one)['content']=='inherited'
 
 
+def test_legacy_context_reset_commits_with_restart_or_rolls_back():
+    """旧重启失败保留上下文，重放同一重启只产生一次边界。"""
+    from management_portal.execution.execution_lifecycle import reset_provider_context
+    from management_portal.society_service.resident.catalog import get_catalog
+
+    agent = 'resident_abcdef123456'
+    store = get_agent_data_store()
+    segment = store.put_segment(segment_type='model', content='keep', created_by_agent_id=agent)
+    store.append_agent_segments(agent, [segment], actor_ref='test')
+    db = get_catalog().state_store.database
+
+    def reset(connection):
+        return reset_provider_context(connection, agent, reset_at='2026-11-01T00:00:00Z', actor_ref='test')
+
+    with pytest.raises(RuntimeError, match='failed restart'):
+        with db.transaction() as connection:
+            reset(connection)
+            raise RuntimeError('failed restart')
+    assert [s['segment_id'] for s in store.agent_context_snapshot(agent)['segments']] == [segment]
+    operation = db.write(reset)
+    assert store.agent_context_snapshot(agent)['empty_context']
+    newer = store.put_segment(segment_type='model', content='after', created_by_agent_id=agent)
+    store.append_agent_segments(agent, [newer], actor_ref='test')
+    assert db.write(reset) == operation
+    assert [s['segment_id'] for s in store.agent_context_snapshot(agent)['segments']] == [newer]
+
+
 def test_historical_cutoff_precedes_a_later_fresh_session_reset():
     """按历史轮次截取的上下文不受之后 Provider 会话重置的影响"""
     from tests.support.live_trace_support import AGENT, _turn

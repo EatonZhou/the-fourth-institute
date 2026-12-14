@@ -292,7 +292,7 @@ def _finalize_applied_execution(
                 resident_execution_work.materialize_conversation_input(record, job)
             repository.set_input_state(resident_id, mid, "completed")
         now = resident_domain_common.now_iso()
-        queue = resident_execution_work.waiting_input_queue(job)
+        queue = resident_execution_work.normalized_queue(job)
         if queue:
             advanced = resident_execution_work.advance_waiting(job, queue, now, retain_continuation=True)
             record["session_state"] = session_state
@@ -355,7 +355,7 @@ def apply_cancelled_continuation(
             # Submission identity is not evidence of a Stop request. Provider
             # or infrastructure cancellation may have no recorded operator.
             str(job.get("stopped_by") or ""), job,
-            queue_continues=bool(resident_execution_work.waiting_input_queue(job)),
+            queue_continues=bool(resident_execution_work.normalized_queue(job)),
             backend_label=resident_backend.backend_label(record),
         )
         with resident_record_domain.state_lock(resident_id):
@@ -790,7 +790,7 @@ def _finish_compaction(resident_id, continuation_id, current_job, *, compact_upd
         ) or str(job.get("execution_id") or "") != str(current_job.get("execution_id") or ""):
             return False
         now = resident_domain_common.now_iso()
-        queue = resident_execution_work.waiting_input_queue(job)
+        queue = resident_execution_work.normalized_queue(job)
         if queue:
             advanced = resident_execution_work.advance_waiting(job, queue, now, retain_continuation=True)
             record["session_state"] = resident_record_domain.record_backend_session_state(record)
@@ -1823,8 +1823,8 @@ def _compact_inherited_resident_context(
             raise RuntimeError('初始化工作已变化')
         saved['initial_compaction_operation_id'] = operation_id
         resident_execution_work.write(current, saved)
-    from .initialization_credits import synchronize
-    synchronize(resident_domain_common.record_resident_id(record), job['execution_id'])
+        from .initialization_credits import apply_preparation
+        apply_preparation(current, saved)
     return resident_session_backend_domain.run_backend_session_operation(
         backend=backend,
         operation="compact",
@@ -2010,24 +2010,18 @@ def cancel_resident_execution_for_target(
     with resident_record_domain.state_lock(resident_id, transactional=False):
         if not record:
             raise KeyError("resident not found")
-        job = resident_execution_work.read(record)
-        if str(job.get("user_message_id") or "") != message_id:
+        current = resident_execution_work.read(record)
+        # A retry retains the message ID but owns a different execution.
+        if (current.get("user_message_id") != message_id
+                or current.get("execution_id") != control.get("execution_id")):
             raise ValueError("message is not the active Resident input")
-        if not resident_execution_work.is_active(job):
+        if not resident_execution_work.is_active(current):
             return resident_input_queue_domain.resident_operation_result(
-                resident_id,
-                cancellation_requested=False,
-                already_terminal=True,
+                resident_id, cancellation_requested=False, already_terminal=True,
             )
-        if resident_execution_work.is_self_stop_request(record, job):
-            raise RuntimeError(
-                "当前 Resident job 不能停止自己；请从 Portal 外部停止，或等待本轮运行结束"
-            )
-        current = job
-        cleared_queue: list[dict[str, Any]] = []
+        if resident_execution_work.is_self_stop_request(record, current):
+            raise RuntimeError("当前 Resident job 不能停止自己；请从 Portal 外部停止，或等待本轮运行结束")
         now = resident_domain_common.now_iso()
-        if not continue_queue:
-            cleared_queue = resident_execution_work.normalized_queue(current)
         current.setdefault("stop_requested_by", actor_id)
         current.setdefault("stop_requested_at", now)
         current["updated_at"] = now
@@ -2038,10 +2032,12 @@ def cancel_resident_execution_for_target(
             if not current.get("continuation_id"):
                 current.update(resident_execution_work.continuation_fields(record))
             held_continuation = str(current["continuation_id"])
-        if not continue_queue:
-            resident_input_queue_domain.withdraw_waiting_inputs(record, current, [item["user_message_id"] for item in cleared_queue], now)
-        else:
+        if continue_queue:
+            cleared_queue = []
             resident_execution_work.write(record, current)
+        else:
+            cleared_queue = resident_execution_work.normalized_queue(current)
+            resident_input_queue_domain.withdraw_waiting_inputs(record, current, cleared_queue, now)
         if submitted_id := resident_execution_work.submitted_execution_id(current):
             from ..lifecycle import notify_execution_cancellation
             notify_execution_cancellation(submitted_id, resident_execution_work.request_actor(current))

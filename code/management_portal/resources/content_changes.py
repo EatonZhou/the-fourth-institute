@@ -127,31 +127,42 @@ def _published(change, identity):
 
 def _settle_files(store, resource_id, *, expired_change=None):
     """Caller excludes every publisher for this identity. Recovery never writes a file."""
+    # The per-resource publication lock keeps the inode stable across the
+    # probe. Task leases and terminal decisions can still advance meanwhile.
+    with store.database.read() as conn:
+        rows = conn.execute(f"""SELECT payload FROM {task_table()} WHERE subject=%s AND kind=%s
+                                AND state IN {ACTIVE} ORDER BY created_at,task_id""",
+                            (resource_id, FILE_TASK)).fetchall()
+    if not rows:
+        return 0
+    decisions = []
+    for row in rows:
+        intent = row["payload"]
+        change = intent["change"]
+        try:
+            published = _published(change, intent["file_identity"])
+        except OSError:
+            if change["change_id"] != expired_change:
+                raise
+            published = False
+        decisions.append((change, published))
+
     recorded = 0
     with store.database.transaction() as conn:
-        table = task_table()
-        rows = conn.execute(f"""SELECT payload FROM {table} WHERE subject=%s AND kind=%s
-                                AND state IN {ACTIVE}
-                                ORDER BY created_at,task_id FOR UPDATE""", (resource_id, FILE_TASK)).fetchall()
-        for row in rows:
-            intent = row['payload']
-            change = intent['change']
-            try:
-                published = _published(change, intent['file_identity'])
-            except OSError:
-                if change['change_id'] != expired_change:
-                    raise
-                published = False
-            if published:
+        for change, published in decisions:
+            # A change ID names one immutable publication intent. Only the
+            # transaction that settles the still-open task may append a receipt.
+            settled = tasks.record(
+                conn, FILE_TASK, change["change_id"],
+                match=tasks.Match(subjects=[resource_id], actor=change["actor"], states=tasks.OPEN_STATES),
+                terminal="succeeded" if published else "failed",
+                values={"last_error": "" if published else "Prepared file publication not established",
+                        "result_ref": {"change_id": change["change_id"]} if published else {}},
+                remove={"payload": [("change", "before", "text"), ("change", "after", "text")]},
+            )
+            if settled and published:
                 store.append(change['execution_id'], change['actor'], change, connection=conn)
                 recorded += 1
-            # The inode lock excludes all publishers and reconcilers, including
-            # recovery after a process died between rename and acknowledgement.
-            # Commit the receipt and task terminal together before allowing reuse.
-            tasks.record(conn, FILE_TASK, change["change_id"], terminal="succeeded" if published else "failed",
-                         values={"last_error": "" if published else "Prepared file publication not established",
-                                 "result_ref": {"change_id": change["change_id"]} if published else {}},
-                         remove={"payload": [("change", "before", "text"), ("change", "after", "text")]})
     return recorded
 
 

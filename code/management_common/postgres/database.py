@@ -597,10 +597,12 @@ class PostgresDatabase(_PoolOwner):
         with ExitStack() as checkout:
             raw = checkout.enter_context(self._domain_checkout(autocommit=autocommit))
             with transaction_exit(raw, checkout.pop_all()):
-                yield from self._borrowed_connection(raw)
+                with self.using_connection(PostgresConnection(raw)) as connection:
+                    yield connection
 
-    def _borrowed_connection(self, raw) -> Iterator[PostgresConnection]:
-        connection = PostgresConnection(raw)
+    @contextmanager
+    def using_connection(self, connection: PostgresConnection) -> Iterator[PostgresConnection]:
+        """Run this owner's reads on a connection already scoped to its schema."""
         active = dict(_CURRENT_CONNECTIONS.get() or {})
         active[self.transaction_key] = connection
         token = _CURRENT_CONNECTIONS.set(active)

@@ -98,7 +98,7 @@ def remapped(before: CompiledScheme, after: CompiledScheme, limit: int) -> dict[
 def kept(before: CompiledScheme, after: CompiledScheme, store, *, limit: int, connection=None,
          budget: float = BUDGET, represents: Callable[[list[str]], Mapping[str, str]] | None = None) -> dict[str, Any]:
     """The report of a change that keeps the instance ``store`` holds: only the elements it moves change Auth."""
-    if not _moves(before, after):
+    if not instruction_moves(before, after):
         return _report(NEUTRAL, True, {"triples": 0, "principals": 0, "resources": 0},
                        {"triples": 0, "principals": 0, "resources": 0}, 0, [], remapped(before, after, limit))
     with store.read(connection) as connection:
@@ -107,7 +107,7 @@ def kept(before: CompiledScheme, after: CompiledScheme, store, *, limit: int, co
                    represents=represents)
 
 
-def _moves(before: CompiledScheme, after: CompiledScheme) -> list[tuple[str, Any, Any]]:
+def instruction_moves(before: CompiledScheme, after: CompiledScheme) -> list[tuple[str, Any, Any]]:
     """The A elements ``after`` places elsewhere: ``(instruction, old slot, new slot)``, by element."""
     old = {slot.element: slot for slots in before.instructions.values() for slot in slots}
     found = []
@@ -217,7 +217,7 @@ def compare(before: View, after: View, *, limit: int, budget: float = BUDGET,
     nothing here, as in decisions.
     """
     deadline = time.monotonic() + budget
-    moves = _moves(before.scheme, after.scheme)
+    moves = instruction_moves(before.scheme, after.scheme)
     moving = {slot.element for _name, _was, slot in moves}
     landing = _landing(before.scheme, after.scheme)
     # The A class nodes, and the instruction elements a row names itself; moved elements are compared on their own.

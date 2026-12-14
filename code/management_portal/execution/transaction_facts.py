@@ -6,6 +6,8 @@ projections. Locking operations retain the caller's connection through commit.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from management_common.portal.database import _database_schema
 
 
@@ -41,6 +43,136 @@ def message_business_refs():
                  JOIN "{schema}".agent_trace_ids a ON a.trace_sequence_id=p.sequence_id
                 WHERE p.business_ref IS NOT NULL AND p.message_id IS NOT NULL
                  )"""
+
+
+def _current_traces(connection, agent_ids):
+    from .agent_data.data_chat import ChatReads
+    from .chat import position_index
+
+    traces, behind = ChatReads.trace_revisions_in(connection, agent_ids)
+    for trace in sorted(behind):
+        position_index.bring_current(connection, trace)
+    return traces
+
+
+class RetryInputs:
+    """Read original input envelopes and admission facts on a single retry transaction."""
+
+    def __init__(self, connection):
+        from management_common.portal.database import portal_database
+        from .agent_data.data_chat import ChatReads
+        self.connection = connection
+        self.chat = ChatReads(portal_database(schema="agent"))
+        self._rounds = {}
+        self._shown = {}
+
+    @contextmanager
+    def _chat(self):
+        from .execution_lifecycle import _agent_transaction
+        with _agent_transaction(self.connection) as agent, self.chat.database.using_connection(agent):
+            yield self.chat
+
+    def chat_message(self, resident_id, mid):
+        key = resident_id, mid
+        if key not in self._shown:
+            with self._chat() as chat:
+                self._shown[key] = chat.chat_message(*key)
+        return self._shown[key]
+
+    def group_source_message(self, resident_id, mid):
+        with self._chat() as chat:
+            return chat.group_source_message(resident_id, mid)
+
+    def chat_message_ancestors(self, segment_id, mid):
+        with self._chat() as chat:
+            return chat.chat_message_ancestors(segment_id, mid)
+
+    def execution(self, execution_id):
+        from .execution_lifecycle import _agent_transaction
+        from .execution_inputs import read_in
+
+        if execution_id not in self._rounds:
+            with _agent_transaction(self.connection) as agent:
+                row = agent.execute("SELECT agent_id,status FROM executions WHERE execution_id=%s",
+                                    (execution_id,)).fetchone()
+                self._rounds[execution_id] = dict(row, inputs=read_in(agent, execution_id)) if row else None
+        return self._rounds[execution_id]
+
+    def latest_input_execution(self, agent_id, message_id):
+        from .execution_lifecycle import _agent_transaction
+        from .execution_inputs import latest_in
+
+        with _agent_transaction(self.connection) as agent:
+            return latest_in(agent, agent_id, message_id)
+
+
+def pending_tool_slots(connection, requests):
+    """Reconcile only interactive calls on the selected messages, within the caller's transaction."""
+    from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES, apply_tool_statuses
+    from .agent_data.data_chat import ChatReads, POSITION_METADATA, chat_floors
+    from .agent_data.data_segments import interactive_tool_facts_in
+    from .agent_data.record_values import in_batches
+    from .execution_lifecycle import _agent_transaction
+
+    with _agent_transaction(connection) as agent:
+        traces = _current_traces(agent, sorted({rid for rid, _ in requests}))
+        floors = chat_floors(agent, traces.values())
+        calls = []
+        selected = [(rid, mid, traces[rid]) for rid, mid in requests if rid in traces]
+        for chunk in in_batches(selected):
+            fields = f"position.message_id, position.ordinal, ({POSITION_METADATA})->'message' AS message"
+            for row in ChatReads.selected_rows_in(agent, chunk, fields):
+                rid, message = row["requested_owner"], row["message"] or {}
+                if row["ordinal"] <= floors.get(traces[rid], 0) or message.get("role") != "agent":
+                    continue
+                calls.extend((rid, row["message_id"], part) for part in message.get("parts", ())
+                             if part.get("type") == "tool_call" and part.get("tool_name") in INTERACTIVE_TOOL_NAMES)
+        segments, executions = interactive_tool_facts_in(
+            agent, [part.get(key) for _, _, part in calls for key in ("segment_id", "result_segment_id")],
+            sorted({part["execution_id"] for _, _, part in calls if part.get("execution_id")}),
+        )
+        apply_tool_statuses(((rid, part) for rid, _, part in calls), segments, executions)
+        return {(rid, mid, part["result_segment_id"]) for rid, mid, part in calls
+                if part.get("status", "pending") == "pending"}
+
+
+def chat_delivery(connection, agent_id, message_ids, *, settlement=False):
+    """Conversation event addresses and, at settlement, the same final choices as Chat.
+
+    Borrow the writer's physical transaction. No RPC, second checkout, body or
+    process cache participates in the decision to raise a durable alert.
+    """
+    from .execution_lifecycle import _agent_transaction
+    from .agent_data.data_chat_activity import delivery_headers_in
+    from .agent_data.data_chat_replies import ChatReplies
+
+    with _agent_transaction(connection) as agent:
+        traces = _current_traces(agent, [agent_id])
+        finals = {}
+        if settlement:
+            finals = ChatReplies.final_replies_in(agent, traces, {agent_id: message_ids}).get(agent_id, {})
+        replies = {mid for pair in finals.values() for mid in pair if mid}
+        shown, grouped = delivery_headers_in(agent, agent_id, traces.get(agent_id), message_ids, replies)
+        return finals, shown, grouped
+
+
+def chat_final_replies_many(connection, requests):
+    """Resolve a replay without leaving an already open write transaction."""
+    from .execution_lifecycle import _agent_transaction
+    from .agent_data.data_chat_replies import ChatReplies
+
+    with _agent_transaction(connection) as agent:
+        return ChatReplies.final_replies_in(agent, _current_traces(agent, list(requests)), requests)
+
+
+def input_work_states(connection, agent_id, message_ids):
+    """A nested input command must not wait on its own uncommitted work."""
+    from .execution_lifecycle import _agent_transaction
+    from .input.work_projection import _read_work_in
+
+    with _agent_transaction(connection) as agent:
+        trace = _current_traces(agent, [agent_id]).get(agent_id, "")
+        return _read_work_in(agent, agent_id, message_ids, trace=trace)
 
 
 def execution_input_work_states(connection, agent_id, execution_id):

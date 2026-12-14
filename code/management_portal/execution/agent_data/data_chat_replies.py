@@ -37,45 +37,50 @@ class ChatReplies:
         if not wanted:
             return {}
         traces = self.chat.chat_traces(list(wanted))
+        with self.database.read() as connection:
+            return self.final_replies_in(connection, traces, wanted)
+
+    @staticmethod
+    def final_replies_in(connection, traces, wanted):
+        """Resolve a batch on the caller's current trace projection."""
         owners = {trace: agent for agent, trace in traces.items()}
         pairs = [(trace, mid) for agent, trace in traces.items() for mid in wanted[agent]]
         replies = {}
-        with self.database.read() as connection:
-            for chunk in in_batches(pairs):
-                rows = connection.execute("""
-                    WITH requested AS MATERIALIZED (
-                        SELECT trace,sequence_key_of(trace) AS sequence_key,input
-                        FROM unnest(%s::text[],%s::text[]) q(trace,input)
-                    ), groups AS (
-                        SELECT DISTINCT ON (q.sequence_key,q.input) q.sequence_key,q.input,position.message_id
-                        FROM requested q JOIN chat_transform_sources src ON src.message_id=q.input
-                        JOIN segments target ON target.segment_key=src.target_segment_key
-                        JOIN chat_message_positions position ON position.source_key=position_key(target.segment_id)
-                        AND position.source_kind='segment' AND position.sequence_key=q.sequence_key
-                        WHERE position.message_id IS NOT NULL AND """ + SHOWN_KEY_POSITION + """
-                        ORDER BY q.sequence_key,q.input,position.ordinal DESC,position.source_key DESC
-                    )
-                    SELECT q.trace,q.input,choice.priority,reply.* FROM requested q
-                    LEFT JOIN groups g USING(sequence_key,input)
-                    CROSS JOIN LATERAL (VALUES (0,q.input),(1,g.message_id)) choice(priority,identity)
-                    CROSS JOIN (VALUES ('model'),('harness')) kind(segment_type)
-                    CROSS JOIN LATERAL (
-                        SELECT position.ordinal,position.segment_type,position.message_id
-                        FROM chat_message_positions position WHERE position.sequence_key=q.sequence_key
-                        AND position.reply_to=choice.identity AND position.reply_to IS NOT NULL
-                        AND position.segment_type=kind.segment_type AND position.reply_candidate
-                        AND """ + SHOWN_KEY_POSITION + """
-                        ORDER BY position.ordinal DESC LIMIT 1
-                    ) reply WHERE choice.identity IS NOT NULL
-                    ORDER BY q.trace,q.input,choice.priority,reply.ordinal DESC
-                    """, tuple(list(column) for column in zip(*chunk))).fetchall()
-                for (trace, mid), matches in groupby(rows, key=lambda row: (row["trace"], row["input"])):
-                    first = next(matches)
-                    latest = str(first["message_id"])
-                    answer = latest if first["segment_type"] == "model" else next((
-                        str(r["message_id"]) for r in matches
-                        if r["priority"] == first["priority"] and r["segment_type"] == "model"), "")
-                    replies.setdefault(owners[trace], {})[mid] = (answer, latest)
+        for chunk in in_batches(pairs):
+            rows = connection.execute("""
+                WITH requested AS MATERIALIZED (
+                    SELECT trace,sequence_key_of(trace) AS sequence_key,input
+                    FROM unnest(%s::text[],%s::text[]) q(trace,input)
+                ), groups AS (
+                    SELECT DISTINCT ON (q.sequence_key,q.input) q.sequence_key,q.input,position.message_id
+                    FROM requested q JOIN chat_transform_sources src ON src.message_id=q.input
+                    JOIN segments target ON target.segment_key=src.target_segment_key
+                    JOIN chat_message_positions position ON position.source_key=position_key(target.segment_id)
+                    AND position.source_kind='segment' AND position.sequence_key=q.sequence_key
+                    WHERE position.message_id IS NOT NULL AND """ + SHOWN_KEY_POSITION + """
+                    ORDER BY q.sequence_key,q.input,position.ordinal DESC,position.source_key DESC
+                )
+                SELECT q.trace,q.input,choice.priority,reply.* FROM requested q
+                LEFT JOIN groups g USING(sequence_key,input)
+                CROSS JOIN LATERAL (VALUES (0,q.input),(1,g.message_id)) choice(priority,identity)
+                CROSS JOIN (VALUES ('model'),('harness')) kind(segment_type)
+                CROSS JOIN LATERAL (
+                    SELECT position.ordinal,position.segment_type,position.message_id
+                    FROM chat_message_positions position WHERE position.sequence_key=q.sequence_key
+                    AND position.reply_to=choice.identity AND position.reply_to IS NOT NULL
+                    AND position.segment_type=kind.segment_type AND position.reply_candidate
+                    AND """ + SHOWN_KEY_POSITION + """
+                    ORDER BY position.ordinal DESC LIMIT 1
+                ) reply WHERE choice.identity IS NOT NULL
+                ORDER BY q.trace,q.input,choice.priority,reply.ordinal DESC
+                """, tuple(list(column) for column in zip(*chunk))).fetchall()
+            for (trace, mid), matches in groupby(rows, key=lambda row: (row["trace"], row["input"])):
+                first = next(matches)
+                latest = str(first["message_id"])
+                answer = latest if first["segment_type"] == "model" else next((
+                    str(r["message_id"]) for r in matches
+                    if r["priority"] == first["priority"] and r["segment_type"] == "model"), "")
+                replies.setdefault(owners[trace], {})[mid] = (answer, latest)
         return replies
 
     def chat_replies(

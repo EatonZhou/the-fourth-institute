@@ -80,8 +80,6 @@ class _SessionRestart:
     restart_id: str
     deferred: dict[str, Any]
     operation: str
-    requested_strategy: str
-    strategy: str
     intent: dict[str, Any]
     source: dict[str, Any]
     target: _RestartTarget
@@ -89,7 +87,6 @@ class _SessionRestart:
     source_binding: dict[str, Any]
     source_configuration: Any
     failed_input: dict[str, Any]
-    resume_message_id: str
     work: _ActiveWork
 
 
@@ -415,22 +412,14 @@ def restart_resident_session(
     target_runtime_settings = _target_runtime_settings(record, body, restart_target, actor_id)
     if body.get("target_account") and not portal_reason and not auto_recover:
         target_runtime_settings["account_selection"] = "fixed"
-    strategy, unbound_previous_session = _restart_strategy(
-        record, source, restart_target, requested_strategy,
-        automatic_handoff=portal_reason in {"quota_switch", "steward_quota_recovery"},
-    )
-    if admitted_strategy:
-        strategy = admitted_strategy
-    intent = _restart_intent(body, operation, source, restart_target, strategy, active_execution_policy)
-    failed_input = _failed_input_to_resume(record, body, intent, restart_target)
+    intent = _restart_intent(body, operation, source, restart_target, active_execution_policy)
+    failed_input = _failed_input_for_opt_out(record, body)
     pending = _pending_restart(resident_id, actor_id, record, intent)
     if pending:
         return pending
-    prepare_session = False
     work = _settle_active_work(
         record, target.resident_id, actor_id, body, source, restart_target, intent,
         active_execution_policy=active_execution_policy, portal_reason=portal_reason,
-        prepare_session=prepare_session,
     )
     if work.scheduled is not None:
         return work.scheduled
@@ -448,8 +437,6 @@ def restart_resident_session(
         restart_id=str(previous_restart['restart_id']) if deferred else f"restart_{secrets.token_hex(12)}",
         deferred=deferred,
         operation=operation,
-        requested_strategy=requested_strategy,
-        strategy=strategy,
         intent=intent,
         source=source,
         target=restart_target,
@@ -457,7 +444,6 @@ def restart_resident_session(
         source_binding=source_binding,
         source_configuration=source_configuration,
         failed_input=failed_input,
-        resume_message_id=str(failed_input.get("message_id") or "") if intent["resume_failed_input"] else "",
         work=work,
     )
     return _configure_session_target(restart)
@@ -610,25 +596,11 @@ def _unbound_previous_context(record: Mapping[str, Any], source: Mapping[str, An
     ))
 
 
-def _restart_strategy(
-    record: dict[str, Any],
-    source: Mapping[str, Any],
-    target: _RestartTarget,
-    requested_strategy: str,
-    *,
-    automatic_handoff: bool = False,
-) -> tuple[str, bool]:
-    """How context moves to the new session, and whether an unbound previous session holds work."""
-
-    return "preserve", False
-
-
 def _restart_intent(
     body: Mapping[str, Any],
     operation: str,
     source: Mapping[str, Any],
     target: _RestartTarget,
-    strategy: str,
     active_execution_policy: str,
 ) -> dict[str, Any]:
     """What the restart asks for; an unfinished restart with the same intent is the same restart."""
@@ -636,7 +608,7 @@ def _restart_intent(
     intent = {
         "operation": operation,
         "source_generation": source["generation"], "target_provider": target.provider,
-        "target_account": target.route, "context_strategy": strategy, "active_execution_policy": active_execution_policy,
+        "target_account": target.route, "context_strategy": "preserve", "active_execution_policy": active_execution_policy,
         "resume_failed_input": body.get("resume_failed_input", False),
         **({"credits_consent": copy.deepcopy(body["credits_consent"])} if body.get("credits_consent") else {}),
         **({"runtime_settings": {key: body[key] for key in SESSION_RESTART_SETTING_FIELDS if key in body}}
@@ -647,13 +619,13 @@ def _restart_intent(
     return intent
 
 
-def _failed_input_to_resume(
-    record: dict[str, Any], body: Mapping[str, Any], intent: Mapping[str, Any], target: _RestartTarget,
+def _failed_input_for_opt_out(
+    record: dict[str, Any], body: Mapping[str, Any],
 ) -> dict[str, Any]:
     from .work_recovery import latest_failed_input
     # An explicit opt-out must also suppress an older automatic recovery choice.
     # An omitted choice keeps the default non-retry path free of unrelated inputs.
-    if body.get("resume_failed_input") is False or intent["resume_failed_input"] and not target.same_route:
+    if body.get("resume_failed_input") is False:
         return latest_failed_input(record)
     return {}
 
@@ -683,7 +655,6 @@ def _settle_active_work(
     *,
     active_execution_policy: str,
     portal_reason: str,
-    prepare_session: bool,
 ) -> _ActiveWork:
     """Keep, move, wait for or cancel the active work, as the restart's policy and the work allow."""
 
@@ -703,8 +674,7 @@ def _settle_active_work(
     if active_execution_policy == "wait":
         candidate_execution_id = resident_execution_work.submitted_execution_id(current_job)
         can_preserve_queued_execution = (
-            not prepare_session
-            and not source["has_session"]
+            not source["has_session"]
             and target.source_provider == target.provider
             and bool(target.route)
             and bool(candidate_execution_id)
@@ -725,7 +695,6 @@ def _settle_active_work(
         from .deferred_restart import schedule
         return _ActiveWork(record, scheduled=schedule(
             record, actor_id, body, source, intent, portal_reason=portal_reason,
-            model_operation=prepare_session and intent["context_strategy"] in {"compact", "visible"},
         ))
     resident_execution_domain.request_resident_execution_cancellation(
         resident_id,
@@ -823,7 +792,7 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
             if restart.source_binding:
                 replacement = _detach_previous_session(current, restart.source_binding)
             resident_catalog.get_catalog().state_store.transaction(
-                lambda: _commit_session_configuration(current, state, restart)
+                lambda: _commit_session_configuration(current, restart)
             )
         except Exception:
             if replacement is not None:
@@ -838,7 +807,7 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
 
 
 def _configured_restart_state(restart: _SessionRestart) -> dict[str, Any]:
-    target, strategy = restart.target, restart.strategy
+    target = restart.target
     reassigned_execution_id = restart.work.reassigned_execution_id
     state = {
         "operation": restart.operation, "operation_id": restart.restart_id,
@@ -853,11 +822,11 @@ def _configured_restart_state(restart: _SessionRestart) -> dict[str, Any]:
         "target": {"provider": target.provider, "account_id": target.route},
         "provider": target.provider, "account_id": target.route,
         "previous_session_retained": restart.source["has_session"],
-        "context_strategy": strategy,
+        "context_strategy": restart.intent["context_strategy"],
         "active_execution_reassigned": bool(reassigned_execution_id),
         "execution_id": reassigned_execution_id,
         "configured_by": restart.actor_id, "configured_at": resident_domain_common.now_iso(),
-        "resume_message_id": restart.resume_message_id,
+        "resume_message_id": "",
         "resume_failed_input": restart.intent["resume_failed_input"],
         "failed_message_id": str(restart.failed_input.get("message_id") or ""),
     }
@@ -886,28 +855,13 @@ def _detach_previous_session(current: dict[str, Any], source_binding: dict[str, 
     return replacement
 
 
-def _commit_session_configuration(current: dict[str, Any], state: dict[str, Any], restart: _SessionRestart) -> None:
-    resident_id = restart.resident_id
-    resident_record_domain.save_resident_record(current, commit_configuration=True)
-    refreshed = current
+def _commit_session_configuration(current: dict[str, Any], restart: _SessionRestart) -> None:
     if restart.failed_input:
-        from .work_recovery import resume_after_restart, set_recovery_entry
-        if not restart.intent["resume_failed_input"]:
-            set_recovery_entry(current, str(restart.failed_input["message_id"]), disabled=True)
-            resident_record_domain.save_resident_record(current)
-        else:
-            resume_after_restart(current, state)
-            refreshed = resident_record_domain.find_resident(resident_id)
-            refreshed["session_restart"] = state
-            resident_record_domain.save_resident_record(refreshed)
-    if restart.intake_transition_id and refreshed.get("intake_transition_id") == restart.intake_transition_id:
-        resident_input_queue_domain.commit_resident_intake_state(refreshed, resident_state.INTAKE_OPEN)
-
-
-
-
-
-
+        from .work_recovery import set_recovery_entry
+        set_recovery_entry(current, str(restart.failed_input["message_id"]), disabled=True)
+    resident_record_domain.save_resident_record(current, commit_configuration=True)
+    if restart.intake_transition_id and current.get("intake_transition_id") == restart.intake_transition_id:
+        resident_input_queue_domain.commit_resident_intake_state(current, resident_state.INTAKE_OPEN)
 
 
 def resume_resident_session_restart(step: dict[str, Any]) -> None:
@@ -1032,7 +986,6 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
             )
             native_goal = current.get("codex_goal")
             if state["context_strategy"] == "fresh":
-                execution_port.reset_provider_context(resident_id, actor_ref=request.actor, reset_at=state["submitted_at"])
                 current.pop("context_compaction_policy", None)
                 current.pop("context_compaction_state", None)
             if isinstance(native_goal, dict) and native_goal.get("status") == "active":
@@ -1057,7 +1010,12 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
                 next_state["cancelled_reason"] = str(current_restart["cancelled_reason"])
         if failure:
             next_state["error"] = failure
-        def commit():
+
+        def commit(connection):
+            # Only already admitted legacy restarts can replace model context.
+            if not failure and not cancel_requested and state["context_strategy"] == "fresh":
+                from management_portal.execution.execution_lifecycle import reset_provider_context
+                reset_provider_context(connection, resident_id, actor_ref=request.actor, reset_at=state["submitted_at"])
             current["session_restart"] = next_state
             current["updated_at"] = resident_domain_common.now_iso()
             clear_policy = bool(step.get("quota_override") and current.get("credits_preparation_policy") == step["quota_override"])
@@ -1079,7 +1037,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
                     refreshed["session_restart"] = next_state
                     resident_record_domain.save_resident_record(refreshed)
         try:
-            resident_catalog.get_catalog().state_store.transaction(commit)
+            resident_catalog.get_catalog().state_store.database.write(commit)
         except Exception:
             if replacement is not None:
                 resident_backend.restore_replaced_session(step["record"], replacement)

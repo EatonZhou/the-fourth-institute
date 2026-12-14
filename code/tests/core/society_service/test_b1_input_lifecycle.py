@@ -86,11 +86,27 @@ def test_image_cleanup_preserves_active_unknown_and_recent_rounds(tmp_path, monk
     monkeypatch.setattr(resident_record_domain, 'sessions_path', lambda r: tmp_path)
     monkeypatch.setattr(resident_input_checkpoints, 'checkpoints', lambda r: [{'message_id': names[0]}])
     states = {names[0]: 'failed', names[1]: 'completed', names[2]: 'cancelled', names[3]: 'running'}
-    def state(rid, mid):
-        assert invariant_locks.lock_held()
-        return {'state': states[mid]}
-    monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: SimpleNamespace(input_state=state))
+    batches = []
+    def statuses(keys, *, fresh):
+        assert invariant_locks.lock_held() and fresh
+        batches.append({mid for _, mid in keys})
+        return {(rid, mid): {'state': states[mid]} for rid, mid in keys if mid in states}
+    monkeypatch.setattr(resident_conversation_stream, 'get_repository',
+                        lambda: SimpleNamespace(input_statuses_by_id=statuses))
+    scan, erase = type(tmp_path).iterdir, resident_media_domain.shutil.rmtree
+    def unlocked_scan(root):
+        assert not invariant_locks.lock_held()
+        return scan(root)
+    def unlocked_erase(*args, **kwargs):
+        assert not invariant_locks.lock_held()
+        return erase(*args, **kwargs)
+    monkeypatch.setattr(type(tmp_path), 'iterdir', unlocked_scan)
+    monkeypatch.setattr(resident_media_domain.shutil, 'rmtree', unlocked_erase)
+    preview = resident_media_domain.cleanup_expired_input_images(record, dry_run=True)
+    assert len(list((tmp_path / 'input_media').iterdir())) == len(names)
     removed = resident_media_domain.cleanup_expired_input_images(record)
+    assert set(preview) == set(removed)
+    assert batches == [set(names[1:])] * 2
     assert set(removed) == {names[1], names[2]}
     assert {p.name for p in (tmp_path / 'input_media').iterdir()} == {names[0], names[3], names[4]}
 
@@ -125,10 +141,8 @@ def test_image_cleanup_keeps_group_members_after_round_item_is_trimmed(tmp_path,
     (tmp_path / 'input_media' / message_id).mkdir(parents=True)
     monkeypatch.setattr(resident_record_domain, 'sessions_path', lambda r: tmp_path)
     monkeypatch.setattr(resident_input_checkpoints, 'checkpoints', lambda r: [{'message_id': 'group_1', 'kind': 'group', 'infos': [{'message_id': info_id}]}])
-    monkeypatch.setattr(resident_mailbox, 'members_of', lambda r, mid: [message_id])
-    monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: SimpleNamespace(
-        input_state=lambda *a: {'state': 'completed'},
-    ))
+    monkeypatch.setattr(resident_mailbox, 'members_of_many', lambda keys: {k: [message_id] for k in keys})
+    monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: pytest.fail('retained group'))
     assert resident_media_domain.cleanup_expired_input_images(record) == []
     assert (tmp_path / 'input_media' / message_id).is_dir()
     assert (tmp_path / 'input_media' / info_id).is_dir()

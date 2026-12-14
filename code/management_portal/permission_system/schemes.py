@@ -41,7 +41,7 @@ from .engine.store import Content, EntryConflict, ReadOnlyStore, Store, new_entr
 from .personal_ama import readonly_owners_of
 from .scheme import vocabulary
 from .scheme.compiler import SchemeError
-from .scheme.repository import SchemeConflict, SchemeNotFound, Schemes
+from .scheme.repository import SchemeConflict, SchemeNotFound, Schemes, source_digest
 
 DIFF_LIMIT, DIFF_MAX = 50, 500
 # The scheme editor's buttons; GetPermissionSystem reports whether the caller passes each.
@@ -213,7 +213,8 @@ def create_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *,
     if bool(source) == (rules is not None):
         raise ValueError("需要 source_scheme_id 或 rules 之一")
     if source:
-        document = dict(context.schemes.get(source)["rules"])
+        source_rules = context.schemes.get(source)["rules"]
+        document = dict(source_rules)
         document["scheme_id"] = scheme_id
         document["title"] = text(arguments, "title") or f"{document.get('title') or source} 副本"
     elif isinstance(rules, Mapping):
@@ -226,24 +227,28 @@ def create_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *,
             document[name] = text(arguments, name)
     if preview:
         return _checked(context, document)
-    facts = None if source else context.facts()
     store = context.store
+    origin = store.scoped(source) if source else None
+    # Discovery visits other owners. Never run it after creating the target.
+    facts = context.facts() if origin is None or origin.instance() is None else None
     with store.transaction() as connection:
+        if source and not context.schemes.builtin(source):
+            context.schemes.lock_scheme(source, connection)
         compiled = context.schemes.create(document, actor=actor, connection=connection)
         target = store.scoped(scheme_id)
-        if source:
+        if origin is not None:
             # The copy remembers its source's rules, so a change to them can be merged later (§5.11).
-            context.schemes.record_source(scheme_id, source, connection=connection)
-            origin = store.scoped(source)
+            if context.schemes.record_source(scheme_id, source, connection=connection) != source_digest(source_rules):
+                raise SchemeConflict(f"来源方案 {source} 的规则刚刚改变；请重新读取来源后再复制")
             saved = origin.instance(connection)
             if saved is not None:
                 origin.copy_to(connection, scheme_id)
                 target.set_instance(connection, saved["rules_digest"], origin.basis(connection))
                 report = {"nodes": len(target.nodes(connection)), "entries": target.count(connection)}
-            else:
-                facts = context.facts()
-        if facts is not None:
-            report = Instance(compiled, store).generate(facts, connection=connection)
+                return {"scheme_id": scheme_id, "version": 1, **report}
+        if facts is None:
+            raise SchemeConflict(f"来源方案 {source} 的实例刚刚改变；请重新读取来源后再复制")
+        report = Instance(compiled, store).generate(facts, connection=connection)
     return {"scheme_id": scheme_id, "version": 1, **report}
 
 
@@ -283,6 +288,28 @@ def regeneration_diff(context: Context, scheme_id: str, rules: Any, facts: list,
     return {"added": _listed([_content(item) for item in added], limit),
             "removed": _listed([_content(item, present[item]) for item in removed], limit),
             "lost_edits": _listed(lost, limit)}, auth
+
+
+def merge_owners(previous, rules, scoped, facts):
+    """Resolve personal AMA principals before locking a scheme for merge."""
+    from .facts import flatten
+    from .personal_ama import owners_of
+
+    if facts is None:
+        if not authdiff.instruction_moves(previous, rules):
+            return None
+        principals = scoped.under("P", previous.trees["P"].root)
+    else:
+        principals = (fact.id for fact in flatten(facts))
+    residents = {item for item in principals if item.startswith("resident_")}
+    owners = owners_of(residents)
+
+    def represents(principals):
+        if any(item.startswith("resident_") and item not in residents for item in principals):
+            raise SchemeConflict("权限主体刚刚改变；请重试合并")
+        return owners
+
+    return represents
 
 
 def update_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *, preview: bool = False) -> dict[str, Any]:
@@ -339,20 +366,25 @@ def update_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *,
                           represents=readonly_owners_of if preview else None)))
         if preview:
             return {**checked, "diff": diff, "auth_diff": auth, "regenerates": regenerate}
+    represents = merge_owners(previous, new, store.scoped(scheme_id), facts) if keeping else None
+    expected = context.expected()
     with store.transaction() as connection:
-        version = context.schemes.update(scheme_id, rules, expected_version=context.expected(), actor=actor,
-                                         connection=connection)
+        # Like startup merges, lock the scheme before its source and take
+        # instance locks before advancing the global permission version.
+        context.schemes.lock_scheme(scheme_id, connection, expected_version=expected)
         if merged and context.schemes.record_source(scheme_id, source["scheme_id"], connection=connection) != merged:
             raise SchemeConflict(f"来源方案 {source['scheme_id']} 的规则刚刚改变；请重新读取来源后再合并")
         if keeping:
             report = Instance(new, store).regenerate_keeping_edits(facts, previous, changes=True, auth_limit=limit,
-                                                                   connection=connection)
+                                                                   connection=connection, represents=represents)
             diff = _merge_diff(report, limit)
             kept = {name: report.pop(name) for name in kept}
             auth = report.pop("auth_diff")
             regenerated = {name: value for name, value in report.items() if name not in {"added", "removed"}}
         else:
             regenerated = Instance(new, store).generate(facts, connection=connection) if regenerate else None
+        version = context.schemes.update(scheme_id, rules, expected_version=expected, actor=actor,
+                                         connection=connection)
         if merged:
             context.schemes.record_merge(scheme_id, source["scheme_id"], from_digest=source["digest"], to_digest=merged,
                                          conflicts=[], merged_by=actor, auth_diff=auth, regenerated=regenerate,
@@ -399,7 +431,6 @@ def follow_release(schemes: Schemes, store: Store, scheme_id: str, facts: list, 
     the instance is on the rules already (another process applied them meanwhile).
     """
     from .facts import Instance
-    from .scheme.repository import source_digest
 
     rules = schemes.compiled(scheme_id, connection)
     to_digest = source_digest(rules.source)

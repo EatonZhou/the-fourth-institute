@@ -27,7 +27,7 @@ def delivered(resident_record, monkeypatch):
     class Service:
         def input_control(self, *_a, **_kw):
             assert not held(rid)
-            return {'status': 'delivered'}
+            return dict(status='delivered', execution_id=EID, control_id=_a[0])
     monkeypatch.setattr(queue.execution_port, 'service', lambda: Service())
     return rid, resident_record, resident_conversation_stream.get_repository()
 

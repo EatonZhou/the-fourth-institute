@@ -1613,99 +1613,52 @@ def cancel_resident_input(
     actor: str,
     message_id: str,
 ) -> dict[str, Any]:
-    resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=True)
-    if resident_input_scope.get(resident_id, message_id):
-        return _cancel_ungrouped_resident_input(resident_id, actor, message_id)
-    # A Family relay retains the original copy ID even after Mailbox merges.
-    # Resolve membership under the merge/split lock, including terminal guards:
-    # waiting members can be withdrawn individually; a delivered group is one
-    # immutable turn and stopping it must address that turn's actual input.
-    from . import mailbox as resident_mailbox
+    """Resolve one input under the same lock as merge, promotion and retry."""
+    _target(resident_id, actor)
+    isolated = bool(resident_input_scope.get(resident_id, message_id))
+
+    def owner(state):
+        # A queued receipt may already belong to an admitted execution.
+        # Consult the job, never the eventually published Chat snapshot.
+        if state["state"] not in {"queued", "running"}:
+            return None
+        group = state.get("grouped_into_message_id")
+        control = resident_execution_work.read_control(resident_id).get("state") or {}
+        if (control.get("user_message_id") == (group or message_id)
+                and not resident_execution_work.is_execution_held(control)):
+            return "execution", group or message_id
+        return "queue", message_id
+
     with resident_record_domain.state_lock(resident_id, transactional=False):
-        record = resident_record_domain.find_resident_for_admission(resident_id)
-        if not record:
-            raise KeyError("resident not found")
-        group_id = resident_mailbox.group_of(record, message_id)
-        if group_id:
-            state = _stored_resident_input_state(resident_id, message_id)
-            if state.get("state") not in {"queued", "running"}:
-                return {"resident_id": resident_id, "message_id": message_id,
-                        "already_terminal": True, "input_state": state}
-            job = resident_execution_work.read(record)
-            waiting = any(item.get("user_message_id") == group_id
-                          for item in resident_execution_work.normalized_queue(job))
-            if waiting:
-                result = cancel_resident_queue_item(resident_id, actor, message_id)
+        state = _stored_resident_input_state(resident_id, message_id)
+        for _ in range(3):
+            selected = owner(state)
+            if not selected:
+                result = {"already_terminal": True}
+                break
+            kind, target = selected
+            if isolated:
+                cancel = (resident_execution_domain.request_resident_execution_cancellation
+                          if kind == "execution" else resident_queue_control_domain.cancel_resident_queued_input)
             else:
-                result = cancel_resident_execution(resident_id, actor, group_id)
-            return {**dict(result), "message_id": message_id,
-                    "selected_message_id": message_id if waiting else group_id,
-                    "input_state": _stored_resident_input_state(resident_id, message_id)}
-        return _cancel_ungrouped_resident_input(resident_id, actor, message_id)
-
-
-def _cancel_ungrouped_resident_input(resident_id: str, actor: str, message_id: str) -> dict[str, Any]:
-    if resident_input_scope.get(resident_id, message_id):
-        for _attempt in range(3):
-            state = _stored_resident_input_state(resident_id, message_id)
-            if state["state"] not in {"queued", "running"}:
-                return {"resident_id": resident_id, "message_id": message_id, "input_state": state}
-            active = resident_conversation_stream.get_repository().state_snapshots([resident_id])[resident_id]["state"]
-            cancel = resident_execution_domain.request_resident_execution_cancellation if active.get("active_message_id") == message_id else resident_queue_control_domain.cancel_resident_queued_input
+                cancel = cancel_resident_execution if kind == "execution" else cancel_resident_queue_item
             try:
-                cancel(resident_id, actor, message_id)
-                return {"resident_id": resident_id, "message_id": message_id,
-                        "input_state": _stored_resident_input_state(resident_id, message_id)}
+                result = cancel(resident_id, actor, target)
             except (KeyError, ValueError):
                 refreshed = _stored_resident_input_state(resident_id, message_id)
-                if refreshed == state:
+                if owner(refreshed) == selected:
                     raise
-        raise RuntimeError("Resident input changed repeatedly during cancellation")
-    for _attempt in range(3):
-        input_state = _stored_resident_input_state(resident_id, message_id)
-        state = str(input_state.get("state") or "")
-        execution_owned = None
-        try:
-            if state == "queued":
-                control = resident_execution_work.read_control(resident_id).get("state") or {}
-                execution_owned = (
-                    str(control.get("user_message_id") or "") == str(message_id or "")
-                    and not resident_execution_work.is_execution_held(control)
-                )
-                cancel = cancel_resident_execution if execution_owned else cancel_resident_queue_item
-                result = cancel(
-                    resident_id,
-                    actor,
-                    message_id,
-                )
-            elif state == "running":
-                result = cancel_resident_execution(resident_id, actor, message_id)
-            else:
-                result = {"resident_id": resident_id, "message_id": message_id, "already_terminal": True}
-            return {
-                **dict(result),
-                "message_id": message_id,
-                "input_state": _stored_resident_input_state(resident_id, message_id),
-            }
-        except (KeyError, ValueError):
-            refreshed = _stored_resident_input_state(resident_id, message_id)
-            if str(refreshed.get("state") or "") == state:
-                if execution_owned is not None:
-                    current = resident_execution_work.read_control(resident_id).get("state") or {}
-                    owns_execution = (
-                        str(current.get("user_message_id") or "") == str(message_id or "")
-                        and not resident_execution_work.is_execution_held(current)
-                    )
-                    # Promotion need not change queued: the newly admitted
-                    # Execution may immediately wait for quota or capacity.
-                    # Retry only a changed owner, not an unchanged queue error.
-                    if owns_execution != execution_owned:
-                        continue
-                lost = _end_lost_input(resident_id, message_id)
-                if lost is None:
-                    raise
-                return {**lost, "input_state": _stored_resident_input_state(resident_id, message_id)}
-    raise RuntimeError("Resident input state kept changing during cancellation")
+                state = refreshed
+                continue
+            if state.get("grouped_into_message_id"):
+                result = {**result, "selected_message_id": target}
+            state = _stored_resident_input_state(resident_id, message_id)
+            break
+        else:
+            raise RuntimeError("Resident input owner kept changing during cancellation")
+    # An isolated caller sees only its own input, never the queue or controls.
+    return {**({} if isolated else result), "resident_id": resident_id,
+            "message_id": message_id, "input_state": state}
 
 
 def _end_lost_input(resident_id: str, message_id: str) -> dict[str, Any] | None:
@@ -1754,7 +1707,7 @@ def cancel_resident_queue_item(
     actor: str,
     message_id: str,
 ) -> dict[str, Any]:
-    resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
+    _target(resident_id, actor)
     if resident_input_scope.get(resident_id, message_id):
         return cancel_resident_input(resident_id, actor, message_id)
 
@@ -1780,31 +1733,17 @@ def cancel_resident_execution(
     *,
     continue_queue: bool = True,
 ) -> dict[str, Any]:
-    resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=True)
+    target = _target(resident_id, actor)
     if resident_input_scope.get(resident_id, message_id):
         return cancel_resident_input(resident_id, actor, message_id)
-
-    input_state = _stored_resident_input_state(resident_id, message_id)
-    if str(input_state.get("state") or "") not in {"queued", "running"}:
+    state = _stored_resident_input_state(resident_id, message_id, record=target.record)
+    if state["state"] not in {"queued", "running"}:
         raise ValueError("message is not the active Resident input")
-    control = dict(resident_execution_work.read_control(resident_id).get("state") or {})
-    if str(control.get("user_message_id") or "") != str(message_id or ""):
-        raise ValueError("message is not the active Resident input")
-    if (
-        str(input_state.get("state") or "") == "queued"
-        and resident_execution_work.is_execution_held(control)
-    ):
-        return cancel_resident_queue_item(resident_id, actor, message_id)
-    result = dict(
-        resident_execution_domain.request_resident_execution_cancellation(
-            resident_id,
-            actor,
-            message_id,
-            continue_queue=continue_queue,
-        )
+    result = resident_execution_domain.cancel_resident_execution_for_target(
+        target.resident_id, actor, message_id, continue_queue=continue_queue,
     )
     return _with_conversation_controls(
-        {**result, "message_id": str(message_id or "")}, resident_id, actor,
+        {**result, "message_id": message_id}, resident_id, actor, target=target,
     )
 
 

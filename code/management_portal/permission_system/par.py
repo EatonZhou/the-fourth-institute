@@ -19,7 +19,7 @@ from .engine.store import DEFAULT_SCHEME, Snapshot
 from .facts import Fact, Instance, fact_from_record, user_fact
 from .requests import RecordNotFound, Request, Unresolved, requests
 from .scheme.compiler import CompiledScheme
-from .scheme.repository import SchemeNotFound, Schemes, source_digest
+from .scheme.repository import SchemeConflict, SchemeNotFound, Schemes, source_digest
 
 PROMPT_RULE = ("权限按当前权限方案判定，只看你自己的权限，不借用消息发起者的权限（个人 AMA 的 Resident 按其主人判定）；"
                "需要当前输入发送方（User 或 Resident）持有的权限时，若本 Resident 已开启自动申请发送方权限开关，"
@@ -489,35 +489,54 @@ class PARPermissions:
         return reports
 
     def _follow(self, scheme_id: str, collect_facts: Callable[[], list], *, max_removed: int | None) -> dict[str, Any] | None:
-        from .schemes import DIFF_LIMIT
+        from .schemes import DIFF_LIMIT, merge_owners
         from .scheme.merge import merge
+
+        # Plan from committed reads. Both discovery and AMA ownership can
+        # call other owners, so finish them before taking any write lock.
+        base = self.schemes.source(scheme_id)
+        if not base or not base["outdated"] or not self.schemes.builtin(base["scheme_id"]):
+            return None
+        current = self.schemes.get(base["scheme_id"])["rules"]
+        to_digest = source_digest(current)
+        found = self.schemes.get(scheme_id)
+        merged, conflicts = merge(base["rules"], current, found["rules"])
+        previous = self.schemes.compile(found["rules"], saved=True)
+        rules = self.schemes.compile(merged)
+        scoped = self.store.scoped(scheme_id)
+        target = Instance(rules, self.store)
+        with scoped.read() as reader:
+            saved = scoped.instance(reader)
+            regenerate = saved is not None and saved["rules_digest"] != rules.rules_digest
+            # Incremental sync does not change the instance generation. Compare
+            # this scheme's placements and relations under the regeneration lock.
+            applied = target.applied_facts(reader) if regenerate else None
+        facts = collect_facts() if regenerate else None
+        represents = merge_owners(previous, rules, scoped, facts)
 
         with self.store.transaction() as connection:
             record = self.schemes.locked_source(scheme_id, connection)
-            if record is None or not self.schemes.builtin(record["scheme_id"]):
+            if record is None or record["scheme_id"] != base["scheme_id"]:
                 return None
-            current = self.schemes.get(record["scheme_id"], connection)["rules"]
-            to_digest = source_digest(current)
             if record["digest"] == to_digest:
                 return None  # another process merged it meanwhile
-            found = self.schemes.get(scheme_id, connection)
-            merged, conflicts = merge(record["rules"], current, found["rules"])
-            previous = self.schemes.compiled(scheme_id, connection)
-            rules = self.schemes.compile(merged)
+            if (record["digest"] != base["digest"] or found != self.schemes.get(scheme_id, connection)
+                    or saved != scoped.instance(connection)):
+                raise SchemeConflict("权限方案或实例刚刚改变；请重试合并")
             version = found["version"]
+            instance = None
+            if regenerate:
+                instance = target.regenerate_keeping_edits(
+                    facts, previous, max_removed=max_removed, auth_limit=DIFF_LIMIT, connection=connection,
+                    represents=represents, expected_facts=applied)
             if merged != found["rules"]:
                 version = self.schemes.update(scheme_id, merged, expected_version=version, actor="portal", connection=connection)
             self.schemes.record_source(scheme_id, record["scheme_id"], connection=connection)
-            saved = self.store.scoped(scheme_id).instance(connection)
-            instance = None
-            if saved is not None and saved["rules_digest"] != rules.rules_digest:
-                instance = Instance(rules, self.store).regenerate_keeping_edits(
-                    collect_facts(), previous, max_removed=max_removed, auth_limit=DIFF_LIMIT, connection=connection)
             unrestored = instance.pop("unrestored") if instance else []
             deleted_again = instance.pop("deleted_again") if instance else []
             # What the merge granted and took away (§5.12); the editor's last-merge panel shows it.
             auth_diff = instance.pop("auth_diff") if instance else authdiff.kept(
-                previous, rules, self.store.scoped(scheme_id), limit=DIFF_LIMIT, connection=connection)
+                previous, rules, scoped, limit=DIFF_LIMIT, connection=connection, represents=represents)
             self.schemes.record_merge(scheme_id, record["scheme_id"], from_digest=record["digest"], to_digest=to_digest,
                                       conflicts=conflicts, unrestored=unrestored, deleted_again=deleted_again,
                                       merged_by="portal", auth_diff=auth_diff, regenerated=instance is not None,

@@ -22,7 +22,8 @@ TRANSACTION_INTERFACES = {
     'management_portal.execution.transaction_facts': {
         'execution_facts', 'input_facts', 'handoff_facts', 'lock_execution_status',
         'has_chat_occurrence', 'admitted_inputs', 'appended_input_sources',
-        'execution_input_work_states', 'has_input_execution',
+        'execution_input_work_states', 'has_input_execution', 'input_work_states',
+        'chat_final_replies_many', 'chat_delivery', 'pending_tool_slots', 'RetryInputs',
     },
     'management_portal.resources.workspace.dependencies': {
         'require_active_workspaces',
@@ -106,6 +107,16 @@ def verb(method):
 # These are review sites, not proof of a remote hop. The selected service
 # can be local. Keep this independent of import graph and ownership metrics.
 DATABASE_SCOPES = {'transaction', 'atomic_transaction', 'writer', 'read_current', 'read_transaction', 'read'}
+STATE_SCOPES = {
+    'state_lock', 'resident_lock', 'resident_locks', 'resident_deletion_locks',
+    'resident_conversation_lock', 'protocol_scope', 'catalog_lock', 'advisory_lock',
+}
+GUARDED_SCOPES = DATABASE_SCOPES | STATE_SCOPES
+SERVICE_PORTS = (
+    'management_portal.society_service.domain_ports.execution_port.',
+    'management_portal.society_service.execution_client.',
+    'management_portal.society_service.resource_client.',
+)
 RPC_CLIENTS = {
     'management_common.service_rpc.exchange',
     'management_portal.hatg.isa_client.call',
@@ -114,6 +125,7 @@ RPC_CLIENTS = {
     'management_portal.hatg.socket_rpc.release_recovery_remote',
 }
 SERVICE_FACTORIES = {
+    'management_portal.execution.service_client.get_execution_service',
     'management_portal.resources.runtime.get_resource_service',
     'management_portal.society_service.service_access.get_society_service',
 }
@@ -253,7 +265,7 @@ class SourceVisitor(ast.NodeVisitor):
         for item in node.items:
             self.visit(item.context_expr)
             expr = item.context_expr
-            if isinstance(expr, ast.Call) and function_name(expr.func) in DATABASE_SCOPES:
+            if isinstance(expr, ast.Call) and function_name(expr.func) in GUARDED_SCOPES:
                 self.database_scope = (expr.lineno, function_name(expr.func))
             if name := spelling(item.optional_vars):
                 self.bindings[name] = self.qualified(item.context_expr)
@@ -269,10 +281,16 @@ class SourceVisitor(ast.NodeVisitor):
             factory = self.qualified(node.func.value.func)
             if factory in SERVICE_FACTORIES:
                 callee = f'{factory}().{node.func.attr}'
-        if name in RPC_CLIENTS or callee != name:
-            line, context = self.database_scope
-            self.index.transaction_calls.append(dict(module=self.module, line=node.lineno,
-                                                     context=context, context_line=line, callee=callee))
+        line, context = self.database_scope
+        if name in RPC_CLIENTS or callee != name or name.startswith(SERVICE_PORTS):
+            sites = self.index.transaction_calls
+        elif name in {'open', 'io.open', 'os.listdir', 'os.scandir', 'os.stat', 'os.walk'} or name.rsplit('.', 1)[-1] in {
+            'read_bytes', 'read_text', 'write_bytes', 'write_text', 'iterdir', 'rglob',
+        }:
+            sites = self.index.file_calls
+        else:
+            return
+        sites.append(dict(module=self.module, line=node.lineno, context=context, context_line=line, callee=callee))
 
     def visit_Call(self, node):
         loader = function_name(node.func)
@@ -345,6 +363,7 @@ class DependencyIndex:
         self.stores = {m for m in modules if storage_module(m)}
         self.referenced = set()
         self.transaction_calls = []
+        self.file_calls = []
         self.sites = defaultdict(set)
         self.injected = []
         self.agent_data_types = defaultdict(set)
@@ -484,7 +503,9 @@ def dependency_report(repo, *, module_name, import_cycles, instructions=None):
     return {'source': {'mode': mode, 'commit': repo.commit, 'sha256': digest.hexdigest(),
                        'modules': len(modules), 'non_package_modules': len(index.all_edges), 'errors': errors},
             'transaction_calls': sorted(index.transaction_calls, key=lambda row: (row['module'], row['line'])),
-            'counts': {'transaction_call_candidates': len(index.transaction_calls),
+            'file_calls': sorted(index.file_calls, key=lambda row: (row['module'], row['line'])),
+            'counts': {'guarded_file_candidates': len(index.file_calls),
+                       'transaction_call_candidates': len(index.transaction_calls),
                        'cross_owner_storage_groups': len(storage),
                        'storage_groups_with_writes': sum(bool(row['write_methods']) for row in storage),
                        'duplicate_http_routes': len(duplicate), 'unreferenced_candidates': len(unused),

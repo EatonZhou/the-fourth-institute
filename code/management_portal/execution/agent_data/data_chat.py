@@ -397,20 +397,25 @@ class ChatReads:
         return traces.copy()
 
     def _read_chat_traces(self, requested):
-        traces: dict[str, str] = {}
-        behind: list[str] = []
         with self.database.read() as connection:
-            for chunk in in_batches(requested):
-                for row in connection.execute(
-                    "SELECT agent.agent_id, s.sequence_id AS trace_sequence_id, "
-                    f"{chat_position_index.BEHIND} AS behind FROM agents agent "
-                    "JOIN sequences s ON s.sequence_key=agent.trace_sequence_key WHERE agent.agent_id=ANY(%s)", (list(chunk),),
-                ).fetchall():
-                    traces[str(row["agent_id"])] = str(row["trace_sequence_id"])
-                    if row["behind"]:
-                        behind.append(str(row["trace_sequence_id"]))
+            traces, behind = self.trace_revisions_in(connection, requested)
         self._bring_current(behind)
         return traces
+
+    @staticmethod
+    def trace_revisions_in(connection, requested):
+        traces: dict[str, str] = {}
+        behind: list[str] = []
+        for chunk in in_batches(requested):
+            for row in connection.execute(
+                "SELECT agent.agent_id, s.sequence_id AS trace_sequence_id, "
+                f"{chat_position_index.BEHIND} AS behind FROM agents agent "
+                "JOIN sequences s ON s.sequence_key=agent.trace_sequence_key WHERE agent.agent_id=ANY(%s)", (list(chunk),),
+            ).fetchall():
+                traces[str(row["agent_id"])] = str(row["trace_sequence_id"])
+                if row["behind"]:
+                    behind.append(str(row["trace_sequence_id"]))
+        return traces, behind
 
     def _chat_trace(self, agent_id: str) -> str:
         return self.chat_traces([agent_id]).get(str(agent_id), "")
@@ -883,17 +888,21 @@ class ChatReads:
         pairs = [(agent, message, traces[agent]) for agent, message in requested if agent in traces]
         for chunk in in_batches(pairs):
             with self.database.read() as connection:
-                # Each message's newest shown position.
-                rows = connection.execute(
-                    f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{fields} "
-                    "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
-                    "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
-                    "AND position.message_id=requested.message_id WHERE TRUE "
-                    f"AND {SHOWN_POSITION} "
-                    "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",
-                    tuple(list(column) for column in zip(*chunk)),
-                ).fetchall()
+                rows = self.selected_rows_in(connection, chunk, fields)
             yield rows
+
+    @staticmethod
+    def selected_rows_in(connection, chunk, fields):
+        # Each message's newest shown position.
+        return connection.execute(
+            f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{fields} "
+            "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
+            "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
+            "AND position.message_id=requested.message_id WHERE TRUE "
+            f"AND {SHOWN_POSITION} "
+            "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",
+            tuple(list(column) for column in zip(*chunk)),
+        ).fetchall()
 
     def group_source_message(self, agent_id: str, message_id: str) -> dict[str, Any] | None:
         """Read a consumed member for audit/requeue, never as a current Chat entry."""

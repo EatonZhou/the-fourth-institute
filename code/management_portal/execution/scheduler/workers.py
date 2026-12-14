@@ -11,7 +11,7 @@ from .changes import SchedulerChanges
 from .recovery import LeaseRecovery
 from .capacity import recover_dispatch_clock
 from ..recovery_checkpoint import checkpoint_resumable
-from .rows import ACTIVE_STATUSES, assert_owner, compact_json, handover_checkpoint, json_object, turn_kept_running
+from .rows import compact_json, handover_checkpoint, json_object, lock_claim, turn_kept_running
 
 
 class WorkerRegistry:
@@ -43,7 +43,14 @@ class WorkerRegistry:
             - self.worker_heartbeat_timeout_seconds
         )
         cursor = connection.execute(
-            "\n            DELETE FROM execution_workers\n            WHERE heartbeat_at < %s\n              AND worker_id NOT IN (\n                  SELECT owner_worker_id\n                  FROM executions\n                  WHERE status IN ('claimed', 'running')\n              )\n            ",
+            # Maintenance already owns expired executions. Never wait for
+            # their Worker (a heartbeat or handover can own it first).
+            """DELETE FROM execution_workers WHERE worker_id IN (
+                   SELECT worker_id FROM execution_workers
+                   WHERE heartbeat_at < %s AND worker_id NOT IN (
+                       SELECT owner_worker_id FROM executions WHERE status IN ('claimed', 'running')
+                   ) FOR UPDATE SKIP LOCKED
+               )""",
             (instant(cutoff),),
         )
         return max(0, int(cursor.rowcount or 0))
@@ -74,9 +81,12 @@ class WorkerRegistry:
             raise ValueError("invalid worker state")
         now = execution_timestamp()
         with self.changes.connect() as connection:
-            # A restarted Worker can take its predecessor's expired leases at once.
-            self.recovery.recover_expired(connection)
-            self._prune_stale_workers(connection)
+            # Registration can wait for this ID. Finish independent lease
+            # recovery first, releasing any Execution rows before that wait.
+            if self.recovery.recover_expired(connection):
+                connection.commit()
+            if self._prune_stale_workers(connection):
+                connection.commit()
             existing = connection.execute(
                 'SELECT build_id, state FROM execution_workers WHERE worker_id = %s FOR UPDATE',
                 (worker_id,),
@@ -212,15 +222,8 @@ class WorkerRegistry:
         self, execution_id: str, *, worker_id: str, claim_token: str,
     ) -> dict[str, Any]:
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id, claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                raise PermissionError("execution claim is no longer active")
+            row = lock_claim(connection, execution_id, worker_id, claim_token,
+                             fields="cancel_requested, checkpoint_json, request_json")
             if row["cancel_requested"]:
                 return {"ready": False, "cancel_requested": True}
             checkpoint = json_object(row["checkpoint_json"])
@@ -268,27 +271,25 @@ class WorkerRegistry:
                 connection.rollback()
                 raise RuntimeError("only a leaving worker can hand over claims")
             rows = connection.execute(
-                "\n                SELECT execution_id, status, checkpoint_json, cancel_requested,\n                       owner_worker_id, request_json\n                FROM executions\n                WHERE owner_worker_id = %s\n                  AND status IN ('claimed', 'running') FOR UPDATE\n                ",
+                "\n                SELECT execution_id, status, checkpoint_json, cancel_requested,\n                       owner_worker_id, request_json, usage_accounted_json\n                FROM executions\n                WHERE owner_worker_id = %s\n                  AND status IN ('claimed', 'running') FOR UPDATE\n                ",
                 (clean_worker_id,),
             ).fetchall()
             for row in rows:
                 execution_id = str(row["execution_id"])
                 checkpoint = json_object(row["checkpoint_json"])
-                if (
-                    str(row["status"]) != "claimed"
-                    and not checkpoint_resumable(checkpoint, json_object(row["request_json"]))
-                ):
+                resumable = checkpoint_resumable(checkpoint, json_object(row["request_json"]))
+                if row["status"] != "claimed" and not resumable:
                     blocked.append(execution_id)
                     continue
                 if bool(row["cancel_requested"]):
                     # The stopped Worker's Provider turn may still run.
                     if self.recovery.requeue_abandoned_provider_work(
-                        connection, row, cancelled_error="execution cancelled during worker handover",
+                        connection, row, checkpoint, cancelled_error="execution cancelled during worker handover",
                     ):
                         requeued.append(execution_id)
                         continue
-                    self.recovery.finalize_released_cancellation(
-                        connection, row,
+                    self.recovery.finish_released(
+                        connection, row, "cancelled",
                         error="execution cancelled during worker handover",
                         details={
                             "reason": "worker handover after cancellation",
@@ -296,7 +297,7 @@ class WorkerRegistry:
                         },
                     )
                     continue
-                if checkpoint_resumable(checkpoint, json_object(row["request_json"])):
+                if resumable:
                     checkpoint = handover_checkpoint(checkpoint, clean_worker_id)
                 connection.execute(
                     "\n                    UPDATE executions\n                    SET status = 'queued', owner_worker_id = '',\n                        claim_token = '', lease_expires_at = NULL, updated_at = %s,\n                        checkpoint_json = %s\n                    WHERE execution_id = %s AND owner_worker_id = %s\n                    ",

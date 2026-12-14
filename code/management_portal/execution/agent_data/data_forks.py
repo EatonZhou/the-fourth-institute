@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from management_common.canonical_json import canonical_json_digest
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from management_common.database.time import iso_time
@@ -153,18 +153,27 @@ class AgentForks:
                     and execution['agent_id'] == agent_id and execution['provider_session_ref'] == binding.get('provider_session_ref') else '',
                 'receipt': located_record(receipt['data_json']) if receipt else {}}
 
-    def promote_initialization_session(self, *, agent_id: str, candidate_agent_id: str,
-                                      binding_id: str, prepared_binding_id: str,
-                                      source_binding: Mapping[str, Any], segment_ids: list[str],
-                                      compaction_execution_id: str, initialization_id: str,
-                                      actor_ref: str) -> dict[str, Any]:
-        """Promote the binding and canonical compaction together; keep the old Session audit."""
+    def promote_initialization_session(self, *, agent_id: str, binding_id: str, initialization_id: str,
+                                       read_candidate: Callable, actor_ref: str) -> dict[str, Any]:
+        """Read the frozen candidate at commit, in work → trace → binding order."""
         operation_id = 'initialization_promoted:' + initialization_id
+
         def write(c: Any) -> dict[str, Any]:
+            attempt = read_candidate(c)
             trace_id = locked_trace(c, agent_id, actor_ref)
-            replay = c.execute('SELECT data_json FROM agent_operations WHERE operation_id=%s', (operation_id,)).fetchone()
+            replay = c.execute(
+                'SELECT data_json FROM agent_operations WHERE operation_id=%s AND agent_id=%s',
+                (operation_id, agent_id),
+            ).fetchone()
             if replay:
                 return located_record(replay['data_json'])
+            if not attempt:
+                raise ValueError('初始化恢复已被替换')
+            candidate_agent_id = attempt['candidate_agent_id']
+            prepared_binding_id = attempt['candidate_binding_id']
+            compaction_execution_id = attempt['execution_ids']['compact']
+            segment_ids = attempt['segment_ids']
+            source_binding = attempt['source_binding']
             c.execute('SELECT binding_id FROM provider_bindings WHERE binding_id=ANY(%s) ORDER BY binding_id FOR UPDATE',
                       ([binding_id, prepared_binding_id],)).fetchall()
             candidate = self.sessions.provider_binding(prepared_binding_id)

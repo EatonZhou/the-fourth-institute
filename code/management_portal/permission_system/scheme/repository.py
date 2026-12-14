@@ -307,11 +307,19 @@ class Schemes:
                 "SELECT merge_report FROM {s}.scheme_sources WHERE scheme_id=%s", (scheme_id,)).fetchone()
             return row["merge_report"] if row else None
 
+    def lock_scheme(self, scheme_id: str, connection, *, expected_version=None) -> None:
+        """Editors and release merges lock the scheme before source and instance rows."""
+        row = self.store.execute(connection, "SELECT version FROM {s}.schemes WHERE scheme_id=%s FOR UPDATE",
+                                 (scheme_id,)).fetchone()
+        if row is None or (expected_version is not None and row["version"] != expected_version):
+            self._conflict(connection, scheme_id, expected_version)
+
     def locked_source(self, scheme_id: str, connection) -> dict[str, Any] | None:
         """The source record of ``scheme_id`` locked until the caller's transaction ends: one merge at a time."""
-        row = self.store.execute(connection, "SELECT source_scheme_id, rules, digest FROM {s}.scheme_sources"
+        self.lock_scheme(scheme_id, connection)
+        row = self.store.execute(connection, "SELECT source_scheme_id, digest FROM {s}.scheme_sources"
                                              " WHERE scheme_id = %s AND source_scheme_id IS NOT NULL FOR UPDATE", (scheme_id,)).fetchone()
-        return None if row is None else {"scheme_id": row["source_scheme_id"], "rules": dict(row["rules"]), "digest": row["digest"]}
+        return None if row is None else {"scheme_id": row["source_scheme_id"], "digest": row["digest"]}
 
     def record_merge(self, scheme_id: str, source_id: str, *, from_digest: str, to_digest: str,
                      conflicts: list[dict[str, Any]], unrestored: list[dict[str, Any]], deleted_again: list[dict[str, Any]],

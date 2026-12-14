@@ -7,6 +7,7 @@ Mailbox views read Execution outcomes and admitted message references from Agent
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -20,30 +21,25 @@ REQUEUEABLE_STATES = frozenset({"cancelled", "failed"})
 PREVIEW_CHARS = 200
 
 
-def _restored_media(record: Mapping[str, Any], message_id: str, item: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The item's images; a copy cleaned up when the round ended is staged again from its source."""
+@dataclass(frozen=True)
+class _MissingImages:
+    directory: Path
+    media: list
 
-    media = [dict(part) for part in item.get("input_media") or [] if isinstance(part, Mapping)]
-    gone = [
-        index for index, part in enumerate(media)
-        if part.get("original_source") and not Path(str(part.get("source") or "")).is_file()
-    ]
-    if not gone:
-        return media
-    if any(not Path(str(media[index]["original_source"])).is_file() for index in gone):
-        raise MailboxConflict("这一轮的图片附件已经清理，不能放回队列；请重新发送这条消息")
-    from . import media_domain as resident_media_domain, record_domain as resident_record_domain
+    def stage(self, message_id):
+        from .media_domain import stage_resident_input_images
 
-    staged = resident_media_domain.stage_resident_input_images(
-        [{**part, "source": part["original_source"]} if index in gone else part for index, part in enumerate(media)],
-        resident_record_domain.sessions_path(dict(record)), message_id,
-    )
-    return [
-        {**part, "original_source": media[index].get("original_source") or part.get("original_source")}
-        for index, part in enumerate(staged)
-    ]
-
-
+        sources = []
+        for part in self.media:
+            source = part.get("original_source")
+            if source and not Path(part["source"]).is_file():
+                if not Path(source).is_file():
+                    raise MailboxConflict("这一轮的图片附件已经清理，不能放回队列；请重新发送这条消息")
+                part = {**part, "source": source}
+            sources.append(part)
+        staged = stage_resident_input_images(sources, self.directory, message_id)
+        return [{**new, "original_source": old.get("original_source") or new.get("original_source")}
+                for old, new in zip(self.media, staged, strict=True)]
 
 
 def _mailbox_input(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -101,8 +97,8 @@ def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], 
                 or value.get("activation_policy") == "attach_to_next"
                 or resident_input_scope.get(resident_id, message_id)):
             raise MailboxConflict(f"该输入不是可恢复的普通请求：{message_id}")
-        previous = repository.input_state(resident_id, message_id)
         if message_id != root_id:
+            previous = repository.input_state(resident_id, message_id)
             location = resident_execution_work.input_location(resident_id, message_id, job)
             group = resident_mailbox.group_of(record, message_id)
             error_group = (previous.get("error") or {}).get("grouped_into_message_id")
@@ -226,17 +222,6 @@ def _validate_recovery_infos(
     return copy.deepcopy(infos)
 
 
-def _prepare_requeued_input(record, job, item, waiting, now):
-    """Keep a real, intake-gated head, as ordinary accepted input does."""
-    from . import backend as resident_backend, record_domain as resident_record_domain
-
-    job[resident_state.INTAKE_FIELD] = resident_record_domain.resident_intake_state(record)
-    resident_execution_work.advance_waiting(job, [item, *waiting], now)
-    resident_execution_work.write(record, job)
-    record['session_state'] = resident_record_domain.record_backend_session_state(record)
-    record['last_error'] = ''
-
-
 def requeue(
     resident_id: str, actor: str, message_id: str, *,
     portal_reason: str = "", automatic: bool = False,
@@ -248,21 +233,38 @@ def requeue(
     recovery independently of that authorization.
     """
 
-    from ..family import facade as family_facade; from .. import invariant_locks
-    from . import access as resident_access, domain_common as resident_domain_common, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain
-    from . import backend as resident_backend
+    from . import input_queue_domain, record_domain
 
     organizer = resident_mailbox.organizer_id(actor)
-    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not bool(portal_reason))
+    target = record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not bool(portal_reason))
     message_id = str(message_id or "").strip()
     if not message_id:
         raise ValueError("message_id required")
-    repository = resident_conversation_stream.get_repository()
-    now = resident_domain_common.now_iso()
-    with (resident_record_domain.state_lock(target.resident_id, transactional=True),
-          invariant_locks.resident_conversation_lock(target.resident_id),
-          get_lineage_data_store().database.transaction()):
-        record = resident_record_domain.find_resident(target.resident_id)
+    def restore(prepared=None):
+        return _restore_round(target.resident_id, organizer, message_id, portal_reason, automatic, prepared)
+
+    ids = restore()
+    if isinstance(ids, _MissingImages):
+        # A retained checkpoint normally still owns its staged files. Only
+        # recovery of an older copy needs a second, fully validated attempt.
+        ids = restore((ids, ids.stage(message_id)))
+    return input_queue_domain.resident_operation_result(target.resident_id, message_id=message_id, message_ids=ids)
+
+
+def _restore_round(resident_id, organizer, message_id, portal_reason, automatic, prepared):
+    from ..family import facade as family_facade
+    from .. import invariant_locks
+    from . import access as resident_access, domain_common as resident_domain_common, record_domain as resident_record_domain
+    from . import backend as resident_backend
+
+    from management_portal.execution.transaction_facts import RetryInputs
+    store = get_lineage_data_store()
+    with (resident_record_domain.state_lock(resident_id),
+          invariant_locks.resident_conversation_lock(resident_id),
+          store.database.transaction() as connection):
+        repository = resident_conversation_stream.ResidentConversationRepository(store, RetryInputs(connection))
+        now = resident_domain_common.now_iso()
+        record = resident_record_domain.find_resident(resident_id)
         if not record:
             raise KeyError("resident not found")
         if not portal_reason and not resident_access.can_manage(record, organizer):
@@ -270,18 +272,18 @@ def requeue(
         if family_facade.is_facade(record):
             raise MailboxConflict("Family 门面不执行，没有可以放回的一轮")
         try:
-            previous = repository.input_state(target.resident_id, message_id)
+            previous = repository.input_state(resident_id, message_id)
         except KeyError as exc:
             raise MailboxConflict("这一轮的输入记录已不在，不能放回队列") from exc
         job = resident_execution_work.read(record)
         active = resident_execution_work.is_active(job)
-        if resident_execution_work.input_location(target.resident_id, message_id, job) is not None:
+        if resident_execution_work.input_location(resident_id, message_id, job) is not None:
             if (active and job.get("user_message_id") == message_id) or any(
                 item.get("user_message_id") == message_id for item in resident_execution_work.normalized_queue(job)
             ):
                 if not active and record.get("intake_open") is not False:
                     resident_execution_work.write(record, job)
-                return resident_input_queue_domain.resident_operation_result(target.resident_id, message_id=message_id, message_ids=[message_id])
+                return [message_id]
             raise MailboxConflict("这条消息已在等待或正在处理")
         entry = next((item for item in resident_input_checkpoints.checkpoints(record) if item.get("message_id") == message_id), None)
         if entry is None:
@@ -299,7 +301,11 @@ def requeue(
             }.get(status, f"这一轮的状态是 {status}，不能放回队列"))
         if automatic:
             from .work_recovery import MAX_RECOVERY_ATTEMPTS, recovery_entry, set_recovery_entry
-            attempts = int(recovery_entry(record, message_id).get("attempts") or 0)
+            # A scheduled recovery can arrive after a stop or a policy change.
+            recovery = recovery_entry(record, message_id)
+            if status != "failed" or recovery.get("disabled"):
+                raise MailboxConflict("仅允许自动恢复仍然失败且未禁用恢复的输入")
+            attempts = int(recovery.get("attempts") or 0)
             if attempts >= MAX_RECOVERY_ATTEMPTS:
                 raise MailboxConflict("同一输入已自动恢复两次；如需继续，请显式恢复原消息")
         if not isinstance(entry.get("item"), dict):
@@ -307,51 +313,55 @@ def requeue(
         item = resident_input_checkpoints.queue_item(entry["item"])
         if str(item.get("user_message_id") or "") != message_id:
             raise MailboxConflict("恢复检查点的输入身份不一致")
-        _validate_recovery_item(record, item, job)
-        infos = _validate_recovery_infos(record, entry, job)
+        _validate_recovery_item(record, item, job, repository=repository)
+        infos = _validate_recovery_infos(record, entry, job, repository=repository)
         # Only this recovery owner may mark a fresh reservation as an explicit
         # retry. Pre-reservation accepted orphans have no terminal predecessor.
-        predecessor = str(entry.get("execution_id") or item.pop('retry_of_execution_id', '') or '')
-        item.pop('retry_of_execution_id', None)
-        verified = _failed_predecessor(repository, target.resident_id, message_id, predecessor)
+        predecessor = item.pop("retry_of_execution_id", "")
+        predecessor = str(entry.get("execution_id") or predecessor or "")
+        verified = _failed_predecessor(repository, resident_id, message_id, predecessor)
         if verified:
             item['retry_of_execution_id'] = verified
-        item["user_message_id"] = message_id
-        item.pop("execution_id", None)
         item["enqueued_at"] = now
-        item["input_media"] = _restored_media(record, message_id, item)
+        media = [dict(part) for part in item.get("input_media") or [] if isinstance(part, Mapping)]
+        if prepared:
+            source, staged = prepared
+            if media != source.media or resident_record_domain.sessions_path(record) != source.directory:
+                raise MailboxConflict("恢复检查点的图片附件已变化")
+            media = staged
+        elif any(part.get("original_source") and not Path(part.get("source") or "").is_file() for part in media):
+            return _MissingImages(resident_record_domain.sessions_path(record), media)
+        item["input_media"] = media
         if resident_backend.record_session_id(record):
             # The Resident has a session now; the round no longer creates one.
             item.pop("bootstrap_session", None)
         members = [str(value["user_message_id"]) for value in item.get("mailbox_members") or []]
         for value in resident_execution_work.input_items(item):
-            repository.accept_user_message(target.resident_id, value["input_message"])
+            repository.accept_user_message(resident_id, value["input_message"])
         for reopened in [message_id, *members]:
-            repository.reopen_input(target.resident_id, reopened)
+            repository.reopen_input(resident_id, reopened)
         for info in infos:
-            repository.reopen_input(target.resident_id, info["message_id"])
-        resident_held_infos.restore(record, infos)
+            repository.reopen_input(resident_id, info["message_id"])
+        resident_held_infos.restore(record, infos, repository=repository)
         # Delete only the previous round's checkpoint. Reserving a new round
         # below captures its own original preparation in the same transaction.
         resident_input_checkpoints.forget(record, message_id)
+        waiting = [item, *resident_execution_work.normalized_queue(job)]
         if active:
-            queue = resident_execution_work.normalized_queue(job)
-            job["queue"] = [item, *queue]
-            job["updated_at"] = now
-            resident_execution_work.write(record, job)
+            job.update(queue=waiting, updated_at=now)
         else:
-            waiting = resident_execution_work.normalized_queue(job)
-            _prepare_requeued_input(record, job, item, waiting, now)
+            job[resident_state.INTAKE_FIELD] = resident_record_domain.resident_intake_state(record)
+            resident_execution_work.advance_waiting(job, waiting, now)
+        resident_execution_work.write(record, job)
+        if not active:
+            record["session_state"] = resident_record_domain.record_backend_session_state(record)
+            record["last_error"] = ""
         if automatic:
             set_recovery_entry(record, message_id, attempts=attempts + 1, recovered_by=organizer,
                                recovered_at=now, disabled=False)
         record["updated_at"] = now
         resident_record_domain.save_resident_record(record)
-    return resident_input_queue_domain.resident_operation_result(
-        target.resident_id,
-        message_id=message_id,
-        message_ids=[message_id, *[str(info["message_id"]) for info in infos]],
-    )
+    return [message_id, *(info["message_id"] for info in infos)]
 
 
 def _preview(message: Mapping[str, Any], fallback: str = "") -> str:

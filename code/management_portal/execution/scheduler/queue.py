@@ -161,16 +161,12 @@ class ExecutionQueue:
                     or row['cancel_requested'] or json_object(row['checkpoint_json'])
                     or request.get('service_type') != 'agent_session' or request.get('operation') != 'turn'):
                 return {"withdrawn": False, "execution_id": execution_id}
-            self.recovery.finalize_released_cancellation(
-                connection, row, error="unstarted execution handed off: " + operation_id,
+            self.recovery.finish_released(
+                connection, row, "cancelled", error="unstarted execution handed off: " + operation_id,
+                unstarted_handoff=receipt,
                 details={"actor": actor_principal(performed_by).id, "request_actor": actor,
                          "unstarted_handoff": receipt},
             )
-            result = json_object(connection.execute(
-                'SELECT result_json FROM executions WHERE execution_id=%s', (execution_id,),
-            ).fetchone()['result_json'])
-            connection.execute('UPDATE executions SET result_json=%s WHERE execution_id=%s',
-                               (compact_json({**result, "unstarted_handoff": receipt}), execution_id))
             execution_lifecycle.record_unstarted_handoff(
                 connection, agent_id=request['agent_id'], receipt=receipt,
                 performed_by=performed_by, at=execution_timestamp(),

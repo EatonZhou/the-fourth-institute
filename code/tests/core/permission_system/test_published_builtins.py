@@ -145,6 +145,115 @@ def test_jsonb_roundtrip_keeps_all_published_decision_shapes(database, monkeypat
         owner.require_current_declaration('ApplyLineageChanges')
 
 
+def _release_changed_entries(store):
+    released = repository.builtin_documents()
+    released["default"]["entries"] = [row for row in released["default"]["entries"]
+                                     if row["id"] != "everyone_manages_public"]
+    repository.install_published_builtins(released, store=store)
+
+
+def test_merge_collects_facts_without_blocking_another_merge(database):
+    from management_portal.permission_system.facts import user_fact
+
+    store = Store(database)
+    seed(store)
+    facts = [user_fact("reader")]
+    PARPermissions(store).regenerate(facts, "custom")
+    _release_changed_entries(store)
+    winner = []
+
+    def race():
+        with store.transaction() as conn:
+            row = store.execute(conn, "SELECT version FROM {s}.state FOR UPDATE SKIP LOCKED").fetchone()
+            source = store.execute(conn, "SELECT scheme_id FROM {s}.scheme_sources WHERE scheme_id='custom' "
+                                         "FOR UPDATE SKIP LOCKED").fetchone()
+            if row is None or source is None:
+                return False
+        winner.append(PARPermissions(Store(database)).follow_sources(lambda: facts))
+        return True
+
+    def collect():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(race).result(timeout=10)
+        return facts
+
+    report = PARPermissions(store).follow_sources(collect)
+    assert report == {}
+    assert len(winner) == 1 and winner[0]["custom"]["instance"] is not None
+    assert not PARPermissions(store).schemes.source("custom")["outdated"]
+
+
+def test_copy_missing_instance_collects_outside_write_and_keeps_a_concurrent_instance(database):
+    from management_portal.permission_system.facts import user_fact
+    from management_portal.permission_system.schemes import Context, create_scheme
+
+    store = Store(database)
+    schemes = seed(store)
+    owner = PARPermissions(store)
+
+    def collect():
+        assert database._current_connection() is None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(owner.regenerate, [user_fact("new_reader")], "custom").result(timeout=10)
+        return [user_fact("stale")]
+
+    context = Context(schemes, collect, lambda *_: True)
+    create_scheme(context, "author", {"scheme_id": "second", "source_scheme_id": "custom"})
+    assert set(store.scoped("second").paths("P", ["new_reader", "stale"])) == {"new_reader"}
+
+
+def test_stale_release_plan_keeps_editor_changes_and_retries(database, monkeypatch):
+    from management_portal.permission_system import personal_ama
+    from management_portal.permission_system.facts import Fact
+
+    store = Store(database)
+    seed(store)
+    facts = [Fact("resident", "resident_111111111111")]
+    PARPermissions(store).regenerate(facts, "custom")
+    _release_changed_entries(store)
+    owner = PARPermissions(store)
+    lookups = []
+
+    def owners(principals):
+        assert database._current_connection() is None
+        lookups.append(set(principals))
+        return {}
+
+    def edit():
+        found = owner.schemes.get("custom")
+        owner.schemes.update("custom", {**found["rules"], "title": "edited"},
+                             expected_version=found["version"], actor="author")
+        return facts
+
+    monkeypatch.setattr(personal_ama, "owners_of", owners)
+    assert "SchemeConflict" in owner.follow_sources(edit)["custom"]["error"]
+    assert owner.schemes.source("custom")["outdated"]
+    assert owner.follow_sources(lambda: facts)["custom"]["instance"] is not None
+    assert owner.schemes.get("custom")["rules"]["title"] == "edited"
+    assert lookups == [{"resident_111111111111"}] * 2
+
+
+def test_incremental_sync_during_discovery_cannot_be_erased_by_stale_facts(database):
+    from management_portal.permission_system.facts import Instance, user_fact
+
+    store = Store(database)
+    seed(store)
+    facts = [user_fact("reader")]
+    PARPermissions(store).regenerate(facts, "custom")
+    _release_changed_entries(store)
+    owner = PARPermissions(store)
+    latest = user_fact("arrived")
+
+    def stale():
+        Instance(owner.schemes.compiled("custom"), store).sync([latest])
+        return facts
+
+    assert "InstanceReplaced" in owner.follow_sources(stale)["custom"]["error"]
+    assert "arrived" in store.scoped("custom").paths("P", ["arrived"])
+    assert owner.schemes.source("custom")["outdated"]
+    assert owner.follow_sources(lambda: [*facts, latest])["custom"]["instance"] is not None
+
+
 def test_source_merge_failure_rolls_back_edits_and_retries(database, monkeypatch):
     from management_portal.permission_system.engine.model import Entry
     from management_portal.permission_system.facts import user_fact
@@ -155,9 +264,7 @@ def test_source_merge_failure_rolls_back_edits_and_retries(database, monkeypatch
     owner.regenerate(facts, 'custom')
     with store.scoped('custom').transaction() as con:
         store.scoped('custom').add(con, [Entry('hand_edit', 'permit', 'reader', '@viewer', '@operations', disabled=True)])
-    released = repository.builtin_documents()
-    released['default']['entries'] = [row for row in released['default']['entries'] if row['id'] != 'everyone_manages_public']
-    repository.install_published_builtins(released, store=store)
+    _release_changed_entries(store)
     restarted = PARPermissions(Store(database))
     before = snapshot(store)
     record = restarted.schemes.record_merge

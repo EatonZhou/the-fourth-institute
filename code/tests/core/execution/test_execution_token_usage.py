@@ -405,16 +405,20 @@ def test_a_cancellation_the_scheduler_finalizes_still_reports_the_counted_usage(
     scheduler.record_token_usage_delta(request.execution_id, event_id="request-0", usage={"last": {
         "inputTokens": 200_000, "cachedInputTokens": 190_000, "outputTokens": 500, "totalTokens": 200_500,
     }}, **owner)
+    # The next owner has claimed the saved result but has not started yet.
+    scheduler.checkpoint(request.execution_id, **owner, checkpoint={
+        "resumable": True, "provider_completed": True, "backend_session_id": "saved",
+    })
+    scheduler.requeue_claim(request.execution_id, **owner, reason="handover")
+    claim = scheduler.claim(worker_id=WORKER_ID, capabilities=["agent_session:codex"])
+    assert claim["execution"]["execution_id"] == request.execution_id
     scheduler.cancel(request.execution_id, actor="sample_admin", reason="stopped")
-    with scheduler.changes.lock, connect(scheduler) as connection:
-        row = connection.execute(
-            "SELECT * FROM executions WHERE execution_id = %s", (request.execution_id,),
-        ).fetchone()
-        scheduler.recovery.finalize_released_cancellation(connection, row, error="worker gone", details={})
-        connection.commit()
+    scheduler.set_worker_state(WORKER_ID, "draining")
+    assert scheduler.handover_worker(WORKER_ID)["requeued_execution_ids"] == []
 
     result = scheduler.snapshot(request.execution_id)["result"]
     assert result["status"] == "cancelled"
+    assert result["backend_session_id"] == "saved"
     assert result["accounted_usage"] == {
         "input_tokens": 200_000, "cached_input_tokens": 190_000, "output_tokens": 500, "total_tokens": 200_500,
     }

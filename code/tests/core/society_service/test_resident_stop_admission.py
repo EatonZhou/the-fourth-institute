@@ -389,3 +389,28 @@ def test_unwritten_command_notice_propagates_storage_failure(running, monkeypatc
     assert repo.agent_data.chat_message(rid, notice["message_id"]) is None
     delivered = repo.append_terminal_notice(rid, notice)
     assert delivered["content_parts"] == notice["content_parts"]
+
+
+def test_isolated_cancel_uses_actual_owner_before_chat_publication(running, monkeypatch):
+    from management_portal.society_service.resident import input_scope
+
+    record, repository = running
+    rid = record["resident_id"]
+    input_scope.register(resident_id=rid, message_id=MID, actor="CASE-A", profile={})
+    monkeypatch.setattr(repository, "state_snapshots", lambda *_: pytest.fail("stale Chat projection"))
+    receipt = resident_protocol.cancel_resident_input(rid, "CASE-A", MID)
+    assert set(receipt) == {"resident_id", "message_id", "input_state"}
+    assert resident_execution_work.read_control(rid)["state"]["stop_requested_at"]
+    lifecycle.notify_execution_cancellation.assert_called_once_with(EID, "CASE-A")
+
+
+def test_stop_and_clear_cannot_follow_a_retry_of_the_same_input(running, monkeypatch):
+    record, _ = running
+    rid = record["resident_id"]
+    newer = resident_execution_work.read(record)
+    older = {**newer, "execution_id": "execution-" + "0" * 24}
+    monkeypatch.setattr(resident_execution_work, "read_control", lambda _: {"state": older})
+    with pytest.raises(ValueError, match="active Resident input"):
+        resident_execution_domain.cancel_resident_execution_for_target(rid, "CASE-A", MID, continue_queue=False)
+    assert resident_execution_work.read(record) == newer
+    lifecycle.notify_execution_cancellation.assert_not_called()

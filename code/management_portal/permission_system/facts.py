@@ -270,7 +270,7 @@ class Instance(FactProjection):
 
     def regenerate_keeping_edits(self, facts: Iterable[Fact], previous: CompiledScheme, *, max_removed: int | None = None,
                                  changes: bool = False, auth_limit: int | None = None, dry_run: bool = False,
-                                 connection=None) -> dict[str, Any]:
+                                 connection=None, represents=None, expected_facts=None) -> dict[str, Any]:
         """Generate the instance from these rules, writing back what people did to the one ``previous`` gave (§5.11).
 
         Automatic merges and merges saved with ``source_digest`` both come here.
@@ -303,7 +303,7 @@ class Instance(FactProjection):
             self._lock(connection)
             present = self.store.contents(connection) if changes or auth_limit else {}
             was = View(previous, self.store.nodes(connection), present) if auth_limit else None
-            before.complete(facts, max_removed=max_removed, connection=connection)
+            before.complete(facts, max_removed=max_removed, connection=connection, expected_facts=expected_facts)
             baseline = before.generated(active.values(), self.creators(active))
             lasting = self.store.entries(connection, where="expires_at IS NULL")
             temporary = self.store.entries(connection, where="expires_at IS NOT NULL")
@@ -336,7 +336,8 @@ class Instance(FactProjection):
                 result["added"] = [(*item, after[item]) for item in sorted(after.keys() - present.keys())]
                 result["removed"] = [(*item, present[item]) for item in sorted(present.keys() - after.keys())]
             if auth_limit:
-                result["auth_diff"] = compare(was, View(self.scheme, self.store.nodes(connection), after), limit=auth_limit)
+                result["auth_diff"] = compare(was, View(self.scheme, self.store.nodes(connection), after),
+                                              limit=auth_limit, represents=represents)
         return result
 
     def preview_regeneration(self, facts: Iterable[Fact], previous: CompiledScheme, *, max_removed=None,
@@ -387,8 +388,13 @@ class Instance(FactProjection):
                                           represents=readonly_owners_of)
         return result
 
+    def applied_facts(self, connection):
+        """The scheme's current placements and relations, excluding editable grants."""
+        return self.store.nodes(connection), self.store.objects(connection)
+
     def complete(self, facts: Iterable[Fact], *, dry_run: bool = False, max_removed: int | None = None,
-                 rules_digest: str | None = None, preview: bool = False, connection=None) -> dict[str, Any]:
+                 rules_digest: str | None = None, preview: bool = False, connection=None,
+                 expected_facts=None) -> dict[str, Any]:
         """补齐: bring the saved instance up to date with ``facts``, keeping every row it already has.
 
         Objects new to the instance are placed and get the rows the rules give
@@ -412,8 +418,9 @@ class Instance(FactProjection):
                 saved = self.store.instance(connection)
                 if rules_digest is not None and (saved or {}).get("rules_digest") != rules_digest:
                     raise InstanceReplaced(f"方案 {self.scheme.scheme_id} 的实例已按其他规则重新生成，本次补齐未写入")
-            stored = self.store.nodes(connection)
-            known = self.store.objects(connection)
+            stored, known = self.applied_facts(connection)
+            if expected_facts is not None and (stored, known) != expected_facts:
+                raise InstanceReplaced(f"方案 {self.scheme.scheme_id} 在发现对象期间已同步新事实，请重试合并")
             new_nodes = [(tree, element, *place) for (tree, element), place in targets.items() if (tree, element) not in stored]
             moved = [(tree, element, *place) for (tree, element), place in targets.items()
                      if (tree, element) in stored and stored[(tree, element)] != place]

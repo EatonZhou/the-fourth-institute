@@ -139,56 +139,58 @@ class ProjectionService:
         return {"deleted": record["resource_id"]}
 
     def apply_update(self, app_id: str, payload: dict, actor: str) -> dict:
-        with self.lock(f"updates:{app_id}"):
-            current = self.store.get(app_id, actor)
-            self.store.require_write(current, actor)
-            revision = int(payload["expected_revision"])
-            if revision != current["revision"]:
-                raise ProjectionError("projection.conflict", "工作台已被更新，请刷新后重试", 409)
-            if "activate_builtin" in payload:
-                required = {"expected_revision", "activate_builtin", "previous_app_id"}
-                if not required <= set(payload) or set(payload) - required - {"builtin"} or payload["activate_builtin"] is not True:
-                    raise ProjectionError("projection.activation", "启用入口必须独立提交并提供原入口 ID")
-                name = payload.get("builtin", current.get("builtin"))
-                if not isinstance(name, str) or name not in builtins():
-                    raise ProjectionError("projection.builtin", "未知的内置工作台类型")
-                if "main" not in current["bindings"]:
-                    raise ProjectionError("projection.lineage_unbound", "启用业务入口前必须确认主 Lineage", 409)
-                self.check_bindings(current["bindings"], actor)
-                report = binding_validation.activation_report(
-                    {**current, "builtin": name}, actor, read_graph=bound_lineage_graph
-                )
-                if not report["ready"]:
-                    raise ProjectionError("projection.activation_incomplete", "业务迁移未完成：" + "；".join(issue["message"] for issue in report["issues"]), 409)
-                return self.store.activate_builtin(app_id, actor, previous_app_id=str(payload["previous_app_id"]), name=name)
-            if "published_revision" in payload:
-                if set(payload) != {"expected_revision", "published_revision"}:
-                    raise ProjectionError("projection.publication", "发布与修改页面定义须分别提交")
-                if type(payload["published_revision"]) is not int or payload["published_revision"] != revision:
-                    raise ProjectionError("projection.publication", "只能发布当前已保存的版本")
-                self.check_bindings(current["bindings"], actor)
-                return self.store.publish(app_id, actor, revision)
-            unknown = set(payload) - ({"expected_revision"} | DEFINITION_FIELDS)
-            if unknown:
-                raise ProjectionError(
-                    "projection.update_fields",
-                    "未知工作台更新字段：" + "、".join(sorted(unknown)),
-                )
-            if "project_ids" in payload:
-                from management_portal import permission_system
-                from management_portal.resources.providers.common import explicit_project_ids
+        # Binding checks and application builds can wait on other owners.
+        # Store compares the validated revision again in the committing write.
+        current = self.store.get(app_id, actor)
+        self.store.require_write(current, actor)
+        revision = int(payload["expected_revision"])
+        if revision != current["revision"]:
+            raise ProjectionError("projection.conflict", "工作台已被更新，请刷新后重试", 409)
+        if "activate_builtin" in payload:
+            required = {"expected_revision", "activate_builtin", "previous_app_id"}
+            if not required <= set(payload) or set(payload) - required - {"builtin"} or payload["activate_builtin"] is not True:
+                raise ProjectionError("projection.activation", "启用入口必须独立提交并提供原入口 ID")
+            name = payload.get("builtin", current.get("builtin"))
+            if not isinstance(name, str) or name not in builtins():
+                raise ProjectionError("projection.builtin", "未知的内置工作台类型")
+            if "main" not in current["bindings"]:
+                raise ProjectionError("projection.lineage_unbound", "启用业务入口前必须确认主 Lineage", 409)
+            self.check_bindings(current["bindings"], actor)
+            report = binding_validation.activation_report(
+                {**current, "builtin": name}, actor, read_graph=bound_lineage_graph
+            )
+            if not report["ready"]:
+                raise ProjectionError("projection.activation_incomplete", "业务迁移未完成：" + "；".join(issue["message"] for issue in report["issues"]), 409)
+            return self.store.activate_builtin(app_id, actor, previous_app_id=str(payload["previous_app_id"]),
+                                               name=name, expected_revision=revision)
+        if "published_revision" in payload:
+            if set(payload) != {"expected_revision", "published_revision"}:
+                raise ProjectionError("projection.publication", "发布与修改页面定义须分别提交")
+            if type(payload["published_revision"]) is not int or payload["published_revision"] != revision:
+                raise ProjectionError("projection.publication", "只能发布当前已保存的版本")
+            self.check_bindings(current["bindings"], actor)
+            return self.store.publish(app_id, actor, revision)
+        unknown = set(payload) - ({"expected_revision"} | DEFINITION_FIELDS)
+        if unknown:
+            raise ProjectionError(
+                "projection.update_fields",
+                "未知工作台更新字段：" + "、".join(sorted(unknown)),
+            )
+        if "project_ids" in payload:
+            from management_portal import permission_system
+            from management_portal.resources.providers.common import explicit_project_ids
 
-                projects = explicit_project_ids(payload["project_ids"], "Workbench")
-                allowed = permission_system.permitted_ids(actor, "UpdateProject", "project_id", projects)
-                if set(projects) - allowed:
-                    raise PermissionError("无权管理目标项目")
-                for project in projects:
-                    isa(actor, "GetProject", {"project_id": project})
-                payload = {**payload, "project_ids": projects}
+            projects = explicit_project_ids(payload["project_ids"], "Workbench")
+            allowed = permission_system.permitted_ids(actor, "UpdateProject", "project_id", projects)
+            if set(projects) - allowed:
+                raise PermissionError("无权管理目标项目")
+            for project in projects:
+                isa(actor, "GetProject", {"project_id": project})
+            payload = {**payload, "project_ids": projects}
+        if "bindings" in payload:
             prepared = self.store.updated_manifest(current, payload)
-            if "bindings" in payload:
-                self.check_binding_changes(current["bindings"], prepared["bindings"], actor)
-            return self.store.update(app_id, payload, actor, revision)
+            self.check_binding_changes(current["bindings"], prepared["bindings"], actor)
+        return self.store.update(app_id, payload, actor, revision)
 
     def summary(self, app: dict, *, builtin_entries: dict | None = None) -> dict:
         if builtin_entries is None:

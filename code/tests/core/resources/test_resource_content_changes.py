@@ -122,6 +122,40 @@ def test_failed_receipt_publication_recovers_once_from_prepared_inode(receipt_st
     assert [(c["change_id"], c["after"]["text"]) for c in changes] == [(key, "committed")]
 
 
+def test_file_verification_releases_task_row_and_respects_concurrent_terminal(receipt_store, tmp_path, monkeypatch):
+    path = tmp_path / "new.md"
+    path.write_text("")
+    original = content_changes._published
+    observed = []
+
+    def finish_elsewhere(key):
+        with content_changes.tasks.database().transaction() as conn:
+            row = conn.execute("SELECT task_id FROM tasks WHERE kind=%s AND task_id=%s FOR UPDATE SKIP LOCKED",
+                               (content_changes.FILE_TASK, key)).fetchone()
+            if row:
+                content_changes.tasks.record(conn, content_changes.FILE_TASK, key, terminal="failed",
+                                             values={"last_error": "concurrent settlement"})
+            return bool(row)
+
+    def inspect(change, identity):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            observed.append(pool.submit(finish_elsewhere, change["change_id"]).result(timeout=5))
+        return original(change, identity)
+
+    monkeypatch.setattr(content_changes, "_published", inspect)
+    with execution_scope("execution-one"), capture_content_changes(actor=ACTOR, resource_id=KNOWLEDGE_ID) as capture:
+        with content_changes.file_change_batch(KNOWLEDGE_ID):
+            record_text_change(KNOWLEDGE_ID, path, "", "committed")
+            knowledge_backend._write_text_atomic(path, "committed")
+    assert observed == [True]
+    assert capture["errors"] == capture["recorded"] == 0
+    assert not receipt_store.for_execution("execution-one", ACTOR)
+    with content_changes.tasks.database().read() as conn:
+        row = conn.execute("SELECT state,last_error FROM tasks WHERE kind=%s AND subject=%s",
+                           (content_changes.FILE_TASK, KNOWLEDGE_ID)).fetchone()
+        assert (row["state"], row["last_error"]) == ("failed", "concurrent settlement")
+
+
 def test_resource_receipts_become_replayable_chat_artifact_and_review(receipt_store, resident_record, monkeypatch):
     """资源回执生成可重放会话产物并限制评审归属"""
     resident_id = resident_record["resident_id"]

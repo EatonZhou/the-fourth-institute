@@ -224,6 +224,30 @@ def test_release_batch_does_not_reenqueue_invalidated_child(tmp_path):
     assert len(store.queue.status()) == 1 and not locations(store)
 
 
+def test_orphan_scan_rechecks_ownership_before_cleanup(tmp_path, monkeypatch):
+    from management_portal.features.test_framework.records import RunRecords, RunCoordinator
+
+    records = RunRecords(tmp_path / 'records.json')
+    root = tmp_path / 'artifacts'
+    run_id = records.create({}, 'test')['run_id']
+    index = records._read_index()
+    records._write_index([])
+    target = root / run_id
+    target.mkdir(parents=True)
+    manager = object.__new__(RunCoordinator)
+    manager.records, manager.run_root = records, root
+    scan = type(root).iterdir
+
+    def publish_while_scanning(path):
+        yield from scan(path)
+        if path == root:
+            records._write_index(index)
+
+    monkeypatch.setattr(type(root), 'iterdir', publish_while_scanning)
+    assert manager.remove_orphan_artifacts() == []
+    assert target.exists()
+
+
 def test_remove_generated_invalidates_nested_artifact(tmp_path):
     from management_common.file.retention import remove_generated
     store = RetentionStore()

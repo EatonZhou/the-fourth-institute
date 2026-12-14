@@ -19,6 +19,27 @@ from management_portal.resources.registry_store import get_registry_store
 
 
 
+def test_project_link_check_uses_owner_transaction_and_rolls_back_missing_target(monkeypatch, tmp_path):
+    _, store = setup_project(monkeypatch, tmp_path)
+    database = get_registry_store().database
+    snapshot = database.readonly_snapshot
+    nested = []
+
+    def observe():
+        if store.database._current_connection() is not None:
+            nested.append(True)
+        return snapshot()
+
+    monkeypatch.setattr(database, "readonly_snapshot", observe)
+    store.update(APP, {"project_ids": ["Other"]}, "alice", 1)
+    with pytest.raises(ProjectionError) as failure:
+        store.update(APP, {"project_ids": ["Missing"]}, "alice", 2)
+    assert failure.value.code == "projection.project_not_found"
+    current = store.get(APP, "alice")
+    assert (current["revision"], current["project_ids"]) == (2, ["Other"])
+    assert not nested
+
+
 def test_pathless_workbench_and_all_versions_commit_with_project(monkeypatch, tmp_path):
     _, store = setup_project(monkeypatch, tmp_path)
     store.publish(APP, 'alice', 1)

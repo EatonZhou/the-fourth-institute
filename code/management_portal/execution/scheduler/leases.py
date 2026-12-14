@@ -12,7 +12,7 @@ from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SchedulerChanges
 from .recovery import LeaseRecovery
 from ..recovery_checkpoint import checkpoint_resumable
-from .rows import ACTIVE_STATUSES, assert_owner, compact_json, handover_checkpoint, json_object, turn_kept_running
+from .rows import compact_json, handover_checkpoint, json_object, lock_claim, turn_kept_running
 from .usage import TokenUsage, merge_normalized_usage, remaining_normalized_usage
 from .views import SchedulerViews
 
@@ -43,71 +43,32 @@ class Leases:
         retry_after_seconds: float = 0,
     ) -> dict[str, Any]:
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if str(row["status"]) not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise PermissionError("execution claim is no longer active")
-            # The owner is releasing its claim. Cancellation must win in this
-            # transaction: a cancelled queued execution cannot be claimed again.
-            if bool(row["cancel_requested"]):
-                if turn_kept_running(json_object(row["checkpoint_json"])) and self.recovery.requeue_abandoned_provider_work(
-                    connection, row, cancelled_error="execution cancelled during worker handover",
-                ):
-                    # The handover left the turn running: a Worker stops it first.
-                    connection.commit()
-                    self.changes.notify("control")
-                    return self.views.snapshot(execution_id)
-                self.recovery.finalize_released_cancellation(
-                    connection, row,
-                    error="execution cancelled before recovery requeue",
-                    details={
-                        "reason": "recovery requeue after cancellation",
-                        "previous_worker_id": worker_id,
-                    },
-                )
-                connection.commit()
-                self.changes.notify("control")
-                return self.views.snapshot(execution_id)
+            row = lock_claim(connection, execution_id, worker_id, claim_token,
+                             fields="execution_id, cancel_requested, checkpoint_json, request_json, usage_accounted_json")
             checkpoint = json_object(row["checkpoint_json"])
-            if not checkpoint_resumable(checkpoint, json_object(row["request_json"])):
-                connection.rollback()
-                raise RuntimeError(
-                    "execution has no resumable checkpoint"
+            if row["cancel_requested"]:
+                # Cancellation wins. A live handover turn still needs a Worker to interrupt it.
+                if not (turn_kept_running(checkpoint) and self.recovery.requeue_abandoned_provider_work(
+                    connection, row, checkpoint, cancelled_error="execution cancelled during worker handover",
+                )):
+                    self.recovery.finish_released(
+                        connection, row, "cancelled", error="execution cancelled before recovery requeue",
+                        details={"reason": "recovery requeue after cancellation", "previous_worker_id": worker_id},
+                    )
+            else:
+                if not checkpoint_resumable(checkpoint, json_object(row["request_json"])):
+                    raise RuntimeError("execution has no resumable checkpoint")
+                delay = max(0.0, min(3600.0, float(retry_after_seconds or 0)))
+                connection.execute(
+                    """UPDATE executions SET status = 'queued', owner_worker_id = '', claim_token = '',
+                           lease_expires_at = NULL, available_at = %s, updated_at = %s
+                       WHERE execution_id = %s AND owner_worker_id = %s AND claim_token = %s""",
+                    (instant(time.time() + delay), execution_timestamp(), execution_id, worker_id, claim_token),
                 )
-            connection.execute(
-                "\n                UPDATE executions\n                SET status = 'queued', owner_worker_id = '', claim_token = '',\n                    lease_expires_at = NULL, available_at = %s, updated_at = %s\n                WHERE execution_id = %s AND owner_worker_id = %s\n                  AND claim_token = %s\n                ",
-                (
-                    instant(time.time() + max(
-                        0.0,
-                        min(3600.0, float(retry_after_seconds or 0)),
-                    )),
-                    execution_timestamp(),
-                    execution_id,
-                    worker_id,
-                    claim_token,
-                ),
-            )
-            self.changes.event(
-                connection,
-                execution_id,
-                "requeued",
-                {
+                self.changes.event(connection, execution_id, "requeued", {
                     "reason": str(reason or "provider recovery deferred"),
-                    "previous_worker_id": worker_id,
-                    "checkpoint": checkpoint,
-                    "retry_after_seconds": max(
-                        0.0,
-                        min(3600.0, float(retry_after_seconds or 0)),
-                    ),
-                },
-            )
+                    "previous_worker_id": worker_id, "checkpoint": checkpoint, "retry_after_seconds": delay,
+                })
             connection.commit()
         self.changes.notify("control")
         return self.views.snapshot(execution_id)
@@ -120,14 +81,7 @@ class Leases:
         claim_token: str,
     ) -> dict[str, Any]:
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
+            row = lock_claim(connection, execution_id, worker_id, claim_token, "start execution")
             if row["status"] == "claimed":
                 connection.execute(
                     "\n                    UPDATE executions\n                    SET status = 'running', updated_at = %s\n                    WHERE execution_id = %s\n                    ",
@@ -138,11 +92,6 @@ class Leases:
                     execution_id,
                     "started",
                     {"worker_id": worker_id},
-                )
-            elif row["status"] != "running":
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot start execution in state {row['status']}"
                 )
             connection.commit()
         return self.views.snapshot(execution_id)
@@ -157,35 +106,22 @@ class Leases:
     ) -> dict[str, Any]:
         duration = max(15, int(lease_seconds or self.default_lease_seconds))
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    # Only ownership and state: request_json alone is often hundreds of KB,
-                    # and this runs for every streamed event / heartbeat.
-                    'SELECT execution_id, actor, status, owner_worker_id, claim_token, cancel_requested FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot heartbeat execution in state {row['status']}"
-                )
-            reported_at = time.time()
-            expiry = instant(reported_at + duration)
-            heartbeat = instant(reported_at)
+            # Handover also locks Worker before Execution. A fenced claim
+            # rolls the registration update back with the rest of this transaction.
+            heartbeat = instant(time.time())
             connection.execute(
-                """
-                WITH renewed AS (
-                    UPDATE executions SET lease_expires_at = %s
-                    WHERE execution_id = %s AND lease_expires_at IS DISTINCT FROM %s
-                )
-                UPDATE execution_workers
-                SET heartbeat_at = %s, updated_at = GREATEST(updated_at, %s)
-                WHERE worker_id = %s AND heartbeat_at < %s
-                """,
-                (expiry, execution_id, expiry, heartbeat, execution_timestamp(), worker_id, heartbeat),
+                """UPDATE execution_workers
+                   SET heartbeat_at = %s, updated_at = GREATEST(updated_at, %s)
+                   WHERE worker_id = %s AND heartbeat_at < %s""",
+                (heartbeat, execution_timestamp(), worker_id, heartbeat),
+            )
+            row = lock_claim(connection, execution_id, worker_id, claim_token, "heartbeat execution",
+                             fields="cancel_requested")
+            expiry = instant(time.time() + duration)
+            connection.execute(
+                """UPDATE executions SET lease_expires_at = %s
+                   WHERE execution_id = %s AND lease_expires_at IS DISTINCT FROM %s""",
+                (expiry, execution_id, expiry),
             )
             connection.commit()
         return {"cancel_requested": bool(row["cancel_requested"])}
@@ -203,29 +139,13 @@ class Leases:
         if not str(event_type or "").strip():
             raise ValueError("execution event type is required")
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    # Only ownership and state: request_json alone is often hundreds of KB,
-                    # and this runs for every streamed event / heartbeat.
-                    'SELECT execution_id, actor, status, owner_worker_id, claim_token, cancel_requested FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot append event in state {row['status']}"
-                )
+            row = lock_claim(connection, execution_id, worker_id, claim_token, "append event",
+                             fields="actor, provider_event" if provider_event_number else "actor")
             scope = {"actor": str(row["actor"]), "status": str(row["status"])}
             if provider_event_number:
                 # The Worker waits for delivery before advancing the counter. One
                 # watermark survives a service replacement, regardless of turn length.
-                saved = connection.execute(
-                    "SELECT provider_event FROM executions WHERE execution_id=%s", (execution_id,),
-                ).fetchone()
-                receipt = saved["provider_event"] or {}
+                receipt = row["provider_event"] or {}
                 digest = hashlib.sha256(compact_json(details or {}).encode()).hexdigest()
                 if receipt.get("claim_token") == claim_token:
                     if provider_event_number < receipt["number"]:
@@ -261,22 +181,9 @@ class Leases:
         if not payload:
             raise ValueError("execution checkpoint is required")
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    """SELECT status, owner_worker_id, claim_token,
-                              checkpoint_json->'worker_handover' AS worker_handover,
-                              request_json->>'provider' AS request_provider
-                       FROM executions WHERE execution_id = %s FOR UPDATE""",
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot checkpoint execution in state {row['status']}"
-                )
+            row = lock_claim(connection, execution_id, worker_id, claim_token, "checkpoint execution",
+                             fields="checkpoint_json->'worker_handover' AS worker_handover, "
+                                    "request_json->>'provider' AS request_provider")
             previous_handover = row["worker_handover"]
             if (
                 isinstance(previous_handover, dict)
@@ -324,19 +231,8 @@ class Leases:
         if not route_id:
             raise ValueError("backend route id is required")
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot reassign capacity in state {row['status']}"
-                )
+            row = lock_claim(connection, execution_id, worker_id, claim_token, "reassign capacity",
+                             fields="request_json")
             request_payload = json_object(row["request_json"])
             if (
                 str(request_payload.get("service_type") or "")
@@ -404,26 +300,12 @@ class Leases:
         worker_id: str,
         claim_token: str,
     ) -> dict[str, Any]:
-        result.to_payload()
+        payload = result.to_payload()
         with self.changes.connect() as connection:
-            row = assert_owner(
-                connection.execute(
-                    'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
-                    (result.execution_id,),
-                ).fetchone(),
-                worker_id=worker_id,
-                claim_token=claim_token,
-            )
-            if row["status"] not in ACTIVE_STATUSES:
-                connection.rollback()
-                raise RuntimeError(
-                    f"cannot finish execution in state {row['status']}"
-                )
+            row = lock_claim(connection, result.execution_id, worker_id, claim_token, "finish execution",
+                             fields="cancel_requested, checkpoint_json, request_json, usage_accounted, usage_accounted_json")
             status = "cancelled" if bool(row["cancel_requested"]) else result.status
-            payload = {
-                **result.to_payload(),
-                "status": status,
-            }
+            payload["status"] = status
             checkpoint = json_object(row["checkpoint_json"])
             if isinstance(checkpoint.get("abandoned"), dict) and not payload.get("backend_session_id"):
                 # Ended for a lost Worker: name its session, as ending it in place did.

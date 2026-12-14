@@ -217,7 +217,7 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(
     job = resident_execution_work.read(resident_record)
     if queued:
         assert result["input_state"]["state"] == "queued"
-        waiting = resident_execution_work.waiting_input_queue(job)
+        waiting = resident_execution_work.normalized_queue(job)
         job = resident_execution_work.promote_queue_item(job, waiting[0], [], "2026-10-13T10:00:00Z")
         resident_execution_work.write(resident_record, job)
     prepared = resident_execution_domain._prepare_resident_prompt(resident_record, job)

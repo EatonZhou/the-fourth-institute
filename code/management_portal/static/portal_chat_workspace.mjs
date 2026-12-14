@@ -2611,7 +2611,8 @@ export default (function () {
         });
         this.protocol = stagedProtocol;
         this.pendingProtocol = null;
-        this.pendingSnapshot = stagedProtocol.snapshot?.() || stagedSnapshot || loadedSnapshot || null;
+        // applyDetail reads the installed protocol once, including pending submissions.
+        this.pendingSnapshot = stagedSnapshot || loadedSnapshot || null;
         this.applyDetail(detail && typeof detail === "object" ? detail : {});
         if (loadedSnapshot?.cache_restored) {
           this.workspace.controller.restoreReadingPosition(this.readingPositions.get(readingKey(target)));
@@ -2756,7 +2757,6 @@ export default (function () {
       this.workspace.applyContract(chatContract, { messageProjectionKey: key });
       this.questions.render(snapshot);
       this.confirmSubmittedDraft(snapshot);
-      this.refreshPendingTurnStopCapability();
       this.readObserver.update(snapshot);
       this.options.onDetail?.(this.detail, this, update);
       this.syncActions();
@@ -2788,7 +2788,7 @@ export default (function () {
         this.questions.render(snapshot);
       }
       this.workspace.confirmSubmittedMessages([incoming.message_id]);
-      this.refreshPendingTurnStopCapability();
+      this.refreshPendingTurnStopCapability(snapshot);
       this.readObserver.update(snapshot);
       this.options.onDetail?.(this.detail, this, update);
       this.syncActions();
@@ -2815,7 +2815,6 @@ export default (function () {
         const chatContract = this.projectContract(contract, detail, null, null);
         this.detail = { ...detail, chat_workspace: chatContract };
         this.workspace.applyContract(chatContract);
-        this.refreshPendingTurnStopCapability();
       }
       this.options.onDetail?.(this.detail, this, null);
       this.syncActions();
@@ -3073,10 +3072,10 @@ export default (function () {
       return stopping || protocolCanStop || Boolean(this.pendingTurnForTarget());
     }
 
-    refreshPendingTurnStopCapability() {
+    refreshPendingTurnStopCapability(snapshot = this.snapshot()) {
       const composer = this.workspace?.state?.composer;
       if (!this.workspace?.state?.contract || !composer) return;
-      const canStop = this.pendingTurnStopCapability(composer, this.protocol?.snapshot?.() || this.pendingSnapshot);
+      const canStop = this.pendingTurnStopCapability(composer, snapshot);
       if (Boolean(composer.can_stop) === canStop) {
         this.workspace.updateControls();
         return;

@@ -15,6 +15,11 @@ from management_common.terminal_status import TERMINAL_STATUSES
 
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import backend as resident_backend, conversation_stream as resident_conversation_stream, input_checkpoints as resident_input_checkpoints, lineage as resident_lineage, state as resident_state
 from . import finalization_retry
+from management_common.execution.resident_work import (
+    outcome, is_active,
+    has_completion_continuation as has_completion_continuation,
+    matches_continuation as matches_continuation,
+)
 from . import message_contract as resident_message_contract
 from ..domain_ports import execution_port, resident_domain_port
 from ..state_store import get_lineage_data_store
@@ -38,17 +43,6 @@ def key(
     exact_resident_id = resident_lineage.resident_id(record)
     identity_contract.validate_id(exact_resident_id, "resident")
     return f"resident:{exact_resident_id}"
-
-
-def outcome(job: Mapping[str, object]) -> str:
-    return str(job.get("outcome") or "").strip().lower()
-
-
-def is_active(job: Mapping[str, object]) -> bool:
-    return bool(str(job.get("execution_id") or "").strip()) and not (
-        outcome(job) in TERMINAL_OUTCOMES
-        or str(job.get("finished_at") or "").strip()
-    )
 
 
 def submitted_execution_id(job: Mapping[str, object]) -> str:
@@ -94,21 +88,10 @@ def advance_waiting(job, queue, timestamp, *, retain_continuation=False):
     return False
 
 
-def replace_waiting_queue(job, queue, timestamp):
-    job["queue"] = queue
-
-
 def can_preserve_for_session_restart(job: Mapping[str, object]) -> bool:
     """A concrete original input can migrate until Execution admission."""
     return bool(job.get("execution_id") and job.get("user_message_id")
                 and (is_execution_held(job) or not submitted_execution_id(job)))
-
-
-def has_completion_continuation(job: Mapping[str, object]) -> bool:
-    return bool(
-        is_active(job)
-        and str(job.get("continuation_id") or "").strip()
-    )
 
 
 def completion_applied(job: Mapping[str, object]) -> bool:
@@ -119,17 +102,6 @@ def completion_applied(job: Mapping[str, object]) -> bool:
         str(job.get("completion_applied_at") or "").strip()
         and applied_execution_id
         and applied_execution_id == submitted_execution_id(job)
-    )
-
-
-def matches_continuation(
-    job: Mapping[str, object],
-    continuation_id: str,
-) -> bool:
-    return (
-        str(job.get("continuation_id") or "")
-        == str(continuation_id or "")
-        and has_completion_continuation(job)
     )
 
 
@@ -337,7 +309,7 @@ def public_queue(
         "resident_id": resident_id,
         "items": [
             _conversation_queue_item(repository, resident_id, item)
-            for item in public_waiting_queue(job)
+            for item in normalized_queue(job)
         ],
         **({"receiving": [
             _conversation_queue_item(repository, resident_id, item)
@@ -352,72 +324,35 @@ def conversation_state(
     intake_state: str,
     snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    active_job = dict(job or {})
-    queued_count = len(public_waiting_queue(active_job))
-    retry = active_job.get("finalization_retry") or {}
-    if is_active(active_job) and retry.get("opened_at"):
-        return {
-            "work_state": "finalization_failed",
-            "error": retry["error"],
-            "active_message_id": str(active_job.get("user_message_id") or ""),
-            "queued_count": queued_count,
-            "intake_state": resident_state.normalize_intake_state(intake_state),
-        }
-    execution_state = (
-        public_execution_state(active_job, snapshot=snapshot)
-        if isinstance(snapshot, Mapping) and active_job
-        else {}
-    )
-    # Provider completion precedes Resident result delivery. Only the durable
-    # Resident job may end the public lifecycle, after its reply/error is saved.
-    if (
-        not active_job
-        or not is_active(active_job)
-        or completion_applied(active_job)
-    ):
-        return {
-            "work_state": "queued" if queued_count else "idle",
-            "active_message_id": "",
-            "queued_count": queued_count,
-            "intake_state": resident_state.normalize_intake_state(intake_state),
-        }
-    if is_execution_held(active_job):
-        return {
-            "work_state": "queued",
-            "active_message_id": "",
-            "queued_count": queued_count,
-            "intake_state": resident_state.normalize_intake_state(intake_state),
-        }
-    elif not submitted_execution_id(active_job):
-        execution_state = {"status": "submitting", "queue_reason": ""}
-    elif active_job.get("execution_terminal_status") in TERMINAL_STATUSES:
-        # The bound execution has ended. A late snapshot (or a missing one
-        # during recovery) must not announce another start before delivery.
-        execution_state = {**execution_state, "status": active_job["execution_terminal_status"]}
-    elif not execution_state:
-        # A binding is a submission receipt, not evidence that a worker began.
-        execution_state = {"status": "submitting", "queue_reason": ""}
-    status = str(execution_state.get("status") or "").lower()
+    active_job = job or {}
+    queued_count = len(_checked_queue(active_job))
     state = {
-        "work_state": (
-            "stopping"
-            if (
-                bool(str(active_job.get("stop_requested_at") or "").strip())
-                or bool(execution_state.get("cancel_requested"))
-            )
-            else
-            "queued"
-            if status in {"held", "submitting", "queued"} and not active_job.get("execution_continuation")
-            else "running"
-        ),
-        "active_message_id": str(active_job.get("user_message_id") or ""),
         "queued_count": queued_count,
         "intake_state": resident_state.normalize_intake_state(intake_state),
+        "active_message_id": str(active_job.get("user_message_id") or ""),
     }
-    # A Stop remains pending until its exact execution is acknowledged, but
-    # it supersedes startup/capacity phases in the public state contract.
-    if state["work_state"] == "stopping":
-        return state
+    active = bool(active_job) and is_active(active_job)
+    retry = active_job.get("finalization_retry") or {}
+    if active and retry.get("opened_at"):
+        return dict(state, work_state="finalization_failed", error=retry["error"])
+    # Only Resident delivery ends the lifecycle, even when the provider already finished.
+    if not active or completion_applied(active_job):
+        return dict(state, work_state="queued" if queued_count else "idle", active_message_id="")
+    # Do not fetch an absent snapshot while projecting under the conversation lock.
+    execution_state = public_execution_state(
+        active_job, snapshot=snapshot if isinstance(snapshot, Mapping) else {}
+    )
+    status = execution_state.get("status", "submitting")
+    if status == "held":
+        return dict(state, work_state="queued", active_message_id="")
+    # A late snapshot cannot reverse a terminal status latched before delivery.
+    terminal = active_job.get("execution_terminal_status")
+    if terminal in TERMINAL_STATUSES and submitted_execution_id(active_job):
+        status = terminal
+    if str(active_job.get("stop_requested_at") or "").strip() or execution_state.get("cancel_requested"):
+        return dict(state, work_state="stopping")
+    waiting = status in {"submitting", "queued"} and not active_job.get("execution_continuation")
+    state["work_state"] = "queued" if waiting else "running"
     queue_reason = str(execution_state.get("queue_reason") or "").lower()
     if status in TERMINAL_STATUSES:
         state["work_phase"] = "finalizing"
@@ -1108,11 +1043,7 @@ def public_execution_state(
     bound_execution_id = submitted_execution_id(job)
     if not bound_execution_id:
         return {"status": "submitting", "queue_reason": ""}
-    resolved = (
-        dict(snapshot)
-        if isinstance(snapshot, Mapping)
-        else execution_snapshot(job)
-    )
+    resolved = snapshot if isinstance(snapshot, Mapping) else execution_snapshot(job)
     return execution_state_projection(resolved)
 
 
@@ -1122,11 +1053,8 @@ def _canonical_queue_input_message(
     """Restore the queue identity contract from its scheduling authority."""
 
     stored = item.get("input_message")
-    message = (
-        copy.deepcopy(dict(stored))
-        if isinstance(stored, Mapping)
-        else {}
-    )
+    # Both queue normalization and promotion already own a private copy.
+    message = dict(stored) if isinstance(stored, Mapping) else {}
     message_id = str(item.get("user_message_id") or "").strip()
     if message_id:
         message["message_id"] = message_id
@@ -1146,7 +1074,7 @@ def input_location(resident_id: str, message_id: str, job: Mapping[str, object])
     return None
 
 
-def normalized_queue(
+def _checked_queue(
     job: Mapping[str, object],
     queue: object | None = None,
 ) -> list[dict[str, Any]]:
@@ -1154,7 +1082,6 @@ def normalized_queue(
     if not isinstance(raw_queue, list):
         return []
     current_message_id = str(job.get("user_message_id") or "").strip()
-    normalized: list[dict[str, Any]] = []
     seen_message_ids = {str(item.get("user_message_id") or "") for item in input_items({**job, "queue": []})}
     seen_message_ids.discard("")
     for item in raw_queue:
@@ -1172,22 +1099,20 @@ def normalized_queue(
             if owned_id in seen_message_ids:
                 raise ValueError("Resident Queue contains a duplicate message_id")
             seen_message_ids.add(owned_id)
-        normalized_item = copy.deepcopy(item)
-        normalized_item["input_message"] = (
-            _canonical_queue_input_message(normalized_item)
-        )
-        normalized.append(normalized_item)
+    return raw_queue
+
+
+def normalized_queue(
+    job: Mapping[str, object],
+    queue: object | None = None,
+) -> list[dict[str, Any]]:
+    """Materialize private items only for consumers that need the payload."""
+    normalized = []
+    for source in _checked_queue(job, queue):
+        item = copy.deepcopy(source)
+        item["input_message"] = _canonical_queue_input_message(item)
+        normalized.append(item)
     return normalized
-
-
-
-
-def waiting_input_queue(job: Mapping[str, object]) -> list[dict[str, Any]]:
-    return normalized_queue(job)
-
-
-def public_waiting_queue(job: Mapping[str, object]) -> list[dict[str, Any]]:
-    return normalized_queue(job)
 
 
 # Fields that belong to one queued input: promoting the next input replaces
@@ -1232,7 +1157,7 @@ def promote_queue_item(
         item.get("activation_policy") or "enqueue_and_trigger"
     )
     job.update({
-        "execution_id": str(item.get("execution_id") or f"execution-{secrets.token_hex(12)}"),
+        "execution_id": f"execution-{secrets.token_hex(12)}",
         "user_message_id": str(item.get("user_message_id") or ""),
         "input_message": _canonical_queue_input_message(item),
         "raw_message": str(item.get("raw_message") or ""),
@@ -1264,20 +1189,13 @@ def promote_queue_item(
             else resident_state.INTAKE_OPEN
         ),
     })
-    for field in ("actual_sent_prompt", "prompt_built_at", "prompt_builder_version"):
-        if field in item:
-            job[field] = item[field]
-    next_execution_id = str(item.get("execution_id") or "")
-    if next_execution_id:
-        bind_execution(job, execution_id=next_execution_id, now=timestamp)
     for field in ("operation", "compact_session_id", "compact_scope_label"):
         value = item.get(field)
         if value not in (None, ""):
             job[field] = str(value)
     for field in QUEUE_ITEM_FIELDS:
-        job.pop(field, None)
-        if item.get(field) not in (None, ""):
-            job[field] = copy.deepcopy(item[field])
+        if item.get(field) in (None, ""):
+            job.pop(field, None)
     job["queue"] = normalized_queue(job, queue)
     return job
 
@@ -1402,47 +1320,20 @@ def execution_state_projection(
     """Expose Scheduler state without creating a second state machine."""
 
     status = execution_status(snapshot)
-    if status not in (
-        ACTIVE_EXECUTION_STATUSES | TERMINAL_STATUSES
-    ):
+    if status not in ACTIVE_EXECUTION_STATUSES and status not in TERMINAL_STATUSES:
         return {}
-    scheduler = (
-        snapshot.get("scheduler")
-        if isinstance((snapshot or {}).get("scheduler"), Mapping)
-        else {}
-    )
-    projection: dict[str, Any] = {"status": status}
-    if bool(scheduler.get("cancel_requested")):
+    scheduler = (snapshot or {}).get("scheduler")
+    if not isinstance(scheduler, Mapping):
+        scheduler = {}
+    projection: dict[str, Any] = {"status": status, "queue_reason": ""}
+    if scheduler.get("cancel_requested"):
         projection["cancel_requested"] = True
-    if status != "queued":
-        projection["queue_reason"] = ""
-        return projection
-    projection.update(
-        {
-            "queue_reason": str(
-                scheduler.get("queue_reason") or "ready"
-            ).strip().lower(),
-            "queue_position": int(
-                scheduler.get("queue_position") or 0
-            ),
-            "capacity_key": str(
-                scheduler.get("capacity_key") or ""
-            ),
-            "capacity_limit": int(
-                scheduler.get("capacity_limit") or 0
-            ),
-            "active_capacity_count": int(
-                scheduler.get("active_capacity_count") or 0
-            ),
-            "dispatch_interval_remaining_seconds": max(
-                0.0,
-                float(
-                    scheduler.get(
-                        "dispatch_interval_remaining_seconds"
-                    )
-                    or 0.0
-                ),
-            ),
-        }
-    )
+    if status == "queued":
+        projection["queue_reason"] = str(scheduler.get("queue_reason") or "ready").strip().lower()
+        projection["capacity_key"] = str(scheduler.get("capacity_key") or "")
+        for key in ("queue_position", "capacity_limit", "active_capacity_count"):
+            projection[key] = int(scheduler.get(key) or 0)
+        projection["dispatch_interval_remaining_seconds"] = max(
+            0.0, float(scheduler.get("dispatch_interval_remaining_seconds") or 0.0)
+        )
     return projection

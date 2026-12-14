@@ -217,3 +217,22 @@ def test_transaction_calls_include_aliases_but_not_deferred_callbacks(tmp_path):
         ('read_current', 'get'), ('transaction', 'call'), ('transaction', 'exchange'),
     ]
     assert result['counts']['transaction_call_candidates'] == 3
+
+
+def test_guarded_io_recognizes_resident_and_conversation_scopes(tmp_path):
+    result = report(tmp_path, {'management_portal/society_service/sample.py': """
+        from .domain_ports import execution_port as execution
+        from . import resource_client
+        with owner.state_lock(rid):
+            execution.promote_initialization_session()
+            def delayed():
+                resource_client.get(rid)
+            with event.protocol_scope(rid):
+                resource_client.resolve(ref)
+                file.read_bytes()
+            open(path)
+        file.write_text('done')
+    """})
+    assert [(r['context'], r['callee'].split('.')[-1]) for r in result['transaction_calls']] == [
+        ('state_lock', 'promote_initialization_session'), ('protocol_scope', 'resolve')]
+    assert [r['context'] for r in result['file_calls']] == ['protocol_scope', 'state_lock']

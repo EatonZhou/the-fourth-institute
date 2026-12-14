@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
 
 from management_common.database.time import instant
 
@@ -12,10 +12,8 @@ from .rows import ACCOUNT_CHECK_DEADLINE_CODE, ACCOUNT_CHECK_DEADLINE_SQL, compa
 from ..recovery_checkpoint import checkpoint_resumable
 
 
-def _with_accounted_usage(row: Any, result: dict[str, Any]) -> dict[str, Any]:
-    """Add what the execution counted for its Provider requests: the turn's usage."""
-    accounted = json_object(row["usage_accounted_json"])
-    return {**result, "accounted_usage": dict(accounted)} if accounted else result
+_LEASE_FAILURE = "execution worker lease expired after backend execution started"
+_LEASE_CANCELLED = "execution cancellation finalized after worker lease expired"
 
 
 class LeaseRecovery:
@@ -24,35 +22,31 @@ class LeaseRecovery:
     def __init__(self, changes: SchedulerChanges) -> None:
         self.changes = changes
 
-    def finalize_released_cancellation(
-        self,
-        connection: Any,
-        row: Any,
-        *,
-        error: str,
-        details: dict[str, Any],
-        error_code: str = "",
+    def finish_released(
+        self, connection: Any, row: Any, status: Literal["cancelled", "failed"], *,
+        error: str, details: dict[str, Any], error_code: str = "",
+        unstarted_handoff: dict[str, Any] | None = None,
     ) -> None:
-        """Commit cancellation only when no live claim must finish it first.
-
-        Callers establish that boundary (owner release, expired lease, or
-        unowned queued work) inside the same write transaction.
-        """
+        """End a locked execution after release, expiry or before its first claim."""
         execution_id = str(row["execution_id"])
-        checkpoint = json_object(row["checkpoint_json"])
-        result = _with_accounted_usage(row, ExecutionResult(
-            execution_id=execution_id,
-            status="cancelled",
-            error=error,
-            error_code=error_code,
+        cancelled = status == "cancelled"
+        checkpoint = json_object(row["checkpoint_json"]) if cancelled else {}
+        result = ExecutionResult(
+            execution_id=execution_id, status=status, error=error, error_code=error_code,
             backend_session_id=str(checkpoint.get("backend_session_id") or ""),
-        ).to_payload())
-        now = execution_timestamp()
+        ).to_payload()
+        accounted = json_object(row["usage_accounted_json"])
+        if accounted:
+            result["accounted_usage"] = accounted
+        if unstarted_handoff is not None:
+            result["unstarted_handoff"] = unstarted_handoff
         connection.execute(
-            "\n            UPDATE executions\n            SET status = 'cancelled', cancel_requested = '1',\n                result_json = %s, error = %s, owner_worker_id = '',\n                claim_token = '', lease_expires_at = NULL, updated_at = %s\n            WHERE execution_id = %s\n            ",
-            (compact_json(result), error, now, execution_id),
+            """UPDATE executions SET status = %s, cancel_requested = %s, result_json = %s,
+                      error = %s, owner_worker_id = '', claim_token = '', lease_expires_at = NULL,
+                      updated_at = %s WHERE execution_id = %s""",
+            (status, cancelled, compact_json(result), error, execution_timestamp(), execution_id),
         )
-        self.changes.event(connection, execution_id, "cancelled", details)
+        self.changes.event(connection, execution_id, status, details)
 
     def request_cancellation(self, connection: Any, row: Any, *,
                              details: dict[str, Any], error_code: str = "") -> None:
@@ -73,8 +67,8 @@ class LeaseRecovery:
                 }
                 checkpoint = {**checkpoint, "resumable": False, "abandoned": abandoned}
             else:
-                self.finalize_released_cancellation(
-                    connection, row, error=reason or "cancelled before execution",
+                self.finish_released(
+                    connection, row, "cancelled", error=reason or "cancelled before execution",
                     details=details, error_code=error_code,
                 )
                 return
@@ -130,14 +124,14 @@ class LeaseRecovery:
             ).fetchall()
             reason = "account deletion requested while connection check was queued"
             for row in rows:
-                self.finalize_released_cancellation(
-                    connection, row, error=reason,
+                self.finish_released(
+                    connection, row, "cancelled", error=reason,
                     details={"actor": actor, "request_actor": row["actor"], "reason": reason},
                 )
 
     def requeue_abandoned_provider_work(
-        self, connection: Any, row: Any, *,
-        cancelled_error: str = "execution cancellation finalized after worker lease expired",
+        self, connection: Any, row: Any, checkpoint: dict[str, Any], *,
+        cancelled_error: str = _LEASE_CANCELLED,
     ) -> bool:
         """A lost Worker's Provider work is interrupted before its execution ends.
 
@@ -151,46 +145,31 @@ class LeaseRecovery:
         cancelled).  The execution stays active until then.
         """
 
-        checkpoint = json_object(row["checkpoint_json"])
-        status = str(row["status"])
-        cancel_requested = bool(row["cancel_requested"])
+        running = row["status"] == "running"
+        previous = str(row["owner_worker_id"] or "")
         abandoned = checkpoint.get("abandoned")
         if isinstance(abandoned, dict):
-            if status == "running":
-                # The Worker sent to interrupt was lost too: end it as decided.
-                details = {"reason": "worker lost while interrupting abandoned provider work",
-                           "previous_worker_id": str(row["owner_worker_id"] or "")}
-                if abandoned.get("status") == "cancelled":
-                    self.finalize_released_cancellation(
-                        connection, row, error=str(abandoned.get("error") or "cancelled"), details=details,
-                    )
-                    return True
-                return False
-            # Waiting to be interrupted: a cancellation does not end it early.
-            if status != "queued" or not cancel_requested:
-                return False
-            abandoned = {**abandoned, "status": "cancelled"}
-        else:
-            if status != "running" and not turn_kept_running(checkpoint):
-                return False
-            if not cancel_requested and checkpoint_resumable(checkpoint, json_object(row["request_json"])):
-                return False
-            # Only a Provider turn or compaction can still be running for this
-            # execution; the Worker may have died before it learned any id.
-            request = json_object(row["request_json"])
-            if (
-                str(request.get("service_type") or "") != "agent_session"
-                or str(request.get("operation") or "") not in {"turn", "compact"}
-            ):
-                return False
-            abandoned = {
-                "status": "cancelled" if cancel_requested else "failed",
-                "error": (
-                    cancelled_error if cancel_requested else
-                    "execution worker lease expired after backend execution started"
-                ),
-                "previous_worker_id": str(row["owner_worker_id"] or ""),
-            }
+            # Only active claims reach this path. Queued stops are handled
+            # by request_cancellation. Do not enqueue a second interrupt.
+            if running and abandoned.get("status") == "cancelled":
+                self.finish_released(
+                    connection, row, "cancelled", error=str(abandoned.get("error") or "cancelled"),
+                    details={"reason": "worker lost while interrupting abandoned provider work",
+                             "previous_worker_id": previous},
+                )
+                return True
+            return False
+        if not running and not turn_kept_running(checkpoint):
+            return False
+        request = json_object(row["request_json"])
+        if request.get("service_type") != "agent_session" or request.get("operation") not in ("turn", "compact"):
+            return False
+        cancelled = bool(row["cancel_requested"])
+        abandoned = {
+            "status": "cancelled" if cancelled else "failed",
+            "error": cancelled_error if cancelled else _LEASE_FAILURE,
+            "previous_worker_id": previous,
+        }
         execution_id = str(row["execution_id"])
         connection.execute(
             "\n            UPDATE executions\n            SET status = 'queued', cancel_requested = '0', checkpoint_json = %s,\n                owner_worker_id = '', claim_token = '', lease_expires_at = NULL,\n                updated_at = %s\n            WHERE execution_id = %s\n            ",
@@ -202,7 +181,7 @@ class LeaseRecovery:
             "requeued",
             {
                 "reason": "worker lost; interrupt its provider work before ending",
-                "previous_worker_id": str(row["owner_worker_id"] or ""),
+                "previous_worker_id": previous,
                 "abandoned": abandoned,
             },
         )
@@ -217,64 +196,29 @@ class LeaseRecovery:
         ).fetchall()
         for row in rows:
             execution_id = str(row["execution_id"])
-            if self.requeue_abandoned_provider_work(connection, row):
-                continue
-            if bool(row["cancel_requested"]):
-                self.finalize_released_cancellation(
-                    connection, row,
-                    error=(
-                        "execution cancellation finalized after worker lease expired"
-                    ),
-                    details={
-                        "reason": (
-                            "worker lease expired after cancellation"
-                        ),
-                        "previous_worker_id": row["owner_worker_id"],
-                    },
-                )
-                continue
             checkpoint = json_object(row["checkpoint_json"])
-            resumable = checkpoint_resumable(checkpoint, json_object(row["request_json"]))
-            if str(row["status"]) == "running" and not resumable:
-                error = (
-                    "execution worker lease expired after backend execution "
-                    "started"
-                )
-                result = _with_accounted_usage(row, ExecutionResult(
-                    execution_id=execution_id,
-                    status="failed",
-                    error=error,
-                ).to_payload())
-                connection.execute(
-                    "\n                    UPDATE executions\n                    SET status = 'failed', result_json = %s, error = %s,\n                        owner_worker_id = '', claim_token = '',\n                        lease_expires_at = NULL, updated_at = %s\n                    WHERE execution_id = %s\n                    ",
-                    (compact_json(result), error, execution_timestamp(), execution_id),
-                )
-                self.changes.event(
-                    connection,
-                    execution_id,
-                    "failed",
-                    {
-                        "reason": "worker lease expired after start",
-                        "previous_worker_id": row["owner_worker_id"],
-                    },
+            cancelled = bool(row["cancel_requested"])
+            resumable = not cancelled and checkpoint_resumable(checkpoint, json_object(row["request_json"]))
+            if not resumable or isinstance(checkpoint.get("abandoned"), dict):
+                if self.requeue_abandoned_provider_work(connection, row, checkpoint):
+                    continue
+            previous = row["owner_worker_id"]
+            if cancelled or (row["status"] == "running" and not resumable):
+                self.finish_released(
+                    connection, row, "cancelled" if cancelled else "failed",
+                    error=_LEASE_CANCELLED if cancelled else _LEASE_FAILURE,
+                    details={"previous_worker_id": previous, "reason": (
+                        "worker lease expired after cancellation" if cancelled else "worker lease expired after start"
+                    )},
                 )
                 continue
             connection.execute(
-                "\n                UPDATE executions\n                SET status = 'queued', owner_worker_id = '', claim_token = '',\n                    lease_expires_at = NULL, updated_at = %s\n                WHERE execution_id = %s\n                ",
+                """UPDATE executions SET status = 'queued', owner_worker_id = '', claim_token = '',
+                          lease_expires_at = NULL, updated_at = %s WHERE execution_id = %s""",
                 (execution_timestamp(), execution_id),
             )
-            self.changes.event(
-                connection,
-                execution_id,
-                "requeued",
-                {
-                    "reason": (
-                        "worker lease expired with resumable provider turn"
-                        if checkpoint
-                        else "worker lease expired"
-                    ),
-                    "previous_worker_id": row["owner_worker_id"],
-                    "checkpoint": checkpoint,
-                },
-            )
+            self.changes.event(connection, execution_id, "requeued", {
+                "reason": "worker lease expired with resumable provider turn" if checkpoint else "worker lease expired",
+                "previous_worker_id": previous, "checkpoint": checkpoint,
+            })
         return len(rows)

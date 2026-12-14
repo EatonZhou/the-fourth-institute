@@ -75,19 +75,15 @@ def agent_data_frozen_fork_references(server: Any, params: dict[str, Any]) -> An
 
 
 def agent_data_promote_initialization(server: Any, params: dict[str, Any]) -> Any:
-    source_binding = params.get("source_binding")
-    if not isinstance(source_binding, dict):
-        raise ValueError("source_binding must be an object")
+    from management_common.execution.resident_work import promotion_candidate
+
+    resident_id = required(params, "agent_id")
+    initialization_id = required(params, "initialization_id")
+    candidate = partial(promotion_candidate, resident_id=resident_id, initialization_id=initialization_id,
+                        continuation_id=required(params, "continuation_id"))
     return server.agent_data.promote_initialization_session(
-        agent_id=required(params, "agent_id"),
-        candidate_agent_id=required(params, "candidate_agent_id"),
-        binding_id=required(params, "binding_id"),
-        prepared_binding_id=required(params, "prepared_binding_id"),
-        source_binding=source_binding,
-        segment_ids=_segment_ids(params),
-        compaction_execution_id=required(params, "compaction_execution_id"),
-        initialization_id=required(params, "initialization_id"),
-        actor_ref=required(params, "actor"),
+        agent_id=resident_id, binding_id=required(params, "binding_id"),
+        initialization_id=initialization_id, read_candidate=candidate, actor_ref=required(params, "actor"),
     )
 
 

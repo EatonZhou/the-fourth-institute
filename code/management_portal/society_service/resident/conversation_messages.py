@@ -7,7 +7,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from management_common.terminal_status import TERMINAL_STATUSES
+from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES, apply_tool_statuses
+from management_portal.execution import transaction_facts
 from management_portal.execution.agent_data_contract import chat_segment_id
 
 from .conversation_events import ConversationEvents
@@ -176,7 +177,7 @@ class ConversationMessages:
         )
         for index, part in enumerate(parts):
             if part.get("type") in {"native_turn", "resource_changes", "subagent_run"}:
-                source = (self.agent_data.operation_record if part.get("type") in {"native_turn", "resource_changes", "subagent_run"} else self.agent_data.segment)(str(part.get("segment_id") or ""))
+                source = self.agent_data.operation_record(str(part.get("segment_id") or ""))
                 canonical = source.get("content") or {}
                 segment_type = "model" if part["type"] == "native_turn" else "artifact"
                 if (source.get("created_by_agent_id") != stream_id or source.get("execution_id") != execution_id
@@ -185,9 +186,9 @@ class ConversationMessages:
                     raise ValueError("turn artifact must reference its own canonical Segment")
                 parts[index] = copy.deepcopy(canonical)
                 continue
-            if part.get("tool_name") not in {"request_user_input", "request_approval", "mcp_elicitation"}:
+            if part.get("tool_name") not in INTERACTIVE_TOOL_NAMES:
                 continue
-            source = (self.agent_data.operation_record if part.get("type") in {"native_turn", "resource_changes", "subagent_run"} else self.agent_data.segment)(str(part.get("segment_id") or ""))
+            source = self.agent_data.segment(str(part.get("segment_id") or ""))
             canonical = source.get("content")
             if (
                 not execution_id
@@ -332,7 +333,7 @@ class ConversationMessages:
                     MESSAGE_APPENDED,
                     {"message": message_header(public)},
                     subject_id=message_id,
-                    once=True,
+                    once=True, message=shown,
                 )
                 asked.write(connection)
                 from management_portal.resources.upload_consumption import consume_message
@@ -401,26 +402,13 @@ class ConversationMessages:
         """Resolve interactive tools in one read, checking each reply's original author."""
         parts = [(rid, part) for rid, message in replies if message.get("role") == "agent"
                  for part in message.get("content_parts") or [] if part.get("type") == "tool_call"
-                 and part.get("tool_name") in {"request_user_input", "request_approval", "mcp_elicitation"}]
+                 and part.get("tool_name") in INTERACTIVE_TOOL_NAMES]
         if parts:
             segments, executions = self.agent_data.interactive_tool_facts(
                 [part.get(key) for _, part in parts for key in ("segment_id","result_segment_id")],
                 sorted({part["execution_id"] for _, part in parts if part.get("execution_id")}),
             )
-            for resident_id, part in parts:
-                source = segments.get(str(part.get("segment_id") or "")) or {}
-                if source.get("created_by_agent_id") != resident_id:
-                    part["status"] = "expired"
-                    continue
-                content = segments.get(part.get("result_segment_id"), {}).get("content") or {}
-                if content:
-                    part["status"] = content.get("status", "expired")
-                    part["answers"] = content.get("answers", {})
-                else:
-                    execution = executions.get(part.get("execution_id"), {})
-                    turn_id = str(execution.get("provider_turn_id") or "")
-                    if execution.get("status") in TERMINAL_STATUSES or (turn_id and turn_id != part.get("turn_id")):
-                        part["status"] = "expired"
+            apply_tool_statuses(parts, segments, executions)
 
     def message(self, resident_id: object, message_id: object) -> dict[str, Any] | None:
         stored = self.stored_message(resident_id, message_id)
@@ -461,10 +449,35 @@ class ConversationMessages:
                 found.update(self.agent_data.group_source_messages_many(list(missing)))
         return found
 
+    def delivery_facts(self, connection, resident_id, message_ids, *, settlement=False):
+        """Resolve addresses in stored_message order on the event writer's transaction."""
+        finals, headers, grouped = transaction_facts.chat_delivery(
+            connection, resident_id, message_ids, settlement=settlement,
+        )
+        missing = [mid for mid in message_ids if mid not in headers]
+        if missing:
+            for entry in self.state_store.mailbox_entries([resident_id], message_ids=missing):
+                message = entry.get("message") or {}
+                if isinstance(message.get("content_parts"), list):
+                    headers[entry["message_id"]] = message
+            for mid, header in grouped.items():
+                headers.setdefault(mid, header)
+        return finals, headers
+
     def message_business_ref(self, resident_id: object, message_id: object) -> str:
         """The business record a delivered Message belongs to; empty when none was given."""
 
-        stored = self.stored_message(resident_id, message_id)
+        connection = self.state_store.database._current_connection()
+        if connection is not None and connection.in_transaction:
+            # Relay verification walks the same event transaction, including outer facades.
+            mid = str(message_id or "").strip()
+            stream_id = required_resident_id(resident_id)
+            if not mid:
+                return ""
+            _, headers = self.delivery_facts(connection, stream_id, [mid])
+            stored = headers.get(mid)
+        else:
+            stored = self.stored_message(resident_id, message_id)
         return str((stored or {}).get("business_ref") or "").strip()
 
     def public_message(
@@ -576,7 +589,7 @@ class ConversationMessages:
                     stream_id,
                     MESSAGE_UPDATED,
                     {"message": message_header(public)},
-                    subject_id=target,
+                    subject_id=target, message=persisted,
                 )
 
             event = self.state_store.database.write(write)

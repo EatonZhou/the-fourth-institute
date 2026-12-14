@@ -86,7 +86,7 @@ def test_a_stopped_round_goes_back_first_with_its_infos_and_their_senders(team):
 
     result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": stopped})
 
-    assert result.status == "committed"
+    assert result.status == "committed", result.error
     assert result.result["message_ids"] == [stopped, *infos]
     queue = _waiting(resident_id)
     assert [item["user_message_id"] for item in queue] == [stopped, waiting]
@@ -140,7 +140,43 @@ def test_carried_info_consumption_rolls_back_with_the_checkpoint(team, monkeypat
     assert resident_conversation_stream.get_repository().input_state(resident_id, info_id)["state"] == "queued"
 
 
-def test_an_idle_resident_takes_a_failed_round_back_as_its_next_input(team):
+def test_retry_copies_missing_image_outside_locks_and_rechecks_the_checkpoint(team, tmp_path, monkeypatch):
+    """重试缺失的历史附件时不占用状态事务，复制期间的检查点变化会使提交失效。"""
+    from management_portal.society_service.resident import input_checkpoints, input_recovery, media_domain
+
+    rid = team.target["resident_id"]
+    failed, _ = _round(rid, state="failed")
+    original = tmp_path / "photo.png"
+    original.write_bytes(b"input")
+    checkpoints = input_checkpoints.checkpoints
+    stage = media_domain.stage_resident_input_images
+    staged = []
+
+    def read(record):
+        entries = checkpoints(record)
+        for entry in entries:
+            if entry["message_id"] == failed:
+                entry["item"] = dict(entry["item"], input_media=[{
+                    "media_type": "image", "source_type": "local_path",
+                    "source": str(tmp_path / "gone.png"), "original_source": str(original),
+                    "version": len(staged),
+                }])
+        return entries
+
+    def copy(*args):
+        assert get_lineage_data_store().database._current_connection() is None
+        staged.extend(stage(*args))
+        return staged
+
+    monkeypatch.setattr(input_checkpoints, "checkpoints", read)
+    monkeypatch.setattr(media_domain, "stage_resident_input_images", copy)
+    with pytest.raises(input_recovery.MailboxConflict, match="图片附件已变化"):
+        input_recovery.requeue(rid, ACTOR, failed, portal_reason="environment_recovery")
+    assert len(staged) == 1
+    assert resident_conversation_stream.get_repository().input_state(rid, failed)["state"] == "failed"
+
+
+def test_an_idle_resident_takes_a_failed_round_back_as_its_next_input(team, monkeypatch):
     """空闲 Resident 把放回的一轮作为下一项工作
 
     Resident 空闲时放回失败的一轮，它成为受接单门控的下一项准备，不继承原执行绑定；关闭时输入 queued、不提交 Provider，并在 GetMailbox 等待项中排在最前。
@@ -151,7 +187,16 @@ def test_an_idle_resident_takes_a_failed_round_back_as_its_next_input(team):
     failed, _ = _round(resident_id, state="failed")
     previous_execution = execution_inputs.latest(get_agent_data_store(), resident_id, failed)['execution_id']
 
-    result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": failed})
+    from management_portal.society_service import execution_client
+    repo = resident_conversation_stream.get_repository()
+    read = execution_client.read_agent_chat
+    def check_read(method, *args, **kwargs):
+        assert not repo.state_store.database._current_connection(), method
+        return read(method, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(execution_client, "read_agent_chat", check_read)
+        result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": failed})
 
     assert result.status == "committed" and result.result["message_ids"] == [failed]
     job = resident_execution_work.read(_record(resident_id))
@@ -524,7 +569,7 @@ def test_requeue_repairs_an_existing_headless_waiting_list_without_reordering_or
 
 
 @pytest.mark.parametrize('predecessor_proof', [False, True])
-def test_accepted_retry_after_a_later_turn_preserves_independently_consumed_infos(team, monkeypatch, predecessor_proof):
+def test_accepted_retry_after_a_later_turn_preserves_independently_consumed_infos(team, predecessor_proof):
     """旧等待表被后到轮次挤掉后，仅有完整本地原件及原失败引用时恢复，不重放已消费 info。
 
     :design: decision_15f7df737ed5
@@ -533,17 +578,16 @@ def test_accepted_retry_after_a_later_turn_preserves_independently_consumed_info
     failed, infos = _round(resident_id, state='failed', infos=((STEWARD, '旧轮的原背景'),))
     store = get_agent_data_store()
     previous_execution = execution_inputs.latest(store, resident_id, failed)['execution_id']
-    def legacy_prepare(record, job, item, waiting, now):
-        item = dict(item)
-        if not predecessor_proof:
-            item.pop('retry_of_execution_id', None)
-        resident_execution_work.write(record, {'queue': [item, *waiting]})
-    # Reproduce the older implementation through the real requeue owner. No
-    # prepared Execution exists for this retry, just as in the native failure.
-    with monkeypatch.context() as legacy:
-        legacy.setattr(resident_input_recovery, '_prepare_requeued_input', legacy_prepare)
-        result = instruction(team, 'RequeueMessage', {'resident_id': resident_id, 'message_id': failed})
-        assert result.status == 'committed', result.error
+    # With closed intake the real retry is accepted without a new reservation.
+    result = instruction(team, 'RequeueMessage', {'resident_id': resident_id, 'message_id': failed})
+    assert result.status == 'committed', result.error
+    record = _record(resident_id)
+    waiting = resident_execution_work.read(record)
+    assert not waiting.get("execution_id")
+    assert waiting["queue"][0]["retry_of_execution_id"] == previous_execution
+    if not predecessor_proof:
+        waiting["queue"][0].pop("retry_of_execution_id")
+        resident_execution_work.write(record, waiting)
     # Recreate a pre-fix lost queue update in this isolated database.
     get_lineage_data_store().database.write(lambda c: c.execute(
         "UPDATE resident_mailbox SET place='pending' WHERE resident_id=%s AND message_id=%s AND place='queue'",
@@ -726,3 +770,35 @@ def test_each_stop_of_a_message_has_its_own_notice():
 
     assert first["message_id"] != second["message_id"]
     assert first["reply_to_message_id"] == second["reply_to_message_id"] == message_id
+
+
+def test_info_withdrawal_rollback_preserves_the_waiting_message(team, monkeypatch):
+    from management_portal.society_service.resident import protocol
+    rid = team.target["resident_id"]
+    mid = _info(rid, STEWARD, "撤回中断")
+    repository = resident_conversation_stream.get_repository()
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise OSError("interrupted withdrawal")
+        patch.setattr(repository, "set_input_state", interrupted)
+        with pytest.raises(OSError, match="interrupted withdrawal"):
+            protocol.cancel_resident_input(rid, STEWARD, mid)
+    assert repository.input_state(rid, mid)["state"] == "queued"
+    assert [item["message_id"] for item in resident_held_infos.peek(_record(rid))] == [mid]
+    assert protocol.cancel_resident_input(rid, STEWARD, mid)["input_state"]["state"] == "cancelled"
+
+
+@pytest.mark.parametrize("boundary", ["cancelled", "disabled"])
+def test_late_automatic_requeue_cannot_override_stop_or_disabled_recovery(team, boundary):
+    from management_portal.society_service.resident import work_recovery
+    rid = team.target["resident_id"]
+    record = _record(rid)
+    mid, _ = _round(rid, state="cancelled" if boundary == "cancelled" else "failed")
+    if boundary == "disabled":
+        work_recovery.set_recovery_entry(record, mid, disabled=True)
+    before = work_recovery.recovery_entry(record, mid)
+    with pytest.raises(resident_mailbox.MailboxConflict):
+        resident_input_recovery.requeue(rid, rid, mid, portal_reason="environment_recovery", automatic=True)
+    assert work_recovery.recovery_entry(record, mid) == before
+    assert not resident_execution_work.input_location(rid, mid, resident_execution_work.read(record))
+    assert instruction(team, "RequeueMessage", {"resident_id": rid, "message_id": mid}).status == "committed"

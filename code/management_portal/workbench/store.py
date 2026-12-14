@@ -215,12 +215,12 @@ class Store:
         require_live_identity(connection, resource_id, parents=parents)
 
     @staticmethod
-    def _check_project_destinations(projects):
+    def _check_project_destinations(connection, projects):
         if not projects:
             return
-        from management_portal.resources.project_registry import projects_readonly
+        from management_portal.resources.project_registry import project_ids_in_transaction
 
-        existing = {record["id"] for record in projects_readonly()}
+        existing = project_ids_in_transaction(connection)
         for project in projects:
             if project not in existing:
                 raise ProjectionError("projection.project_not_found", f"Project 不存在：{project}", 404)
@@ -239,7 +239,7 @@ class Store:
         with self.connect() as connection:
             retention.queue.lock(connection)
             self._require_live_manifest(connection, resource_id, data)
-            self._check_project_destinations(data.get("project_ids", ()))
+            self._check_project_destinations(connection, data.get("project_ids", ()))
             connection.execute('INSERT INTO apps VALUES (%s,%s,%s,1,NULL,%s,%s,%s)',
                                (resource_id,actor,builtin,data['created_at'],data['updated_at'],data['navigation']))
             tables.save_version(connection, resource_id, 1, data)
@@ -265,17 +265,20 @@ class Store:
         with self._readable_application(app_id, actor) as (connection, row):
             if published and row["published"] is None:
                 raise ProjectionError("projection.unpublished", "工作台尚未发布，请先预览并发布", 409)
-            data = tables.manifest(connection, row, row["published"] if published else row["revision"])
-            data.update(revision=row["revision"], published_revision=row["published"])
-            return data
+            return self._manifest(connection, row, row["published"] if published else row["revision"])
+
+    @staticmethod
+    def _manifest(connection, row, revision=None):
+        return {**tables.manifest(connection, row, revision), "revision": row["revision"],
+                "published_revision": row["published"]}
 
     def resume_registration(self, app_id: str, actor: str) -> dict:
         """Complete an existing app's reserved registration under its row lock."""
         from management_portal.resources.registration import complete_reserved
         with self._readable_application(app_id, actor) as (connection, row):
-            data = tables.manifest(connection, row)
+            data = self._manifest(connection, row)
             complete_reserved(app_id, connection)
-            return {**data, "revision": row["revision"], "published_revision": row["published"]}
+            return data
 
     def list(self, actor: str, *, catalog: bool = False, lineage_id: str = "") -> list[dict]:
         """The directory: the built-in entries, workbenches of Projects the actor
@@ -367,9 +370,12 @@ class Store:
             row = connection.execute('SELECT id FROM apps WHERE native_entrypoint=%s', (name,)).fetchone()
         return self.get(row[0], actor, published=True) if row else None
 
-    def activate_builtin(self, app_id: str, actor: str, *, previous_app_id: str, name: str = "") -> dict:
+    def activate_builtin(self, app_id: str, actor: str, *, previous_app_id: str, name: str = "",
+                         expected_revision: int | None = None) -> dict:
         app = self.get(app_id, actor)
         self.require_write(app, actor)
+        if expected_revision is not None and app["revision"] != expected_revision:
+            raise ProjectionError("projection.activation_conflict", "工作台版本已变更，请重新发布并核对入口", 409)
         name = name or app.get("builtin")
         if name not in builtins() or app["published_revision"] != app["revision"]:
             raise ProjectionError("projection.activation", "只能启用已发布且与当前版本一致的业务工作台", 409)
@@ -378,12 +384,19 @@ class Store:
         if previous_app_id:
             self.require_write(self.get(previous_app_id, actor), actor)
         with self.connect() as connection:
-            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))")
-            current = connection.execute('SELECT revision, published, builtin FROM apps WHERE id=%s FOR UPDATE', (app_id,)).fetchone()
+            # Deletion and replacement both lock app rows in ID order. Only
+            # the name needs an additional lock, including when still unbound.
+            candidates = connection.execute(
+                'SELECT id,revision,published,builtin FROM apps WHERE id=ANY(%s) ORDER BY id FOR UPDATE',
+                ([app_id, previous_app_id],),
+            ).fetchall()
+            current = next((row for row in candidates if row["id"] == app_id), None)
             if current is None:
                 raise ProjectionError("projection.not_found", "工作台不存在或已删除", 404)
             if current["revision"] != app["revision"] or current["published"] != app["revision"] or current["builtin"] != (app.get("builtin") or app_id):
                 raise ProjectionError("projection.activation_conflict", "工作台版本已变更，请重新发布并核对入口", 409)
+            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':entrypoint:' || %s, 0))",
+                               (name,))
             row = connection.execute('SELECT id FROM apps WHERE native_entrypoint=%s', (name,)).fetchone()
             actual = row[0] if row else ""
             if actual == app_id:
@@ -391,8 +404,17 @@ class Store:
             if actual != previous_app_id:
                 raise ProjectionError("projection.activation_conflict", "业务入口已变更，请重新核对原入口", 409)
             connection.execute('UPDATE apps SET native_entrypoint=NULL WHERE id=%s', (actual,))
-            connection.execute('UPDATE apps SET builtin=%s,native_entrypoint=%s WHERE id=%s', (name, name, app_id))
-        return self.get(app_id, actor)
+            row = connection.execute('UPDATE apps SET builtin=%s,native_entrypoint=%s WHERE id=%s RETURNING *',
+                                     (name, name, app_id)).fetchone()
+            saved = self._manifest(connection, row)
+        return self._read_saved(saved, actor)
+
+    def _read_saved(self, saved, actor):
+        # A later writer can commit before post-commit authorization finishes.
+        # Generation receipts must identify this write's own revision.
+        if not self.authorized(saved, actor, "read"):
+            raise PermissionError("无权访问此工作台")
+        return saved
 
     @staticmethod
     def updated_manifest(current: dict, payload: dict) -> dict:
@@ -414,9 +436,9 @@ class Store:
         revision = expected_revision + 1
         with self.connect() as connection:
             retention.queue.lock(connection)
-            result = connection.execute('UPDATE apps SET revision=%s,updated_at=%s,navigation=%s WHERE id=%s AND revision=%s',
-                                        (revision,data['updated_at'],data['navigation'],app_id,expected_revision))
-            if result.rowcount != 1:
+            row = connection.execute('UPDATE apps SET revision=%s,updated_at=%s,navigation=%s WHERE id=%s AND revision=%s RETURNING *',
+                                     (revision,data['updated_at'],data['navigation'],app_id,expected_revision)).fetchone()
+            if row is None:
                 raise ProjectionError("projection.conflict", "工作台已被更新，请刷新后重试", 409)
             if "project_ids" not in payload and data.get("project_ids"):
                 # A rename can change membership without advancing the page revision.
@@ -424,9 +446,10 @@ class Store:
                 data["project_ids"] = tables.version_projects(connection, app_id, expected_revision)
             self._require_live_manifest(connection, app_id, data)
             if "project_ids" in payload:
-                self._check_project_destinations(data["project_ids"])
+                self._check_project_destinations(connection, data["project_ids"])
             tables.save_version(connection, app_id, revision, data)
-        return self.get(app_id, actor)
+            saved = self._manifest(connection, row)
+        return self._read_saved(saved, actor)
 
     def publish(self, app_id: str, actor: str, revision: int) -> dict:
         from .application_retention import reconcile
@@ -434,6 +457,8 @@ class Store:
         retention = RetentionStore()
         current = self.get(app_id, actor)
         self.require_write(current, actor)
+        if current["revision"] != revision:
+            raise ProjectionError("projection.conflict", "发布版本已变化，请重新预览", 409)
         validate_manifest(current)
         if current.get("application"):
             from .application_build import read_artifact
@@ -446,12 +471,14 @@ class Store:
             raise ProjectionError("projection.empty", "请先生成或填写页面源码")
         with self.connect() as connection:
             retention.queue.lock(connection)
-            result = connection.execute('UPDATE apps SET published=%s WHERE id=%s AND revision=%s', (revision, app_id, revision))
-            if result.rowcount != 1:
+            row = connection.execute('UPDATE apps SET published=%s WHERE id=%s AND revision=%s RETURNING *',
+                                     (revision, app_id, revision)).fetchone()
+            if row is None:
                 raise ProjectionError("projection.conflict", "发布版本已变化，请重新预览", 409)
             tables.prune_versions(connection, app_id)
             reconcile(connection)
-        return self.get(app_id, actor)
+            saved = self._manifest(connection, row)
+        return self._read_saved(saved, actor)
 
     def delete(self, app_id: str, actor: str) -> dict:
         from management_common.directory.retention import RetentionStore
@@ -487,8 +514,9 @@ class Store:
         from .application_retention import reconcile
         from management_portal.resources.directory.registrations import unregister_identity
         schema = self.database.schema
-        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (schema,))
-        if connection.execute(f'SELECT 1 FROM "{schema}".apps WHERE native_entrypoint IS NOT NULL AND id=ANY(%s)', (app_ids,)).fetchone():
+        locked = connection.execute(f'SELECT native_entrypoint FROM "{schema}".apps WHERE id=ANY(%s) ORDER BY id FOR UPDATE',
+                                    (app_ids,)).fetchall()
+        if any(row["native_entrypoint"] is not None for row in locked):
             raise ProjectionError("projection.active_entrypoint", "不能删除正在使用的权威业务入口；请先显式切换到已验证的工作台", 409)
         builds = [row[0] for row in connection.execute(
             f'SELECT build FROM "{schema}".versions WHERE build IS NOT NULL AND app_id=ANY(%s)', (app_ids,))]

@@ -111,6 +111,67 @@ def test_started_event_survives_cross_instance_waiting_and_restart():
         assert len([event for event in events if event["type"] == "started"]) == 1
 
 
+def test_heartbeat_waiting_for_worker_leaves_its_execution_free():
+    """交接先持 Worker 时，续约不得反向持有执行行。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    store, peer = scheduler(), scheduler()
+    register(store)
+    eid = request()
+    store.submit(eid)
+    owner = dict(worker_id="worker", claim_token=claim(store)["claim_token"])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with store.changes.connect() as connection:
+            connection.execute("SELECT worker_id FROM execution_workers WHERE worker_id='worker' FOR UPDATE")
+            future = pool.submit(peer.heartbeat, eid.execution_id, **owner)
+            deadline = time.monotonic() + 3
+            while not connection.execute(
+                "SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))"
+            ).fetchone():
+                assert time.monotonic() < deadline, "heartbeat never reached the worker"
+                time.sleep(0.01)
+            assert connection.execute("SELECT execution_id FROM executions WHERE execution_id=%s FOR UPDATE NOWAIT",
+                                      (eid.execution_id,)).fetchone()
+        assert future.result(timeout=3) == {"cancel_requested": False}
+
+    def timestamp():
+        with store.changes.connect() as connection:
+            return connection.execute("SELECT heartbeat_at FROM execution_workers WHERE worker_id='worker'").fetchone()[0]
+
+    before = timestamp()
+    with pytest.raises(PermissionError):
+        peer.heartbeat(eid.execution_id, worker_id="worker", claim_token="stale")
+    assert timestamp() == before
+
+
+def test_provider_receipt_replay_is_fenced_by_claim():
+    """同一领取重试复用回执，交接后旧令牌不能取回或覆盖新回执。"""
+    store, peer = scheduler(), scheduler()
+    register(store)
+    item = request()
+    store.submit(item)
+    execution_id = item.execution_id
+    owner = dict(worker_id="worker", claim_token=claim(store)["claim_token"])
+    store.start(execution_id, **owner)
+
+    def append(target, number, value):
+        return target.append_event(execution_id, **owner, event_type="provider_event",
+                                   provider_event_number=number, details={"value": value})
+
+    original = append(store, 2, "first")
+    assert append(peer, 2, "first") == original
+    assert append(peer, 1, "older") == {}
+    with pytest.raises(ValueError, match="reused"):
+        append(peer, 2, "changed")
+    store.checkpoint(execution_id, **owner, checkpoint={"resumable": True})
+    store.requeue_claim(execution_id, **owner, reason="handover")
+    new_token = claim(peer)["claim_token"]
+    with pytest.raises(PermissionError):
+        append(store, 2, "first")
+    owner["claim_token"] = new_token
+    assert append(peer, 1, "new")["details"] == {"value": "new"}
+
+
 def test_submission_retry_uses_original_request_before_preparation():
     """重复提交同一执行按原始请求去重且不再次准备，内容不同的请求被拒绝"""
     store = scheduler()

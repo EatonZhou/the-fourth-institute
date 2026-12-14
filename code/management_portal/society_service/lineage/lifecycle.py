@@ -288,7 +288,7 @@ def _require_no_unfinished_work(lineage_id: str, members: list[dict[str, Any]]) 
         [str(member["resident_id"]) for member in members],
     )
     busy = any(
-        resident_execution_work.is_active(work) or resident_execution_work.public_waiting_queue(work)
+        resident_execution_work.is_active(work) or resident_execution_work.normalized_queue(work)
         for work in works.values()
     )
     after = ""

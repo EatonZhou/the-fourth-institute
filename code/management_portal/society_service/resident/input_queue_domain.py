@@ -69,7 +69,7 @@ def promote_queue_after_failed_execution(
     error_message: str,
     runtime_error: dict[str, Any],
 ) -> bool:
-    queue = resident_execution_work.waiting_input_queue(job)
+    queue = resident_execution_work.normalized_queue(job)
     if not queue:
         return False
     failed_execution_id = str(job.get("execution_id") or "")
@@ -537,9 +537,8 @@ def inject_queued_input_into_active_turn(
                 raise ValueError("这条消息已经结束，不能再注入")
             message_id = group_id
         job = resident_execution_work.read(record)
-        existing = next((item for item in resident_execution_work.send_now_inputs(job)
-                         if queue_item_matches(item, message_id)), None)
-        if existing:
+        pending = resident_execution_work.send_now_inputs(job)
+        if any(queue_item_matches(item, message_id) for item in pending):
             from ..lifecycle import wake_execution_binding
             invariant_locks.defer_until_state_unlock(lambda: wake_execution_binding(resident_id))
             return accepted_delivery(resident_id, message_id, injected=False,
@@ -579,165 +578,145 @@ def inject_queued_input_into_active_turn(
             resident_execution_work.write(record, job, delivery_message_id=message_id)
             return accepted_delivery(resident_id, message_id, injected=False,
                                       scheduled_next_turn=True, delivery_status="next_turn")
-        selected = dict(selected)
+        # Persist one control per admission. Retries reuse that intent, but a
+        # refused message can be explicitly sent again, even in the same turn.
         selected["activation_policy"] = "enqueue_and_trigger"
         selected["active_turn_input"] = {
-            "control_id": resident_input_control_id(resident_id, message_id), "actor": actor_id,
+            "control_id": f"control-{secrets.token_hex(12)}", "actor": actor_id,
         }
         job["queue"] = [item for item in queue if not queue_item_matches(item, message_id)]
-        job["send_now_inputs"] = [*resident_execution_work.send_now_inputs(job), selected]
+        job["send_now_inputs"] = [*pending, selected]
         job["updated_at"] = resident_domain_common.now_iso()
         resident_execution_work.write(record, job, delivery_message_id=message_id)
     return accepted_delivery(resident_id, message_id, injected=False, delivery_status="pending")
 
 
+def _send_now_status(service, record, resident_id, execution_id, item):
+    """Only a matching terminal receipt or definite refusal settles an intent."""
+    if not execution_id:  # Runner finished before binding, no append possible.
+        return "failed"
+    control = item["active_turn_input"]
+    key = control["control_id"]
+    receipt = service.input_control(key, agent_id=resident_id)
+    if receipt is None:
+        try:
+            prepared = _queued_active_turn_input(_running_turn_prompt(record, item))
+        except ValueError:
+            # Ineligible for an append, still eligible for normal intake.
+            return "failed"
+        segment = execution_port.input_source_segment_id(resident_id, item["user_message_id"])
+        # Preparation can overlap regrouping, withdrawal, Stop or replacement.
+        # Read a single committed snapshot before the unlocked idempotent RPC.
+        current = resident_execution_work.read_control(resident_id)["state"]
+        if (resident_execution_work.submitted_execution_id(current) != execution_id
+                or item not in current.get("send_now_inputs", ())):
+            return None
+        if current.get("stop_requested_at"):
+            return "failed"
+        try:
+            receipt = service.append_input(
+                execution_id, actor=control["actor"], input=prepared,
+                control_id=key, source_segment_id=segment,
+            )
+        except ValueError:
+            # Another sender may have registered the same intent meanwhile.
+            receipt = service.input_control(key, agent_id=resident_id)
+            if receipt is None:
+                return "failed"
+    if (receipt.get("execution_id") == execution_id and receipt.get("control_id") == key):
+        return receipt.get("status")
+    return None
+
+
 def reconcile_queued_turn_inputs(
     resident_id: str, expected_execution_id: str, *, turn_finished: bool = False,
 ) -> bool:
-    """Resolve Send now receipts before queued inputs start another turn.
-
-    Queue retry policy belongs to Resident; delivery receipts to Execution.
-    Receipt RPCs are unlocked; commits revalidate the exact job and execution.
-    An unavailable receipt must never be guessed to mean failed delivery.
-    """
-    # Every Execution snapshot asks this; nearly all find nothing pending.
-    # Read the committed control unlocked; each commit below revalidates.
-    job = dict(resident_execution_work.read_control(resident_id).get("state") or {})
-    if str(job.get("execution_id") or "") != expected_execution_id:
+    """Resolve persisted appends before advancing the queue. Never guess delivery."""
+    job = resident_execution_work.read_control(resident_id).get("state") or {}
+    if job.get("execution_id", "") != expected_execution_id:
         return False
-    execution_id = resident_execution_work.submitted_execution_id(job)
-    pending = resident_execution_work.send_now_inputs(job)
+    pending = job.get("send_now_inputs")
     if not pending:
         return True
+    execution_id = resident_execution_work.submitted_execution_id(job)
     if not execution_id and not turn_finished:
         return False
-    environment = resident_record_domain.find_resident(resident_id) or {}
+    record = resident_record_domain.find_resident(resident_id)
+    if not record:
+        return False
     service = execution_port.service() if execution_id else None
     resolved = True
     for item in pending:
-        control = item["active_turn_input"]
-        message_id = str(item["user_message_id"])
+        message_id = item["user_message_id"]
         try:
-            # Without a persisted binding, Send now only records local intent;
-            # it cannot append to a provider. A finished runner will not bind
-            # that intent later (including failure during execution startup).
-            receipt = (service.input_control(control["control_id"], agent_id=resident_id)
-                       if service is not None else {"status": "failed"})
-            if receipt is None:
-                # Recover an intent committed before the remote append.
-                try:
-                    prepared = _queued_active_turn_input(_running_turn_prompt(environment, item))
-                    # Preparation can overlap Stop, withdrawal or a turn change.
-                    # Revalidate the captured control before dispatching to the
-                    # exact Execution; never discover a newer turn here.
-                    with resident_record_domain.state_lock(resident_id):
-                        current_record = resident_record_domain.find_resident_for_admission(resident_id) or {}
-                        current = resident_execution_work.read(current_record) if current_record else {}
-                        if (str(current.get("execution_id") or "") != expected_execution_id
-                                or resident_execution_work.submitted_execution_id(current) != execution_id):
-                            return False
-                        if not any(value.get("active_turn_input") == control for value in resident_execution_work.send_now_inputs(current)):
-                            continue
-                        if current.get("stop_requested_at"):
-                            raise ValueError("Current turn is stopping")
-                    receipt = service.append_input(
-                        execution_id, actor=control["actor"],
-                        input=prepared,
-                        control_id=control["control_id"],
-                        source_segment_id=execution_port.input_source_segment_id(resident_id, message_id),
-                    )
-                except ValueError:
-                    # Refused, so never delivered: it goes to the next turn.
-                    receipt = {"status": "failed"}
+            status = _send_now_status(service, record, resident_id, execution_id, item)
         except Exception as error:
-            print(
-                f"Resident {resident_id} Send now input {message_id} unreconciled; the next snapshot retries:"
-                f" {type(error).__name__}: {error}",
-                file=sys.stderr,
-            )
+            print(f"Resident {resident_id} Send now input {message_id} unreconciled: "
+                  f"{type(error).__name__}: {error}", file=sys.stderr)
+            status = None
+        if status not in ("delivered", "failed"):
             resolved = False
             continue
-        if receipt.get("status") not in {"delivered", "failed"}:
-            resolved = False
-            continue
-        # Post-commit effects include media cleanup and need the execution
-        # workspace. Hydrate it outside the state lock; admission records are
-        # deliberately identity-only. The locked read below still owns the
-        # exact-turn and control checks before committing the receipt.
-        if not environment:
-            return False
-        prepared_input = (resident_execution_work.prepare_conversation_input(environment, item)
-                          if receipt['status'] == 'delivered' else None)
+        prepared = (resident_execution_work.prepare_conversation_input(record, item)
+                    if status == "delivered" else None)
         with resident_record_domain.state_lock(resident_id, transactional=False):
-            record = resident_record_domain.find_resident_for_admission(resident_id) or {}
-            current = resident_execution_work.read(record) if record else {}
-            if (str(current.get("execution_id") or "") != expected_execution_id
+            identity = resident_record_domain.find_resident_for_admission(resident_id)
+            current = resident_execution_work.read(identity) if identity else {}
+            if (current.get("execution_id") != expected_execution_id
                     or resident_execution_work.submitted_execution_id(current) != execution_id):
                 return False
-            dispatched = resident_execution_work.send_now_inputs(current)
-            index = next((i for i, candidate in enumerate(dispatched)
-                          if candidate.get("user_message_id") == message_id
-                          and candidate.get("active_turn_input") == control), -1)
-            if index < 0:
+            dispatched = current.get("send_now_inputs", [])
+            if item not in dispatched:
+                # A peer may have settled the intent or replaced its contents.
+                if any(entry["user_message_id"] == message_id for entry in dispatched):
+                    resolved = False
                 continue
-            if dispatched[index] != item:
-                # The same control may now name a regrouped/revised input.
-                # Its immutable preparation must be redone outside this lock.
-                resolved = False
-                continue
+            dispatched.remove(item)
+            if not dispatched:
+                current.pop("send_now_inputs")
             now = resident_domain_common.now_iso()
-            if receipt["status"] == "delivered":
-                delivered_item = {**dispatched[index], "dispatched_at": now,
-                                  "delivery_mode": "inject_active_turn"}
+            if status == "delivered":
                 from .conversation_messages import PreparedInputChanged
                 try:
                     resident_execution_work.materialize_conversation_input(
-                        record, delivered_item, activated_at=now, prepared=prepared_input)
+                        identity, {**item, "dispatched_at": now, "delivery_mode": "inject_active_turn"},
+                        activated_at=now, prepared=prepared)
                 except PreparedInputChanged:
                     resolved = False
                     continue
                 resident_conversation_stream.get_repository().set_input_state(
                     resident_id, message_id, "completed", updated_at=now,
                 )
-                dispatched.pop(index)
             else:
-                next_turn = dispatched.pop(index)
-                next_turn.pop("active_turn_input", None)
+                next_turn = dict(item)
+                next_turn.pop("active_turn_input")
                 current["queue"] = [next_turn, *resident_execution_work.normalized_queue(current)]
-            if dispatched:
-                current["send_now_inputs"] = dispatched
-            else:
-                current.pop("send_now_inputs", None)
-            current["pending_active_turn_inputs"] = [
-                value for value in current.get("pending_active_turn_inputs") or []
-                if value.get("control_id") != control["control_id"]
-            ]
-            if not current["pending_active_turn_inputs"]:
-                current.pop("pending_active_turn_inputs", None)
+            legacy = current.pop("pending_active_turn_inputs", [])
+            remaining = [value for value in legacy
+                         if value.get("control_id") != item["active_turn_input"]["control_id"]]
+            if remaining:
+                current["pending_active_turn_inputs"] = remaining
             current["updated_at"] = now
-            resident_execution_work.write({**environment, **record}, current)
+            resident_execution_work.write({**record, **identity}, current)
     return resolved
 
 
-def withdraw_waiting_inputs(record, job, message_ids, now):
-    """Under the Resident lock, end queued inputs and their groups atomically."""
-    from . import catalog as resident_catalog, mailbox as resident_mailbox
-
-    ids = set(message_ids)
-    queue = resident_execution_work.normalized_queue(job)
-    removed = [item for item in queue if item["user_message_id"] in ids]
+def withdraw_waiting_inputs(record, job, queue, now, *, message_id=None):
+    """End a selected input or the entire locked waiting queue atomically."""
     repository = resident_conversation_stream.get_repository()
-    def commit():
-        for item in removed:
-            message_id = item["user_message_id"]
+    with invariant_locks.resident_conversation_lock(record["resident_id"]):
+        keep = []
+        for item in queue:
+            mid = item["user_message_id"]
+            if message_id is not None and mid != message_id:
+                keep.append(item)
+                continue
             repository.set_input_state(
-                record["resident_id"], message_id, "cancelled", updated_at=now,
+                record["resident_id"], mid, "cancelled", updated_at=now,
                 error={"code": "queue_withdrawn", "message": "等待中的输入已撤回，未送达执行"},
             )
-        job["queue"] = [item for item in queue if item["user_message_id"] not in ids]
+        job["queue"] = keep
         job["updated_at"] = now
         resident_execution_work.write(record, job)
         record["updated_at"] = now
         resident_record_domain.save_resident_record(record)
-    resident_catalog.get_catalog().state_store.transaction(commit)
-    return removed

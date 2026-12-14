@@ -386,6 +386,37 @@ def test_family_member_question_opens_at_the_facade_once(marked_round, allowed):
     assert [item["source_message_id"] for item in _pending("CASE-A")] == [asked["message_id"]]
 
 
+def test_native_settlement_uses_current_transaction_without_per_message_reads(marked_round, allowed, monkeypatch):
+    """原生提问按事务中已提交的来源、回执和轮次核验，回滚时不清除原问题。"""
+    _, repo, _, inner, native, _, save = marked_round
+    database = repo.state_store.database
+    save("userInputResponse", status="expired")
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("native settlement read Chat or Execution separately")
+
+    monkeypatch.setattr(repo, "message", unexpected)
+    monkeypatch.setattr(repo.agent_data, "interactive_tool_facts", unexpected)
+
+    def settle(c):
+        user_pending_questions.settle_native(c, MEMBER, input_id=inner["message_id"])
+        assert not present(c)
+
+    def present(c):
+        return c.execute("SELECT 1 FROM conversation_question_recipients WHERE "
+                         "source_resident_id=%s AND source_message_id=%s",
+                         (MEMBER, native["message_id"])).fetchone()
+
+    with pytest.raises(RuntimeError, match="roll back"):
+        with database.transaction() as connection:
+            assert present(connection)
+            settle(connection)
+            raise RuntimeError("roll back")
+    with database.transaction() as connection:
+        assert present(connection)
+        settle(connection)
+
+
 def test_native_request_expires_with_its_turn(marked_round, allowed):
     """原生请求所在轮次结束后即失效，不再列出"""
     facade, repo, outer, inner, native, service, save = marked_round

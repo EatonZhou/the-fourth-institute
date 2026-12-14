@@ -62,7 +62,11 @@ def _record(resident_id: str, actor: str) -> dict[str, Any]:
 
 def view(resident_id: str, actor: str) -> dict[str, Any]:
     record = _record(resident_id, actor)
-    job = resident_execution_work.read(record)
+    return _describe(record, resident_execution_work.read(record))
+
+
+def _describe(record, job):
+    resident_id = record['resident_id']
     attempt = job.get('initialization_recovery') or {}
     if initial_context_compaction_completed(record) and not attempt:
         receipt = execution_port.initialization_session_fact(resident_id, resident_backend.execution_binding_id(record))['receipt']
@@ -110,7 +114,6 @@ def retry(resident_id: str, actor: str, *, credits_consent=None,
 
 
 def _prepare_retry(resident_id: str, actor: str, *, expected_initialization_id="") -> dict[str, Any]:
-    from . import domain_common as resident_domain_common, record_domain as resident_record_domain
     from .initialization_credits import identity
     # Provider/AgentData reads happen outside the Resident state lock.
     record = _record(resident_id, actor)
@@ -118,20 +121,28 @@ def _prepare_retry(resident_id: str, actor: str, *, expected_initialization_id="
     if expected_initialization_id and identity(prior) != expected_initialization_id:
         raise ValueError('初始化状态已变化，请重新读取并确认 credits')
     if resident_execution_work.is_active(prior) and prior.get('operation') == 'context_fork_create':
-        return {**view(resident_id, actor), 'initialization_id': identity(prior)}
+        return {**_describe(record, prior), 'initialization_id': identity(prior)}
     if not requires_initial_context_compaction(record):
         if prior.get('operation') != 'context_fork_create' or resident_backend.record_session_id(record):
-            return view(resident_id, actor)
+            return _describe(record, prior)
         facts = None  # Ordinary failed Session creation uses its existing owner.
     else:
         if initial_context_compaction_completed(record):
-            return view(resident_id, actor)
+            return _describe(record, prior)
         facts = execution_port.initialization_context(resident_id, resident_backend.execution_binding_id(record))
     previous_attempt = prior.get('initialization_recovery') or {}
     prior_execs = [execution_port.initialization_execution(eid) for eid in (previous_attempt.get('execution_ids') or {}).values()]
     # Transport failures and process restarts resume the same accepted request.
     # Only a canonical terminal failed/cancelled attempt allocates a new candidate.
     reuse = bool(previous_attempt) and not any(e.get('status') in {'failed', 'cancelled'} for e in prior_execs)
+    accepted_id = _admit_retry(resident_id, actor, expected_initialization_id, prior, facts, reuse)
+    return {**view(resident_id, actor), 'initialization_id': accepted_id}
+
+
+def _admit_retry(resident_id, actor, expected_initialization_id, prior, facts, reuse):
+    from . import domain_common as resident_domain_common, record_domain as resident_record_domain
+    from .initialization_credits import identity
+
     with resident_record_domain.state_lock(resident_id):
         record = _record(resident_id, actor)
         job = resident_execution_work.read(record)
@@ -142,8 +153,9 @@ def _prepare_retry(resident_id: str, actor: str, *, expected_initialization_id="
         if resident_execution_work.is_active(job):
             if job.get('operation') != 'context_fork_create':
                 raise ValueError('Resident 当前有执行中的输入，不能替换初始化')
-            return {**view(resident_id, actor), 'initialization_id': identity(job)}
-        if str(job.get('execution_id') or '') != str(prior.get('execution_id') or ''):
+            return identity(job)
+        if (job.get('execution_id') != prior.get('execution_id') or identity(job) != identity(prior)
+                or (facts is not None and initial_context_compaction_completed(record))):
             raise ValueError('初始化状态已变化，请重新读取')
         if facts and any(eid != prior.get('execution_id') for eid in facts['active_execution_ids']):
             raise ValueError('原初始化 Execution 仍在执行，请等待其真实结果')
@@ -176,7 +188,7 @@ def _prepare_retry(resident_id: str, actor: str, *, expected_initialization_id="
         resident_execution_work.write(record, fresh)
         record.update(session_state='creating', last_error='', updated_at=now)
         resident_record_domain.save_resident_record(record)
-    return {**view(resident_id, actor), 'initialization_id': identity(fresh)}
+        return identity(fresh)
 
 
 def run(record: dict[str, Any], job: dict[str, Any], continuation_id: str) -> dict[str, Any]:
@@ -204,14 +216,16 @@ def run(record: dict[str, Any], job: dict[str, Any], continuation_id: str) -> di
 
     def phase(name: str) -> None:
         with resident_record_domain.state_lock(rid):
-            current = resident_record_domain.find_resident(rid)
+            current = resident_record_domain.find_resident_canonical(rid)
+            if not current:
+                raise ValueError('初始化恢复已被替换')
             saved = resident_execution_work.read(current)
             if not resident_execution_work.matches_continuation(saved, continuation_id) or saved.get('initialization_recovery', {}).get('id') != attempt['id']:
                 raise ValueError('初始化恢复已被替换')
             saved['initialization_recovery']['phase'] = name
             resident_execution_work.write(current, saved)
-        from .initialization_credits import synchronize
-        synchronize(rid, job['execution_id'])
+            from .initialization_credits import apply_preparation
+            apply_preparation(current, saved)
 
     execution_port.fork_agent_data(rid, attempt['candidate_agent_id'], actor=actor, segment_ids=attempt['segment_ids'])
     from . import domain_common as resident_domain_common
@@ -231,15 +245,8 @@ def run(record: dict[str, Any], job: dict[str, Any], continuation_id: str) -> di
         metadata={'resident_id': rid, 'initial_context_policy': 'compact_before_first_turn',
                   'fork_context_input': {'segments': execution_port.frozen_initialization_segments(attempt['candidate_agent_id'])}})
     phase('promote')
-    with resident_record_domain.state_lock(rid):
-        current = resident_record_domain.find_resident(rid)
-        saved = resident_execution_work.read(current)
-        if not resident_execution_work.matches_continuation(saved, continuation_id) or saved.get('initialization_recovery', {}).get('id') != attempt['id']:
-            raise ValueError('初始化恢复已被替换')
-        receipt = execution_port.promote_initialization_session(agent_id=rid,
-            candidate_agent_id=attempt['candidate_agent_id'], binding_id=resident_backend.execution_binding_id(current),
-            prepared_binding_id=attempt['candidate_binding_id'], source_binding=attempt['source_binding'],
-            segment_ids=attempt['segment_ids'], compaction_execution_id=attempt['execution_ids']['compact'],
-            initialization_id=attempt['id'], actor_ref=actor)
+    receipt = execution_port.promote_initialization_session(
+        agent_id=rid, binding_id=resident_backend.execution_binding_id(record),
+        initialization_id=attempt['id'], continuation_id=continuation_id, actor_ref=actor)
     return {'thread': {'id': receipt['target_session']['backend_session_id'], 'backend_route_id': route},
             'usage': result.get('usage') or {}}

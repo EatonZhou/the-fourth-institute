@@ -12,7 +12,7 @@ from typing import Any
 
 from management_common.database.time import instant, iso_time
 
-from .data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floors, chat_payload
+from .data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floor, chat_floors, chat_payload, group_source_members_for_traces
 from management_common.canonical_json import canonical_json, canonical_json_digest
 from .record_values import finish_conversation_summary, in_batches
 from .data_traces import trace_ids
@@ -26,6 +26,35 @@ _POSITION_HAS_CONTENT = (
     "ELSE COALESCE((SELECT octet_length(convert_to(content#>>'{}','UTF8')) "
     "FROM agent_artifacts WHERE operation_id=position.source_id), 0) > 0 END"
 )
+
+
+def _delivery_header(row):
+    """Addressing facts only. Never hydrate an input, tool result or attachment."""
+    message = (row["metadata_json"] or {}).get("message") or {}
+    return {key: message[key] for key in (
+        "author_id", "business_ref", "origin", "recipients", "reply_to_message_id", "role",
+    ) if key in message}
+
+
+def delivery_headers_in(connection, agent_id, trace, inputs, replies):
+    """Shown and consumed addresses, kept separate for Mailbox precedence."""
+    shown, grouped = {}, {}
+    if not trace:
+        return shown, grouped
+    floor = chat_floor(connection, trace)
+    selected = list(dict.fromkeys([*inputs, *replies]))
+    fields = (f"position.message_id, position.ordinal, {POSITION_METADATA} AS metadata_json, "
+              "CASE WHEN position.segment_type='model' AND position.reply_to IS NOT NULL "
+              f"AND position.reply_candidate THEN {_POSITION_HAS_CONTENT} ELSE FALSE END AS answer")
+    for chunk in in_batches(selected):
+        pairs = [(agent_id, mid, trace) for mid in chunk]
+        for row in ChatReads.selected_rows_in(connection, pairs, fields):
+            if row["ordinal"] > floor:
+                shown[row["message_id"]] = {**_delivery_header(row), "answer": bool(row["answer"])}
+    for chunk in in_batches([mid for mid in inputs if mid not in shown]):
+        for row in group_source_members_for_traces(connection, [(trace, mid) for mid in chunk]):
+            grouped[row["member_id"]] = _delivery_header(row)
+    return shown, grouped
 
 
 def _user_message_rows(connection, sequences, floors, *, excluded_business_ref="", actor_spellings=()):

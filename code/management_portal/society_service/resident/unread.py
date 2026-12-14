@@ -1,6 +1,8 @@
 """Raise the viewer's alert on new Resident results, with the event that brings them."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ..family.relay_marks import parse_relay_mark
 from ..domain_ports import family_relay_port
 from management_common.principal.principal_core import actor_principal, message_recipients
@@ -9,7 +11,21 @@ from management_common.state import reads as conversation_receipt_store
 from . import conversation_records as resident_conversation_records
 
 
-def project_event(repository, connection, event, *, settling=None):
+@dataclass
+class Settlement:
+    """Ephemeral reply and addressing facts shared by all events of a transition."""
+
+    replies: dict[str, list[str]]
+    headers: dict[str, dict]
+
+
+def settlement(messages, connection, resident_id, message_ids, state):
+    finals, headers = messages.delivery_facts(connection, resident_id, message_ids, settlement=True)
+    replies = {mid: resident_conversation_records.final_reply(state, finals.get(mid)) for mid in message_ids}
+    return Settlement(replies, headers)
+
+
+def project_event(repository, connection, event, *, settling=None, message=None):
     """Reuse the current transition's reply selection without persisting it in events."""
 
     kind, resident_id = event['event_type'], event['resident_id']
@@ -26,7 +42,12 @@ def project_event(repository, connection, event, *, settling=None):
         message_id = str(header.get('message_id') or '')
         if not message_id:
             return
-        message = repository.stored_message(resident_id, message_id) or {}
+        if message is None:
+            if settling is not None:
+                headers = settling.headers
+            else:
+                _, headers = repository.messages.delivery_facts(connection, resident_id, [message_id])
+            message = headers.get(message_id, {})
         recipients = message_recipients(message)
         conversation_receipt_store.alert(connection, [
             recipient['id'] for recipient in recipients
@@ -35,7 +56,7 @@ def project_event(repository, connection, event, *, settling=None):
         request_id = str(message.get('reply_to_message_id') or '')
         # A footer refresh during settlement is followed by the input event
         # in this transaction. Only that event raises the sender's outcome.
-        if not request_id or (settling is not None and request_id in settling):
+        if not request_id or (settling is not None and request_id in settling.replies):
             return
         row = connection.execute(
             'SELECT * FROM conversation_input_states WHERE resident_id=%s AND message_id=%s',
@@ -49,29 +70,33 @@ def project_event(repository, connection, event, *, settling=None):
     if value.get('state') not in resident_conversation_records.TERMINAL_INPUT_STATES:
         return
     request_id = value['message_id']
-    if settling is not None and request_id in settling:
-        reply_ids = settling[request_id]
-    else:
-        replies = repository.agent_data.chat_final_replies_many({resident_id: [request_id]})
-        reply_ids = resident_conversation_records.final_reply(value['state'], replies.get(resident_id, {}).get(request_id))
+    if settling is None or request_id not in settling.replies:
+        # A late reply or verified change needs a fresh selection.
+        settling = settlement(repository.messages, connection, resident_id, [request_id], value['state'])
+    reply_ids = settling.replies[request_id]
     if value['state'] == 'completed':
-        headers = repository.agent_data.chat_message_headers([resident_id], message_ids=reply_ids) if reply_ids else []
-        reply_ids = [item['message_id'] for item in headers
-                     if item['role'] == 'agent' and item['has_content']
-                     and item['reply_to_message_id'] == request_id]
-        if not reply_ids:
+        reply = settling.headers.get(reply_ids[-1], {}) if reply_ids else {}
+        if not (reply.get('answer') and reply.get('role') == 'agent'
+                and reply.get('reply_to_message_id') == request_id):
             return
-    sources = [(resident_id, request_id), *family_relay_port.relay_sources_of(resident_id, request_id)]
-    for target, source_id in sources:
-        request = repository.stored_message(target, source_id) or {}
-        # A relay copy belongs to the facade's conversation with the sender.
-        if parse_relay_mark(str(request.get('business_ref') or '')):
-            continue
-        author = str(request.get('author_id') or '')
-        sender = (request.get('origin') or {}).get('sender') or {}
-        if not author or (sender.get('kind') or actor_principal(author).kind) not in {'user', 'resident'}:
-            continue
-        # The reply is the event; an outcome without one is the Input's own.
-        # Its time is the outcome's, as the conversation summary reports it.
-        ref = reply_ids[-1] if reply_ids else f"resident-input-terminal:{source_id}:{value['state']}"
-        conversation_receipt_store.alert(connection, [author], 'resident:' + target, ref, at=value.get('updated_at'))
+    request = settling.headers.get(request_id, {})
+    target, source_id = resident_id, request_id
+    if parse_relay_mark(request.get('business_ref')):
+        # Only the outermost verified request can be an original. A broken
+        # link or a chain cut short at the hop limit cannot name a recipient.
+        sources = family_relay_port.relay_sources_of(resident_id, request_id)
+        if not sources:
+            return
+        target, source_id = sources[-1]
+        _, headers = repository.messages.delivery_facts(connection, target, [source_id])
+        request = headers.get(source_id, {})
+        if parse_relay_mark(request.get('business_ref')):
+            return
+    author = str(request.get('author_id') or '')
+    sender = (request.get('origin') or {}).get('sender') or {}
+    if not author or (sender.get('kind') or actor_principal(author).kind) not in {'user', 'resident'}:
+        return
+    # The reply is the event; an outcome without one is the Input's own.
+    # Its time is the outcome's, as the conversation summary reports it.
+    ref = reply_ids[-1] if reply_ids else f"resident-input-terminal:{source_id}:{value['state']}"
+    conversation_receipt_store.alert(connection, [author], 'resident:' + target, ref, at=value.get('updated_at'))

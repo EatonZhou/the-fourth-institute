@@ -206,7 +206,7 @@ def test_injection_ack_is_durable_and_dispatch_is_unlocked(input_delivery, monke
         assert not invariant_locks.lock_held()
         if status == "refused":
             raise ValueError("turn has ended")
-        return {"status": status}
+        return dict(status=status, execution_id=args[0], control_id=kwargs["control_id"])
     service.append_input.side_effect = append
     monkeypatch.setattr(execution_port, "service", lambda: service)
     prompt = resident_input_queue_domain._running_turn_prompt

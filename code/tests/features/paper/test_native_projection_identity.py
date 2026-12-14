@@ -1,6 +1,8 @@
 ':feature: workbench\n\n:module: workflow.project'
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -256,6 +258,101 @@ def test_activation_rejects_an_inactive_account_even_when_manifest_is_readable(s
 def _published_page(store, app_id, actor):
     app = store.create(app_id, {"title": "Paper", "builtin": "paper", "bindings": {"main": {"lineage_id": MAIN, "residents": {"paper:summary": RESIDENT}}}}, actor)
     return store.publish(app_id, actor, app["revision"])
+
+
+def test_unrelated_delete_does_not_block_activation(entrypoints, monkeypatch):
+    from management_portal.resources.directory import registrations
+
+    store, _ = entrypoints
+    first = _published_page(store, "workbench_111111111111", "alice")
+    other = store.create("workbench_222222222222", {"title": "Unrelated"}, "bob")
+    deleting, resume = Event(), Event()
+    unregister = registrations.unregister_identity
+
+    def pause(*args, **kwargs):
+        deleting.set()
+        assert resume.wait(10)
+        return unregister(*args, **kwargs)
+
+    monkeypatch.setattr(registrations, "unregister_identity", pause)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        deletion = pool.submit(store.delete, other["workbench_id"], "bob")
+        try:
+            assert deleting.wait(5)
+            activation = pool.submit(store.activate_builtin, first["workbench_id"], "alice", previous_app_id="")
+            assert activation.result(timeout=2)["workbench_id"] == first["workbench_id"]
+        finally:
+            resume.set()
+        deletion.result(timeout=5)
+    assert store.builtin("paper", "alice")["workbench_id"] == first["workbench_id"]
+
+
+def test_binding_check_allows_competing_edit_and_rejects_stale_save(entrypoints, monkeypatch):
+    store, service = entrypoints
+    app_id = "workbench_111111111111"
+    store.create(app_id, {"title": "Original"}, "alice")
+    checking, resume = Event(), Event()
+
+    def pause(*args):
+        checking.set()
+        assert resume.wait(10)
+
+    monkeypatch.setattr(service, "check_binding_changes", pause)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        slow = pool.submit(service.apply_update, app_id, {"expected_revision": 1, "bindings": {
+            "main": {"lineage_id": MAIN}}}, "alice")
+        try:
+            assert checking.wait(5)
+            fast = pool.submit(service.apply_update, app_id, {"expected_revision": 1, "title": "Winner"}, "alice")
+            assert fast.result(timeout=2)["revision"] == 2
+        finally:
+            resume.set()
+        with pytest.raises(native.ProjectionError) as failure:
+            slow.result(timeout=5)
+        assert failure.value.code == "projection.conflict"
+    current = store.get(app_id, "alice")
+    assert (current["title"], current["bindings"]) == ("Winner", {})
+
+
+def test_activation_rejects_republished_revision_after_binding_check(entrypoints, monkeypatch):
+    from management_portal.workbench import binding_validation
+
+    store, service = entrypoints
+    app_id = "workbench_111111111111"
+    _published_page(store, app_id, "alice")
+    monkeypatch.setattr(service, "check_bindings", lambda *_: {})
+
+    def republish(*args, **kwargs):
+        store.update(app_id, {"title": "Unchecked revision"}, "alice", 1)
+        store.publish(app_id, "alice", 2)
+        return {"ready": True}
+
+    monkeypatch.setattr(binding_validation, "activation_report", republish)
+    with pytest.raises(native.ProjectionError) as failure:
+        service.apply_update(app_id, {"expected_revision": 1, "activate_builtin": True, "previous_app_id": ""}, "alice")
+    assert failure.value.code == "projection.activation_conflict"
+    assert store.builtin("paper", "alice") is None
+
+
+def test_update_returns_its_own_revision_after_another_commit(entrypoints, monkeypatch):
+    store, _ = entrypoints
+    app_id = "workbench_111111111111"
+    store.create(app_id, {"title": "First"}, "alice")
+    authorized = store.authorized
+    changed = False
+
+    def authorize(app, actor, operation):
+        nonlocal changed
+        assert store.database._current_connection() is None
+        if operation == "read" and not changed and app.get("revision") == 2:
+            changed = True
+            store.update(app_id, {"title": "Third"}, "alice", 2)
+        return authorized(app, actor, operation)
+
+    monkeypatch.setattr(store, "authorized", authorize)
+    saved = store.update(app_id, {"title": "Second"}, "alice", 1)
+    assert (saved["revision"], saved["title"]) == (2, "Second")
+    assert store.get(app_id, "alice")["revision"] == 3
 
 
 def test_personal_legacy_installation_is_not_an_authoritative_entrypoint(entrypoints):

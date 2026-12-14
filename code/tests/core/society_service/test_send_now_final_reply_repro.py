@@ -118,7 +118,7 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
         retry = _published_delivery(resident_protocol.inject_queued_input_into_active_turn(resident_id, "CASE-A", message_id))
         assert retry["already_injected"] is True
         assert retry["queue"]["items"] == []
-        control_id = resident_input_queue_domain.resident_input_control_id(resident_id, message_id)
+        control_id = _intent(resident_record)["control_id"]
         pending = service.input_control(control_id, agent_id=resident_id)
         assert pending["status"] == "pending"
 
@@ -197,6 +197,24 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
         provider.close()
 
 
+def _intent(record):
+    return resident_execution_work.read(record)["send_now_inputs"][0]["active_turn_input"]
+
+
+def _receipts(record, *results):
+    statuses = iter(results)
+
+    def lookup(control_id, *, agent_id):
+        status = next(statuses)
+        if isinstance(status, Exception):
+            raise status
+        if status:
+            return dict(control_id=control_id, execution_id=resident_execution_work.read(record)["execution_id"],
+                        status=status)
+
+    return lookup
+
+
 @pytest.fixture
 def queued_send_now(resident_record):
     rid, mid, job = _send_now_job(resident_record)
@@ -231,9 +249,7 @@ def test_send_now_retry_reconciles_delivered_receipt(
     resident_id, message_id, _job = queued_send_now
     service = mock.Mock()
     service.append_input.return_value = {"status": "pending"}
-    service.input_control.side_effect = [
-        None, {"status": "pending"}, {"status": "delivered"},
-    ]
+    service.input_control.side_effect = _receipts(resident_record, None, "pending", "delivered")
     monkeypatch.setattr(execution_port, "service", lambda: service)
 
     first = _published_delivery(resident_protocol.inject_queued_input_into_active_turn(resident_id, "CASE-A", message_id))
@@ -277,7 +293,7 @@ def test_send_now_is_refused_for_backend_without_active_turn_input(
     monkeypatch.setattr(resident_execution_provider, "provider_for", provider_without_turn_input)
     if marked:  # an item marked for injection before the backend changed
         job["queue"][0]["active_turn_input"] = {
-            "control_id": resident_input_queue_domain.resident_input_control_id(resident_id, message_id),
+            "control_id": "control-" + "1" * 24,
             "actor": "CASE-A",
         }
         resident_execution_work.write(resident_record, job)
@@ -405,7 +421,7 @@ def test_send_now_receipt_from_peer_scheduler_updates_live_queue(
         assert not reconciled.is_set()
 
         peer.complete_input_control(
-            resident_input_queue_domain.resident_input_control_id(resident_id, message_id),
+            _intent(resident_record)["control_id"],
             execution_id=request.execution_id, worker_id="explore-1:peer-receipt",
             claim_token=token, delivered=delivered, error="" if delivered else "delivery_failed",
         )
@@ -443,9 +459,8 @@ def test_send_now_preserves_dispatch_across_recovery_and_queue_clear(
     resident_id, message_id, original = queued_send_now
     service = mock.Mock()
     service.append_input.return_value = {"status": "pending"}
-    service.input_control.side_effect = [
-        None, TimeoutError("temporarily unavailable"), {"status": "pending"}, {"status": "delivered"},
-    ]
+    service.input_control.side_effect = _receipts(
+        resident_record, None, TimeoutError("temporarily unavailable"), "pending", "delivered")
     monkeypatch.setattr(execution_port, "service", lambda: service)
     ack = mock.Mock(return_value=True)
     monkeypatch.setattr(resident_input_queue_domain, "acknowledge_execution", ack)
@@ -489,7 +504,7 @@ def test_send_now_recovers_intent_committed_before_append(
     """追加调用前已提交的立即发送意图可恢复投递"""
     resident_id, message_id, original = queued_send_now
     service = mock.Mock()
-    service.input_control.side_effect = [None, {"status": "failed"}]
+    service.input_control.side_effect = _receipts(resident_record, None, "failed")
     service.append_input.return_value = {"status": "pending"}
     monkeypatch.setattr(execution_port, "service", lambda: service)
     receipt = resident_protocol.inject_queued_input_into_active_turn(resident_id, "CASE-A", message_id)
@@ -499,7 +514,7 @@ def test_send_now_recovers_intent_committed_before_append(
     assert set(intent) == {"control_id", "actor"}
     assert not resident_input_queue_domain.reconcile_queued_turn_inputs(resident_id, original['execution_id'])
     service.append_input.assert_called_once()
-    assert service.append_input.call_args.kwargs["control_id"] == resident_input_queue_domain.resident_input_control_id(resident_id, message_id)
+    assert service.append_input.call_args.kwargs["control_id"] == intent["control_id"]
     delivered = service.append_input.call_args.kwargs["input"]
     assert len(delivered) == 1 and delivered[0]["type"] == "text"
     assert "<reporting-policy>" not in delivered[0]["text"]
@@ -583,7 +598,7 @@ def test_send_now_held_queue_head_is_not_lost_or_duplicated(resident_record):
         assert receipt["injected"] is False
         current = resident_execution_work.read(resident_record)
         assert current["intake_state"] == "closed" and not current.get("execution_id")
-        assert [item["user_message_id"] for item in resident_execution_work.public_waiting_queue(current)] == [message_id]
+        assert [item["user_message_id"] for item in resident_execution_work.normalized_queue(current)] == [message_id]
         assert not resident_execution_work.send_now_inputs(current)
 
 
@@ -668,7 +683,7 @@ def test_send_now_receipt_cannot_modify_replaced_job(
     def replace_job(*_args, **_kwargs):
         replacement = {**original, 'execution_id': "job_replacement", "queue": []}
         resident_execution_work.write(resident_record, replacement)
-        return {"status": "delivered"}
+        return dict(status="delivered", execution_id=original["execution_id"], control_id=_args[0])
 
     service.input_control.side_effect = replace_job
     assert not resident_input_queue_domain.reconcile_queued_turn_inputs(resident_id, original['execution_id'])
@@ -678,3 +693,73 @@ def test_send_now_receipt_cannot_modify_replaced_job(
     assert repository.message(resident_id, message_id) is not None
     assert repository.agent_data.chat_message(resident_id, message_id) == original_occurrence
     assert get_agent_data_store().chat_message_provenance(resident_id, message_id) == original_provenance
+
+
+def test_new_send_now_after_refusal_does_not_reuse_the_previous_receipt(
+    resident_record, queued_send_now, monkeypatch,
+):
+    rid, mid, job = queued_send_now
+    controls = {}
+    service = mock.Mock()
+    service.input_control.side_effect = lambda key, **kw: controls.get(key)
+
+    def append(execution_id, *, control_id, **kwargs):
+        receipt = dict(control_id=control_id, execution_id=execution_id,
+                       status="delivered" if controls else "failed")
+        controls[control_id] = receipt
+        return receipt
+
+    service.append_input.side_effect = append
+    monkeypatch.setattr(execution_port, "service", lambda: service)
+    for _ in range(2):
+        resident_protocol.inject_queued_input_into_active_turn(rid, "CASE-A", mid)
+        assert resident_input_queue_domain.reconcile_queued_turn_inputs(rid, job["execution_id"])
+    assert len(controls) == 2
+    assert resident_conversation_stream.get_repository().input_state(rid, mid)["state"] == "completed"
+    assert not resident_execution_work.read(resident_record)["queue"]
+
+
+@pytest.mark.parametrize("wrong", ["execution_id", "control_id"])
+def test_send_now_ignores_unrelated_terminal_receipt(resident_record, queued_send_now, monkeypatch, wrong):
+    rid, mid, job = queued_send_now
+    resident_protocol.inject_queued_input_into_active_turn(rid, "CASE-A", mid)
+    pending = resident_execution_work.read(resident_record)
+    control = pending["send_now_inputs"][0]["active_turn_input"]
+    receipt = dict(control, execution_id=job["execution_id"], status="delivered")
+    service = mock.Mock()
+    service.input_control.return_value = {**receipt, wrong: "obsolete"}
+    monkeypatch.setattr(execution_port, "service", lambda: service)
+    assert not resident_input_queue_domain.reconcile_queued_turn_inputs(rid, job["execution_id"])
+    assert resident_execution_work.read(resident_record) == pending
+    service.input_control.return_value = receipt
+    assert resident_input_queue_domain.reconcile_queued_turn_inputs(rid, job["execution_id"])
+    service.append_input.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["invalid", "regrouped"])
+def test_send_now_preparation_never_appends_invalid_or_revised_contents(
+    resident_record, queued_send_now, monkeypatch, change,
+):
+    rid, mid, job = queued_send_now
+    service = mock.Mock()
+    service.input_control.return_value = None
+    monkeypatch.setattr(execution_port, "service", lambda: service)
+    resident_protocol.inject_queued_input_into_active_turn(rid, "CASE-A", mid)
+
+    def prepare(record, item):
+        if change == "invalid":
+            raise ValueError("input cannot be appended")
+        with resident_record_domain.state_lock(rid):
+            current = resident_execution_work.read(record)
+            current["send_now_inputs"][0]["input_message"]["content_parts"][0]["text"] = "revised"
+            resident_execution_work.write(record, current)
+        return item
+
+    monkeypatch.setattr(resident_input_queue_domain, "_running_turn_prompt", prepare)
+    settled = resident_input_queue_domain.reconcile_queued_turn_inputs(rid, job["execution_id"])
+    service.append_input.assert_not_called()
+    current = resident_execution_work.read(resident_record)
+    if change == "invalid":
+        assert settled and [item["user_message_id"] for item in current["queue"]] == [mid]
+    else:
+        assert not settled and current["send_now_inputs"][0]["user_message_id"] == mid
