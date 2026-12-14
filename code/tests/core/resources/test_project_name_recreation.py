@@ -311,37 +311,80 @@ def test_same_open_scope_keeps_ownership_of_recreated_project(project_cycle):
 
 def test_running_old_effects_finish_before_new_creation(project_cycle, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor, TimeoutError
-    from threading import Event
+    from contextlib import contextmanager
     from contextvars import copy_context
+    from threading import Event, get_ident
+    from management_common.state import cleanup_rpc
+    from management_portal.resources import project_deletion_plan
+
     c = project_cycle
-    c.create()
-    c.delete()
-    c.finish(omit='effects')
-    entered, release, creating = Event(), Event(), Event()
-    original = c.effects._permissions
-    def delayed(entry):
-        entered.set()
-        assert release.wait(5)
-        return original(entry)
-    monkeypatch.setattr(c.effects, '_permissions', delayed)
-    def create():
-        creating.set()
-        return c.create('replacement', 'bob')
-    with ThreadPoolExecutor(2) as pool:
-        effects = pool.submit(copy_context().run, c.finish_effects)
-        if not entered.wait(5):
-            effects.result(timeout=5)
-            pytest.fail("Deletion finished without running the permissions effect")
-        creation = pool.submit(copy_context().run, create)
-        try:
-            assert creating.wait(5)
-            with pytest.raises(TimeoutError):
-                creation.result(timeout=0.1)
-        finally:
-            release.set()
-        effects.result(timeout=5)
-        assert creation.result(timeout=5)['resource_id'] == 'SameName'
-    assert c.registry.project('SameName')['created_by'] == 'bob'
+
+    def exercise(confirmed, patch):
+        c.create(f'original-{confirmed}')
+        c.delete()
+        c.finish(omit='effects')
+        entered, release, creating = Event(), Event(), Event()
+        can_acknowledge = Event()
+        permissions = project_deletion_plan._permissions
+        exclusive = c.effects.exclusive
+        run_cleanup = cleanup_rpc.run_cleanup
+
+        def delayed(entry):
+            entered.set()
+            assert release.wait(15)
+            return permissions(entry)
+
+        def cleanup(cause, payload):
+            run_cleanup(cause, payload)
+            assert can_acknowledge.wait(15)
+
+        def create():
+            creator = get_ident()
+
+            @contextmanager
+            def ordered_lock(project_id):
+                if get_ident() != creator:
+                    with exclusive(project_id):
+                        yield
+                    return
+                creating.set()
+                with exclusive(project_id):
+                    assert release.is_set()
+                    if confirmed:
+                        # Schedule this caller after Society commits its cleanup receipt.
+                        effects.result(timeout=15)
+                    yield
+
+            patch.setattr(c.effects, 'exclusive', ordered_lock)
+            return c.create(f'replacement-{confirmed}', 'bob')
+
+        patch.setattr(project_deletion_plan, '_permissions', delayed)
+        patch.setattr(cleanup_rpc, 'run_cleanup', cleanup)
+        with ThreadPoolExecutor(2) as pool:
+            effects = pool.submit(copy_context().run, c.finish_effects)
+            assert entered.wait(15)
+            creation = pool.submit(copy_context().run, create)
+            try:
+                assert creating.wait(15)
+                with pytest.raises(TimeoutError):
+                    creation.result(timeout=0.1)
+                release.set()
+                if confirmed:
+                    can_acknowledge.set()
+                    assert creation.result(timeout=15)['resource_id'] == 'SameName'
+                    assert c.registry.project('SameName')['created_by'] == 'bob'
+                else:
+                    with pytest.raises(ValueError, match='Previous deletion cleanup has not completed'):
+                        creation.result(timeout=15)
+                    assert c.registry.project('SameName') is None
+            finally:
+                release.set()
+                can_acknowledge.set()
+            effects.result(timeout=15)
+
+    for confirmed in (False, True):
+        with monkeypatch.context() as patch:
+            exercise(confirmed, patch)
 
 
 def test_legacy_project_without_creation_journal_can_be_recreated(project_cycle):

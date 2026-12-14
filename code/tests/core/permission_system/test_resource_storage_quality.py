@@ -64,6 +64,10 @@ def test_directory_listing_retains_only_the_returned_page(monkeypatch):
         def __init__(self, name, mode):
             self.name, self.mode = name, mode
 
+        def is_dir(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            return stat.S_ISDIR(self.mode)
+
         def stat(self, *, follow_symlinks):
             assert follow_symlinks is False
             observed["stats"] += 1
@@ -83,7 +87,7 @@ def test_directory_listing_retains_only_the_returned_page(monkeypatch):
     assert [item["name"] for item in result["entries"]] == [name for name, mode in expected]
     assert result["truncated"] is True
     assert result["hidden_count"] == len(rows) - len(visible)
-    assert observed["stats"] == len(rows) + 1
+    assert observed["stats"] == len(expected)
     assert observed["peak"] <= 2 * folder_files.MAX_DIRECTORY_ENTRIES + 5, observed
     print(observed)
 

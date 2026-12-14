@@ -58,7 +58,7 @@ def test_conversation_accounts_use_visible_residents_and_bulk_canonical_routes(m
 def test_conversation_index_carries_account_for_main_and_family_entries(monkeypatch):
     """会话索引为主节点及 Family 条目保留账号"""
     monkeypatch.setattr(projection, "resident_state_snapshots", lambda actor, ids: {})
-    monkeypatch.setattr(projection, "get_avatar", lambda resident_id: {})
+    monkeypatch.setattr(projection, "get_avatars", lambda resident_ids: {rid: None for rid in resident_ids})
     result = projection.resident_entries("sample_admin", {"residents": [{
         "resident_id": "resident_000000000001",
         "account_id": "four",
