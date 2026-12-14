@@ -235,15 +235,19 @@ def _scan_requests(resident_ids: list[str], actor: str) -> list[dict[str, Any]]:
         return []
     repository = resident_conversation_stream.get_repository()
     histories = repository.public_messages_many([target.resident_id for target in targets], limit=REQUEST_SCAN_MESSAGES)
+    populated = {target.resident_id: target.record for target in targets if histories.get(target.resident_id)}
+    if not populated:
+        return []
+    facades = family_facade.facade_ids(populated)
     items = []
-    for target in targets:
+    for resident_id, record in populated.items():
         try:
-            messages = repository.tool_status_messages(histories.get(target.resident_id, []), resident_id=target.resident_id)
-            if family_facade.is_facade(target.record):
-                messages = family_facade.project_messages(target.record, messages)
+            messages = repository.tool_status_messages(histories[resident_id], resident_id=resident_id)
+            if resident_id in facades:
+                messages = family_facade.project_messages(record, messages)
         except (KeyError, PermissionError):
             continue
-        items.extend(_request_items(target.resident_id, messages))
+        items.extend(_request_items(resident_id, messages))
     return items
 
 
