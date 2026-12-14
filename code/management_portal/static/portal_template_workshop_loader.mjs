@@ -133,7 +133,7 @@ export default (() => {
     };
   }
   const panelPackage = {
-    type:'workshop',version:1,component:'PortalTemplateWorkshopLoader',presentation:{title:'模板工坊',icon:'component'},
+    type:'workshop',version:1,component:'PortalTemplateWorkshopLoader',presentation:{title:'模板工坊',icon:'wrench'},
     sizing:{minWidth:320,minHeight:240},instances:'multiple',capabilities:['template-edit','snapshot','restore'],
     behavior:{canHide:true,canCollapse:true,canMove:true,closable:true},context:{channels:[]},
     commands:[{id:'open-template',title:window.PortalI18n.t('打开模板'),capability:'template-edit',execute:({panel,args}) => panel.openResource(args?.resource || args || {})}],

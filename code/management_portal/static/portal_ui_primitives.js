@@ -71,6 +71,7 @@
     "fit-view": strokeIcon('<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>'),
     "auto-layout": strokeIcon('<rect x="3" y="4" width="6" height="5"/><rect x="15" y="4" width="6" height="5"/><rect x="9" y="15" width="6" height="5"/><path d="M6 9v3h12V9M12 12v3"/>'),
     pin: strokeIcon('<path d="M8 3.5h8l-1 5.75 3 3v2.25H6v-2.25l3-3-1-5.75Z"/><path d="M12 14.5v6"/>', { strokeWidth: "1.8" }),
+    wrench: strokeIcon('<path d="M14.7 6.3a5 5 0 0 0-6.4 6.4l-5.1 5.1a2.1 2.1 0 0 0 3 3l5.1-5.1a5 5 0 0 0 6.4-6.4l-3 3-3-3z"/>'),
     edit: strokeIcon('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
     pen: strokeIcon('<path d="m4 20 4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10Z"/><path d="m13.5 8 3 3M4 20h5"/>'),
     square: strokeIcon('<rect x="4" y="4" width="16" height="16" rx="1"/>'),

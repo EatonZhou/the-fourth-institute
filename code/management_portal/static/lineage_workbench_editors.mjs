@@ -64,7 +64,7 @@ export default (() => {
     const lineageEditorTypes = [
       { type: "chat", title: window.PortalI18n.t("Chat Workspace"), icon: "chat" },
       { type: "hatg", title: "HATG", icon: "network" },
-      { type: "workshop", title: window.PortalI18n.t("模板工坊"), icon: "component" },
+      { type: "workshop", title: window.PortalI18n.t("模板工坊"), icon: "wrench" },
       { type: "preview", title: window.PortalI18n.t("预览"), icon: "window" },
       ...(terminalAllowed() ? [terminalEditorType] : []),
     ];
