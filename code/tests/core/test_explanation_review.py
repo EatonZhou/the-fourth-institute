@@ -123,3 +123,21 @@ def test_builder_completes_formal_authoring_before_high_review(tmp_path, monkeyp
     builder.main()
     assert [entry[0] for entry in calls] == ['authoring', 'review', 'register']
     assert calls[0][1][2:4] == ('high', 'a'*64)
+
+
+def test_text_verdict_cli_only_sends_the_result(monkeypatch, capsys):
+    import json, sys
+    calls = []
+    def send(actor, path, body):
+        calls.append((actor, path, body))
+        return {'id': body['review_id'], 'status': 'passed', 'handoff': {'secret': 'private'},
+                'subject': {'assets': [{'sha256': 'x'*64}], 'digest': 'b'*64}}
+    monkeypatch.setattr(client, 'request', send)
+    monkeypatch.setattr(sys, 'argv', ['review', '--verdict', 'a'*64, '--status', 'passed',
+                                     '--feedback', '图表与计算一致。', '--attach', 'workspace/file/plot.png'])
+    client.main()
+    assert calls == [('', 'reviews/verdict', {'review_id': 'a'*64, 'status': 'passed',
+                     'feedback': '图表与计算一致。', 'evidence': ['workspace/file/plot.png']})]
+    out = capsys.readouterr().out
+    assert json.loads(out)['status'] == 'passed'
+    assert all(key not in out for key in ('sha256', 'digest', 'handoff', 'private'))

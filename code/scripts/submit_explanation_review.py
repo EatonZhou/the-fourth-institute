@@ -20,7 +20,7 @@ from management_common.portal.agent_http import urlopen
 from management_common import secure_paths
 
 
-def request(resident_id, path, body=None, *, raw=False):
+def _identity(resident_id):
     actor = isa._resident_id(resident_id)
     result = isa.execute(actor, {'schema': isa.SCHEMA, 'instruction': 'GetResident',
         'arguments': {'resident_id': actor}}, request_timeout=30, max_attempts=1)
@@ -28,6 +28,14 @@ def request(resident_id, path, body=None, *, raw=False):
     lineage = resident.get('lineage_id')
     if resident.get('resident_id') != actor or not re.fullmatch(r'lineage_[0-9a-f]{12}', str(lineage or '')):
         raise ValueError('无法核实当前Resident所属Lineage，未发起页面API请求')
+    return actor, lineage
+
+
+def request(resident_id, path, body=None, *, raw=False):
+    return _request(*_identity(resident_id), path, body, raw=raw)
+
+
+def _request(actor, lineage, path, body=None, *, raw=False):
     req = Request(isa.DEFAULT_PORTAL_URL + '/api/home-explanation/' + path,
                   data=json.dumps(body).encode() if body is not None else None,
                   headers={'Authorization': 'Bearer ' + isa._token(actor), 'X-Portal-Lineage-ID': lineage,
@@ -55,7 +63,9 @@ def accept_authoring(address, sha256, quality, authoring_id, resident_id):
 
 def export(review_id, output_dir, resident_id, *, group='subject', call=request):
     """Download only the pinned review members, never resolve their private origins."""
-    record = call(resident_id, 'reviews?' + urlencode({'id': review_id}))
+    from functools import partial
+    fetch = partial(_request, *_identity(resident_id)) if call is request else partial(call, resident_id)
+    record = fetch('reviews?' + urlencode({'id': review_id}))
     manifest = (record or {}).get('handoff', {}).get(group)
     if not manifest:
         raise ValueError('本轮尚无固定交接清单；原blocked可由请求者显式--resume')
@@ -66,7 +76,7 @@ def export(review_id, output_dir, resident_id, *, group='subject', call=request)
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
     for entry in manifest['entries']:
         parts = secure_paths.relative_parts(entry['name'])
-        data = call(resident_id, 'reviews/file?' + urlencode({'id': review_id,
+        data = fetch('reviews/file?' + urlencode({'id': review_id,
             'sha256': entry['sha256'], 'group': group}), raw=True)
         if len(data) != entry['size'] or hashlib.sha256(data).hexdigest() != entry['sha256']:
             raise ValueError('下载副本摘要或大小不符')
@@ -74,12 +84,25 @@ def export(review_id, output_dir, resident_id, *, group='subject', call=request)
             fd = secure_paths.open_child(directory, parts[-1], os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(data)
-    result = {'review_id': review_id, 'group': group, 'manifest': manifest,
+    result = {'review_id': review_id, 'group': group,
+              'files': [entry['name'] for entry in manifest['entries']],
               'source_access': 'not_granted', 'files_root': 'assets'}
     with secure_paths.open_directory(output_dir) as directory:
         fd = secure_paths.open_child(directory, 'index.json', os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, 'w') as stream:
             json.dump(result, stream, ensure_ascii=False, indent=2)
+    return result
+
+
+def summary(value):
+    if not value:
+        return value
+    fields = ('id', 'status', 'round', 'feedback', 'error', 'reviewer', 'task_context', 'continuation_review_id')
+    result = {key: value[key] for key in fields if key in value}
+    if subject := value.get('subject'):
+        result['subject'] = {k: subject[k] for k in ('ref', 'task', 'quality', 'kind') if k in subject}
+    if value.get('evidence'):
+        result['attachment_count'] = len(value['evidence'])
     return result
 
 
@@ -101,7 +124,17 @@ def main():
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--group', choices=('subject', 'evidence'), default='subject')
     parser.add_argument('--verdict-file', type=Path)
+    parser.add_argument('--verdict', metavar='REVIEW_ID')
+    parser.add_argument('--status', choices=('passed', 'changes_requested', 'blocked'))
+    parser.add_argument('--feedback', default='')
+    parser.add_argument('--attach', action='append', default=[], metavar='ADDRESS')
+    parser.add_argument('--full', action='store_true', help='include internal record fields')
     args = parser.parse_args()
+    if args.verdict and (not args.status or any((args.verdict_file, args.read, args.read_authoring,
+            args.prepare, args.export, args.cancel, args.resume, args.address, args.sha256))):
+        parser.error('--verdict requires --status and cannot be combined with another operation')
+    if not args.verdict and (args.attach or args.status or args.feedback):
+        parser.error('--attach, --status and --feedback require --verdict')
     try:
         if args.prepare:
             if args.quality != 'high' or not args.task.strip():
@@ -116,6 +149,9 @@ def main():
             value = export(args.export, args.output_dir, args.resident_id, group=args.group)
         elif args.resume:
             value = request(args.resident_id, 'reviews/resume', {'review_id': args.resume, 'reviewer': args.reviewer})
+        elif args.verdict:
+            value = request(args.resident_id, 'reviews/verdict', {
+                'review_id': args.verdict, 'status': args.status, 'feedback': args.feedback, 'evidence': args.attach})
         elif args.verdict_file:
             value = request(args.resident_id, 'reviews/verdict', json.loads(args.verdict_file.read_text()))
         elif args.cancel:
@@ -125,9 +161,11 @@ def main():
         elif args.read_authoring:
             value = request(args.resident_id, 'authoring?' + urlencode({'id': args.read_authoring}))
         else:
-            if not args.address or not args.sha256:
-                parser.error('submit requires --address and --sha256')
+            if not args.address:
+                parser.error('submit requires --address')
             value = submit(args.address, args.sha256, args.task, args.resident_id, reviewer=args.reviewer, previous_review_id=args.previous_review_id)
+        if not args.full and not args.prepare:
+            value = {'directory': str(args.output_dir/'assets'), 'count': len(value['files'])} if args.export else summary(value)
         print(json.dumps(value, ensure_ascii=False, indent=2))
         if value and value.get('status') == 'submission_failed':
             parser.exit(1, 'Review submission failed; fixed artifact remains saved.\n')

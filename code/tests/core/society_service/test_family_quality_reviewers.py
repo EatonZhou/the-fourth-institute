@@ -27,7 +27,8 @@ def test_nonfamily_real_lifecycle_concurrency_and_idempotency(lineage, charters)
     for kind, rid in result["reviewers"].items():
         record = find_resident(rid)
         assert record["family"]["role"] == "member"
-        assert kind in owner.instructions(record)
+        role = owner.instructions(record)
+        assert kind in role and "SHA" not in role and "需要说明问题时才附文件" in role
     assert owner.instructions(find_resident(responsible)) == ""
 
 
@@ -116,3 +117,18 @@ def test_nonfamily_update_permission_denial_precedes_familize(lineage, charters,
     with pytest.raises(PermissionError, match="UpdateFamily"):
         owner.ensure(a, ACTOR, kind="page")
     assert graph(lineage) == before
+
+
+@pytest.mark.parametrize("kind", ["page", "video"])
+def test_existing_default_reviewer_uses_live_role_but_custom_instructions_survive(kind, monkeypatch, tmp_path):
+    from management_portal.society_service.resident import prompt_domain as prompt
+    record = {"resident_id": "resident_123456789abc", "family": {"role": "member"}}
+    monkeypatch.setattr(prompt.resident_record_domain, "resident_workspace_path", lambda _: tmp_path)
+    monkeypatch.setattr(prompt.resident_record_domain, "resident_folder_path", lambda _: tmp_path)
+    old = owner._legacy_role_text(kind)
+    path = tmp_path / "resident.md"
+    path.write_text(old)
+    delivered = prompt.resident_agents_instruction_block(record)
+    assert owner.KINDS[kind] in delivered and "SHA" not in delivered and path.read_text() == old
+    path.write_text(old + "Custom duty")
+    assert "Custom duty" in prompt.resident_agents_instruction_block(record)

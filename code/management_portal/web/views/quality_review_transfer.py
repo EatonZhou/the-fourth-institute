@@ -20,13 +20,14 @@ MAX_PACKAGE = 256 * 1024 * 1024
 
 
 
-def selection(assets):
+def selection(assets, *, allow_unpinned=False):
     result, addresses, names = [], set(), set()
     if not isinstance(assets, list) or len(assets) > 40:
         raise ValueError('固定交接清单最多40个文件')
     for asset in assets:
         address, checksum = asset.get('address'), asset.get('sha256')
-        if not isinstance(address, str) or not re.fullmatch('[0-9a-f]{64}', str(checksum)):
+        if not isinstance(address, str) or not (
+                allow_unpinned and checksum is None or isinstance(checksum, str) and re.fullmatch('[0-9a-f]{64}', checksum)):
             raise ValueError('交接文件须有正式地址和SHA256')
         # Names are metadata, never paths in the server's blob store.
         name = address.split('/file/', 1)[-1]
@@ -43,7 +44,7 @@ class TransferStore:
         self.root, self.resources = Path(root), resources
 
     def freeze(self, review_id, assets, actor, *, group='subject'):
-        selected = selection(assets)
+        selected = selection(assets, allow_unpinned=group == 'evidence')
         folder = self.root / (review_id + '-' + group)
         stage = self.root / ('.transfer-' + uuid.uuid4().hex)
         stage.mkdir(mode=0o700)
@@ -53,8 +54,10 @@ class TransferStore:
                 resolved = self.resources.resolve(asset['address'], actor=actor)
                 size = resolved.get('size')
                 hasher, count, mime = hashlib.sha256(), 0, 'application/octet-stream'
-                with (stage / asset['sha256']).open('wb') as target:
-                    if type(size) is int and size > 4 * 1024 * 1024:
+                temp = stage / 'incoming'
+                with temp.open('xb') as target:
+                    # Without a caller-supplied version, read one coherent resource.
+                    if asset['sha256'] and type(size) is int and size > 4 * 1024 * 1024:
                         if size > MAX_FILE:
                             raise ValueError('交接单文件超过128MiB')
                         for start in range(0, size, 256 * 1024):
@@ -72,12 +75,14 @@ class TransferStore:
                             raise ValueError('交接单文件超过128MiB')
                         target.write(data); hasher.update(data)
                     target.flush(); os.fsync(target.fileno())
-                if hasher.hexdigest() != asset['sha256']:
+                checksum = hasher.hexdigest()
+                if asset['sha256'] and checksum != asset['sha256']:
                     raise ValueError('审核引用内容已变化')
                 total += count
                 if total > MAX_PACKAGE:
                     raise ValueError('交接包超过256MiB')
-                entries.append({**asset, 'size': count, 'content_type': mime})
+                os.replace(temp, stage / checksum)
+                entries.append({**asset, 'sha256': checksum, 'size': count, 'content_type': mime})
             manifest = {'entries': entries, 'digest': digest(entries)}
             (stage / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
             if folder.exists():

@@ -292,8 +292,8 @@ def test_high_review_preserves_task_scope_and_requires_core_experience(exchange,
         assert record['status'] == 'submitted'
         owner.verdict(record['id'], CHECKER, digest=subject['digest'], status='changes_requested',
                       evidence=[], feedback='事实可核对，但核心机制仍未可观察；继续修改。')
-        feedback = json.loads(calls[-1][2]['message']['content_parts'][0]['text'])
-        assert feedback['task_context'] == payload['task_context']
+        feedback = calls[-1][2]['message']['content_parts'][0]['text']
+        assert initial in feedback and task in feedback and '--previous-review-id' in feedback
     # Returning to an old fixed revision cannot rewrite its verdict or task.
     old = owner._load(first['id'])
     before, count = copy.deepcopy(old), len(calls)
@@ -453,6 +453,54 @@ def test_responsible_third_party_gets_no_private_feedback_or_evidence(exchange):
     notices = [call[2] for call in calls if call[1] == 'DeliverMessage']
     full = [n for n in notices if n.get('resident_id') == AUTHOR][-1]
     assert 'private-feedback-needle' in json.dumps(full)
-    minimal = [n for n in notices if n.get('resident_id') == OTHER][-1]
-    assert not any(word in json.dumps(minimal) for word in ['private-feedback-needle', 'private-opinion', SOURCE, PROOF, 'business_ref'])
+    assert not any(n.get('resident_id') == OTHER for n in notices)
     with pytest.raises(PermissionError): owner.read(record['id'], OTHER)
+
+
+def test_text_only_review_has_no_file_gate_or_extra_notices(exchange, monkeypatch):
+    owner, resources, subject, roots, put, request, calls = exchange
+    record = owner.submit(subject, AUTHOR)
+    assignment = calls[-1][2]['message']['content_parts'][0]['text']
+    assert '--verdict ' in assignment and '--attach' in assignment
+    assert not any(key in assignment for key in ('sha256', 'digest', 'handoff', '--verdict-file'))
+    body = {'review_id': record['id'], 'status': 'passed', 'feedback': '移动滑块后曲线随输入变化。'}
+    with pytest.raises(ValueError):
+        owner.verdict(record['id'], CHECKER, status='passed', feedback=' ')
+    with pytest.raises(ValueError):
+        owner.verdict(record['id'], CHECKER, status='passed', digest='0'*64, feedback='checked')
+    monkeypatch.setattr(owner.transfers, 'freeze', lambda *a, **kw: pytest.fail('no evidence files'))
+    result = request(CHECKER, 'reviews/verdict', body)
+    assert result['evidence'] == [] and 'evidence' not in result['handoff']
+    assert calls[-1][2]['message']['content_parts'][0]['text'] == '审核通过\n' + body['feedback']
+    count = len(calls)
+    request(CHECKER, 'reviews/verdict', body)
+    assert len(calls) == count
+
+
+def test_optional_attachment_by_address_only_is_frozen_once(exchange, tmp_path, monkeypatch):
+    owner, resources, subject, roots, put, request, calls = exchange
+    record = owner.submit(subject, AUTHOR)
+    proof = put(PROOF, 'private-check.txt', b'original')
+    reads, read = [], resources.read_content
+    def observe(address, **kwargs):
+        if address == proof['address']:
+            reads.append(address)
+        return read(address, **kwargs)
+    monkeypatch.setattr(resources, 'read_content', observe)
+    body = {'review_id': record['id'], 'status': 'passed', 'feedback': '操作正常。', 'evidence': [proof['address']]}
+    result = request(CHECKER, 'reviews/verdict', body)
+    assert result['evidence'] == [proof] and reads == [proof['address']]
+    text = calls[-1][2]['message']['content_parts'][0]['text']
+    assert '--group evidence' in text and all(word not in text for word in ('sha256', proof['address'], proof['sha256']))
+    roots[PROOF].joinpath('private-check.txt').unlink()
+    before = len(calls)
+    request(CHECKER, 'reviews/verdict', {**body, 'evidence': [{'address': proof['address']}]})
+    assert len(calls) == before and len(reads) == 1
+    with pytest.raises(ValueError):
+        owner.verdict(record['id'], CHECKER, status='passed', feedback=body['feedback'],
+                      evidence=[dict(proof, sha256='0'*64)])
+    from scripts.submit_explanation_review import export
+    copy = tmp_path / 'private-copy'
+    export(record['id'], copy, AUTHOR, group='evidence', call=request)
+    assert (copy/'assets/private-check.txt').read_bytes() == b'original'
+    assert 'sha256' not in (copy/'index.json').read_text()

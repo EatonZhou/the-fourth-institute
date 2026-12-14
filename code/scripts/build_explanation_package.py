@@ -105,7 +105,7 @@ def main() -> None:
     # Fixed historical manifests must not be silently replaced.
     with (directory / output).open("xb") as stream:
         stream.write(data)
-    from scripts.submit_explanation_review import submit, accept_authoring
+    from scripts.submit_explanation_review import submit, accept_authoring, summary
     target = {"address": args.address.rstrip("/") + "/" + output, "sha256": hashlib.sha256(data).hexdigest()}
     try:
         if authoring_id:
@@ -119,7 +119,7 @@ def main() -> None:
     except (RuntimeError, ValueError, OSError) as exc:
         parser.exit(1, f"Package saved; report registration pending: {exc}\n"
                        f"Retry register_explanation_report.py --address {target['address']} --sha256 {target['sha256']} with your own --resident-id; do not rebuild.\n")
-    print(json.dumps({**registered['reference'], "explanation_target": target, "review": review}, ensure_ascii=False))
+    print(json.dumps({**registered['reference'], "review": summary(review)}, ensure_ascii=False))
     if review.get('status') in {'submission_failed', 'blocked', 'cancelled', 'invalidated'}:
         parser.exit(1, 'Package saved; independent review is not complete. Read the fixed review result before continuing.\n')
 

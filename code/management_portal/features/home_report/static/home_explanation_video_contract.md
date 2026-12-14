@@ -92,11 +92,13 @@ AuthoringService与ReviewService同在 `home_explanation_review.py`，使用独�
 
 报告、页面和视频共用 `home_explanation_review.ReviewService`。域在明确POST完成固定产物后调用 `submit(subject, actor, reviewer='')`；subject为 `{kind, ref, version, digest, quality:'high', author, responsible_resident_id?, assets:[{address,sha256}], task?, previous_review_id?}`，kind为report/report_video/explanation/explanation_video。ref/version/digest/quality/author共同固定审核身份，独立于作者的responsible_resident_id也进入身份。author保持实际创建者；作者为Resident时可作为负责者，作者为User时必须由业务域核验正式assistant消息关联并持久记录responsible_resident_id，不能从客户端任意指定或猜测其AMA。缺少关联保存awaiting_author，不能仅通知User声称完成Resident修改闭环。审核者同时与作者、请求者、负责Resident分离，使用自身权限读取并实际播放/操作产物。AuthoringService使用同一subject字段，但quality允许medium/high。
 
-负责者关联只决定创作与反馈投递对象，不授予资源写权限。创作任务和审核反馈都要求负责Resident先以本人身份CheckPermission，再使用正式UpdateResource或原域更新入口；没有实际写权限时在正式作者回复中保留具体blocked原因并请求授权，不携带或借用请求者User凭据。submitted和feedback_delivery.delivered仅为传输事实，不能当成实际修改、质量通过或闭环完成。业务域仍须在实际修改时检查当前actor的写权限。
+负责者关联不授予写权限。通过本人身份直接使用 UpdateResource 或原域入口，写入时检查实际权限。无法完成时说明原因，不另做权限预检或接收确认。
 
-读回 `read(review_id, actor)`；结论 `verdict(review_id, actor, digest=..., status=passed|changes_requested|blocked, evidence=[{address,sha256}], feedback=...)`；取消 `cancel(review_id, actor)`。HTTP对应GET `/api/home-explanation/reviews?id=...`、POST `/reviews/verdict`和`/reviews/cancel`；页面送审POST `/reviews`使用固定manifest地址及sha256。CLI `submit_explanation_review.py` 支持 `--read`、`--read-authoring`、`--cancel`、`--verdict-file`及 `--previous-review-id`，身份来自当前Resident凭据；页面API的X-Portal-Lineage-ID由当前Resident的正式GetResident回读取得，不能自报别人的Lineage。
+审核任务只给出对象、任务上下文与操作入口。用 `verdict(review_id, actor, status=..., feedback=...)` 提交实际观察、修改意见或阻塞原因。可选 `evidence` 接受地址列表，也兼容旧版文件引用。服务按轮次关联送审版本，保留对旧客户端显式提交版本的冲突检查。通过时文字观察或实际附件均可，不要求单独生成证明文件。原请求者直接收到结论，不抄送其他成员。
 
-submitted仅表示DeliverMessage受理，ready仅表示媒体字节可用；high的quality_met只有固定摘要仍一致且passed才成立。passed须有实际检查证据，作者不能自审。changes_requested保存意见并通过幂等DeliverMessage回作者，feedback_delivery记录真实投递成功或失败。作者被唤醒后修改实际产物、保存新固定版，再携原review_id为previous_review_id送审；新摘要不继承旧pass。实际修改与独立复审不限制轮次，第4轮及以后仍可送检；仅passed、显式取消或具体无法继续的blocked停止。传输失败的送检或结果通知最多三次显式重试。取消、权限失败、生成失败、通知失败均保留可读状态，绝不自动降级为通过；GET不重投或重试。固定资产字节被改写时，原passed读回为invalidated。
+HTTP 入口为 `/api/home-explanation/reviews`。新送审可只给清单地址，由服务固定当前版本。GET 读回、POST `/verdict` 记录、POST `/cancel` 取消。脚本用 `--verdict <review_id> --status <结论> --feedback <说明>`，按需加 `--attach <文件地址>`。仍支持旧版 `--verdict-file`。默认输出不展开内部清单，工具可用 `--full` 读取完整记录。
+
+submitted仅表示DeliverMessage受理，ready仅表示媒体字节可用；high的quality_met只有固定摘要仍一致且passed才成立。作者不能自审。changes_requested保存意见并通过原有渠道回复原请求者，feedback_delivery记录真实投递成功或失败。作者被唤醒后修改实际产物、保存新固定版，再携原review_id为previous_review_id送审；新摘要不继承旧pass。实际修改与独立复审不限制轮次，第4轮及以后仍可送检；仅passed、显式取消或具体无法继续的blocked停止。传输失败的送检或结果通知最多三次显式重试。取消、权限失败、生成失败、通知失败均保留可读状态，绝不自动降级为通过；GET不重投或重试。固定资产字节被改写时，原passed读回为invalidated。
 
 [14镜数据形状示例](/r/workspace_9a9d56f3d1af/file/explanation-pages-evidence/backend/visual-v3/estimated-preview-plan.json)展示各操作的组合。它使用分镜估时，**没有音轨或真实cues，不能直接提交为生产视频**。该示例仅用于理解字段，服务端不加载作者适配脚本。
 

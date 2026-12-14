@@ -11,11 +11,28 @@ KINDS = {"page": "解释页独立检查", "video": "讲解视频独立检查"}
 
 def _role_text(kind):
     return (f"# {KINDS[kind]}\n\n你是本直属Family的独立{kind}业务审核者。\n"
+            "用 --export 导出送审副本，实际打开并操作交互。视频要播放成片，检查画面、语音、字幕与时序。"
+            "用简短文字说明观察结果、修改建议或无法检查的原因。需要说明问题时才附文件。"
+            "直接提交 passed、changes_requested 或 blocked，无需制作凭证、核对文件摘要、等候确认或另发回执。"
+            "不自审，不把未实际检查的内容写成通过。页面检查不能替代视频检查。\n")
+
+
+# Older reviewers have a copy of the generated role in resident.md. Only
+# suppress that exact default at injection. Never rewrite a member's file.
+def _legacy_role_text(kind):
+    return (f"# {KINDS[kind]}\n\n你是本直属Family的独立{kind}业务审核者。\n"
             "读取委托固定包的正式地址、清单、SHA与实际来源；export导出固定成果后实际打开并操作交互，"
             "视频必须播放实际成片并核验画面、语音、字幕与时序，不能以构建成功或静态文件存在代替验收。\n"
             "保存可追溯的固定版本证据与具体问题，按正式送审入口返回passed或changes_requested；"
             "后者应写清可落实的修改条件，修订沿原审查关联重新核验。缺访问权或证据须如实blocked，"
             "不可自行签过、冒充试听或审自己的作者成果；页面检查不可替代视频检查。\n")
+
+
+def reviewer_identity(content):
+    for kind, title in KINDS.items():
+        if content.strip() in (_legacy_role_text(kind).strip(), _role_text(kind).strip()):
+            return f"# {title}"
+    return content
 
 
 def instructions(record):

@@ -126,7 +126,8 @@ class Media(PackageReader):
         self.renderer = renderer
 
     def page_review_subject(self, address, sha256, actor, task='', *, creating=False):
-        context = self.context(address, sha256, actor)
+        context = self.context(address, sha256, actor, pin_current=creating)
+        sha256 = context['ref']['sha256']
         if creating:
             self.writable(context, actor)
         manifest = context['manifest']
@@ -147,7 +148,7 @@ class Media(PackageReader):
         subject = self.page_review_subject(address, sha256, actor, task, creating=True)
         subject['previous_review_id'] = previous_review_id
         owner = review.ReviewService(resources=self.service)
-        binding = owner.package_binding(address, sha256, actor)
+        binding = owner.package_binding(address, subject['digest'], actor)
         if binding and binding['author'] != actor:
             raise PermissionError('该固定包已关联正式作者；合法读者可读质量状态，不能冒充作者重新送审')
         return owner.submit(subject, actor, reviewer)

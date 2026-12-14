@@ -202,6 +202,9 @@ def resident_agents_instruction_block(record: dict[str, Any]) -> str:
     ).strip()
     instructions_path = resident_folder / resident_domain_common.RESIDENT_INSTRUCTIONS_FILE
     content = resident_store.read_text(instructions_path)
+    if (record.get("family") or {}).get("role") == "member" and "业务审核者" in content:
+        from ..domain_ports import resident_domain_port
+        content = resident_domain_port.reviewer_identity(content)
     if not content.strip():
         return ""
     return (

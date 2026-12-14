@@ -61,9 +61,11 @@ def replay_media(inv, _references):
 
 
 def replay_review(inv, references):
-    if inv.name == "SubmitExplanationPageReview":
-        Media().page_review_subject(**package(inv))
-    return {"review": ReviewService().read(references["review"]["id"], inv.caller)}
+    record = ReviewService().read(references["review"]["id"], inv.caller)
+    if inv.name == "SubmitExplanationPageReview" and record:
+        # Replaying an address-only submission never binds to newer bytes.
+        Media().page_review_subject(inv.argument("address"), record["subject"]["digest"], inv.caller)
+    return {"review": record}
 
 
 REPLAY_VIEWS = {

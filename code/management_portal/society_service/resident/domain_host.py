@@ -39,6 +39,10 @@ class ResidentDomainHost:
         return family_quality_reviewers.instructions(record)
 
     @staticmethod
+    def reviewer_identity(content):
+        return family_quality_reviewers.reviewer_identity(content)
+
+    @staticmethod
     def migrate_quota_closed_account(catalog, record, settings, account, accounts):
         return resident_quota_intake._migrate_closed(catalog, record, settings, account, accounts)
 

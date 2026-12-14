@@ -141,7 +141,9 @@ def test_medium_user_request_uses_authenticated_fixed_report_creator_once(author
     message = resident_conversation_stream.get_repository().message(e.author, receipt['message_id'])
     payload = json.loads(message['content_parts'][0]['text'])
     assert payload['subject']['quality'] == 'medium'
-    assert payload['subject']['digest'] == ref['sha256']
+    assert payload['subject']['ref'] == ref['address']
+    assert 'digest' not in payload['subject'] and 'assets' not in payload['subject']
+    assert task['subject']['digest'] == ref['sha256']
     assert e.post(ref)[1]['media']['authoring']['id'] == task['id']
     assert len(e.calls) == 1
 

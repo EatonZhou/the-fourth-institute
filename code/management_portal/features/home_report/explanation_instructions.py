@@ -27,7 +27,8 @@ DECLARATIONS = (
     operation("CancelExplanationMedia", "原请求者取消指定档位的视频任务。", MEDIA, "media", mutates=True),
     operation("SubmitExplanationMediaReview", "提交或重试已生成视频的独立审核。", MEDIA, "media", mutates=True),
     operation("GetExplanationPageReview", "读取当前调用者可见的解释页审核状态。", PACKAGE, "review"),
-    operation("SubmitExplanationPageReview", "提交固定 high 解释页的独立审核。", PACKAGE, "review", mutates=True),
+    operation("SubmitExplanationPageReview", "按清单地址提交 high 解释页，自动固定送审版本。",
+              (PACKAGE[0], P("sha256", description="可选，指定已有固定版本", max_length=64)), "review", mutates=True),
     operation("ResumeExplanationReview", "原请求者续接受阻的审核轮次。", REVIEW, "review", mutates=True),
     operation("CancelExplanationReview", "原请求者取消审核并关闭本轮交接。", REVIEW, "review", mutates=True),
 )

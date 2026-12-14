@@ -186,7 +186,12 @@ def test_page_review_identity_and_planless_video_request(rig):
     subject = media.page_review_subject(**ref, actor=AUTHOR)
     assert reviews.read(reviews.identifier(subject), AUTHOR) is None
     assert not calls and not renders
-    submitted = reviews.submit(subject, AUTHOR)
+    submitted = media.submit_page_review(ref['address'], None, AUTHOR)
+    assert submitted['subject']['digest'] == ref['sha256']
+    with pytest.raises(ValueError):
+        media.page_review(ref['address'], None, AUTHOR)
+    with pytest.raises(ValueError):
+        media.submit_page_review(ref['address'], '0' * 64, AUTHOR)
     # The fixed target lookup and author submission identify the same review.
     assert reviews.read(reviews.identifier(media.page_review_subject(**ref, actor=AUTHOR)), AUTHOR)['id'] == submitted['id']
     count = len(calls)
@@ -306,7 +311,7 @@ def test_http_rejection_author_notification_new_version_rereview_and_recovery(ri
         rejected = request('reviews/verdict', verdict, CHECKER)['review']
         assert rejected['feedback_delivery']['status'] == 'delivered'
         assert calls[-1][0] == CHECKER and calls[-1][2]['resident_id'] == AUTHOR
-        assert 'previous_review_id' in calls[-1][2]['message']['content_parts'][0]['text']
+        assert '--previous-review-id' in calls[-1][2]['message']['content_parts'][0]['text']
         count = len(calls)
         request('reviews/verdict', verdict, CHECKER)
         assert len(calls) == count
@@ -468,16 +473,17 @@ def test_verified_responsible_resident_is_not_the_user_and_cannot_review(rig):
     result = reviews.verdict(record['id'], CHECKER, digest=asset['sha256'],
         status='changes_requested', evidence=[asset], feedback='Add the missing explanation.')
     assert result['subject']['author'] == 'fixture-user'
-    assert calls[-1][2]['resident_id'] == AUTHOR and 'user_id' not in calls[-1][2]
+    assert calls[-1][2]['user_id'] == 'fixture-user' and 'resident_id' not in calls[-1][2]
     assert result['feedback_delivery']['status'] == 'delivered'
     assert result['status'] == 'changes_requested'  # Delivery cannot complete author work.
-    assert asset['address'] not in json.dumps(calls[-1][2])
+    assert calls[-1][2]['business_ref'] == asset['address']
+    assert asset['address'] not in json.dumps(calls[-1][2]['message'])
     feedback_args = next(call[2] for call in reversed(calls) if call[2].get('user_id') == 'fixture-user')
-    feedback = json.loads(feedback_args['message']['content_parts'][0]['text'])
-    assert feedback['feedback'] == 'Add the missing explanation.'
+    feedback = feedback_args['message']['content_parts'][0]['text']
+    assert feedback == '需要修改\nAdd the missing explanation.\n附件可在审核详情中查看。'
     with pytest.raises(PermissionError):
         reviews.read(record['id'], AUTHOR)
-    assert 'CheckPermission' in feedback['next_action'] and '具体blocked' in feedback['next_action']
+    assert asset['sha256'] not in feedback and 'CheckPermission' not in feedback
     assert 'temporary_credentials' not in feedback_args and 'token' not in feedback_args
     from management_portal.features.home_report import home_explanation_media as module
     creation = module.review.AuthoringService().submit({**value, 'kind': 'report_video', 'quality': 'medium'}, 'fixture-user')
@@ -485,7 +491,7 @@ def test_verified_responsible_resident_is_not_the_user_and_cannot_review(rig):
     author_args = calls[-1][2]
     instructions = json.loads(author_args['message']['content_parts'][0]['text'])
     assert author_args['resident_id'] == AUTHOR and 'user_id' not in author_args
-    assert 'CheckPermission' in instructions['requirements'] and '具体blocked' in instructions['requirements']
+    assert 'CheckPermission' not in instructions['requirements'] and '无法写入' in instructions['requirements']
     assert 'UpdateResource' in instructions['requirements'] and 'visual.events' not in instructions['requirements']
     assert 'temporary_credentials' not in author_args and 'token' not in author_args
 
@@ -602,12 +608,14 @@ def test_isa_review_rounds_bind_current_actor_and_replay_without_dispatch(rig, m
         return routing.execute(envelope, InstructionContext(caller=actor, entry="web"))
 
     ref = put("review.json", {"quality": "high", "supplement": put("notes.md", b"evidence")})
-    first = call("SubmitExplanationPageReview", ref, "first")
+    by_address = {"address": ref["address"]}
+    first = call("SubmitExplanationPageReview", by_address, "first")
     assert first.status == "committed", first.error
     review = first.result["review"]
     assert review["requested_by"] == AUTHOR
     count = len(deliveries)
-    duplicate = call("SubmitExplanationPageReview", ref, "first")
+    assert review["subject"]["digest"] == ref["sha256"]
+    duplicate = call("SubmitExplanationPageReview", by_address, "first")
     assert duplicate.replayed and duplicate.result == first.result and len(deliveries) == count
     assert call("GetExplanationPageReview", ref).result["review"]["id"] == review["id"]
     from management_portal.society_service.lineage import access_policy

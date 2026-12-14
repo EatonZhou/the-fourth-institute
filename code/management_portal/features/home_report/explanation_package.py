@@ -17,8 +17,14 @@ def pointer(ref):
     if not isinstance(ref, dict):
         raise ValueError('内容引用需要地址与SHA256')
     address, digest = ref.get('address'), ref.get('sha256')
-    if not isinstance(address, str) or not re.fullmatch(r'workspace_[0-9a-f]{12}/file/.+', address) or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
-        raise ValueError('需要正式Workspace文件地址与完整SHA256')
+    if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+        raise ValueError('文件版本无效')
+    return _location(address)
+
+
+def _location(address):
+    if not isinstance(address, str) or not re.fullmatch(r'workspace_[0-9a-f]{12}/file/.+', address):
+        raise ValueError('需要正式Workspace文件地址')
     root_id, relative = address.split('/file/', 1)
     parts = secure_paths.relative_parts(relative)
     from management_portal.resources.providers.folder_files import hidden
@@ -41,11 +47,21 @@ class PackageReader:
             raise ValueError('内容已变化或超过大小限制，请重新生成解释页引用')
         return data
 
-    def context(self, address, sha256, actor, quality='medium'):
+    def context(self, address, sha256, actor, quality='medium', *, pin_current=False):
         quality = normalize_quality(quality)
-        ref = {'address': address, 'sha256': sha256}
-        root_id, parts = pointer(ref)
-        manifest = json.loads(self.read(ref, actor))
+        if pin_current and sha256 is None:
+            # Only an explicit new submission may bind to the current version.
+            root_id, parts = _location(address)
+            data, _, _ = self.service.read_content(address, actor=actor, max_bytes=512*1024+1)
+            if len(data) > 512*1024:
+                raise ValueError('解释页清单超过大小限制')
+            sha256 = hashlib.sha256(data).hexdigest()
+            ref = {'address': address, 'sha256': sha256}
+        else:
+            ref = {'address': address, 'sha256': sha256}
+            root_id, parts = pointer(ref)
+            data = self.read(ref, actor)
+        manifest = json.loads(data)
         if not isinstance(manifest, dict):
             raise ValueError('不支持的解释页')
         plan_ref = manifest.get('video_plan')
