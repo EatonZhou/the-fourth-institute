@@ -80,7 +80,7 @@ def test_batch_state_query_seeks_latest_input_without_scanning_history(history_r
 
     :design-point:"""
     repository = history_repository
-    with query_work(repository, monkeypatch, transaction=True) as work:
+    with query_work(repository, monkeypatch) as work:
         states = repository.state_snapshots([A, B, EMPTY, MISSING, A])
     assert set(states) == {A, B, EMPTY}
     assert states[A]["latest_input_state"] == {
@@ -96,7 +96,7 @@ def test_state_only_batch_ignores_input_history(history_repository, monkeypatch)
 
     :design-point:"""
     repository = history_repository
-    with query_work(repository, monkeypatch, transaction=True) as work:
+    with query_work(repository, monkeypatch) as work:
         states = repository.states([A, B, EMPTY, MISSING, A])
     assert list(states) == [A, B, EMPTY]
     assert all("latest_input_state" not in state for state in states.values())
@@ -129,7 +129,7 @@ def test_state_query_crosses_batch_boundary_with_bounded_work(history_repository
     :design-point:"""
     repository = history_repository
     absent = [f"resident_{index:012x}" for index in range(501)]
-    with query_work(repository, monkeypatch, transaction=True) as work:
+    with query_work(repository, monkeypatch) as work:
         states = repository.state_snapshots([A, *absent, B, A])
     assert list(states) == [A, B]
     assert states[A]["latest_input_state"]["message_id"] == "visible"

@@ -73,9 +73,8 @@ def history_repository(tmp_path, monkeypatch, request):
 
 
 @contextmanager
-def query_work(repository, monkeypatch, *, transaction=False):
-    method = "read_transaction" if transaction else "read"
-    original_read = getattr(repository.state_store.database, method)
+def query_work(repository, monkeypatch):
+    original_read = repository.state_store.database.read
     work = {"query_count": 0, "conversation_input_queries": []}
     statements = []
 
@@ -84,7 +83,7 @@ def query_work(repository, monkeypatch, *, transaction=False):
         with original_read() as connection:
             yield guard_queries(connection, statements=statements)
 
-    monkeypatch.setattr(repository.state_store.database, method, measured_read)
+    monkeypatch.setattr(repository.state_store.database, "read", measured_read)
     start = time.perf_counter()
     try:
         yield work
@@ -100,4 +99,4 @@ def query_work(repository, monkeypatch, *, transaction=False):
             "conversation_input_query_count": len(work["conversation_input_queries"]),
             "elapsed_ms": work["elapsed_ms"],
         }, sort_keys=True))
-        monkeypatch.setattr(repository.state_store.database, method, original_read)
+        monkeypatch.setattr(repository.state_store.database, "read", original_read)
