@@ -1096,7 +1096,7 @@ export default (function (global) {
     } = PortalWorkbenchPanelActions.createPanelActions({
       SPLIT_HANDLE_SIZE, callPanelLifecycle, canvas, clone, closeMenu, collectPanelIds, descriptorOf, descriptors,
       findNode, findPanel, firstStack, hiddenPanelsForLayout, id, isLayoutLocked, lastOpenTargetByType,
-      minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, placements,
+      minimumForNode, normalizeCurrent, normalizeNode, options, panelIds, panelNode, panelPlacement, persist, placements,
       refreshTabTitle, registerPanelCommands, removePanelFromNode, render, renderMenu, replaceNode, root, runtimeContext, shellState, splitNode,
       stackNode, unregisterPanelCommands,
     });
