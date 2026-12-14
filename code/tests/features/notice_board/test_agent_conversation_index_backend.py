@@ -1118,8 +1118,12 @@ def test_latest_notification_bounds_round_trips_across_control_receipts(monkeypa
     result = repository.latest_notifiable_input_states_for_messages({resident_id: requests})
     assert result[resident_id]["message_id"] == "request_01"
     assert result[resident_id]["reply_message_ids"] == ["reply_01"]
-    # Each round costs fixed queries: 33 receipts take three, not six.
-    assert [len(batch) for batch in batches] == [1, 8, 25]
+    # The wider read uses a fresh snapshot. Include the recent inputs again
+    # because their outcomes can change during the first two probes.
+    assert len(batches) == 3
+    assert batches[0] == requests[-1:]
+    assert batches[1] == requests[-2:-10:-1]
+    assert batches[2] == requests[::-1]
     assert max(map(len, batches)) <= 64
 
 
