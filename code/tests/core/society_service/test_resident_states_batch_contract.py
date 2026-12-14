@@ -390,12 +390,14 @@ def test_lineage_busy_check_reads_only_the_work_state(monkeypatch):
               "resident_333333333333": {"work_state": "idle"}}
     reads = []
 
-    class Repository:
-        def states(self, resident_ids):
-            reads.append(list(resident_ids))
-            return {rid: states[rid] for rid in resident_ids if rid in states}
+    from management_portal.society_service.resident.conversation_state import ConversationProjection
 
-    monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: Repository())
+    def read_states(store, resident_ids, *, include_snapshot, work, execution):
+        assert not include_snapshot
+        reads.append(list(resident_ids))
+        return {rid: states[rid] for rid in resident_ids if rid in states}
+
+    monkeypatch.setattr(ConversationProjection, "read_states", staticmethod(read_states))
     for name in ("get_resident_state", "read_resident_state_snapshots"):
         monkeypatch.setattr(resident_protocol, name, lambda *a, **kw: pytest.fail("busy check read the Resident state view"))
     monkeypatch.setattr(resident_execution_gate, "project_states",
