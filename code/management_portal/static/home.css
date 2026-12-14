@@ -382,8 +382,9 @@ body {
 }
 .agent-status-head > [data-agent-status-runboard] {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
 }
+.agent-status-head > [data-agent-status-runboard]:empty { display: none; }
 .agent-status-creature-strip {
   display: flex;
   align-items: flex-end;
@@ -742,20 +743,24 @@ a.agent-status-creature.queued:hover {
 }
 .agent-status-limit-list {
   display: grid;
-  grid-template-columns: max-content minmax(180px, 1fr) max-content max-content;
-  gap: 10px;
+  grid-template-columns: fit-content(22%) minmax(0, 1fr) fit-content(24%) max-content;
+  column-gap: 14px;
+  min-width: 0;
 }
 .agent-status-account-limit {
   display: grid;
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-  gap: 10px;
+  row-gap: 6px;
+  padding-block: 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   min-width: 0;
   font-size: 12px;
 }
 .agent-status-account-name {
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -764,8 +769,9 @@ a.agent-status-creature.queued:hover {
   grid-template-columns: subgrid;
   grid-column: 2 / -1;
   align-items: center;
-  gap: 10px;
+  row-gap: 4px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .agent-status-account-rate-windows {
   display: grid;
@@ -778,9 +784,8 @@ a.agent-status-creature.queued:hover {
   grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
 }
 .agent-status-api-list { display: contents; }
-.agent-status-api-account .agent-status-account-name { white-space: normal; overflow-wrap: anywhere; }
-.agent-status-api-account .agent-status-account-balance { grid-column: 1; font-variant-numeric: tabular-nums; }
-.agent-status-api-account .agent-status-account-details { grid-column: 2; }
+.agent-status-api-account .agent-status-account-windows > :first-child { grid-column: 1 / -2; }
+.agent-status-api-account .agent-status-account-balance { font-variant-numeric: tabular-nums; }
 .agent-status-account-balance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; font-size: 12px; }
 .agent-status-balance-visual { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; }
 .agent-status-balance-coins { position: relative; display: inline-block; flex-shrink: 1; min-width: 15px; max-width: 100%; height: 15px; }
@@ -815,7 +820,9 @@ a.agent-status-creature.queued:hover {
 }
 
 .agent-status-account-details {
-  justify-self: start;
+  grid-column: -2 / -1;
+  grid-row: 1;
+  justify-self: end;
 }
 .account-details.portalDetailSurface {
   --portal-control-height: 34px;
@@ -922,11 +929,12 @@ a.agent-status-creature.queued:hover {
   white-space: nowrap;
 }
 .agent-status-account-refresh {
-  grid-column: -2 / -1;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
   justify-self: start;
   color: var(--muted);
   font-size: 11px;
-  white-space: nowrap;
 }
 [data-account-quota-warning] { color: var(--danger, #b42318); }
 .account-details-quota-warning { font-size: 12px; overflow-wrap: anywhere; }
@@ -1453,25 +1461,36 @@ details[open] > summary .statusDisclosureIcon { transform: rotate(180deg); }
   :root:not([data-portal-theme="light"]) .agent-status-error { color: #f1c27d; }
 }
 @container home-accounts (max-width: 1050px) {
-  .agent-status-limit-list {
-    grid-template-columns: max-content minmax(0, 1fr);
-  }
-  .agent-status-account-limit { align-items: start; }
-  .agent-status-account-windows { display: flex; flex-wrap: wrap; }
-  .agent-status-account-rate-windows { flex: 1 1 100%; }
-  .agent-status-account-refresh {
-    flex: 1 1 100%;
-    white-space: normal;
-  }
+  .agent-status-head { justify-content: flex-start; gap: 8px; }
+  .agent-status-head > [data-agent-status-runboard] { flex-basis: 100%; }
+  .agent-status-refresh { margin-inline-start: auto; }
 }
 @container home-accounts (max-width: 760px) {
-  .agent-status-limit-list { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .agent-status-account-name,
-  .agent-status-account-windows { grid-column: 1; }
-  .agent-status-account-details { grid-column: 1; }
+  .agent-status-limit-list {
+    grid-template-columns: fit-content(30%) minmax(0, 1fr) max-content;
+    column-gap: 10px;
+  }
+  .agent-status-account-refresh { grid-column: 1; grid-row: 2; }
+  .agent-status-account-details { grid-row: 1 / span 2; }
+  .agent-status-account-windows { row-gap: 2px; }
 }
-@container home-accounts (max-width: 600px) {
-  .agent-status-api-account .agent-status-account-windows { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+@container home-accounts (max-width: 520px) {
+  .agent-status-head {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .agent-status-head > [data-agent-status-runboard] { grid-column: 1 / -1; }
+  .agent-status-head .portalButton { white-space: normal; line-height: 1.25; }
+  .agent-status-refresh { margin-inline-start: 0; }
+  .agent-status-limit-list { grid-template-columns: minmax(0, 1fr) max-content; }
+  /* Pair the action with the name and give the meters the full panel width. */
+  .agent-status-account-windows { display: contents; }
+  .agent-status-account-name { grid-column: 1; grid-row: 1; }
+  .agent-status-account-details { grid-row: 1; }
+  .agent-status-account-rate-windows,
+  .agent-status-api-account .agent-status-account-windows > :first-child,
+  .agent-status-account-refresh { grid-column: 1 / -1; grid-row: auto; }
+  .agent-status-account-limit { padding-block: 10px; }
 }
 @container home-panel (max-width: 900px) {
   .scheduled-triggered-grid {

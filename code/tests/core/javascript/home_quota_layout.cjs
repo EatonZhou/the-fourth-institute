@@ -45,6 +45,8 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
          label:'My OpenAI API', organization_credits:true},
         api('availability', {status:'ok',metric_kind:'availability'}),
         {account_id:'codex_one',provider:'codex',kind:'subscription_login',rate_limits:[quota('primary','5 小时',100,'codex'),quota('secondary','每周',0,'codex')]}]};
+      data.accounts.push({account_id:'weekly_only',provider:'codex',kind:'subscription_login',
+        rate_limits:[quota('seven_day','每周',33,'codex')]});
       document.querySelector('main > div').innerHTML=accountRows(data.accounts);
     `});
     for(const id of ['claude_one','antigravity_one','kimi-code']) {
@@ -97,17 +99,26 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
     await page.evaluate(()=>{data.accounts[3].rate_limits[2].remaining_percent=0;refreshAccountQuotaWindows();});
     assert.equal(await page.locator('[data-account-limit-account="kimi-code"] [data-account-quota-window="limit5h"] .agent-status-limit-meta').innerText(),'75%*','omitted monthly limits do not replace this reading');
     await page.evaluate(()=>{data.accounts[3].rate_limits[2].remaining_percent=85;refreshAccountQuotaWindows();});
-    for(const width of [1920,1440,1024,768,390,320]) {
+    for(const width of [1920,1440,1024,870,768,600,510,390,320]) {
       await page.setViewportSize({width,height:1000});
       const problems=await page.evaluate(()=>{
         const issues=[],box=el=>el.getBoundingClientRect();
         const overlap=(a,b)=>a.left<b.right-1 && a.right>b.left+1 && a.top<b.bottom-1 && a.bottom>b.top+1;
         if(document.documentElement.scrollWidth>innerWidth) issues.push('page overflow');
         const apis=[...document.querySelectorAll('[data-account-api]')];
-        if(innerWidth>1082 && Math.abs(box(apis[0].querySelector('[data-account-details]')).left-box(document.querySelector('[data-account-limit-account] [data-account-details]')).left)>1) issues.push('API and subscription actions not aligned');
+        for(const row of document.querySelectorAll('.agent-status-account-limit')) {
+          const button=row.querySelector('[data-account-details]');
+          if(!button) continue;
+          const action=box(button);
+          if(Math.abs(action.right-box(row).right)>1) issues.push('details not aligned to row end');
+          const peers=row.querySelectorAll('.agent-status-account-name, .agent-status-account-rate-windows, .agent-status-account-balance');
+          if(![...peers].some(peer=>box(peer).top<action.bottom && box(peer).bottom>action.top))
+            issues.push('details on a line of its own: '+button.dataset.accountDetails);
+        }
         if(box(apis[1]).top<=box(apis[0]).top) issues.push('APIs not single column');
-        for(const row of [...apis,...document.querySelectorAll('.agent-status-account-windows, .agent-status-account-window, .agent-status-account-balance, .agent-status-balance-visual')]) {
-          const children=[...row.children], bounds=box(row);
+        for(const row of document.querySelectorAll('.agent-status-account-limit, .agent-status-account-windows, .agent-status-account-window, .agent-status-account-balance, .agent-status-balance-visual')) {
+          if(getComputedStyle(row).display==='contents') continue;
+          const children=[...row.children].flatMap(child=>getComputedStyle(child).display==='contents'?[...child.children]:[child]), bounds=box(row);
           for(let i=0;i<children.length;i++) {
             const a=box(children[i]);
             if(a.left<bounds.left-1 || a.right>bounds.right+1 || children[i].scrollWidth>children[i].clientWidth+1) issues.push('content overflows');
@@ -117,6 +128,7 @@ const renderer = homeStatements().filter(({node:n})=>n.type==='FunctionDeclarati
         return issues;
       });
       assert.deepEqual(problems,[],width+'px');
+      if (process.env.PORTAL_LAYOUT_SCREENSHOT) await page.locator('main').screenshot({path:process.env.PORTAL_LAYOUT_SCREENSHOT.replace('.png',`-accounts-${width}.png`)});
     }
     const metricRows = await page.evaluate(()=>{
       const probe=document.createElement('section');probe.style.width='300px';
