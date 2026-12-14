@@ -45,14 +45,16 @@ def _json_size(value: object) -> int:
 
 def _clip_json_text(text: str, budget: int) -> str:
     """Count UTF-8 and JSON escaping without splitting a Unicode character."""
-    low, high = 0, len(text)
+    if budget < _json_size("…"):
+        return ""
+    low, high = 0, min(len(text), budget)
     while low < high:
         middle = (low + high + 1) // 2
-        if _json_size(text[:middle]) <= budget:
+        if _json_size(text[:middle] + "…") <= budget:
             low = middle
         else:
             high = middle - 1
-    return text[:low]
+    return text[:low] + "…"
 
 
 def _fit_candidates(candidates: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
@@ -75,10 +77,14 @@ def _fit_candidates(candidates: list[dict[str, Any]], budget: int) -> list[dict[
             value = owner.get(key)
             if isinstance(value, list):
                 while value and excess > 0:
-                    value[-1] = _clip_json_text(value[-1], _json_size(value[-1]) - excess)
-                    if not value[-1]:
-                        value.pop()
-                    excess = _json_size(candidate) - per_candidate
+                    # Account for each removed entry and its comma only once.
+                    size = _json_size(value[-1])
+                    tail = _clip_json_text(value[-1], size - excess)
+                    if tail:
+                        value[-1] = tail
+                        break
+                    value.pop()
+                    excess -= size + int(bool(value))
             elif isinstance(value, str):
                 owner[key] = _clip_json_text(value, _json_size(value) - excess)
     if _json_size(candidates) > budget:
@@ -102,8 +108,6 @@ def _recommendation_query(query: str) -> str:
     clean = _available_query_media(str(query or "").strip())
     if not clean:
         raise ValueError("query required")
-    if len(clean) > 4000:
-        raise ValueError("推荐查询不能超过 4000 字符，请缩短查询后重新提交。")
     return clean
 
 
@@ -144,22 +148,22 @@ def _available_recommendation_resident_binding(actor: str) -> dict[str, str]:
 def _compact_candidate(item: Mapping[str, Any]) -> dict[str, Any]:
     summary = item.get("summary") if isinstance(item.get("summary"), Mapping) else {}
 
-    def short_list(value: object) -> list[str]:
-        return [str(entry)[:180] for entry in list(value or [])[:5]]
+    def text_list(value: object) -> list[str]:
+        return [str(entry) for entry in value] if isinstance(value, (list, tuple)) else []
 
     primary_ownership = summary.get("primary_ownership")
     return {
         "resident_id": str(item.get("resident_id") or ""),
-        "title": str(item.get("title") or "")[:160],
+        "title": str(item.get("title") or ""),
         "lineage_id": str(item.get("lineage_id") or ""),
-        "lineage_title": str(item.get("lineage_title") or "")[:160],
-        "current_focus": str(summary.get("current_focus") or "")[:500],
-        "branch_delta": str(summary.get("branch_delta") or "")[:350],
-        "durable_expertise": short_list(summary.get("durable_expertise")),
-        "primary_ownership": short_list(primary_ownership),
-        "supporting_expertise": short_list(summary.get("supporting_expertise")),
-        "route_when": short_list(summary.get("route_when")),
-        "avoid_when": short_list(summary.get("avoid_when")),
+        "lineage_title": str(item.get("lineage_title") or ""),
+        "current_focus": str(summary.get("current_focus") or ""),
+        "branch_delta": str(summary.get("branch_delta") or ""),
+        "durable_expertise": text_list(summary.get("durable_expertise")),
+        "primary_ownership": text_list(primary_ownership),
+        "supporting_expertise": text_list(summary.get("supporting_expertise")),
+        "route_when": text_list(summary.get("route_when")),
+        "avoid_when": text_list(summary.get("avoid_when")),
     }
 
 
@@ -170,7 +174,7 @@ def _candidate_snapshot(item: Mapping[str, Any]) -> dict[str, Any]:
         "title": compact["title"],
         "lineage_id": compact["lineage_id"],
         "lineage_title": compact["lineage_title"],
-        "summary": {"current_focus": compact["current_focus"][:100]},
+        "summary": {"current_focus": compact["current_focus"]},
     }
 
 
@@ -282,9 +286,9 @@ def _fallback_reason(item: Mapping[str, Any]) -> str:
     summary = item.get("summary") if isinstance(item.get("summary"), Mapping) else {}
     ownership = summary.get("primary_ownership") or summary.get("route_when") or []
     if isinstance(ownership, list) and ownership:
-        return ("目录检索匹配；主要职责：" + "；".join(str(value) for value in ownership[:3]))[:500]
+        return "目录检索匹配；主要职责：" + "；".join(str(value) for value in ownership)
     focus = str(summary.get("current_focus") or "").strip()
-    return (f"目录检索匹配；当前职责：{focus}" if focus else "目录检索匹配；候选摘要与请求相关")[:500]
+    return f"目录检索匹配；当前职责：{focus}" if focus else "目录检索匹配；候选摘要与请求相关"
 
 
 def _fallback_result(
@@ -340,7 +344,7 @@ def _normalize(
         confidence = str(value.get("confidence") or "low").lower()
         recommendations.append(_recommendation_card(
             allowed[resident_id],
-            reason=str(value.get("reason") or "")[:800],
+            reason=str(value.get("reason") or ""),
             confidence=confidence if confidence in {"high", "medium", "low"} else "low",
             action=action if action in {"open", "fork"} else "open",
         ))
@@ -367,13 +371,13 @@ def _normalize(
             "source_title": str(source.get("title") or source_id),
             "source_lineage_id": str(source.get("lineage_id") or ""),
             "source_lineage_title": str(source.get("lineage_title") or ""),
-            "reason": str(fork.get("reason") or "")[:800],
-            "suggested_title": str(fork.get("suggested_title") or "")[:200],
+            "reason": str(fork.get("reason") or ""),
+            "suggested_title": str(fork.get("suggested_title") or ""),
         }
     return {
         "schema": "tfi.resident-discovery.recommendation",
         "query": query,
-        "summary": str(raw.get("summary") or "")[:1000],
+        "summary": str(raw.get("summary") or ""),
         "fallback": False,
         "fallback_reason": "",
         "recommendation_source": "resident-analysis",
@@ -451,6 +455,22 @@ def _store_latest_recommendation(
     )
 
 
+def _input_too_large(actor, query, request_id, exc: RecommendationPayloadTooLarge):
+    response = {
+        "status": "failed", "request_id": request_id,
+        "error": str(exc), "error_code": "recommendation.input_too_large", "retryable": False,
+        "payload_section": exc.section, "size_bytes": exc.size, "budget_bytes": exc.budget,
+    }
+    try:
+        _store_latest_recommendation(actor=actor, query=query, response=response)
+    except ValueError as error:
+        # A rejected input may itself exceed the UI association capacity.
+        # Keep the original in the composer and fence off older server history.
+        response["request_id"] = ""
+        response["error"] += f" 本次查询未能保存到历史记录，请保留原文。{error}"
+    return response
+
+
 def start_recommendation(
     *,
     actor: str,
@@ -470,13 +490,18 @@ def start_recommendation(
         # its original query and candidate snapshot even while an Effect closes.
         return _recover_recommendation_workflow(actor_id, previous_value)
     request_id = f"resident-recommendation-{secrets.token_hex(12)}"
-    requested_limit, candidates = _candidate_search(
-        actor=actor_id,
-        query=clean_query,
-        limit=limit,
-        resident_ids=resident_ids,
-        client=client,
-    )
+    try:
+        # Reject an impossible request before discovery. Include the actual
+        # context wrapper and JSON escaping even when no candidates fit.
+        _routing_context(clean_query, [], limit, request_id)
+        requested_limit, candidates = _candidate_search(
+            actor=actor_id, query=clean_query, limit=limit, resident_ids=resident_ids, client=client,
+        )
+        if candidates:
+            context = _routing_context(clean_query, candidates, requested_limit, request_id)
+            prompt = _prompt(clean_query, candidates, requested_limit)
+    except RecommendationPayloadTooLarge as exc:
+        return _input_too_large(actor_id, clean_query, request_id, exc)
     if not candidates:
         response = {
             "status": "completed",
@@ -496,17 +521,6 @@ def start_recommendation(
                     "suggested_title": "",
                 },
             },
-        }
-        _store_latest_recommendation(actor=actor_id, query=clean_query, response=response)
-        return response
-    try:
-        prompt = _prompt(clean_query, candidates, requested_limit)
-        context = _routing_context(clean_query, candidates, requested_limit, request_id)
-    except RecommendationPayloadTooLarge as exc:
-        response = {
-            "status": "failed", "request_id": request_id,
-            "error": str(exc), "error_code": "recommendation.input_too_large", "retryable": False,
-            "payload_section": exc.section, "size_bytes": exc.size, "budget_bytes": exc.budget,
         }
         _store_latest_recommendation(actor=actor_id, query=clean_query, response=response)
         return response
@@ -707,6 +721,8 @@ def recommend_residents(
     clean_query = _recommendation_query(query)
     if not actor_id:
         raise ValueError("actor required")
+    if _json_size(clean_query) > RECOMMENDATION_PROMPT_BUDGET:
+        raise RecommendationPayloadTooLarge("查询", _json_size(clean_query), RECOMMENDATION_PROMPT_BUDGET)
     requested_limit, candidates = _candidate_search(
         actor=actor_id, query=clean_query, limit=limit,
         resident_ids=resident_ids, client=client,
@@ -740,7 +756,7 @@ def recommend_residents(
             _json_object(str(result.get("message") or "")),
             requested_limit,
         )
-    except (RecommendationIntakeClosed, RecommendationPayloadTooLarge, WorkflowPending, WorkflowFailed):
+    except (PermissionError, RecommendationIntakeClosed, RecommendationPayloadTooLarge, WorkflowPending, WorkflowFailed):
         raise
     except Exception:
         if not allow_fallback:

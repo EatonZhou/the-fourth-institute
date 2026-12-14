@@ -42,14 +42,42 @@ export default (() => {
     }
   }
 
-  async function refresh() {
+  let retryTimer = 0, needsRecovery = false;
+  function rejected(failure) {
+    const status = Number(failure?.status || failure?.http_status || 0);
+    return (status >= 400 && status < 500 && ![408, 429].includes(status))
+      || /forbidden|permission|unauthenticated|not_found|invalid_arguments/.test(failure?.code);
+  }
+  function transient(failure) {
+    const status = Number(failure?.status || failure?.http_status || 0);
+    if (rejected(failure)) return false;
+    return failure?.retryable || failure?.code === "instruction.owner_unavailable" || [408, 429].includes(status) || status >= 500
+      || (!status && (failure instanceof TypeError || failure?.name === "TimeoutError"));
+  }
+
+  function refresh(attempt = 0) {
     if (loading) return loading;
+    window.clearTimeout(retryTimer);
     const current = ++revision;
+    const recover = () => {
+      needsRecovery = true;
+      const delay = [600, 1800][attempt];
+      if (delay && !document.hidden) retryTimer = window.setTimeout(() => {
+        if (current === revision && !document.hidden && (buttons.size || lists.size)) void refresh(attempt + 1);
+      }, delay);
+    };
     loading = window.PortalInstructionClient.execute("ListResourceFavorites").then(payload => {
-      if (current !== revision) return;
-      items = payload.items || []; loaded = true; error = "";
+      if (current !== revision) return false;
+      items = payload.items || []; loaded = true; error = ""; needsRecovery = false;
+      if (items.some(item => item.status === "unavailable")) recover();
+      return true;
     }).catch(failure => {
-      if (current === revision) error = failure.message || String(failure);
+      if (current !== revision) return false;
+      error = failure.message || String(failure);
+      needsRecovery = false;
+      if (transient(failure)) recover();
+      else { items = []; loaded = false; }
+      return false;
     }).finally(() => {
       if (current !== revision) return;
       loading = null; render();
@@ -72,6 +100,18 @@ export default (() => {
       render(); channel?.postMessage("changed");
       window.dispatchEvent(new CustomEvent("portal:resource-favorite-changed", { detail: result }));
       await refresh();
+    } catch (failure) {
+      if (owner !== identity) return;
+      if ((!transient(failure) && failure?.commit_state !== "unknown")
+          || failure?.commit_state === "not_committed" || rejected(failure)) throw failure;
+      // A lost response may follow a committed change. Read after this attempt;
+      // a request already in flight could describe the earlier state.
+      revision++; loading = null;
+      const confirmed = await refresh();
+      if (owner !== identity) return;
+      if (!confirmed || contains(address) !== favorite) throw failure;
+      channel?.postMessage("changed");
+      window.dispatchEvent(new CustomEvent("portal:resource-favorite-changed", { detail: { address, favorite } }));
     } finally {
       if (owner === identity) { pending.delete(address); syncButtons(); }
     }
@@ -140,7 +180,7 @@ export default (() => {
         const retry = node("button", "portalButton is-quiet", text("重试"));
         retry.type = "button"; retry.onclick = () => void refresh(); body.append(retry);
       }
-      return;
+      if (!favorites.length) return;
     }
     for (const item of favorites) {
       const row = node("div", "portalNavRow resourceFavoriteRow");
@@ -187,11 +227,21 @@ export default (() => {
   channel?.addEventListener("message", reload);
   window.addEventListener("focus", reload);
   window.addEventListener("portal:history-restored", reload);
+  window.addEventListener("portal:events-ready", event => {
+    if (event.detail?.reconnected || event.detail?.snapshot_required || needsRecovery) reload();
+  });
+  const resume = () => { if (!document.hidden && needsRecovery) reload(); };
+  window.addEventListener("online", resume);
+  document.addEventListener("visibilitychange", resume);
   window.addEventListener("portal:user-navigation-changed", reload);
   window.addEventListener("portal:paper-favorite-changed", () => { channel?.postMessage("changed"); reload(); });
-  window.addEventListener("portal:identity-changed", () => {
+  function resetAccess() {
+    window.clearTimeout(retryTimer);
+    needsRecovery = false;
     identity++; revision++; loading = null; loaded = false; items = []; error = ""; pending.clear(); render(); reload();
-  });
+  }
+  window.addEventListener("portal:identity-changed", resetAccess);
+  window.addEventListener("portal:permissions-changed", resetAccess);
   document.addEventListener("click", event => { if (event.target.closest("#favoriteRefreshBtn")) reload(); });
   return Object.freeze({ mountButton, refresh, set, open });
 })();

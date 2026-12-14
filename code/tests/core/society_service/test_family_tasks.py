@@ -179,6 +179,18 @@ def test_router_failure_without_trigger_path_leaves_original_open(configured_fam
     assert repository.input_state(family["facade"], root)["state"] == initial
 
 
+def test_queue_duty_reuses_results_without_routine_account_checks(configured_family):
+    _, block = configured_family
+    steward = _find_resident(block["family"]["steward"])
+    _, _, guide = family_tasks.guide(steward)
+    assert "在原任务直接交付" in guide and "无需行动的消息不追加提醒" in guide
+    ordinary = family_tasks.render(steward, "queue", {"queue_length": 3})
+    assert "GetResidentSettings" not in ordinary
+    recovery = family_tasks.render(steward, "recovery", {"message_id": "original"})
+    assert "GetResidentSettings" in recovery
+    assert family_tasks.delivery_confirmation_line("original") in recovery
+
+
 def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configured_family, monkeypatch):
     from management_portal.society_service.family import maintenance, maintenance_store
     from management_portal.society_service.state_store import get_lineage_data_store

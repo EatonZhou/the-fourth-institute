@@ -22,12 +22,22 @@ TODO_COLUMNS = ("todo_id,user_id,text,date,completed,position,created_by,created
 DDL = """
 CREATE TABLE IF NOT EXISTS mailbox_todos (
  todo_id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
- text TEXT NOT NULL CHECK (char_length(text) BETWEEN 1 AND 100),
+ text TEXT NOT NULL CONSTRAINT mailbox_todos_nonempty CHECK (char_length(text) > 0),
  date TEXT NOT NULL, completed BOOLEAN NOT NULL DEFAULT FALSE, position BIGINT NOT NULL,
  created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
  indent INTEGER NOT NULL DEFAULT 0 CHECK (indent BETWEEN 0 AND 4),
  version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0), creation_fingerprint TEXT
 );
+-- Earlier installations enforced a maximum of 100 characters. Every
+-- existing row already satisfies the weaker non-empty invariant.
+DO $todos$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='mailbox_todos'::regclass
+            AND conname='mailbox_todos_text_check') THEN
+  ALTER TABLE mailbox_todos DROP CONSTRAINT mailbox_todos_text_check,
+    ADD CONSTRAINT mailbox_todos_nonempty CHECK (char_length(text) > 0) NOT VALID;
+ END IF;
+END $todos$;
 CREATE INDEX IF NOT EXISTS mailbox_todos_user_order ON mailbox_todos(user_id,date DESC,completed,position,todo_id);
 """
 
@@ -85,8 +95,8 @@ def authorize(caller, user_id, *, operation="read"):
 
 
 def _text(value):
-    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 100:
-        raise ValueError("每条待办需要 1–100 个字")
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("待办不能为空")
     return value.strip()
 
 

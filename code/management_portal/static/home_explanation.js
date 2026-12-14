@@ -80,8 +80,8 @@
   const decode = bytes => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   function chapters(value) {
     if (!Array.isArray(value)) return [];
-    return value.slice(0, 80).filter(item => item && Number.isFinite(item.time) && item.time >= 0 && typeof item.title === "string")
-      .map(item => ({ time: item.time, title: item.title.slice(0, 240) })).sort((a, b) => a.time - b.time);
+    return value.filter(item => item && Number.isFinite(item.time) && item.time >= 0 && typeof item.title === "string")
+      .map(item => ({ time: item.time, title: item.title })).sort((a, b) => a.time - b.time);
   }
   function mediaUrl(value) {
     const url = new URL(String(value || ""), location.href);
@@ -321,11 +321,19 @@
       const items = chapters(spec.chapters);
       if (items.length) {
         const list = node("nav", null, "homeExplanationChapters"); list.setAttribute("aria-label", t("视频章节"));
-        for (const chapter of items) {
-          const time = `${Math.floor(chapter.time / 60)}:${String(Math.floor(chapter.time % 60)).padStart(2, "0")}`;
-          const jump = button(chapter.title, () => { if (current(key)) { player.currentTime = chapter.time; player.focus(); } });
-          jump.prepend(node("span", time)); list.append(jump);
+        let shown = 0;
+        const more = button(t("加载更多"), appendChapters);
+        function appendChapters() {
+          more.remove();
+          for (const chapter of items.slice(shown, shown + 80)) {
+            const time = `${Math.floor(chapter.time / 60)}:${String(Math.floor(chapter.time % 60)).padStart(2, "0")}`;
+            const jump = button(chapter.title, () => { if (current(key)) { player.currentTime = chapter.time; player.focus(); } });
+            jump.prepend(node("span", time)); list.append(jump);
+            shown++;
+          }
+          if (shown < items.length) list.append(more);
         }
+        appendChapters();
         region.append(list);
       }
       const captions = generated ? spec.captions_url : spec.captions;
@@ -566,7 +574,7 @@
         manifest = value; root.replaceChildren();
         const header = node("header", null, "homeExplanationHeader");
         header.append(node("h1", value.title));
-        if (typeof value.summary === "string" && value.summary.trim()) header.append(node("p", value.summary.slice(0, 4000), "homeExplanationSummary"));
+        if (typeof value.summary === "string" && value.summary.trim()) header.append(node("p", value.summary, "homeExplanationSummary"));
         root.append(header);
         const tasks = []; let index = 0, pageReviewArea;
         if (value.quality === "high") {
@@ -614,7 +622,7 @@
         }
         if (Array.isArray(value.sources) && value.sources.length) {
           const sources = node("footer", null, "homeExplanationSources"); sources.append(node("h2", t("来源与延伸阅读")));
-          for (const source of value.sources.slice(0, 40)) {
+          for (const source of value.sources) {
             if (!source || typeof source.label !== "string") continue;
             if (source.address && typeof source.address === "string" && /^[a-z]+_[a-f0-9]{12}(?:\/|$)/.test(source.address)) {
               sources.append(button(source.label, () => { if (current(key)) onOpen?.({ view: "preview", target: { address: source.address } }); }));
@@ -663,8 +671,9 @@
     const visibility = () => { if (document.hidden) invalidate(); else resume(); };
     const selection = () => {
       const selected = window.getSelection();
-      if (current(token) && selected && root.contains(selected.anchorNode) && root.contains(selected.focusNode) && selected.toString().trim())
-        onSelection?.({ view: "explanation", target, address: target.address, title: manifest?.title || "", text: selected.toString().slice(0, 12000) });
+      if (!current(token) || !selected || !root.contains(selected.anchorNode) || !root.contains(selected.focusNode)) return;
+      const text = selected.toString();
+      if (text.trim()) onSelection?.({ view: "explanation", target, address: target.address, title: manifest?.title || "", text });
     };
     const events = ["portal:identity-changed", "portal:permissions-changed"];
     for (const event of events) window.addEventListener(event, accessChanged);

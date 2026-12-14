@@ -47,16 +47,18 @@ class PackageReader:
             raise ValueError('内容已变化或超过大小限制，请重新生成解释页引用')
         return data
 
+    def current_manifest(self, address, actor):
+        root, parts = _location(address)
+        data, _, _ = self.service.read_content(address, actor=actor, max_bytes=512*1024+1)
+        if len(data) > 512*1024:
+            raise ValueError('解释页清单超过大小限制')
+        return {'address': address, 'sha256': hashlib.sha256(data).hexdigest()}, data, root, parts
+
     def context(self, address, sha256, actor, quality='medium', *, pin_current=False):
         quality = normalize_quality(quality)
         if pin_current and sha256 is None:
-            # Only an explicit new submission may bind to the current version.
-            root_id, parts = _location(address)
-            data, _, _ = self.service.read_content(address, actor=actor, max_bytes=512*1024+1)
-            if len(data) > 512*1024:
-                raise ValueError('解释页清单超过大小限制')
-            sha256 = hashlib.sha256(data).hexdigest()
-            ref = {'address': address, 'sha256': sha256}
+            ref, data, root_id, parts = self.current_manifest(address, actor)
+            sha256 = ref['sha256']
         else:
             ref = {'address': address, 'sha256': sha256}
             root_id, parts = pointer(ref)

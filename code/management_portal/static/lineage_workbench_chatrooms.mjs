@@ -69,6 +69,7 @@ export default (() => {
     let chatroomMenuPopover = null;
 
     let chatroomMenuTarget = null;
+    let pickerRequest = 0;
 
     function chatroomUserName(userId) {
       const id = String(userId || "").trim();
@@ -81,9 +82,25 @@ export default (() => {
 
     async function loadChatroomUsers({ force = false } = {}) {
       if (state.chatroomUsers.length && !force) return state.chatroomUsers;
-      const result = await window.PortalInstructionClient.execute("ListUsers", {}).catch(() => null);
-      if (Array.isArray(result?.users)) state.chatroomUsers = result.users;
-      return state.chatroomUsers;
+      const owner = state.me, request = pickerRequest;
+      const delays = [0, 600, 1800];
+      for (const [attempt, delay] of delays.entries()) {
+        if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (owner !== state.me || request !== pickerRequest) return [];
+        try {
+          const result = await window.PortalInstructionClient.execute("ListUsers", {});
+          if (owner !== state.me || request !== pickerRequest) return [];
+          if (!Array.isArray(result?.users)) throw new Error(window.PortalI18n.t("读取失败"));
+          state.chatroomUsers = result.users;
+          return result.users;
+        } catch (error) {
+          if (owner !== state.me || request !== pickerRequest) return [];
+          if (!force) return state.chatroomUsers;
+          if (attempt + 1 === delays.length || [401, 403, 404].includes(error?.status)
+            || /forbidden|permission|unauthenticated|not_found|invalid_arguments/.test(error?.code)
+            || !(error?.retryable || error?.code === "instruction.owner_unavailable" || window.PortalResidentProtocol?.isTransientSyncError?.(error))) throw error;
+        }
+      }
     }
 
     function chatroomAuthorName(principalId) {
@@ -472,7 +489,10 @@ export default (() => {
 
     // One user picker serves “新建聊天室” and “添加成员”.
     async function openChatroomUserPicker({ title, confirmLabel, exclude = [], withTitle = false, onConfirm }) {
-      const candidates = (await loadChatroomUsers({ force: true }))
+      const owner = state.me, request = ++pickerRequest;
+      const users = await loadChatroomUsers({ force: true });
+      if (owner !== state.me || request !== pickerRequest) return;
+      const candidates = users
         .filter(user => !sameChatroomActor(user.username, state.me))
         .filter(user => !exclude.some(id => sameChatroomActor(id, user.username)))
         .map(user => ({
@@ -491,6 +511,7 @@ export default (() => {
               ${withTitle ? window.PortalI18n.t('<label class="residentField"><span>聊天室名称（可选）</span><input class="residentInput" data-chatroom-picker-title maxlength="80" autocomplete="off" /></label>') : ""}
               <input class="residentInput" data-chatroom-picker-search type="search" placeholder="搜索用户" autocomplete="off" />
               <div class="chatroomPickerList" data-chatroom-picker-list role="listbox" aria-multiselectable="true"></div>
+              <button type="button" class="portalButton is-quiet" data-chatroom-picker-more hidden>加载更多</button>
               <div class="chatroomPickerHint" data-chatroom-picker-hint></div>
             </div>
             <div class="portalDetailFooter">
@@ -503,17 +524,30 @@ export default (() => {
       const search = overlay.querySelector("[data-chatroom-picker-search]");
       const confirm = overlay.querySelector("[data-chatroom-picker-confirm]");
       const hint = overlay.querySelector("[data-chatroom-picker-hint]");
-      const render = () => {
-        const query = String(search.value || "").trim().toLowerCase();
-        const visible = candidates.filter(item => !query
-          || item.title.toLowerCase().includes(query)
-          || item.subtitle.toLowerCase().includes(query)).slice(0, 200);
-        list.innerHTML = visible.length ? visible.map(item => window.PortalI18n.html`
+      const more = overlay.querySelector("[data-chatroom-picker-more]");
+      let matches = [], shown = 0;
+      function appendPage() {
+        const visible = matches.slice(shown, shown + 200);
+        shown += visible.length;
+        list.insertAdjacentHTML("beforeend", visible.map(item => window.PortalI18n.html`
             <button type="button" class="chatroomPickerItem ${selected.has(item.id) ? "selected" : ""}" role="option"
               aria-selected="${selected.has(item.id) ? "true" : "false"}" data-chatroom-picker-item="${esc(item.id)}">
               <span class="chatroomEntryIcon" data-portal-icon="user" aria-hidden="true"></span>
               <span class="agentMain"><span class="agentTitle">${esc(item.title)}</span><span class="agentMeta">${esc(item.subtitle)}</span></span>
-            </button>`).join("") : consoleStateHtml("没有匹配的用户。", { state: "empty" });
+            </button>`).join(""));
+        more.hidden = shown === matches.length;
+        window.PortalUIPrimitives.mountIcons?.(list);
+      }
+      function searchUsers() {
+        const query = String(search.value || "").trim().toLowerCase();
+        matches = candidates.filter(item => !query || item.title.toLowerCase().includes(query)
+          || item.subtitle.toLowerCase().includes(query));
+        shown = 0;
+        list.scrollTop = 0;
+        list.innerHTML = matches.length ? "" : consoleStateHtml("没有匹配的用户。", { state: "empty" });
+        appendPage();
+      }
+      function updateSelection() {
         confirm.disabled = !withTitle && !selected.size;
         hint.textContent = selected.size
           ? window.PortalI18n.text`已选择 ${selected.size} 位用户`
@@ -525,9 +559,19 @@ export default (() => {
         const id = button.dataset.chatroomPickerItem || "";
         if (selected.has(id)) selected.delete(id);
         else selected.add(id);
-        render();
+        button.classList.toggle("selected", selected.has(id));
+        button.setAttribute("aria-selected", String(selected.has(id)));
+        updateSelection();
       });
-      search.addEventListener("input", render);
+      search.addEventListener("input", searchUsers);
+      list.addEventListener("scroll", () => {
+        if (!more.hidden && list.scrollTop + list.clientHeight >= list.scrollHeight - 80) appendPage();
+      });
+      more.addEventListener("click", () => {
+        const firstNew = shown;
+        appendPage();
+        list.querySelectorAll("[data-chatroom-picker-item]")[firstNew]?.focus();
+      });
       overlay.querySelectorAll("[data-chatroom-picker-close]").forEach(button => button.addEventListener("click", close));
       confirm.addEventListener("click", async () => {
         confirm.disabled = true;
@@ -540,7 +584,8 @@ export default (() => {
           confirm.disabled = false;
         }
       });
-      render();
+      searchUsers();
+      updateSelection();
       (overlay.querySelector("[data-chatroom-picker-title]") || search).focus();
     }
 

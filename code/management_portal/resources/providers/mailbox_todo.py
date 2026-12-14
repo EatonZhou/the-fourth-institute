@@ -3,7 +3,7 @@ import json
 from management_portal.resources import mailbox_todos as owner
 
 
-_TEXT = {"type": "string", "pattern": r"^\s*\S(?:[\s\S]{0,98}\S)?\s*$", "description": "待办正文；去首尾空白后 1–100 字符。"}
+_TEXT = {"type": "string", "pattern": r"^\s*\S[\s\S]*$", "description": "待办正文；去首尾空白后不能为空。"}
 _DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "YYYY-MM-DD 日期；真实日历日期由领域检查。"}
 _ANCHOR = {"type": "string", "pattern": r"^mailbox_todo_[0-9a-f]{12}$", "description": "同用户的锚点待办 ID；跨日期移动会使用锚点日期，权限和位置在锁内检查。"}
 REGISTER_CONTRACT = {

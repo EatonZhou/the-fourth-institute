@@ -12,9 +12,9 @@ export default (function () {
     const state = { items: [], loaded: false, visible: false, active: false, busy: false, editing: null, saving: null, drag: null, revision: 0, request: null, completedOpen: new Set(), pendingCompletion: new Map() };
     const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     container.innerHTML = window.PortalI18n.markup('<form class="portalMailboxTodoComposer" data-mailbox-todo-form>' +
-      '<textarea rows="2" data-mailbox-todo-text aria-label="待办内容" placeholder="新增待办（最多 100 字）" required></textarea>' +
+      '<textarea rows="2" data-mailbox-todo-text aria-label="待办内容" placeholder="新增待办" required></textarea>' +
       '<div class="portalMailboxTodoFormActions"><input type="date" data-mailbox-todo-date aria-label="待办日期" required>' +
-      '<span data-mailbox-todo-length aria-live="polite">0/100</span><button type="submit" data-mailbox-todo-save>添加</button></div>' +
+      '<button type="submit" data-mailbox-todo-save>添加</button></div>' +
       '</form><div class="portalMailboxTodoError" data-mailbox-todo-error role="alert" hidden></div>' +
       '<div class="portalMailboxTodoGroups" data-mailbox-todo-groups></div>');
     const form = container.querySelector("form");
@@ -27,10 +27,7 @@ export default (function () {
 
     function error(value = "") { errorBox.textContent = value; errorBox.hidden = !value; }
     function validate() {
-      const length = Array.from(text.value.trim()).length;
-      container.querySelector("[data-mailbox-todo-length]").textContent = length + "/100";
-      text.setCustomValidity(length > 100 ? t("待办最多 100 字") : "");
-      save.disabled = state.busy || length === 0 || length > 100;
+      save.disabled = state.busy || !text.value.trim();
     }
     function resetForm() { text.value = ""; date.value = today(); validate(); }
     function snapshot() {
@@ -218,12 +215,12 @@ export default (function () {
       if (state.saving) return state.saving;
       const draft = state.editing;
       if (!draft) return Promise.resolve(true);
-      const length = Array.from(draft.text.trim()).length;
-      if (!length || length > 100 || !draft.row.querySelector("[data-mailbox-todo-edit-date]").checkValidity()) {
-        error(t(!length ? "待办不能为空" : length > 100 ? "待办最多 100 字" : "请选择有效日期"));
+      const content = draft.text.trim();
+      if (!content || !draft.row.querySelector("[data-mailbox-todo-edit-date]").checkValidity()) {
+        error(t(!content ? "待办不能为空" : "请选择有效日期"));
         return Promise.resolve(false);
       }
-      const changes = Object.fromEntries(Object.entries({ text: draft.text.trim(), date: draft.date, indent: draft.indent }).filter(([key, value]) => value !== draft.original[key]));
+      const changes = Object.fromEntries(Object.entries({ text: content, date: draft.date, indent: draft.indent }).filter(([key, value]) => value !== draft.original[key]));
       if (!Object.keys(changes).length) { state.editing = null; render(); return Promise.resolve(true); }
       draft.row.querySelector("textarea").readOnly = true;
       draft.row.querySelector("[data-mailbox-todo-edit-date]").readOnly = true;

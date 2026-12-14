@@ -171,3 +171,19 @@ test('transient review errors retry status only and recover to the returned job'
   assert.equal(f.state.reviewJob.error, 'Model failed');
   assert.equal(f.state.reviewInFlight, false);
 });
+
+test('all paper selection actions send the complete passage to Research Chat', async () => {
+  const window = {PortalPaperArtifactPresentation: {}};
+  vm.runInNewContext(fixtureScript(fixtureStaticPath('paper_reader.js')), {window});
+  const {createReader, dependencies} = window.PortalPaperReader;
+  const selectionText = '原'.repeat(7999) + '🧭最后一段\n公式   x + y';
+  const messages = [];
+  const reader = createReader({
+    ...Object.fromEntries(dependencies.map(name => [name, () => {}])),
+    state: {selectionText}, paperSelectionPopover: {close() {}},
+    submitChatMessage: text => messages.push(text),
+  });
+  for (const action of ['translate', 'explain', 'find-ref', 'regist-ref']) await reader.runSelectionAction(action);
+  assert.equal(messages.length, 4);
+  for (const message of messages) assert.ok(message.endsWith(selectionText));
+});

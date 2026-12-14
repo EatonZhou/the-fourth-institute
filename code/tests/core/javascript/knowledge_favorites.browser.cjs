@@ -18,6 +18,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
 (async () => {
   const browser = await chromium.launch({ headless: true });
   const saved = new Set(), requests = [], unexpected = [], errors = [];
+  let offline = false, loseResponse = false, failedReads = 0;
   let failNext = false, releasePost, markPostStarted;
   const postStarted = new Promise(resolve => { markPostStarted = resolve; });
   const html = fs.readFileSync(path.join(root, 'knowledge_board_lan/knowledge_board.html'), 'utf8')
@@ -43,9 +44,17 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
         }
         const {address, favorite} = args;
         if (favorite) saved.add(address); else saved.delete(address);
+        if (loseResponse) {
+          loseResponse = false;
+          return route.fulfill({ status: 503, json: { error: { message: 'lost response', commit_state: 'unknown' } } });
+        }
         return commit({address, favorite});
       }
       assert.equal(instruction, 'ListResourceFavorites');
+      if (offline) {
+        failedReads++;
+        return route.fulfill({status: 503, json: {error: {message: 'temporary outage'}}});
+      }
       return commit({items: [...saved].map(address => ({address, title: '知识收藏测试', status: 'available'}))});
     });
     await page.goto('http://knowledge.test/');
@@ -144,6 +153,30 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
       {address: id, favorite: true}, {address: id, favorite: false},
       {address: other, favorite: true}, {address: other, favorite: false},
     ]);
+    await page.evaluate(() => {
+      const list = document.createElement('div');
+      list.dataset.resourceFavorites = 'knowledge'; list.id = 'saved';
+      document.body.append(list);
+    });
+    await page.waitForSelector('#saved .resourceFavoriteRow', {state: 'attached'});
+    offline = true;
+    await page.evaluate(() => PortalResourceFavorites.refresh());
+    assert.equal(await page.locator('#saved .resourceFavoriteRow').count(), 1);
+    assert.ok(failedReads > 0);
+    offline = false;
+    saved.add(id);
+    await page.waitForFunction(() => document.querySelectorAll('#saved .resourceFavoriteRow').length === 2);
+    loseResponse = true;
+    const writes = () => requests.filter(r => r.instruction === 'SetResourceFavorite').length;
+    const before = writes();
+    await page.evaluate(id => PortalResourceFavorites.set(id, false), id);
+    assert.equal(writes(), before + 1);
+    assert.equal(await page.locator('#saved .resourceFavoriteRow').count(), 1);
+    saved.clear();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:events-ready', {detail:{reconnected:true}})));
+    await page.waitForFunction(() => !document.querySelector('#saved .resourceFavoriteRow'));
+    assert.equal(writes(), before + 1);
+    assert.deepEqual(errors, []);
     console.log('PASS: real primitives + favorites + HTTP client: late mounting, committed state, card/detail sync, click isolation, switch/close cleanup, reopen and denied mutation.');
     if (artifacts) console.log('Screenshots:', artifacts);
   } finally { await browser.close(); }

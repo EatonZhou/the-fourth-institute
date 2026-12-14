@@ -70,10 +70,14 @@ const HISTORY = [
       window.PortalResourceRoutes = { routes: [{ resource_type: 'decision', detail_kind: 'knowledge' }] };
       window.PortalInstructionClient = { execute: async (name, args) => {
         f.calls.push([name, JSON.parse(JSON.stringify(args))]);
+        if (f.intercept) {
+          const result = await f.intercept(name, args);
+          if (result !== undefined) return result;
+        }
         if (f.large && name === 'GetProject') return { ...project, team: { lineages: f.large } };
         if (f.large && name === 'GetResearchMap' && args.include_outputs === false) {
           const teams = f.large.map(item => item.lineage_id);
-          return { ...map, notes: [], directions: [{ ...map.directions[0], teams }] };
+          return { ...map, project_id:args.project_id, outputs:{}, output_counts:{}, notes: [], directions: [{ ...map.directions[0], teams }] };
         }
         if (f.large && args.resident_ids) {
           const resident_id = f.large.at(-1).leader_resident_id;
@@ -82,10 +86,10 @@ const HISTORY = [
           if (name === 'GetResidentSummaries') return { summaries: found ? [{ resident_id, summary: { recent_results: ['Last team'] } }] : [] };
         }
         // f.hold keeps the slow reads (the team and the outputs) back while set.
-        if (name === 'GetResearchMap' && args.include_outputs === false) return JSON.parse(JSON.stringify({ ...map, output_counts: {}, outputs: {} }));
+        if (name === 'GetResearchMap' && args.include_outputs === false) return JSON.parse(JSON.stringify({ ...map, project_id:args.project_id, output_counts: {}, outputs: {} }));
         if (name === 'GetResearchMap' && args.view === 'outputs') {
           await f.hold;
-          return { project_id: map.project_id, revision: f.outputRevision ?? map.revision,
+          return { project_id: args.project_id, revision: f.outputRevision ?? map.revision,
             output_counts: map.output_counts, outputs: map.outputs };
         }
         if (name === 'GetProject') { await f.hold; return JSON.parse(JSON.stringify(project)); }
@@ -262,6 +266,7 @@ const HISTORY = [
 
     // A leader outside the initial batch can supply both live status and recent work.
     await page.evaluate(async () => {
+      delete f.outputRevision;
       f.large = Array.from({ length: 129 }, (_, index) => {
         const id = index.toString(16).padStart(12, '0');
         return { lineage_id: 'lineage_' + id, title: id, leader_resident_id: 'resident_' + id };
@@ -275,7 +280,190 @@ const HISTORY = [
       assert.deepEqual(await page.evaluate(n => f.calls.slice(f.batchStart)
         .filter(([key]) => key === n).map(([, args]) => args.resident_ids.length), name), [128, 1]);
     }
-    await page.evaluate(() => { delete f.large; });
+    // A failed batch retains the prior snapshot. Its siblings complete once,
+    // and a successful empty reply removes only the stale batch's values.
+    await page.evaluate(async () => {
+      f.busy = () => Object.assign(new Error('busy'), { status:503, retryable:true });
+      f.denied = () => Object.assign(new Error('denied'), { status:403, code:'instruction.forbidden' });
+      f.batchStart = f.calls.length;
+      f.failOnce = new Set(['ListResidentStates','GetResidentSummaries']);
+      f.intercept = (name, args) => {
+        if (args.resident_ids?.length !== 1) return;
+        if (f.failOnce.delete(name)) throw f.busy();
+        return name === 'ListResidentStates' ? {states:[]} : {summaries:[]};
+      };
+      await map.load('ManyTeams');
+    });
+    const status = () => page.locator('[data-map-reads]').textContent();
+    assert.match(await status(), /重试/);
+    assert.ok(await page.$('.mapNodeLive'));
+    assert.equal(await page.textContent('.mapNodeLine'), 'Last team');
+    await page.waitForFunction(() => document.querySelector('[data-map-reads]').hidden);
+    assert.equal(await page.$('.mapNodeLive'), null);
+    assert.doesNotMatch(await page.textContent('[data-map-world]'), /Last team/);
+    for (const name of ['ListResidentStates', 'GetResidentSummaries']) {
+      assert.deepEqual(await page.evaluate(n => f.calls.slice(f.batchStart)
+        .filter(([key]) => key === n).map(([, args]) => args.resident_ids.length), name), [128, 1, 1]);
+    }
+    await page.evaluate(async () => {
+      delete f.large;
+      f.batchStart = f.calls.length;
+      f.failOnce = new Set(['GetProject','outputs','ListResidentStates']);
+      f.intercept = (name, args) => {
+        if (f.failOnce.delete(args.view === 'outputs' ? 'outputs' : name)) throw f.busy();
+      };
+      await map.load('Alpha', {selected:'direction_aaaaaaaaaaaa'});
+    });
+    assert.match(await status(), /团队.*重试/);
+    assert.match(await status(), /产出.*重试/);
+    assert.equal(await page.$('.mapNodeCount'), null);
+    await page.waitForSelector('.mapTeamLive');
+    assert.equal(await page.textContent('.mapNodeCount'), '54');
+    assert.equal(await page.textContent('.mapTeamFocus'), 'Tuning the gripper');
+    assert.equal(await status(), '');
+    assert.deepEqual(await page.evaluate(() => f.calls.slice(f.batchStart)
+      .map(([n,a]) => a.view === 'outputs' ? 'outputs' : n).sort()),
+      ['GetResearchMap','GetProject','GetProject','outputs','outputs','ListResidentStates','ListResidentStates','GetResidentSummaries'].sort());
+
+    // Transient team and output failures on refresh do not erase known data.
+    await page.evaluate(async () => {
+      f.failOnce = new Set(['GetProject','outputs']);
+      await map.load('Alpha');
+    });
+    assert.equal(await page.textContent('.mapNodeCount'), '54');
+    assert.equal(await page.textContent('.mapTeamFocus'), 'Tuning the gripper');
+    assert.ok(await page.$('.mapTeamLive'));
+    assert.match(await status(), /重试/);
+    await page.fill('.mapNoteForm input[name="text"]', 'Unsent note');
+    await page.waitForFunction(() => document.querySelector('[data-map-reads]').hidden);
+    assert.equal(await page.inputValue('.mapNoteForm input[name="text"]'), 'Unsent note');
+
+    // A reload supersedes a delayed successful scan even with the same revision.
+    await page.evaluate(async () => {
+      f.intercept = (_, args) => args.view === 'outputs' ? new Promise(resolve => { f.finishOld = resolve; }) : undefined;
+      await map.load('Alpha');
+      f.intercept = (_, args) => args.view === 'outputs' ? {revision:7, output_counts:{}, outputs:{}} : undefined;
+      await map.load('Alpha');
+      f.finishOld({revision:7, output_counts:{direction_aaaaaaaaaaaa:999}, outputs:{}});
+    });
+    assert.equal(await page.$('.mapNodeCount'), null);
+    assert.equal(await status(), '');
+    await page.evaluate(async () => {
+      f.intercept = null;
+      await map.load('Alpha');
+      document.querySelector('[data-edit]').click();
+      document.querySelector('[name="approach"]').value = 'Keep this draft';
+      f.intercept = (name, args) => {
+        if (name === 'GetProject' || args.view === 'outputs') throw f.denied();
+      };
+      await map.load('Alpha');
+    });
+    assert.equal(await page.evaluate(() => map.team()), null);
+    assert.equal(await page.inputValue('[name="approach"]'), 'Keep this draft');
+    await page.click('[data-edit-cancel]');
+    assert.equal(await page.$('.mapNodeCount, .mapTeamLive, .mapTeamFocus, [data-kind="output"]'), null);
+    assert.match(await status(), /读取失败/);
+    assert.doesNotMatch(await status(), /重试/);
+
+    // A late team and scheduled output retry must not cross project boundaries.
+    await page.evaluate(async () => {
+      f.intercept = (name, args) => {
+        if (name === 'GetProject') return new Promise(resolve => { f.finishTeam = resolve; });
+        if (args.view === 'outputs') throw f.busy();
+      };
+      await map.load('Alpha');
+      f.intercept = null;
+      f.batchStart = f.calls.length;
+      await map.load('Beta');
+      f.finishTeam({project:{},team:{project_resident_id:'old_team',lineages:[]}});
+    });
+    assert.equal(await page.evaluate(() => map.team().project_resident_id), 'resident_aaaaaaaaaaaa');
+    assert.equal(await page.evaluate(() => map.snapshot().map.project_id), 'Beta');
+
+    // A write encountering the same temporary outage must not be retried.
+    await page.evaluate(async () => {
+      f.intercept = (name, args) => {
+        if (name === 'ApplyResearchMapChanges' || args.view === 'outputs') throw f.busy();
+      };
+      document.querySelector('[data-accept]').click();
+    });
+    await page.waitForFunction(() => f.toasts.at(-1)?.[0].includes('busy'));
+    // Persistent failures stop after the bounded retries. No old Alpha retries
+    // or extra writes can be emitted during that time.
+    await page.evaluate(async () => {
+      await map.load('Beta');
+    });
+    await page.waitForFunction(() => document.querySelector('[data-map-reads]').textContent === '产出 · 读取失败');
+    const recent = await page.evaluate(() => f.calls.slice(f.batchStart));
+    assert.equal(recent.filter(([,args]) => args.view === 'outputs').length, 4);
+    assert.ok(recent.every(([,args]) => args.project_id !== 'Alpha'));
+    assert.deepEqual(recent.map(([name]) => name).filter(name => !/^(Get|List)/.test(name)), ['ApplyResearchMapChanges']);
+    assert.equal(await page.textContent('.mapNodeCount'), '54');
+
+    // A service reconnect resumes failed reads without repeating the mutation.
+    await page.evaluate(() => {
+      f.intercept = () => {};
+      f.beforeResume = f.calls.length;
+      window.dispatchEvent(new CustomEvent('portal:events-ready', {detail:{reconnected:true}}));
+    });
+    await page.waitForFunction(() => f.calls.slice(f.beforeResume).some(([,args]) => args.view === 'outputs')
+      && document.querySelector('[data-map-reads]').hidden);
+    assert.equal(await page.evaluate(() => f.calls.slice(f.beforeResume).some(([name]) => !/^(Get|List)/.test(name))), false);
+
+    // A transient failure of the structure itself recovers without clearing
+    // the visible map. Hiding cancels a queued retry until reauthorization.
+    await page.evaluate(() => {
+      f.failStructure = true;
+      f.intercept = (_, args) => {
+        if (args.include_outputs === false && f.failStructure) { f.failStructure = false; throw f.busy(); }
+      };
+      f.recovery = map.load('Beta');
+    });
+    assert.match(await status(), /研究地图.*重试/);
+    assert.ok(await page.$('.mapNodeLive'));
+    await page.evaluate(() => f.recovery);
+    assert.equal(await status(), '');
+    await page.evaluate(async () => {
+      f.intercept = (_, args) => { if (args.view === 'outputs') throw f.busy(); };
+      await map.load('Beta');
+      await map.setPresented(false);
+      f.batchStart = f.calls.length;
+      f.intercept = null;
+    });
+    await page.waitForTimeout(800);
+    assert.equal(await page.evaluate(() => f.calls.length - f.batchStart), 0);
+    await page.evaluate(() => map.setPresented(true));
+    await page.waitForSelector('.mapNodeCount');
+
+    for (const eventName of ['portal:identity-changed','portal:permissions-changed']) {
+      await page.evaluate(async eventName => {
+        f.intercept = (name, args) => args.view === 'outputs' ? new Promise(resolve => { f.finishOld = resolve; }) : undefined;
+        await map.load('Alpha');
+        window.dispatchEvent(new CustomEvent(eventName));
+        f.finishOld({revision:7, output_counts:{direction_aaaaaaaaaaaa:999}, outputs:{}});
+      }, eventName);
+      assert.equal(await page.evaluate(() => map.snapshot().map), null);
+      assert.equal(await page.evaluate(() => map.team()), null);
+      assert.equal(await page.$('[data-node], .mapDrawer'), null);
+    }
+    await page.evaluate(async () => {
+      f.intercept = null;
+      await map.load('Alpha');
+      f.intercept = (name, args) => {
+        if (args.include_outputs === false) throw f.denied();
+      };
+      await map.load('Alpha').catch(error => { if (error.status !== 403) throw error; });
+    });
+    assert.equal(await page.$('[data-node]'), null);
+    assert.equal(await page.evaluate(() => map.snapshot().map), null);
+    await page.evaluate(async () => {
+      f.intercept = (_, args) => args.view === 'outputs' ? new Promise(resolve => { f.finishOld = resolve; }) : undefined;
+      await map.load('Alpha');
+      map.destroy();
+      f.finishOld({revision:7, output_counts:{direction_aaaaaaaaaaaa:999}, outputs:{}});
+      f.intercept = null;
+    });
+    assert.equal(await page.$('.mapNodeCount'), null);
 
     // An empty map invites the first direction.
     await page.evaluate(async () => {

@@ -90,7 +90,7 @@ const server = http.createServer((req, res) => {
           panel.setPresentation({tabs: [], path: file.snapshot().payload?.resource_address || '',
             document: toolbar.document, download: toolbar.download, actions: toolbar.actions});
         };
-        file = PortalFilePreview.create({root, onChange: () => queueMicrotask(update)});
+        file = PortalFilePreview.create({root, onSelection: value => { window.selectionValue = value; }, onChange: () => queueMicrotask(update)});
         return {root, file, update};
       });
       window.selectFile = async index => {
@@ -146,7 +146,21 @@ const server = http.createServer((req, res) => {
       assert.deepEqual(fs.readFileSync(await download.path()), files[index].bytes);
       assert.equal(page.url(), origin + '/', 'download keeps the preview page');
     }
-    await page.evaluate(async () => { window.denied = true; await activeFile.show({address: 'article_0123456789a0'}); });
+    const selection = await page.evaluate(async () => {
+      await selectFile(1);
+      const root = entries[1].root;
+      const text = '中'.repeat(19999) + '🌍全文结尾';
+      const node = document.createTextNode(text);
+      root.querySelector('.portalFileDocument').append(node);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      node.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      return [window.selectionValue?.text === text, window.selectionValue?.address];
+    });
+    assert.deepEqual(selection, [true, 'article_0123456789a1']);
+    await page.evaluate(async () => { await selectFile(0); window.denied = true; await activeFile.show({address: 'article_0123456789a0'}); });
     assert.equal(await button.getAttribute('href'), null, 'failed authorization removes the previous download target');
     assert.equal(await button.isVisible(), false);
     await page.evaluate(() => entries.forEach(entry => entry.file.destroy()));

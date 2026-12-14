@@ -61,12 +61,28 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     });
     await page.click('#articleCommentsToggle');
     await page.waitForFunction(() => !document.getElementById('articleCommentNew').disabled);
-    await page.evaluate(() => document.getElementById('articleSourceEditor').setSelectionRange(7, 20));
+    const passage = '文'.repeat(7999) + '🧭结尾';
+    await page.evaluate(value => {
+      const editor = document.getElementById('articleSourceEditor');
+      editor.value = value;
+      editor.setSelectionRange(0, value.length);
+    }, passage);
+    await page.click('#articleCommentNew');
+    await page.locator('#articleCommentText').waitFor();
+    assert.equal(await page.locator('#articleCommentQuote').textContent(), passage);
+    await page.fill('#articleCommentText', passage);
+    assert.equal(await page.inputValue('#articleCommentText'), passage);
+    await page.click('#articleCommentCancel');
+    await page.evaluate(() => {
+      const editor = document.getElementById('articleSourceEditor');
+      editor.value = state.documents.get('main.tex').source;
+      editor.setSelectionRange(7, 20);
+    });
     await page.click('#articleCommentNew');
     await page.fill('#articleCommentText', '<img src=x onerror=alert(1)> Clarify this');
     await page.click('#articleCommentSubmit');
     await page.waitForFunction(() => document.querySelectorAll('.articleCommentThread').length === 1);
-    assert.equal(await page.evaluate(() => saved), 1);
+    assert.equal(await page.evaluate(() => saved), 2);
     assert.equal(await page.locator('.articleCommentMessage img').count(), 0);
     await page.getByRole('button', { name: '回复', exact: true }).click();
     await page.fill('#articleCommentText', 'reply draft');
@@ -121,7 +137,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await page.waitForFunction(() => !document.getElementById('articleCommentForm').hidden, null, { timeout: 5000 });
     assert.equal(await page.locator('#articleCommentQuote').innerText(), 'selected text');
     assert.equal(await page.locator('#articleCommentsToggle').getAttribute('aria-expanded'), 'true');
-    assert.equal(await page.evaluate(() => saved), 2);
+    assert.equal(await page.evaluate(() => saved), 3);
     await page.click('#articleCommentCancel');
     // No selection disables the action, and server read-only permission still applies.
     await page.evaluate(() => state.editor.setPosition({ lineNumber: 1, column: 1 }));
@@ -132,7 +148,10 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await rightClickComment();
     await page.waitForFunction(() => document.getElementById('articleCommentStatus').textContent.includes('只读'));
     assert.equal(await page.locator('#articleCommentForm').isVisible(), false);
-    assert.equal(await page.evaluate(() => saved), 2);
+    assert.equal(await page.evaluate(() => saved), 3);
+    await page.evaluate(() => state.editor.setValue('selected text '.repeat(1001) + 'before selected text after'));
+    await page.click('.articleCommentQuote');
+    assert.equal(await page.evaluate(() => state.editor.getSelection().startColumn), 'selected text '.length * 1001 + 8);
     await page.evaluate(() => { state.editor.setValue('source removed'); state.documents.get('main.tex').source = 'source removed'; });
     await page.click('.articleCommentQuote');
     await page.waitForFunction(() => window.toast?.includes('无法可靠定位'));

@@ -126,7 +126,7 @@ class Media(PackageReader):
         self.renderer = renderer
 
     def page_review_subject(self, address, sha256, actor, task='', *, creating=False):
-        context = self.context(address, sha256, actor, pin_current=creating)
+        context = self.context(address, sha256, actor, pin_current=creating or sha256 is None)
         sha256 = context['ref']['sha256']
         if creating:
             self.writable(context, actor)
@@ -240,7 +240,7 @@ class Media(PackageReader):
         return result
 
     def status(self, address, sha256, actor, quality='medium'):
-        ctx = self.context(address, sha256, actor, quality)
+        ctx = self.context(address, sha256, actor, quality, pin_current=sha256 is None)
         state = self._state(ctx, actor)
         return self.response(ctx, state, actor)
 

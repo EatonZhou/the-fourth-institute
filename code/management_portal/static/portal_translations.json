@@ -1,4 +1,32 @@
 {
+  "标为已读": {
+    "en": "Mark as read",
+    "zh-CN": "标为已读"
+  },
+  "标为未读": {
+    "en": "Mark as unread",
+    "zh-CN": "标为未读"
+  },
+  "新增待办": {
+    "en": "Add a todo",
+    "zh-CN": "新增待办"
+  },
+  "读取失败，正在重试…": {
+    "en": "Unable to load. Retrying…",
+    "zh-CN": "读取失败，正在重试…"
+  },
+  "请重新加载": {
+    "en": "Please reload",
+    "zh-CN": "请重新加载"
+  },
+  "已找回上一次推荐请求。本次查询尚未提交，内容已保留在输入框中。": {
+    "en": "Your previous recommendation request was recovered. The current query has not been submitted and is still in the input box.",
+    "zh-CN": "已找回上一次推荐请求。本次查询尚未提交，内容已保留在输入框中。"
+  },
+  "Resident 推荐请求失败": {
+    "en": "Resident recommendation request failed",
+    "zh-CN": "Resident 推荐请求失败"
+  },
   "等待上传进度…": {"en": "Waiting for upload progress…", "zh-CN": "等待上传进度…"},
   "测试未通过：Anthropic 要求验证此账号。": {"en": "Connection test failed. Anthropic requires verification for this account.", "zh-CN": "测试未通过：Anthropic 要求验证此账号。"},
   "请由账号持有人登录 Anthropic，按验证门户的提示完成操作后，再测试连接。": {"en": "Ask the account holder to sign in to Anthropic, complete the verification portal steps, and test the connection again.", "zh-CN": "请由账号持有人登录 Anthropic，按验证门户的提示完成操作后，再测试连接。"},
@@ -27943,10 +27971,6 @@
     "en": "Todo date",
     "zh-CN": "待办日期"
   },
-  "待办最多 100 字": {
-    "en": "A todo can contain up to 100 characters",
-    "zh-CN": "待办最多 100 字"
-  },
   "待发消息": {
     "en": "Message to send",
     "zh-CN": "待发消息"
@@ -30110,10 +30134,6 @@
   "新增 {p16} 行，删除 {p17} 行": {
     "en": "Added {p16} lines, deleted {p17} lines",
     "zh-CN": "新增 {p16} 行，删除 {p17} 行"
-  },
-  "新增待办（最多 100 字）": {
-    "en": "Add a todo (up to 100 characters)",
-    "zh-CN": "新增待办（最多 100 字）"
   },
   "新密码": {
     "en": "New password",

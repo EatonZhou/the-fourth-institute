@@ -1,4 +1,6 @@
 {
+  "评论不能为空": {"zh-CN": "评论不能为空", "en": "Enter a comment."},
+  "请先选中需要评论的文本": {"zh-CN": "请先选中需要评论的文本", "en": "Select the text you want to comment on."},
   "收藏此 Article": {"zh-CN": "收藏此 Article", "en": "Favorite this Article"},
   "收藏的 Article": {"zh-CN": "收藏的 Article", "en": "Favorite Articles"},
   "暂无 Article 收藏。点击当前文章旁的星标即可添加。": {"zh-CN": "暂无 Article 收藏。点击当前文章旁的星标即可添加。", "en": "No favorite Articles yet. Click the star beside the current article to add it."},

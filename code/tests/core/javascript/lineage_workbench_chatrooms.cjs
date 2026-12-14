@@ -237,3 +237,35 @@ test('Chatrooms list pinned rooms first and pin from the card menu', async t => 
   assert.deepEqual(titles(), ['Room 3', 'Room 2', 'Room 1'], 'pinned rooms order by activity among themselves');
   assert.deepEqual(page.errors, []);
 });
+
+test('the member picker reaches all matches and keeps earlier choices across pages and searches', async t => {
+  let interrupt = false, retries = 0;
+  const users = Array.from({length: 405}, (_, i) => ({username: 'user' + i, display_name: 'Team ' + i}));
+  const page = await startWorkbenchPage({
+    answers: { '/api/me': { username: 'fixture' }, '/api/users': users },
+    instructions: { ListUsers: () => {
+      if (interrupt && retries++ === 0) throw Object.assign(new Error('restarting'), {code:'instruction.owner_unavailable'});
+      return {users};
+    } },
+  });
+  t.after(page.close);
+  await page.until(() => page.parts.PortalLineageWorkbenchChatrooms?.exports.openCreateChatroomPicker);
+  interrupt = true;
+  await page.parts.PortalLineageWorkbenchChatrooms.exports.openCreateChatroomPicker();
+  assert.equal(retries, 2);
+  const get = name => page.document.querySelector('[data-chatroom-picker-' + name + ']');
+  const item = i => page.document.querySelector('[data-chatroom-picker-item="user' + i + '"]');
+  item(0).click();
+  get('list').dispatchEvent(new page.window.Event('scroll'));
+  assert.ok(item(201));
+  get('more').click();
+  item(404).click();
+  assert.equal(get('more').hidden, true);
+  for (const query of ['user404', '']) {
+    get('search').value = query;
+    get('search').dispatchEvent(new page.window.Event('input'));
+    assert.equal(item(query ? 404 : 0).getAttribute('aria-selected'), 'true');
+  }
+  assert.equal(get('more').hidden, false);
+  get('close').click();
+});

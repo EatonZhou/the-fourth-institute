@@ -60,17 +60,33 @@ def owner_items(actor):
     return [entry["attributes"] for entry in mailbox_todos.search_resources(actor, user_id=actor)["items"]]
 
 
+def test_todo_upgrade_preserves_existing_rows_and_allows_long_edits(todo_users):
+    from management_portal.resources import mailbox_todos as todos
+
+    old = todos.create("CASE-A", "历史待办", user_id="CASE-A")
+    with todos.database().transaction() as connection:
+        connection.execute("""ALTER TABLE mailbox_todos DROP CONSTRAINT mailbox_todos_nonempty,
+            ADD CONSTRAINT mailbox_todos_text_check CHECK (char_length(text) BETWEEN 1 AND 100)""")
+    todos.install()
+    todos.install()
+    assert owner_items("CASE-A")[0]["text"] == "历史待办"
+    text = "新的多行内容\n" * 90 + "末尾"
+    todos.update("CASE-A", old["resource_id"], {"text": text}, expected_version=1)
+    assert owner_items("CASE-A")[0]["text"] == text
+
+
 def test_personal_todos_validate_text_and_date_and_stay_private(todo_users):
     """个人待办校验文本日期且仅允许所属用户操作。"""
     from management_portal.resources import mailbox_todos as todos
 
     user = "CASE-A"
-    created = todos.create(user, "😀" * 100, user_id=user, date="2026-10-13")
+    created = todos.create(user, "😀" * 101, user_id=user, date="2026-10-13")
     identifier = created["resource_id"]
     assert todos.search_resources(user, user_id=user)["pending_count"] == 1
     assert owner_items("sample_admin") == []
-    for text in ("", "  ", "中" * 101, "😀" * 101):
-        with pytest.raises(ValueError, match="1–100"):
+    assert owner_items(user)[0]["text"] == "😀" * 101
+    for text in ("", "  "):
+        with pytest.raises(ValueError, match="不能为空"):
             todos.create(user, text, user_id=user)
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
         todos.create(user, "无效日期", user_id=user, date="2026-02-30")
@@ -171,7 +187,7 @@ def test_resident_can_add_user_todo_via_isa_with_idempotency(todo_isa, permissio
     permissions.place(Fact("resident", resident))
     def create(fields, **options):
         return todo_isa(resident, "RegisterResource", {"resource_type": "mailbox_todo", "fields": fields}, **options)
-    fields = {"user_id": "CASE-A", "text": "请检查新版本"}
+    fields = {"user_id": "CASE-A", "text": "请检查新版本" * 35}
     first = create(fields, idempotency_key="resident-todo")
     replay = create(fields, idempotency_key="resident-todo")
     assert first.status == replay.status == "committed", first.error
@@ -179,7 +195,7 @@ def test_resident_can_add_user_todo_via_isa_with_idempotency(todo_isa, permissio
     assert replay.result["resource_id"] == first.result["resource_id"]
     item, = owner_items("CASE-A")
     assert item["resource_id"] == first.result["resource_id"] and item["created_by"] == resident
-    for bad in ({"text": "未指定 User"}, {"user_id": "missing", "text": "未知 User"}, {"user_id": "CASE-A", "text": "长" * 101}):
+    for bad in ({"text": "未指定 User"}, {"user_id": "missing", "text": "未知 User"}, {"user_id": "CASE-A", "text": "   "}):
         assert create(bad).status == "failed"
     assert owner_items("CASE-A") == [item]
     with pytest.raises(PermissionError):

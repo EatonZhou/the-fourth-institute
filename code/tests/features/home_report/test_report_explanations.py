@@ -52,6 +52,9 @@ def test_http_registration_read_lookup_and_original_package_are_fixed(explanatio
     data, _, _ = e.workspace.service.read_content(first['reference']['address'], actor='alice')
     assert json.loads(data)['explanation_target'] == e.ref
     assert e.api.register(e.ref, 'alice')['report_id'] == identifier
+    by_address = {'address': e.ref['address']}
+    assert e.api.register(by_address, 'alice')['report_id'] == identifier
+    assert e.api.lookup(by_address, 'alice')['explanation_target'] == e.ref
     assert (e.workspace.root / 'manifest.json').read_bytes() == original
     assert not (e.workspace.root / 'explanation-media').exists()
 
@@ -387,6 +390,7 @@ def test_report_tool_registers_fixed_package_once(explanations, registered_porta
     with TestClient(app, base_url='http://localhost', headers=session_headers()) as client:
         client.headers['Origin'] = 'http://localhost'
         args = dict(tool='builtin:home_report', arguments=explanations.ref)
+        args['arguments'] = {'address': explanations.ref['address']}
         lookup = dict(args, operation='ResolveExplanationReport')
         create = dict(args, operation='RegisterExplanationReport', idempotency_key='fixed-package')
         assert client.post(path, json=lookup).status_code == 404
@@ -396,3 +400,7 @@ def test_report_tool_registers_fixed_package_once(explanations, registered_porta
         replay = client.post(path, json=create).json()
         assert replay['replayed'] and replay['result']['reference'] == reference
         assert client.post(path, json=lookup).json()['result']['reference'] == reference
+        assert client.post(path, json=dict(lookup, arguments=explanations.ref)).json()['result']['reference'] == reference
+        explanations.put('manifest.json', {**explanations.package, 'title': 'New bytes'})
+        assert client.post(path, json=create).status_code != 200
+        assert len(explanations.store.registry.documents(COLLECTION)) == 1

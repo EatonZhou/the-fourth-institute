@@ -35,8 +35,8 @@ def install():
 
 
 def _text(value):
-    if not isinstance(value, str) or not value.strip() or len(value) > 6000:
-        raise ValueError('评论须为 1–6000 字符')
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('评论不能为空')
     return value.strip()
 
 
@@ -52,8 +52,8 @@ def _anchor(article_id, payload):
     if type(start) is not int or type(end) is not int or not 0 <= start < end:
         raise ValueError('请先选中需要评论的文本')
     raw = content.encode('utf-16-le')
-    if end * 2 > len(raw) or end - start > 8000:
-        raise ValueError('选区无效或超过 8000 字符')
+    if end * 2 > len(raw):
+        raise ValueError('请先选中需要评论的文本')
     try:
         before = raw[:start * 2].decode('utf-16-le')
         quote = raw[start * 2:end * 2].decode('utf-16-le')

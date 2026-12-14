@@ -44,6 +44,19 @@ def test_shared_threads_concurrency_authorship_and_versions():
     assert t['messages'][0]['deleted'] and len(t['messages']) == 5
 
 
+def test_long_comment_and_source_are_not_cut_at_utf16_boundaries():
+    article = 'article_' + uuid.uuid4().hex[:12]
+    quote = '文' * 7999 + '🧭结尾'
+    message = '注' * 5999 + '🧭说明'
+    with patch.object(comments.article_files, 'read_article_file',
+                      return_value={'content': quote, 'path': 'main.tex'}):
+        comments.mutate(article, 'alice', {'action': 'create', 'path': 'main.tex',
+            'start': 0, 'end': len(quote.encode('utf-16-le')) // 2, 'quote': quote, 'text': message})
+    thread, = comments.list_threads(article)
+    assert thread['anchor']['quote'] == quote
+    assert thread['messages'][0]['text'] == message
+
+
 def test_reject_changed_source_invalid_offsets_and_paths():
     with patch.object(comments.article_files, 'read_article_file', return_value={'content': 'changed', 'path': 'main.tex'}):
         with pytest.raises(ValueError):

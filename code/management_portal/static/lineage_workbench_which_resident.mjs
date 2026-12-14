@@ -33,8 +33,8 @@ export default (() => {
       ? result.fork_advice : {};
     return {
       schema: String(result.schema || ""),
-      query: String(result.query || "").slice(0, 4000),
-      summary: String(result.summary || "").slice(0, 1000),
+      query: String(result.query || ""),
+      summary: String(result.summary || ""),
       fallback: result.fallback === true,
       fallback_reason: String(result.fallback_reason || ""),
       recommendation_source: String(result.recommendation_source || ""),
@@ -45,8 +45,8 @@ export default (() => {
         source_title: String(fork.source_title || ""),
         source_lineage_id: String(fork.source_lineage_id || ""),
         source_lineage_title: String(fork.source_lineage_title || ""),
-        reason: String(fork.reason || "").slice(0, 800),
-        suggested_title: String(fork.suggested_title || "").slice(0, 200),
+        reason: String(fork.reason || ""),
+        suggested_title: String(fork.suggested_title || ""),
       },
     };
   }
@@ -185,7 +185,6 @@ export default (() => {
         send: async (payload, options, activePanel) => {
           if (state.whichResident.busy || activePanel.workspace.state.composer.can_send === false) return null;
           const query = String(payload.text || payload.plainText || "").trim();
-          if (query.length > 4000) throw new Error("请将任务描述控制在 4000 字以内");
           return activePanel.workspace.submit(async () => {
             const sent = await runWhichResident(query);
             if (!sent) throw new Error(state.whichResident.error || "推荐请求未能提交");
@@ -228,7 +227,7 @@ export default (() => {
       const requestSeq = Number(state.whichResident.requestSeq || 0) + 1;
       state.whichResident = {
         ...state.whichResident,
-        query: clean,
+        query: recoveryRetry ? state.whichResident.query : clean,
         submittedQuery: clean,
         busy: true,
         requestSeq,
@@ -248,6 +247,12 @@ export default (() => {
           query: clean,
           limit: 5,
         });
+        if (requestSeq !== state.whichResident.requestSeq) return;
+        // A retry can recover a previously admitted workflow. Its receipt
+        // cannot acknowledge a different query now in the composer.
+        if (started?.query && started.query !== clean) {
+          throw new Error(window.PortalI18n.t("已找回上一次推荐请求。本次查询尚未提交，内容已保留在输入框中。"));
+        }
         if (started?.status === "failed") {
           state.whichResident.requestId = String(started.request_id || "");
           throw new Error(started.error || "Resident 推荐请求失败");
@@ -288,6 +293,7 @@ export default (() => {
         ...state.whichResident,
         busy: false,
         resultLoading: false,
+        requestSeq: requestSeq + 1,
         inputStatus: "unavailable",
         error: `原查询不存在或当前无权读取，已停止自动重试；可修改查询后重新提交：${error.message || String(error)}`,
       };
@@ -319,7 +325,7 @@ export default (() => {
 
     function retryCancelledWhichResident(requestSeq) {
       if (requestSeq !== state.whichResident.requestSeq || Number(state.whichResident.retryCount || 0) >= 1) return false;
-      const query = String(state.whichResident.submittedQuery || state.whichResident.query || "").trim();
+      const query = String(state.whichResident.submittedQuery || "").trim();
       if (!query) return false;
       window.clearTimeout(whichResidentRetryTimer);
       whichResidentInputWatch?.destroy?.();
@@ -470,7 +476,8 @@ export default (() => {
     }
 
     async function restoreLatestWhichResident(current = () => true) {
-      if (state.whichResident.inputStatus === "retrying"
+      if ((state.whichResident.busy && !state.whichResident.messageId)
+        || state.whichResident.inputStatus === "retrying"
         || (state.whichResident.inputStatus === "cancelled" && state.whichResident.submittedQuery)) return;
       // A submission that failed before the server recorded it is newer than anything
       // the server's latest record holds: keep its query and error.
@@ -482,42 +489,31 @@ export default (() => {
       // The server records every accepted request, so a different request ID there is
       // newer than the result this page last showed (for example one sent from another tab).
       const latestRequestId = String(latest?.request_id || "");
-      const showsLatest = Boolean(state.whichResident.result)
-        && (!latestRequestId || latestRequestId === String(state.whichResident.requestId || ""));
-      if (latest?.status === "failed") {
+      const finder = state.whichResident;
+      const submittedQuery = String(latest?.query || latest?.result?.query || "");
+      // A newer draft belongs to the editor, even when another tab has
+      // submitted a different query or this snapshot predates full-text storage.
+      const query = finder.query && finder.query !== finder.submittedQuery
+        ? finder.query : submittedQuery || finder.query || "";
+      const failed = latest?.status === "failed";
+      if (failed || (latest?.status === "completed" && latest.result)) {
         window.clearTimeout(whichResidentRetryTimer);
         whichResidentRetryTimer = 0;
         whichResidentInputWatch?.destroy?.();
         whichResidentInputWatch = null;
         state.whichResident = {
-          ...state.whichResident,
-          query: String(latest.query || ""),
-          submittedQuery: String(latest.query || ""),
+          ...finder,
+          query,
+          submittedQuery,
           requestId: latestRequestId,
           requestSeq: observedRequestSeq + 1,
           residentId: "",
           messageId: "",
           busy: false,
           resultLoading: false,
-          inputStatus: "failed",
-          result: null,
-          error: String(latest.error || "Resident 推荐请求失败"),
-        };
-        persistWhichResidentState({ immediate: true });
-        renderAgentList();
-        return;
-      }
-      if (latest?.status === "completed" && latest.result && !showsLatest) {
-        state.whichResident = {
-          ...state.whichResident,
-          query: String(latest.query || latest.result.query || state.whichResident.query || "").slice(0, 4000),
-          submittedQuery: String(latest.query || latest.result.query || "").slice(0, 4000),
-          busy: false,
-          requestId: String(latest.request_id || ""),
-          inputStatus: "completed",
-          resultLoading: false,
-          result: latest.result,
-          error: "",
+          inputStatus: latest.status,
+          result: failed ? null : latest.result,
+          error: failed ? String(latest.error || "Resident 推荐请求失败") : "",
         };
         persistWhichResidentState({ immediate: true });
         renderAgentList();
@@ -525,13 +521,14 @@ export default (() => {
       }
       const residentId = String(latest?.resident_id || "").trim();
       const messageId = String(latest?.message_id || "").trim();
-      if (!residentId || !messageId || showsLatest) return;
+      if (!residentId || !messageId) return;
       if (
         residentId === String(state.whichResident.residentId || "")
         && messageId === String(state.whichResident.messageId || "")
       ) {
-        if (!state.whichResident.submittedQuery && latest.query) {
-          state.whichResident.submittedQuery = String(latest.query).slice(0, 4000);
+        if (submittedQuery && finder.submittedQuery !== submittedQuery) {
+          finder.query = query;
+          finder.submittedQuery = submittedQuery;
           persistWhichResidentState({ immediate: true });
           renderAgentList();
         }
@@ -540,8 +537,9 @@ export default (() => {
       const requestSeq = observedRequestSeq + 1;
       state.whichResident = {
         ...state.whichResident,
-        query: String(latest.query || state.whichResident.query || ""),
-        submittedQuery: String(latest.query || ""),
+        query,
+        submittedQuery,
+        retryCount: 0,
         requestId: String(latest.request_id || ""),
         busy: true,
         requestSeq,
@@ -616,15 +614,20 @@ export default (() => {
       await openResidentForkCreateModal(
         { ...source, resident_id: id, title: recommendation.title || source.title || id },
         {
-          draftText: state.whichResident.query,
+          draftText: recommendationQuery(),
           intent: "lineage",
           lineageId,
         },
       );
     }
 
+    function recommendationQuery() {
+      const finder = state.whichResident;
+      return String(finder.result?.query || finder.submittedQuery || finder.query || "").trim();
+    }
+
     async function openWhichResidentRecommendation(residentId) {
-      const query = String(state.whichResident.query || "").trim();
+      const query = recommendationQuery();
       const opened = await selectResident(residentId, {
         forceView: true,
         revealInGraph: true,
@@ -636,9 +639,9 @@ export default (() => {
     function persistWhichResidentState({ immediate = false } = {}) {
       const finder = state.whichResident || {};
       const payload = {
-        version: 9,
-        query: String(finder.query || "").slice(0, 4000),
-        submitted_query: String(finder.submittedQuery || "").slice(0, 4000),
+        version: 10,
+        query: String(finder.query || ""),
+        submitted_query: String(finder.submittedQuery || ""),
         result: compactWhichResidentResult(finder.result),
         request_id: String(finder.requestId || ""),
         resident_id: String(finder.residentId || ""),
@@ -647,7 +650,7 @@ export default (() => {
         details_open: finder.detailsOpen === true,
         input_status: String(finder.inputStatus || ""),
         retry_count: Number(finder.retryCount || 0),
-        error: String(finder.error || "").slice(0, 2000),
+        error: String(finder.error || ""),
         busy: finder.busy === true,
         saved_at: new Date().toISOString(),
       };
@@ -664,25 +667,34 @@ export default (() => {
       const restored = saved && typeof saved === "object" && !Array.isArray(saved)
         ? saved
         : {};
-      const restoredResult = compactWhichResidentResult(restored.result);
+      // Earlier caches shortened model output. Recover it from the original
+      // message under the current viewer's permissions, without re-submitting.
+      const reloadResult = restored.version < 10 && restored.result && restored.resident_id && restored.message_id;
+      const restoredResult = reloadResult ? null : compactWhichResidentResult(restored.result);
       const restoredStatus = String(restored.input_status || "");
       state.whichResident = {
         ...state.whichResident,
-        query: String(restored.query || "").slice(0, 4000),
-        submittedQuery: String(restored.submitted_query || restored.result?.query || "").slice(0, 4000),
+        query: String(restored.query || ""),
+        submittedQuery: String(restored.submitted_query || restored.result?.query || ""),
         busy: !restoredResult && !["failed", "cancelled", "unavailable", "missing"].includes(restoredStatus)
           && Boolean(restored.resident_id && restored.message_id),
         result: restoredResult,
         requestId: String(restored.request_id || ""),
-        error: String(restored.error || "").slice(0, 2000),
+        error: String(restored.error || ""),
         residentId: String(restored.resident_id || ""),
         messageId: String(restored.message_id || ""),
         detailsRequestKey: String(restored.details_request_key || ""),
         detailsOpen: restored.details_open === true,
-        inputStatus: restoredStatus,
+        inputStatus: reloadResult ? "queued" : restoredStatus,
         retryCount: Number(restored.retry_count || 0),
         resultLoading: false,
       };
+      if (restoredStatus === "retrying" && state.whichResident.submittedQuery) {
+        // The page closed during the delay, before the one retry was sent.
+        state.whichResident.busy = false;
+        runWhichResident(state.whichResident.submittedQuery, { recoveryRetry: true }).catch(() => {});
+        return;
+      }
       if (restoredStatus === "cancelled" && state.whichResident.retryCount < 1 && state.whichResident.submittedQuery) {
         const requestSeq = Number(state.whichResident.requestSeq || 0) + 1;
         state.whichResident.requestSeq = requestSeq;

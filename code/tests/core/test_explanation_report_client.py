@@ -6,6 +6,15 @@ import pytest
 from scripts.register_explanation_report import register
 
 
+def test_address_only_registration_uses_current_package():
+    address = 'workspace_0123456789ab/file/lesson/manifest.json'
+    def call(actor, body):
+        assert actor == 'resident_0123456789ab' and body == {'address': address}
+        return {'reference': {'view': 'report', 'target': {
+            'kind': 'report', 'id': 'report_0123456789ab', 'revision': 1}}}
+    register(address, None, 'resident_0123456789ab', call=call)
+
+
 def test_registration_only_sends_fixed_source_and_uses_server_reference():
     calls = []
     response = {'reference': {'view': 'report', 'target': {

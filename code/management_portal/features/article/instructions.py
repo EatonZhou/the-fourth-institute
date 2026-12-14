@@ -40,7 +40,7 @@ DECLARATIONS += (
         (R("action", description="对评论线程或消息执行的操作", enum=("create", "reply", "resolve", "reopen", "edit", "delete")),
          P("thread_id", description="目标评论线程标识"), P("message_id", description="消息的稳定 ID"), P("version", "integer", "更新所依据的线程版本", minimum=1),
          P("path", description="目标文件或目录的路径"), P("start", "integer", "引用范围起点，按 UTF-16 代码单元计数", minimum=0), P("end", "integer", "引用范围的结束偏移，按 UTF-16 代码单元计数", minimum=1),
-         P("quote", description="评论锚点对应的引用文本", max_length=8000, allow_empty=True), P("text", description="评论消息正文", max_length=6000)), "thread", mutates=True),
+         P("quote", description="评论锚点对应的引用文本", allow_empty=True), P("text", description="评论消息正文")), "thread", mutates=True),
     operation("GetArticleBuildSettings", "读取 Article 当前构建设置及工具链信息。", (), "settings"),
     operation("UpdateArticleBuildSettings", "修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。",
         (P("compiler", description="构建文档时选用的 LaTeX 编译器"), P("primary_file", description="当前构建使用的主文件"), P("use_project_latexmkrc", "boolean", "是否加载项目的 latexmk 配置"),

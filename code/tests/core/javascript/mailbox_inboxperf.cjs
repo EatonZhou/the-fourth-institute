@@ -99,7 +99,10 @@ async function checkNotification() {
     section: 'notification', title: 'Ready', unread: true, read_revision: 4,
     notification: {created_by: id, message: 'See details'}};
   const calls = [], opened = [];
-  let allowed = true;
+  const residents = ['resident_001122334455', 'resident_aabbccddeeff'].map(resident_id => ({
+    resident_id, key: 'resident:' + resident_id, kind: 'resident', section: 'conversation',
+    surface: 'lineage', title: resident_id, url: '/lineage?resident=' + resident_id,
+  }));
   Object.assign(w, {
     __PORTAL_LANGUAGE__: 'zh-CN',
     ResizeObserver: class { observe() {} disconnect() {} },
@@ -114,15 +117,12 @@ async function checkNotification() {
       }),
     },
     PortalResidentDiscoveryService: {createClient: () => ({
-      async resolveNavigationTarget(target) {
-        calls.push(['verify', target]);
-        if (!allowed) throw Object.assign(new Error('denied'), {status: 403});
-      },
+      async resolveNavigationTarget(target) { calls.push(['verify', target]); },
     })},
     PortalInstructionClient: {async execute(name, args, options) {
       calls.push([name, args.key, args.unread, options?.expectedVersion?.[entry.key]]);
       if (name === 'GetConversationIndexPage') return {
-        entries: [entry], ready: true, content_signature: 'loaded', unread_count: 1,
+        entries: [entry, ...residents], ready: true, content_signature: 'loaded', unread_count: 1,
       };
       if (name === 'UpdateMailboxItem') return {unread: false, read_revision: 5};
       throw new Error(name);
@@ -143,18 +143,22 @@ async function checkNotification() {
     await Promise.all([store.refresh(), store.refresh()]);
     assert.equal(store.snapshot().unreadCount, 1);
     const click = name => w.document.querySelector('[data-agent-' + name + ']').click();
-    for (allowed of [true, false]) {
-      click('conversation-key');
-      await tick();
-      assert.equal(w.document.querySelector('[data-agent-notification-message]').textContent, 'See details');
-      assert.equal(store.snapshot().unreadCount, 0);
-      click('notification-source');
-      await tick();
+    for (const row of residents) {
+      const button = w.document.querySelector('[data-agent-conversation-key="' + row.key + '"]');
+      button.dispatchEvent(new w.MouseEvent('click', { bubbles: true, detail: 1 }));
+      button.dispatchEvent(new w.MouseEvent('click', { bubbles: true, detail: 2 }));
+      assert.equal(opened.at(-1), row.url, 'handoff must be synchronous and follow the click order');
     }
-    assert.deepEqual(opened, ['/lineage?resident=' + id + '&open_chat=1']);
+    w.document.querySelector('[data-agent-conversation-key="' + entry.key + '"]').click();
+    await tick();
+    assert.equal(w.document.querySelector('[data-agent-notification-message]').textContent, 'See details');
+    assert.equal(store.snapshot().unreadCount, 0);
+    click('notification-source');
+    await tick();
+    assert.deepEqual(opened, [...residents.map(row => row.url), '/lineage?resident=' + id + '&open_chat=1']);
     assert.deepEqual(calls, [
       ['GetConversationIndexPage', undefined, undefined, undefined],
-      ['UpdateMailboxItem', entry.key, false, '4'], ['verify', id], ['verify', id],
+      ['UpdateMailboxItem', entry.key, false, '4'],
     ]);
   } finally {
     inbox.destroy();

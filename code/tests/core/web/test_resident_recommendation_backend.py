@@ -631,8 +631,8 @@ def test_latest_recommendation_restores_synchronous_fallback(monkeypatch) -> Non
 
 
 @pytest.mark.parametrize(
-    "limit,query", [(5, "Portal的codex账号管理"), (8, "任务" * 2000)],
-    ids=["reported-query", "maximum-query-and-limit"],
+    "limit,query", [(5, "Portal的codex账号管理"), (8, "任务" * 3000)],
+    ids=["reported-query", "long-query-and-maximum-limit"],
 )
 def test_large_directory_fallback_persists_complete_cards(monkeypatch, tmp_path, limit, query):
     """超长查询和大量候选的目录检索回退结果完整保存，且只对当前用户可见"""
@@ -669,6 +669,7 @@ def test_large_directory_fallback_persists_complete_cards(monkeypatch, tmp_path,
     assert result["fallback"] is True
     assert result["recommendation_source"] == "directory-search"
     assert result["fallback_reason"] == "recommendation-capability-intake-closed"
+    assert result["recommendations"][0]["reason"].endswith("；".join(candidates[0]["summary"]["primary_ownership"]))
     assert result["recommendations"] == [{
         **{key: candidate[key] for key in ("resident_id", "lineage_id", "title", "lineage_title")},
         "reason": backend._fallback_reason(candidate),
@@ -772,6 +773,7 @@ def test_large_recommendation_passes_real_invocation_budget_and_recovers(
         actor="test-actor", resident_id=response["resident_id"], message_id=response["message_id"],
     )
     assert recovered["status"] == "completed"
+    assert recovered["result"]["query"] == query
     assert [item["resident_id"] for item in recovered["result"]["recommendations"]] == [ids[20], ids[-1]]
     assert [item["confidence"] for item in recovered["result"]["recommendations"]] == ["high", "medium"]
     assert recovered["result"]["fork_advice"]["source_lineage_id"] == candidates[-1]["lineage_id"]
@@ -806,9 +808,78 @@ def test_unfittable_payload_is_terminal_and_restored_without_dispatch(monkeypatc
     assert backend.latest_recommendation(actor="test-actor") == {**response, "query": "查询"}
 
 
-@pytest.mark.parametrize("entrypoint", ["start_recommendation", "recommend_residents"])
-def test_overlong_query_is_rejected_without_truncation_or_search(entrypoint):
-    """超过 4000 字的查询直接被拒绝，不截断也不检索"""
-    client = SimpleNamespace(routing_candidates=lambda **_: pytest.fail("must not search a truncated query"))
-    with pytest.raises(ValueError, match="4000"):
-        getattr(backend, entrypoint)(actor="test-actor", query="问" * 4001, client=client)
+@pytest.mark.parametrize("sync", [True, False])
+def test_full_query_and_candidate_fields_reach_recommender(sync, monkeypatch, capability_binding):
+    query = '任务🧩"\\\n' * 1000 + "末尾"
+    item = Discovery().routing_candidates()["results"][0]
+    item.update(title="姓名" * 150, lineage_title="团队" * 150)
+    item["summary"].update(current_focus="焦点" * 500, branch_delta="分支" * 300,
+                           primary_ownership=["职责" * 200] * 6)
+    def search(**args):
+        assert args["query"] == query
+        assert args["actor"] == "test-actor"
+        assert args["resident_ids"] == [item["resident_id"]]
+        return {"results": [item]}
+
+    sent = {}
+    def dispatch(**kwargs):
+        sent.update(kwargs)
+        return {**capability_binding, "message_id": "msg_one", "message": '{"recommendations":[]}'}
+
+    monkeypatch.setattr(backend, "run_resident_turn" if sync else "submit_invocation", dispatch)
+    entry = backend.recommend_residents if sync else backend.start_recommendation
+    entry(actor="test-actor", query=query, client=SimpleNamespace(routing_candidates=search),
+          resident_ids=[item["resident_id"]])
+    payload = json.loads(sent["prompt" if sync else "message"].split("\n\n", 1)[1])
+    assert payload["request"] == query
+    for field, value in item["summary"].items():
+        assert payload["candidates"][0][field] == value
+    if not sync:
+        snapshot = sent["context_refs"]["resident_routing"]
+        assert snapshot["query"] == query
+        assert snapshot["candidates"][0]["summary"]["current_focus"] == item["summary"]["current_focus"]
+        assert backend.latest_recommendation(actor="test-actor")["query"] == query
+
+
+def test_complete_result_and_fork_text_stay_bound_to_visible_candidates():
+    item = Discovery().routing_candidates()["results"][0]
+    text = "长理由🧩" * 600 + "结尾"
+    item.update(title=text, lineage_title=text)
+    result = backend._normalize("任务", [item], {
+        "summary": text,
+        "recommendations": [{"resident_id": "not-a-candidate", "reason": "private"},
+                            {"resident_id": item["resident_id"], "reason": text}],
+        "fork_advice": {"recommended": True, "source_resident_id": item["resident_id"],
+                        "suggested_title": text, "reason": text},
+    }, 5)
+    assert result["summary"] == text
+    card, = result["recommendations"]
+    assert card["resident_id"] == item["resident_id"]
+    assert card["reason"] == card["title"] == card["lineage_title"] == text
+    assert result["fork_advice"]["reason"] == result["fork_advice"]["suggested_title"] == text
+
+
+def test_input_budget_counts_escaped_bytes_before_search(monkeypatch):
+    client = SimpleNamespace(routing_candidates=lambda **_: pytest.fail("must not search or dispatch"))
+    query = '\x01' * 10000
+    result = backend.start_recommendation(actor="test-actor", query=query, client=client)
+    assert result["status"] == "failed" and result["retryable"] is False
+    assert result["error_code"] == "recommendation.input_too_large"
+    assert result["size_bytes"] > 60000 > result["budget_bytes"]
+    assert backend.latest_recommendation(actor="test-actor") == {**result, "query": query}
+    with pytest.raises(backend.RecommendationPayloadTooLarge):
+        backend.recommend_residents(actor="test-actor", query=query * 3, allow_fallback=True, client=client)
+
+    # Even the private history record cannot store this rejection.
+    result = backend.start_recommendation(actor="test-actor", query="🧩" * 300000, client=client)
+    assert result["error_code"] == "recommendation.input_too_large"
+    assert "未能保存" in result["error"]
+    assert backend.latest_recommendation(actor="test-actor")["query"] == query
+
+
+def test_recommendation_permission_denial_cannot_become_fallback(monkeypatch):
+    def denied(actor):
+        raise PermissionError(actor)
+    monkeypatch.setattr(backend, "_available_recommendation_resident_binding", denied)
+    with pytest.raises(PermissionError):
+        backend.recommend_residents(actor="limited", query="长查询" * 2000, client=Discovery(), allow_fallback=True)

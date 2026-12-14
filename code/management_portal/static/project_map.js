@@ -15,6 +15,16 @@
   const t = value => window.PortalI18n.t(value);
   const STANCE_LABELS = Object.freeze({ focus: "主攻", explore: "探索", watch: "观望", candidate: "候选", concluded: "已收束", dropped: "放弃" });
   const ZOOM = Object.freeze({ min: 0.25, max: 2.2 });
+  const RETRY_DELAYS = [600, 1800];
+
+  function recoverable(error) {
+    const status = Number(error?.status || error?.http_status || 0);
+    if (status === 408 || status === 429) return true;
+    if ((status >= 400 && status < 500) || /forbidden|permission|unauthenticated|not_found|invalid_arguments/.test(error?.code)) return false;
+    return error?.retryable === true || status >= 500 || error?.code === "instruction.owner_unavailable"
+      || ["NetworkError", "TimeoutError", "TypeError"].includes(error?.name)
+      || (!status && !error?.code && error?.name === "Error");
+  }
 
   function create({ root, onBack, onSelectionChange, onTeam, onOpen, onFrontierSelection, embedded = false } = {}) {
     if (!root) throw new TypeError("PortalProjectMap.create requires root");
@@ -24,13 +34,16 @@
       keyPrefix ? { idempotencyKey: `${keyPrefix}:${globalThis.PortalUIPrimitives.randomUUID()}` } : {});
     const state = {
       projectId: "", project: null, team: null, map: null, states: new Map(), summaries: new Map(),
-      view: { x: 0, y: 0, scale: 1 }, showDropped: false, generation: 0, replay: null, live: true,
+      view: { x: 0, y: 0, scale: 1 }, showDropped: false, generation: 0, replay: null,
     };
     let drawer = null, presented = true, destroyed = false;
     const events = new AbortController();
     // One root owns its event listeners, including when an embedding removes it.
     const listen = (type, handler, options = {}) => root.addEventListener(type, handler, { ...options, signal: events.signal });
     let reloadTimer = 0;
+    let viewer = window.PortalIdentity?.username?.();
+    const delays = new Map();
+    const pending = new Map();
     let frontierOpen = !embedded && new URLSearchParams(location.search).get('frontier') === '1';
     let frontierPanel = null, frontierSurface = null, frontierKey = '', frontierSequence = 0, frontierReady = Promise.resolve();
     let viewportSize = '';
@@ -150,6 +163,7 @@
         <a class="mapBack" href="${esc(common().projectHref(state.projectId))}" data-map-back>← ${esc(state.projectId)}</a>
         <div class="mapTitle"><h1>研究地图</h1><span class="mapRevision">${esc(revision)}</span></div>
         <div class="mapCounts">${summary}</div>
+        <span class="mapRevision" role="status" data-map-reads hidden></span>
         <div class="mapActions">
           ${state.replay ? "" : `<button type="button" class="portalButton is-compact" data-map-frontier aria-pressed="${frontierOpen}">${esc(t('Map'))}</button>`}
           ${state.replay ? "" : `<button type="button" class="portalButton is-compact is-primary" data-map-add data-portal-icon="plus"><span>${esc(t("新方向"))}</span></button>`}
@@ -176,7 +190,7 @@
       </footer>`;
     }
 
-    function render() {
+    function render({ keepDraft = false } = {}) {
       const map = shownMap();
       if (!map) return;
       const directions = layout().visible(map.directions || [], { showDropped: state.showDropped });
@@ -189,6 +203,10 @@
           <button type="button" class="portalButton is-primary" data-map-add data-portal-icon="plus"><span>提出第一个方向</span></button></div>` : "";
       frontierPanel?.remove();
       const retainedDrawer = drawer?.root;
+      const editing = drawer?.editing();
+      const forms = keepDraft || editing
+        ? [...(retainedDrawer?.querySelectorAll("[data-edit-form], [data-note-form]") || [])] : [];
+      const focused = forms.some(form => form.contains(document.activeElement)) ? document.activeElement : null;
       retainedDrawer?.remove();
       root.innerHTML = window.PortalI18n.html`<section class="projectMap${state.replay ? " is-replay" : ""}">
         ${toolbarHtml(directions)}
@@ -214,6 +232,15 @@
         onSelect: id => select(id),
       });
       drawer.update({ map, teams: teams(), states: state.states, summaries: state.summaries });
+      // The drawer normally freezes during edits. Refresh its read-only parts
+      // too, so a successful empty response can't leave obsolete details open.
+      if (editing) drawer.open(drawer.selected());
+      for (const form of forms) {
+        const selector = form.hasAttribute("data-edit-form") ? "[data-edit-form]" : "[data-note-form]";
+        host.querySelector(selector)?.replaceWith(form);
+      }
+      focused?.focus({ preventScroll: true });
+      showReadStatus();
       markSelection();
       renderFrontier();
       viewportObserver?.disconnect();
@@ -244,84 +271,206 @@
 
     // -- data ------------------------------------------------------------------------
 
-    async function loadLive(current) {
-      const assigned = new Set(state.map.directions.flatMap(direction => direction.teams));
-      const leaders = [...new Set(teams().filter(item => assigned.has(item.lineage_id))
-        .map(item => item.leader_resident_id).filter(Boolean))];
-      if (!leaders.length) return;
-      const states = new Map(), summaries = new Map();
-      for (let start = 0; start < leaders.length; start += 128) {
-        const resident_ids = leaders.slice(start, start + 128);
-        const [live, work] = await Promise.all([
-          execute("ListResidentStates", { resident_ids, include_viewer_state: false }).catch(() => ({ states: [] })),
-          execute("GetResidentSummaries", { resident_ids, fields: ["current_focus", "recent_results"] }).catch(() => ({ summaries: [] })),
-        ]);
-        if (current !== state.generation) return;
-        for (const item of live.states || []) states.set(item.resident_id, item.state || {});
-        for (const item of work.summaries || []) summaries.set(item.resident_id, item);
+    function invalidateReads() {
+      state.generation++;
+      window.clearTimeout(reloadTimer);
+      for (const [timer, resolve] of delays) {
+        window.clearTimeout(timer);
+        resolve();
       }
-      state.states = states;
-      state.summaries = summaries;
-      if (!state.replay) render();
+      delays.clear();
+      pending.clear();
     }
 
-    // The directions come back at once and are drawn.  The team (GetProject
-    // without its resource count) and the outputs (a search over the Project's
-    // resources) take a second or more and fill in when they arrive.
+    function clearTeam() {
+      const hadTeam = !!state.team;
+      state.project = state.team = null;
+      state.states.clear();
+      state.summaries.clear();
+      if (hadTeam) onTeam?.({});
+    }
+
+    function clearMap() {
+      invalidateReads();
+      window.clearInterval(state.replay?.timer);
+      state.map = state.replay = drawer = drag = null;
+      frontierSequence++;
+      frontierSurface?.destroy();
+      frontierSurface = frontierPanel = null;
+      frontierKey = "";
+      root.replaceChildren();
+      clearTeam();
+    }
+
+    function showReadStatus() {
+      const status = root.querySelector("[data-map-reads]");
+      if (!status) return;
+      const messages = new Set();
+      for (const { label, phase } of pending.values()) messages.add(`${t(label)} · ${t(phase)}`);
+      status.textContent = [...messages].join(" / ");
+      status.hidden = !messages.size;
+      // Until the output scan succeeds an empty timeline isn't authoritative.
+      const empty = drawer?.root.querySelector("[data-note-form] + .is-empty");
+      if (empty) empty.hidden = pending.has("outputs");
+    }
+
+    // Only reads enter this loop. A reload cancels both queued retries and
+    // publication of in-flight responses, including those for the same project.
+    async function read(current, key, label, request) {
+      for (let attempt = 0; current === state.generation; attempt++) {
+        try {
+          const result = await request();
+          if (current !== state.generation) return null;
+          pending.delete(key);
+          return result;
+        } catch (error) {
+          if (current !== state.generation) return null;
+          const delay = recoverable(error) && RETRY_DELAYS[attempt];
+          pending.set(key, { label, resume: !delay && recoverable(error), phase: delay ? "读取失败，正在重试…" : "读取失败" });
+          showReadStatus();
+          if (!delay) throw error;
+          await new Promise(resolve => {
+            const timer = window.setTimeout(() => { delays.delete(timer); resolve(); }, delay);
+            delays.set(timer, resolve);
+          });
+        }
+      }
+      return null;
+    }
+
+    function supplement(current, key, label, request, accept, discard) {
+      pending.set(key, { label, phase: "加载中…" });
+      return read(current, key, label, request).then(result => {
+        if (result && current === state.generation) {
+          accept(result);
+          if (!state.replay) render({ keepDraft: true });
+        }
+      }, error => {
+        if (current !== state.generation || recoverable(error)) return;
+        if ((error.status || error.http_status) === 401 || error.code === "instruction.unauthenticated") {
+          resetAccess();
+          return;
+        }
+        discard();
+        render({ keepDraft: true });
+      });
+    }
+
+    async function loadLive(current) {
+      const assigned = new Set(state.map.directions.flatMap(direction => direction.teams));
+      const leaders = new Set(teams().filter(item => assigned.has(item.lineage_id))
+        .map(item => item.leader_resident_id).filter(Boolean));
+      for (const cache of [state.states, state.summaries]) {
+        for (const id of cache.keys()) if (!leaders.has(id)) cache.delete(id);
+      }
+      const ids = [...leaders];
+      // Bound concurrent reads even on projects with many teams. Each batch
+      // publishes independently and retries only its own failed requests.
+      const active = new Set();
+      for (let start = 0; start < ids.length; start += 128) {
+        if (active.size >= 2) await Promise.race(active);
+        if (current !== state.generation) return;
+        const resident_ids = ids.slice(start, start + 128);
+        const batch = (name, label, field, args, cache) => {
+          const clear = () => resident_ids.forEach(id => cache.delete(id));
+          return supplement(current, name + start, label, async () => {
+            const result = await execute(name, { resident_ids, ...args });
+            if (!Array.isArray(result?.[field])) throw new Error(t("研究地图读取失败"));
+            return result[field];
+          }, rows => {
+            // A successful empty response removes old values for this batch only.
+            clear();
+            for (const row of rows) {
+              if (resident_ids.includes(row.resident_id)) cache.set(row.resident_id, field === "states" ? row.state : row);
+            }
+          }, clear);
+        };
+        const pair = Promise.all([
+          batch("ListResidentStates", "工作状态", "states", { include_viewer_state: false }, state.states),
+          batch("GetResidentSummaries", "工作摘要", "summaries", { fields: ["current_focus", "recent_results"] }, state.summaries),
+        ]);
+        active.add(pair);
+        pair.then(() => active.delete(pair));
+      }
+    }
+
     async function load(projectId, { selected = "" } = {}) {
-      if (destroyed) return null;
-      const current = ++state.generation;
-      const first = state.projectId !== projectId;
+      if (destroyed || !presented) return null;
+      if (state.projectId !== projectId) clearMap();
+      else invalidateReads();
+      const current = state.generation;
       state.projectId = projectId;
+      const first = !state.map;
       if (first) {
-        drawer = null;
-        frontierSurface?.destroy(); frontierSurface = null; frontierKey = ''; frontierSequence++;
-        state.replay = null;
-        state.project = null;
-        state.team = null;
         root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "loading", title: t("正在读取研究地图…"), message: "" });
       }
-      const project = state.project ? null : execute("GetProject", { project_id: projectId, view: "team" });
-      project?.catch(() => null);
-      const map = await mapCall("GetResearchMap", { project_id: projectId, include_outputs: false });
-      if (current !== state.generation) return null;
+      let map;
+      try {
+        map = await read(current, "directions", "研究地图", async () => {
+          const result = await mapCall("GetResearchMap", { project_id: projectId, include_outputs: false });
+          if (!Array.isArray(result?.directions) || (result.project_id && result.project_id !== projectId)) {
+            throw new Error(t("研究地图读取失败"));
+          }
+          return result;
+        });
+      } catch (error) {
+        if (current !== state.generation) return null;
+        if (recoverable(error) && state.map && !root.hidden) return state.map;
+        clearMap();
+        if (recoverable(error)) pending.set("directions", { label: "研究地图", phase: "读取失败", resume: true });
+        root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "error", title: t("研究地图读取失败"), message: error.message });
+        throw error;
+      }
+      if (!map || current !== state.generation) return null;
+      if (map.directions.length && state.map?.revision === map.revision) {
+        map.outputs = state.map.outputs;
+        map.output_counts = state.map.output_counts;
+      }
       state.map = map;
-      if (!state.replay) render();
+      void supplement(current, "team", "团队", async () => {
+        const result = await execute("GetProject", { project_id: projectId, view: "team" });
+        if (!result?.project || !result.team) throw new Error(t("研究地图读取失败"));
+        return result;
+      }, result => {
+        state.project = result.project;
+        state.team = result.team;
+        void loadLive(current);
+        onTeam?.(result.team);
+      }, clearTeam);
+      if (map.directions.length) {
+        const clearOutputs = () => { map.outputs = {}; map.output_counts = {}; };
+        void supplement(current, "outputs", "产出", async () => {
+          const result = await mapCall("GetResearchMap", { project_id: projectId, view: "outputs" });
+          if (!result?.outputs || !result.output_counts || (result.project_id && result.project_id !== projectId)) {
+            throw new Error(t("研究地图读取失败"));
+          }
+          if (result.revision !== map.revision) {
+            if (current === state.generation) { clearOutputs(); if (!state.replay) render({ keepDraft: true }); }
+            throw new Error(t("研究地图读取失败"));
+          }
+          return result;
+        }, result => {
+          map.outputs = result.outputs;
+          map.output_counts = result.output_counts;
+        }, clearOutputs);
+      }
+      if (!state.replay) render({ keepDraft: true });
       if (first) fit();
       if (selected) select(selected);
-      if (project) {
-        project.then(result => {
-          if (current !== state.generation) return;
-          state.project = result.project;
-          state.team = result.team;
-          onTeam?.(result.team);
-          if (!state.replay) render();
-          void loadLive(current);
-        }, () => {});
-      } else {
-        void loadLive(current);
-      }
-      if (map.directions.length) {
-        mapCall("GetResearchMap", { project_id: projectId, view: "outputs" }).then(result => {
-          if (current !== state.generation || result.revision !== state.map.revision) return;
-          // Keep the current layout, drafts and structure, including edits made during the scan.
-          state.map.outputs = result.outputs;
-          state.map.output_counts = result.output_counts;
-          if (!state.replay) render();
-        }, () => {});
-      }
-      return state.map;
+      return map;
     }
 
     async function apply(changes, { select: key = "", expectedRevision = state.map.revision } = {}) {
+      const current = state.generation;
       try {
         const result = await mapCall("ApplyResearchMapChanges", {
           project_id: state.projectId, expected_revision: expectedRevision, changes,
         }, "research-map");
-        await load(state.projectId);
+        if (current !== state.generation || !await load(state.projectId)) return null;
         if (key && result.created?.[key]) select(result.created[key]);
         return result;
       } catch (error) {
+        if (current !== state.generation) return null;
         if (error?.code === "instruction.version_conflict") {
           await load(state.projectId);
           window.PortalUI.toast(t("地图刚被别人修改过，已刷新，请再操作一次。"), "info");
@@ -344,11 +493,11 @@
     // The user hands a direction to a team: the map names the team, and the
     // team's Leader gets the direction from the user, as if typed in its chat.
     async function assignTeam(direction, lineage) {
-      await apply([
+      const assigned = await apply([
         { op: "update_direction", direction_id: direction.direction_id, fields: { teams: [...direction.teams, lineage.lineage_id] } },
         { op: "add_note", direction_id: direction.direction_id, kind: "decision", text: window.PortalI18n.text`交给团队「${lineage.title}」` },
       ]);
-      if (!lineage.leader_resident_id) return;
+      if (!assigned || !lineage.leader_resident_id) return;
       const text = [
         window.PortalI18n.text`请你的团队负责这个研究方向。`, brief(direction), "",
         t("推进时：产出的知识条目在 links.related 写上这个方向的 ID；阶段进展用 ApplyResearchMapChanges 的 add_note（kind 为 progress）记在这个方向上；问题有了答案时在对话里告诉我，由我确认结论。"),
@@ -375,6 +524,7 @@
     function select(directionId) {
       if (!drawer || state.replay) return;
       drawer.open(directionId);
+      showReadStatus();
       markSelection();
       const direction = state.map.directions.find(item => item.direction_id === directionId);
       onSelectionChange?.(direction || null);
@@ -403,7 +553,7 @@
       presented = Boolean(value);
       root.hidden = true;
       if (!presented) {
-        window.clearTimeout(reloadTimer);
+        invalidateReads();
         window.clearInterval(state.replay?.timer);
         if (state.replay) state.replay.playing = false;
         void frontierSurface?.setPresented(false); return;
@@ -411,19 +561,20 @@
       const currentProject = state.projectId;
       // Reauthorize before exposing retained DOM; load keeps drawer drafts and camera.
       try {
-        if (currentProject) await load(currentProject);
+        if (currentProject && !await load(currentProject)) return;
         if (presented && !destroyed) root.hidden = false;
       } catch (error) { presented = false; throw error; }
     }
 
     async function addDirection() {
+      const current = state.generation;
       const answer = await window.PortalUI.prompt({
         title: t("新方向"), message: t("一条要攻的路线。主攻、探索或观望之后都可以再改。"), label: t("名称"),
         choices: [{ value: "focus", label: t("主攻") }, { value: "explore", label: t("探索") }, { value: "watch", label: t("观望") }],
         choice: "explore", choiceLabel: t("姿态"), confirmLabel: t("添加"),
       });
       const title = String(answer?.value || "").trim();
-      if (!title) return;
+      if (!title || current !== state.generation) return;
       await apply([{ op: "add_direction", key: "new", title, stance: answer.choice }], { select: "new" });
     }
 
@@ -518,13 +669,16 @@
         return;
       }
       if (finished.node && !state.replay) {
+        const current = state.generation;
         const id = finished.node.dataset.node;
         const position = { x: parseFloat(finished.node.style.left), y: parseFloat(finished.node.style.top) };
         try {
           const result = await mapCall("UpdateResearchMapLayout", { project_id: state.projectId, positions: { [id]: position } });
+          if (current !== state.generation) return;
           state.map.layout = result.layout;
           render();
         } catch (error) {
+          if (current !== state.generation) return;
           window.PortalUI.toast(window.PortalI18n.text`保存位置失败：${error.message || error}`, "error");
           render();
         }
@@ -600,6 +754,26 @@
     };
     window.addEventListener("portal:change", onChange);
 
+    function resumeReads() {
+      if (presented && state.projectId && !state.replay && [...pending.values()].some(item => item.resume)) {
+        void load(state.projectId).catch(() => {});
+      }
+    }
+    window.addEventListener("online", resumeReads, { signal: events.signal });
+    window.addEventListener("portal:events-ready", resumeReads, { signal: events.signal });
+
+    function resetAccess() {
+      clearMap();
+      state.projectId = "";
+      root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "error", title: t("请重新加载"), message: "" });
+    }
+    window.addEventListener(window.PortalIdentity?.eventName || "portal:identity-changed", event => {
+      const next = event.detail?.identity?.username ?? window.PortalIdentity?.username?.();
+      if (!next || viewer !== next) resetAccess();
+      viewer = next;
+    }, { signal: events.signal });
+    window.addEventListener("portal:permissions-changed", resetAccess, { signal: events.signal });
+
     return {
       root,
       load,
@@ -626,9 +800,8 @@
         destroyed = true; events.abort();
         viewportObserver?.disconnect();
         frontierSequence++; frontierSurface?.destroy(); frontierPanel?.remove();
-        state.generation += 1;
+        invalidateReads();
         window.removeEventListener("portal:change", onChange);
-        window.clearTimeout(reloadTimer);
         window.clearInterval(state.replay?.timer);
       },
     };

@@ -53,7 +53,9 @@ def _explanations(request, parsed, actor):
         result = service.register(value, actor)
     else:
         query = parse_qs(parsed.query)
-        value = {key: query.get(key, [''])[0] for key in ('address', 'sha256')}
+        value = {'address': query.get('address', [''])[0]}
+        if 'sha256' in query:
+            value['sha256'] = query['sha256'][0]
         result = service.lookup(value, actor)
     return http_responses._serve_json(request, 200, result)
 

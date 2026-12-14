@@ -70,9 +70,8 @@ TASKS = {
         "整理后重读 mailbox，结合 GetResidentSummaries 判断剩余任务是否独立、现有成员能否分担；"
         "确需新增能力或并行容量时才 CreateResident 并用 UpdateFamily 加入。门面原请求用 "
         "ReassignRequest(reason=理由) 改派，其他输入先明确交接，避免重复执行。"
-        "若反复出现同一发送者的无行动价值消息，可基于具体例子定向提醒对方：日常进展写摘要，"
-        "仅为必要信息、重要运行影响或约定工作流发消息；无新情况不重复提醒、不群发或要求逐条确认。"
-        "重要决定及依据保存到 Family 或项目记录；需要相关成员行动时才通知。保留串行时说明原因；仍有积压时安排必要复查。",
+        "已完成的工作从原回复和产物读取。无需行动的消息不追加提醒、汇报或签收，不删除或关闭它们。"
+        "重要决定记入 Family 或项目记录。仅当需要对方才能继续时，一次写清所需改动。",
         "先整理当前 mailbox，再判断剩余任务是否需要分流或增员。"),
     "review": ("notify_periodic_review", "steward", "周期组织回顾",
         "按需查看成员职责、近期活动和队列，判断组织是否需要调整。闲置或重叠是判断依据，"
@@ -132,6 +131,7 @@ DEFAULT_GUIDE_DIGESTS = {
         "eb8fabb11d9d3c87e4114911968f059ac2906e597f69919873a05ea43ba91505",
     },
     "queue": {
+        "47e283ab179a178fe20ce89a96b34fd267115fef4be44fedf63a02adc26102dc",
         "47e283ab179a178fe20ce89a96b34fd267115fef4be44fedf63a02adc26102dc",
         "88a061698c6738ea30965ac8fb31ff2cb5a16d5dc1a92be214a7e70c7bac011e",
         "9a6e57751b5dc7245040db4e8eb5f4d7b9051b30c34d5b9a0017b0eeef503842",
@@ -316,6 +316,8 @@ def guide(record: dict, body: dict | None = None, block: dict | None = None) -> 
                 f"Lineage：{record['lineage_id']}；Family：{block['id']}；门面：{family['facade']}",
                 "你是有持续上下文的成员。本指南由 Family 的实际触发配置生成；只在首轮完整注入，"
                 "后续按任务与版本需要重读。自行判断取材和方法，不必每轮读取全部资料。"]
+    sections.append("普通协作在原任务直接交付，复用已有成果。无需另行确认、签收、抄送或索要证明。"
+                    "用户指定的独立验收、已有业务事件和失败恢复照常执行。")
     if role == "router":
         sections.append("Router 不维护自身工作摘要，不登记路由轮次的摘要覆盖；路由结果由原请求、Packet 和投递记录追溯。")
         sections.append(ROUTER_CONTINUATION_CONTRACT)
@@ -387,7 +389,7 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
         prompt += ("\n若已核实原请求的全部成果已交付，"
                    "在最终回复中列出验证依据，并单独以此行结尾：" + delivery_confirmation_line(facts["message_id"]) +
                    "。结案行本身不带句号。原请求仍有未完成的要求时继续恢复原请求，列出剩余事项。")
-    if role == "steward":
+    if role == "steward" and trigger == "recovery":
         prompt += "\n账号换号由各 Resident 的运行设置控制。用 GetResidentSettings 核对同类型和应急开关，以及该 Resident 的应急顺序。"
     return Template(prompt).substitute(facts=json.dumps(facts, ensure_ascii=False),
         guide_path=path, guide_version=version if guide_version is None else guide_version)

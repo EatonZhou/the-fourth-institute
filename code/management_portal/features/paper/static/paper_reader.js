@@ -266,7 +266,7 @@
     function selectionInfoFromWindow(win, offset = { left: 0, top: 0 }) {
       try {
         const selection = win?.getSelection?.();
-        const text = String(selection || "").replace(/\s+/g, " ").trim();
+        const text = String(selection || "").trim();
         if (!text || !selection.rangeCount) return null;
         const rect = selection.getRangeAt(0).getBoundingClientRect();
         return {
@@ -282,7 +282,7 @@
       const workspace = $("workspaceMain");
       const pageInfo = selectionInfoFromWindow(window);
       if (pageInfo && (!workspace || workspace.contains(document.getSelection?.()?.anchorNode || null))) return pageInfo;
-      const text = String(window.getSelection?.() || "").replace(/\s+/g, " ").trim();
+      const text = String(window.getSelection?.() || "").trim();
       if (text && fallbackEvent) return { text, x: fallbackEvent.clientX, y: fallbackEvent.clientY - 8 };
       return null;
     }
@@ -320,11 +320,10 @@
     }
 
     function selectionPrompt(action, text) {
-      const clipped = text.length > 8000 ? `${text.slice(0, 8000)}\n\n[Selection truncated by Portal.]` : text;
-      if (action === "translate") return `请把下面这段论文原文翻译成中文。保留关键英文术语，并在必要时补一句术语解释：\n\n${clipped}`;
-      if (action === "find-ref") return `下面这段论文原文可能包含 citation、作者名、论文名或 reference marker。请结合当前论文全文，找到它引用的论文条目；输出标题、作者、年份、venue/arXiv/DOI，以及你定位它的依据：\n\n${clipped}`;
-      if (action === "regist-ref") return `下面这段论文原文可能包含一个被引用论文。请结合当前论文全文定位该引用，并输出可注册到 Paper Library 的 metadata JSON，包括 title、authors、year、venue、abstract_or_note、arxiv_or_doi_or_url、reason。如果无法唯一确定，请列出候选并说明缺失信息：\n\n${clipped}`;
-      return `请解释下面这段论文原文，并说明它在本文方法或实验中的作用：\n\n${clipped}`;
+      if (action === "translate") return `请把下面这段论文原文翻译成中文。保留关键英文术语，并在必要时补一句术语解释：\n\n${text}`;
+      if (action === "find-ref") return `下面这段论文原文可能包含 citation、作者名、论文名或 reference marker。请结合当前论文全文，找到它引用的论文条目；输出标题、作者、年份、venue/arXiv/DOI，以及你定位它的依据：\n\n${text}`;
+      if (action === "regist-ref") return `下面这段论文原文可能包含一个被引用论文。请结合当前论文全文定位该引用，并输出可注册到 Paper Library 的 metadata JSON，包括 title、authors、year、venue、abstract_or_note、arxiv_or_doi_or_url、reason。如果无法唯一确定，请列出候选并说明缺失信息：\n\n${text}`;
+      return `请解释下面这段论文原文，并说明它在本文方法或实验中的作用：\n\n${text}`;
     }
 
     async function runSelectionAction(action) {

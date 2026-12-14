@@ -32,7 +32,9 @@ def request_report(endpoint, resident_id, body):
 
 
 def register(address, sha256, resident_id, *, call=None):
-    body = {'address': address, 'sha256': sha256}
+    body = {'address': address}
+    if sha256 is not None:
+        body['sha256'] = sha256
     if call:
         result = call(resident_id, body)
     else:
@@ -50,7 +52,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--resident-id', default='')
     parser.add_argument('--address', required=True)
-    parser.add_argument('--sha256', required=True)
+    parser.add_argument('--sha256', help='可选，指定已有固定版本')
     args = parser.parse_args()
     result = register(args.address, args.sha256, args.resident_id)
     print(json.dumps(result['reference'], ensure_ascii=False))

@@ -7,14 +7,16 @@
   function locate(source, anchor) {
     const { quote, prefix, suffix } = anchor;
     if (!quote) return null;
-    const hits = [];
-    for (let at = source.indexOf(quote); at >= 0; at = source.indexOf(quote, at + 1)) {
-      hits.push(at);
-      if (hits.length > 1000) return null;
+    let at = source.indexOf(quote);
+    if (at < 0) return null;
+    if (source.indexOf(quote, at + 1) >= 0) {
+      // Only a unique contextual match can disambiguate repeated text.
+      const context = prefix + quote + suffix;
+      const start = source.indexOf(context);
+      if (start < 0 || source.indexOf(context, start + 1) >= 0) return null;
+      at = start + prefix.length;
     }
-    const contextual = hits.filter(at => source.slice(0, at).endsWith(prefix) && source.slice(at + quote.length).startsWith(suffix));
-    const at = contextual.length === 1 ? contextual[0] : hits.length === 1 ? hits[0] : -1;
-    return at < 0 ? null : { start: at, end: at + quote.length };
+    return { start: at, end: at + quote.length };
   }
 
   function createComments({ editorView, state, readInstruction, writeInstruction, activeDocument, editorValue, openArticleFile, saveAllDirtyDocuments, showToast }) {
@@ -159,7 +161,7 @@
         const m = editorView().getEditor().getModel(), s = editorView().getEditor().getSelection();
         start = m.getOffsetAt(s.getStartPosition()); end = m.getOffsetAt(s.getEndPosition());
       } else { start = $('articleSourceEditor').selectionStart; end = $('articleSourceEditor').selectionEnd; }
-      if (end <= start || end - start > 8000) { showToast('请选中 1–8000 个字符再添加评论', 'info'); return; }
+      if (end <= start) { showToast('请先选中需要评论的文本', 'info'); return; }
       const quote = source.slice(start, end);
       if (openPanel) {
         panel.hidden = false; $('articleCommentsToggle').setAttribute('aria-expanded', 'true');

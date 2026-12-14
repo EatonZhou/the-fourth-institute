@@ -617,6 +617,10 @@ def test_isa_review_rounds_bind_current_actor_and_replay_without_dispatch(rig, m
     assert review["subject"]["digest"] == ref["sha256"]
     duplicate = call("SubmitExplanationPageReview", by_address, "first")
     assert duplicate.replayed and duplicate.result == first.result and len(deliveries) == count
+    assert call("GetExplanationPageReview", by_address).result["review"]["id"] == review["id"]
+    current_media = call("GetExplanationMedia", by_address)
+    assert current_media.result and "media" in current_media.result, current_media.error
+    assert current_media.result == call("GetExplanationMedia", ref).result
     assert call("GetExplanationPageReview", ref).result["review"]["id"] == review["id"]
     from management_portal.society_service.lineage import access_policy
     monkeypatch.setattr(access_policy, "workspace_reaches", lambda actor, *a, **kw: actor in {AUTHOR, "reader"})

@@ -21,8 +21,10 @@ def _operation(name, description, args, result, *, mutates=False):
 MEDIA = (R("media", "any", "固定修订与档位的状态；尚无记录时为 null。"),)
 NEW_REVISION = (R("revision", "integer", "当前对象的修订版本", replay=True), R("reference", "object", "新修订的引用"))
 
-PACKAGE = (R("address", description="已登记的解释包或演示文件资源地址", max_length=2048), R("sha256", description="固定解释包内容的 SHA-256 摘要", max_length=64))
-REFERENCE = (R("reference", "object", "固定版本的汇报引用"),)
+PACKAGE = (R("address", description="已登记的解释包或演示文件资源地址", max_length=2048), P("sha256", description="可选，指定已有固定版本，省略时按清单地址读取当前版本", max_length=64))
+REFERENCE = (R("reference", "object", "固定版本的汇报引用"),
+             R("report_id", description="已登记的汇报", replay=True),
+             R("revision", "integer", "固定修订版本", replay=True))
 
 DECLARATIONS = (
     _operation("ResolveExplanationReport", "解析固定解释包对应的可读汇报版本。", PACKAGE, REFERENCE),

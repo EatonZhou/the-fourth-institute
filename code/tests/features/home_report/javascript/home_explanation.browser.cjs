@@ -143,7 +143,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
         URL.revokeObjectURL = url => { revoked.push(url); revoke(url); }; window.urlInstrumented = true;
       }
       window.adapter?.destroy();
-      window.adapter = PortalHomeExplanationView.create({ root: document.getElementById('root'), onOpen: x => opens.push(x), onChange: x => changes.push(x.accessStatus) });
+      window.adapter = PortalHomeExplanationView.create({ root: document.getElementById('root'), onOpen: x => opens.push(x), onSelection: x => { window.passage = x.text; }, onChange: x => changes.push(x.accessStatus) });
       await adapter.show(target, { requestId: 'fixture-request' });
     }, target);
       if (process.argv.some(arg => ['--review-transfer-only','--page-workflow-only','--review-only'].includes(arg))) await page.locator('.homeExplanationReviewDetails').evaluateAll(nodes => nodes.forEach(el => el.open = true));
@@ -403,6 +403,22 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       return;
     }
     await setup(planned);
+    if (process.argv.includes('--presentation-only') || process.argv.length === 2) {
+      const summary = '文'.repeat(11999) + '🧭末段';
+      const title = '图'.repeat(241) + '末章';
+      await setup(manifest('long', { ...base, summary, video_plan: undefined, video: { ...videoRef,
+        chapters: Array.from({length:81}, (_, i) => ({time:i / 100, title: i === 80 ? title : String(i)})) } }));
+      const selected = await page.locator('.homeExplanationSummary').evaluate(el => {
+        window.getSelection().selectAllChildren(el);
+        el.dispatchEvent(new MouseEvent('mouseup', {bubbles:true}));
+        return window.passage;
+      });
+      assert.equal(selected, summary);
+      const jumps = page.locator('.homeExplanationChapters button');
+      await jumps.last().click();
+      assert.ok((await jumps.last().textContent()).endsWith(title));
+      await page.evaluate(() => getSelection().removeAllRanges());
+    }
     if (process.argv.includes('--presentation-only')) {
       const subject = manifest('reader-presentation', {...base, quality:'high', title:'The beauty of chaos: two worlds, one rule'});
       pageReviewState = {status:'passed', feedback:'内部核SHA及检查过程不进入阅读正文。'};

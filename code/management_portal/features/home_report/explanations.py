@@ -12,9 +12,19 @@ from management_common.file.lock import lock_stream
 from contextlib import contextmanager
 
 from management_common.clock import utc_now_offset_auto as now
-from .explanation_package import load, target
+from .explanation_package import PackageReader, load, target
 from .quality import quality
 from .report_reader import COLLECTION, ORIGINS, EXPLANATIONS, ReportReader
+
+
+def _fixed_source(value, actor):
+    if isinstance(value, dict) and set(value) == {'address'}:
+        if not actor:
+            raise PermissionError('解释包登记需要认证主体')
+        if not isinstance(value['address'], str) or len(value['address']) > 2048:
+            raise ValueError('无效的解释包地址')
+        return PackageReader().current_manifest(value['address'], actor)[0]
+    return target(value)
 
 
 def fields(value):
@@ -48,7 +58,7 @@ class ExplanationReports:
         self.store = store
 
     def lookup(self, value, actor):
-        return self._lookup(value, actor, self.store.response)
+        return self._lookup(_fixed_source(value, actor), actor, self.store.response)
 
     def _lookup(self, value, actor, read):
         payload = fields(value)
@@ -96,6 +106,7 @@ class ExplanationReports:
     def register(self, value, actor):
         from management_portal import permission_system
         from management_portal.resources import get_resource_service
+        value = _fixed_source(value, actor)
         payload = fields(value)
         operation = 'home-report-explanation:' + self.store.origin_id(actor, payload['origin_key'])
 

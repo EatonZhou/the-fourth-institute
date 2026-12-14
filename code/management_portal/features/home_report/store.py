@@ -33,7 +33,7 @@ def authored_package_required():
     from management_portal.resources.errors import ResourceOperationError
     raise ResourceOperationError(
         'report.authored_package_required',
-        '新汇报需要作者完成的固定解释包；请使用 /api/home-report/explanations 登记 address 与 sha256。',
+        '新汇报需要作者完成的固定解释包；请使用 /api/home-report/explanations 用清单地址登记。',
         422,
     )
 

@@ -82,7 +82,7 @@ function mailbox(t) {
     request() { const next = deferred(); queuedReads.push(next); now += 1000; return next; },
     save() { const next = deferred(); queuedSaves.push(next); return next; },
     refresh() { get('refresh').click(); },
-    doubleClick() { get('list').children[0].dispatchEvent(new window.MouseEvent('dblclick',{bubbles:true})); },
+    toggleRead() { get('list').querySelector('[data-agent-toggle-read]').click(); },
   };
 }
 
@@ -124,12 +124,12 @@ test('initial Mailbox failure is actionable and retry renders the recovered entr
   assert.equal(app.banner().hidden, true);
   assert.equal(app.banner().textContent, '');
   assert.equal(app.list().children.length, 18);
-  assert.deepEqual(Array.from(app.list().children, row => row.dataset.agentConversationKey).sort(),
+  assert.deepEqual(Array.from(app.list().children, row => row.dataset.agentInboxRow).sort(),
     Array.from({ length: 18 }, (_, index) => `resident:fixture_${index}`).sort());
 });
 
 // test_5a563a8c221f: omitting optimistic rendering, rollback, the user-facing
-// failure, or retry must fail. Physical double-click and cross-authority reload
+// failure, or retry must fail. Physical button activation and cross-authority reload
 // wiring remain covered by the adjacent browser success case.
 test('failed Mailbox read rolls back optimistic state and can be retried', async t => {
   const app = mailbox(t);
@@ -146,7 +146,7 @@ test('failed Mailbox read rolls back optimistic state and can be retried', async
   };
   assertUnread(true);
   const failed = app.save();
-  app.doubleClick();
+  app.toggleRead();
   assertUnread(false); // Promise still pending: optimism must precede the API result.
   assert.deepEqual(app.toasts, []);
   assert.deepEqual(app.saves[0].args, { key, unread: false });
@@ -158,7 +158,7 @@ test('failed Mailbox read rolls back optimistic state and can be retried', async
   assertUnread(true);
   assert.deepEqual(app.toasts, [['未读状态保存失败，请重试。', 'error']]);
   const retry = app.save();
-  app.doubleClick();
+  app.toggleRead();
   assert.equal(app.saves.length, 2);
   assert.deepEqual(app.saves[1].args, { key, unread: false });
   assertUnread(false);
@@ -193,7 +193,7 @@ test('Mailbox shows entries only as far as the loaded Resident pages reach', asy
     kind: 'resident-main', section: 'conversation', unread: false, updated_at: at, read_revision: 0 });
   const notice = (id, at) => ({ key: `lineage-notification:lineage_aaaaaaaaaaaa:${id}`, title: id,
     kind: 'lineage-notification', section: 'notification', unread: false, updated_at: at, read_revision: 0 });
-  const keys = () => Array.from(app.list().children, row => row.dataset.agentConversationKey);
+  const keys = () => Array.from(app.list().children, row => row.dataset.agentInboxRow);
   const first = app.request();
   const loading = app.inbox.refresh();
   await drain();

@@ -198,7 +198,7 @@ high 质量生成链路须完成上述独立检查，手写 high 清单也要送
 
 成果入口使用 `portal-home-display` fenced block，内容为 `portal-home-display/v1`、`view:report` 与 `target:{kind:"report",id:"服务返回的report_ID",revision:实际修订号}`。构建客户端保存固定包、执行要求的独立送检后，会通过正式汇报域登记并返回该引用；直接采用返回值，不把 Workspace 容器 ID 当作汇报 ID，也不自行编造 ID。
 
-已有包可用 `python3 scripts/register_explanation_report.py --resident-id '<本人>' --address '<原manifest正式地址>' --sha256 '<原摘要>'` 补登记。此操作只关联现有固定成果，重复提交复用原汇报，不生成视频、不重新送检。失败保留原包，并按真实权限补齐后重试登记，不能重建或覆盖旧成果。旧 `view:explanation` 按钮仍可在显式打开时沿相同接口登记；历史恢复及 GET 只定位已有汇报。
+已有包可用 `python3 scripts/register_explanation_report.py --resident-id '<本人>' --address '<原manifest正式地址>'` 补登记。Portal 按读取到的内容固定版本。只有明确需要指定旧引用时才传 `--sha256`。此操作只关联现有固定成果，重复提交复用原汇报，不生成视频、不重新送检。失败保留原包，并按真实权限补齐后重试登记，不能重建或覆盖旧成果。旧 `view:explanation` 按钮仍可在显式打开时沿相同接口登记；历史恢复及 GET 只定位已有汇报。
 
 共享 Chat Workspace 在 Home、Society 等宿主把有效 Agent 入口呈现为按钮，点击交给共享 Preview，地址栏显示汇报自身的 `report_ID` 与固定修订。普通 JSON 代码和引用示例保持代码。Home 自动展示仍使用本次 Home request_id。正文只展示读者需要的结论、页面入口和真实检查状态；不把内部协议当作品。固定展示、未保存草稿、手动选择和迟到保护仍由 Home 宿主管理。
 

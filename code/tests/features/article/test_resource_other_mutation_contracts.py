@@ -194,12 +194,12 @@ def test_repo_source_kind_only_defaults_when_omitted(value):
                                   resource_type="repo", operation="register")
 
 
-def test_todo_length_is_measured_after_trimming():
+def test_todo_accepts_long_text_and_rejects_blank():
     schema = contract("mailbox_todo", "register")
-    validate_mutation_payload(schema, {"user_id": "owner", "text": "  " + "x" * 100 + "  "},
+    validate_mutation_payload(schema, {"user_id": "owner", "text": "  " + "x" * 501 + "  "},
                               resource_type="mailbox_todo", operation="register")
     with pytest.raises(ResourceMutationValidationError):
-        validate_mutation_payload(schema, {"user_id": "owner", "text": "x" * 101},
+        validate_mutation_payload(schema, {"user_id": "owner", "text": "    "},
                                   resource_type="mailbox_todo", operation="register")
 
 

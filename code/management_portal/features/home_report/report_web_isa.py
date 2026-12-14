@@ -93,7 +93,7 @@ def explanation_report(inv, *, register=False):
     from .explanations import ExplanationReports
 
     reports = ExplanationReports(ReportStore())
-    package = {key: inv.argument(key) for key in ("address", "sha256")}
+    package = {key: inv.argument(key) for key in ("address", "sha256") if key in inv.arguments}
     return (reports.register if register else reports.lookup)(package, inv.caller)
 
 
@@ -107,4 +107,13 @@ HANDLERS = {
 HANDLERS = {name: page_operation(operation) for name, operation in HANDLERS.items()}
 REPLAY_VIEWS = dict.fromkeys(("RefreshReportRevision", "AttachReportPresentation", "SubmitReportReview",
                               "StartReportMedia", "CancelReportMedia"), page_operation(replay))
-REPLAY_VIEWS["RegisterExplanationReport"] = page_operation(lambda inv, refs: explanation_report(inv))
+
+
+def replay_registration(inv, refs):
+    # Old receipts were issued only for explicit versions. Never look up a newer source on replay.
+    if "report_id" not in refs and inv.argument("sha256"):
+        return explanation_report(inv)
+    return ReportStore().response(refs["report_id"], inv.caller, refs["revision"])
+
+
+REPLAY_VIEWS["RegisterExplanationReport"] = page_operation(replay_registration)

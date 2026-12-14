@@ -375,17 +375,18 @@ async function glassHover(page) {
     await page.waitForSelector('[data-mailbox-todo-pending] [data-mailbox-todo-id="todo_fixture"]');
     assert.equal(await day.locator(':scope > summary small').textContent(), '1/2');
     await completedGroup.locator('summary').click();
-    await page.locator('[data-mailbox-todo-text]').fill('验证独立 To Do 入口');
+    await page.locator('[data-mailbox-todo-text]').fill('验证独立 To Do 入口'.repeat(12));
     await page.locator('[data-mailbox-todo-date]').fill('2026-11-12');
     await page.locator('[data-mailbox-todo-save]').click();
     const created = page.locator('[data-mailbox-todo-id="todo_created"]');
     await created.waitFor();
     assert.equal(await day.locator(':scope > summary small').textContent(), '1/3');
+    assert.equal(await created.locator('[data-mailbox-todo-content]').innerText(), '验证独立 To Do 入口'.repeat(12));
     await created.locator('[data-mailbox-todo-content]').click();
-    await created.locator('[data-mailbox-todo-editor]').fill('独立入口已验证');
+    await created.locator('[data-mailbox-todo-editor]').fill('独立入口已验证'.repeat(21));
     // Switching entries saves the edit through the original shared component.
     await page.locator(mailbox).hover();
-    await page.waitForFunction(() => fixtureTodos.find(item => item.todo_id === 'todo_created')?.text === '独立入口已验证');
+    await page.waitForFunction(() => fixtureTodos.find(item => item.todo_id === 'todo_created')?.text === '独立入口已验证'.repeat(21));
     await page.locator(todo).hover();
     await visiblePanel(page, '[data-inbox-panel="todo"]');
     await created.locator('[data-mailbox-todo-check]').check();

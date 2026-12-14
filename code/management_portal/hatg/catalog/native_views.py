@@ -59,7 +59,17 @@ DECLARATIONS += (
     view("GetResidentRuntimeCatalog", "读取 Resident 路由或指定账户的运行配置目录。",
          (P("resident_id", description="Resident 的稳定 ID"), P("backend", description="筛选运行目录的 Backend 名称"), P("account_id", description="执行账号或模型接口的登记 ID"), P("include_backends", "boolean", "是否附带可用后端目录")), (P("models", "array", "所选运行配置下的可用模型"), P("backends", "array", "当前安装支持的后端信息")), category="resident"),
     view("SearchResidentDiscoveries", "按需求搜索合适的 Resident。", (R("query", description="用于匹配候选项的查询文本"), P("limit", "integer", "本次最多返回的条目数"), P("resident_ids", "array", "将检索限制到这些候选 Resident")), (P("results", "array", "匹配需求的 Resident 及匹配信息"),), category="resident"),
-    view("StartResidentRecommendation", "请求推荐 Resident。", (R("query", description="用于匹配候选项的查询文本"), P("limit", "integer", "本次最多返回的条目数"), P("resident_ids", "array", "将检索限制到这些候选 Resident")), (P("resident_id", description="Resident 的稳定 ID"), P("message_id", description="消息的稳定 ID")), write=True, category="resident"),
+    view("StartResidentRecommendation", "请求推荐 Resident。完整查询与候选按序列化字节预算校验，超限不投递。", (
+        R("query", description="用于匹配候选项的完整查询文本"),
+        P("limit", "integer", "本次最多返回的条目数"), P("resident_ids", "array", "将检索限制到这些候选 Resident"),
+    ), (
+        R("status", description="accepted、completed 或 failed"), P("request_id", description="推荐请求 ID"),
+        P("resident_id", description="Resident 的稳定 ID"), P("message_id", description="消息的稳定 ID"),
+        P("result", "object", "即时完成的推荐结果"), P("error", description="失败原因"),
+        P("error_code", description="输入超限时为 recommendation.input_too_large"),
+        P("retryable", "boolean", "能否重试原请求"), P("payload_section", description="超限部分"),
+        P("size_bytes", "integer", "序列化大小（字节）"), P("budget_bytes", "integer", "可用预算（字节）"),
+    ), write=True, category="resident"),
     view("GetLatestResidentRecommendation", "读取当前调用者最近的推荐。", (), (R("status", description="当前操作或任务的状态"),), category="resident"),
     view("GetResidentRecommendationResult", "读取推荐请求的结果。", (R("resident_id", description="Resident 的稳定 ID"), R("message_id", description="消息的稳定 ID")), (R("status", description="当前操作或任务的状态"),), category="resident"),
 )

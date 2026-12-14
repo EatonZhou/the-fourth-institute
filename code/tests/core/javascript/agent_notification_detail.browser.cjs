@@ -14,7 +14,7 @@ const {chromium, webkit} = require(fs.existsSync(runtime) ? runtime : 'playwrigh
 const text = fs.readFileSync(path.join(assets, 'portal_agent_inbox.mjs'), 'utf8');
 const moduleExport = babelParse(text, 'portal_agent_inbox.mjs').program.body.find(node => node.type === 'ExportDefaultDeclaration');
 const declarations = moduleExport.declaration.callee.body.body;
-const names = ['store', 'routedEntry', 'isNotification', 'navigationResidentId', 'verifyNavigationTarget',
+const names = ['store', 'routedEntry', 'isNotification',
   'navigateToEntry', 'ensureNotificationDetail', 'showNotificationText', 'notificationSourceEntry', 'activateEntry'];
 const source = names.map(name => {
   const node = declarations.find(node => node.type === 'FunctionDeclaration' && node.id.name === name);
@@ -75,11 +75,7 @@ async function geometry(page) {
         await page.addScriptTag({path:fixtureStaticPath(name)});
       }
       await page.addScriptTag({content:`let notificationDetail = null;
-        const state = {listenerController:new AbortController(),navigationKeys:new Set()};
-        const residentDiscovery = { resolveNavigationTarget: async id => {
-          calls.push(['verify', id]);
-          if (window.denySender) throw Object.assign(Error('denied'), {status: 403});
-        }};
+        const state = {listenerController:new AbortController()};
         function updateChrome() {}
         ${source}
         document.querySelector('#opener').onclick = () => activateEntry(window.entry);`});
@@ -126,11 +122,6 @@ async function geometry(page) {
       assert.equal(await page.locator('[data-agent-notification-source]').textContent(), '打开 Resident 对话');
       await page.locator('[data-agent-notification-source]').click();
       await page.waitForFunction(() => calls.some(([kind,url]) => kind==='navigate' && url==='/lineage?resident=resident_123456789abc&open_chat=1'));
-      assert.ok(await page.evaluate(() => calls.some(([kind,id]) => kind==='verify' && id==='resident_123456789abc')));
-      await page.evaluate(() => { window.denySender=true; });
-      await open();
-      await page.locator('[data-agent-notification-source]').click();
-      await page.getByText('没有查看这个 Resident 的权限。').waitFor();
       assert.equal(await page.evaluate(() => calls.filter(([kind]) => kind==='navigate').length), 2);
       await page.evaluate(() => { entry.notification.created_by='portal'; });
       await open();
