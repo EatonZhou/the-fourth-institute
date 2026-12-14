@@ -37,8 +37,8 @@ def test_framework_isolation_hides_provider_absolute_paths(monkeypatch, tmp_path
     dsh.mkdir()
     alias = tmp_path / "kimi-alias"
     alias.symlink_to(kimi, target_is_directory=True)
-    from management_portal.execution.providers import kimi_code_client
-    monkeypatch.setattr(kimi_code_client, "DEFAULT_HOME", alias)
+    from management_portal.execution.providers import kimi_http_client
+    monkeypatch.setattr(kimi_http_client, "DEFAULT_HOME", alias)
     monkeypatch.setattr(dsh_client, "STATE", dsh)
     paths = credential_paths(tmp_path / "home")
     assert kimi in paths
