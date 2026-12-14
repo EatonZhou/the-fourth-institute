@@ -82,6 +82,7 @@ def test_resident_favorites_sit_beside_lineage_and_project_favorites(monkeypatch
 
     def set_favorite(caller, address, favorite):
         favorites[:] = [item for item in favorites if item != address] + ([address] if favorite else [])
+        return {"favorites": list(favorites)}
 
     with isolated_portal_case():
         monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(
