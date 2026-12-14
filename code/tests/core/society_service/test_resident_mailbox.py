@@ -456,3 +456,38 @@ def test_cancel_input_leaves_a_finished_run_to_its_own_outcome(team, monkeypatch
 
     repository.set_input_state(resident_id, finished, "completed")
     assert repository.input_state(resident_id, finished)["state"] == "completed"
+
+
+def test_merge_all_expands_preview_under_lock_and_rejects_stale_selection(team, monkeypatch):
+    resident_id, (head, a, b, c, d, e) = _queue(team, 6)
+    initial = instruction(team, "MergeMailboxItems", {"resident_id": resident_id, "message_ids": [b, c]})
+    group = initial.raise_for_error()["group_message_id"]
+
+    def merge(ids):
+        return instruction(team, "MergeMailboxItems", {
+            "resident_id": resident_id, "message_ids": ids, "all_waiting": True,
+        })
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("merge should not project the whole mailbox")
+
+    monkeypatch.setattr(resident_protocol, "get_resident_mailbox", unexpected)
+    for ids in ([], [group], [a, a], [a, b], [head, e]):
+        assert merge(ids).error["code"] == "instruction.conflict"
+        assert [entry["user_message_id"] for entry in _waiting(resident_id)] == [a, group, d, e]
+    receipt = merge([group, a]).raise_for_error()
+    assert receipt["member_message_ids"] == [a, b, c, d, e]
+    assert [entry["message_id"] for entry in receipt["items"]] == [receipt["group_message_id"]]
+    assert [entry["user_message_id"] for entry in _waiting(resident_id)] == [receipt["group_message_id"]]
+    assert merge([group, a]).error["code"] == "instruction.conflict"
+
+
+def test_merge_all_does_not_skip_incompatible_hidden_items(team):
+    from management_portal.society_service.resident import input_scope
+    resident_id, (_, a, b, hidden) = _queue(team)
+    input_scope.register(resident_id=resident_id, message_id=hidden, actor=ACTOR, profile={})
+    result = instruction(team, "MergeMailboxItems", {
+        "resident_id": resident_id, "message_ids": [a, b], "all_waiting": True,
+    })
+    assert result.error["code"] == "instruction.conflict"
+    assert [entry["user_message_id"] for entry in _waiting(resident_id)] == [a, b, hidden]

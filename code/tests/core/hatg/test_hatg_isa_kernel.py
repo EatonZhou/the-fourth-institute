@@ -102,18 +102,18 @@ def test_expected_version_is_optional_and_compared_when_given(kernel, fake):
 
 def test_read_reports_capacity_contention_during_authorization(kernel, monkeypatch):
     from management_common.postgres.admission import permit
-    class Occupied:
-        def acquire(self, *, blocking):
-            assert not blocking
-            return False
+    from threading import Semaphore
+
     def authorize(*args):
-        with permit(Occupied()):
+        with permit(Semaphore(0), stage="domain_limit"):
             pytest.fail("saturated authorization read was admitted")
     monkeypatch.setattr(kernel, "_authorize", authorize)
     call = InstructionCall.from_payload({"instruction": "GetUsage",
                                          "arguments": {"period": "today", "group_by": "resident"}})
     result = kernel.execute(call, CONTEXT)
     assert result.error["code"] == "instruction.owner_unavailable"
+    assert result.error["details"]["reason"] == "database.busy"
+    assert result.error["details"]["read_stage"] == "domain_limit"
     assert result.error["retryable"] and result.error["commit_state"] == "not_committed"
 
 

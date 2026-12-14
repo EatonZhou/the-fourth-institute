@@ -255,7 +255,7 @@ def cancel_resident_queued_input(
     return _cancel_resident_queue_item(target.resident_id, actor, queue_item_id)
 
 
-def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterable[object]) -> dict[str, Any]:
+def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterable[object], *, all_waiting: bool = False) -> dict[str, Any]:
     """Replace the selected waiting items with one Mailbox group message at the earliest one's position."""
 
     organizer = resident_mailbox.organizer_id(actor)
@@ -271,6 +271,15 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
             raise PermissionError("只有对该 Resident 有整理权限的主体可以合并消息")
         job = resident_execution_work.read(record)
         queue = resident_execution_work.normalized_queue(job)
+        if all_waiting:
+            # Chat has a partial preview. Require its anchors to still be
+            # waiting before extending the selection under the same lock.
+            if len(ids) < resident_mailbox.MIN_MEMBERS:
+                raise resident_mailbox.MailboxConflict("至少需要两项等待消息才能全部合并")
+            waiting = [entry["user_message_id"] for entry in queue]
+            if not set(ids).issubset(waiting):
+                raise resident_mailbox.MailboxConflict("等待队列已变化，请刷新后重新选择")
+            ids = waiting
         members = resident_mailbox.expand(queue, ids)
         resident_mailbox.check_compatible(target.resident_id, members)
         messages = {

@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from management_common.backoff import next_delay
-from .admission import permit, read_checkout
+from .admission import permit, read_checkout, read_diagnostics
 from .commit_observation import observe_autocommit, transaction_exit
 from .advisory_sessions import AdvisorySessions, clear_idle_sessions
 
@@ -57,7 +57,7 @@ def pool_diagnostics() -> dict:
         pools.append({'schema': 'shared', 'owners': references,
                       'closed': bool(pool.closed),
                       'stats': {key: value for key, value in stats.items() if type(value) is int}})
-    return {'pool_count': len(pools), 'pools': pools}
+    return {'pool_count': len(pools), 'pools': pools, 'read_admission': read_diagnostics()}
 
 
 def close_all_database_pools() -> None:
@@ -465,7 +465,7 @@ class _PoolOwner:
     def _pool_lock(self):
         pid = os.getpid()
         if self._owner_lock[0] != pid:
-            with permit(_POOL_REGISTRY_LOCK):
+            with permit(_POOL_REGISTRY_LOCK, stage="registry_lock"):
                 if self._owner_lock[0] != pid:
                     self._owner_lock = (pid, threading.RLock())
         return self._owner_lock[1]
@@ -477,15 +477,15 @@ class _PoolOwner:
 
     def _connection_pool(self) -> Any:
         process_id = os.getpid()
-        with permit(self._pool_lock):
+        with permit(self._pool_lock, stage="owner_lock"):
             if self._pool is not None:
                 if self._pool_pid == process_id and not self._pool.closed:
                     return self._pool
                 self._pool_finalizer()
                 self._pool = None
             key = (process_id, self.dsn)
-            with permit(_POOL_CREATION_LOCK):
-                with permit(_POOL_REGISTRY_LOCK):
+            with permit(_POOL_CREATION_LOCK, stage="creation_lock"):
+                with permit(_POOL_REGISTRY_LOCK, stage="registry_lock"):
                     shared = _POOL_REGISTRY.get(key)
                     if shared is not None:
                         if self._min_size > shared.pool.min_size:
@@ -523,7 +523,7 @@ class _PoolOwner:
                         raise
                     shared = _SharedPool(pool, self._min_size)
                     try:
-                        with permit(_POOL_REGISTRY_LOCK):
+                        with permit(_POOL_REGISTRY_LOCK, stage="registry_lock"):
                             _POOL_REGISTRY[key] = shared
                     except BaseException:
                         pool.close()
@@ -547,13 +547,14 @@ class _PoolOwner:
     def _checkout(self, *, autocommit=False, timeout=None, row_factory, schema, domain_settings):
         resources = self._checkout_resources
         if resources is None or resources[0] != os.getpid() or resources[1].closed:
-            with permit(self._pool_lock):
+            with permit(self._pool_lock, stage="owner_lock"):
                 self._connection_pool()
                 resources = self._checkout_resources
         _, pool, limit, capacity = resources
         timeout = pool.timeout if timeout is None else timeout
         deadline = time.monotonic() + timeout
-        with permit(limit, timeout=timeout), permit(capacity, timeout=max(0, deadline - time.monotonic())):
+        with permit(limit, stage="domain_limit", timeout=timeout), permit(
+                capacity, stage="process_limit", timeout=max(0, deadline - time.monotonic())):
             with pool.checkout((domain_settings, schema), timeout=max(0, deadline - time.monotonic())) as raw:
                 _select_session(raw, schema, domain_settings, row_factory, autocommit)
                 try:

@@ -481,3 +481,106 @@ def test_reads_use_autocommit_and_inherit_write_transactions():
                     assert reader.in_transaction
                 raise RuntimeError("rollback")
     database.close()
+
+
+@pytest.mark.parametrize("stage", ["pool_lock", "domain_limit", "process_limit", "physical_slot"])
+def test_transient_read_contention_resumes_without_replaying_work(monkeypatch, stage):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from psycopg.conninfo import make_conninfo
+    from management_common.postgres import admission, connections
+
+    configure_runtime(postgres_pool_size=1)
+    dsn = make_conninfo(portal_database_url(), application_name="short_contention_" + stage)
+    db = PostgresDatabase(dsn, schema="short_contention", max_size=1)
+    entered = Event()
+    calls = []
+    original_wait = admission.wait_for_read
+
+    def signal(wait, reason, timeout):
+        if reason == stage:
+            entered.set()
+        return original_wait(wait, reason, timeout)
+
+    monkeypatch.setattr(admission, "wait_for_read", signal)
+    monkeypatch.setattr(connections, "wait_for_read", signal)
+
+    def read():
+        with admission.checkout_policy(read_only=True), db.read() as connection:
+            calls.append("query")
+            return connection.execute("SELECT 42").fetchone()[0]
+
+    try:
+        with db.read():
+            pass
+        _, pool, domain, process = db._checkout_resources
+        hold = {"pool_lock": pool._lock, "domain_limit": domain, "process_limit": process,
+                "physical_slot": pool.connection()}[stage]
+        key = stage + "_resumed"
+        previous = admission.read_diagnostics().get(key, 0)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            with hold:
+                # Ordinary setup and the holder may themselves queue during pool startup.
+                queued = pool.get_stats().get("requests_queued", 0)
+                future = worker.submit(read)
+                assert entered.wait(2), stage
+            assert future.result(timeout=2) == 42
+        assert calls == ["query"]
+        assert admission.read_diagnostics()[key] > previous
+        assert pool.get_stats().get("requests_queued", 0) == queued
+    finally:
+        db.close()
+
+
+def test_saturated_read_budget_is_shared_and_resets_at_next_instruction(monkeypatch):
+    from types import SimpleNamespace
+    from management_common.postgres import admission
+    from management_common.operation.errors import OperationError
+    calls = []
+    elapsed = [0.0]
+    monkeypatch.setattr(admission, "time", SimpleNamespace(monotonic=lambda: elapsed[0]))
+
+    def wait(*, timeout):
+        calls.append(timeout)
+        elapsed[0] += min(timeout, 0.05)
+        return timeout >= 0.05
+
+    with admission.checkout_policy(read_only=True):
+        admission.wait_for_read(wait, "domain_limit")
+        with admission.checkout_policy(read_only=True), pytest.raises(OperationError) as failure:
+            admission.wait_for_read(wait, "process_limit")
+        assert failure.value.details["read_stage"] == "process_limit"
+        assert failure.value.commit_state == "not_committed"
+        assert calls == pytest.approx([admission.READ_WAIT_SECONDS, admission.READ_WAIT_SECONDS - 0.05])
+        assert elapsed[0] == pytest.approx(admission.READ_WAIT_SECONDS)
+    with admission.checkout_policy(read_only=True):
+        admission.wait_for_read(wait, "pool_lock")
+        assert calls[-1] == admission.READ_WAIT_SECONDS
+        with pytest.raises(OperationError) as limited:
+            admission.wait_for_read(wait, "creation_lock", 0.001)
+        assert limited.value.details["read_stage"] == "creation_lock"
+        assert calls[-1] == 0.001
+
+
+def test_busy_management_lock_is_bounded_even_with_no_connection_in_use():
+    from concurrent.futures import ThreadPoolExecutor
+    from time import monotonic
+    from management_common.operation.errors import OperationError
+    from management_common.postgres.admission import checkout_policy
+    from management_common.postgres.connections import PortalConnectionPool
+
+    with PortalConnectionPool(portal_database_url(), min_size=0, max_size=2) as pool:
+        def read():
+            with checkout_policy(read_only=True), pool.ready_connection():
+                pytest.fail("a read must not bypass the lock")
+
+        with ThreadPoolExecutor(1) as worker:
+            with pool._lock:
+                start = monotonic()
+                with pytest.raises(OperationError) as failed:
+                    worker.submit(read).result(timeout=1)
+                assert monotonic() - start < 1
+                assert failed.value.details["read_stage"] == "pool_lock"
+                assert pool._nconns == 0 and not pool._waiting
+            with checkout_policy(read_only=True), pool.ready_connection() as raw:
+                assert raw.execute("SELECT 1").fetchone()[0] == 1

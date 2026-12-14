@@ -254,6 +254,7 @@ def _mailbox_call(call):
 def merge_mailbox_items(inv: Invocation) -> dict[str, Any]:
     return _mailbox_call(lambda: protocol().merge_resident_queue_items(
         inv.argument("resident_id"), inv.caller, [str(item) for item in inv.argument("message_ids") or []],
+        all_waiting=inv.argument("all_waiting", False),
     ))
 
 

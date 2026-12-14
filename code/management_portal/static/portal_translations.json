@@ -3051,6 +3051,22 @@
     "en": "At least two pending requests or groups are required to merge",
     "zh-CN": "至少两项待处理请求或群体消息才能合并"
   },
+  "数据库读取暂时繁忙，请稍后重试": {
+    "en": "The database is busy. Please try again shortly.",
+    "zh-CN": "数据库读取暂时繁忙，请稍后重试"
+  },
+  "数据库繁忙，本次合并未提交，请稍后重试。": {
+    "en": "The database is busy. Nothing was merged. Please try again shortly.",
+    "zh-CN": "数据库繁忙，本次合并未提交，请稍后重试。"
+  },
+  "至少需要两项等待消息才能全部合并": {
+    "en": "At least two pending items are required to merge all.",
+    "zh-CN": "至少需要两项等待消息才能全部合并"
+  },
+  "等待队列已变化，请刷新后重新选择": {
+    "en": "The queue has changed. Refresh and select the items again.",
+    "zh-CN": "等待队列已变化，请刷新后重新选择"
+  },
   "已合并待处理请求和群体消息": {
     "en": "Merged pending requests and groups",
     "zh-CN": "已合并待处理请求和群体消息"

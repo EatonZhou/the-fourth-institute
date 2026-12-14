@@ -1564,8 +1564,10 @@ def project_conversation_events(target, actor, input_message_id, result):
     return resident_input_scope.select_events(result, input_message_id) if input_message_id else result
 
 
-def merge_resident_queue_items(resident_id: str, actor: str, message_ids: list[str]) -> dict[str, Any]:
-    return resident_queue_control_domain.merge_resident_queue_items(resident_id, actor, message_ids)
+def merge_resident_queue_items(resident_id: str, actor: str, message_ids: list[str], *, all_waiting: bool = False) -> dict[str, Any]:
+    return resident_queue_control_domain.merge_resident_queue_items(
+        resident_id, actor, message_ids, all_waiting=all_waiting,
+    )
 
 
 def split_resident_queue_item(resident_id: str, actor: str, message_id: str) -> dict[str, Any]:

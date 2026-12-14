@@ -90,6 +90,7 @@ DECLARATIONS = (
         "不同发送者的消息也可合并：群体输入写明每条的发送者，由收到的 Resident 判断；单一发送者的群体按该发送者执行，多发送者的群体按整理者执行。", (
         R("resident_id", description="Mailbox 所属的 Resident"),
         R("message_ids", "array", "选中的顶层等待消息 ID；选中群体消息时按成员展开，结果仍是一层", items={"type": "string"}),
+        P("all_waiting", "boolean", "合并处理时仍在排队的全部请求与群体，包括预览外的项。message_ids 至少两项且都须仍在等待。默认只合并选中项。"),
     ), (
         R("group_message_id", description="合并成的群体消息"), R("member_message_ids", "array", "按处理顺序排列的成员"),
         R("items", "array", "调整后的队列"), R("revision", description="调整后等待顺序的标识，与 GetMailbox 的 revision 相同"),

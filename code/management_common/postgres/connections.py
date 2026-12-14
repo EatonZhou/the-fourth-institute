@@ -1,13 +1,15 @@
 """Physical PostgreSQL sessions, including sessions owned by psycopg_pool."""
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+import threading
+import time
 import traceback
 
 import psycopg
 from psycopg_pool import ConnectionPool
 from psycopg_pool.pool import ReturnConnection
 
-from .admission import read_capacity_error, read_checkout
+from .admission import permit, read_capacity_error, read_checkout, wait_for_read
 
 
 def _release_failed_attempt(error):
@@ -103,9 +105,18 @@ _preferred_session = ContextVar("postgres_preferred_session", default=None)
 
 
 class PortalConnectionPool(ConnectionPool):
-    """Immediate checkout for ordinary reads on the shared psycopg pool."""
+    """Bounded checkout for ordinary reads on the shared psycopg pool."""
+
+    def _add_to_pool(self, conn):
+        super()._add_to_pool(conn)
+        # Most returns need no notification. An asynchronous return or pool
+        # warmup can temporarily occupy a slot outside the admission counters.
+        if not self._returned.is_set():
+            self._returned.set()
 
     def _start_initial_tasks(self):
+        self._returned = threading.Event()
+        self._returned.set()
         # On the first read, reserve free capacity for the requesting reader.
         # Normal pool maintenance still starts; successful growth fills the minimum.
         if read_checkout.get():
@@ -118,7 +129,7 @@ class PortalConnectionPool(ConnectionPool):
         with ExitStack() as stack:
             token = _preferred_session.set(profile)
             try:
-                checkout = self.ready_connection() if read_checkout.get() else self.connection(timeout=timeout)
+                checkout = self.ready_connection(timeout=timeout) if read_checkout.get() else self.connection(timeout=timeout)
                 connection = stack.enter_context(checkout)
             finally:
                 _preferred_session.reset(token)
@@ -143,30 +154,33 @@ class PortalConnectionPool(ConnectionPool):
         return super()._get_ready_connection(timeout)
 
     @contextmanager
-    def ready_connection(self):
-        # psycopg getconn(timeout=0) rejects even a ready connection. Use its
-        # ready deque and growth machinery without registering a WaitingClient.
-        if not self._lock.acquire(blocking=False):
-            raise read_capacity_error()
-        try:
-            if self.closed:
-                raise read_capacity_error()
-            connection = self._get_ready_connection(None)
-            if connection is None:
-                if self._nconns >= self.max_size:
-                    raise read_capacity_error()
-                self._nconns += 1
-            else:
-                connection._pool = self
-            self._stats[self._REQUESTS_NUM] += 1
-        finally:
-            self._lock.release()
+    def ready_connection(self, *, timeout=None):
+        # Reserve an idle connection or growth slot atomically. If all slots
+        # are still in use, wait outside the lock, never in the driver queue.
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            remaining = None if deadline is None else max(0, deadline - time.monotonic())
+            with permit(self._lock, stage="pool_lock", timeout=remaining):
+                if self.closed:
+                    raise read_capacity_error("pool_closed")
+                connection = self._get_ready_connection(None)
+                if connection is not None or self._nconns < self.max_size:
+                    if connection is None:
+                        self._nconns += 1
+                    else:
+                        connection._pool = self
+                    self._stats[self._REQUESTS_NUM] += 1
+                    break
+                self._returned.clear()
+            remaining = None if deadline is None else deadline - time.monotonic()
+            wait_for_read(self._returned.wait, "physical_slot", remaining)
         if connection is None:
             try:
                 connection = self._connect(timeout=3)
             except BaseException:
                 with self._lock:
                     self._nconns -= 1
+                    self._returned.set()
                     if not self.closed and (self._waiting or self._nconns < self.min_size):
                         self._maybe_grow_pool()
                 raise

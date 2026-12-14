@@ -1901,36 +1901,37 @@ export default (function () {
       const revision = this.targetRevision;
       const isCurrent = () => revision === this.targetRevision
         && residentSessionScope(this.target()) === residentSessionScope(target);
-      if (!target.resident_id) return null;
+      const queue = normalizeWorkspaceQueue(this.workspace.state.composer.queue);
+      if (!target.resident_id || (queue.resident_id && queue.resident_id !== target.resident_id)) return null;
+      // The visible top-level IDs guard against stale previews. The server
+      // selects the full waiting queue under the same lock as the merge.
+      const messageIds = queue.items.filter(isQueueMergeCandidate).map(workspaceQueueActionId);
+      if (messageIds.length < 2 || messageIds.includes("")) return null;
       return this.runAction(async () => {
+        if (!isCurrent()) return null;
+        let result;
         try {
-          const view = await window.PortalResidentProtocol.loadMailbox(target.resident_id);
-          if (!isCurrent()) return null;
-          if (!view?.can_organize) throw new Error(window.PortalI18n.t("没有整理此 Mailbox 的权限"));
-          // Use the current Mailbox, including requests outside the Chat preview.
-          const pending = (Array.isArray(view.pending) ? view.pending : [])
-            .filter(isQueueMergeCandidate);
-          if (pending.length < 2) {
-            window.PortalUI?.toast?.(window.PortalI18n.t("至少两项待处理请求或群体消息才能合并"));
-            await this.protocol?.load({ force: true });
-            return null;
-          }
-          const result = await window.PortalResidentProtocol.mergeMailboxItems({
+          result = await window.PortalResidentProtocol.mergeMailboxItems({
             resident_id: target.resident_id,
-            message_ids: pending.map(item => item.message_id),
+            message_ids: messageIds,
+            all_waiting: true,
           });
-          if (!isCurrent()) return result;
-          window.PortalUI?.toast?.(window.PortalI18n.t("已合并待处理请求和群体消息"), "success");
-          try {
-            await this.protocol?.load({ force: true });
-          } catch (error) {
-            if (isCurrent()) window.PortalUI?.toast?.(window.PortalI18n.text`刷新失败：${error.message}`, "warning");
-          }
-          return result;
         } catch (error) {
-          if (isCurrent()) throw error;
-          return null;
+          if (!isCurrent()) return null;
+          if (error?.code === "instruction.owner_unavailable" && error.details?.reason === "database.busy"
+              && error.commit_state === "not_committed") {
+            error.message = window.PortalI18n.t("数据库繁忙，本次合并未提交，请稍后重试。");
+          }
+          throw error;
         }
+        if (!isCurrent()) return result;
+        window.PortalUI?.toast?.(window.PortalI18n.t("已合并待处理请求和群体消息"), "success");
+        try {
+          await this.protocol?.load({ force: true });
+        } catch (error) {
+          if (isCurrent()) window.PortalUI?.toast?.(window.PortalI18n.text`刷新失败：${error.message}`, "warning");
+        }
+        return result;
       });
     }
 

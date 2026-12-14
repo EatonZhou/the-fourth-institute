@@ -713,10 +713,14 @@ export default (function () {
         }, keyed(payload, "turn-cancel"));
       },
       mergeMailboxItems(payload = {}) {
+        // Keyed calls automatically replay on owner_unavailable, even when
+        // the outcome is unknown. Chat submits the live queue exactly once.
+        const allWaiting = payload.all_waiting === true;
         return execute("MergeMailboxItems", {
           resident_id: required(payload.resident_id, "resident_id"),
           message_ids: Array.isArray(payload.message_ids) ? payload.message_ids.map(String) : [],
-        }, keyed(payload, "queue-merge"));
+          ...(allWaiting ? { all_waiting: true } : {}),
+        }, allWaiting ? {} : keyed(payload, "queue-merge"));
       },
       splitMailboxItem(payload = {}) {
         return execute("SplitMailboxItem", {
