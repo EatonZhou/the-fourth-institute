@@ -164,6 +164,6 @@ def test_access_normal_snapshot_keeps_ordinary_revision_cache(identity_domain):
     state.replace(account_document())
     access = PortalAccessStore()
     assert access.snapshot() == access.snapshot(read_only=True)
-    with identity_domain.transaction() as writer:
+    with state.transaction() as writer:
         writer.execute("UPDATE user_accounts SET display_name='Updated' WHERE username='alice'")
     assert access.snapshot()['users']['alice']['display_name'] == 'Updated'

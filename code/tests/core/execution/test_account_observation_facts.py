@@ -9,7 +9,8 @@ import threading
 
 import pytest
 
-from management_portal.execution.accounts import login as login, monitor as account_monitor, registrations as account_registrations, accounts; from management_portal.execution import isa
+from management_portal.execution import isa
+from management_portal.execution.accounts import accounts, backends, login, monitor as account_monitor, registrations as account_registrations
 
 
 @pytest.fixture
@@ -36,6 +37,11 @@ def facts_case(monkeypatch):
         counts['registration'] += 1
         return deepcopy(rows)
     monkeypatch.setattr(account_registrations, 'registrations', registrations)
+
+    def visible_backends(actor, keys):
+        return {key: {'use': True, 'manage': actor == 'manager'} for key in keys}
+
+    monkeypatch.setattr(backends, 'access', visible_backends)
     def probe(*args):
         counts['probe'] += 1
         return True
@@ -182,6 +188,9 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
     for actor in ('manager', 'viewer'):
         result = isa.list_provider_accounts(NS(caller=actor, argument=lambda key: key == 'refresh'))
         assert set(result) == {'accounts', 'default_routes', 'quota_model_defaults'}
+        assert {item['account_id'] for item in result['accounts'] if 'registration' in item} == {
+            row['account_id'] for row in case.rows
+        }
         for item in result['accounts']:
             if 'registration' in item:
                 assert ('home_path' in item['registration']) == (actor == 'manager')
