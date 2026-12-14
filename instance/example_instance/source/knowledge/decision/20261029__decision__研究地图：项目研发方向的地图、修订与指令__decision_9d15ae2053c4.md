@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 12
+  number: 13
   created_at: "2026-10-29"
   created_by:
     user: "weihao"
     agent: "resident_dbfb834a0539"
-  updated_at: "2026-12-12T18:51:50Z"
+  updated_at: "2026-12-13T10:05:14Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -75,18 +75,18 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 ## 产出从哪里来
 
-方向的产出是项目中引用了它的资源。知识条目在 YAML 头部的 `links.related` 中写上方向 ID，资源索引就把它记为这个条目的 `related` 关系；读取地图时，按调用者能读的资源找出这些条目，每个方向列出最近的 30 项。团队不需要另外登记产出。读取历史修订时不带产出，因为索引只反映现在。
+项目资源通过 `links.related` 引用研究方向。资源索引记录这些关系。同一资源在同一方向只计一次，关联多个方向时分别计入。每个方向的 `output_counts` 是当前可读产出的总数，`outputs` 只展示最近 30 项。历史地图没有当时的资源索引，因而不展示产出与数量。
 
 ## 地图页面
 
 项目页上的“研究地图”卡片显示地图缩略图、各姿态的方向数和最近修订，点开进入地图页 `/projects?project=<项目>&view=map`；方向链接 `/projects?direction=<方向 ID>` 解析出所属项目后打开同一页并选中这个方向。地图页右侧仍是 Project Resident 的对话，选中方向时，发出的消息附带这个方向的内容，Resident 知道人在说哪条路线。
 
-打开地图页时，页面先以 `GetResearchMap`（`include_outputs` 为 false）读出方向树并立即画出；同时读取项目信息（`GetProject`，`view=team`，供团队与对话侧栏使用，跳过摘要文件和资源统计）和带产出的完整地图。完整地图到达后补上各方向的产出数和“最近有新产出”的亮度；它的修订号比已画出的地图旧时不采用。
+页面先用 `GetResearchMap(include_outputs=false)` 读取方向结构，与 `GetProject(view=team)` 并行。存在方向时再用 `GetResearchMap(view=outputs)` 补入总数和近期明细。只接受当前项目、当前加载轮次且与已显示修订号一致的结果。补入产出不覆盖布局和方向编辑。
 
 画布以项目目标为中心，方向按树排成同心环：每棵子树按叶子数分得一段圆周，人拖动过的方向停在保存的位置。方向的样子表达人的判断和团队的动静：
 
 - 姿态决定形状与颜色：主攻最大最醒目，探索次之，观望淡出，候选以虚线框出并直接带“接纳”“丢弃”两个按钮，已收束显示结论，放弃的方向默认隐藏（隐藏时连同它的子方向），可以切换显示。
-- 最近三周内有进展记录、新产出或修改的方向更亮；负责团队的 Leader 正在执行时，方向上显示“正在工作”。方向上还显示最新一句进展或结论、产出数和负责团队的头像。
+- 最近三周内有进展记录、新产出或修改的方向更亮；负责团队的 Leader 正在执行时，方向上显示“正在工作”。方向上还显示最新一句进展或结论、可读产出总数和负责团队的头像。
 - 关系以带箭头的曲线连接两个方向。
 
 点开一个方向，侧边抽屉列出它的全部内容，人在这里做决定：
@@ -114,7 +114,7 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 每个 Project 层 Lineage 有一条“研究地图每日整理”流程：每天 07:30（主机所在时区）的周期 Event 启动一个 Effect，Effect 以 Lineage Leader（即 Project Resident）的身份运行：
 
 1. 从 Lineage 共享状态 `research_map.digest_until` 读出上次整理的截止时间；
-2. 用 `GetResearchMap` 与 `ListResearchMapChanges` 自行汇总这之后别人提交的修订和新产出（Effect 或固定脚本计算，指令集不提供汇总指令）：取 `changed_at` 晚于截止时间、`changed_by` 不是 Project Resident 自己的修订，再取 `links.related` 引用方向且修改时间晚于截止时间的资源，按方向整理成交给 Project Resident 的文字；
+2. 分别读取地图修订和产出，按上次整理之后到本轮截止时刻的范围选出他人的变化，按方向组成摘要。完整性条件见下文每日整理规则。
 3. 没有新动静时只把截止时间向前推，不叫醒任何 Resident，不调用模型；
 4. 有新动静时把汇总文字发给 Project Resident，再推进截止时间。投递失败时截止时间不变，下一次仍会包含这些动静。
 
@@ -135,15 +135,15 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 | 调用入口 |
 | --- | --- | --- | --- | --- |
-| `GetResearchMap` | 否 | 读取地图，或某次修订时的地图 | 对 `project_id` 有 @viewer | `builtin:research_map` |
+| `GetResearchMap` | 否 | 读取地图、历史修订或当前方向的产出概览 | 对 `project_id` 有 @viewer | `builtin:research_map` |
 | `ApplyResearchMapChanges` | 是 | 以一组改动修改地图，成为一次新修订 | 对 `project_id` 有 @contributor | `builtin:research_map` |
-| `ListResearchMapChanges` | 否 | 按修订顺序列出修改记录，供回放 | 对 `project_id` 有 @viewer | `builtin:research_map` |
+| `ListResearchMapChanges` | 否 | 分页读取修订，或按时间窗分页读取产出 | 对 `project_id` 有 @viewer | `builtin:research_map` |
 | `UpdateResearchMapLayout` | 是 | 保存方向在画布上的位置 | 对 `project_id` 有 @contributor | `builtin:research_map` |
 
 ### GetResearchMap
 
-- 参数：`project_id`；`revision`（可选，读那次修订时的地图）；`include_outputs`（可选，默认 true；只需要地图本身时传 false，例如项目页的地图卡片）。
-- 结果：`revision`（还没有地图时为 0）、`goal`、`directions`（同级按数组顺序）、`relations`、`layout` 与 `layout_revision`、`notes`（每个方向最近 20 条，新的在前）、`outputs`（方向 ID → 产出），以及这次修订的 `updated_at`、`updated_by`。
+- `project_id` 指定项目。默认 `view=map`，可指定 `revision` 读取历史地图。只需要方向和布局时传 `include_outputs=false`。`view=outputs` 只返回当前 `project_id`、`revision`、`output_counts` 和 `outputs`，不能同时指定历史修订或关闭产出。
+- 结果：`revision`（还没有地图时为 0）、`goal`、`directions`（同级按数组顺序）、`relations`、`layout` 与 `layout_revision`、`notes`（每个方向最近 20 条，新的在前）、`outputs`（方向 ID → 最近产出）、`output_counts`（方向 ID → 总数，含零），以及这次修订的 `updated_at`、`updated_by`。 关闭产出或读取历史时，两个产出字段为空对象。
 
 ### ApplyResearchMapChanges
 
@@ -160,8 +160,10 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 ### ListResearchMapChanges
 
-- 参数：`project_id`、`limit`（可选，默认 100）、`cursor`（可选）。
-- 结果：`changes` 按修订顺序排列，每项含 `revision`、`changed_at`、`changed_by`、本次 `changes` 和修订后各方向的 `direction_id`、`parent_id`、`title`、`stance`、`teams`、`proposal_reason`、`conclusion`。`add_note` 带 `text` 和 `refs`。`output_changes` 只在第一页返回按方向分组的当前可读产出，含 `modified_at`、`modified_by`，与修订历史独立。另有分页时返回 `next_cursor`。
+- 按 `project_id` 和 `view` 分页读取。`limit` 默认 100，范围 1 到 500。每次原样传回上页的 `next_cursor`，直到该值为空或不存在。
+- 默认 `view=revisions`，可用 `through_revision` 限定包含在内的最后一次修订。`changes` 按修订顺序排列，每项含 `revision`、`changed_at`、`changed_by`、本次 `changes` 和修订后各方向的 `direction_id`、`parent_id`、`title`、`stance`、`teams`、`proposal_reason`、`conclusion`。`add_note` 带 `text` 和 `refs`。
+- `view=outputs` 读取当前可读且仍引用方向的资源，要求 ISO 8601 时刻 `since` 和 `until`，采用前开后闭区间。每项 `output_changes` 包含 `direction_ids`、资源标识与类型、标题、地址、修改时间和修改者。这里按索引中资源最近的修改时间筛选，同一资源多次编辑不会生成逐次历史。该视图不接受 `through_revision`。
+- 产出分页的 `scanned` 和 `total` 按可读项目资源计算。单页可能没有符合条件的产出。只要还有游标就要继续，跨页检查地图修订 `revision`、索引更新时间 `index_updated_at` 和总数是否一致。
 
 ### UpdateResearchMapLayout
 
@@ -170,7 +172,9 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 ### 每日整理的汇总材料
 
-每日整理 Effect 在 Project 自身的 Lineage 经 `RunScript` 调用 `research_map_digest`，脚本以真实调用者身份分页读 `ListResearchMapChanges`，并通过 `GetResearchMap(include_outputs=true)` 读取当前可见产出。范围为上次水位之后到本轮截止（含）的修订与产出，首次读最近 24 小时；按 `changed_by` / `modified_by` 排除实际调用者自己的变更，再按方向生成文字。没有新变化时不投递。需要投递时在取得有效消息回执后才以比较写入更新 `research_map.digest_until`；失败或水位被并发修改时保留原状态或已被其他运行写入的新水位。
+每日整理由 Project Lineage 的 Effect 通过 `RunScript` 执行 `research_map_digest`。先取得本轮截止时刻和上次成功整理的截止时刻，首次回看 24 小时。读取不含产出的当前地图，固定修订上限，分别通过 `ListResearchMapChanges` 的修订和产出视图翻到末页。只统计上次截止之后、本次截止及以前的变化，按 `changed_by` 和 `modified_by` 排除调用者本人，按方向归组。每日整理不使用页面的最近 30 项。
+
+修订不连续、页未读完、游标异常、检测到跨页范围变化或投递失败时，保留原截止时刻。完整读取后确无变化可以直接推进，有变化则须取得有效的投递回执。写入 `research_map.digest_until` 时比较此前读到的值，避免覆盖并发更新。
 
 ## 参数名契约
 
@@ -178,7 +182,7 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 | 指令名 | arguments 参数名 |
 | --- | --- |
-| `GetResearchMap` | `project_id`、`revision`、`include_outputs` |
+| `GetResearchMap` | `project_id`、`view`、`revision`、`include_outputs` |
 | `ApplyResearchMapChanges` | `project_id`、`expected_revision`、`changes` |
-| `ListResearchMapChanges` | `project_id`、`limit`、`cursor` |
+| `ListResearchMapChanges` | `project_id`、`view`、`through_revision`、`since`、`until`、`limit`、`cursor` |
 | `UpdateResearchMapLayout` | `project_id`、`positions` |
