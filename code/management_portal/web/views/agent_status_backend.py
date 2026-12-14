@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 from pathlib import Path
 from management_common.text_values import limited_text as _short_text, stripped_text
-from management_common.portal.paths import path as portal_path
 PORTAL_ROOT = Path(__file__).resolve().parents[3]
 from management_common.instance.manifest import load
 from management_common.clock import utc_now_iso
@@ -61,23 +60,10 @@ _REFRESH_DONE: dict[str, threading.Event] = {}
 _MANUAL_REFRESH_KEYS: dict[str, threading.Event] = {}
 
 
-DISK_RESOURCE_POOL: tuple[dict[str, Any], ...] = (
-    {
-        "resource_id": "local_storage",
-        "display_name": "Local",
-        "host_label": "local",
-        "kind": "local",
-        "paths": [str(portal_path(key)) for key in ("projects", "skills", "papers", "lineages", "runtime")],
-    },
-)
-
-
-def _disk_resources() -> list[dict[str, Any]]:
+def disk_resources() -> list[dict[str, Any]]:
     """Monitor targets are owned by this deployment, not the Home renderer."""
     instance = load()
-    configured = instance.document["dependencies"].get("disk_resources")
-    if configured is None:
-        return deepcopy(list(DISK_RESOURCE_POOL))
+    configured = instance.document["dependencies"].get("disk_resources", [])
     if not isinstance(configured, list):
         raise ValueError("dependencies.disk_resources must be a list")
     resources = []
@@ -518,7 +504,7 @@ def _refresh_gpu_status(server, server_id, records, previous):
 
 
 def _disk_resource_by_id(resource_id: str) -> dict[str, Any] | None:
-    return next((item for item in _disk_resources() if item["resource_id"] == str(resource_id or "").strip()), None)
+    return next((item for item in disk_resources() if item["resource_id"] == str(resource_id or "").strip()), None)
 
 
 def _disk_resource_public(resource: dict[str, Any]) -> dict[str, Any]:
@@ -621,7 +607,7 @@ df -lPT -B1
 def get_physical_disk_capacity(resource_id: str = "", *, ssd_only=False, force_refresh=False) -> dict:
     devices = []
     observed = []
-    for resource in _disk_resources():
+    for resource in disk_resources():
         if resource_id and resource["resource_id"] != resource_id:
             continue
         key = f"disk_status:physical:{resource['resource_id']}"
@@ -1206,7 +1192,7 @@ def get_google_device_status(*, force_refresh: bool = False, device_id: str = ""
 
 def get_local_disk_capacity(*, force_refresh: bool = False, resource_id: str = "") -> dict[str, Any]:
     devices = []
-    for resource in _disk_resources():
+    for resource in disk_resources():
         if resource["kind"] != "local" or (resource_id and resource["resource_id"] != resource_id):
             continue
         snapshot = _collect_disk_status(resource, force=force_refresh)
@@ -1219,7 +1205,7 @@ def get_local_disk_capacity(*, force_refresh: bool = False, resource_id: str = "
 
 def get_disk_resource_status(*, force_refresh: bool = False, resource_id: str = "") -> dict[str, Any]:
     selected = _disk_resource_by_id(resource_id) if resource_id else None
-    resources = [selected] if selected else _disk_resources()
+    resources = [selected] if selected else disk_resources()
     resources = [item for item in resources if item]
     statuses = [
         _collect_disk_status(

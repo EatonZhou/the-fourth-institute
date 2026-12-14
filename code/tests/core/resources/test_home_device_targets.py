@@ -11,9 +11,50 @@ from management_common.instance.manifest import absolute_path
 from management_portal.web.views import agent_status_backend as status, disk_capacity_report
 
 
+@pytest.mark.parametrize("kind", [None, "empty", "local", "ssh"])
+@pytest.mark.parametrize("drive", ["absent", "private", "visible", "offline"])
+def test_home_binds_only_configured_storage(monkeypatch, kind, drive):
+    from management_portal.resources import google_cloud_devices
+    from management_portal.resources.access import ResourceAccessPolicy
+    from management_portal.web import http_portal_pages as pages
+
+    dependencies = {}
+    if kind:
+        target = dict(resource_id="disk1", display_name="Disk", kind=kind, paths=["/disk-fixture"])
+        if kind == "ssh":
+            target.update(ssh_host="remote", ssh_config="/test/ssh")
+        dependencies["disk_resources"] = [] if kind == "empty" else [target]
+    monkeypatch.setattr(status, "load", lambda: SimpleNamespace(
+        document={"dependencies": dependencies}, resolve=absolute_path))
+    monkeypatch.setattr(google_cloud_devices, "settings",
+                        lambda: {} if drive == "absent" else {"drive_device_id": "drive1"})
+    reads = []
+
+    def allowed(self, ids, *, actor):
+        reads.append((ids, actor))
+        if drive == "offline":
+            raise TimeoutError()
+        return set(ids) if drive == "visible" else set()
+
+    monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", allowed)
+    monkeypatch.setattr(status, "_collect_disk_status", lambda *a, **k: pytest.fail("unexpected disk probe"))
+    template = (pages.frontend_assets.ROOT / "web/templates/index.html").read_bytes()
+    result = pages._home_storage(template, "viewer")
+    has_disk = kind in ("local", "ssh")
+    assert (b'storage-resources' in result) == (has_disk or drive == "visible")
+    assert (b'data-home-drive' in result) == (drive == "visible")
+    assert (b'data-home-disks' in result) == has_disk
+    assert (b'homeDiskWarning' in result) == (kind == "local")
+    assert b'/disk-fixture' not in result and b'drive1' not in result
+    assert reads == ([] if drive == "absent" else [(["drive1"], "viewer")])
+    if not has_disk:
+        assert status.get_local_disk_capacity() == {"devices": []}
+        assert status.get_disk_resource_status()["resources"] == []
+
+
 def test_local_home_capacity_matches_df_warning_boundary(monkeypatch):
     targets = [{"kind": "ssh", "resource_id": "remote"}, {"kind": "local", "resource_id": "local"}]
-    monkeypatch.setattr(status, "_disk_resources", lambda: targets)
+    monkeypatch.setattr(status, "disk_resources", lambda: targets)
     monkeypatch.setattr(disk_capacity_report, "DISK_WARN_USED_PERCENT", 85)
     rows = disk_capacity_report.parse_df_output(
         "/dev/a ext4 1000 840 160 84% /data\n/dev/b ext4 2000 1615 285 85% /\n"
@@ -37,7 +78,7 @@ def test_configured_disk_targets_used_by_list_and_lookup(monkeypatch):
     monkeypatch.setattr(status, "_collect_disk_status", lambda resource, **kwargs: {**resource, "status": "ok"})
     assert status.get_disk_resource_status()["resources"][0]["resource_id"] == "remote_disk"
     assert status.get_disk_resource_status(resource_id="remote_disk")["display_name"] == "Remote"
-    status._disk_resources()[0]["paths"].append("/tmp")
+    status.disk_resources()[0]["paths"].append("/tmp")
     assert target["paths"] == ["/", "/home"]
     configuration["dependencies"]["disk_resources"] = []
     assert status.get_disk_resource_status()["resources"] == []
@@ -52,7 +93,7 @@ def test_invalid_disk_targets_rejected(monkeypatch, targets):
     configuration = {"dependencies": {"disk_resources": targets}}
     monkeypatch.setattr(status, "load", lambda: SimpleNamespace(document=configuration, resolve=absolute_path))
     with pytest.raises(ValueError):
-        status._disk_resources()
+        status.disk_resources()
 
 
 def test_remote_disk_missing_config_does_not_use_another_host_config(monkeypatch):
@@ -229,7 +270,7 @@ def test_physical_disk_capacity_returns_loading_then_filters_published_host_samp
         return {"resource_id": "nas", "status": "ok", "filesystems": [{"medium": "SSD"}, {"medium": "HDD"}]}
 
     monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status.json")
-    monkeypatch.setattr(status, "_disk_resources", lambda: [target])
+    monkeypatch.setattr(status, "disk_resources", lambda: [target])
     monkeypatch.setattr(status, "_probe_physical_capacity", probe)
     monkeypatch.setattr(status, "_notify_home_snapshot", lambda kind: published.set())
     try:

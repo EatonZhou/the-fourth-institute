@@ -725,14 +725,12 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
         return agent_status_backend.get_local_disk_capacity(force_refresh=refresh, resource_id=device_id)
     if inv.argument("kind") == "drive_storage":
         from management_portal.resources import google_cloud_devices
-        from management_portal.resources.access import ResourceAccessPolicy
 
         from management_common.principal.principal_core import actor_principal
         from management_portal import permission_system
 
-        config = google_cloud_devices.settings()
-        drive_id = config.get("drive_device_id")
-        if not drive_id or drive_id not in ResourceAccessPolicy().readable_ids([drive_id], actor=inv.caller):
+        drive_id = google_cloud_devices.readable_drive_id(inv.caller)
+        if not drive_id:
             return {"devices": []}
         devices = agent_status_backend.get_google_device_status(force_refresh=refresh, device_id=drive_id, include_transfers=True)
         reports = []

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from management_common.feature_contributions import contributions
 
+import logging
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
@@ -90,8 +91,38 @@ def development_native_views(request, parsed, actor):
     return http_responses._serve_json(request, 200, {"html": template, "entry": views[requested]["module"]})
 
 
+def _home_storage(page: bytes, actor: str) -> bytes:
+    """Bind optional hosts per request, keeping the shared publication free of site data."""
+    from management_portal.resources import google_cloud_devices
+    from management_portal.web.views import agent_status_backend
+
+    try:
+        targets = agent_status_backend.disk_resources()
+    except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning("Home disk configuration unavailable (%s)", type(error).__name__)
+        targets = []
+    warning = b'<div id="homeDiskWarning" role="status" hidden></div>' if any(
+        target["kind"] == "local" for target in targets
+    ) else b""
+    hosts = b""
+    try:
+        drive = google_cloud_devices.readable_drive_id(actor)
+    except Exception as error:
+        # An optional device or a failed permission read must not block Home.
+        logging.getLogger(__name__).warning("Home drive visibility unavailable (%s)", type(error).__name__)
+        drive = None
+    if drive:
+        hosts += b"<div data-home-drive></div>"
+    if targets:
+        hosts += b"<div data-home-disks></div>"
+    if hosts:
+        hosts = b'<section class="homeWorkbenchContentPanel" data-home-component="storage-resources">' + hosts + b"</section>"
+    return page.replace(b"<!-- home-local-capacity -->", warning, 1).replace(b"<!-- home-storage-panel -->", hosts, 1)
+
+
 def home(request, parsed, actor):
-    return http_documents._serve_authenticated_document(request, 200, home_page(frontend_assets.ROOT / "web"))
+    page = _home_storage(home_page(frontend_assets.ROOT / "web"), actor)
+    return http_documents._serve_authenticated_document(request, 200, page)
 
 
 def lineage(request, parsed, actor):

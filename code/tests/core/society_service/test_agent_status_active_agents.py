@@ -462,7 +462,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         resource = {"resource_id": "disk_test", "kind": "local", "paths": ["/"]}
         scheduled = []
         with (
-            mock.patch.object(status_backend, "DISK_RESOURCE_POOL", (resource,)),
+            mock.patch.object(status_backend, "disk_resources", return_value=[resource]),
             mock.patch.object(
                 status_backend,
                 "_refresh_disk_status",
@@ -508,7 +508,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temporary,
             mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
-            mock.patch.object(status_backend, "DISK_RESOURCE_POOL", (resource,)),
+            mock.patch.object(status_backend, "disk_resources", return_value=[resource]),
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([filesystem], "")) as collect_capacity,
             mock.patch.object(status_backend, "_collect_transfer_targets", side_effect=targets),
             mock.patch.object(status_backend, "_disk_triage_deleted_open", return_value=({"kind": "deleted_open_files", "title": "Deleted file"}, "")),
@@ -624,7 +624,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temporary,
             mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
-            mock.patch.object(status_backend, "DISK_RESOURCE_POOL", (slow, fast)),
+            mock.patch.object(status_backend, "disk_resources", return_value=[slow, fast]),
             mock.patch.object(status_backend, "_collect_df_rows", side_effect=capacity),
             mock.patch.object(status_backend, "_collect_transfer_targets", side_effect=targets),
         ):

@@ -21,6 +21,16 @@ def settings() -> dict:
     return read_site_config().get("deployment", {}).get("google_cloud_devices", {})
 
 
+def readable_drive_id(actor: str) -> str | None:
+    """Use the same configured device and visibility for Home and subsequent reads."""
+    from management_portal.resources.access import ResourceAccessPolicy
+
+    drive_id = settings().get("drive_device_id")
+    if drive_id and drive_id in ResourceAccessPolicy().readable_ids([drive_id], actor=actor):
+        return drive_id
+    return None
+
+
 def _executable(key: str) -> str:
     from management_common.instance.manifest import load
     instance = load()

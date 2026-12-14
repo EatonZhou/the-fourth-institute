@@ -6,9 +6,11 @@ const source = fs.readFileSync(process.env.HOME_REFRESH_SOURCE || path.resolve(_
 const declarations = babelParse(source, 'home.js').program.body[0].expression.callee.body.body;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const metrics = [];
-async function scenario(visible, failure = false) {
+async function scenario(visible, failure = false, storage = 'disk') {
   const dom = new JSDOM('<section data-home-component="agent-status">' + ['agent-accounts', 'system-resources', 'storage-resources', 'scheduled-triggered', 'usage-attribution'].map(id => `<div data-home-component="${id}">${id === "storage-resources" ? "<div data-home-disks></div>" : ""}</div>`).join('') + '</section>');
   const document = dom.window.document, calls = [], completed = [];
+  if (storage === 'absent') document.querySelector('[data-home-component="storage-resources"]').remove();
+  if (storage === 'drive') document.querySelector('[data-home-disks]').replaceWith(document.createElement('div'));
   let release;
   const accounts = new Promise(resolve => { release = resolve; });
   const refresh = name => ({start() {}, refresh: async ({force}) => { assert.equal(force, true); calls.push(name); await accounts; completed.push(name); }});
@@ -23,6 +25,7 @@ async function scenario(visible, failure = false) {
     homeController: {isComponentVisible: id => visible.includes(id)},
     ensureAgentStatusRefresh: () => refresh('accounts'), ensureActiveAgentStatusRefresh: () => refresh('active'),
   });
+  if (storage === 'drive') c.driveStatusRefresh = {refresh: async () => { calls.push('drive'); completed.push('drive'); }};
   for (const name of ['loadGpuStatus', 'loadDiskStatus', 'loadScheduledTriggeredStatus']) c[name] = async () => {
     calls.push(name); completed.push(name);
     if (failure) throw new Error('isolated read failure');
@@ -49,7 +52,7 @@ async function scenario(visible, failure = false) {
     release(); await tick(); await tick();
     const expected = [...(visible.includes('agent-accounts') ? ['accounts', 'active'] : []),
       ...(visible.includes('system-resources') ? ['loadGpuStatus'] : []),
-      ...(visible.includes('storage-resources') ? ['loadDiskStatus'] : []),
+      ...(visible.includes('storage-resources') && storage !== 'absent' ? [storage === 'drive' ? 'drive' : 'loadDiskStatus'] : []),
       ...(visible.includes('scheduled-triggered') ? ['loadScheduledTriggeredStatus'] : [])];
     metrics.push({visible, failure, started_before_accounts_release: beforeRelease, completed_before_accounts_release: completedBeforeRelease, final_calls: calls});
     assert.deepEqual(calls, expected, 'each visible owner is read once; hidden owners are not read');
@@ -64,6 +67,8 @@ async function scenario(visible, failure = false) {
   await scenario(['agent-accounts', 'system-resources', 'storage-resources', 'scheduled-triggered']);
   await scenario(['agent-accounts']);
   await scenario(['system-resources', 'storage-resources', 'scheduled-triggered'], true);
+  await scenario(['agent-accounts', 'storage-resources'], false, 'absent');
+  await scenario(['storage-resources'], false, 'drive');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => {
   if (process.env.HOME_REFRESH_METRICS) fs.writeFileSync(process.env.HOME_REFRESH_METRICS, JSON.stringify(metrics, null, 2));
   console.log(JSON.stringify(metrics));

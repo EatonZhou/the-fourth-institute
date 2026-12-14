@@ -32,6 +32,8 @@ const homeRoute = window.PortalHomeComponents.resolveRoute(window.location.searc
 
 // The installed feature supplies its panel host. Its code can wait for visibility.
 const hasPulse = Boolean(document.querySelector('[data-home-component="my-pulse-publish"]'));
+const hasStorage = Boolean(document.querySelector('[data-home-component="storage-resources"]'));
+const resourceTabs = hasStorage ? ["system-resources", "storage-resources"] : ["system-resources"];
 let loadDailyNews;
 let pulsePanel;
 
@@ -89,7 +91,7 @@ function displayDateTime(value) {
 }
 
 function ensureAgentStatusComponentHosts(node) {
-  const required = ["agent-accounts", "system-resources", "storage-resources", "scheduled-triggered", "usage-attribution"];
+  const required = ["agent-accounts", "system-resources", "scheduled-triggered", "usage-attribution"];
   const hosts = Object.fromEntries(required.map(id => [id, node?.querySelector?.(`[data-home-component="${id}"]`)]));
   const missing = required.filter(id => !hosts[id]);
   if (missing.length) {
@@ -147,8 +149,11 @@ function renderAgentStatus(data) {
       ${data?.accounts_refresh_error || data?.accounts_error ? window.PortalI18n.html`<div class="agent-status-error" role="alert" data-account-refresh-error>Agent status unavailable: ${esc(data.accounts_refresh_error || data.accounts_error)}</div>` : ""}
   `;
   componentHosts["system-resources"].innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${gpuResourceHtml(gpu)}</div>${gpuDetailsHtml(gpu)}`;
-  const diskSummary = disk?.resources?.length ? "" : window.PortalI18n.html`<div class="agent-status-resource-line">${diskResourceHtml(disk)}</div>`;
-  componentHosts["storage-resources"].querySelector("[data-home-disks]").innerHTML = diskSummary + diskDetailsHtml(disk);
+  const diskHost = node.querySelector("[data-home-disks]");
+  if (diskHost) {
+    const diskSummary = disk?.resources?.length ? "" : window.PortalI18n.html`<div class="agent-status-resource-line">${diskResourceHtml(disk)}</div>`;
+    diskHost.innerHTML = diskSummary + diskDetailsHtml(disk);
+  }
   renderScheduledTriggeredStatus(componentHosts["scheduled-triggered"]);
   const nextRunboard = componentHosts["agent-accounts"].querySelector("[data-agent-status-runboard]");
   if (currentRunboard && nextRunboard && agentStatusRunboardHtml === runboardHtml) {
@@ -162,7 +167,10 @@ function renderAgentStatus(data) {
       const reads = [];
       if (homeController.isComponentVisible("agent-accounts")) reads.push(loadAgentStatus(true));
       if (homeController.isComponentVisible("system-resources")) reads.push(loadGpuStatus());
-      if (homeController.isComponentVisible("storage-resources")) reads.push(loadDiskStatus(), driveStatusRefresh?.refresh());
+      if ((diskHost || driveStatusRefresh) && homeController.isComponentVisible("storage-resources")) {
+        if (diskHost) reads.push(loadDiskStatus());
+        if (driveStatusRefresh) reads.push(driveStatusRefresh.refresh());
+      }
       if (homeController.isComponentVisible("scheduled-triggered")) reads.push(loadScheduledTriggeredStatus());
       await Promise.allSettled(reads);
     });
@@ -369,7 +377,7 @@ function listen(target, type, listener, signal) {
 function connectHomeShell({ context, signal }) {
   const banner = document.getElementById("homeDiskWarning");
   let devices = [];
-  const capacity = window.PortalRefreshCoordinator.create({
+  const capacity = banner && window.PortalRefreshCoordinator.create({
     key: () => `home-local-disk-capacity:${portalUsername}`,
     ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "disk"),
     pauseWhenHidden: true,
@@ -385,10 +393,10 @@ function connectHomeShell({ context, signal }) {
       portalUsername = username || "anonymous";
       canCreateModelApi = data?.access?.allows?.CreateModelApi === true;
       canRegisterAccount = data?.access?.allows?.RegisterProviderAccount === true;
-      if (data && !signal.aborted) capacity.start();
+      if (data && !signal.aborted) capacity?.start();
       return { username: portalUsername, data };
     });
-  return () => capacity.destroy();
+  return () => capacity?.destroy();
 }
 
 async function connectDailyNews({signal}) {
@@ -455,9 +463,13 @@ function showDriveLogin(node, open) {
 function connectStorageResources({ context, signal }) {
   context.currentUserReady.catch(() => {}).then(() => {
     if (signal.aborted) return;
-    const disk = ensureDiskStatusRefresh();
-    disk.start();
+    const disk = document.querySelector("[data-home-disks]") && ensureDiskStatusRefresh();
+    disk?.start();
     const node = document.querySelector("[data-home-drive]");
+    if (!node) {
+      if (disk) Promise.allSettled([disk.refresh()]);
+      return;
+    }
     driveStatusRefresh = window.PortalRefreshCoordinator.create({
       key: () => `home-drive:${portalUsername}`,
       ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "drive"),
@@ -512,7 +524,7 @@ function connectStorageResources({ context, signal }) {
       }
     }, {signal});
     driveStatusRefresh.start();
-    Promise.allSettled([disk.refresh(), driveStatusRefresh.refresh()]);
+    Promise.allSettled([disk?.refresh(), driveStatusRefresh.refresh()]);
   });
   return () => {
     driveStatusRefresh?.destroy();
@@ -539,7 +551,7 @@ const homeGroupPanels = {
   "agent-status": groupPanels("agent-status", [
     { id: "agent-accounts", order: 10, title: "AI Activity & Accounts", icon: "pulse", source: '[data-home-component="agent-accounts"]', connect: connectAgentStatus },
     { id: "system-resources", order: 20, title: window.PortalI18n.t("GPU"), icon: "server", source: '[data-home-component="system-resources"]', connect: connectSystemResources },
-    { id: "storage-resources", order: 21, title: window.PortalI18n.t("磁盘"), icon: "archive", source: '[data-home-component="storage-resources"]', connect: connectStorageResources },
+    ...(hasStorage ? [{ id: "storage-resources", order: 21, title: window.PortalI18n.t("磁盘"), icon: "archive", source: '[data-home-component="storage-resources"]', connect: connectStorageResources }] : []),
     { id: "scheduled-triggered", order: 30, title: window.PortalI18n.t("定时与自动触发"), icon: "bot", source: '[data-home-component="scheduled-triggered"]', connect: connectScheduledTriggered },
     { id: "usage-attribution", order: 40, title: window.PortalI18n.t("Usage Attribution"), icon: "list", source: '[data-home-component="usage-attribution"]', connect: connectUsageAttribution },
   ]),
@@ -588,7 +600,7 @@ const myPulseLayout = homeSplit("vertical", [
   homeStack(["personal-pulse"]),
 ], [1, 1]);
 const agentStatusLayout = homeSplit("vertical", [
-  homeSplit("horizontal", [homeStack(["agent-accounts"]), homeStack(["system-resources", "storage-resources"])], [3, 2]),
+  homeSplit("horizontal", [homeStack(["agent-accounts"]), homeStack(resourceTabs)], [3, 2]),
   homeSplit("horizontal", [homeStack(["scheduled-triggered"]), homeStack(["usage-attribution"])], [1, 2]),
 ], [1, 1]);
 const agentStatusAccountsUsageLayout = homeSplit("vertical", [
@@ -645,7 +657,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
       toolbarPlacement: "tabs",
       showSingleTabHeader: true,
       panels: groupWorkbenchPanels("agent-status"),
-      defaultTabPeers: { "storage-resources": "system-resources", "system-resources": "storage-resources" },
+      defaultTabPeers: hasStorage ? { "storage-resources": "system-resources", "system-resources": "storage-resources" } : {},
       defaultLayout: agentStatusLayout,
       presets: [
         { id: "overview", name: window.PortalI18n.t("运行概览"), layout: agentStatusLayout },
@@ -688,7 +700,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
               id: "daily-overview",
               name: window.PortalI18n.t("每日概览"),
               layout: homeSplit("vertical", [homeStack(["agent-accounts"]), homeStack(["scheduled-triggered"])], [1, 1]),
-              hidden: ["system-resources", "storage-resources", "usage-attribution"],
+              hidden: [...resourceTabs, "usage-attribution"],
             },
           },
         },
@@ -704,7 +716,7 @@ const homeWorkbench = window.PortalHomeComponents.createWorkbenchComposition({
               id: "accounts-usage",
               name: window.PortalI18n.t("账号与用量"),
               layout: agentStatusAccountsUsageLayout,
-              hidden: ["system-resources", "storage-resources", "scheduled-triggered"],
+              hidden: [...resourceTabs, "scheduled-triggered"],
             },
           },
         },
