@@ -272,7 +272,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       PortalIdentity.peek=()=>({});
       window.PortalInstructionClient={execute};
       const deps=Object.fromEntries(PortalLineageWorkbenchEditors.dependencies.map(key=>[key,()=>{}]));
-      const editors=PortalLineageWorkbenchEditors.createEditors({...deps,state:{chatTarget:{lineage_id:sourceLineageId}},lineageSidebarRoots:new Map()});
+      const editors=PortalLineageWorkbenchEditors.createEditors({...deps,currentNavigation:()=>({lineageId:sourceLineageId,residentId:''}),state:{chatTarget:{lineage_id:sourceLineageId}},lineageSidebarRoots:new Map()});
       PortalWorkbench.registerPanelPackage({type:'workshop-source-fixture',version:1,
         presentation:{title:'HATG source',icon:'network'},sizing:{minWidth:200,minHeight:100},instances:'single',
         capabilities:[],behavior:{canHide:true,canCollapse:true,canMove:true,closable:false},context:{channels:[]},persistence:{schemaVersion:1},

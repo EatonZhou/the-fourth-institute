@@ -24,7 +24,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
             sizing:{minWidth:120,minHeight:100},instances:'single',capabilities:[],
             behavior:{canHide:true,canCollapse:true,canMove:true,closable:false},context:{channels:[]},persistence:{schemaVersion:1},create:({root})=>root});
           const deps=Object.fromEntries(PortalLineageWorkbenchEditors.dependencies.map(key=>[key,()=>{}]));
-          const editors=PortalLineageWorkbenchEditors.createEditors({...deps,state:{chatTarget:{lineage_id:lineageId}},lineageSidebarRoots:new Map()});
+          const editors=PortalLineageWorkbenchEditors.createEditors({...deps,currentNavigation:()=>({lineageId:lineageId,residentId:''}),state:{chatTarget:{lineage_id:lineageId}},lineageSidebarRoots:new Map()});
           window.cards=PortalWorkbench.create({id:query.get('workspace')||'reload-workshop',root:'#reloadWorkbench',
             initialEditors:[{id:'source',type:'reload-source'},editors.workshopEditorDescriptor()],
             defaultLayout:PortalWorkbench.model.stack(['source']),editorTypes:editors.lineageEditorTypes,
