@@ -55,8 +55,8 @@ def _current_traces(connection, agent_ids):
     return traces
 
 
-class RetryInputs:
-    """Read original input envelopes and admission facts on a single retry transaction."""
+class InputFacts:
+    """Read original input envelopes and admission facts on the current admission or retry transaction."""
 
     def __init__(self, connection):
         from management_common.portal.database import portal_database
@@ -71,6 +71,10 @@ class RetryInputs:
         from .execution_lifecycle import _agent_transaction
         with _agent_transaction(self.connection) as agent, self.chat.database.using_connection(agent):
             yield self.chat
+
+    def has_message(self, resident_id, mid):
+        with self._chat() as chat:
+            return bool(chat.chat_message(resident_id, mid) or chat.group_source_message(resident_id, mid))
 
     def chat_message(self, resident_id, mid):
         key = resident_id, mid

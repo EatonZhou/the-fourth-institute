@@ -168,7 +168,7 @@ def existing_resident_delivery(
         repository.validate_message_identity(resident_id, candidate)
     else:
         try:
-            previous_input_state = repository.input_state(resident_id, message_id)
+            previous_input_state = repository.input_status(resident_id, message_id)
         except KeyError:
             previous_input_state = {}
         if str(previous_input_state.get("state") or "") in TERMINAL_STATUSES:
@@ -196,7 +196,7 @@ def existing_resident_delivery(
     if not require_execution_binding:
         return True
     try:
-        input_state = repository.input_state(resident_id, message_id)
+        input_state = repository.input_status(resident_id, message_id)
     except KeyError:
         input_state = {}
     if str(input_state.get("state") or "") in TERMINAL_STATUSES:
@@ -369,14 +369,18 @@ def _resident_message_delivery_result(
 def _save_admission_observations(record: Mapping[str, Any]) -> None:
     """Admission changes only these observations, never identity or Workspace."""
     from .catalog import get_catalog
+
+    observations = (resident_record_domain.record_backend_session_state(record), "last_error" in record, record.get("last_error"))
+
     def write(connection):
         connection.execute("UPDATE residents SET updated_at=%s WHERE resident_id=%s",
                            (record["updated_at"], record["resident_id"]))
-        connection.execute("UPDATE resident_sessions SET session_state=%s WHERE resident_id=%s",
-                           (resident_record_domain.record_backend_session_state(record), record["resident_id"]))
-        if "last_error" in record:
-            connection.execute("UPDATE resident_sessions SET last_error=%s WHERE resident_id=%s",
-                               (record["last_error"], record["resident_id"]))
+        connection.execute("""
+            UPDATE resident_sessions SET session_state=%s,
+                last_error=CASE WHEN %s THEN %s ELSE last_error END
+            WHERE resident_id=%s AND (session_state IS DISTINCT FROM %s OR
+                (%s AND last_error IS DISTINCT FROM %s))
+        """, (*observations, record["resident_id"], *observations))
     get_catalog().state_store.database.write(write)
 
 
@@ -1023,10 +1027,10 @@ def _queue_input(
         answered = _answer_command(request, record, runtime_settings, prepared)
         if answered is not None:
             return answered
-        running, initialization_blocked = _work_ahead(record)
+        running, append_only = _work_ahead(record, message_id if prepared.deferred_delivery else "")
         if not resident_backend.record_session_id(record) and not running:
             return _bootstrap_session(request, record, prepared)
-        return _enqueue(request, record, prepared, runtime_settings, running, initialization_blocked)
+        return _enqueue(request, record, prepared, runtime_settings, running, append_only)
 
 
 def _prepared_input(
@@ -1183,21 +1187,26 @@ def _answer_portal_command(
     return _receipt(request, deferred_delivery=prepared.deferred_delivery)
 
 
-def _work_ahead(record: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    """The Job the input waits behind, and whether the Resident waits for its initialization to recover."""
+def _work_ahead(record: dict[str, Any], message_id: str) -> tuple[dict[str, Any], bool]:
+    """Return the preceding work and whether only its identity is needed for a fresh tail append."""
 
     from . import initialization as resident_initialization
+    from ..state_store import get_lineage_data_store
+
     initialization_blocked = resident_initialization.blocked(record)
+    if message_id and not initialization_blocked:
+        target = get_lineage_data_store().executions.queue_target(record["resident_id"], message_id)
+        if target:
+            return target, True
     running = resident_execution_work.read(record)
-    if not resident_execution_work.is_active(running):
+    if not initialization_blocked and not resident_execution_work.is_active(running):
         running = {"queue": running["queue"]} if running.get("queue") else {}
     if initialization_blocked:
-        running = resident_execution_work.read(record)
         running['queue'] = resident_initialization.waiting_inputs(record, running)
         if not running.get('operation'):
             running = {'queue': running['queue'], 'operation': 'context_fork_create',
                        'outcome': 'failed', 'error': str(record.get('last_error') or '等待初始化恢复')}
-    return running, initialization_blocked
+    return running, False
 
 
 def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared: _PreparedInput) -> dict[str, Any]:
@@ -1232,14 +1241,14 @@ def _enqueue(
     prepared: _PreparedInput,
     runtime_settings: dict[str, Any],
     running: dict[str, Any],
-    initialization_blocked: bool,
+    append_only: bool,
 ) -> dict[str, Any]:
     """Queue the input behind the Job that runs, or start a Job with it."""
 
     now = resident_domain_common.now_iso()
     intake_state = resident_record_domain.resident_intake_state(record)
     user_item = request.with_business_ref(request.user_message(resident_domain_common.record_resident_id(record), prepared.file_references))
-    if existing_resident_delivery(
+    if not append_only and existing_resident_delivery(
         resident_domain_common.record_resident_id(record),
         user_item,
         bound_job=running,
@@ -1247,23 +1256,13 @@ def _enqueue(
     ):
         return _receipt(request, deferred_delivery=prepared.deferred_delivery)
     queue_item = _queue_item(request, record, prepared, runtime_settings, user_item, now)
-    record_message = _user_message_recorder(
-        request.activation,
-        starts_now=not running and not initialization_blocked and intake_state == resident_state.INTAKE_OPEN,
-    )
+    starts_job = not running and intake_state == resident_state.INTAKE_OPEN
     if not prepared.deferred_delivery:
         invariant_locks.defer_until_state_unlock(
             lambda: lineage_message_events.wake_watchers(record, str(user_item.get("message_id") or ""))
         )
-    starts_job = not running and intake_state == resident_state.INTAKE_OPEN
-    if not starts_job:
-        running[resident_state.INTAKE_FIELD] = intake_state
-        queue = resident_execution_work.normalized_queue(running)
-        queue.append(queue_item)
-        running["queue"] = queue
-        running["updated_at"] = now
-        job = running
-    else:
+    job = running
+    if starts_job:
         job = {
             **queue_item,
             "execution_id": f"execution-{secrets.token_hex(12)}",
@@ -1273,10 +1272,15 @@ def _enqueue(
             "queue": [],
         }
         job[resident_state.INTAKE_FIELD] = intake_state
-    with _input_commit(request):
+    elif not append_only:
+        job[resident_state.INTAKE_FIELD] = intake_state
+        job["queue"] = [*resident_execution_work.normalized_queue(job), queue_item]
+        job["updated_at"] = now
+    with _input_commit(request) as connection:
         if prepared.deferred_delivery:
-            resident_execution_work.admit(record, job, user_item)
+            resident_execution_work.admit(connection, record, job, user_item, waiting=queue_item if append_only else None)
         else:
+            record_message = _user_message_recorder(request.activation, starts_now=starts_job)
             record_message(request.resident_id, user_item)
             resident_execution_work.write(record, job)
     if starts_job:
@@ -1301,18 +1305,6 @@ def _queue_item(
         prepared.provider_input,
         prepared.input_media,
     )
-    prompt_seed = {
-        "user_message_id": str(user_item.get("message_id") or ""),
-        "raw_message": request.message,
-        "message": provider_message,
-        "effective_message": provider_message,
-        "actor": request.actor_id,
-        "context_refs": prepared.context_refs,
-        "input_media": prepared.input_media,
-        "runtime_context": request.runtime_context,
-        "additional_skills": request.additional_skills,
-        **resident_runtime_domain.resident_session_prompt_controls(runtime_settings),
-    }
     queue_item = resident_execution_work.new_item(
         user_item,
         request.message,
@@ -1322,9 +1314,14 @@ def _queue_item(
         prompt_cwd=str(prepared.cwd) if prepared.cwd is not None else "",
         input_media=prepared.input_media,
     )
-    queue_item.update(prompt_seed)
-    queue_item["actor"] = request.actor_id
-    queue_item["activation_policy"] = request.activation.name
+    queue_item.update(
+        message=provider_message,
+        actor=request.actor_id,
+        runtime_context=request.runtime_context,
+        additional_skills=request.additional_skills,
+        activation_policy=request.activation.name,
+    )
+    queue_item.update(resident_runtime_domain.resident_session_prompt_controls(runtime_settings))
     if request.lineage_id:
         queue_item["lineage_id"] = str(request.lineage_id).strip()
     return request.with_business_ref(queue_item)
@@ -1463,9 +1460,9 @@ def queue_bootstrap_resident_session(
     commit = (_input_commit(intake_request) if intake_request is not None else
               resident_prepared_input_admission.accepting(resident_domain_common.record_resident_id(record),
                   user_message_id, actor_id, activation_policy=activation_policy))
-    with commit:
+    with commit as connection:
         if delivery_message_id:
-            resident_execution_work.admit(record, job, user_item)
+            resident_execution_work.admit(connection, record, job, user_item)
         else:
             record_message(resident_domain_common.record_resident_id(record), user_item)
             resident_execution_work.write(record, job)

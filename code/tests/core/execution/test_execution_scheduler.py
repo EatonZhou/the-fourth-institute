@@ -1310,9 +1310,10 @@ def test_terminal_retention_preserves_unacknowledged_results() -> None:
         )
 
     # Acknowledged results go after a day; unacknowledged ones after a week.
-    assert scheduler.prune_terminal(
-        older_than_epoch=time.time() - 24 * 60 * 60,
-    ) == 2
+    cutoff = time.time() - 24 * 60 * 60
+    assert scheduler.prune_terminal(older_than_epoch=cutoff, limit=1) == 1
+    assert scheduler.snapshot(max(stale_acknowledged, abandoned_unacknowledged))["status"] == "completed"
+    assert scheduler.prune_terminal(older_than_epoch=cutoff) == 1
     for execution_id in (stale_acknowledged, abandoned_unacknowledged):
         with pytest.raises(KeyError):
             scheduler.snapshot(execution_id)

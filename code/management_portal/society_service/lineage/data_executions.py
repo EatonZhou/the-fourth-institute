@@ -48,6 +48,11 @@ class ResidentExecutions:
             _with_queues(connection,{resident_id:state})
         return {'revision':revision,'state':state}
 
+    def turn_progress(self, resident_id):
+        """One committed turn without joining the request or rebuilding the waiting list."""
+        with self.database.read_current() as connection:
+            return resident_execution_storage.read(connection, [resident_id], content=False).get(resident_id, (0, {}))[1]
+
     def resident_execution_control(self, resident_id):
         from ..runtime_read_models import execution_control_state
         with self.database.read_transaction() as connection:
@@ -158,6 +163,52 @@ class ResidentExecutions:
             "WHERE resident_id=%s AND execution_id=%s AND event_cursor < %s",
             (cursor,resident_id,execution_id,cursor),
         ))
+
+    def queue_target(self, resident_id, message_id):
+        """Only fresh inputs behind an active execution may skip the full ownership check."""
+        from management_common.execution.resident_work import is_active
+        from ..resident.execution_inputs import input_items
+
+        with self.database.read_transaction() as connection:
+            row = connection.execute("""
+                SELECT execution_id, input_message_id, progress_json, event_cursor
+                FROM resident_execution_work WHERE resident_id=%s
+                  AND NOT EXISTS (SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s)
+                  AND NOT EXISTS (SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s)
+                  AND NOT preparation_json ? 'mailbox_members'
+            """, (resident_id, resident_id, message_id, resident_id, message_id)).fetchone()
+            if not row:
+                return None
+            work = resident_execution_storage.unpack(row, content=False)
+            if not is_active(work) or any(i.get("user_message_id") == message_id for i in input_items(work)):
+                return None
+            # An older trace can contain the message even if a local receipt is missing.
+            facts = transaction_facts.InputFacts(connection)
+            if facts.has_message(resident_id, message_id):
+                return None
+            return work
+
+    def append_waiting_input(self, connection, resident_id, execution_id, item):
+        from management_common.execution.resident_work import is_active
+        from ..workflow.scheduled_changes import notify_resident
+
+        # Serialize with whole-queue edits in the same Resident -> work -> Mailbox order.
+        if not connection.execute("SELECT 1 FROM residents WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone():
+            raise KeyError(resident_id)
+        # Cursor advancement is independent. Update only the timestamp and revision,
+        # never replace progress or resubmit the foreground execution.
+        row = connection.execute("""
+            UPDATE resident_execution_work SET revision=nextval('resident_execution_revision'),
+                progress_json=jsonb_set(progress_json, '{updated_at}', to_jsonb(%s::text))
+            WHERE resident_id=%s AND execution_id=%s
+            RETURNING revision, execution_id, progress_json->>'actor' AS actor,
+                      progress_json->>'outcome' AS outcome, progress_json->>'finished_at' AS finished_at
+        """, (item["enqueued_at"], resident_id, execution_id)).fetchone()
+        if not row or not is_active(dict(row)):
+            raise ValueError("Current execution changed during admission")
+        lineage_data_mailbox.append_waiting_input(connection, resident_id, item)
+        notify_resident(connection, resident_id)
+        resident_delivery_storage.enqueue(connection, resident_id, item["user_message_id"], row["revision"], row["actor"] or "")
 
     def put_resident_execution_record(self, resident_id, value, *, return_state=False, delivery_message_id=""):
         payload = deepcopy(dict(value))

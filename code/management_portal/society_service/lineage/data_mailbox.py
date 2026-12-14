@@ -15,6 +15,8 @@ from management_common.database.time import iso_time
 from .data_columns import json_column, now_iso_millis, stored_object
 
 STORED_INPUT_MESSAGE = "input_message_in_mailbox"
+STORED_PLAIN_TEXT = "plain_text_in_mailbox"
+TEXT_FIELDS = ("raw_message", "message", "effective_message")
 
 
 
@@ -41,20 +43,34 @@ def _decode_mailbox_message(raw: object, identity: str) -> dict[str, Any]:
     return message
 
 
-def _item_metadata(row: Any) -> dict[str, Any]:
+def _plain_text(message):
+    parts = message.get("content_parts") if message else None
+    if parts and len(parts) == 1 and parts[0].get("type") == "text":
+        return parts[0].get("text")
+    return None
+
+
+def _item_metadata(row, message):
     item = stored_object(row["item_json"], str(row["message_id"]))
     item.pop("mailbox_held", None)
+    if item.pop(STORED_PLAIN_TEXT, False):
+        text = _plain_text(message)
+        if not isinstance(text, str):
+            raise ValueError("Missing referenced Mailbox text")
+        item.update(dict.fromkeys(TEXT_FIELDS, text))
     return item
 
 
 def _mailbox_item(row: Any) -> dict[str, Any]:
-    item = _item_metadata(row)
+    message = _decode_mailbox_message(row["message_json"], str(row["message_id"]))
+    item = _item_metadata(row, message)
     if item.pop(STORED_INPUT_MESSAGE, False):
-        item["input_message"] = _decode_mailbox_message(row["message_json"], str(row["message_id"]))
+        item["input_message"] = message
     return item
 
 
 def _mailbox_row(row: Any) -> dict[str, Any]:
+    message = _decode_mailbox_message(row["message_json"], str(row["message_id"]))
     return {
         "resident_id": str(row["resident_id"]),
         "message_id": str(row["message_id"]),
@@ -64,8 +80,8 @@ def _mailbox_row(row: Any) -> dict[str, Any]:
         "author_id": str(row["author_id"]),
         "accepted_at": iso_time(row["accepted_at"]),
         "updated_at": iso_time(row["updated_at"]),
-        "message": _decode_mailbox_message(row["message_json"], str(row["message_id"])),
-        "item": _item_metadata(row),
+        "message": message,
+        "item": _item_metadata(row, message),
     }
 
 
@@ -105,6 +121,41 @@ def mailbox_queues(connection: Any, resident_ids: list[str]) -> dict[str, list[d
     return queues
 
 
+def _queue_metadata(item, stored):
+    """Reference the accepted envelope when it exactly matches the scheduling input."""
+    item = dict(item)
+    item.pop("mailbox_held", None)
+    if stored and item.get("input_message") == stored:
+        item.pop("input_message")
+        item[STORED_INPUT_MESSAGE] = True
+    # Never infer prompt equality for quotes, transformed media or requeues.
+    text = _plain_text(stored)
+    if isinstance(text, str) and all(item.get(k) == text for k in TEXT_FIELDS):
+        for key in TEXT_FIELDS:
+            del item[key]
+        item[STORED_PLAIN_TEXT] = True
+    return item
+
+
+def append_waiting_input(connection, resident_id, item):
+    """Place just the newly accepted message at the tail, under the Resident row lock."""
+    message_id = item["user_message_id"]
+    row = connection.execute(
+        "SELECT message_json FROM resident_mailbox WHERE resident_id=%s AND message_id=%s "
+        "AND place='pending' AND group_id='' FOR UPDATE", (resident_id, message_id),
+    ).fetchone()
+    if not row or item.get("mailbox_members"):
+        raise ValueError("Expected a newly accepted single input")
+    stored = _decode_mailbox_message(row["message_json"], message_id)
+    connection.execute("""
+        UPDATE resident_mailbox SET place='queue', position=(
+            SELECT coalesce(max(position), -1) + 1 FROM resident_mailbox
+            WHERE resident_id=%s AND place='queue' AND group_id=''
+        ), updated_at=%s, item_json=%s
+        WHERE resident_id=%s AND message_id=%s
+    """, (resident_id, now_iso_millis(), json_column(_queue_metadata(item, stored)), resident_id, message_id))
+
+
 def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admitted=()) -> None:
     """Make the Mailbox's queue and group rows the Job's queue.
 
@@ -118,14 +169,14 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admi
     for index, raw in enumerate(queue if isinstance(queue, list) else []):
         if not isinstance(raw, Mapping):
             raise ValueError("Resident Queue items must be objects")
-        item = deepcopy(dict(raw))
+        item = dict(raw)
         members = item.pop("mailbox_members", None) or []
         message_id = str(item.get("user_message_id") or "").strip()
         if not message_id:
             raise ValueError("Resident Queue item requires user_message_id")
         desired.append((message_id, "queue", index, "", item))
         for position, member in enumerate(members):
-            member_item = deepcopy(dict(member))
+            member_item = dict(member)
             member_id = str(member_item.get("user_message_id") or "").strip()
             if not member_id:
                 raise ValueError("Mailbox group member requires user_message_id")
@@ -139,15 +190,12 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admi
     }
     values = []
     for message_id, place, position, group_id, item in desired:
-        item.pop("mailbox_held", None)
         row = existing.get(message_id)
         stored = _decode_mailbox_message(row["message_json"], message_id) if row is not None else None
         message = item.get("input_message")
         if not _real_message(stored):
             stored = deepcopy(dict(message)) if _real_message(message) else {}
-        if stored and message == stored:
-            item.pop("input_message", None)
-            item[STORED_INPUT_MESSAGE] = True
+        item = _queue_metadata(item, stored)
         values.append((
             resident_id, message_id, place, position, group_id,
             str(stored.get("author_id") or item.get("actor") or ""),

@@ -8,7 +8,6 @@ from management_common.runtime_configuration import configuration
 
 import threading
 import logging
-from collections.abc import Iterable, Mapping
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
 
@@ -75,6 +74,22 @@ class SearchStore:
             rows = connection.execute(storage.select_rows()+" WHERE j.surface=ANY(%s) ORDER BY (t.payload->>'search_created_at')::timestamptz,j.search_id", (list(self.surfaces),))
             return [storage.decode(row) for row in rows]
 
+    def recent(self, surface, *, project, limit):
+        """Select just the page, keeping load() order for equal update seconds."""
+        if surface not in self.surfaces:
+            raise ValueError("Search belongs to another surface")
+        where = " WHERE j.surface=%s"
+        args = [surface]
+        if project is not None:
+            where += " AND j.project=%s"
+            args.append(project)
+        with self._read() as connection:
+            rows = connection.execute(storage.select_rows() + where + """
+                ORDER BY date_trunc('second',t.updated_at) DESC,
+                         (t.payload->>'search_created_at')::timestamptz,j.search_id
+                LIMIT %s""", (*args, limit))
+            return [storage.decode(row) for row in rows]
+
     def _read(self):
         connection = getattr(self._local, 'connection', None)
         return nullcontext(connection) if connection is not None else database().read()
@@ -117,6 +132,34 @@ class SearchStore:
             _clear_run_inputs(connection, targets)
         self._local.changed.update([*identifiers, *targets])
 
+    def progress(self, run, fields, *, message_id):
+        changed = storage.progress(self._local.connection, run, fields, message_id=message_id)
+        if changed:
+            self._local.changed.add(run.search_id)
+        return changed
+
+    def _trim(self, connection):
+        if self.limit is None:
+            return []
+        surfaces = list(self.surfaces)
+        # Avoid visiting every frozen task payload when there is no overflow.
+        if not connection.execute("SELECT 1 FROM jobs WHERE surface=ANY(%s) OFFSET %s LIMIT 1",
+                                  (surfaces, self.limit)).fetchone():
+            return []
+        # An in-flight run may outlive the history window. Defer its removal
+        # until a terminal write or a later admission, including after restart.
+        return connection.execute(f"""
+            DELETE FROM jobs WHERE search_id IN (
+                SELECT search_id FROM (
+                    SELECT j.search_id,t.state FROM jobs j JOIN {storage.table()} t
+                        ON t.task_id=j.current_task_id AND t.kind=%s
+                    WHERE j.surface=ANY(%s)
+                    ORDER BY (t.payload->>'search_created_at')::timestamptz DESC NULLS LAST,j.search_id DESC
+                    OFFSET %s
+                ) overflow WHERE state=ANY(%s)
+            ) RETURNING search_id,current_task_id""",
+            (storage.KIND, surfaces, self.limit, list(task_store.FINAL_STATES))).fetchall()
+
     def save(self, job, *, require_active=False):
         """Write one search under the store lock, preserving unrelated rows."""
         connection = getattr(self._local, 'connection', None)
@@ -124,11 +167,7 @@ class SearchStore:
             raise RuntimeError(f'{self.surface} must be locked before it is written')
         record = self._record(job)
         storage.save(connection, record, require_active=require_active)
-        removed = [] if self.limit is None else connection.execute(f"""DELETE FROM jobs WHERE search_id IN
-            (SELECT j.search_id FROM jobs j JOIN {storage.table()} t ON t.task_id=j.current_task_id AND t.kind='semantic-search'
-             WHERE j.surface=ANY(%s) ORDER BY (t.payload->>'search_created_at')::timestamptz DESC NULLS LAST,j.search_id DESC OFFSET %s) RETURNING search_id,current_task_id""",
-            (list(self.surfaces), self.limit)).fetchall()
-        self._changed([record['search_id']], removed)
+        self._changed([record['search_id']], self._trim(connection))
 
     def remove(self, job, actor):
         from management_common.state import deletions
@@ -149,14 +188,14 @@ class SearchStore:
         connection = getattr(self._local, 'connection', None)
         if connection is None:
             raise RuntimeError(f'{self.surface} must be locked before it is written')
-        kept = list(jobs) if self.limit is None else list(jobs)[-self.limit:]
-        identifiers = [job['search_id'] for job in kept]
+        records = list(jobs)
+        identifiers = [job['search_id'] for job in records]
         if len(set(identifiers)) != len(identifiers):
             raise ValueError('Duplicate search identity')
         removed = connection.execute('DELETE FROM jobs WHERE surface=ANY(%s) AND NOT(search_id=ANY(%s)) RETURNING search_id,current_task_id', (list(self.surfaces), identifiers)).fetchall()
-        for original in kept:
+        for original in records:
             storage.save(connection, self._record(original))
-        self._changed(identifiers, [*removed, *((key, "") for key in dropped_search_ids(jobs, kept) - {row[0] for row in removed})])
+        self._changed(identifiers, [*removed, *self._trim(connection)])
 
 
 PAPER_SEARCHES = SearchStore('paper', limit=None)
@@ -256,11 +295,6 @@ def _clear_run_inputs(connection, subjects):
         cancelled_at=task_store.NOW, values={"next_attempt_at": task_store.WAKE}, remove=removed)
     remaining = task_store.Match(subjects=subjects, present=("payload", "input"), states=task_store.FINAL_STATES)
     task_store.record(connection, storage.KIND, match=remaining, remove=removed)
-
-
-def dropped_search_ids(before: Iterable[Mapping], after: Iterable[Mapping]) -> set[str]:
-    kept = {str(job.get('search_id') or '') for job in after}
-    return {str(job.get('search_id') or '') for job in before} - kept - {''}
 
 
 def invocation_state(conn, actor, surface, search_id, *, lock=False):

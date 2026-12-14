@@ -223,6 +223,11 @@ def read_many(
     return get_lineage_data_store().resident_execution_records(resident_ids, content=content)
 
 
+def turn_progress(resident_id: str) -> dict[str, Any]:
+    identity_contract.validate_id(resident_id, "resident")
+    return get_lineage_data_store().executions.turn_progress(resident_id)
+
+
 def read_control(resident_id: str) -> dict[str, Any]:
     identity_contract.validate_id(resident_id, "resident")
     return get_lineage_data_store().resident_execution_control(resident_id)
@@ -889,7 +894,7 @@ def write(
     snapshot: Mapping[str, Any] | None = None,
     delivery_message_id: str = "",
 ) -> None:
-    previous = read(record)
+    previous = turn_progress(resident_lineage.resident_id(record))
     if (not job.get("execution_id") and not job.get("operation") and job.get("queue")
             and job.get("intake_state") != resident_state.INTAKE_CLOSED
             and record.get("intake_open") is not False):
@@ -940,8 +945,12 @@ def write(
     if delivery_message_id:
         # The durable outbox owns the slow effects. A missed wake is recovered
         # by the coordinator scan; the caller only waits for the commit.
-        from ..lifecycle import wake_execution_binding
-        invariant_locks.defer_until_state_unlock(lambda: wake_execution_binding(resident_lineage.resident_id(record)))
+        _wake_after_admission(resident_lineage.resident_id(record))
+
+
+def _wake_after_admission(resident_id):
+    from ..lifecycle import wake_execution_binding
+    invariant_locks.defer_until_state_unlock(lambda: wake_execution_binding(resident_id))
 
 
 def _confirm_state_publication(record, job, revision, snapshot, task_id):
@@ -961,15 +970,20 @@ def _confirm_state_publication(record, job, revision, snapshot, task_id):
     tasks.after_commit(lambda: tasks.run_inline(tasks.DELIVERY, task_id, project))
 
 
-def admit(record: Mapping[str, object], job: dict[str, Any], message: Mapping[str, Any]) -> None:
-    """Commit immutable input, execution/queue state and publication intent together."""
-    from .conversation_stream import get_repository
+def admit(connection, record, job, message, *, waiting=None) -> None:
+    """Inside the admission locks and transaction, use the same connection for Execution facts."""
+    from management_portal.execution.transaction_facts import InputFacts
+    from .conversation_stream import ResidentConversationRepository
+
     resident_id = resident_lineage.resident_id(record)
-    def commit():
-        get_repository().accept_user_message(resident_id, message)
+    store = get_lineage_data_store()
+    repository = ResidentConversationRepository(store, InputFacts(connection))
+    repository.accept_user_message(resident_id, message)
+    if waiting is None:
         write(record, job, delivery_message_id=str(message["message_id"]))
-    with invariant_locks.resident_conversation_lock(resident_id):
-        get_lineage_data_store().transaction(commit)
+    else:
+        store.executions.append_waiting_input(connection, resident_id, job["execution_id"], waiting)
+        _wake_after_admission(resident_id)
 
 
 def advance_execution_event_cursor(

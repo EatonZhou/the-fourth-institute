@@ -297,6 +297,7 @@ async function checkFavoriteSelection(browser, origin) {
   const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
   const rootReads = [], residentReads = [];
   const openingReads = [], sent = [];
+  let catalogReads = 0;
   let readOnly = false;
   let assistant = null;
   let navigationGate, conversationGate;
@@ -326,6 +327,7 @@ async function checkFavoriteSelection(browser, origin) {
           await recommendation;
           result = {};
           break;
+        case 'ListTemplates': catalogReads++; result = {templates:[]}; break;
         case 'GetResidentSidebar':
           result = {ready:true, residents, lineages, principal_hierarchy:{
             projects:[{project_id:"project_cccccccccccc",title:"Search fixture",lineages:[lineages[1]]}], user_residents:[]}}; break;
@@ -509,6 +511,14 @@ async function checkFavoriteSelection(browser, origin) {
       }
     }
     const [first, second] = residents;
+    async function changeTemplates() {
+      const reply = page.waitForResponse(response => response.url().endsWith('/api/instructions/execute')
+        && response.request().postDataJSON()?.instruction === 'ListTemplates', {timeout:5000});
+      await page.evaluate(() => dispatchEvent(new CustomEvent('portal:templates-changed')));
+      await reply;
+    }
+    await changeTemplates();
+    const beforeSwitch = catalogReads;
     for (const resident of [second, first]) {
       await showList();
       await list.locator(`[data-lineage-open="${resident.lineage_id}"]`).click({timeout:5000});
@@ -519,6 +529,9 @@ async function checkFavoriteSelection(browser, origin) {
       }
       await list.locator(`[data-lineage-card="${resident.lineage_id}"] .principalLineageCard.is-active`).waitFor({state:'attached'});
     }
+    assert.equal(catalogReads, beforeSwitch, 'switching graphs must reuse the same fresh template catalog');
+    await changeTemplates();
+    assert.equal(catalogReads, beforeSwitch + 1, 'catalog events bypass switch reuse, including empty catalogs');
     await page.reload();
     await check(first, first.lineage_id, true);
     await headerStar.click();

@@ -57,6 +57,8 @@ from management_portal.execution.event_projection import (
 
 
 TERMINAL_EXECUTION_RETENTION_SECONDS = 24 * 60 * 60
+TERMINAL_CLEANUP_INTERVAL_SECONDS = 60
+TERMINAL_CLEANUP_BATCH = 512
 EXECUTION_MAINTENANCE_INTERVAL_SECONDS = 5.0
 # Turns a Provider takes on its own are counted from its own records
 # (``AgentProvider.self_started_usage``, e.g. Claude Code's transcripts).
@@ -223,6 +225,7 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
             float(maintenance_interval_seconds),
         )
         self._next_maintenance_at = time.monotonic()
+        self._next_terminal_cleanup = self._next_artifact_cleanup = self._next_account_history_cleanup = None
         self.started = threading.Event()
         self._closing = threading.Event()
         self._maintenance_thread = None
@@ -283,16 +286,11 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                     LOGGER.exception("Self-started %s usage could not be counted", definition.label)
 
     def run_maintenance(self) -> dict[str, int]:
-        # Finished work reaches its canonical execution before old terminal
-        # executions are deleted (the first maintenance runs at start, after
-        # any downtime); the last pass projects what maintenance finished.
-        self._reconcile_terminal_agent_data()
-        self.scheduler.prune_terminal(
-            older_than_epoch=(
-                time.time() - TERMINAL_EXECUTION_RETENTION_SECONDS
-            )
-        )
         result = self.scheduler.maintain()
+        # Include work just recovered by maintain(). Never prune if projection
+        # failed, including the first pass after downtime.
+        self._reconcile_terminal_agent_data()
+        self._maintain_history(result)
         if time.monotonic() >= getattr(self, '_next_provider_activation_check', 0):
             from .providers.activation import RECONCILE_SECONDS
             self._next_provider_activation_check = time.monotonic() + RECONCILE_SECONDS
@@ -301,30 +299,6 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                 resume_pending_activation()
             except Exception:
                 LOGGER.exception('Could not resume pending provider activation')
-        if time.monotonic() >= getattr(self, '_next_artifact_cleanup', 0):
-            from .harness.retention import maintain
-            try:
-                if time.monotonic() >= self._recheck_artifact_references_at:
-                    self._referenced_artifacts.clear()
-                    self._recheck_artifact_references_at = time.monotonic() + 24 * 3600
-                cleanup = maintain(self.agent_data, self._referenced_artifacts)
-                # One count line per pass, also when nothing expired or every
-                # expired file is still referenced.
-                LOGGER.info("Harness artifact retention %s", cleanup)
-                result["harness_artifacts_removed"] = cleanup.removed
-                result["harness_artifact_bytes_removed"] = cleanup.removed_bytes
-                self._next_artifact_cleanup = time.monotonic() + (3600 if cleanup.stopped == "complete" else 60)
-            except Exception:
-                self._next_artifact_cleanup = time.monotonic() + 300
-                LOGGER.exception("Expired Harness artifact cleanup failed")
-        if time.monotonic() >= getattr(self, '_next_account_history_cleanup', 0):
-            from .accounts.observation_store import AccountObservationStore
-            try:
-                backlog = AccountObservationStore().prune_history(now=time.time())
-                self._next_account_history_cleanup = time.monotonic() + (60 if backlog else 3600)
-            except Exception:
-                self._next_account_history_cleanup = time.monotonic() + 300
-                LOGGER.exception("Account observation history cleanup failed")
         if time.monotonic() >= getattr(self, '_next_backend_reconcile_at', 0):
             # Accounts and model APIs registered before they had a resource identity,
             # or changed while a write to the resource registry failed, get their AI backend here.
@@ -343,8 +317,52 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
             except Exception:
                 self._next_permission_cleanup_at = time.monotonic() + 300
                 LOGGER.exception('Expired temporary credential cleanup failed')
-        self._reconcile_terminal_agent_data()
         return result
+
+    def _maintain_history(self, result: dict[str, int]) -> None:
+        # Reserve the first successful tick for recovery, even after slow
+        # startup. Run only the oldest due scan per tick after a pause.
+        now = time.monotonic()
+        if self._next_terminal_cleanup is None:
+            self._next_terminal_cleanup = self._next_artifact_cleanup = self._next_account_history_cleanup = now
+            return
+        due = min(self._next_terminal_cleanup, self._next_artifact_cleanup, self._next_account_history_cleanup)
+        if now < due:
+            return
+        if due == self._next_terminal_cleanup:
+            delay = TERMINAL_CLEANUP_INTERVAL_SECONDS
+            try:
+                removed = self.scheduler.prune_terminal(
+                    older_than_epoch=time.time() - TERMINAL_EXECUTION_RETENTION_SECONDS,
+                    limit=TERMINAL_CLEANUP_BATCH,
+                )
+                if removed == TERMINAL_CLEANUP_BATCH:
+                    delay = self._maintenance_interval_seconds
+            except Exception:
+                LOGGER.exception("Terminal execution history cleanup failed")
+            self._next_terminal_cleanup = time.monotonic() + delay
+        elif due == self._next_artifact_cleanup:
+            from .harness.retention import maintain
+            try:
+                if now >= self._recheck_artifact_references_at:
+                    self._referenced_artifacts.clear()
+                    self._recheck_artifact_references_at = now + 24 * 3600
+                cleanup = maintain(self.agent_data, self._referenced_artifacts)
+                LOGGER.info("Harness artifact retention %s", cleanup)
+                result["harness_artifacts_removed"] = cleanup.removed
+                result["harness_artifact_bytes_removed"] = cleanup.removed_bytes
+                self._next_artifact_cleanup = time.monotonic() + (3600 if cleanup.stopped == "complete" else 60)
+            except Exception:
+                self._next_artifact_cleanup = time.monotonic() + 300
+                LOGGER.exception("Expired Harness artifact cleanup failed")
+        else:
+            from .accounts.observation_store import AccountObservationStore
+            try:
+                backlog = AccountObservationStore().prune_history(now=time.time())
+                self._next_account_history_cleanup = time.monotonic() + (60 if backlog else 3600)
+            except Exception:
+                self._next_account_history_cleanup = time.monotonic() + 300
+                LOGGER.exception("Account observation history cleanup failed")
 
     def service_actions(self) -> None:
         if self._closing.is_set() or (self._maintenance_thread is not None and self._maintenance_thread.is_alive()):
@@ -439,14 +457,21 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         )
 
     def _reconcile_terminal_agent_data(self) -> None:
-        for canonical in self.agent_data.running_executions():
-            clean_execution_id = str(
-                canonical.get("execution_id") or ""
-            ).strip()
-            if not clean_execution_id:
+        running = {
+            str(row["execution_id"]).strip(): row["actor_ref"]
+            for row in self.agent_data.running_executions() if row.get("execution_id")
+        }
+        if not running:
+            return
+        # The common case needs no result, request, or event history. A
+        # terminal candidate still gets its authoritative snapshot and CAS.
+        states = self.scheduler.states(running)
+        for clean_execution_id in running:
+            state = states.get(clean_execution_id)
+            if state is not None and state["status"] not in TERMINAL_STATUSES:
                 continue
             try:
-                snapshot = self.scheduler.snapshot(clean_execution_id)
+                snapshot = self.scheduler.snapshot(clean_execution_id, include_events=False)
             except KeyError:
                 continue
             status = str(snapshot.get("status") or "").strip()

@@ -71,11 +71,17 @@ export const LineageTemplatesShelf = (() => {
     return entry.promise;
   }
   function publishCatalog() { subscribers.forEach(subscriber => subscriber.receive(catalog)); }
-  function refreshCatalog() {
+  // A rapid Lineage switch keeps the same actor's shelf. Focus, identity,
+  // a template change and explicit editor loads always check the catalog.
+  const SWITCH_REUSE_MS = 5000;
+  function refreshCatalog({lineageSwitch = false} = {}) {
     if (pending) return pending;
     const reader = subscribers.values().next().value;
     if (!reader) return Promise.resolve();
     const owner = epoch, user = catalogUser();
+    if (lineageSwitch && user && catalog.user === user && catalog.owner === owner
+        && performance.now() - catalog.loadedAt < SWITCH_REUSE_MS) return Promise.resolve();
+    catalog.loadedAt = -Infinity;
     const task = reader.request('ListTemplates', {}).then(result => {
       if (epoch !== owner || catalogUser() !== user) return;
       const items=result.templates || [];
@@ -83,7 +89,8 @@ export const LineageTemplatesShelf = (() => {
       if(items.length!==revisions.size || items.some(item=>!revisions.has(item.template_id)||revisions.get(item.template_id)!==item.version)){
         projections.clear();
       }
-      catalog = {templates:items, kinds:result.kinds || []}; publishCatalog();
+      catalog = {templates:items, kinds:result.kinds || [], user, owner, loadedAt:performance.now()};
+      publishCatalog();
     }).finally(() => { if (pending === task) pending = null; });
     pending = task; return task;
   }
@@ -183,8 +190,8 @@ export const LineageTemplatesShelf = (() => {
         }).catch(()=>{}); // The title and the card action are still available.
       }
     }
-    function load() {
-      return refreshCatalog();
+    function load(options) {
+      return refreshCatalog(options);
     }
     function unsupported(item) {
       return `${t(item.title)} · ${t('请拖到支持的目标')}：${item.targets.map(kind => targetLabels()[kind]).join(' / ')}`;

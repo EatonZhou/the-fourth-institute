@@ -67,7 +67,9 @@ def collect_artifacts(agent_data, root: Path, *, retention: float, now: float | 
                 stats.referenced += len(references)
                 stats.candidates += len(unreferenced)
                 stats.candidate_bytes += sum(sizes[handle] for handle in unreferenced)
-                remaining = limit - len(candidates)
+                # Referenced files cost a lookup too. The next pass skips
+                # confirmed references and rechecks every unlinked candidate.
+                remaining = limit - stats.examined
                 if not remaining:
                     stats.stopped = "limit"
                     break

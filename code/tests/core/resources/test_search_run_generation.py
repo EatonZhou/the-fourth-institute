@@ -233,3 +233,97 @@ def test_run_writes_require_active_uncancelled_task_and_creator(jobs):
     with pytest.raises(SearchRunSuperseded):
         semantic_search_jobs.SearchRun.from_job(job).begin()
     assert jobs.getter(search)["progress"] == 0
+
+
+def test_pending_replay_preserves_position_and_checks_lease(jobs, monkeypatch):
+    """同一观察重试不重复写回或通知，旧租约连相同进度也不能发布。"""
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.resources import semantic_search_store as storage
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+
+    job = new_job(jobs)
+    search = job["search_id"]
+    run = semantic_search_jobs.SearchRun.from_job(job)
+    with storage.database().transaction() as connection:
+        claim = tasks.claim_one(connection, "observer", KIND, task_id(search, 1),
+                                owner_service="SocietyService", lease_seconds=60)
+    notify = Mock()
+    monkeypatch.setattr(storage, "_notify", notify)
+    publish = semantic_search_jobs.publish_projection_change
+    with attempt_scope(claim):
+        run.begin()
+        run.batch_progress("second", 1, 3, waiting=True)
+        before = jobs.getter(search)
+        notify.reset_mock()
+        publish.reset_mock()
+        run.begin()
+        run.batch_progress("first", 0, 3)
+        run.batch_progress("second", 1, 3)
+        run.batch_progress("second", 1, 3, waiting=True)
+        assert jobs.getter(search) == before
+        notify.assert_not_called()
+        publish.assert_not_called()
+        run.batch_progress("third", 2, 3)
+        assert jobs.getter(search)["message_id"] == "third"
+        assert not jobs.getter(search)["observation_pending"]
+        notify.assert_called_once_with({search})
+        publish.assert_called_once()
+        with storage.database().transaction() as connection:
+            assert tasks.finish(connection, claim, delay=1)
+        with pytest.raises(SearchRunSuperseded):
+            run.batch_progress("third", 2, 3)
+
+
+def test_history_pressure_preserves_recoverable_search_and_frozen_input(jobs, monkeypatch):
+    """历史超过上限时保留在途任务和输入，终态才允许连同输入一起回收。"""
+    from management_common.tasks import store as tasks
+    from management_portal.resources import semantic_search_store as storage
+    from management_portal.resources.semantic_search_storage import KIND, task_id
+
+    store = semantic_search_jobs.surface(jobs.surface).store
+    monkeypatch.setattr(store, "limit", 1)
+    first = new_job(jobs)
+    sid = first["search_id"]
+    snapshot = semantic_search_jobs.execution_input(first, lambda: [], lambda *_: ["original"])
+    with store.locked():
+        store.save({**first, "search_id": "search_ffffffffffff", "created_at": first["created_at"] + 1})
+    assert jobs.getter(sid)["status"] == "queued"
+    with store.locked():
+        store.write(store.load())
+    assert storage.stored_run_input(sid) == snapshot
+    with storage.database().read() as connection:
+        current = tasks.read_task(connection, KIND, task_id(sid, 1))
+        assert current["state"] == "queued" and current["cancel_requested_at"] is None
+    jobs.setter(sid, {"status": "done"})
+    assert jobs.getter(sid) is None
+    with storage.database().read() as connection:
+        history = tasks.read_task(connection, KIND, task_id(sid, 1))
+        assert history["state"] == "succeeded" and "input" not in history["payload"]
+    assert jobs.getter("search_ffffffffffff")["status"] == "queued"
+
+
+def test_recent_page_filters_before_limiting_and_keeps_equal_second_order(monkeypatch):
+    """任务列表先按页面或工程筛选，再按更新时间取前 80 条，同秒仍按原创建顺序。"""
+    from management_portal.resources import semantic_search_store as storage
+    from management_portal.resources.semantic_search_storage import table, KIND
+
+    monkeypatch.setattr(storage, "_notify", Mock())
+    store = storage.KNOWLEDGE_SEARCHES
+    records = [{"search_id": f"search_{n:012x}", "surface": "repo" if n < 84 else "skill",
+                "created_at": 1700000000 + n, "results": [{"resource_id": str(n)}]}
+               for n in range(92)]
+    with store.locked():
+        store.write(reversed(records))
+    with storage.database().transaction() as connection:
+        connection.execute(f"""UPDATE {table()} SET updated_at='2026-12-01'::timestamptz +
+                              CASE WHEN subject=%s THEN interval '1 second' ELSE interval '0' END
+                              WHERE kind=%s""", (records[82]["search_id"], KIND))
+    results = semantic_search_jobs.list_searches("repo")["searches"]
+    assert [item["search_id"] for item in results] == [records[i]["search_id"] for i in (82, *range(79))]
+    assert results[0]["results"] == records[82]["results"]
+    board = storage.BOARD_SEARCHES
+    with board.locked():
+        board.write([{**job, "surface": "wall", "search_id": f"search_{n + 100:012x}",
+                      "project": "one" if n < 3 else "two"} for n, job in enumerate(records)])
+    assert [item["project"] for item in board.recent("wall", project="one", limit=80)] == ["one"] * 3

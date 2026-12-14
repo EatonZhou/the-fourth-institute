@@ -257,12 +257,12 @@ def _restore_round(resident_id, organizer, message_id, portal_reason, automatic,
     from . import access as resident_access, domain_common as resident_domain_common, record_domain as resident_record_domain
     from . import backend as resident_backend
 
-    from management_portal.execution.transaction_facts import RetryInputs
+    from management_portal.execution.transaction_facts import InputFacts
     store = get_lineage_data_store()
     with (resident_record_domain.state_lock(resident_id),
           invariant_locks.resident_conversation_lock(resident_id),
           store.database.transaction() as connection):
-        repository = resident_conversation_stream.ResidentConversationRepository(store, RetryInputs(connection))
+        repository = resident_conversation_stream.ResidentConversationRepository(store, InputFacts(connection))
         now = resident_domain_common.now_iso()
         record = resident_record_domain.find_resident(resident_id)
         if not record:

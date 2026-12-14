@@ -26,8 +26,11 @@ def lock(c, kind, key):
 def current(c, kind, key, *, writing=False):
     if writing:
         lock(c, kind, key)
+    # Include the leading column of the active-task index. A long-lived
+    # subject can have arbitrarily many completed tasks with this key.
     return c.execute(
-        f"SELECT * FROM {table()} WHERE kind=%s AND subject=%s AND payload->'key'=%s::jsonb "
+        f"SELECT * FROM {table()} WHERE owner_service='SocietyService' AND kind=%s "
+        "AND subject=%s AND payload->'key'=%s::jsonb "
         f"AND state IN {ACTIVE}" + (" FOR UPDATE" if writing else ""),
         (kind, key[0], canonical_json(list(key))),
     ).fetchone()

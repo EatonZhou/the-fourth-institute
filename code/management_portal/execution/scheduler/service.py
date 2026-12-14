@@ -230,10 +230,12 @@ class Scheduler:
         *,
         older_than_epoch: float,
         unacknowledged_older_than_epoch: float | None = None,
+        limit: int | None = None,
     ) -> int:
         return self.queue.prune_terminal(
             older_than_epoch=older_than_epoch,
             unacknowledged_older_than_epoch=unacknowledged_older_than_epoch,
+            limit=limit,
         )
 
     # Workers

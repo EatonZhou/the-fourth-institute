@@ -7020,6 +7020,7 @@ modules:
   - tests/features/test_framework/test_article_position_browser.py
   - tests/features/test_framework/test_catalog_from_code.py
   - tests/features/test_framework/test_catalog_isolation.py
+  - tests/features/test_framework/test_catalog_index_refresh.py
   - tests/features/test_framework/test_catalog_source_work.py
   - tests/features/test_framework/test_chat_local_image_preview.py
   - tests/features/test_framework/test_creation_run_cleanup.py
@@ -8083,7 +8084,7 @@ protocols:
   - decision_edc470e09f5a
   - decision_c616d197abbb
   - decision_1e2eb869bc10
-  description: Lineage 负责业务输入、轮次及 Resident 操作授权。Execution 负责请求、租约、模型执行及恢复；签名 RPC 将 Fork 选择、初始会话提升、上下文重置和 ConversationHistory 只读查询交给 AgentData 属主。初始会话提升在 Resident 锁外发起，Execution 在当前事务中通过 Society 的具名接口核对冻结的恢复意图，按工作行、轨迹、绑定的顺序锁定。
+  description: Lineage 负责业务输入、轮次及 Resident 操作授权。Execution 负责请求、租约、模型执行及恢复；签名 RPC 将 Fork 选择、初始会话提升、上下文重置和 ConversationHistory 只读查询交给 AgentData 属主。初始会话提升在 Resident 锁外发起，Execution 在当前事务中通过 Society 的具名接口核对冻结的恢复意图，按工作行、轨迹、绑定的顺序锁定。新等待输入核对活动轮次后只追加队尾，消息与发布意图原子提交。维护优先恢复租约并核对终态，历史回收分批进行。
   example: Resident 输入被领取 → Lineage 提交执行请求 → Scheduler 持久化并分配 Worker → Worker 上报终态
     → Lineage 将回复归入原轮次。
 - id: society-execution-chat-read
@@ -8095,7 +8096,7 @@ protocols:
   related_designs:
   - decision_b1ab45c4b3ec
   - decision_6ad0384e020d
-  description: Society 验证页面令牌与读取范围，并组合 Lineage 输入状态。Execution 分别通过 agent_data.chat_read 和 agent_data.context_read 处理指定的对话与上下文查询，通过独立登记的命令处理消息、操作记录与上下文变更。涉及同一事务的执行状态锁、终态回复、重试归属与待答交互由 execution.transaction_facts 在当前连接上核对。已受理的旧上下文重置经 Execution 生命周期接口与重启结果共同提交。
+  description: Society 验证页面令牌与读取范围，并组合 Lineage 输入状态。Execution 分别通过 agent_data.chat_read 和 agent_data.context_read 处理指定的对话与上下文查询，通过独立登记的命令处理消息、操作记录与上下文变更。涉及同一事务的输入归属、执行状态锁、终态回复、重试归属与待答交互由 execution.transaction_facts 在当前连接上核对。已受理的旧上下文重置经 Execution 生命周期接口与重启结果共同提交。
   example: ConversationHistory 校验 Resident 身份及分页边界 → 请求 agent_data.chat_read → Execution 在 AgentData 上执行原分页查询并返回原记录 → Society 继续组合其自有输入状态与消息视图。
 - id: router-execution-schema-marker
   title: 网关读取 Execution 的 AgentData 状态
@@ -9188,7 +9189,7 @@ protocols:
   - decision_8dc6b3d03ca7
   description: 测试框架 CatalogRepository 拥有测试定义；ResourceService 的 test provider 将 case.public
     投影为正式资源。Test 功能通过 resource.index_adapters 提供 TestCatalogAdapter，索引刷新调用 CatalogRepository.projection
-    生成摘要并保留逐项错误。Web 测试接口读取目录/执行接口，WALL 保存条目与测试绑定。绑定的测试 ID 不复制测试定义。
+    核对同批来源版本和有效用例，按已发布的快照生成变化摘要，保留逐项错误。索引内存锁只固定待写批次，编码和持久化在锁外进行。Web 测试接口读取目录/执行接口，WALL 保存条目与测试绑定。绑定的测试 ID 不复制测试定义。
   example: 资源索引刷新 → TestCatalogAdapter.scan → catalog_repository().projection → Test
     摘要与资源级错误；test provider → CatalogRepository.get → canonical Test resource；test_framework.web
     查询/执行框架 API；wall.test_binding/point_test_binding 关联项目条目。

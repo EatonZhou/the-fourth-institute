@@ -25,7 +25,7 @@ def test_test_index_preserves_binding_and_indexes_the_exact_point(monkeypatch, s
         with subtests.test(point_ref=point_ref), isolated_portal_case() as case_path:
             with monkeypatch.context() as monkeypatch:
                 case = projected_case(point_ref)
-                repository = SimpleNamespace(projection=lambda: ([case], []))
+                repository = SimpleNamespace(index_projection=lambda: ((), [case], []))
                 monkeypatch.setattr(test_provider, "catalog_repository", lambda: repository)
                 records, details = CatalogAdapter().scan()
                 assert details["resource_errors"] == []
@@ -42,7 +42,7 @@ def test_test_resources_belong_to_the_configured_portal_projects(monkeypatch, tm
     """
     import json
     case = projected_case("")
-    repository = SimpleNamespace(projection=lambda: ([case], []))
+    repository = SimpleNamespace(index_projection=lambda: ((), [case], []))
     monkeypatch.setattr(test_provider, "catalog_repository", lambda: repository)
     for projects in (["portal-project"], None):
         select_instance(monkeypatch, tmp_path / "instance", site=(

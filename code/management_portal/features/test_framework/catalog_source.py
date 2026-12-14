@@ -13,13 +13,14 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from management_portal.features.test_framework.catalog_metadata import aspects_for, importance_for, module_for
 from management_portal.features.test_framework.models import ASPECTS, IMPLEMENTATION_RISKS, IMPORTANCE, LIFECYCLES, CatalogError, TestCase, design_point_ref
 from management_portal.features.test_framework.registry import PROFILES
 from management_portal.features.test_framework.taxonomy import canonical_feature, canonical_module, features as feature_titles
 from management_portal.features.test_framework.paths import ROOT
+from management_common.scan_cancellation import check_scan_cancelled
 from management_common.test_source_paths import case_data_root, tests_root
 
 
@@ -143,11 +144,18 @@ def imported_features(tree: ast.Module) -> tuple[str, ...]:
     """The features whose modules a test file imports anywhere; ``from a import b`` names ``a`` and ``a.b``."""
     from management_portal.features.registry import FEATURES
     names = set()
-    for node in ast.walk(tree):
+    # Imports are statements. Descend into every suite (including exception
+    # handlers and match cases), without walking expressions and their leaves.
+    pending = [tree]
+    while pending:
+        node = pending.pop()
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names.update([node.module, *(f"{node.module}.{alias.name}" for alias in node.names)])
+        else:
+            pending.extend(child for child in ast.iter_child_nodes(node)
+                           if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)))
     prefix = "management_portal.features."
     imported = {name[len(prefix):].partition(".")[0] for name in names if name.startswith(prefix)}
     return tuple(feature.key for feature in FEATURES if feature.key in imported)
@@ -341,27 +349,37 @@ def _explicit_cases(paths: list[Path]) -> list[dict[str, Any]]:
     return cases
 
 
-_LOCK = threading.Lock()
-_FILES: dict[Path, tuple[tuple[int, int], SourceFile]] = {}
-_BUILDS: dict[Path, tuple[tuple, Catalog]] = {}
+class SourceRevision(NamedTuple):
+    device: int
+    inode: int
+    mode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
 
 
-def _stat(path: Path) -> tuple[int, int]:
+@dataclass
+class _CatalogCache:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    files: dict[Path, tuple[SourceRevision | None, SourceFile]] = field(default_factory=dict)
+    catalog: Catalog | None = None
+
+
+_CACHES: dict[Path, _CatalogCache] = {}
+
+
+def source_revision(path: Path) -> SourceRevision | None:
+    check_scan_cancelled()
     try:
         stat = path.stat()
     except OSError:
-        return (0, 0)
-    return (stat.st_mtime_ns, stat.st_size)
+        return None
+    # Atomic replacement and an edit restoring both mtime and size are changes.
+    return SourceRevision(stat.st_dev, stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
-def _parsed(path: Path, root: Path) -> SourceFile:
-    revision = _stat(path)
-    cached = _FILES.get(path)
-    if cached and cached[0] == revision:
-        return cached[1]
-    parsed = parse_source(path, path.relative_to(root).as_posix())
-    _FILES[path] = (revision, parsed)
-    return parsed
+def catalog_revision(paths: list[Path]) -> tuple:
+    return tuple((str(path), source_revision(path)) for path in paths)
 
 
 def read_case_ids(root: Path) -> dict[str, str]:
@@ -408,13 +426,32 @@ def effective_case_ids(pins: dict[str, str], entrypoints: set[str]) -> tuple[dic
 def build_catalog(root: Path) -> Catalog:
     """The catalog of the sources under ``root``; reused until a source changes."""
     root = root.resolve()
-    sources, explicit_paths_snapshot, paths = _catalog_inputs(root)
-    revision = tuple((str(path), _stat(path)) for path in paths)
-    with _LOCK:
-        cached = _BUILDS.get(root)
-        if cached and cached[0] == revision:
-            return cached[1]
-        files = [_parsed(path, root) for path in sources]
+    # Take the listing inside the single builder for this root. A waiter must
+    # observe edits made while the previous builder was parsing the sources.
+    cache = _CACHES.setdefault(root, _CatalogCache())
+    with cache.lock:
+        sources, explicit_paths_snapshot, paths = _catalog_inputs(root)
+        revision = catalog_revision(paths)
+        if cache.catalog is not None and cache.catalog.revision == revision:
+            return cache.catalog
+        stamps = dict(revision)
+        files = {}
+        for path in sources:
+            check_scan_cancelled()
+            stamp = stamps[str(path)]
+            cached = cache.files.get(path)
+            if cached and cached[0] == stamp:
+                files[path] = cached
+            else:
+                files[path] = (stamp, parse_source(path, path.relative_to(root).as_posix()))
+        catalog = _assemble_catalog(root, [item for _, item in files.values()], explicit_paths_snapshot, revision)
+        cache.files = files
+        cache.catalog = catalog
+        return catalog
+
+
+def _assemble_catalog(root: Path, files: list[SourceFile], explicit_paths_snapshot: list[Path],
+                      revision: tuple) -> Catalog:
     catalog = Catalog(revision=revision)
     try:
         explicit = _explicit_cases(explicit_paths_snapshot)
@@ -438,6 +475,7 @@ def build_catalog(root: Path) -> Catalog:
                     f"{impl['entrypoint']} 已属于 {pinned}，不能迁移到 {case['id']} 并丢弃稳定 ID")})
     grouped: dict[str, dict[str, Any]] = {}
     for parsed in files:
+        check_scan_cancelled()
         if parsed.error:
             catalog.errors.append({"resource_id": parsed.source, "error": parsed.error})
             continue
@@ -466,6 +504,4 @@ def build_catalog(root: Path) -> Catalog:
                     first["live"] = other["live"]
                 grouped[case_id] = first
     catalog.cases = [*explicit, *grouped.values()]
-    with _LOCK:
-        _BUILDS[root] = (revision, catalog)
     return catalog

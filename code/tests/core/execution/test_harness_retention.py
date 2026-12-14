@@ -297,6 +297,24 @@ def test_referenced_batch_needs_no_writer_fence(tmp_path):
     assert store.read(handles["referenced"])["content"] == "referenced"
 
 
+def test_reference_lookups_share_the_pass_budget_and_resume(tmp_path, monkeypatch):
+    """已引用的历史也占用扫描预算。下一轮跳过已确认引用，仍复核并清理孤立文件。"""
+    data = AgentDataStore()
+    store, now, handles = _old_artifacts(tmp_path, "first", "second", "orphan")
+    data.put_segment(segment_type="tool", content=[handles["first"], handles["second"]])
+    expired = dict(store.expired_files(before=now - KEEP))
+    monkeypatch.setattr(HarnessArtifactStore, "expired_files",
+                        lambda self, *, before: ((h, expired[h]) for h in handles.values()))
+    options = dict(retention=KEEP, now=now, limit=2, known_references=set())
+    first = collect_artifacts(data, tmp_path, **options)
+    assert (first.examined, first.referenced, first.stopped) == (2, 2, "limit")
+    assert store._artifact_path(handles["orphan"]).exists()
+    second = collect_artifacts(data, tmp_path, **options)
+    assert (second.examined, second.removed, second.stopped) == (1, 1, "complete")
+    assert not store._artifact_path(handles["orphan"]).exists()
+    assert all(store._artifact_path(handles[name]).exists() for name in ("first", "second"))
+
+
 def test_timed_out_final_reference_check_defers_unlink(tmp_path, monkeypatch):
     """复核语句超时后，文件及其会话授权仍可使用。"""
     data = AgentDataStore()

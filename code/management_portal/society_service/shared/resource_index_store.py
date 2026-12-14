@@ -261,34 +261,26 @@ class IndexStore:
                 generation = self._change_generation
                 if generation <= self._persisted_generation:
                     return
-                upserts = set(self._dirty_upserts)
-                deletes = set(self._dirty_deletes)
-                adapters = set(self._dirty_adapters)
-                deleted_adapter_names = dict(self._deleted_adapters)
+                # Entries are replaced, never mutated. Capture the exact versions
+                # here, then release readers before path resolution and encoding.
+                upserts = {k: self._records[k] for k in self._dirty_upserts if k in self._records}
+                adapters = {k: self._adapter_status[k] for k in self._dirty_adapters if k in self._adapter_status}
+                deletes, self._dirty_deletes = self._dirty_deletes, set()
+                deleted_adapter_names, self._deleted_adapters = self._deleted_adapters, {}
                 self._dirty_upserts.clear()
-                self._dirty_deletes.clear()
                 self._dirty_adapters.clear()
-                self._deleted_adapters.clear()
+            try:
                 records = [
-                    (
-                        resource_id,
-                        stripped_text((record.get("source") or {}).get("adapter")),
-                        json_text(record, ensure_ascii=False, separators=(",", ":")),
-                    )
-                    for resource_id in sorted(upserts)
-                    if (record := self._records.get(resource_id)) is not None
+                    (key, stripped_text((record.get("source") or {}).get("adapter")),
+                     json_text(record, ensure_ascii=False, separators=(",", ":")))
+                    for key, record in sorted(upserts.items())
                 ]
                 deleted_ids = sorted(deletes)
                 statuses = [
-                    (
-                        adapter,
-                        status.get("last_content_change", ""),
-                        json_text(status, ensure_ascii=False, separators=(",", ":")),
-                    )
-                    for adapter in sorted(adapters)
-                    if (status := self._adapter_status.get(adapter)) is not None
+                    (name, status.get("last_content_change", ""),
+                     json_text(status, ensure_ascii=False, separators=(",", ":")))
+                    for name, status in sorted(adapters.items())
                 ]
-            try:
                 with self._connect() as connection:
                     # Checkpoints participate in the same publication order as
                     # adapter retirement and direct record writes.
@@ -317,9 +309,9 @@ class IndexStore:
             except BaseException:
                 with self._lock:
                     # A change made during the write is newer than what failed.
-                    self._dirty_upserts.update(upserts - self._dirty_deletes)
+                    self._dirty_upserts.update(upserts.keys() - self._dirty_deletes)
                     self._dirty_deletes.update(deletes - self._dirty_upserts)
-                    self._dirty_adapters.update(adapters - self._deleted_adapters.keys())
+                    self._dirty_adapters.update(adapters.keys() - self._deleted_adapters.keys())
                     for name in deleted_adapter_names.keys() - self._dirty_adapters:
                         self._deleted_adapters.setdefault(name, deleted_adapter_names[name])
                 raise

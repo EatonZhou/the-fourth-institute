@@ -156,7 +156,7 @@ export const PortalHatgPanelLineageLoading = (() => {
         // rendering would take it for a removed node and open the leader's
         // Chat instead of the Resident this load was asked for.
         state.selectedNodeId = "";
-        panelHost.templateController.load().catch(error => toast(error.message || String(error), "error"));
+        panelHost.templateController.load({ lineageSwitch: true }).catch(error => toast(error.message || String(error), "error"));
         programFeature.clearForLineageChange();
         state.expandedFamilyFacadeIds = new Set(
           personalView.expanded_family_facade_ids,

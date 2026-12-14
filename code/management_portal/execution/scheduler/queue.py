@@ -329,6 +329,7 @@ class ExecutionQueue:
         *,
         older_than_epoch: float,
         unacknowledged_older_than_epoch: float | None = None,
+        limit: int | None = None,
     ) -> int:
         """Delete terminal work items: acknowledged ones past ``older_than_epoch``,
         unacknowledged ones past a week. The trajectory lives in AgentData."""
@@ -347,8 +348,12 @@ class ExecutionQueue:
         with self.changes.connect() as connection:
             # Dev and Release prune side by side; each deletes the rows it locked.
             rows = connection.execute(
-                f"\n                SELECT execution_id FROM executions\n                WHERE status IN {TERMINAL_STATUS_SQL}\n                  AND result_json->>'session_binding' IS DISTINCT FROM 'pending'\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",
-                (threshold, unacknowledged_threshold),
+                f"""SELECT execution_id FROM executions
+                    WHERE status IN {TERMINAL_STATUS_SQL}
+                      AND result_json->>'session_binding' IS DISTINCT FROM 'pending'
+                      AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)
+                    ORDER BY updated_at, execution_id LIMIT %s FOR UPDATE SKIP LOCKED""",
+                (threshold, unacknowledged_threshold, limit),
             ).fetchall()
             ids = [str(row["execution_id"]) for row in rows]
             if ids:

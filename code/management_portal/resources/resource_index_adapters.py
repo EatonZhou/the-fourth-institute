@@ -254,15 +254,19 @@ class _PathsAdapter:
                 directories.add(path.parent)
         return sorted(directories, key=str)
 
-    def recover_snapshot(
+    @property
+    def recover_snapshot(self):
+        # The refresh owner materializes a detached copy of the entire previous
+        # snapshot only for adapters that advertise this optional hook.
+        return self._recover_snapshot if self.protect_existing_sources else None
+
+    def _recover_snapshot(
         self,
         previous: Iterable[dict[str, Any]],
         current: Iterable[dict[str, Any]],
         source_state: dict[str, Any],
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         current_records = list(current)
-        if not self.protect_existing_sources:
-            return current_records, source_state
         current_ids = {stripped_text(item.get("resource_id")) for item in current_records}
         current_source_paths = {
             Path(stripped_text((item.get("source") or {}).get("path")))

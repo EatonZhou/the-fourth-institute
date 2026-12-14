@@ -8,6 +8,7 @@ from management_common.database.time import instant, epoch_seconds
 from management_common.tasks import store as tasks
 from management_common.tasks.attempts import current_attempt
 from .semantic_search_runs import SearchRunSuperseded
+from .semantic_search_runtime import CONTRACT
 
 KIND = "semantic-search"
 TEXT = (
@@ -92,6 +93,67 @@ def decode(row):
     return record
 
 
+def _lock_task(connection, identity, *, require_active, run=None):
+    # All writers lock the business row before the task. A stop or lost
+    # lease must also fence a replay that will not change visible progress.
+    authority = "" if run is None else """,
+        coalesce(nullif(payload->>'creator',''),actor) AS creator,
+        (payload->>'run_generation')::bigint AS generation"""
+    existing = connection.execute(
+        f"""SELECT state, progress, last_error, cancel_requested_at, lease_owner, attempts,
+                   lease_until>clock_timestamp() AS leased {authority}
+            FROM {table()} WHERE kind=%s AND task_id=%s FOR UPDATE""",
+        (KIND, identity),
+    ).fetchone()
+    if require_active and (not existing or existing["state"] not in ("queued", "running")
+                           or existing["cancel_requested_at"] is not None):
+        raise SearchRunSuperseded("search task stopped before publication")
+    if run is not None and (existing["creator"] != run.created_by or existing["generation"] != run.run_generation):
+        raise SearchRunSuperseded("semantic search run is no longer current")
+    attempt = current_attempt()
+    if attempt and attempt["kind"] == KIND and (
+        not existing or attempt["task_id"] != identity or not existing["leased"]
+        or existing["cancel_requested_at"] is not None
+        or (attempt["lease_owner"], attempt["attempts"]) != (existing["lease_owner"], existing["attempts"])
+    ):
+        raise SearchRunSuperseded("search task lease expired")
+    return existing, attempt
+
+
+def progress(connection, run, fields, *, message_id):
+    """Report a phase without loading, serializing or rewriting the ranking."""
+    identity = task_id(run.search_id, run.run_generation)
+    head = connection.execute(
+        """SELECT message_id FROM jobs WHERE search_id=%s AND surface=%s
+           AND current_task_id=%s AND execution_contract=%s FOR UPDATE""",
+        (run.search_id, run.surface, identity, CONTRACT),
+    ).fetchone()
+    if not head:
+        raise SearchRunSuperseded("semantic search run is no longer current")
+    task, attempt = _lock_task(connection, identity, require_active=True, run=run)
+    previous = task["progress"]
+    if "completed_batch_count" in previous:
+        # Recovery walks the frozen plan from the beginning. Keep the visible
+        # position until the caller reaches a later phase of this same run.
+        index = fields.get("completed_batch_count", -1)
+        if index < previous["completed_batch_count"] or (
+            index == previous["completed_batch_count"] and previous.get("observation_pending")
+            and head["message_id"] == message_id and not fields["observation_pending"]
+        ):
+            return False
+    updated = {**previous, **fields}
+    assigned = message_id is not None and message_id != head["message_id"]
+    if not assigned and updated == previous and not task["last_error"]:
+        return False
+    guard = tasks.Match(attempt=attempt if attempt and attempt["kind"] == KIND else None,
+                        states=("queued", "running"), uncancelled=True)
+    if not tasks.record(connection, KIND, identity, match=guard, values={"progress": updated, "last_error": ""}):
+        raise SearchRunSuperseded("search task lease expired")
+    if assigned:
+        connection.execute("UPDATE jobs SET message_id=%s WHERE search_id=%s", (message_id, run.search_id))
+    return True
+
+
 def save(connection, record, *, require_active=False):
     fields = {
         *TEXT,
@@ -116,29 +178,7 @@ def save(connection, record, *, require_active=False):
         raise SearchRunSuperseded("Search has been deleted")
     generation = int(record.get("run_generation") or 0)
     identity = task_id(search, generation)
-    existing = connection.execute(
-        f"SELECT state, progress, last_error, cancel_requested_at, lease_owner, attempts, lease_until>clock_timestamp() AS leased FROM {table()} WHERE kind=%s AND task_id=%s FOR UPDATE",
-        (KIND, identity),
-    ).fetchone()
-    attempt = current_attempt()
-    # A task may be stopped by the invocation owner after the job was read,
-    # independently of this surface's advisory lock. Check again under its row lock.
-    if require_active and (not existing or existing["state"] not in ("queued", "running")
-                           or existing["cancel_requested_at"] is not None):
-        raise SearchRunSuperseded("search task stopped before publication")
-    if (
-        attempt
-        and attempt["kind"] == KIND
-        and (
-            not existing
-            or attempt["task_id"] != identity
-            or not existing["leased"]
-            or existing["cancel_requested_at"] is not None
-            or (attempt["lease_owner"], attempt["attempts"])
-            != (existing["lease_owner"], existing["attempts"])
-        )
-    ):
-        raise SearchRunSuperseded("search task lease expired")
+    existing, attempt = _lock_task(connection, identity, require_active=require_active)
     if not existing:
         created = instant(record.get("created_at")) or utc_now()
         payload = {

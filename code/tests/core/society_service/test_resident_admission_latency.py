@@ -338,3 +338,121 @@ def test_admission_and_streaming_state_preserve_event_cursor_order(input_deliver
     events = repository.events_after(rid, 0)["events"]
     assert [event["cursor"] for event in events] == list(range(1, len(events) + 1))
     assert any(event["payload"].get("input_state", {}).get("message_id") == "msg_" + "a" * 32 for event in events)
+
+
+def test_new_waiting_input_does_not_rebuild_or_rewrite_the_queue(input_delivery, monkeypatch):
+    from management_portal.society_service.lineage import data_mailbox
+    from management_portal.society_service.resident import execution_storage
+
+    rid = input_delivery["resident_id"]
+    first, earlier = send(input_delivery), send(input_delivery, "b", "old")
+    store = resident_conversation_stream.get_repository().state_store
+
+    def snapshot():
+        with store.database.read() as connection:
+            prior = connection.execute(
+                "SELECT xmin::text, position, item_json FROM resident_mailbox WHERE resident_id=%s AND message_id=%s",
+                (rid, earlier["message_id"]),
+            ).fetchone()
+            head = connection.execute(
+                "SELECT revision, execution_id, preparation_json, event_cursor FROM resident_execution_work WHERE resident_id=%s",
+                (rid,),
+            ).fetchone()
+            return dict(prior), dict(head)
+
+    old, original = snapshot()
+    with monkeypatch.context() as patch:
+        def unexpected(*args, **kwargs):
+            pytest.fail("An append should not materialize the queue or rewrite the active execution")
+        patch.setattr(data_mailbox, "mailbox_queues", unexpected)
+        patch.setattr(data_mailbox, "sync_mailbox_queue", unexpected)
+        patch.setattr(execution_storage, "put", unexpected)
+        newest = send(input_delivery, "c", "new")
+    prior, current = snapshot()
+    assert old == prior
+    assert old["item_json"]["plain_text_in_mailbox"] is True
+    assert not {"raw_message", "message", "effective_message"} & old["item_json"].keys()
+    assert current.pop("revision") > original.pop("revision")
+    assert current == original
+    assert send(input_delivery, "c", "new")["message_id"] == newest["message_id"]
+    with pytest.raises(ValueError):
+        send(input_delivery, "c", "changed")
+    job = resident_execution_work.read(input_delivery)
+    assert job["user_message_id"] == first["message_id"]
+    assert [item["user_message_id"] for item in job["queue"]] == [earlier["message_id"], newest["message_id"]]
+    assert [item["input_message"]["content_parts"][0]["text"] for item in job["queue"]] == ["old", "new"]
+    for field in ("raw_message", "message", "effective_message"):
+        assert [item[field] for item in job["queue"]] == ["old", "new"]
+    assert store.mailbox_entry(rid, earlier["message_id"])["item"]["raw_message"] == "old"
+
+
+def test_failed_tail_publication_rolls_back_message_and_revision(input_delivery, monkeypatch):
+    from management_portal.society_service.resident import delivery_storage
+
+    rid = input_delivery["resident_id"]
+    send(input_delivery)
+    repository = resident_conversation_stream.get_repository()
+    store = repository.state_store
+    before = store.resident_execution_record_with_revision(rid)
+    mid = "msg_" + "b" * 32
+    publish = delivery_storage.enqueue
+
+    def fail_after_publish(*args, **kwargs):
+        publish(*args, **kwargs)
+        raise RuntimeError("interrupted before commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(delivery_storage, "enqueue", fail_after_publish)
+        with pytest.raises(RuntimeError, match="interrupted before commit"):
+            send(input_delivery, "b")
+    assert store.resident_execution_record_with_revision(rid) == before
+    assert store.mailbox_entry(rid, mid) is None
+    with pytest.raises(KeyError):
+        repository.input_status(rid, mid)
+    assert send(input_delivery, "b")["accepted"]
+    assert repository.input_status(rid, mid)["state"] == "queued"
+
+
+@pytest.mark.parametrize("change", ["finished", "replaced", "cursor"])
+def test_waiting_input_checks_turn_and_preserves_live_cursor(input_delivery, monkeypatch, change):
+    """接纳队尾之前当前轮终止或替换必须回滚，仅事件游标推进则保留推进结果。"""
+    rid = input_delivery["resident_id"]
+    send(input_delivery)
+    store = resident_conversation_stream.get_repository().state_store
+    before = store.resident_execution_record_with_revision(rid)
+    append = store.executions.append_waiting_input
+
+    def after_change(connection, resident_id, execution_id, item):
+        if change == "finished":
+            connection.execute("""UPDATE resident_execution_work SET progress_json =
+                progress_json || '{"outcome":"cancelled"}'::jsonb WHERE resident_id=%s""", (rid,))
+        elif change == "replaced":
+            connection.execute("UPDATE resident_execution_work SET execution_id='execution-replaced' WHERE resident_id=%s", (rid,))
+        else:
+            store.advance_resident_execution_cursor(rid, execution_id, 17)
+        append(connection, resident_id, execution_id, item)
+
+    monkeypatch.setattr(store.executions, "append_waiting_input", after_change)
+    if change == "cursor":
+        assert send(input_delivery, "b")["accepted"]
+        assert resident_execution_work.turn_progress(rid)["execution_event_cursor"] == 17
+    else:
+        with pytest.raises(ValueError, match="Current execution changed"):
+            send(input_delivery, "b")
+        assert store.mailbox_entry(rid, "msg_" + "b"*32) is None
+        assert store.resident_execution_record_with_revision(rid) == before
+
+
+def test_derived_queue_text_requires_exact_equality(input_delivery):
+    """仅完全相同的原文与准备结果可以共用正文，不同的提示、引文及特殊字符原样保留。"""
+    send(input_delivery)
+    raw = "行一\n<user-message>\n内容\n</user-message>"
+    send(input_delivery, "b", raw)
+    job = resident_execution_work.read(input_delivery)
+    entry = job["queue"][0]
+    assert entry["raw_message"] == raw
+    entry["effective_message"] = entry["message"] = "引用\n" + raw
+    resident_execution_work.write(input_delivery, job)
+    restored = resident_execution_work.read(input_delivery)["queue"][0]
+    assert restored["raw_message"] == raw
+    assert restored["message"] == restored["effective_message"] == "引用\n" + raw

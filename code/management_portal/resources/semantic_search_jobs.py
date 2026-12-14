@@ -168,11 +168,9 @@ def list_searches(surface_name: str, actor: str = "", *, project: str = "") -> d
     declared = surface(surface_name)
     actor = str(actor or "").strip()
     project_id = _project(declared, project, actor)
-    jobs = [job for job in declared.store.load()
-            if job.get("surface") == declared.name
-            and (declared.project != "required" or str(job.get("project") or "") == project_id)]
-    jobs.sort(key=lambda item: int(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
-    return {"searches": [public_search(job) for job in jobs[:80]]}
+    jobs = declared.store.recent(declared.name, project=project_id if declared.project == "required" else None,
+                                 limit=80)
+    return {"searches": [public_search(job) for job in jobs]}
 
 
 def get_search(surface_name: str, search_id: str, actor: str = "") -> dict:
@@ -343,17 +341,24 @@ class SearchRun:
         return set_search(self.surface, self.search_id, patch, expected_generation=self.run_generation,
                           expected_status=statuses, expected_creator=self.created_by)
 
+    def _progress(self, fields, *, message_id=None):
+        store = surface(self.surface).store
+        with store.locked():
+            changed = store.progress(self, fields, message_id=message_id)
+        if changed:
+            publish_projection_change("semantic-search", self.search_id, fields=["scope:" + self.surface])
+
     def begin(self):
-        self._update({"status": "running", "step": "building authorized candidates", "progress": 10, "error": ""})
+        self._progress({"step": "building authorized candidates", "progress": 10})
 
     def batch_progress(self, message_id, index, count, *, waiting=False):
         action = "waiting for" if waiting else "calling"
-        self._update({
-            "status": "running", "observation_pending": waiting, "message_id": message_id,
+        self._progress({
+            "observation_pending": waiting,
             "step": f"{action} System search service batch {index + 1}/{count}",
             "batch_count": count, "completed_batch_count": index,
             "progress": 15 + int(75 * index / count),
-        })
+        }, message_id=message_id)
 
     def complete(self, *, snapshot, results, current_ids, interpretations, notes):
         declared = surface(self.surface)

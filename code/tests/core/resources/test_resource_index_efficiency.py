@@ -212,3 +212,45 @@ def test_source_resolution_shares_parents_without_hiding_symlink_changes(tmp_pat
     alias.symlink_to(tmp_path, target_is_directory=True)
     result = resource_source_changes.find_changes({'since': 0, 'paths': [str(alias/'0.json')]})
     assert result['resolved'][str(alias/'0.json')] == str(tmp_path/'0.json')
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_index_encoding_preserves_concurrent_edits_and_retries_dirty_rows(monkeypatch, interrupt):
+    """阻塞或中断编码时读者可继续，后来的替换与删除优先，未完成的批次可恢复。"""
+    store = resource_index_store.IndexStore()
+    key, removed, untouched = "skill_aaaaaaaaaaaa", "skill_bbbbbbbbbbbb", "skill_cccccccccccc"
+    store.apply(ChangeSet("skill", upserts=(item(removed),)))
+    store.apply(ChangeSet("skill", upserts=(item(key, value="old"), item(untouched))), persist=False)
+    started, resume = threading.Event(), threading.Event()
+    original = resource_index_store.json_text
+
+    def encode(*args, **kwargs):
+        if not started.is_set():
+            started.set()
+            assert resume.wait(5)
+            if interrupt:
+                raise ValueError("interrupted encoding")
+        return original(*args, **kwargs)
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(2) as workers:
+        patch.setattr(resource_index_store, "json_text", encode)
+        publish = workers.submit(store._persist)
+        try:
+            assert started.wait(5)
+            observed = workers.submit(store.records_for_adapter, "skill").result(timeout=2)
+            assert len(observed) == 3
+            workers.submit(store.apply, ChangeSet("skill", upserts=(item(key, value="new"),),
+                                                  deletes=(removed,)), persist=False).result(timeout=2)
+        finally:
+            resume.set()
+        if interrupt:
+            with pytest.raises(ValueError, match="interrupted encoding"):
+                publish.result()
+        else:
+            publish.result()
+            records = resource_index_store.IndexStore().records_for_adapter("skill")
+            assert next(r for r in records if r["resource_id"] == key)["attributes"]["value"] == "old"
+    store._persist()
+    records = {r["resource_id"]: r for r in resource_index_store.IndexStore().records_for_adapter("skill")}
+    assert set(records) == {key, untouched}
+    assert records[key]["attributes"]["value"] == "new"

@@ -530,7 +530,7 @@ def inject_queued_input_into_active_turn(
         from . import mailbox as resident_mailbox
         group_id = resident_mailbox.group_of(record, message_id)
         if group_id:
-            original_state = resident_conversation_stream.get_repository().input_state(resident_id, message_id)
+            original_state = resident_conversation_stream.get_repository().input_status(resident_id, message_id)
             if original_state.get("state") == "completed":
                 return accepted_delivery(resident_id, message_id, injected=True, already_injected=True)
             if original_state.get("state") in {"failed", "cancelled"}:
@@ -552,7 +552,7 @@ def inject_queued_input_into_active_turn(
             (item for item in queue if queue_item_matches(item, message_id)), None)
         repository = resident_conversation_stream.get_repository()
         try:
-            state = repository.input_state(resident_id, message_id)
+            state = repository.input_status(resident_id, message_id)
         except KeyError:
             state = {}
         if state.get("state") == "completed":
@@ -607,7 +607,7 @@ def _send_now_status(service, record, resident_id, execution_id, item):
         segment = execution_port.input_source_segment_id(resident_id, item["user_message_id"])
         # Preparation can overlap regrouping, withdrawal, Stop or replacement.
         # Read a single committed snapshot before the unlocked idempotent RPC.
-        current = resident_execution_work.read_control(resident_id)["state"]
+        current = resident_execution_work.turn_progress(resident_id)
         if (resident_execution_work.submitted_execution_id(current) != execution_id
                 or item not in current.get("send_now_inputs", ())):
             return None
@@ -632,7 +632,7 @@ def reconcile_queued_turn_inputs(
     resident_id: str, expected_execution_id: str, *, turn_finished: bool = False,
 ) -> bool:
     """Resolve persisted appends before advancing the queue. Never guess delivery."""
-    job = resident_execution_work.read_control(resident_id).get("state") or {}
+    job = resident_execution_work.turn_progress(resident_id)
     if job.get("execution_id", "") != expected_execution_id:
         return False
     pending = job.get("send_now_inputs")

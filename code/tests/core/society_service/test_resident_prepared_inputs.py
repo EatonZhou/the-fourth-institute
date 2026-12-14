@@ -122,9 +122,9 @@ def test_first_commit_rechecks_global_identity_after_outside_preflight(parties, 
     original = resident_intake_domain._work_ahead
     monkeypatch.setattr(resident_intake_domain, "preflight_resident_input", lambda *args, **kwargs: None)
 
-    def prepare_first(record):
+    def prepare_first(record, message_id):
         assert prepared.prepare(other_id, issuer, _message())["status"] == "prepared"
-        return original(record)
+        return original(record, message_id)
 
     monkeypatch.setattr(resident_intake_domain, "_work_ahead", prepare_first)
     with prepared.release(resident_id, issuer, _message()), pytest.raises(MessageIdentityConflict):

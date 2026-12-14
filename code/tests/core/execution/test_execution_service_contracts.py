@@ -914,14 +914,76 @@ def test_execution_maintenance_preserves_worker_terminal_fact_after_stale_scan(t
     try:
         with (
             mock.patch.object(store, "running_executions", return_value=stale_running),
-            mock.patch.object(scheduler, "snapshot", return_value=stale_snapshot),
+            mock.patch.object(scheduler, "states", return_value={request.execution_id: {"status": "failed"}}),
+            mock.patch.object(scheduler, "snapshot", return_value=stale_snapshot) as read,
             mock.patch.object(server.notification_publisher, "publish") as publish,
         ):
             server._reconcile_terminal_agent_data()
+            read.assert_called_once_with(request.execution_id, include_events=False)
             publish.assert_not_called()
         assert store.execution(request.execution_id) == worker_fact
         with pytest.raises(ValueError, match="terminal fact"):
             store.finish_execution(request.execution_id, status="failed")
+    finally:
+        server.server_close()
+
+
+def test_history_maintenance_recovers_first_and_retries_failed_cleanup(tmp_path, monkeypatch):
+    """启动错开历史扫描。投影失败不裁剪，清理失败不阻塞租约回收和下轮重试。"""
+    from management_portal.execution import service
+
+    clock = mock.Mock(return_value=100)
+    monkeypatch.setattr(service, "time", mock.Mock(monotonic=clock, time=clock))
+    server = ExecutionServiceServer(tmp_path / "maintenance.sock", Scheduler(), instance="test",
+                                    maintenance_interval_seconds=5)
+    server._next_provider_activation_check = server._next_backend_reconcile_at = server._next_permission_cleanup_at = 999
+    running = [{"execution_id": str(i), "actor_ref": "alice"} for i in range(8)]
+    states = {str(i): {"status": "running"} for i in range(8)}
+    try:
+        with (
+            mock.patch.object(server.scheduler, "maintain", return_value={}) as maintain,
+            mock.patch.object(server.scheduler, "prune_terminal", side_effect=[RuntimeError("retry"), 512, 1]) as prune,
+            mock.patch.object(server.agent_data, "running_executions", return_value=running),
+            mock.patch.object(server.scheduler, "states", return_value=states) as batch,
+            mock.patch.object(server.scheduler, "snapshot") as snapshot,
+            mock.patch("management_portal.execution.harness.retention.maintain") as artifacts,
+            mock.patch("management_portal.execution.accounts.observation_store.AccountObservationStore") as history,
+        ):
+            artifacts.return_value.stopped = "complete"
+            history.return_value.prune_history.return_value = False
+            server.run_maintenance()
+            batch.assert_called_once_with({str(i): "alice" for i in range(8)})
+            prune.assert_not_called()
+            history.assert_not_called()
+            artifacts.assert_not_called()
+            clock.return_value = 105
+            batch.side_effect = RuntimeError("projection unavailable")
+            with pytest.raises(RuntimeError, match="projection unavailable"):
+                server.run_maintenance()
+            prune.assert_not_called()
+            batch.side_effect = None
+            clock.return_value = 110
+            server.run_maintenance()
+            prune.assert_called_once()
+            artifacts.assert_not_called()
+            history.assert_not_called()
+            clock.return_value = 115
+            server.run_maintenance()
+            artifacts.assert_called_once()
+            history.assert_not_called()
+            clock.return_value = 120
+            server.run_maintenance()
+            prune.assert_called_once()
+            history.return_value.prune_history.assert_called_once_with(now=120)
+            clock.return_value = 170
+            server.run_maintenance()
+            assert prune.call_count == 2
+            assert prune.call_args.kwargs["limit"] == 512
+            clock.return_value = 175
+            server.run_maintenance()
+            assert prune.call_count == 3
+            assert maintain.call_count == batch.call_count == 7
+            snapshot.assert_not_called()
     finally:
         server.server_close()
 

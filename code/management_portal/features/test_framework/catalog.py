@@ -196,6 +196,13 @@ class CatalogRepository:
                 for resource_id, error in cached_errors
             ]
 
+    def index_projection(self) -> tuple[tuple, tuple[TestCase, ...], list[dict[str, str]]]:
+        """Return the revision of the same listing that produced these cases."""
+        with self._lock:
+            cases, errors = self.projection()
+            assert self._projection_cache_revision is not None
+            return self._projection_cache_revision, cases, errors
+
     def get(self, case_id: str) -> TestCase:
         cases, errors = self.projection()
         for case in cases:
