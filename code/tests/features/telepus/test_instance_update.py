@@ -49,7 +49,10 @@ def rig(tmp_path, monkeypatch):
     def state_name(name):
         return name.removeprefix('tfi-fixture-').removesuffix('.service')
     def set_state(name, active):
-        states[state_name(name)]['active'] = active
+        state = states[state_name(name)]
+        if active == 'active':
+            assert state['load'] == 'loaded'
+        state['active'] = active
     control = SimpleNamespace(status=lambda name: dict(states[state_name(name)]),
                               start=lambda name: set_state(name, 'active'),
                               stop=lambda name: set_state(name, 'inactive'))
@@ -61,7 +64,12 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(update.services, 'status', status)
     monkeypatch.setattr(update.services, 'controller', lambda _: control)
     monkeypatch.setattr(update.services, 'verify_definitions', lambda *a, **k: None)
-    monkeypatch.setattr(update.services, 'install_definitions', lambda *a, **k: calls.append('definitions'))
+    def install_definitions(instance, selected_components=None):
+        calls.append('definitions' if selected_components is None else selected_components)
+        for component in selected_components or states:
+            states[component]['load'] = 'loaded'
+
+    monkeypatch.setattr(update.services, 'install_definitions', install_definitions)
     monkeypatch.setattr(update.services, 'lifecycle', lifecycle)
     monkeypatch.setattr(update.services, 'start_blocker', lambda _: '')
     monkeypatch.setattr(update.services, 'wait_database', lambda _: None)
@@ -95,8 +103,10 @@ def test_stopped_update_receipt_reports_restored_database_state(rig):
     instance, states, calls, options = rig
     for state in states.values():
         state['active'] = 'inactive'
+    states['postgres']['load'] = 'not-found'
     result = update.run(instance, **options)
     assert result['status'] == 'updated'
+    assert calls == ['prepare', ('postgres',), 'stop', 'definitions', 'start']
     assert all(state['active'] == 'inactive' for state in result['services'].values())
 
 
