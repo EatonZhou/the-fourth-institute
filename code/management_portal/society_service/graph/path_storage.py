@@ -129,7 +129,8 @@ def save_work_in(connection, identity, checkpoint):
         from ..database import society_database
         lineage_id = saved["lineage_id"]
         society_database().after_commit(
-            lambda: defer_until_state_unlock(lambda: failure_notification_port.drain_path(lineage_id, identity))
+            lambda: defer_until_state_unlock(lambda: failure_notification_port.drain_path(lineage_id, identity)),
+            connection=connection,
         )
     return status if done else "active"
 
