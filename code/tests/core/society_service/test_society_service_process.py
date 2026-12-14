@@ -111,6 +111,32 @@ def test_read_instruction_pool_executes_in_child_and_preserves_caller(monkeypatc
         pool.close()
 
 
+def test_resident_mailbox_uses_read_worker_but_user_mailbox_and_writes_do_not(monkeypatch):
+    """GetMailbox 的默认 owner 为 Web，只有传入 resident_id 时走 Society 读进程。"""
+    import os
+    rid = "resident_111111111111"
+    call = {"instruction": "GetMailbox", "arguments": {"resident_id": rid}}
+    params = {"call": call, "context": {"caller": "CASE-A", "entry": "web"}}
+    for other in ({"instruction": "GetMailbox", "arguments": {"user_id": "CASE-A", "related_resident_id": rid}},
+                  {"instruction": "ClearMailbox", "arguments": {"resident_id": rid}},
+                  {"instruction": "MergeMailboxItems", "arguments": {"resident_id": rid, "all_waiting": True}}):
+        assert not lineage_server._is_read_instruction({"call": other})
+    assert not lineage_server._is_read_instruction({**params, "recovery_release": {}})
+    monkeypatch.setattr(lineage_server.LineageReadProcessPool, "_new_executor", lambda self:
+        concurrent.futures.ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+                                               initializer=_initialize_instruction_contract_worker))
+    server = object.__new__(SocietyServiceServer)
+    server.read_pool = lineage_server.LineageReadProcessPool(1)
+    responses = []
+    try:
+        server.serve_instruction(params, "mailbox", responses.append, verified_caller="CASE-A")
+        [response] = responses
+        assert response["pid"] != os.getpid()
+        assert response["caller"] == "CASE-A" and response["call"] == call
+    finally:
+        server.read_pool.close()
+
+
 def test_read_worker_startup_does_not_open_database_pools(monkeypatch):
     """读进程池 worker 启动时不打开数据库连接"""
     import os
