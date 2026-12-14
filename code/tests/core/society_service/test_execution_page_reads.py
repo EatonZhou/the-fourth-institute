@@ -82,14 +82,14 @@ def test_blocked_maintenance_does_not_block_rpc_or_shutdown(tmp_path, monkeypatc
 @pytest.mark.parametrize("warm", [False, True])
 @pytest.mark.parametrize("failure", [ExecutionServiceUnavailable, ExecutionResponseUnknown])
 def test_get_lineage_preserves_definition_during_execution_restart(lineage_store, monkeypatch, warm, failure):
-    from management_portal.society_service.lineage import lifecycle as lineage_lifecycle, reads as lineage_reads; from management_portal.society_service.resident import execution_storage as resident_execution_storage
+    from management_portal.society_service.lineage import lifecycle as lineage_lifecycle, reads as lineage_reads
+    from management_portal.society_service.state_store import get_lineage_data_store
     from management_portal.society_service.domain_ports import execution_port
     from types import SimpleNamespace
     created = lineage_lifecycle.create_lineage(sample_lineage_payload(), "sample_admin")
     identifier = created["lineage_id"]
     job = {"execution_id": "execution-test", "actor": "sample_admin", "submitted_at": "2026-11-02T00:00:00Z"}
-    monkeypatch.setattr(resident_execution_storage, "read", lambda connection, ids, **kwargs: {
-        rid: (1, dict(job)) for rid in ids})
+    get_lineage_data_store().put_resident_execution_record(created["nodes"][0]["id"], job)
     unavailable = False
     calls = []
     def states(executions):
@@ -100,6 +100,7 @@ def test_get_lineage_preserves_definition_during_execution_restart(lineage_store
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(states=states, binding_quota_states=lambda batch: {}))
     if warm:
         lineage_reads.get_lineage(identifier, "sample_admin")
+    calls.clear()
     unavailable = True
     view = lineage_reads.get_lineage(identifier, "sample_admin")
     assert calls  # Real ConversationProjection.states reached the Execution port.
