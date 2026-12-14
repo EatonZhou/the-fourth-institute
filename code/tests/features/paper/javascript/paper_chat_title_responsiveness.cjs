@@ -104,6 +104,7 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
           await page.locator('[data-research-retry]').waitFor({state:'hidden'});
           await failure.locator('[data-portal-message-action="submission-retry"]').click();
           await failure.waitFor({state:'detached'});
+          await page.locator('[data-message-delivery="sending"]').waitFor({state:'hidden'});
           assert.deepEqual(delivered.map(message=>message.message_id),[delivered[0].message_id,id]);
           assert.notEqual(delivered[0].message_id,id);
           await page.reload({waitUntil:'domcontentloaded'});
