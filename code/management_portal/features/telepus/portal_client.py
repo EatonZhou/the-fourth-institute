@@ -1,8 +1,7 @@
 """Portal access for the Telegram bridge (decision_66f5be947b67).
 
-Every call is a signed HATG ISA instruction made as the Portal User a Telegram
-contact is bound to (``entry=web``); the bridge never acts as Telepus or any
-other identity and imports no Portal domain service.
+Private chats use the contact's bound Portal User. Public support is isolated
+and uses only the operator-configured bridge principal, never a contact.
 """
 from __future__ import annotations
 
@@ -82,7 +81,7 @@ def _tag(exc: BaseException, instruction: str) -> None:
                      type(exc).__name__, type(tag_error).__name__)
 
 class PortalClient:
-    """HATG ISA calls as the contact's Portal User."""
+    """Signed HATG ISA calls for the channel."""
 
     def __init__(self, channel: str = "telegram"):
         if channel not in ("weixin", "telegram"):

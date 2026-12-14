@@ -2,7 +2,7 @@
 from datetime import timedelta
 from management_common.tasks.kinds import TaskKind
 from management_common.state.registry import Notification, Reading, StateDeclaration, Table
-from .outbound_tasks import TELEGRAM, WEIXIN
+from .outbound_tasks import TELEGRAM, TELEGRAM_SUPPORT, WEIXIN
 
 from .derived_rows import RULES
 
@@ -25,6 +25,7 @@ STATE = StateDeclaration(
     reads=(Reading("telepus:watch:", "WatchMailbox cursor and snapshot digest"),),
     tasks={
         TELEGRAM: TaskKind("Web", timedelta(days=1), order_by=("chat_id",)),
+        TELEGRAM_SUPPORT: TaskKind("Web", timedelta(minutes=15), order_by=("conversation",)),
         WEIXIN: TaskKind("Web", timedelta(days=7), order_by=("chat_id",)),
         "telepus.notification_retry": TaskKind("Web", timedelta(days=1)),
     },

@@ -188,7 +188,7 @@ def test_web_lifespan_registers_durable_work_on_every_start(monkeypatch):
 
     expected = {"paper-summary", "paper-assets", "paper-deep-read", "paper-exp", "paper-review",
                 "paper-figure", "wall-job", "home_report.media",
-                "chatroom.delivery", "telepus-telegram-reply", "tau-input-cancellation",
+                "chatroom.delivery", "telepus-telegram-reply", "telepus-telegram-support", "tau-input-cancellation",
                 "workbench.generation", "workbench.projection_release"}
     assert started[0] == started[1]
     assert expected <= started[0], expected - started[0]

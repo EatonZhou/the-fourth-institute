@@ -1,0 +1,195 @@
+"""Public Telegram questions use the existing poller, never a private chat binding."""
+import hashlib
+import json
+import re
+
+from management_common.tasks.attempts import TaskFailure, TaskRetry, current_attempt
+
+from . import group_support as support
+from . import outbound_tasks as outbound
+from .portal_client import PortalClient, RESIDENT_ID_RE
+from .router_store import RouterStore
+from .runtime import setting
+from .telegram_client import TelegramClient
+
+KIND = outbound.TELEGRAM_SUPPORT
+
+
+def policy(chat_id):
+    config = setting("telegram_group_support")
+    if (type(chat_id) is not int or chat_id >= 0 or not isinstance(config, dict)
+            or not isinstance(config.get("group_ids"), list)
+            or not any(type(i) is int and i == chat_id for i in config["group_ids"])):
+        return None
+    if (not all(RESIDENT_ID_RE.fullmatch(str(config.get(k, ""))) for k in ("bridge", "resident"))
+            or config["bridge"] == config["resident"] or not config.get("settings_revision")
+            or not re.fullmatch(r"[a-zA-Z0-9_]{5,32}", str(config.get("username", "")))
+            or type(config.get("bot_id")) is not int or config["bot_id"] <= 0):
+        return None
+    return config
+
+
+def mention(message, username):
+    # Telegram entity offsets count UTF-16 units, including surrogate pairs.
+    data = message["text"].encode("utf-16-le")
+    for entity in message.get("entities") or ():
+        if entity.get("type") != "mention":
+            continue
+        start = entity["offset"] * 2
+        end = start + entity["length"] * 2
+        if data[start:end].lower() == ("@" + username.lower()).encode("utf-16-le"):
+            return (data[:start] + data[end:]).decode("utf-16-le").strip()
+    return None
+
+
+def digest(*parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def route_key(cfg, chat):
+    return digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg["settings_revision"])
+
+
+def previous(conn, conversation, parent):
+    row = conn.execute(
+        f"SELECT payload,result_ref FROM {outbound.table()} WHERE kind=? AND state='succeeded' "
+        "AND created_at>now()-interval '15 minutes' AND payload->>'conversation'=? "
+        "AND result_ref->>'message_id'=? ORDER BY created_at DESC LIMIT 1",
+        (KIND, conversation, str(parent))).fetchone()
+    if row and row["result_ref"].get("answer"):
+        return {"question": row["payload"]["data"]["question"], "answer": row["result_ref"]["answer"]}
+
+
+def accept(store, update_id, message, *, dry_run):
+    ignored = {"update_id": update_id, "status": "ignored"}
+    chat = message["chat"]["id"]
+    cfg = policy(chat)
+    user = message.get("from") or {}
+    text = (message.get("text") or "").strip()
+    if (not cfg or not text or user.get("is_bot") is not False or not user.get("id")
+            or not message.get("message_id") or any(k in message for k in
+                ("via_bot", "sender_chat", "forward_origin", "forward_date", "external_reply"))):
+        return ignored
+    topic = message.get("message_thread_id") if message.get("is_topic_message") else None
+    parent = message.get("reply_to_message") or {}
+    reply = (parent.get("from") or {}).get("id") == cfg["bot_id"]
+    prefix = "/ask@" + cfg["username"].lower()
+    head = text.split(maxsplit=1)
+    if head[0].lower() == prefix and len(head) == 2:
+        question, trigger = head[1], "定向命令"
+    elif text.startswith("/"):
+        return ignored
+    else:
+        question = mention(message, cfg["username"])
+        trigger = "提及机器人"
+        if question is None:
+            if not reply:
+                return ignored
+            question, trigger = text, "回复机器人"
+    if not question or question.startswith("/") or re.search(
+            r"(?i)(?:^|\s)/(?:route|stop|history|now|home|queue|refresh|where)\b", question):
+        return ignored
+    if dry_run:
+        return {"update_id": update_id, "status": "support_preview"}
+    route = route_key(cfg, chat)
+    who = digest(route, user["id"])
+    conversation = digest(route, topic, who)
+    task_id = digest("telegram", cfg["bot_id"], chat, message["message_id"])
+    with store.transaction() as conn:
+        history = previous(conn, conversation, parent.get("message_id")) if reply else None
+        if trigger == "回复机器人" and not history:
+            return ignored
+        if update_id and not store.mark_update_processed(update_id):
+            return dict(ignored, status="duplicate")
+        # Only the existing Telegram poller admits updates.
+        recent = conn.execute(
+            f"SELECT count(*) AS total, count(*) FILTER(WHERE payload->>'sender'=?) AS sender_count "
+            f"FROM {outbound.table()} WHERE kind=? AND subject=? AND created_at>now()-interval '1 minute'",
+            (who, KIND, route)).fetchone()
+        if recent["total"] >= 20 or recent["sender_count"] >= 4:
+            return dict(ignored, status="rate_limited")
+        notice = ""
+        if support.SENSITIVE.search(question):
+            notice = support.REDACT
+        elif len(question) > 2400:
+            notice = "请缩短到 2400 字以内，保留版本、环境和关键现象。"
+        data = dict(channel="Telegram", group=route[:10], sender=who[:12],
+                    trigger=trigger, previous=history, question=question) if not notice else {}
+        payload = dict(chat_id=chat, topic=topic, message_id=message["message_id"], sender=who,
+                       conversation=conversation, data=data, notice=notice)
+        admitted = outbound.tasks.enqueue(conn.raw, kind=KIND, task_id=task_id, payload=payload,
+                                          actor=cfg["bridge"], subject=route)
+    return dict(ignored, status="support_queued" if admitted else "duplicate")
+
+
+def run(task_id, payload):
+    job = current_attempt()
+    if job["progress"].get("dispatch_started"):
+        return TaskFailure("Telegram support send receipt unavailable")
+    try:
+        return advance(RouterStore(), job, TelegramClient(), PortalClient())
+    except Exception:
+        # Transport exceptions may contain a URL, token or private diagnostic.
+        return TaskRetry(10, "Support transport unavailable")
+
+
+def advance(store, job, client, portal):
+    payload = job["payload"]
+    chat = payload["chat_id"]
+    cfg = policy(chat)
+    if not cfg or job["subject"] != route_key(cfg, chat) or job["actor"] != cfg["bridge"]:
+        return TaskFailure("Support route disabled")
+    target = cfg["resident"]
+    mid = "msg_" + job["task_id"]
+
+    def call(instruction, key="", **kwargs):
+        return portal.call(cfg["bridge"], instruction, kwargs, key=key)
+
+    def mark(flag):
+        with store.transaction() as conn:
+            return outbound.tasks.record(conn.raw, KIND, job["task_id"],
+                match=outbound.tasks.Match(attempt=job, uncancelled=True, unexpired=True,
+                                           unless_progress={flag: True}),
+                merge={"progress": {flag: True}})
+
+    answer, review = payload["notice"], None
+    def correct_bot():
+        identity = client.get_me()["result"]
+        return identity["id"] == cfg["bot_id"] and identity["username"].lower() == cfg["username"].lower()
+
+    submitted = job["progress"].get("submitted")
+    if not submitted and not correct_bot():
+        return TaskFailure("Telegram support identity changed")
+    if not answer:
+        if not submitted:
+            if not support.submit(call, target, mid, support.prompt(payload["data"]), cfg["settings_revision"]):
+                return TaskFailure("Support resident configuration or receipt mismatch")
+            if not mark("submitted"):
+                return 2
+        result = support.observe(call, target, mid)
+        if result is None:
+            return min(10, 2 + job["attempts"])
+        answer, review = result
+    if (submitted and not correct_bot()) or cfg != policy(chat):
+        return TaskFailure("Support route changed")
+    params = dict(chat_id=chat, text=answer, link_preview_options=json.dumps({"is_disabled": True}),
+                  reply_parameters=json.dumps({"message_id": payload["message_id"],
+                                               "allow_sending_without_reply": False}))
+    if payload["topic"] is not None:
+        params["message_thread_id"] = payload["topic"]
+    if not mark("dispatch_started"):
+        return 2
+    try:
+        sent = client.call("sendMessage", params)["result"]["message_id"]
+    except Exception:
+        return TaskFailure("Telegram support send receipt unavailable")
+    receipt = {"message_id": sent}
+    if not payload["notice"] and answer != support.RETRY:
+        receipt["answer"] = answer
+    if review:
+        # Sanitized candidate remains in the duty conversation, never sent to development automatically.
+        receipt["review_key"] = digest(*(review[k].casefold().strip()
+                                         for k in ("kind", "version", "environment", "steps", "actual")))
+        receipt["input"] = mid
+    with store.transaction() as conn:
+        outbound.transition(conn, job, state="succeeded", result=receipt)

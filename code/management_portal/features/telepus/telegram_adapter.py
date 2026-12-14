@@ -106,6 +106,17 @@ class TelegramAdapter(TelegramSender):
 
     def handle_update(self, update: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
         update_id = int(update.get("update_id") or 0)
+        # Classify before any identity, media, command, quote or callback lookup.
+        message = update.get("message")
+        callback = update.get("callback_query")
+        source = callback.get("message") if isinstance(callback, dict) else message
+        chat = source.get("chat") if isinstance(source, dict) else None
+        kind = chat.get("type") if isinstance(chat, dict) else None
+        if kind != "private" or str(chat.get("id", "")).startswith("-") or (callback is not None and message is not None):
+            if kind in ("group", "supergroup") and isinstance(message, dict) and callback is None:
+                from .telegram_support import accept
+                return accept(self.router.store, update_id, message, dry_run=dry_run)
+            return {"update_id": update_id, "status": "ignored"}
         if update_id and not self.router.store.mark_update_processed(update_id):
             return {"update_id": update_id, "status": "duplicate"}
         if isinstance(update.get("message"), dict):
@@ -136,7 +147,7 @@ class TelegramAdapter(TelegramSender):
         replied = message.get("reply_to_message") if isinstance(message.get("reply_to_message"), dict) else {}
         response = self.router.dispatch_message(
             chat_id=chat_id, telegram_user_id=user_id, text=text, portal_actor=actor,
-            chat_type=str(chat.get("type") or "private"), telegram_message_id=message_id,
+            chat_type="private", telegram_message_id=message_id,
             queue_telegram_replies=bool(self.client and not dry_run),
             reply_to_telegram_message_id=int(replied.get("message_id") or 0),
         )
@@ -156,7 +167,7 @@ class TelegramAdapter(TelegramSender):
         self.router.waiting.received(chat_id, f"callback:{update_id}")
         response = self.router.dispatch_callback(
             chat_id=chat_id, telegram_user_id=user_id, data=str(callback.get("data") or ""), portal_actor=actor,
-            chat_type=str(chat.get("type") or "private"), telegram_message_id=int(message.get("message_id") or 0),
+            chat_type="private", telegram_message_id=int(message.get("message_id") or 0),
         )
         attachment = response.get("attachment_delivery") if isinstance(response.get("attachment_delivery"), dict) else None
         if not dry_run and self.client and callback_id:
@@ -346,6 +357,8 @@ class TelegramAdapter(TelegramSender):
         return self.router.store.contact_actor(user_id)
 
     def _still_acts_as(self, state: dict[str, Any]) -> bool:
+        if state.get("chat_type") not in ("", "private") or str(state["chat_id"]).startswith("-"):
+            return False
         actor = self._actor_for_user(str(state.get("telegram_user_id") or ""))
         return bool(actor) and actor.casefold() == str(state.get("portal_actor") or "").strip().casefold()
 

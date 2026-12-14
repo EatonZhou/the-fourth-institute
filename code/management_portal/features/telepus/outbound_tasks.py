@@ -9,6 +9,7 @@ from management_common.tasks import store as tasks
 from .router_store import redact_sensitive
 
 TELEGRAM = "telepus-telegram-reply"
+TELEGRAM_SUPPORT = "telepus-telegram-support"
 WEIXIN = "telepus-weixin-send"
 
 

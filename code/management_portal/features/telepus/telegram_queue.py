@@ -9,7 +9,8 @@ KIND = outbound.TELEGRAM
 
 def collect(router, state, *, force=False):
     store = router.store
-    query = "SELECT *, xmin::text AS version FROM chat_state WHERE chat_id=? AND channel='telegram'"
+    query = ("SELECT *, xmin::text AS version FROM chat_state WHERE chat_id=? AND channel='telegram' "
+             "AND chat_type IN ('', 'private') AND chat_id NOT LIKE '-%'")
     chat = state["chat_id"]
     with store.connect() as conn:
         snapshot = conn.execute(query, (chat,)).fetchone()

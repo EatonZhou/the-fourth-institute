@@ -51,6 +51,7 @@ def _invalid(conn, job):
     found = conn.execute(
         "SELECT 1 FROM chat_state AS chat JOIN telegram_contacts AS contacts USING (telegram_user_id) "
         "WHERE chat.chat_id=? AND chat.channel='telegram' AND chat.telegram_user_id=? "
+        "AND chat.chat_type IN ('', 'private') AND chat.chat_id NOT LIKE '-%' "
         "AND chat.portal_actor=? AND lower(contacts.portal_actor)=lower(chat.portal_actor) FOR SHARE OF chat, contacts",
         (payload['chat_id'], payload['telegram_user_id'], job['actor'])).fetchone()
     return not found
@@ -112,7 +113,8 @@ def expire(task_id, payload, reason):
 
 
 def register_handlers():
-    from . import notification_retry, weixin_adapter
+    from . import notification_retry, telegram_support, weixin_adapter
+    task_runtime.register(telegram_support.KIND, telegram_support.run, expire)
     task_runtime.register(notification_retry.KIND, notification_retry.run, notification_retry.expire)
     task_runtime.register(KIND, deliver, expire)
     task_runtime.register(outbound.WEIXIN, weixin_adapter.deliver, weixin_adapter.expire)
