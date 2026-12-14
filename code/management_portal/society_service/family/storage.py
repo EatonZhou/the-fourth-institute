@@ -293,13 +293,17 @@ def resident_menu_blocks(connection: Any, lineage_id: str, resident_id: str) -> 
     return blocks
 
 
-def resident_roles(connection: Any, resident_ids: list[str]) -> dict[str, dict]:
-    return {r['resident_id']: dict(r) for r in connection.execute('''
+RESIDENT_ROLES_SQL = """
         SELECT DISTINCT ON (fr.resident_id) fr.resident_id,fr.role,f.family_id,f.previous_leader_id,f.human_familizer_id,
             f.personal_ama_id,f.history_before,f.history_before_ordinal
         FROM family_residents fr JOIN families f USING(family_id)
         WHERE fr.resident_id=ANY(%s)
-        ORDER BY fr.resident_id, (fr.role='member'), f.family_id''', (resident_ids,)).fetchall()}
+        ORDER BY fr.resident_id, (fr.role='member'), f.family_id"""
+
+
+def resident_roles(connection: Any, resident_ids: list[str]) -> dict[str, dict]:
+    rows = connection.execute(RESIDENT_ROLES_SQL, (resident_ids,)).fetchall()
+    return {r['resident_id']: dict(r) for r in rows}
 
 
 def roles_of(connection: Any, family_id: str) -> dict[str, list[str]]:

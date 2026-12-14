@@ -110,14 +110,14 @@ class ResidentInput:
     def requested_quote(self) -> object:
         return self.protocol_input.get("quote") if isinstance(self.protocol_input, Mapping) else None
 
-    def user_message(self, resident_id: str, file_references=None) -> dict[str, Any]:
+    def user_message(self, resident_id: str, file_references=None, *, fresh=False) -> dict[str, Any]:
         channel = self.channel
         if self.relay.delegated and self.relay.source:
             source = resident_conversation_stream.get_repository().message(*self.relay.source)
             channel = ((source or {}).get("origin", {}).get("channel") or {}).get("kind", "")
         item = resident_input_queue_domain.resident_user_message(
             resident_id, self.message, self.actor_id,
-            message_id=self.message_id, protocol_input=self.protocol_input, channel=channel,
+            message_id=self.message_id, protocol_input=self.protocol_input, channel=channel, fresh=fresh,
         )
         # Legacy callers supply media beside the envelope. Pass it to the same
         # acceptance boundary; validation/preparation must never consume it.
@@ -156,17 +156,13 @@ def existing_resident_delivery(
     *,
     bound_job: Mapping[str, Any] | None = None,
     require_execution_binding: bool = False,
+    restore_signature: bool = False,
 ) -> bool:
     """Validate an idempotent retry and reject incomplete intake commits."""
 
     repository = resident_conversation_stream.get_repository()
     message_id = str(message.get("message_id") or "").strip()
-    existing = repository.message(resident_id, message_id)
-    if existing is not None:
-        candidate = dict(message)
-        candidate["created_at"] = str(existing.get("created_at") or "")
-        repository.validate_message_identity(resident_id, candidate)
-    else:
+    if not repository.validate_delivery(resident_id, message, restore_signature=restore_signature):
         try:
             previous_input_state = repository.input_status(resident_id, message_id)
         except KeyError:
@@ -373,14 +369,15 @@ def _save_admission_observations(record: Mapping[str, Any]) -> None:
     observations = (resident_record_domain.record_backend_session_state(record), "last_error" in record, record.get("last_error"))
 
     def write(connection):
-        connection.execute("UPDATE residents SET updated_at=%s WHERE resident_id=%s",
-                           (record["updated_at"], record["resident_id"]))
         connection.execute("""
-            UPDATE resident_sessions SET session_state=%s,
-                last_error=CASE WHEN %s THEN %s ELSE last_error END
-            WHERE resident_id=%s AND (session_state IS DISTINCT FROM %s OR
+            WITH touched AS (
+                UPDATE residents SET updated_at=%s WHERE resident_id=%s RETURNING resident_id
+            )
+            UPDATE resident_sessions AS session SET session_state=%s,
+                last_error=CASE WHEN %s THEN %s ELSE session.last_error END
+            FROM touched WHERE session.resident_id=touched.resident_id AND (session_state IS DISTINCT FROM %s OR
                 (%s AND last_error IS DISTINCT FROM %s))
-        """, (*observations, record["resident_id"], *observations))
+        """, (record["updated_at"], record["resident_id"], *observations, *observations))
     get_catalog().state_store.database.write(write)
 
 
@@ -517,15 +514,14 @@ def preflight_resident_input(resident_id: str, actor: str, envelope: Mapping[str
     request = _input_request(
         resident_id, actor, content, refs, cwd, runtime, skills, "enqueue_and_trigger",
         "", media, str(envelope.get("message_id") or ""),
-        envelope, business_ref, "", None,
+        envelope, business_ref, "", None, preflight=True,
     )
     record = _deliverable_record(request)
     _require_supported_input(request, resident_execution_provider.provider_for(record).capabilities)
     _ensure_backend_accepts_context_refs(record, request.context_refs)
-    candidate = request.with_business_ref(request.user_message(resident_id))
+    candidate = request.with_business_ref(request.user_message(resident_id, fresh=True))
     repository = resident_conversation_stream.get_repository()
-    if repository.message(resident_id, request.message_id) is not None:
-        repository.validate_message_identity(resident_id, candidate)
+    if repository.validate_delivery(resident_id, candidate, restore_signature=True):
         if repository.message_business_ref(resident_id, request.message_id) != business_ref:
             raise resident_message_contract.MessageIdentityConflict("Resident input belongs to another business record")
     return candidate
@@ -534,7 +530,7 @@ def preflight_resident_input(resident_id: str, actor: str, envelope: Mapping[str
 def _input_request(
     resident_id, actor, content, context_refs, working_directory, runtime_context,
     additional_skills, activation_policy, lineage_id, input_media, message_id,
-    protocol_input, business_ref, reply_source_message_id, channel="",
+    protocol_input, business_ref, reply_source_message_id, channel="", *, preflight=False,
 ) -> ResidentInput:
     """The normalized request shared by read-only preflight and durable intake."""
     from ..outward_messages import speaking_for
@@ -558,9 +554,10 @@ def _input_request(
         message, input_media, *_ = resident_message_contract.input_parts(protocol_input)
     message_id = resident_message_contract.message_identity(message_id)
     activation = ACTIVATION_POLICIES[resident_message_contract.activation_policy(activation_policy)]
-    isolated = resident_input_scope.permits(resident_id, actor_id, message_id)
+    scope, intent = resident_prepared_input_admission.admission_identity(resident_id, message_id)
+    isolated = resident_input_scope.permitted(scope, actor_id)
     if isolated:
-        _check_isolated_input(resident_id, message, message_id, activation, carries_more=bool(
+        _check_isolated_input(scope["profile"], message, activation, carries_more=bool(
             context_refs or input_media or working_directory or runtime_context or additional_skills
         ))
     # Keyword arguments are evaluated in order: normalization precedes the relay checks.
@@ -580,6 +577,11 @@ def _input_request(
         resident_id, message_id, request.reader, protocol_input,
         business_ref=business_ref, automatic_quote=bool(reply_source_message_id),
     )
+    if not preflight:
+        resident_prepared_input_admission.check_admission(
+            intent, resident_id, message_id, request.reader, activation_policy=activation.name,
+            relay_source=_accepted_relay_source(request),
+        )
     # A request may quote one message of this Conversation; an info carries
     # only what it says.  The quote is checked and filled in once, here.
     if request.requested_quote not in (None, {}) and (activation.waits_as_info or isolated):
@@ -604,13 +606,12 @@ def _input_request(
 
 
 def _check_isolated_input(
-    resident_id: str, message: str, message_id: str, activation: ActivationPolicy, *, carries_more: bool,
+    profile: Mapping[str, Any], message: str, activation: ActivationPolicy, *, carries_more: bool,
 ) -> None:
     """An authorized invocation's input is exactly the message the invocation authorized."""
 
     if activation.joins_active_turn:
         raise ValueError("Isolated input cannot join another active turn")
-    profile = resident_input_scope.get(resident_id, message_id)["profile"]
     if hashlib.sha256(message.encode()).hexdigest() != profile["input_sha256"]:
         raise ValueError("Resident input differs from its authorized invocation")
     if carries_more:
@@ -657,10 +658,6 @@ def _with_accepted_quote(request: ResidentInput, quote_record: Mapping[str, Any]
 def _admit_input(request: ResidentInput) -> dict[str, Any]:
     """Admit the input under the Resident's state lock; then queue it."""
 
-    resident_prepared_input_admission.check_admission(
-        request.resident_id, request.message_id, request.reader,
-        activation_policy=request.activation.name, relay_source=_accepted_relay_source(request),
-    )
     has_media = bool(request.input_media or resident_media_domain.RESIDENT_IMAGE_MARKER_RE.search(request.message))
     environment = _execution_environment(request, has_media)
     resident_id, message_id = request.resident_id, request.message_id
@@ -684,6 +681,17 @@ def _admit_input(request: ResidentInput) -> dict[str, Any]:
         if request.activation.joins_active_turn and _already_in_active_turn(request, record, capabilities):
             return _receipt(request)
         _require_supported_input(request, capabilities)
+        # Local text preparation has no external work. Keep the admission
+        # snapshot until commit. Resource resolution and quota recovery must
+        # still release the state lock and revalidate on return.
+        if (environment is None and not request.context_refs and not request.relay.sender
+                and not has_media and not request.working_directory and not request.message.lstrip().startswith("/")
+                and record.get("intake_open", True) and request.activation.starts_turn):
+            from management_portal.resources.resource_refs import extract_resource_addresses
+            if not extract_resource_addresses(request.message):
+                settings = resident_runtime_domain.admission_settings(record)
+                prepared = _prepared_input(request, record, None, False, settings=settings)
+                return _queue_prepared(request, record, prepared, settings)
         input_record = copy.deepcopy(record)
     return _queue_input(request, input_record, environment, has_media)
 
@@ -1023,24 +1031,37 @@ def _queue_input(
             for field in ("default_cwd", "workspace_path", "workspace_root", "workspace_bindings", "workspace_paths", "owned_workspace"):
                 if field in prepared.environment:
                     record[field] = prepared.environment[field]
-        runtime_settings = resident_runtime_domain.read_resident_runtime_settings(record)
-        answered = _answer_command(request, record, runtime_settings, prepared)
+        return _queue_prepared(request, record, prepared, resident_runtime_domain.admission_settings(record))
+
+
+def _queue_prepared(request, record, prepared, settings):
+    if not prepared.deferred_delivery:
+        answered = _answer_command(request, record, settings, prepared)
         if answered is not None:
             return answered
-        running, append_only = _work_ahead(record, message_id if prepared.deferred_delivery else "")
-        if not resident_backend.record_session_id(record) and not running:
-            return _bootstrap_session(request, record, prepared)
-        return _enqueue(request, record, prepared, runtime_settings, running, append_only)
+    running, append_only = _work_ahead(record, request.message_id if prepared.deferred_delivery else "")
+    if not running and not resident_backend.record_session_id(record):
+        return _bootstrap_session(request, record, prepared)
+    try:
+        return _enqueue(request, record, prepared, settings, running, append_only)
+    except resident_execution_work.ExistingTraceInput:
+        # A trace or group can outlive its local receipt. The tentative
+        # transaction rolled back. Resolve ancestry and replay under the lock.
+        running, _ = _work_ahead(record, "")
+        return _enqueue(request, record, prepared, settings, running, False)
 
 
 def _prepared_input(
     request: ResidentInput, record: dict[str, Any], environment: dict[str, Any] | None, has_media: bool,
+    *, settings=None,
 ) -> _PreparedInput:
     message = request.message
     cwd = _resident_message_cwd(environment, request.working_directory) if environment is not None else None
     _ensure_backend_accepts_context_refs(record, request.context_refs)
     from management_portal.execution.prompt import prompt_injection
-    choices = prompt_injection.resolve(resident_runtime_domain.read_resident_runtime_settings(record).get("prompt_injection"))
+    if settings is None:
+        settings = resident_runtime_domain.admission_settings(record)
+    choices = prompt_injection.resolve(settings.get("prompt_injection"))
     context_refs = resolve_context_refs(
         request.context_refs, request.attachment_actor,
         message if choices["message_envelope"] == "every_turn" else "",
@@ -1247,11 +1268,14 @@ def _enqueue(
 
     now = resident_domain_common.now_iso()
     intake_state = resident_record_domain.resident_intake_state(record)
-    user_item = request.with_business_ref(request.user_message(resident_domain_common.record_resident_id(record), prepared.file_references))
+    user_item = request.with_business_ref(request.user_message(
+        request.resident_id, prepared.file_references, fresh=True,
+    ))
     if not append_only and existing_resident_delivery(
         resident_domain_common.record_resident_id(record),
         user_item,
         bound_job=running,
+        restore_signature=True,
         require_execution_binding=True,
     ):
         return _receipt(request, deferred_delivery=prepared.deferred_delivery)
@@ -1283,6 +1307,10 @@ def _enqueue(
             record_message = _user_message_recorder(request.activation, starts_now=starts_job)
             record_message(request.resident_id, user_item)
             resident_execution_work.write(record, job)
+    if append_only:
+        # The current session did not change. The queue transaction already
+        # updated Resident activity, and the next turn owns prompt settings.
+        return _receipt(request, deferred_delivery=True)
     if starts_job:
         record["session_state"] = "running"
     elif not resident_execution_work.is_active(job):

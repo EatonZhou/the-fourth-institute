@@ -33,9 +33,11 @@ def _apply_input_state(connection, identity, step_id, state, at, *, as_info=Fals
                             result={"disposition": {"delivery": "info"}} if as_info else None)
 
 
-def input_state_changed_in(connection, resident_id, message_id, state, at, *, step_id=None):
+def input_state_changed_in(connection, resident_id, message_id, state, at, *, step_id=None, held_info=None):
     """Project a committed input transition into every originating graph in this transaction."""
-    as_info = state == "queued" and _held_info(connection, resident_id, message_id)
+    if held_info is None and state == "queued":
+        held_info = _held_info(connection, resident_id, message_id)
+    as_info = state == "queued" and held_info
     if not as_info and state not in TERMINAL and state != "running":
         return
     _lock_missing_input(connection, resident_id, message_id)

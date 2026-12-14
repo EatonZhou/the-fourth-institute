@@ -73,14 +73,25 @@ class InputFacts:
             yield self.chat
 
     def has_message(self, resident_id, mid):
+        return bool(self._read_message(resident_id, mid, include_sources=True))
+
+    def _read_message(self, resident_id, mid, *, include_sources=False):
+        row = self.chat.admission_member_in(self.connection, resident_id, mid, include_sources=include_sources)
+        if row is None or not (row["behind"] or row["segment_id"] or row["possible_source"]):
+            return None
         with self._chat() as chat:
-            return bool(chat.chat_message(resident_id, mid) or chat.group_source_message(resident_id, mid))
+            if row["behind"]:
+                message = chat.chat_message(resident_id, mid)
+                if message or not include_sources:
+                    return message
+            elif row["segment_id"]:
+                return chat.messages_from_rows([row])[0]
+            return chat.group_source_message(resident_id, mid)
 
     def chat_message(self, resident_id, mid):
         key = resident_id, mid
         if key not in self._shown:
-            with self._chat() as chat:
-                self._shown[key] = chat.chat_message(*key)
+            self._shown[key] = self._read_message(*key)
         return self._shown[key]
 
     def group_source_message(self, resident_id, mid):
@@ -92,14 +103,12 @@ class InputFacts:
             return chat.chat_message_ancestors(segment_id, mid)
 
     def execution(self, execution_id):
-        from .execution_lifecycle import _agent_transaction
-        from .execution_inputs import read_in
+        from .agent_data.data_executions import execution_with_inputs_in
 
         if execution_id not in self._rounds:
-            with _agent_transaction(self.connection) as agent:
-                row = agent.execute("SELECT agent_id,status FROM executions WHERE execution_id=%s",
-                                    (execution_id,)).fetchone()
-                self._rounds[execution_id] = dict(row, inputs=read_in(agent, execution_id)) if row else None
+            self._rounds[execution_id] = execution_with_inputs_in(
+                self.connection, execution_id, prefix=f'"{self.chat.database.schema}".',
+            )
         return self._rounds[execution_id]
 
     def latest_input_execution(self, agent_id, message_id):

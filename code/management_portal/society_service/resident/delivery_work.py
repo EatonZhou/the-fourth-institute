@@ -37,7 +37,9 @@ def run(task_id, payload):
     except KeyError:
         record = None
     if record is not None:
-        job = resident_execution_work.read(record)
+        # Stop, injection and terminal reconciliation need progress only.
+        # The projection reads the latest queue after any reconciliation.
+        job = resident_execution_work.turn_progress(resident_id)
         if job.get("stop_requested_at") and resident_execution_work.is_active(job):
             from ..lifecycle import notify_execution_cancellation
             notify_execution_cancellation(resident_execution_work.submitted_execution_id(job), str(job.get("actor") or ""))

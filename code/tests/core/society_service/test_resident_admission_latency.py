@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from management_portal.society_service import invariant_locks, lifecycle; from management_portal.society_service.lineage import data_residents as lineage_data_residents, message_events as lineage_message_events; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_domain as resident_execution_domain, execution_work as resident_execution_work, protocol as resident_protocol, registration_domain as resident_registration_domain, input_queue_domain as resident_input_queue_domain
+from management_portal.society_service import invariant_locks, lifecycle; from management_portal.society_service.lineage import data_residents as lineage_data_residents, message_events as lineage_message_events; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, protocol as resident_protocol, input_queue_domain as resident_input_queue_domain
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
 
@@ -367,7 +367,20 @@ def test_new_waiting_input_does_not_rebuild_or_rewrite_the_queue(input_delivery,
         patch.setattr(data_mailbox, "mailbox_queues", unexpected)
         patch.setattr(data_mailbox, "sync_mailbox_queue", unexpected)
         patch.setattr(execution_storage, "put", unexpected)
+        from management_common.postgres.database import PostgresConnection
+        owner, statements = threading.get_ident(), []
+        execute = PostgresConnection.execute
+
+        def measured(connection, statement, *args, **kwargs):
+            if threading.get_ident() == owner:
+                statements.append(statement)
+            return execute(connection, statement, *args, **kwargs)
+
+        patch.setattr(PostgresConnection, "execute", measured)
         newest = send(input_delivery, "c", "new")
+        assert 0 < len(statements) <= 18
+        assert sum("INSERT INTO resident_mailbox" in sql for sql in statements) == 1
+        assert not any("UPDATE resident_mailbox" in sql for sql in statements)
     prior, current = snapshot()
     assert old == prior
     assert old["item_json"]["plain_text_in_mailbox"] is True
@@ -422,7 +435,7 @@ def test_waiting_input_checks_turn_and_preserves_live_cursor(input_delivery, mon
     before = store.resident_execution_record_with_revision(rid)
     append = store.executions.append_waiting_input
 
-    def after_change(connection, resident_id, execution_id, item):
+    def after_change(connection, resident_id, execution_id, item, message):
         if change == "finished":
             connection.execute("""UPDATE resident_execution_work SET progress_json =
                 progress_json || '{"outcome":"cancelled"}'::jsonb WHERE resident_id=%s""", (rid,))
@@ -430,7 +443,7 @@ def test_waiting_input_checks_turn_and_preserves_live_cursor(input_delivery, mon
             connection.execute("UPDATE resident_execution_work SET execution_id='execution-replaced' WHERE resident_id=%s", (rid,))
         else:
             store.advance_resident_execution_cursor(rid, execution_id, 17)
-        append(connection, resident_id, execution_id, item)
+        append(connection, resident_id, execution_id, item, message)
 
     monkeypatch.setattr(store.executions, "append_waiting_input", after_change)
     if change == "cursor":
@@ -456,3 +469,41 @@ def test_derived_queue_text_requires_exact_equality(input_delivery):
     restored = resident_execution_work.read(input_delivery)["queue"][0]
     assert restored["raw_message"] == raw
     assert restored["message"] == restored["effective_message"] == "引用\n" + raw
+
+
+def test_queue_history_preserves_earlier_pages_without_repeating_text(input_delivery):
+    """队列变化只存新增内容，跨页回放仍返回当时顺序和原文。"""
+    from management_portal.society_service.resident.conversation_records import QUEUE_CHANGED
+
+    repo = resident_conversation_stream.get_repository()
+    rid = input_delivery["resident_id"]
+    send(input_delivery)
+    send(input_delivery, "b", "earlier-only")
+    first = repo.publish_queue(rid)
+    earlier = repo.queues([rid])[rid]
+    assert first["payload"]["queue"] == earlier
+    assert repo.publish_queue(rid) is None
+    send(input_delivery, "c", "later-only")
+    second = repo.publish_queue(rid)
+    later = repo.queues([rid])[rid]
+    assert len(later["items"]) == len(earlier["items"]) + 1
+    with repo.state_store.database.read() as connection:
+        payload = connection.execute(
+            "SELECT payload_json FROM conversation_events WHERE resident_id=%s AND cursor=%s",
+            (rid, second["cursor"]),
+        ).fetchone()["payload_json"]
+    assert len(payload["queue_values"]) == 1
+    assert "earlier-only" not in str(payload) and str(payload).count("later-only") == 1
+
+    def replay(after):
+        return [event["payload"]["queue"] for event in repo.events_after(rid, after)["events"]
+                if event["event_type"] == QUEUE_CHANGED]
+
+    assert replay(first["cursor"] - 1) == [earlier, later]
+    assert replay(second["cursor"] - 1) == [later]
+    with repo.state_store.database.transaction() as connection:
+        from management_portal.society_service.resident.conversation_records import compact_json
+        connection.execute("UPDATE conversation_events SET payload_json=%s WHERE resident_id=%s AND cursor=%s",
+                           (compact_json({"queue": later}), rid, second["cursor"]))
+    assert repo.publish_queue(rid) is None
+    assert replay(second["cursor"] - 1) == [later]

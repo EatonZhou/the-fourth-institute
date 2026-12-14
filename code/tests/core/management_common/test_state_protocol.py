@@ -13,7 +13,9 @@ from management_common.state.notifications import bind_read_worker, generations
 from management_common.state.registry import Notification, StateDeclaration, Table, install_notifications
 from management_common.state.audit import catalog_report
 from management_common.tasks import store
-from tests.support.feature_storage_installation_support import database_environment
+from tests.support import feature_storage_installation_support
+
+database_environment = feature_storage_installation_support.database_environment
 
 
 def _current(snapshot):
@@ -119,8 +121,28 @@ def test_read_through_cache_resamples_if_changed_during_load():
     assert read() is not read()
 
 
+class _ExplainClaim:
+    def __init__(self, connection):
+        self.connection = connection
+        self.nodes = []
+
+    def execute(self, statement, params=()):
+        # EXPLAIN ANALYZE runs the claim. Undo its leases and cursor before
+        # exercising the real statement on the same input.
+        c = self.connection
+        c.execute("SAVEPOINT claim_plan")
+        plan = c.execute("EXPLAIN (ANALYZE,FORMAT JSON) " + statement, params).fetchone()[0][0]["Plan"]
+        c.execute("ROLLBACK TO SAVEPOINT claim_plan")
+        c.execute("RELEASE SAVEPOINT claim_plan")
+        pending = [plan]
+        while pending:
+            node = pending.pop()
+            self.nodes.append(node)
+            pending.extend(node.get("Plans", ()))
+        return c.execute(statement, params)
+
+
 def test_scanner_indexes_future_retention_tasks_outside_due_range(database_environment):
-    import json
     store.install()
     db = store.database()
     with db.transaction() as c:
@@ -129,25 +151,32 @@ def test_scanner_indexes_future_retention_tasks_outside_due_range(database_envir
                             now()+interval '30 days' FROM generate_series(1,5400) i""")
         c.execute("UPDATE tasks SET next_attempt_at=now() WHERE task_id='1'")
         c.execute("ANALYZE tasks")
-        plans = []
-        class ExplainReads:
-            def execute(self, statement, params=()):
-                if statement.lstrip().upper().startswith("SELECT"):
-                    plans.append(c.execute("EXPLAIN (ANALYZE,FORMAT JSON) " + statement,
-                                           params).fetchone()[0][0]["Plan"])
-                return c.execute(statement, params)
-        jobs = store.claim(ExplainReads(), "fixture", ["script.retention"], expired=False,
+        probe = _ExplainClaim(c)
+        jobs = store.claim(probe, "fixture", ["script.retention"], expired=False,
                            limit=1, lease_seconds=30, owner_service="SocietyService")
         assert [job["task_id"] for job in jobs] == ["1"]
-        nodes = list(plans)
-        while nodes:
-            node = nodes.pop()
-            if node.get("Index Name") == "tasks_owner_due":
-                assert node["Actual Rows"] == 1 and "COALESCE" in node["Index Cond"]
-                break
-            nodes.extend(node.get("Plans", ()))
-        else:
-            raise AssertionError(json.dumps(plans))
+        assert any(node.get("Index Name") == "tasks_owner_due" and node["Actual Rows"] == 1
+                   and "COALESCE" in node["Index Cond"] for node in probe.nodes)
+
+
+def test_batch_claim_does_not_scan_task_history_while_locking_heads(database_environment):
+    store.install()
+    with store.database().transaction() as c:
+        c.execute("""INSERT INTO tasks(kind,task_id,owner_service,payload,deadline_at,state,ended_at)
+                     SELECT 'delivery',i::text,'SocietyService','{}',now(),'succeeded',now()
+                     FROM generate_series(1,30000) i""")
+        c.execute("""INSERT INTO tasks(kind,task_id,owner_service,payload,deadline_at,order_key,created_at)
+                     SELECT 'delivery','queued-'||i,'SocietyService','{}',now()+interval '1 hour',
+                            'stream-'||mod(i,3),now()+i*interval '1 microsecond'
+                     FROM generate_series(1,500) i""")
+        c.execute("ANALYZE tasks")
+        probe = _ExplainClaim(c)
+        jobs = store.claim(probe, "fixture", ["delivery"], expired=False,
+                           limit=8, lease_seconds=30, owner_service="SocietyService")
+        assert {job["task_id"] for job in jobs} == {"queued-1", "queued-2", "queued-3"}
+        for node in probe.nodes:
+            if node.get("Relation Name") == "tasks":
+                assert node["Actual Rows"] + node.get("Rows Removed by Filter", 0) <= 500, node
 
 
 def test_periodic_version_read_detects_missing_notification(database_environment, monkeypatch):

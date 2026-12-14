@@ -13,7 +13,7 @@ import time
 from management_common.backoff import delay_at
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
-from .. import invariant_locks; from . import catalog as resident_catalog, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_provider as resident_execution_provider, execution_work as resident_execution_work, lifecycle_domain as resident_lifecycle_domain, message_contract as resident_message_contract, prompt_domain as resident_prompt_domain, record_domain as resident_record_domain, state as resident_state
+from .. import invariant_locks; from . import conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_provider as resident_execution_provider, execution_work as resident_execution_work, lifecycle_domain as resident_lifecycle_domain, message_contract as resident_message_contract, prompt_domain as resident_prompt_domain, record_domain as resident_record_domain, state as resident_state
 from ..domain_ports import execution_port
 from .access import ensure_resident_visible_to_actor, resident_deliverable_to_actor as _resident_deliverable_to_actor
 
@@ -147,6 +147,7 @@ def resident_user_message(
     message_id: str,
     protocol_input: Mapping[str, Any] | None = None,
     channel: str = "",
+    fresh: bool = False,
 ) -> dict[str, Any]:
     """Build the one durable user Message used by every delivery path."""
 
@@ -185,17 +186,14 @@ def resident_user_message(
     quote = message_quote(protocol_input)
     if quote:
         item["quote"] = quote
+    if fresh:
+        return item
     existing = resident_conversation_stream.get_repository().message(
         resident_id,
         message_id,
     )
-    if existing is not None:
-        item["created_at"] = str(existing.get("created_at") or item["created_at"])
-        if "origin" not in existing:
-            item.pop("origin", None)
-        elif "channel" not in existing["origin"]:
-            # Replays of historical inputs keep their original immutable signature.
-            item["origin"].pop("channel", None)
+    from .conversation_records import restore_replay_signature
+    restore_replay_signature(item, existing)
     return item
 
 

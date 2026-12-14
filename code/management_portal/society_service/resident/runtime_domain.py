@@ -393,6 +393,19 @@ def resident_runtime_defaults(record: dict) -> dict[str, Any]:
         approvals_reviewer="", sandbox="", backend=backend)
 
 
+def admission_settings(record: dict) -> dict[str, Any]:
+    """Use only with a fresh admission row, never with a cached Resident."""
+    if not (isinstance(record.get("execution_settings"), Mapping)
+            and isinstance(record.get("harness_config"), Mapping)):
+        return read_resident_runtime_settings(record)
+    settings = runtime_settings_from_parts(
+        record["execution_settings"], record["harness_config"], backend=record.get("backend", ""),
+    )
+    settings.setdefault("allow_subagents", False)
+    settings.setdefault("allow_request_permission", True)
+    return settings
+
+
 def read_resident_runtime_settings(record: dict) -> dict[str, Any]:
 
     settings = resident_catalog.get_catalog().state_store.read_resident_execution_settings(

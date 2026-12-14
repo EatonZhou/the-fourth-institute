@@ -17,7 +17,7 @@ from management_portal.permission_system import inline
 from .. import invariant_locks; from . import message_contract as resident_message_contract
 from .input_constraints import fresh_text_constraints
 from .message_contract import MessageIdentityConflict
-from .prepared_input_storage import Approval, read_row, stored_approval
+from .prepared_input_storage import Approval, select_row, stored_approval
 
 
 @dataclass(frozen=True)
@@ -179,11 +179,16 @@ def check_authored_input(resident_id: str, message_id: str, issuer: str, message
         raise MessageIdentityConflict("实际投递内容与准备输入不符")
 
 
-def check_admission(resident_id: str, message_id: str, issuer: str, *, activation_policy: str,
-                    relay_source: tuple[str, str] | None = None) -> None:
+def admission_identity(resident_id, message_id):
+    from . import prepared_input_storage
+
     with _database().read() as connection:
-        _check(read_row(connection, message_id), resident_id, message_id, issuer,
-               activation_policy=activation_policy, relay_source=relay_source)
+        return prepared_input_storage.admission_identity(connection, resident_id, message_id)
+
+
+def check_admission(row, resident_id: str, message_id: str, issuer: str, *, activation_policy: str,
+                    relay_source: tuple[str, str] | None = None) -> None:
+    _check(row, resident_id, message_id, issuer, activation_policy=activation_policy, relay_source=relay_source)
 
 
 @contextmanager
@@ -223,8 +228,12 @@ def accepting(resident_id: str, message_id: str, issuer: str, *, activation_poli
     from management_portal.permission_system import activate_prepared_task_credentials, end_task_credentials
 
     with _admission_locks(resident_id, message_id), _database().transaction() as connection:
-        inline.lock(connection, message_id)
-        row = read_row(connection, message_id)
+        from management_common.postgres.database import statement_batch
+
+        with statement_batch(connection):
+            inline.lock(connection, message_id)
+            intent = select_row(connection, message_id)
+        row = intent.fetchone()
         initial = _check(row, resident_id, message_id, issuer,
                          activation_policy=activation_policy, relay_source=relay_source)
         approval = stored_approval(row) if initial else None

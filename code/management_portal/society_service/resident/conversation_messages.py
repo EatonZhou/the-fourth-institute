@@ -108,6 +108,16 @@ class ConversationMessages:
             activated_at=activated_at,
         )
 
+    @staticmethod
+    def acceptance_envelope(message):
+        """Canonical envelope for both first admission and an existing pending item."""
+        public_input = protocol_message(message)
+        if public_input["role"] != "user":
+            raise ValueError("Only user messages use the intake acceptance protocol")
+        public_input.pop("activated_at", None)
+        payload = message_for_storage(public_input, private_fields=message)
+        return public_input, payload
+
     def accept_user_message(
         self,
         resident_id: object,
@@ -116,11 +126,7 @@ class ConversationMessages:
         """Keep a Message that waits in the Mailbox; it enters the trace when it is delivered."""
 
         stream_id = required_resident_id(resident_id)
-        public_input = protocol_message(message)
-        if public_input["role"] != "user":
-            raise ValueError("Only user messages use the intake acceptance protocol")
-        public_input.pop("activated_at", None)
-        payload = message_for_storage(public_input, private_fields=message)
+        public_input, payload = self.acceptance_envelope(message)
         message_id = str(public_input["message_id"])
         shown = self.agent_data.chat_message(stream_id, message_id)
         if shown is not None:
@@ -153,6 +159,19 @@ class ConversationMessages:
         if stored is None:
             raise KeyError(str(public_input["message_id"]))
         return self._validate_stored_message_identity(stored, public_input, metadata=message.get('metadata', {}))
+
+    def validate_delivery(self, resident_id, message, *, restore_signature=False):
+        """Resolve the owner once for both historical origin and immutable ancestry."""
+        stored = self.stored_message(resident_id, message["message_id"])
+        if stored is None:
+            return False
+        existing = message_from_storage(stored)
+        if restore_signature:
+            from .conversation_records import restore_replay_signature
+            restore_replay_signature(message, existing)
+        candidate = {**message, "created_at": existing.get("created_at") or ""}
+        self._validate_stored_message_identity(stored, protocol_message(candidate), metadata=message.get("metadata", {}))
+        return True
 
     def _validate_stored_message_identity(
         self, stored: Mapping[str, Any], public_input: Mapping[str, Any], *, metadata=None,

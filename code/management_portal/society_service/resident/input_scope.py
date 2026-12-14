@@ -48,7 +48,10 @@ def contains_any(resident_id: str, message_ids: list[str]) -> bool:
 
 
 def permits(resident_id: str, actor: str, message_id: str) -> bool:
-    scope = get(resident_id, message_id)
+    return permitted(get(resident_id, message_id), actor)
+
+
+def permitted(scope: dict, actor: str) -> bool:
     if not scope:
         return False
     if scope["actor"] != actor or not get_portal_access_store().is_active(actor):

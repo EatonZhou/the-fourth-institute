@@ -12,7 +12,6 @@ from management_common.database.time import iso_time, instant
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from management_common.principal.principal_core import message_attribution, message_quote, message_recipients
-from management_common.site.config import read_site_config
 
 from management_common.clock import utc_now_iso_millis as utc_now
 
@@ -316,6 +315,17 @@ def protocol_queue(resident_id: str, queue: Mapping[str, Any]) -> dict[str, Any]
             "resident_id": resident_id, "items": queue["receiving"],
         })["items"]
     return result
+
+
+def restore_replay_signature(item, existing):
+    """Reuse only the historical timestamp and absence of optional origin fields."""
+    if existing is not None:
+        item["created_at"] = str(existing.get("created_at") or item["created_at"])
+        if "origin" not in existing:
+            item.pop("origin", None)
+        elif "channel" not in existing["origin"] and "origin" in item:
+            # Replays of historical inputs keep their original immutable signature.
+            item["origin"].pop("channel", None)
 
 
 def message_from_storage(message: Mapping[str, Any]) -> dict[str, Any]:

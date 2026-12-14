@@ -453,12 +453,15 @@ def publish_conversation_state(
         != str(current_state.get("active_message_id") or "")
     ):
         repository.set_activities(resident_id, [])
-    internal_queue = (
-        normalized_queue(dict(job or {}))
-    )
     repository.publish_queue(resident_id)
-    candidates = [dict(job or {})] if job else []
-    candidates.extend(internal_queue)
+    candidates = [dict(job)] if job else []
+    candidates.extend(_checked_queue(job or {}))
+    # Most receipts are already current. A publication used to acquire the
+    # conversation lock and hydrate replies once for every waiting message.
+    existing = repository.input_statuses_by_id([
+        (resident_id, str(candidate["user_message_id"])) for candidate in candidates
+        if candidate.get("user_message_id")
+    ], fresh=True) if len(candidates) > 1 else {}
     for candidate in candidates:
         message_id = str(candidate.get("user_message_id") or "").strip()
         if not message_id:
@@ -492,12 +495,10 @@ def publish_conversation_state(
             error = dict(failure) if isinstance(failure, Mapping) else {}
             error.setdefault("code", "execution_failed")
             error.setdefault("message", str(candidate.get("error") or "Resident execution failed"))
-        repository.set_input_state(
-            resident_id,
-            message_id,
-            input_state,
-            error=error,
-        )
+        previous = existing.get((resident_id, message_id)) or {}
+        if previous.get("state") == input_state and (previous.get("error") or {}) == error:
+            continue
+        repository.set_input_state(resident_id, message_id, input_state, error=error)
 
 
 def prepare_conversation_input(record, job):
@@ -577,7 +578,7 @@ def project_latest_conversation_state(
     expected_identity = _projection_identity(committed_job or {})
     preferred_snapshot = copy.deepcopy(dict(snapshot)) if isinstance(snapshot, Mapping) else None
     for attempt in range(3):
-        observed = read_control(resident_lineage.resident_id(record))
+        observed = get_lineage_data_store().executions.publication_state(resident_lineage.resident_id(record))
         current = dict(observed.get("state") or {})
         current_identity = _projection_identity(current)
         publish_conversation_state(
@@ -812,7 +813,7 @@ def record_conversation_projection_error(
     return True
 
 
-def retain_input_checkpoint(record: Mapping[str, Any], job: Mapping[str, Any], carried: list[Mapping[str, Any]]) -> None:
+def retain_input_checkpoint(record: Mapping[str, Any], job: Mapping[str, Any], carried: list[Mapping[str, Any]], *, committed=False) -> None:
     """Retain the input needed for requeue and attach its infos to the Execution.
 
     Only inputs that someone sent are checkpoints: a /compact, a Fork's preparation,
@@ -828,20 +829,15 @@ def retain_input_checkpoint(record: Mapping[str, Any], job: Mapping[str, Any], c
     if not lineage_id or resident_input_scope.get(resident_id, message_id):
         return
     expected_execution_id = str(job.get("execution_id") or "")
-    durable = read(record)
+    durable = job if committed else read(record)
     # Stored preparation keeps the item as it was queued; the argument may
     # carry a prompt rebuilt for this delivery.
     source = durable if expected_execution_id and str(durable.get("execution_id") or "") == expected_execution_id else job
     repository = resident_conversation_stream.get_repository()
-    completed: set[str] = set()
-    for entry in resident_input_checkpoints.checkpoints(record):
-        if "item" not in entry:
-            continue
-        try:
-            if repository.input_state(resident_id, entry.get("message_id"))["state"] == "completed":
-                completed.add(str(entry.get("message_id") or ""))
-        except KeyError:
-            completed.add(str(entry.get("message_id") or ""))
+    keys = [(resident_id, str(entry.get("message_id") or ""))
+            for entry in resident_input_checkpoints.checkpoints(record) if "item" in entry]
+    states = repository.input_statuses_by_id(keys, fresh=True) if keys else {}
+    completed = {key[1] for key in keys if key not in states or states[key]["state"] == "completed"}
     entry = {
         "message_id": message_id,
         "execution_id": expected_execution_id,
@@ -934,7 +930,7 @@ def write(
         if is_active(job) and execution_id(job) != execution_id(previous):
             # Preserve accepted preparation before projection or prompt work
             # can fail and release it. The existing checkpoint owns retries.
-            retain_input_checkpoint(record, committed_state, [])
+            retain_input_checkpoint(record, committed_state, [], committed=True)
         if not delivery_message_id:
             from . import delivery_storage
             task_id = delivery_storage.enqueue_state(connection, resident_lineage.resident_id(record),
@@ -970,6 +966,10 @@ def _confirm_state_publication(record, job, revision, snapshot, task_id):
     tasks.after_commit(lambda: tasks.run_inline(tasks.DELIVERY, task_id, project))
 
 
+class ExistingTraceInput(Exception):
+    """An input missing from local receipts still has an execution trace."""
+
+
 def admit(connection, record, job, message, *, waiting=None) -> None:
     """Inside the admission locks and transaction, use the same connection for Execution facts."""
     from management_portal.execution.transaction_facts import InputFacts
@@ -977,13 +977,23 @@ def admit(connection, record, job, message, *, waiting=None) -> None:
 
     resident_id = resident_lineage.resident_id(record)
     store = get_lineage_data_store()
-    repository = ResidentConversationRepository(store, InputFacts(connection))
-    repository.accept_user_message(resident_id, message)
+    facts = InputFacts(connection)
     if waiting is None:
+        ResidentConversationRepository(store, facts).accept_user_message(resident_id, message)
         write(record, job, delivery_message_id=str(message["message_id"]))
-    else:
-        store.executions.append_waiting_input(connection, resident_id, job["execution_id"], waiting)
-        _wake_after_admission(resident_id)
+        return
+
+    from .conversation_messages import ConversationMessages
+    from management_portal.resources.upload_consumption import consume_message
+
+    # Hold both admission locks here. A consumed group member has no live
+    # Mailbox row, but must never be admitted as an independent new message.
+    public, payload = ConversationMessages.acceptance_envelope(message)
+    if facts.has_message(resident_id, public["message_id"]):
+        raise ExistingTraceInput
+    store.executions.append_waiting_input(connection, resident_id, job["execution_id"], waiting, payload)
+    consume_message(message, owner_id=resident_id, connection=connection)
+    _wake_after_admission(resident_id)
 
 
 def advance_execution_event_cursor(

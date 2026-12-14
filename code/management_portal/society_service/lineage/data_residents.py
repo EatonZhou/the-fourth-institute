@@ -332,13 +332,17 @@ class ResidentRecords:
         return self._load_identity_records(resident_ids, session=True)
 
     def _load_identity_records(self, requested, *, session=False):
-        with self.database.snapshot() as connection:
-            rows = connection.execute(
-                resident_select("WHERE r.resident_id = ANY(%s)", session=session), (requested,),
-            ).fetchall()
-            roles = family_storage.resident_roles(connection, [row['resident_id'] for row in rows])
-        records = {row['resident_id']: resident_from_row(row) for row in rows}
-        return [{**records[rid], 'family': roles.get(rid, {})} for rid in requested if rid in records]
+        # Identity and role must describe the same committed membership.
+        identity = resident_select("WHERE r.resident_id = ANY(%s)", session=session)
+        with self.database.read() as connection:
+            rows = connection.execute(f"""
+                SELECT identity.*, to_jsonb(membership.*) AS family_role
+                FROM ({identity}) identity
+                LEFT JOIN ({family_storage.RESIDENT_ROLES_SQL}) membership USING (resident_id)
+            """, (requested, requested)).fetchall()
+        records = {row["resident_id"]: {**resident_from_row(row), "family": row["family_role"] or {}}
+                   for row in rows}
+        return [records[rid] for rid in requested if rid in records]
 
     def resident_work_ids(self) -> list[str]:
         """Select identities with a turn or queued input without Workspace reads."""

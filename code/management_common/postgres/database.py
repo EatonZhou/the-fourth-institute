@@ -9,7 +9,7 @@ import time
 import weakref
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import lru_cache
 from typing import Any, TypeVar
@@ -125,6 +125,17 @@ class PostgresRow:
 def row_values(row):
     """Return SELECT fields in order for psycopg tuple, dict and Portal rows."""
     return tuple(row.values()) if isinstance(row, dict) else tuple(row)
+
+
+def statement_batch(connection):
+    """Send consecutive commands together. Fetch results only after exiting.
+
+    Each command retains its own READ COMMITTED snapshot, including the
+    command following a lock wait. The caller owns the transaction.
+    """
+    psycopg, _, _ = _postgres_modules()
+    raw = getattr(connection, "raw", connection)
+    return raw.pipeline() if psycopg.Pipeline.is_supported() else nullcontext()
 
 
 def row_mapping(cursor, row):
@@ -261,7 +272,9 @@ class _SchemaConnection(PostgresConnection):
         self.schema = schema
 
     def _activate(self) -> None:
-        self.raw.execute("SELECT set_config('search_path', %s, true)", (self.schema,))
+        if self.raw._portal_local_schema != self.schema:
+            self.raw.execute("SELECT set_config('search_path', %s, true)", (self.schema,))
+            self.raw._portal_local_schema = self.schema
 
     def execute(self, statement, parameters=None, *, prepare=None):
         self._activate()
@@ -311,9 +324,11 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
         with transaction_exit(raw, raw.transaction()):
             active.update({key: _SchemaConnection(raw, key[1]) for key in keys})
             token = _CURRENT_CONNECTIONS.set(active)
+            raw._portal_local_schema = databases[0].schema
             try:
                 yield
             finally:
+                raw._portal_local_schema = None
                 _CURRENT_CONNECTIONS.reset(token)
 
 
@@ -341,18 +356,34 @@ def _select_session(connection, schema, domain_settings, row_factory, autocommit
     # Bind settings outside the caller's transaction: commit/rollback during a
     # checkout must preserve its schema. Raw callers get the DSN's own defaults.
     connection.row_factory = row_factory
+    # These driver settings are independent of server-side RESET ALL.
+    if connection.isolation_level is not None:
+        connection.isolation_level = None
+    if connection.read_only is not None:
+        connection.read_only = None
+    if connection.deferrable is not None:
+        connection.deferrable = None
     profile = (domain_settings, schema)
-    previous = getattr(connection, "_portal_profile", None)
+    previous = connection._portal_profile
     if previous != profile:
+        from .connections import DomainCursor
+
         psycopg, _, _ = _postgres_modules()
+        connection.cursor_factory = DomainCursor if domain_settings else psycopg.Cursor
         connection.autocommit = True
         statements = []
-        if previous is None or previous[0] != domain_settings:
+        # RESET ALL already restores search_path. A pristine connection
+        # doesn't need a server reset, and changing domains only changes
+        # the schema.
+        if previous is None or (previous[0] and not domain_settings):
             statements.append("RESET ALL")
-            if domain_settings:
-                statements.extend(("SET timezone = 'UTC'", "SET lock_timeout = '30s'",
-                                   "SET statement_timeout = '360s'", "SET jit = off"))
-        statements.append("RESET search_path" if schema is None else "SET search_path TO {}")
+        if domain_settings and (previous is None or not previous[0]):
+            statements.extend(("SET timezone = 'UTC'", "SET lock_timeout = '30s'",
+                               "SET statement_timeout = '360s'", "SET jit = off"))
+        if schema is not None:
+            statements.append("SET search_path TO {}")
+        elif not statements:
+            statements.append("RESET search_path")
         command = psycopg.sql.SQL("; ".join(statements))
         if schema is not None:
             command = command.format(psycopg.sql.Identifier(schema))
@@ -364,6 +395,25 @@ def _select_session(connection, schema, domain_settings, row_factory, autocommit
         connection._portal_profile = profile
     if connection.autocommit != autocommit:
         connection.autocommit = autocommit
+
+
+@contextmanager
+def _repeatable_snapshot(raw):
+    """Send the snapshot characteristics in BEGIN and restore the driver on exit."""
+    psycopg, _, _ = _postgres_modules()
+    previous = raw.isolation_level, raw.read_only
+    try:
+        raw.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        raw.read_only = True
+        with raw.transaction():
+            yield
+    finally:
+        if not raw.closed:
+            if raw.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
+                raw.isolation_level, raw.read_only = previous
+            else:
+                # Failed transaction cleanup: never return an ambiguous session.
+                raw.close()
 
 
 def has_enlisted_connection(*schemas):
@@ -504,11 +554,8 @@ class _PoolOwner:
         timeout = pool.timeout if timeout is None else timeout
         deadline = time.monotonic() + timeout
         with permit(limit, timeout=timeout), permit(capacity, timeout=max(0, deadline - time.monotonic())):
-            checkout = (pool.ready_connection() if read_checkout.get()
-                        else pool.connection(timeout=max(0, deadline - time.monotonic())))
-            with checkout as raw:
-                _select_session(raw, schema,
-                                domain_settings, row_factory, autocommit)
+            with pool.checkout((domain_settings, schema), timeout=max(0, deadline - time.monotonic())) as raw:
+                _select_session(raw, schema, domain_settings, row_factory, autocommit)
                 try:
                     yield raw
                 finally:
@@ -658,26 +705,19 @@ class PostgresDatabase(_PoolOwner):
         Preview callers must not inherit a writer's uncommitted state or invoke
         schema installation on a cold process.
         """
-        psycopg, row_factory, _pool = _postgres_modules()
-        with pooled_connection(self.dsn, autocommit=True, row_factory=row_factory) as raw:
-            with raw.transaction():
-                raw.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                raw.execute("SET LOCAL timezone = 'UTC'")
-                raw.execute("SET LOCAL lock_timeout = '30s'")
-                raw.execute("SET LOCAL statement_timeout = '360s'")
-                raw.execute("SET LOCAL jit = off")
-                exists = raw.execute(
-                    "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=%s",
-                    (self.schema,),
-                ).fetchone()
-                if exists is None:
-                    raise RuntimeError(f"PostgreSQL schema {self.schema!r} is not installed")
-                raw.execute(
-                    psycopg.sql.SQL("SET LOCAL search_path TO {}").format(
-                        psycopg.sql.Identifier(self.schema)
-                    )
-                )
-                yield PostgresConnection(raw)
+        # Keep the independent admission slot even when this domain's only
+        # slot is held by a writer. Reuse the regular session configuration.
+        owner = _raw_owner(os.getpid(), self.dsn, configuration().society_read_worker, None, None)
+        with owner._checkout(
+            schema=self.schema, row_factory=_portal_row_factory, domain_settings=True, autocommit=True,
+        ) as raw, _repeatable_snapshot(raw):
+            exists = raw.execute(
+                "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=%s",
+                (self.schema,),
+            ).fetchone()
+            if exists is None:
+                raise RuntimeError(f"PostgreSQL schema {self.schema!r} is not installed")
+            yield PostgresConnection(raw)
 
     @contextmanager
     def snapshot(self) -> Iterator[PostgresConnection]:
@@ -687,10 +727,8 @@ class PostgresDatabase(_PoolOwner):
         if current is not None and current.in_transaction:
             yield current
             return
-        with self._connection() as connection:
-            with connection.raw.transaction():
-                connection.raw.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                yield connection
+        with self._connection() as connection, _repeatable_snapshot(connection.raw):
+            yield connection
 
     @contextmanager
     def transaction(self) -> Iterator[PostgresConnection]:

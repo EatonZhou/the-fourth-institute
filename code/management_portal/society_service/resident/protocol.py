@@ -1,7 +1,11 @@
 from __future__ import annotations
 from management_common.clock import utc_now
 
-from .delivery_context import CONTEXT_TEXT_FIELD, INSTRUCTION_SKILLS_FIELD, WORKING_DIRECTORY_FIELD
+from .delivery_context import (
+    CONTEXT_TEXT_FIELD as CONTEXT_TEXT_FIELD,
+    INSTRUCTION_SKILLS_FIELD as INSTRUCTION_SKILLS_FIELD,
+    WORKING_DIRECTORY_FIELD as WORKING_DIRECTORY_FIELD,
+)
 from .delivery_context import ResidentDeliveryContext
 import copy
 
@@ -378,6 +382,10 @@ def deliver_resident_input(
         ) or {}
     if resident_input_scope.permits(resident_id, actor, message_id):
         return {key: result[key] for key in ("resident_id", "message_id", "message", "input_state", "cursor") if key in result}
+    # A plain durable receipt contains no conversation data. Its projection
+    # is identical for readers and senders, including personal AMA senders.
+    if result.keys() <= {"resident_id", "message_id", "accepted"}:
+        return result
     if not _reads_resident(resident_id, actor):
         # Someone else's personal AMA: the sender learns what became of its own message, nothing of the Conversation.
         return {key: result[key] for key in SENDER_RECEIPT if key in result}

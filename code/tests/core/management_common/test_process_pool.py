@@ -11,10 +11,131 @@ import pytest
 from psycopg.conninfo import make_conninfo
 
 from management_common.portal.database import portal_database_url
+from management_common.postgres.admission import checkout_policy
 from management_common.postgres.connections import PhysicalConnection
-from management_common.postgres.database import PostgresDatabase, pooled_connection
+from management_common.postgres.database import PostgresDatabase, atomic_transaction, pooled_connection
 from management_common.state import notifications
 from management_portal.features.telepus import postgres as telepus
+
+
+@pytest.fixture
+def domains(request):
+    dsn = make_conninfo(portal_database_url(), application_name=request.node.name)
+    a, b = (PostgresDatabase(dsn, schema=s, max_size=1) for s in ("pg_catalog", "public"))
+    try:
+        yield a, b
+    finally:
+        a.close()
+        b.close()
+
+
+@pytest.fixture
+def driver_calls(monkeypatch):
+    calls = []
+    execute = PhysicalConnection.execute
+
+    def measured(connection, *args, **kwargs):
+        calls.append(connection)
+        return execute(connection, *args, **kwargs)
+
+    monkeypatch.setattr(PhysicalConnection, "execute", measured)
+    return calls
+
+
+def test_idle_sessions_keep_domain_settings_across_reads_and_snapshots(domains, driver_calls):
+    a, b = domains
+    with a.read() as first, b.read() as second:
+        assert first.raw is not second.raw
+    driver_calls.clear()
+    with checkout_policy(read_only=True), b.read() as c:
+        assert c.raw is second.raw
+        assert c.execute("SELECT current_schema()").fetchone()[0] == "public"
+    for snapshot in (a.snapshot, a.readonly_snapshot):
+        with snapshot() as c:
+            assert c.raw is first.raw
+            row = c.execute(
+                "SELECT current_schema(), current_setting('transaction_isolation'), "
+                "current_setting('transaction_read_only'), current_setting('TimeZone')"
+            ).fetchone()
+            assert tuple(row[i] for i in range(4)) == ("pg_catalog", "repeatable read", "on", "UTC")
+    # Three caller queries plus the independent preview's schema existence check.
+    assert driver_calls.count(second.raw) == 1
+    assert driver_calls.count(first.raw) == 3
+
+
+def test_atomic_session_rebinds_only_on_switch_or_invalidation(domains, driver_calls):
+    a, b = domains
+    with atomic_transaction(a, b), a.transaction() as x, b.transaction() as y:
+        raw = x.raw
+        assert raw is y.raw
+        driver_calls.clear()
+        for owner, expected in ((x, "pg_catalog"), (y, "public"), (x, "pg_catalog")):
+            for _ in range(3):
+                assert owner.execute("SELECT current_schema()").fetchone()[0] == expected
+        assert driver_calls.count(raw) == 9 + 2
+        with raw.transaction(force_rollback=True):
+            assert y.execute("SELECT current_schema()").fetchone()[0] == "public"
+        assert y.execute("SELECT current_schema()").fetchone()[0] == "public"
+        raw.execute("SET LOCAL search_path TO pg_catalog")
+        assert y.execute("SELECT current_schema()").fetchone()[0] == "public"
+        y.execute("SELECT set_config('search_path', 'pg_catalog', true)")
+        assert y.execute("SELECT current_schema()").fetchone()[0] == "public"
+    with a.read() as c:
+        assert c.raw is raw
+        assert c.execute("SELECT current_schema()").fetchone()[0] == "pg_catalog"
+
+
+def test_failed_snapshot_and_raw_borrow_restore_next_writer(domains):
+    a, _ = domains
+    with a.read() as current:
+        with pytest.raises(psycopg.errors.DivisionByZero), a.snapshot() as snapshot:
+            assert snapshot.raw is current.raw
+            snapshot.execute("SELECT 1 / 0")
+        assert current.raw.autocommit and not current.in_transaction
+        assert current.raw.read_only is current.raw.isolation_level is None
+    with pytest.raises(RuntimeError, match="abort"), pooled_connection(a.dsn, autocommit=True) as raw:
+        assert raw is current.raw
+        raw.execute("SET search_path TO public")
+        raw.execute("SET timezone TO 'Europe/Rome'")
+        raw.read_only = True
+        raw.isolation_level = psycopg.IsolationLevel.SERIALIZABLE
+        raw.deferrable = True
+        raise RuntimeError("abort")
+    with a.transaction() as writer:
+        assert writer.raw is raw
+        row = writer.execute(
+            "SELECT current_schema(), current_setting('transaction_isolation'), "
+            "current_setting('transaction_read_only'), current_setting('transaction_deferrable'), "
+            "current_setting('TimeZone')"
+        ).fetchone()
+        assert tuple(row[i] for i in range(5)) == ("pg_catalog", "read committed", "off", "off", "UTC")
+        writer.execute("CREATE TEMP TABLE recovered_writer (value int) ON COMMIT DROP")
+
+
+def test_new_raw_session_skips_reset_and_reuse_restores_dsn_defaults(domains, driver_calls):
+    a, _ = domains
+    with pooled_connection(a.dsn, autocommit=True) as raw:
+        assert driver_calls.count(raw) == 0
+        original = raw.execute("SHOW search_path").fetchone()
+        raw.execute("SET search_path TO pg_catalog")
+    driver_calls.clear()
+    with pooled_connection(a.dsn, autocommit=True) as again:
+        assert again is raw
+        assert again.execute("SHOW search_path").fetchone() == original
+        assert driver_calls.count(raw) == 2  # one reset and SHOW
+
+
+def test_session_change_and_failed_preview_stay_out_of_the_next_checkout(domains):
+    a, _ = domains
+    with a.read() as c:
+        c.execute("SET search_path TO public")
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction), a.readonly_snapshot() as preview:
+        assert preview.raw is c.raw
+        assert preview.execute("SELECT current_schema()").fetchone()[0] == a.schema
+        preview.execute("CREATE TABLE must_be_read_only (n integer)")
+    with a.transaction() as writer:
+        assert writer.raw is c.raw
+        assert writer.execute("SHOW transaction_read_only").fetchone()[0] == "off"
 
 
 def test_service_and_telepus_reuse_session_without_leaking_schema_or_row_contract():
@@ -124,3 +245,17 @@ def test_fork_in_open_transaction_uses_new_backend():
             assert c.execute("SELECT pg_backend_pid()").fetchone()[0] == pid
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT set_config('search_path', 'public', false)",
+    "SELECT 1; SET search_path TO public",
+])
+def test_select_can_change_session_profile(domains, sql):
+    a, _ = domains
+    with a.read() as current:
+        current.execute(sql)
+        assert current.execute("SELECT current_schema()").fetchone()[0] == "public"
+    with a.read() as reused:
+        assert reused.raw is current.raw
+        assert reused.execute("SELECT current_schema()").fetchone()[0] == a.schema

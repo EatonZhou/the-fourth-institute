@@ -96,6 +96,9 @@ class ResidentConversationRepository:
     ) -> dict[str, Any]:
         return self.messages.accept_user_message(resident_id, message)
 
+    def validate_delivery(self, resident_id, message, *, restore_signature=False):
+        return self.messages.validate_delivery(resident_id, message, restore_signature=restore_signature)
+
     def validate_message_identity(
         self,
         resident_id: object,

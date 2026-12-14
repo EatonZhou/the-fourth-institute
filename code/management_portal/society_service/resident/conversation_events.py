@@ -13,6 +13,7 @@ from management_common.location_records import located_record
 from management_common.clock import utc_now_iso_millis as utc_now
 
 from .. import invariant_locks
+from ..graph.input_transitions import input_state_changed_in
 from .conversation_records import CONTEXT_CLEARED, INPUT_STATE_CHANGED, MESSAGE_APPENDED, MESSAGE_UPDATED, QUEUE_CHANGED, RESIDENT_CONVERSATION_SCHEMA, RUNTIME_SETTINGS_CHANGED, TERMINAL_INPUT_STATES, compact_json, final_reply, message_from_storage, required_resident_id
 from ..state_store import LineageDataStore
 
@@ -41,11 +42,17 @@ class ConversationEvents:
             yield
 
     def ensure_conversation(self, connection: Any, resident_id: str) -> None:
-        self.state_store._lock_active_resident(connection, resident_id)
-        connection.execute(
-            'INSERT INTO conversation_states(resident_id) VALUES (%s) ON CONFLICT DO NOTHING',
-            (resident_id,),
-        )
+        row = connection.execute("""
+            WITH active AS (
+                SELECT resident_id FROM residents WHERE resident_id=%s FOR SHARE
+            ), initialized AS (
+                INSERT INTO conversation_states(resident_id)
+                SELECT resident_id FROM active ON CONFLICT DO NOTHING
+            )
+            SELECT 1 FROM active
+        """, (resident_id,)).fetchone()
+        if row is None:
+            raise KeyError(resident_id)
 
     @staticmethod
     def event_exists(
@@ -68,17 +75,77 @@ class ConversationEvents:
         *,
         subject_id: str = "",
         once: bool = False,
+        initial_input: bool = False,
+        stored_payload: Mapping[str, Any] | None = None,
         settling: Settlement | None = None, message: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        self.ensure_conversation(connection, resident_id)
-        if once and self.event_exists(connection, resident_id, event_type, subject_id):
+        """Allocate a cursor only for an event that actually enters the stream."""
+        occurred_at = utc_now()
+        value = payload.get("input_state") or {}
+        queued = event_type == INPUT_STATE_CHANGED and value.get("state") == "queued"
+        source = "SELECT resident_id FROM active"
+        params = [resident_id]
+        if initial_input:
+            if once or not queued or not subject_id or value["message_id"] != subject_id:
+                raise ValueError("Initial input requires a queued receipt for this message")
+            # The unique receipt, not a prior lookup, owns admission. PostgreSQL
+            # checks its parent FK at statement end, including a new stream.
+            source = """
+                INSERT INTO conversation_input_states(resident_id, message_id, state, updated_at)
+                SELECT resident_id, %s, 'queued', %s FROM active
+                ON CONFLICT (resident_id, message_id) DO NOTHING RETURNING resident_id
+            """
+            params.extend((subject_id, value["updated_at"]))
+        elif once:
+            # Message appends hold the Conversation lock across the existence check.
+            source += """ WHERE NOT EXISTS (
+                SELECT 1 FROM conversation_events e WHERE e.resident_id=active.resident_id
+                AND e.event_type=%s AND e.subject_id=%s
+            )"""
+            params.extend((event_type, subject_id))
+        params.extend((event_type, subject_id, occurred_at, compact_json(dict(stored_payload if stored_payload is not None else payload))))
+        stream_columns = "resident_id, cursor"
+        result = "SELECT saved.cursor FROM active LEFT JOIN saved USING (resident_id)"
+        if queued:
+            from ..family.maintenance_store import INPUT_MEMBERSHIPS
+
+            # Read the actual intake state from RETURNING. A SELECT against
+            # the table would still see the snapshot before the stream upsert.
+            stream_columns += ", coalesce(state_json->>'intake_state', 'open') AS intake_state"
+            result = f"""
+                SELECT saved.cursor, advanced.intake_state, m.*, EXISTS (
+                    SELECT 1 FROM resident_mailbox box WHERE box.resident_id=saved.resident_id
+                      AND box.message_id=saved.subject_id AND box.place='info'
+                ) AS held_info
+                FROM active LEFT JOIN saved USING (resident_id)
+                LEFT JOIN advanced USING (resident_id)
+                LEFT JOIN ({INPUT_MEMBERSHIPS}) m ON m.resident_id=saved.resident_id
+            """
+        rows = connection.execute(f"""
+            WITH active AS (
+                SELECT resident_id FROM residents WHERE resident_id=%s FOR SHARE
+            ), admitted AS ({source}), advanced AS (
+                INSERT INTO conversation_states(resident_id, cursor)
+                SELECT resident_id, 1 FROM admitted
+                ON CONFLICT (resident_id) DO UPDATE SET cursor=conversation_states.cursor+1
+                RETURNING {stream_columns}
+            ), saved AS (
+                INSERT INTO conversation_events(resident_id, cursor, event_type, subject_id, occurred_at, payload_json)
+                SELECT resident_id, cursor, %s, %s, %s, %s FROM advanced
+                RETURNING resident_id, cursor, subject_id
+            )
+            {result}
+        """, params).fetchall()
+        if not rows:
+            raise KeyError(resident_id)
+        row = rows[0]
+        if row["cursor"] is None:
             return None
-        row = connection.execute(
-            'UPDATE conversation_states SET cursor=cursor+1 WHERE resident_id=%s RETURNING cursor',
-            (resident_id,),
-        ).fetchone()
-        return self.append_at_cursor(connection, resident_id, row["cursor"], event_type, payload,
-                                     subject_id=subject_id, settling=settling, message=message)
+        return self._project_event(
+            connection, resident_id, row["cursor"], event_type, payload, subject_id, occurred_at, settling, message,
+            held_info=row["held_info"] if queued else None,
+            memberships=[member for member in rows if member["family_id"]] if queued else None,
+        )
 
     def append_at_cursor(
         self, connection: Any, resident_id: str, cursor: int, event_type: str,
@@ -87,6 +154,15 @@ class ConversationEvents:
     ) -> dict[str, Any]:
         """Persist the event for a cursor advanced in this transaction."""
         occurred_at = utc_now()
+        connection.execute(
+            'INSERT INTO conversation_events(resident_id, cursor, event_type, subject_id, occurred_at, payload_json) VALUES (%s, %s, %s, %s, %s, %s)',
+            (resident_id, cursor, event_type, subject_id, occurred_at, compact_json(dict(payload))),
+        )
+        return self._project_event(connection, resident_id, cursor, event_type, payload,
+                                   subject_id, occurred_at, settling, message)
+
+    def _project_event(self, connection, resident_id, cursor, event_type, payload, subject_id,
+                       occurred_at, settling, message, *, held_info=None, memberships=None):
         event = {
             "schema": RESIDENT_CONVERSATION_SCHEMA,
             "event_type": event_type,
@@ -95,18 +171,46 @@ class ConversationEvents:
             "occurred_at": occurred_at,
             "payload": copy.deepcopy(dict(payload)),
         }
-        connection.execute(
-            'INSERT INTO conversation_events(resident_id, cursor, event_type, subject_id, occurred_at, payload_json) VALUES (%s, %s, %s, %s, %s, %s)',
-            (resident_id, cursor, event_type, subject_id, occurred_at, compact_json(event["payload"])),
-        )
         from ..family import maintenance_store
         if event_type == INPUT_STATE_CHANGED and subject_id:
-            maintenance_store.observe(connection, resident_id, subject_id, payload["input_state"]["state"], cursor)
+            value = payload["input_state"]
+            if "work" not in value:
+                if not held_info:
+                    maintenance_store.observe(connection, resident_id, subject_id, value["state"], cursor,
+                                              memberships=memberships)
+                input_state_changed_in(connection, resident_id, subject_id, value["state"], value["updated_at"],
+                                       held_info=held_info)
         elif event_type == QUEUE_CHANGED:
             maintenance_store.observe_queue(connection, resident_id, payload["queue"]["items"])
         from . import unread as resident_unread
         resident_unread.project_event(self.repository, connection, event, settling=settling, message=message)
         return event
+
+    @staticmethod
+    def record_work_changes(connection, resident_id: str, changes: Sequence[dict[str, Any]]) -> None:
+        """Append one ordered batch under the Conversation lock.
+
+        These are Execution facts only. Repeating the delivery state in the
+        event must not re-run delivery alerts, Family duties or path steps.
+        """
+        if not changes:
+            return
+        result = connection.execute("""
+            WITH active AS (
+                SELECT resident_id FROM residents WHERE resident_id=%s FOR SHARE
+            ), advanced AS (
+                UPDATE conversation_states s SET cursor=s.cursor+%s
+                FROM active WHERE s.resident_id=active.resident_id
+                RETURNING s.resident_id, s.cursor-%s AS base
+            )
+            INSERT INTO conversation_events(resident_id, cursor, event_type, subject_id, occurred_at, payload_json)
+            SELECT resident_id, base+ordinal, %s, value->>'message_id', %s,
+                   jsonb_build_object('input_state', value)
+            FROM advanced CROSS JOIN jsonb_array_elements(%s::jsonb) WITH ORDINALITY AS item(value, ordinal)
+            ORDER BY ordinal
+        """, (resident_id, len(changes), len(changes), INPUT_STATE_CHANGED, utc_now(), compact_json(changes)))
+        if result.rowcount != len(changes):
+            raise KeyError(resident_id)
 
     def execution_settings_changed(
         self,
@@ -117,7 +221,6 @@ class ConversationEvents:
         stream_id = required_resident_id(resident_id)
 
         def write(connection: Any) -> dict[str, Any]:
-            self.ensure_conversation(connection, stream_id)
             return self.record_event(
                 connection, stream_id, RUNTIME_SETTINGS_CHANGED,
                 {"runtime_settings": dict(settings)},
@@ -125,19 +228,6 @@ class ConversationEvents:
 
         with self.protocol_scope(stream_id, transactional=True):
             return self.state_store.database.write(write)
-
-    @staticmethod
-    def told_queue(connection: Any, resident_id: str) -> dict[str, Any]:
-        """The queue the last queue event told watchers; empty before the first."""
-
-        row = connection.execute(
-            "SELECT payload_json FROM conversation_events WHERE resident_id = %s AND event_type = %s "
-            "AND subject_id = '' ORDER BY cursor DESC LIMIT 1",
-            (resident_id, QUEUE_CHANGED),
-        ).fetchone()
-        if row is None:
-            return {"resident_id": resident_id, "items": []}
-        return located_record(row["payload_json"]).get("queue") or {}
 
     def context_reset_boundary(self, resident_id: object) -> list[str]:
         return self.agent_data.displayed_chat_message_ids(required_resident_id(resident_id))
@@ -263,6 +353,9 @@ class ConversationEvents:
         """
 
 
+        from . import queue_history
+
+        queue_history.expand(self.state_store.database, events)
         wanted: dict[str, tuple[set[str], set[str]]] = {}
         for event in events:
             payload = event.get("payload") or {}

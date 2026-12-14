@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from management_common.canonical_json import canonical_json
 from management_common.portal.database import portal_database
-from management_common.postgres.database import row_mapping, row_values
+from management_common.postgres.database import row_mapping, row_values, statement_batch
 
 from .attempts import current_attempt
 from .kinds import declaration
@@ -39,6 +39,7 @@ __all__ = (
     "read_task",
     "record",
     "release_scanner",
+    "scan_schedule",
     "settle_cancellations",
     "renew",
     "request_cancel",
@@ -134,63 +135,52 @@ def enqueue(connection, *, kind, task_id, payload, deadline_at=None, subject="",
         locks.append(("merge", kind, merge))
     if order is not None:
         locks.append(("order", policy.owner_service, order))
-    for key in sorted(locks):
-        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (s + canonical_json(key),))
-    # Both current and superseded IDs identify the same admission across a concurrent merge.
-    existing = connection.execute(
-        f"""SELECT CASE WHEN task_id=%s THEN
-                    payload=%s::jsonb AND subject=%s AND actor=%s
-                ELSE merged_inputs->%s::text = jsonb_build_array(%s::jsonb,%s::text,%s::text) END AS matches
-            FROM {task_table()} WHERE kind=%s AND
-            (task_id=%s OR (merged_inputs <> '{{}}' AND merged_inputs ? %s))""",
-        (task_id, encoded, subject, actor, task_id, encoded, subject, actor, kind, task_id, task_id),
-    )
-    match = _row(existing)
-    if match:
-        if not match["matches"]:
-            raise ValueError("Business task identity reused with different business facts")
-        return False
-    if merge is not None:
-        old = _row(
-            connection.execute(
-                f"SELECT * FROM {task_table()} WHERE kind=%s AND merge_key=%s AND {MERGEABLE} FOR UPDATE",
-                (kind, merge),
-            )
+    # Keep the lock keys and acquisition order compatible with existing writers.
+    # A separate statement after waiting gets a fresh READ COMMITTED snapshot.
+    with statement_batch(connection):
+        connection.execute(
+            """SELECT pg_advisory_xact_lock(hashtextextended(lock_key,0))
+               FROM unnest(%s::text[]) WITH ORDINALITY AS keys(lock_key,seq) ORDER BY seq""",
+            ([s + canonical_json(key) for key in sorted(locks)],),
         )
-        if old:
-            if old["order_key"] != order:
-                raise ValueError("Task merge cannot change the order queue")
-            connection.execute(
-                f"""UPDATE {task_table()} SET
-                merged_inputs=merged_inputs || jsonb_build_object(task_id,jsonb_build_array(payload,subject,actor)),
-                task_id=%s,payload=%s::jsonb,subject=%s,actor=%s,
-                deadline_at=%s,next_attempt_at=least(clock_timestamp(),%s),updated_at=clock_timestamp()
-                WHERE kind=%s AND task_id=%s""",
-                (task_id, encoded, subject, actor, deadline_at, deadline_at, kind, old["task_id"]),
-            )
-            return True
-    connection.execute(
-        f"""INSERT INTO {task_table()}(kind,task_id,owner_service,subject,actor,order_key,merge_key,
-            payload,deadline_at,next_attempt_at,created_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,least(clock_timestamp(),%s),
-            greatest(clock_timestamp(),(SELECT max(created_at)+interval '1 microsecond' FROM {task_table()}
-                WHERE owner_service=%s AND order_key=%s AND state IN {ACTIVE})))""",
-        (
-            kind,
-            task_id,
-            policy.owner_service,
-            subject,
-            actor,
-            order,
-            merge,
-            encoded,
-            deadline_at,
-            deadline_at,
-            policy.owner_service,
-            order,
-        ),
-    )
-    return True
+        # A claim that wins the race removes the row from the partial unique index:
+        # the new work then gets its own place behind the running attempt. A merge
+        # keeps the original position and each superseded ID's immutable facts.
+        result = connection.execute(
+            f"""WITH incoming(kind,task_id,owner_service,subject,actor,order_key,merge_key,payload,deadline_at) AS (
+                VALUES (%s::text,%s::text,%s::text,%s::text,%s::text,%s::text,%s::text,%s::jsonb,%s::timestamptz)
+            ), previous AS (
+                SELECT t.payload=i.payload AND t.subject=i.subject AND t.actor=i.actor AS matches
+                FROM incoming i JOIN {task_table()} t USING (kind,task_id)
+                UNION ALL
+                SELECT t.merged_inputs->i.task_id = jsonb_build_array(i.payload,i.subject,i.actor)
+                FROM incoming i JOIN {task_table()} t USING (kind)
+                WHERE t.merged_inputs <> '{{}}' AND t.merged_inputs ? i.task_id
+            ), written AS (
+                INSERT INTO {task_table()} AS t(kind,task_id,owner_service,subject,actor,order_key,merge_key,
+                    payload,deadline_at,next_attempt_at,created_at)
+                SELECT i.*,least(clock_timestamp(),i.deadline_at),
+                    greatest(clock_timestamp(),(SELECT max(created_at)+interval '1 microsecond'
+                        FROM {task_table()} WHERE owner_service=i.owner_service AND order_key=i.order_key
+                        AND state IN {ACTIVE}))
+                FROM incoming i WHERE NOT EXISTS (SELECT FROM previous)
+                ON CONFLICT (kind,merge_key) WHERE {MERGEABLE} DO UPDATE SET
+                    merged_inputs=t.merged_inputs || jsonb_build_object(t.task_id,jsonb_build_array(t.payload,t.subject,t.actor)),
+                    task_id=excluded.task_id,payload=excluded.payload,subject=excluded.subject,actor=excluded.actor,
+                    deadline_at=excluded.deadline_at,next_attempt_at=excluded.next_attempt_at,updated_at=clock_timestamp()
+                WHERE t.order_key IS NOT DISTINCT FROM excluded.order_key
+                RETURNING 1
+            ) SELECT EXISTS(SELECT FROM written), (SELECT matches FROM previous)""",
+            (kind, task_id, policy.owner_service, subject, actor, order, merge, encoded, deadline_at),
+        )
+    inserted, matches = row_values(result.fetchone())
+    if inserted:
+        return True
+    if matches is None:
+        raise ValueError("Task merge cannot change the order queue")
+    if not matches:
+        raise ValueError("Business task identity reused with different business facts")
+    return False
 
 
 PUBLIC_FIELDS = (
@@ -289,116 +279,127 @@ def release_scanner(connection, owner, *, owner_service):
     )
 
 
-def _claim_kind(c, owner, owner_service, kind, task_id, expired, seconds):
+def _due(expired):
     deadline = "<=" if expired else ">"
-    state = "expiring" if expired else "running"
-    exact_id = "AND t.task_id=%s" if task_id is not None else ""
-    params = [owner_service, kind]
-    if task_id is not None:
-        params.append(task_id)
-    row = _row(
-        c.execute(
-            f"""WITH due AS (
-        SELECT t.kind,t.task_id FROM {task_table()} t
-        WHERE t.owner_service=%s AND t.kind=%s {exact_id} AND t.state IN {ACTIVE}
-          AND coalesce(t.lease_until,t.next_attempt_at)<=statement_timestamp()
-          AND t.deadline_at {deadline} statement_timestamp()
-          AND (t.order_key IS NULL OR NOT EXISTS (
-              SELECT 1 FROM {task_table()} prior WHERE prior.owner_service=t.owner_service
-              AND prior.order_key=t.order_key AND prior.state IN {ACTIVE}
-              AND (prior.created_at,prior.kind,prior.task_id)<(t.created_at,t.kind,t.task_id)))
-        ORDER BY {"t.deadline_at," if expired else ""} coalesce(t.lease_until,t.next_attempt_at),t.created_at,t.task_id
-        LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
-        UPDATE {task_table()} t SET state=%s,attempts=t.attempts+1,lease_owner=%s,
-            lease_until=least(CASE WHEN %s THEN t.deadline_at END, clock_timestamp()+%s*interval '1 second'),
-            updated_at=clock_timestamp()
-        FROM due WHERE (t.kind,t.task_id)=(due.kind,due.task_id) RETURNING t.*""",
-            (*params, state, owner, not expired, seconds),
-        )
-    )
-    return row
+    return f"""t.state IN {ACTIVE}
+        AND coalesce(t.lease_until,t.next_attempt_at)<=statement_timestamp()
+        AND t.deadline_at {deadline} statement_timestamp()"""
+
+
+def _stream_head():
+    # A live, sleeping, expired or uninstalled predecessor still owns the front
+    # of its stream. Check against all active kinds of this owner.
+    return f"""(t.order_key IS NULL OR NOT EXISTS (
+        SELECT 1 FROM {task_table()} prior WHERE prior.owner_service=t.owner_service
+        AND prior.order_key=t.order_key AND prior.state IN {ACTIVE}
+        AND (prior.created_at,prior.kind,prior.task_id)<(t.created_at,t.kind,t.task_id)))"""
+
+
+_CLAIM_CHANGES = """state=%s,attempts=t.attempts+1,lease_owner=%s,
+    lease_until=least(CASE WHEN %s THEN t.deadline_at END, clock_timestamp()+%s*interval '1 second'),
+    updated_at=clock_timestamp()"""
+
+
+def _lease(owner, expired, seconds):
+    return ("expiring" if expired else "running", owner, not expired, seconds)
 
 
 def claim_one(connection, owner, kind, task_id, *, owner_service, lease_seconds, expired=False):
     if not isinstance(task_id, str) or not task_id.strip():
         raise ValueError("An exact task ID is required")
-    return _claim_kind(connection, owner, owner_service, kind, task_id, expired, lease_seconds)
+    return _row(connection.execute(
+        f"""WITH due AS (
+            SELECT t.kind,t.task_id FROM {task_table()} t
+            WHERE t.owner_service=%s AND t.kind=%s AND t.task_id=%s AND {_due(expired)} AND {_stream_head()}
+            FOR UPDATE OF t SKIP LOCKED)
+        UPDATE {task_table()} t SET {_CLAIM_CHANGES}
+        FROM due WHERE (t.kind,t.task_id)=(due.kind,due.task_id) RETURNING t.*""",
+        (owner_service, kind, task_id, *_lease(owner, expired, lease_seconds)),
+    ))
 
 
-def next_wakeup(connection, owner_service):
-    """Seconds to a future lease/retry or deadline, including uninstalled kinds."""
+def _default_cancellations():
+    return f"""owner_service=%s AND state IN {ACTIVE}
+        AND cancel_requested_at IS NOT NULL AND NOT (kind=ANY(%s::text[]))
+        AND (lease_until IS NULL OR lease_until<=statement_timestamp())"""
+
+
+@dataclass(frozen=True)
+class ScanSchedule:
+    delay: float
+    cancellations: bool
+    expired: bool
+    runnable: bool
+
+
+def scan_schedule(connection, owner_service, kinds, cancel_handlers, *, run_slots, expiry_slots):
+    """Probe only this owner's active indexes before attempting any writes.
+
+    Notifications also arrive for claims, completions and blocked queue tails.
+    The probes are hints, never a substitute for locking and rechecking a claim.
+    Keep future deadlines even for kinds with no installed handler.
+    """
     row = connection.execute(f"""
         SELECT extract(epoch FROM least(
             (SELECT min(coalesce(lease_until,next_attempt_at)) FROM {task_table()}
              WHERE owner_service=%s AND state IN {ACTIVE}
-               AND coalesce(lease_until,next_attempt_at)>transaction_timestamp()),
+               AND coalesce(lease_until,next_attempt_at)>statement_timestamp()),
             (SELECT min(deadline_at) FROM {task_table()}
-             WHERE owner_service=%s AND state IN {ACTIVE} AND deadline_at>transaction_timestamp())
-        ) - statement_timestamp())
-        """, (owner_service, owner_service)).fetchone()
-    value, = row_values(row)
-    return 60.0 if value is None else min(60.0, max(0.0, float(value)))
-
-
-def _due_kinds(connection, owner_service, kinds, expired):
-    # Walk the owner/time index before testing the other lane's timestamp.
-    # A page containing only blocked or uninstalled kinds cannot hide later work.
-    ready = "coalesce(lease_until,next_attempt_at)"
-    when = "deadline_at" if expired else ready
-    eligible = f"{ready} <= scan.cutoff" if expired else "deadline_at > scan.cutoff"
-    registered = set(kinds)
-    found = set()
-    resume = ()
-    scan_time = ()
-    page_size = 64
-    while True:
-        after = f"AND ({when},kind,task_id) > (%s,%s,%s)" if resume else ""
-        cutoff = "%s::timestamptz" if resume else "statement_timestamp()"
-        rows = connection.execute(
-            f"""SELECT kind, task_id, {when} AS due_at, ({eligible}) AS eligible, scan.cutoff
-                FROM {task_table()} CROSS JOIN (SELECT {cutoff} AS cutoff) scan
-                WHERE owner_service=%s AND state IN {ACTIVE} AND {when} <= scan.cutoff {after}
-                ORDER BY {when},kind,task_id LIMIT %s""",
-            (*scan_time, owner_service, *resume, page_size),
-        ).fetchall()
-        for row in rows:
-            kind, task_id, due_at, eligible_now, as_of = row_values(row)
-            if eligible_now and (expired or kind in registered):
-                found.add(kind)
-        if len(rows) < page_size or (not expired and found == registered):
-            return found
-        resume = (due_at, kind, task_id)
-        scan_time = (as_of,)
+             WHERE owner_service=%s AND state IN {ACTIVE} AND deadline_at>statement_timestamp())
+        ) - statement_timestamp()) AS delay,
+        EXISTS(SELECT FROM {task_table()} WHERE {_default_cancellations()}) AS cancellations,
+        %s AND EXISTS(SELECT FROM {task_table()} t
+            WHERE t.owner_service=%s AND {_due(True)} AND {_stream_head()}) AS expired,
+        %s AND EXISTS(SELECT FROM {task_table()} t
+            WHERE t.owner_service=%s AND t.kind=ANY(%s::text[]) AND {_due(False)} AND {_stream_head()}) AS runnable
+        """, (owner_service, owner_service, owner_service, list(cancel_handlers),
+              expiry_slots > 0, owner_service, run_slots > 0, owner_service, list(kinds))).fetchone()
+    delay, cancellations, expired, runnable = row_values(row)
+    seconds = 60.0 if delay is None else min(60.0, max(0.0, float(delay)))
+    return ScanSchedule(seconds, cancellations, expired, runnable)
 
 
 def claim(connection, owner, kinds, *, expired, limit, lease_seconds, owner_service):
+    """Rotate kinds and lease one batch of available stream heads atomically."""
     if limit <= 0:
         return []
-    s = schema()
     cursor = "expiry_cursor" if expired else "run_cursor"
-    due = _due_kinds(connection, owner_service, kinds, expired)
-    if not due:
-        return []
-    last = _row(
-        connection.execute(f"SELECT {cursor} FROM {s}.scanner WHERE owner_service=%s", (owner_service,))
-    )[cursor]
-    remaining = sorted(due, key=lambda kind: (kind <= last, kind))
-    jobs = []
-    while remaining and len(jobs) < limit:
-        another = []
-        for kind in remaining:
-            job = _claim_kind(connection, owner, owner_service, kind, None, expired, lease_seconds)
-            if job:
-                jobs.append(job)
-                if len(jobs) == limit:
-                    break
-                another.append(kind)
-        remaining = another
-    if jobs:
-        connection.execute(
-            f"UPDATE {s}.scanner SET {cursor}=%s WHERE owner_service=%s", (jobs[-1]["kind"], owner_service)
+    registered = "" if expired else "AND t.kind=ANY(%s::text[])"
+    params = [owner_service]
+    if not expired:
+        params.append(list(kinds))
+    # Rank only due identities. Lock the original tuple versions in fair order,
+    # skipping a candidate if an immediate claim, cancellation or merge changed
+    # it while ranking. Only the selected attempts need their full payloads.
+    rows = connection.execute(
+        f"""WITH ranked AS (
+            SELECT t.ctid AS version,t.kind,t.task_id,
+                row_number() OVER (PARTITION BY t.kind ORDER BY
+                    {"t.deadline_at," if expired else ""}
+                    coalesce(t.lease_until,t.next_attempt_at),t.created_at,t.task_id) AS turn,
+                (t.kind COLLATE "C" <= s.{cursor}) AS wrapped
+            FROM {task_table()} t JOIN {schema()}.scanner s USING(owner_service)
+            WHERE t.owner_service=%s {registered} AND {_due(expired)} AND {_stream_head()}
+        ), due AS (
+            SELECT r.kind,r.task_id,r.turn,r.wrapped FROM ranked r
+            JOIN {task_table()} t ON (t.kind,t.task_id,t.ctid)=(r.kind,r.task_id,r.version)
+            WHERE t.owner_service=%s AND {_due(expired)}
+            ORDER BY r.turn,r.wrapped,r.kind COLLATE "C"
+            LIMIT %s FOR UPDATE OF t SKIP LOCKED
+        ), claimed AS (
+            UPDATE {task_table()} t SET {_CLAIM_CHANGES}
+            FROM due WHERE (t.kind,t.task_id)=(due.kind,due.task_id)
+            RETURNING t.*
+        ), rotated AS (
+            UPDATE {schema()}.scanner SET {cursor}=last_pick.kind
+            FROM (SELECT kind FROM due ORDER BY turn DESC,wrapped DESC,kind COLLATE "C" DESC LIMIT 1) last_pick
+            WHERE owner_service=%s AND {cursor}<>last_pick.kind
         )
-    return jobs
+        SELECT claimed.* FROM claimed JOIN due USING(kind,task_id)
+        ORDER BY due.turn,due.wrapped,due.kind COLLATE "C" """,
+        (*params, owner_service, limit, *_lease(owner, expired, lease_seconds), owner_service),
+    )
+    return [row_mapping(rows, row) for row in rows.fetchall()]
 
 
 _OWNED = "kind=%s AND task_id=%s AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp()"
@@ -413,8 +414,16 @@ def owned_attempt(connection, job):
 
 
 def renew(connection, jobs, lease_seconds):
-    for job in jobs:
-        renew_lease(connection, job, lease_seconds)
+    attempts = [_identity(job) for job in jobs]
+    if not attempts:
+        return
+    connection.execute(f"""
+        UPDATE {task_table()} AS t SET lease_until=least(
+            CASE WHEN t.state='running' THEN t.deadline_at END,clock_timestamp()+%s*interval '1 second')
+        FROM unnest(%s::text[],%s::text[],%s::text[],%s::bigint[]) AS a(kind,id,owner,attempt)
+        WHERE (t.kind,t.task_id,t.lease_owner,t.attempts)=(a.kind,a.id,a.owner,a.attempt)
+          AND t.lease_until>clock_timestamp()""",
+        (lease_seconds, *(list(column) for column in zip(*attempts))))
 
 
 def renew_lease(connection, job, seconds, *, uncancelled=False, touch=False):
@@ -677,9 +686,7 @@ def _report_fields(values, merge, remove, terminal, cancelled_at, touch, finishe
 
 def settle_cancellations(connection, owner_service, handled_kinds, limit):
     return connection.execute(f"""WITH requested AS (
-            SELECT kind, task_id FROM {task_table()} WHERE owner_service=%s
-              AND state IN {ACTIVE} AND cancel_requested_at IS NOT NULL AND NOT (kind=ANY(%s))
-              AND (lease_until IS NULL OR lease_until<=statement_timestamp())
+            SELECT kind, task_id FROM {task_table()} WHERE {_default_cancellations()}
             ORDER BY cancel_requested_at,kind,task_id LIMIT %s FOR UPDATE SKIP LOCKED)
         UPDATE {task_table()} t SET state='cancelled',ended_at=clock_timestamp(),updated_at=clock_timestamp(),
             lease_owner=NULL,lease_until=NULL FROM requested r WHERE (t.kind,t.task_id)=(r.kind,r.task_id)""",

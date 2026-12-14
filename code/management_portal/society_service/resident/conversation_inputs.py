@@ -19,7 +19,6 @@ from . import unread
 from .conversation_events import ConversationEvents
 from .conversation_messages import ConversationMessages
 from .conversation_records import INPUT_STATES, INPUT_STATE_CHANGED, MESSAGE_UPDATED, TERMINAL_INPUT_STATES, compact_json, final_reply, input_state_value, message_from_storage, message_header, required_resident_id
-from ..graph.input_transitions import input_state_changed_in
 from ..state_store import LineageDataStore
 
 
@@ -166,7 +165,6 @@ class ConversationInputs:
         message_id = value["message_id"]
         self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED,
                                  {"input_state": value, **metadata}, subject_id=message_id, settling=settling)
-        input_state_changed_in(connection, resident_id, message_id, value["state"], value["updated_at"])
         if value["state"] == "failed":
             from .recovery_tasks import ensure
             ensure(connection, resident_id, message_id)
@@ -223,14 +221,30 @@ class ConversationInputs:
             return value, True
 
         def write(connection: Any) -> dict[str, Any]:
-            self.events.ensure_conversation(connection, stream_id)
-            current = connection.execute(
-                'SELECT * FROM conversation_input_states WHERE resident_id = %s AND message_id = %s',
-                (stream_id, target),
-            ).fetchone()
+            # This callback already runs in the serialized Conversation
+            # transaction. Read once, in Resident -> input order, and retain
+            # the row while deciding whether the transition is still valid.
+            row = connection.execute("""
+                WITH active AS (
+                    SELECT resident_id FROM residents WHERE resident_id=%s FOR SHARE
+                ), current_input AS (
+                    SELECT i.* FROM active JOIN conversation_input_states i USING (resident_id)
+                    WHERE i.message_id=%s FOR UPDATE OF i
+                )
+                SELECT i.* FROM active LEFT JOIN current_input i USING (resident_id)
+            """, (stream_id, target)).fetchone()
+            if row is None:
+                raise KeyError(stream_id)
+            current = row if row["message_id"] is not None else None
             value, changed = prepare_update(current)
             if not changed:
                 return value
+            if current is None:
+                # Direct transitions can start a stream without an earlier admission.
+                connection.execute(
+                    "INSERT INTO conversation_states(resident_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                    (stream_id,),
+                )
             connection.execute(
                 'INSERT INTO conversation_input_states(resident_id, message_id, state, error_json, updated_at) '
                 'VALUES (%s, %s, %s, %s, %s) ON CONFLICT(resident_id, message_id) DO UPDATE SET '
@@ -289,14 +303,7 @@ class ConversationInputs:
             return value
 
         with self.events.protocol_scope(stream_id):
-            with self.state_store.database.read_current() as connection:
-                current = connection.execute(
-                    'SELECT inputs.* FROM conversation_input_states AS inputs JOIN conversation_states AS conversations USING (resident_id) WHERE inputs.resident_id = %s AND inputs.message_id = %s',
-                    (stream_id, target),
-                ).fetchone()
-            value, changed = prepare_update(current) if current is not None else ({}, True)
-            if changed:
-                value = self.state_store.database.write(write)
+            value = self.state_store.database.write(write)
         if "reply_message_ids" in value:
             self._fill_work_many({stream_id: [value]})
             return value
@@ -395,33 +402,28 @@ class ConversationInputs:
                 work = transaction_facts.execution_input_work_states(connection, resident_id, execution_id)
                 if not work:
                     return
-                rows = connection.execute(
-                    "SELECT * FROM conversation_input_states WHERE resident_id=%s AND message_id=ANY(%s)",
-                    (resident_id, list(work)),
-                ).fetchall()
-                previous = connection.execute(
-                    "SELECT DISTINCT ON (subject_id) subject_id,payload_json FROM conversation_events "
-                    "WHERE resident_id=%s AND event_type=%s AND subject_id=ANY(%s) "
-                    "ORDER BY subject_id,cursor DESC",
-                    (resident_id, INPUT_STATE_CHANGED, list(work)),
-                ).fetchall()
-                from management_common.location_records import located_record
-                old = {str(row["subject_id"]):
-                       (located_record(row["payload_json"]).get("input_state") or {}).get("work")
-                       for row in previous}
+                rows = connection.execute("""
+                    SELECT i.*, previous.work
+                    FROM conversation_input_states i
+                    LEFT JOIN LATERAL (
+                        SELECT e.payload_json->'input_state'->'work' AS work
+                        FROM conversation_events e
+                        WHERE e.resident_id=i.resident_id AND e.event_type=%s
+                          AND e.subject_id=i.message_id
+                        ORDER BY e.cursor DESC LIMIT 1
+                    ) previous ON TRUE
+                    WHERE i.resident_id=%s AND i.message_id=ANY(%s)
+                    ORDER BY i.message_id
+                """, (INPUT_STATE_CHANGED, resident_id, list(work))).fetchall()
+                changes = []
                 for row in rows:
-                    identity = str(row["message_id"])
-                    fact = work[identity]
+                    fact = work[row["message_id"]]
                     # Unknown can invalidate a previously credible binding
                     # after a turn change. It is itself a live work update.
-                    if old.get(identity) == fact or (
-                            old.get(identity) is None and fact.get("state") == "unknown"):
+                    if row["work"] == fact or (row["work"] is None and fact.get("state") == "unknown"):
                         continue
-                    self.events.record_event(
-                        connection, resident_id, INPUT_STATE_CHANGED,
-                        {"input_state": {**input_state_value(row), "work": copy.deepcopy(fact)}},
-                        subject_id=identity,
-                    )
+                    changes.append({**input_state_value(row), "work": fact})
+                self.events.record_work_changes(connection, resident_id, changes)
 
             self.state_store.database.write(write)
 
@@ -491,16 +493,9 @@ class ConversationInputs:
 
     def record_accepted_input(self, connection, resident_id: str, message_id: str) -> None:
         """Commit the initial receipt/event with admission, without reading projections."""
-        connection.execute("INSERT INTO conversation_states(resident_id) VALUES (%s) ON CONFLICT DO NOTHING", (resident_id,))
-        row = connection.execute(
-            "INSERT INTO conversation_input_states(resident_id,message_id,state,updated_at) "
-            "VALUES (%s,%s,'queued',%s) ON CONFLICT DO NOTHING RETURNING updated_at",
-            (resident_id, message_id, utc_now()),
-        ).fetchone()
-        if row is not None:
-            self._record_input_change(connection, resident_id, {
-                "message_id": message_id, "state": "queued", "updated_at": iso_time(row["updated_at"]),
-            })
+        value = {"message_id": message_id, "state": "queued", "updated_at": iso_time(instant(utc_now()))}
+        self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED, {"input_state": value},
+                                 subject_id=message_id, initial_input=True)
 
     def input_status(self, resident_id: object, message_id: object) -> dict[str, Any]:
         """Current delivery receipt without resolving display replies or Execution work."""

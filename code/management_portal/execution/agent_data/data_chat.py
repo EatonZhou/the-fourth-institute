@@ -47,11 +47,11 @@ def _shown_position(table: str, sequence_column: str) -> str:
 SHOWN_KEY_POSITION = _shown_position("chat_message_positions", "sequence_key")
 SHOWN_POSITION = _shown_position("chat_positions", "sequence_id")
 # A projected message's metadata, read from its Segment or its notice.
-def _position_metadata(source_id: str) -> str:
+def _position_metadata(source_id: str, *, prefix: str = "") -> str:
     return (
         "CASE WHEN position.source_kind='segment' "
-        f"THEN (SELECT metadata_json FROM segments WHERE segment_id={source_id}) "
-        f"ELSE (SELECT metadata FROM agent_artifact_records WHERE operation_id={source_id}) END"
+        f"THEN (SELECT metadata_json FROM {prefix}segments WHERE segment_id={source_id}) "
+        f"ELSE (SELECT metadata FROM {prefix}agent_artifact_records WHERE operation_id={source_id}) END"
     )
 
 
@@ -777,6 +777,34 @@ class ChatReads:
                 ).fetchall()
                 result.update({(str(row["agent_id"]), str(row["message_id"])): int(row["ordinal"]) for row in rows})
         return result
+
+    def admission_member_in(self, connection, agent_id, message_id, *, include_sources=False):
+        """Read visibility and freshness together, without switching the caller's schema.
+
+        A lagging projection must go through the locked Chat repair even on a miss.
+        A source identity is only a candidate until group ancestry proves ownership.
+        """
+        prefix = f'"{self.database.schema}".'
+        positions = prefix + "chat_message_positions"
+        source = prefix + "position_id(position.source_key)"
+        candidate = "false"
+        parameters = []
+        if include_sources:
+            candidate = (
+                f"EXISTS (SELECT 1 FROM {prefix}segments WHERE {CHAT_PREDICATE} "
+                "AND metadata_json#>>'{message,message_id}'=%s)"
+            )
+            parameters.append(message_id)
+        return connection.execute(
+            f"SELECT {chat_position_index.BEHIND} AS behind, {candidate} AS possible_source, member.* "
+            f"FROM {prefix}agents a JOIN {prefix}sequences s ON s.sequence_key=a.trace_sequence_key "
+            f"LEFT JOIN LATERAL (SELECT {source} AS segment_id, "
+            f"{_position_metadata(source, prefix=prefix)} AS metadata_json FROM {positions} position "
+            "WHERE position.sequence_key=s.sequence_key AND position.message_id=%s "
+            f"AND position.ordinal>s.chat_floor AND {_shown_position(positions, 'sequence_key')} "
+            "ORDER BY position.ordinal DESC LIMIT 1) member ON TRUE WHERE a.agent_id=%s",
+            (*parameters, str(message_id or "").strip() or None, str(agent_id)),
+        ).fetchone()
 
     def chat_message(
         self,

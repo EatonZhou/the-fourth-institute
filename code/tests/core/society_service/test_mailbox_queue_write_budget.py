@@ -8,7 +8,6 @@ import pytest
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service.lineage.data_mailbox import sync_mailbox_queue
-from management_common.json_columns import json_value
 
 
 def item(index):
@@ -68,3 +67,26 @@ def test_queue_sync_preserves_changes_grouping_and_rollback(resident_record):
             raise RuntimeError('rollback')
         store.database.write(abort)
     assert rows(store,rid) == stable
+
+
+def test_group_order_and_scheduling_share_one_write(resident_record, monkeypatch):
+    """A queue edit batches changed positions without resending stored bodies."""
+    store = get_lineage_data_store()
+    rid = resident_record["resident_id"]
+    queue = [item(i) for i in range(40)]
+    sync(store, rid, queue)
+    with store.database.transaction() as connection:
+        writes = []
+        execute = connection.execute
+
+        def observed(sql, params):
+            if "INSERT INTO resident_mailbox" in sql:
+                writes.append(params)
+            return execute(sql, params)
+
+        monkeypatch.setattr(connection, "execute", observed)
+        sync_mailbox_queue(connection, rid, list(reversed(queue)))
+        assert len(writes) == 1
+        assert writes[0][6] == ["{}"] * len(queue)
+    current = rows(store, rid)
+    assert all(current[q["user_message_id"]]["position"] == i for i, q in enumerate(reversed(queue)))

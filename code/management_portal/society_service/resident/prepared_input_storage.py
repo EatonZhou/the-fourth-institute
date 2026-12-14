@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from management_common.location_records import located_record
 from management_common.portal.database import _database_schema
 
 
@@ -44,11 +45,28 @@ def ensure_schema(connection: Any) -> None:
 
 
 def read_row(connection: Any, message_id: str) -> Mapping[str, Any] | None:
+    return select_row(connection, message_id).fetchone()
+
+
+def select_row(connection: Any, message_id: str):
     schema = _database_schema("society")
     return connection.execute(
         f'SELECT resident_id, issuer, intent_json, intent_identity, approval_json, status FROM "{schema}".resident_prepared_inputs WHERE message_id=%s',
         (message_id,),
-    ).fetchone()
+    )
+
+
+def admission_identity(connection, resident_id: str, message_id: str):
+    """Read both constraints on an authored ID in one snapshot, before preparation."""
+    schema = _database_schema("society")
+    row = connection.execute(f"""
+        SELECT scope.actor, scope.descriptor, to_jsonb(prepared) AS intent
+        FROM (VALUES (%s::text, %s::text)) AS candidate(resident_id, message_id)
+        LEFT JOIN "{schema}".input_scopes scope USING(resident_id, message_id)
+        LEFT JOIN "{schema}".resident_prepared_inputs prepared ON prepared.message_id=candidate.message_id
+    """, (resident_id, message_id)).fetchone()
+    scope = {"actor": row["actor"], "profile": located_record(row["descriptor"])} if row["actor"] is not None else {}
+    return scope, row["intent"]
 
 
 def stored_approval(row: Mapping[str, Any]) -> Approval | None:

@@ -331,3 +331,103 @@ def test_deadline_before_first_claim_skips_run_and_preserves_cause(database_envi
     with scanner.database.read() as c:
         task = store.read_task(c, "fixture.a", "late")
     assert (task["state"], task["last_error"], expired) == ("failed", store.DEADLINE_REASON, [store.DEADLINE_REASON])
+
+
+class CountStatements:
+    def __init__(self, connection):
+        self.raw = connection.raw
+        self.connection = connection
+        self.count = 0
+
+    def execute(self, *args, **kwargs):
+        self.count += 1
+        return self.connection.execute(*args, **kwargs)
+
+
+def test_fresh_delivery_admits_in_two_statements_and_retains_terminal_on_republish(database_environment, monkeypatch):
+    from types import SimpleNamespace
+
+    from management_portal.society_service.resident import delivery_storage
+
+    store.install()
+    accepted = []
+    callbacks = []
+    monkeypatch.setattr(delivery_storage, "resident_domain_port", SimpleNamespace(
+        record_accepted_input=lambda *args: accepted.append(args),
+    ))
+    monkeypatch.setattr(delivery_storage.tasks, "after_commit", callbacks.append)
+    with store.database().transaction() as c:
+        counter = CountStatements(c)
+        delivery_storage.enqueue(counter, "r", "m", 1, "alice", fresh=True)
+        assert counter.count == 2
+        assert callbacks == [] and accepted == [(counter, "r", "m")]
+        kind = delivery_storage.tasks.DELIVERY
+        first = store.read_task(c, kind, "r:1:m")
+        assert first["state"] == "queued" and not first["payload"]["terminal_pending"]
+        delivery_storage.stage(c, "r", "m", 2, True, "alice", immediate=False)
+        delivery_storage.enqueue(c, "r", "m", 3, "alice")
+        assert len(callbacks) == 1
+        latest = store.read_task(c, kind, "r:1:m")
+        assert latest["task_id"] == "r:3:m" and latest["payload"]["terminal_pending"]
+        assert latest["created_at"] == first["created_at"]
+
+
+def test_merge_does_not_move_work_between_ordered_streams(database_environment, monkeypatch):
+    monkeypatch.setitem(task_policies(), "fixture.delivery", TaskKind(
+        "SocietyService", timedelta(hours=1), order_by=("subject",), merge_by=("message",),
+    ))
+    store.install()
+    with store.database().transaction() as c:
+        assert delivery(c, "one")
+        with pytest.raises(ValueError, match="order queue"):
+            store.enqueue(c, kind="fixture.delivery", task_id="two", subject="resident-B", payload={"message": "m"})
+        assert store.read_task(c, "fixture.delivery", "two") is None
+        assert take(c, "one")["subject"] == "resident-A"
+
+
+def test_scanner_claims_and_renews_a_fair_batch_with_per_attempt_fences(database_environment):
+    store.install()
+    with store.database().transaction() as c:
+        for key in ("a1", "a2", "a3", "b1", "b2"):
+            store.enqueue(c, kind="fixture." + key[0], task_id=key, payload={})
+        counter = CountStatements(c)
+        jobs = store.claim(counter, "worker", ["fixture.b", "fixture.a"], owner_service="Web",
+                           expired=False, limit=3, lease_seconds=10)
+        assert counter.count == 1
+        assert [job["task_id"] for job in jobs] == ["a1", "b1", "a2"]
+        store.renew(counter, [jobs[0], {**jobs[1], "attempts": 0}, jobs[2]], 60)
+        assert counter.count == 2
+        renewed = [store.read_task(c, job["kind"], job["task_id"])["lease_until"] > job["lease_until"]
+                   for job in jobs]
+        assert renewed == [True, False, True]
+        more = store.claim(c, "worker", ["fixture.a", "fixture.b"], owner_service="Web",
+                           expired=False, limit=5, lease_seconds=10)
+        assert [job["task_id"] for job in more] == ["b2", "a3"]
+
+
+def test_scanner_skips_locked_and_delayed_heads_without_claiming_their_tails(database_environment):
+    dsn, _ = database_environment
+    store.install()
+    db = store.database()
+    kind = "fixture.delivery"
+    with db.transaction() as c:
+        assert delivery(c, "first")
+        assert delivery(c, "tail", message="second")
+        assert store.enqueue(c, kind=kind, task_id="other", payload={"message": "third"}, subject="resident-B")
+    with psycopg.connect(dsn) as blocker:
+        blocker.execute(f"SELECT 1 FROM {schema()}.tasks WHERE task_id='first' FOR UPDATE")
+        with db.transaction() as c:
+            c.execute("SET LOCAL lock_timeout='1s'")
+            jobs = store.claim(c, "worker", [kind], owner_service="SocietyService",
+                               expired=False, limit=8, lease_seconds=30)
+            assert [job["task_id"] for job in jobs] == ["other"]
+    with db.transaction() as c:
+        assert store.finish(c, take(c, "first"), delay=12)
+        counter = CountStatements(c)
+        schedule = store.scan_schedule(counter, "SocietyService", [kind], [], run_slots=8, expiry_slots=2)
+        assert counter.count == 1 and 0 < schedule.delay <= 12
+        assert not schedule.cancellations and not schedule.expired and not schedule.runnable
+        assert store.request_cancel(c, kind, "first")
+        assert store.scan_schedule(c, "SocietyService", [kind], [], run_slots=8, expiry_slots=2).cancellations
+        assert store.settle_cancellations(c, "SocietyService", [], 8) == 1
+        assert take(c, "tail")

@@ -32,10 +32,13 @@ def stage(connection, resident_id, message_id, revision, terminal=None, actor=""
     return task_id
 
 
-def enqueue(connection, resident_id, message_id, revision, actor=""):
+def enqueue(connection, resident_id, message_id, revision, actor="", *, fresh=False):
+    """Only a newly accepted ID can skip inheriting a pending terminal publication."""
     if not message_id:
         raise ValueError("Delivery publication requires message_id")
-    stage(connection, resident_id, message_id, revision, actor=actor)
+    # A tail append publishes via the commit notification. An immediate claim
+    # would compete with the scanner and cannot pass a running predecessor.
+    stage(connection, resident_id, message_id, revision, False if fresh else None, actor, immediate=not fresh)
     resident_domain_port.record_accepted_input(connection, resident_id, message_id)
 
 

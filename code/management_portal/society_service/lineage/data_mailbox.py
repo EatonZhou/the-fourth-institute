@@ -137,23 +137,30 @@ def _queue_metadata(item, stored):
     return item
 
 
-def append_waiting_input(connection, resident_id, item):
-    """Place just the newly accepted message at the tail, under the Resident row lock."""
+def append_waiting_input(connection, resident_id, item, message):
+    """Insert a new envelope in its final position while the Resident row is locked."""
     message_id = item["user_message_id"]
-    row = connection.execute(
-        "SELECT message_json FROM resident_mailbox WHERE resident_id=%s AND message_id=%s "
-        "AND place='pending' AND group_id='' FOR UPDATE", (resident_id, message_id),
-    ).fetchone()
-    if not row or item.get("mailbox_members"):
+    if (message_id != message.get("message_id") or not _real_message(message)
+            or item.get("mailbox_members")):
         raise ValueError("Expected a newly accepted single input")
-    stored = _decode_mailbox_message(row["message_json"], message_id)
-    connection.execute("""
-        UPDATE resident_mailbox SET place='queue', position=(
+    now = now_iso_millis()
+    from ..workflow.scheduled_changes import NOTIFY_RESIDENT_SQL
+
+    return connection.execute(f"""
+        INSERT INTO resident_mailbox(resident_id, message_id, place, position, group_id, author_id,
+                                     accepted_at, updated_at, message_json, item_json)
+        SELECT %s, %s, 'queue', (
             SELECT coalesce(max(position), -1) + 1 FROM resident_mailbox
             WHERE resident_id=%s AND place='queue' AND group_id=''
-        ), updated_at=%s, item_json=%s
-        WHERE resident_id=%s AND message_id=%s
-    """, (resident_id, now_iso_millis(), json_column(_queue_metadata(item, stored)), resident_id, message_id))
+        ), '', %s, %s, %s, %s, %s
+        WHERE NOT EXISTS (
+            SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s
+        )
+        ON CONFLICT (resident_id, message_id) DO NOTHING
+        RETURNING message_id, ({NOTIFY_RESIDENT_SQL}) AS scheduled
+    """, (resident_id, message_id, resident_id, str(message.get("author_id") or ""),
+          str(message.get("created_at") or now), now, json_column(_encode_mailbox_message(message)),
+          json_column(_queue_metadata(item, message)), resident_id, message_id, resident_id))
 
 
 def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admitted=()) -> None:
@@ -181,11 +188,13 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admi
             if not member_id:
                 raise ValueError("Mailbox group member requires user_message_id")
             desired.append((member_id, "group", position, message_id, member_item))
+    kept = {entry[0] for entry in desired}
     existing = {
         str(row["message_id"]): row
         for row in connection.execute(
-            "SELECT message_id, place, message_json FROM resident_mailbox WHERE resident_id = %s FOR UPDATE",
-            (resident_id,),
+            "SELECT message_id, place, message_json FROM resident_mailbox WHERE resident_id = %s "
+            "AND (place IN ('queue', 'group') OR message_id=ANY(%s)) FOR UPDATE",
+            (resident_id, sorted(kept)),
         ).fetchall()
     }
     values = []
@@ -195,39 +204,40 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admi
         message = item.get("input_message")
         if not _real_message(stored):
             stored = deepcopy(dict(message)) if _real_message(message) else {}
-        item = _queue_metadata(item, stored)
+        # Accepted bodies are immutable and the row is locked. Only a new
+        # entry or an empty placeholder needs a body in the write batch.
+        body = "{}" if row and row["message_json"] else json_column(_encode_mailbox_message(stored))
         values.append((
-            resident_id, message_id, place, position, group_id,
+            message_id, place, position, group_id,
             str(stored.get("author_id") or item.get("actor") or ""),
             str(stored.get("created_at") or item.get("enqueued_at") or now),
-            now, json_column(_encode_mailbox_message(stored)), json_column(item),
+            body, json_column(_queue_metadata(item, stored)),
         ))
-    if desired:
-        connection.execute(
-            "UPDATE conversation_input_states i SET group_id=q.g,group_position=q.p "
-            "FROM unnest(%s::text[],%s::text[],%s::integer[]) q(mid,g,p) "
-            "WHERE i.resident_id=%s AND i.message_id=q.mid "
-            "AND (i.group_id,i.group_position) IS DISTINCT FROM (q.g,q.p)",
-            ([row[0] for row in desired], [row[3] or None for row in desired],
-             [row[2] if row[3] else None for row in desired], resident_id),
-        )
     if values:
-        connection.executemany(
-            "INSERT INTO resident_mailbox(resident_id, message_id, place, position, group_id, author_id, "
-            "accepted_at, updated_at, message_json, item_json) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (resident_id, message_id) DO UPDATE SET place = excluded.place, "
-            "position = excluded.position, group_id = excluded.group_id, updated_at = excluded.updated_at, "
-            "item_json = excluded.item_json, message_json = CASE WHEN resident_mailbox.message_json = '{}' "
-            "THEN excluded.message_json ELSE resident_mailbox.message_json END "
-            # Job progress republishes the same waiting queue. Keep its row
-            # versions and updated_at until ordering, membership or item data
-            # actually changes; the existing FOR UPDATE serialization stays.
-            "WHERE (resident_mailbox.place, resident_mailbox.position, resident_mailbox.group_id, resident_mailbox.item_json) "
-            "IS DISTINCT FROM (excluded.place, excluded.position, excluded.group_id, excluded.item_json) "
-            "OR (resident_mailbox.message_json = '{}' AND excluded.message_json <> '{}')",
-            values,
-        )
-    kept = {item[0] for item in desired}
+        # One desired ordering drives both grouping and scheduling. Do not
+        # execute an upsert per waiting item when a turn publishes progress.
+        connection.execute("""
+            WITH desired(mid,place,pos,g,author,accepted,body,item) AS (
+                SELECT * FROM unnest(%s::text[], %s::text[], %s::bigint[], %s::text[],
+                                     %s::text[], %s::text[], %s::text[], %s::text[])
+            ), membership AS (
+                UPDATE conversation_input_states i
+                SET group_id=nullif(q.g,''), group_position=CASE WHEN q.g<>'' THEN q.pos END
+                FROM desired q WHERE i.resident_id=%s AND i.message_id=q.mid
+                  AND (i.group_id,i.group_position) IS DISTINCT FROM
+                      (nullif(q.g,''), CASE WHEN q.g<>'' THEN q.pos END)
+            )
+            INSERT INTO resident_mailbox AS m(resident_id, message_id, place, position, group_id,
+                author_id, accepted_at, updated_at, message_json, item_json)
+            SELECT %s,mid,place,pos,g,author,accepted::timestamptz,%s,body::jsonb,item::jsonb FROM desired
+            ON CONFLICT (resident_id, message_id) DO UPDATE SET
+                place=excluded.place, position=excluded.position, group_id=excluded.group_id,
+                updated_at=excluded.updated_at, item_json=excluded.item_json,
+                message_json=CASE WHEN m.message_json='{}' THEN excluded.message_json ELSE m.message_json END
+            WHERE (m.place,m.position,m.group_id,m.item_json)
+                IS DISTINCT FROM (excluded.place,excluded.position,excluded.group_id,excluded.item_json)
+                OR (m.message_json='{}' AND excluded.message_json<>'{}')
+        """, (*map(list, zip(*values)), resident_id, resident_id, now))
     left = [
         message_id for message_id, row in existing.items()
         if row["place"] in ("queue", "group") and message_id not in kept

@@ -156,20 +156,23 @@ class ConversationProjection:
     def publish_queue(self, resident_id: object) -> dict[str, Any] | None:
         """Record a queue event when the Mailbox's queue is not the one watchers were told."""
 
+        from . import queue_history
+
         stream_id = required_resident_id(resident_id)
-        queue = self.queues([stream_id])[stream_id]
-
-        def write(connection: Any) -> dict[str, Any] | None:
-            self.events.ensure_conversation(connection, stream_id)
-            if self.events.told_queue(connection, stream_id) == queue:
-                return None
-            return self.events.record_event(connection, stream_id, QUEUE_CHANGED, {"queue": queue})
-
+        # Trace fallback for a held input can require Execution. Finish it
+        # before taking the conversation lock, then fence stale renderings.
+        observed = self.state_store.resident_execution_record_with_revision(stream_id)
+        queue = protocol_queue(stream_id, resident_domain_port.public_queue(
+            self.repository, stream_id, observed["state"],
+        ))
         with self.events.protocol_scope(stream_id, transactional=True):
-            with self.state_store.database.read_current() as connection:
-                if self.events.told_queue(connection, stream_id) == queue:
+            with self.state_store.database.transaction() as connection:
+                encoded = queue_history.encode(connection, queue, observed["revision"])
+                if encoded is None:
                     return None
-            return self.state_store.database.write(write)
+                return self.events.record_event(
+                    connection, stream_id, QUEUE_CHANGED, {"queue": queue}, stored_payload=encoded,
+                )
 
     def _current_projection_from_row(
         self,

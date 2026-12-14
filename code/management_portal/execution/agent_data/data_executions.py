@@ -17,7 +17,6 @@ from .sequence_storage import member_positions_sql
 from .record_values import json_document, utc_now
 from .data_traces import ensure_agent_row
 from ..conversation_projection import CHAT_PREDICATE, CHAT_SEGMENT, REPLY_SEGMENT
-from .. import execution_inputs
 
 
 def _later_than(value: str, boundary: str) -> bool:
@@ -27,6 +26,31 @@ def _later_than(value: str, boundary: str) -> bool:
         return datetime.fromisoformat(value) > datetime.fromisoformat(boundary)
     except (TypeError, ValueError):
         return value > boundary
+
+
+_EXECUTION_FIELDS = (
+    "execution_id, agent_id, actor_ref, provider, provider_session_ref, provider_turn_id, "
+    "created_at, started_at, finished_at, status, usage_json, model, reasoning_effort, error"
+)
+
+
+def execution_with_inputs_in(connection, execution_id, *, prefix="", full=False):
+    """One snapshot, ordered references, and no repeated execution payload per input."""
+    fields = _EXECUTION_FIELDS + ", final_message_id, execution_submission" if full else "agent_id, status"
+    row = connection.execute(
+        f"SELECT {fields}, (SELECT jsonb_agg(jsonb_build_object("
+        "'message_id', i.message_id, 'role', i.role, 'accepted_at', i.accepted_at) "
+        "ORDER BY i.accepted_at, i.message_id) "
+        f"FROM {prefix}execution_inputs i WHERE i.execution_id=e.execution_id) AS inputs "
+        f"FROM {prefix}executions e WHERE e.execution_id=%s",
+        (execution_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    inputs = row["inputs"] or []
+    for item in inputs:
+        item["accepted_at"] = iso_time(instant(item["accepted_at"]))
+    return dict(row, inputs=inputs)
 
 
 def _execution_record(row: Any) -> dict[str, Any]:
@@ -688,11 +712,8 @@ class ExecutionRecords:
         }
 
     def execution(self, execution_id: str) -> dict[str, Any] | None:
-        with self.database.snapshot() as connection:
-            row = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s',
-                (str(execution_id or ""),),
-            ).fetchone()
+        with self.database.read() as connection:
+            row = execution_with_inputs_in(connection, str(execution_id or ""), full=True)
             if row is None:
                 return None
             submission = row["execution_submission"] or {}
@@ -700,23 +721,23 @@ class ExecutionRecords:
             return {**_execution_record(row), "final_message_id": str(row["final_message_id"] or ""),
                     "service_type": facts.get("service_type"), "operation": facts.get("operation"),
                     "submitted_at": iso_time(instant(submission["at"])) if submission else None,
-                    "inputs": execution_inputs.read_in(connection, str(execution_id))}
+                    "inputs": row["inputs"]}
 
     def binding_has_accepted_input(self, binding_id: str, *, agent_id: str) -> bool:
-        with self.database.snapshot() as connection:
+        with self.database.read() as connection:
             row = connection.execute(
-                'SELECT provider_session_ref FROM provider_bindings WHERE binding_id = %s',
-                (binding_id,),
+                "SELECT e.input_accepted->'data' AS data_json FROM provider_bindings b "
+                "JOIN executions e USING(provider_session_ref) "
+                "WHERE b.binding_id=%s AND e.agent_id=%s AND e.input_accepted IS NOT NULL",
+                (binding_id, agent_id),
             ).fetchone()
-            return row is not None and session_input_acceptance(
-                connection, str(row["provider_session_ref"]), agent_id,
-            ) is not None
+            return row is not None and located_record(row["data_json"]) is not None
 
     def running_executions(self) -> list[dict[str, Any]]:
         with self.database.read() as connection:
             rows = connection.execute(
-                """
-                SELECT * FROM executions
+                f"""
+                SELECT {_EXECUTION_FIELDS} FROM executions
                 WHERE status = 'running'
                 ORDER BY started_at, execution_id
                 """

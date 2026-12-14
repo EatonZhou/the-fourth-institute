@@ -153,21 +153,32 @@ class Scanner:
         self.workers = [(job, worker) for job, worker in self.workers if worker.is_alive() and worker not in self.completed]
         self.completed.clear()
         expiry_count = sum(job["state"] == "expiring" for job, _ in self.workers)
-        run_count = len(self.workers) - expiry_count
+        run_slots = RUN_SLOTS - (len(self.workers) - expiry_count)
+        expiry_slots = EXPIRY_SLOTS - expiry_count
         with self.database.transaction() as connection:
-            # Default cancellation needs no callback. A live attempt resolves its
-            # own request through fenced finish(); abandoned attempts are reclaimable.
-            store.settle_cancellations(connection, self.owner_service, self.cancel_handlers, RUN_SLOTS)
-            # Expiry has independent capacity so a stalled run cannot prevent
-            # its own deadline callback from persisting a business terminal.
-            jobs = store.claim(connection, self.owner, self.handlers, expired=True,
-                               limit=max(0, EXPIRY_SLOTS - expiry_count), lease_seconds=LEASE_SECONDS, owner_service=self.owner_service)
-            jobs.extend(store.claim(connection, self.owner, self.handlers, expired=False,
-                                    limit=RUN_SLOTS - run_count, lease_seconds=LEASE_SECONDS, owner_service=self.owner_service))
-            delay = store.next_wakeup(connection, self.owner_service)
+            started = time.monotonic()
+            schedule = store.scan_schedule(
+                connection, self.owner_service, self.handlers, self.cancel_handlers,
+                run_slots=run_slots, expiry_slots=expiry_slots,
+            )
+            # Default cancellations can unblock a successor in either lane.
+            released = schedule.cancellations and store.settle_cancellations(
+                connection, self.owner_service, self.cancel_handlers, RUN_SLOTS,
+            )
+            jobs = []
+            for expired, due, slots in ((True, schedule.expired, expiry_slots),
+                                        (False, schedule.runnable, run_slots)):
+                if slots > 0 and (due or released):
+                    jobs.extend(store.claim(
+                        connection, self.owner, self.handlers, expired=expired, limit=slots,
+                        lease_seconds=LEASE_SECONDS, owner_service=self.owner_service,
+                    ))
+            # The schedule snapshot predates our claims. Their leases may be
+            # earlier than any existing timer; deadlines were included above.
+            delay = min(schedule.delay, LEASE_SECONDS) if jobs else schedule.delay
             if not self.subscribed.is_set():
                 delay = min(POLL_SECONDS, delay)
-            self.due_at = time.monotonic() + delay
+            self.due_at = started + delay
         for job in jobs:
             if self.stopping.is_set():
                 break

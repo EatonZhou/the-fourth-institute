@@ -1,5 +1,6 @@
 """Physical PostgreSQL sessions, including sessions owned by psycopg_pool."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 import traceback
 
 import psycopg
@@ -18,6 +19,27 @@ def _release_failed_attempt(error):
 
 
 class PhysicalConnection(psycopg.Connection):
+    # Fresh sessions already have the DSN's defaults. None means that a
+    # borrower may have changed session settings and a reset is required.
+    _portal_profile = (False, None)
+    _portal_local_schema = None
+
+    def transaction(self, *args, **kwargs):
+        tx = super().transaction(*args, **kwargs)
+        if self._portal_local_schema is None:
+            return tx
+        return self._schema_savepoint(tx)
+
+    @contextmanager
+    def _schema_savepoint(self, tx):
+        try:
+            with tx as block:
+                yield block
+        finally:
+            # SET LOCAL can be undone by ROLLBACK TO SAVEPOINT, including
+            # psycopg's force_rollback. Rebind on the next enlisted statement.
+            self._portal_local_schema = ""
+
     @classmethod
     def _connect_gen(cls, *args, **kwargs):
         # Clean up each host attempt before psycopg aggregates errors or retries.
@@ -38,6 +60,48 @@ class PhysicalConnection(psycopg.Connection):
             _release_failed_attempt(error)
             raise
 
+
+class DomainCursor(psycopg.Cursor):
+    """Invalidate cached settings on explicit changes within a domain."""
+
+    def _check_settings(self, query):
+        # Command status only describes the first result. A script or
+        # set_config(..., false) can change the session even when it says
+        # SELECT. The schema switch used by atomic transactions is local.
+        text = query if isinstance(query, str) else None
+        if text is None or ";" in text.rstrip().rstrip(";") or (
+                "set_config" in text.lower() and text != "SELECT set_config('search_path', %s, true)"):
+            self.connection._portal_profile = None
+
+    def execute(self, query, *args, **kwargs):
+        self._check_settings(query)
+        result = super().execute(query, *args, **kwargs)
+        status = self.pgresult.command_status if self.pgresult is not None else None
+        if status in (b"SET", b"RESET", b"DISCARD ALL"):
+            # SET LOCAL and SET TRANSACTION expire at the transaction boundary.
+            if not isinstance(query, str) or not query.strip().upper().startswith(
+                ("SET LOCAL ", "SET TRANSACTION ")
+            ) or ";" in query:
+                self.connection._portal_profile = None
+        # A script, local setting or rollback can change the active domain
+        # without changing the session defaults.
+        if self.connection._portal_local_schema is not None and (
+            not status or not status.startswith((b"SELECT ", b"INSERT ", b"UPDATE ", b"DELETE ", b"MERGE "))
+            or not isinstance(query, str) or ";" in query or "set_config" in query.lower()
+        ):
+            self.connection._portal_local_schema = ""
+        return result
+
+    def executemany(self, query, *args, **kwargs):
+        self._check_settings(query)
+        if self.connection._portal_local_schema is not None:
+            self.connection._portal_local_schema = ""
+        return super().executemany(query, *args, **kwargs)
+
+
+_preferred_session = ContextVar("postgres_preferred_session", default=None)
+
+
 class PortalConnectionPool(ConnectionPool):
     """Immediate checkout for ordinary reads on the shared psycopg pool."""
 
@@ -47,6 +111,36 @@ class PortalConnectionPool(ConnectionPool):
         if read_checkout.get():
             self._nconns = 0
         super()._start_initial_tasks()
+
+    @contextmanager
+    def checkout(self, profile, timeout):
+        """Prefer an already configured session without reserving capacity."""
+        with ExitStack() as stack:
+            token = _preferred_session.set(profile)
+            try:
+                checkout = self.ready_connection() if read_checkout.get() else self.connection(timeout=timeout)
+                connection = stack.enter_context(checkout)
+            finally:
+                _preferred_session.reset(token)
+            yield connection
+
+    def _get_ready_connection(self, timeout):
+        # Both checkout paths call this with the pool lock held. Pick the
+        # oldest match among *idle* connections only. Preserve the order of
+        # the others, the driver's timeout, idle accounting and waiter queue.
+        requested = _preferred_session.get()
+        if requested is None or len(self._pool) < 2:
+            return super()._get_ready_connection(timeout)
+        # Reuse an independent borrower's session before evicting another
+        # domain's settings. It still has to be reset before reuse.
+        preferred = requested if requested[0] else None
+        if self._pool[0]._portal_profile != preferred:
+            for i, candidate in enumerate(self._pool):
+                if candidate._portal_profile == preferred:
+                    del self._pool[i]
+                    self._pool.appendleft(candidate)
+                    break
+        return super()._get_ready_connection(timeout)
 
     @contextmanager
     def ready_connection(self):
