@@ -880,13 +880,13 @@ def test_conversation_native_controls_follow_snapshot_and_events(resident_record
         assert resident_protocol.get_resident_state(resident_id, "CASE-A")["controls"] == snapshot["controls"]
         if active_message_id:
             with monkeypatch.context() as cancellation:
-                cancellation.setattr(resident_protocol, "_stored_resident_input_state", lambda *_: {"state": "running"})
+                cancellation.setattr(resident_protocol, "_stored_resident_input_state", lambda rid, mid, *, record: {"state": "running"})
                 for with_state in (False, True):
                     raw_receipt = {"resident_id": resident_id, "cancellation_requested": True, "backend_cancelled": False}
                     if with_state:
                         raw_receipt["state"] = deepcopy(state)
                     before_receipt = deepcopy(raw_receipt)
-                    cancellation.setattr(resident_execution_domain, "request_resident_execution_cancellation",
+                    cancellation.setattr(resident_execution_domain, "cancel_resident_execution_for_target",
                                          lambda *_args, **_kwargs: raw_receipt)
                     before_calls = len(quota_calls)
                     receipt = resident_protocol.cancel_resident_execution(
