@@ -29,7 +29,7 @@ function fixture() {
     ], edges: [], seeds: [], function_blocks: [],
     program: { components: [], wires: [{ id: WIRE, kind: 'route',
       source: 'resident_111111111111', source_port: 'output',
-      target: 'resident_222222222222', target_port: 'invoke', config: {} }] },
+      target: 'resident_222222222222', target_port: 'invoke', config: { valve: { mode: 'any', conditions: [{ from: 'packet.message.text', operator: 'contains', value: 'ready' }] } } }] },
     program_invoke_wire_runtime: { [WIRE]: {
       sent_count: 3, max_messages: null, remaining_messages: null,
       generation: 0, pending_count: 0,
@@ -204,6 +204,7 @@ async function contract(transform) {
     assert.equal(input().placeholder, '无限次');
     assert.equal(q('[data-wire-sent-count]').textContent, '3 条消息已发送');
     edit('0'); await save(0);
+    assert.deepEqual(plain(boundary.server.program.wires[0].config.valve), { mode: 'any', conditions: [{ from: 'packet.message.text', operator: 'contains', value: 'ready' }] }, 'delivery edits retain valve');
     assert.equal(q('[data-wire-limit-state]').textContent, '已达到发送上限，新的消息将不再发送。');
     edit('5');
     const draft = input();

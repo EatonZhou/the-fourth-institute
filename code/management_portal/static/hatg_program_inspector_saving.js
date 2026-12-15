@@ -440,6 +440,7 @@ export const PortalHatgProgramInspectorSaving = (() => {
           ...(["route"].includes(wire.type)
             ? {
                 config: {
+                  ...clone(wire.config || {}),
                   invoke_profiles: invokeProfiles,
                   ...PortalLineageElementFields.deliveryConfigFromFields(form),
                 },
