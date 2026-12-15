@@ -562,6 +562,7 @@ modules:
   - management_portal/static/portal_management_services.mjs
   - management_portal/static/portal_telepus_groups.mjs
   - management_portal/static/portal_telepus.mjs
+  - management_portal/static/portal_telepus.css
   - management_portal/static/portal_management_users.mjs
   - management_portal/static/portal_mermaid.mjs
   - management_portal/static/portal_mermaid_realm.mjs

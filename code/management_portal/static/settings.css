@@ -97,3 +97,8 @@
 
 .settingsTitle h1 { font-size:var(--portal-page-title-size); font-weight:var(--portal-page-title-weight); line-height:var(--portal-page-title-line-height); }
 .settingsTitle p { font-size:var(--portal-subtitle-size); font-weight:var(--portal-subtitle-weight); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.tpUserRail .userMenuIdentity { display:flex; gap:10px; align-items:center; padding:4px 4px 20px; flex-wrap:wrap; }
+.tpUserRail .residentMenuPortrait { width:44px; height:44px; flex:0 0 44px; }
+.tpUserRail .residentMenuIdentityCopy { overflow-wrap:anywhere; min-width:40px; }
+.tpUserRail [data-menu-user-name] { font-size:16px; }

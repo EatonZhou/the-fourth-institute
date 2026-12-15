@@ -1,0 +1,53 @@
+.tpPanel { container-type:inline-size; min-width:0; color:var(--text); font-size:14px; line-height:1.5; padding:8px 6px 22px; --tp-accent:var(--accent,#2563eb); }
+.tpPanel .tpForm { display:block; min-width:0; margin:0; padding:0; border:0; overflow-wrap:anywhere; }
+.tpPanel [role=status]:empty { display:none; }
+.tpPanel [role=status], .tpPanel .tpIssue { color:var(--danger,#bc4334); }
+.tpPanel [role=status] { position:sticky; top:0; background:var(--panel); z-index:1; font-size:13px; padding:6px; }
+.tpPanel .tpForm :is(h2,h3) { margin:0; font-size:16px; font-weight:650; line-height:1.45; }
+.tpPanel small, .tpPanel .tpForm p, .tpLabels { color:var(--muted); font-size:13px; line-height:1.55; }
+.tpPanel small { display:block; margin-top:3px; }
+.tpHead,.tpPref,.tpRow,.tpActions { display:flex; align-items:center; gap:16px; min-width:0; }
+.tpHead { padding:6px 0 14px; }
+.tpPref + .tpHead,.tpRow + .tpHead { margin-top:32px; }
+.tpGrow { flex:1; min-width:0; }
+.tpRow,.tpPref,.tpGrid { border-bottom:1px solid var(--border); padding:15px 0; }
+.tpPref { gap:28px; }
+.tpLogo { width:32px; flex:none; line-height:0; }
+.tpState { width:21%; font-size:13px; }
+.tpState:before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--muted); }
+.tpState.ok:before { background:#48ba56; }
+.tpPanel .tpBtn { display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:13px; font-weight:500; line-height:1.3; width:auto; min-height:31px; border:1px solid var(--border); background:var(--panel); color:inherit; border-radius:7px; padding:5px 14px; cursor:pointer; }
+.tpPanel .tpBtn:hover { background:color-mix(in srgb,var(--tp-accent) 9%,var(--panel)); }
+.tpPanel .tpBtn.primary { color:white; background:var(--tp-accent); border-color:transparent; }
+.tpPanel .tpBtn.link,.tpPanel a { color:var(--tp-accent); text-decoration:none; font-size:13px; padding:4px 2px; border:none; background:none; }
+.tpPanel .tpBtn.refresh { font-size:22px; color:var(--muted); }
+.tpPanel .link:hover,.tpPanel a:hover { text-decoration:underline; }
+.tpPanel .tpSwitch { appearance:none; box-sizing:border-box; flex:none; width:40px; height:23px; margin:0; padding:3px; background:var(--muted); border:none; cursor:pointer; border-radius:14px; }
+.tpPanel .tpSwitch:before { content:""; display:block; width:17px; height:17px; border-radius:50%; background:white; }
+.tpPanel .tpSwitch:checked { background:var(--tp-accent); }
+.tpPanel .tpSwitch:checked:before { transform:translateX(17px); }
+.tpPanel :is(button,input):disabled { opacity:.55; cursor:default; }
+.tpGrid { display:grid; grid-template-columns:1fr 1.15fr 1fr minmax(88px,.5fr); gap:14px; align-items:center; }
+.tpGrid + small { margin-top:14px; }
+.tpPanel .tpForm > .portalField { display:grid; gap:6px; margin:14px 0; max-width:540px; font-size:13px; }
+.tpPanel .tpForm > .portalField[hidden] { display:none; }
+.tpPanel .tpForm > .portalField:has(input[type=checkbox]) { display:flex; align-items:center; flex-direction:row-reverse; justify-content:flex-end; }
+.tpPanel .tpForm :is(select,textarea,input:not([type=checkbox])) { border:1px solid var(--border); background:var(--panel); color:inherit; font:inherit; border-radius:7px; padding:6px 10px; min-width:0; max-width:100%; }
+.tpPanel .tpForm > .tpBtn { margin:6px 10px 6px 0; }
+.tpPanel img { display:block; max-width:100%; margin:16px auto; }
+@container (min-width: 581px) {
+  [data-personal-telepus] .tpRow .tpActions { min-width:176px; justify-content:flex-end; }
+}
+@container (max-width: 580px) {
+  .tpRow,.tpHead,.tpPref { flex-wrap:wrap; gap:10px; }
+  .tpState { width:auto; }
+  .tpRow .tpActions { width:100%; justify-content:flex-end; }
+  .tpGrid { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .tpLabels { display:none; }
+  .tpCell { display:grid; grid-template-columns:112px minmax(0,1fr); }
+  .tpCell:before { content:attr(data-label); color:var(--muted); }
+  .tpGrid .tpActions { justify-content:flex-end; }
+  .tpHead .tpGrow { flex-basis:100%; }
+}
+.tpPanel .tpForm[aria-busy=true]:empty:after { content:"正在读取…"; color:var(--muted); }
+.tpPanel .tpForm[aria-busy=true] { cursor:progress; }
