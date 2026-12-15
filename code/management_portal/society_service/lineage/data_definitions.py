@@ -267,9 +267,12 @@ class LineageDefinitions:
     def lineage_definition(self, lineage_id: str) -> dict[str, Any]:
         from management_common.state.notifications import generations
 
-        enlisted = self.database._current_connection() is not None
+        from ..read_snapshot import display_read
+
+        # Membership can move without advancing the graph or layout revision.
+        cached = display_read(self.database)
         with self.database.snapshot() as connection:
-            if enlisted:
+            if not cached:
                 return definition_from_connection(connection, lineage_id)
             version = connection.execute("""SELECT revision,layout_revision FROM lineages
                 WHERE lineage_id=%s""", (lineage_id,)).fetchone()
