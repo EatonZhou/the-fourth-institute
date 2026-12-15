@@ -48,7 +48,10 @@ def test_builder_cli_pins_only_explicit_review_assets(tmp_path, monkeypatch, cap
     output = json.loads(capsys.readouterr().out)
     assert output['review']['status'] == 'not_required'
     assert output['view'] == 'report' and output['target']['id'] == 'report_0123456789ab'
-    assert calls[0][:2] == (output['explanation_target']['address'], hashlib.sha256((tmp_path/'manifest.json').read_bytes()).hexdigest())
+    assert output['target']['revision'] == 1
+    assert len(calls) == 1
+    assert calls[0][:2] == ('workspace_0123456789ab/file/lesson/manifest.json',
+                            hashlib.sha256((tmp_path/'manifest.json').read_bytes()).hexdigest())
 
 
 @pytest.mark.parametrize('filename', ['../outside', '/absolute', 'link', 'directory/linked'])
