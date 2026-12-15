@@ -10,6 +10,7 @@
     scifi: "Sci-Fi",
     moonwalker: "Moon Walker",
     "mist-glass": "Mist Glass",
+    "sea-glass": "Sea Glass",
     "liquid-glass": "Liquid Glass",
   };
   const MODES = Object.keys(MODE_NAMES);
@@ -669,66 +670,6 @@
     };
   }
 
-  function attachComposerOverlap() {
-    const tracked = new Map();
-    const updateRoot = root => {
-      const composer = root.querySelector(":scope > .composer");
-      if (!composer || composer.hidden || !(composer.offsetHeight > 0)) {
-        root.style.removeProperty("--lg-composer-overlap");
-        return;
-      }
-      // The quota notice floats over history with the composer. Include all
-      // visible footer surfaces so glass has a backdrop throughout, while the
-      // message scroll padding keeps the last message above the whole footer.
-      const overlap = Math.max(0, Math.round([...root.querySelectorAll(
-        ":scope > :is(.composer, .composerSplitter, .portalChatQuotaNotice)"
-      )].reduce((height, element) => {
-        if (element.hidden || !element.offsetHeight) return height;
-        const style = getComputedStyle(element);
-        return height + element.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
-      }, 0)));
-      root.style.setProperty("--lg-composer-overlap", `${overlap}px`);
-    };
-
-    const resize = window.ResizeObserver
-      ? new ResizeObserver(entries => {
-        for (const entry of entries) {
-          const root = entry.target.closest?.(".portalChatWorkspaceRoot");
-          if (root && tracked.has(root)) updateRoot(root);
-        }
-      })
-      : null;
-
-    const syncRoots = () => {
-      for (const [root, observed] of tracked) {
-        if (!root.isConnected) {
-          for (const element of observed) resize?.unobserve(element);
-          root.style.removeProperty("--lg-composer-overlap");
-          tracked.delete(root);
-        }
-      }
-      for (const root of document.querySelectorAll(".portalChatWorkspaceRoot")) {
-        const elements = new Set(root.querySelectorAll(":scope > :is(.composer, .composerSplitter, .portalChatQuotaNotice)"));
-        const prev = tracked.get(root) || new Set();
-        for (const element of prev) if (!elements.has(element)) resize?.unobserve(element);
-        for (const element of elements) if (!prev.has(element)) resize?.observe(element);
-        tracked.set(root, elements);
-        updateRoot(root);
-      }
-    };
-
-    const observer = new MutationObserver(() => syncRoots());
-    if (document.body) observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
-    syncRoots();
-
-    return () => {
-      observer.disconnect();
-      resize?.disconnect();
-      for (const root of tracked.keys()) root.style.removeProperty("--lg-composer-overlap");
-      tracked.clear();
-    };
-  }
-
   let disposeGlass = null;
   function syncGlassOptics(mode) {
     if (mode !== "liquid-glass") {
@@ -772,7 +713,6 @@
     reduceMotion.addEventListener("change", resetLight, listener);
 
     const disposeDroplet = attachNavGlassDroplet(header, reduceMotion, controller.signal);
-    const disposeComposerOverlap = attachComposerOverlap();
 
     // Chromium bends the live backdrop. Standard blur and reflections also
     // render in engines where the displacement is ignored.
@@ -784,7 +724,6 @@
     disposeGlass = () => {
       controller.abort();
       disposeRefraction?.();
-      disposeComposerOverlap?.();
       disposeDroplet?.();
       resetLight();
     };

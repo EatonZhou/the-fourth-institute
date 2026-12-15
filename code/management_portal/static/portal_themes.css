@@ -181,6 +181,41 @@ html:root[data-portal-theme="mist-glass"] {
   --glass-depth: rgba(30, 43, 57, .09);
 }
 
+html:root[data-portal-theme="sea-glass"] {
+  color-scheme: light;
+  --bg: radial-gradient(ellipse at 12% 0%, #ddfcf6, transparent 60%), linear-gradient(135deg, #b9dfed, #b9d2f4);
+  --panel: #eaf6fd;
+  --panel-2: #d7ebf8;
+  --panel-3: #bfdfee;
+  --text: #102f46;
+  --muted: #42647c;
+  --border: rgba(48, 104, 140, .23);
+  --chip: #d5edf8;
+  --accent: #006886;
+  --accent-2: #00586d;
+  --on-accent: #fff;
+  --danger: #ad2540;
+  --on-danger: #fff;
+  --bad: var(--danger);
+  --warn: #805000;
+  --warning: var(--warn);
+  --ok: #106848;
+  --good: var(--ok);
+  --success: var(--ok);
+  --header-bg: rgba(226, 246, 255, .85);
+  --modal-overlay: rgba(51, 115, 159, .14);
+  --shadow: 0 4px 14px #154d7414, 0 20px 58px #184e782b;
+  --shadow-hover: 0 6px 18px #154d741a, 0 24px 62px #184e7833;
+  --nav-selected: rgba(90, 222, 207, .25);
+  --glass-surface: radial-gradient(ellipse at top left, #d7fffa99, transparent 62%),
+    linear-gradient(130deg, #daf3fada, #c4def9da 70%, #bcd3f9d9);
+  --glass-rim: rgba(255, 255, 255, .86);
+  --glass-inset: rgba(27, 98, 142, .11);
+  --glass-raised: rgba(233, 249, 255, .46);
+  --glass-depth: rgba(22, 74, 113, .14);
+  --composer-glass: linear-gradient(120deg, #d3faf88f, #c0dffba8);
+}
+
 html:root[data-portal-theme="deepsea"] {
   color-scheme: dark;
   --bg: radial-gradient(ellipse at 12% 0%, #144151, transparent 62%), linear-gradient(145deg, #091d30, #061320);
@@ -211,6 +246,7 @@ html:root[data-portal-theme="deepsea"] {
   --glass-inset: rgba(2, 14, 30, .46);
   --glass-raised: rgba(121, 181, 210, .13);
   --glass-depth: rgba(0, 7, 18, .24);
+  --composer-glass: linear-gradient(135deg, #143e4dc9, #0e2038c9);
 }
 
 html:root[data-portal-theme="forest"] {
@@ -357,6 +393,7 @@ html:root[data-portal-theme="liquid-glass"] {
   --portal-control-radius: 999px;
   --lg-radius-popover: 18px;
   --lg-radius-item: 11px;
+  --composer-glass: rgba(255, 255, 255, .52);
   --lg-radius-field: 13px;
   --lg-radius-pill: 999px;
 
@@ -1845,123 +1882,7 @@ html:root[data-portal-theme="liquid-glass"] .portalSectionLink::after {
   border-radius: var(--lg-radius-pill);
 }
 
-/* Floating Liquid Glass chat composer: scrolled messages pass softly behind it with crisp legibility */
-html:root[data-portal-theme="liquid-glass"] .portalChatQuotaNotice {
-  position: relative;
-  z-index: 12;
-  margin: 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--lg-radius-item);
-  background: rgba(255, 255, 255, .92);
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatQuotaRow {
-  flex-wrap: wrap;
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatQuotaRow > span {
-  flex: 1 1 16rem;
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) > .portalWorkspaceBody {
-  margin-bottom: calc(-1 * var(--lg-composer-overlap, 160px));
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) .paneBody {
-  padding-bottom: calc(var(--lg-composer-overlap, 160px) + 16px);
-  scroll-padding-bottom: calc(var(--lg-composer-overlap, 160px) + 16px);
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) .chatRoundRail {
-  margin-bottom: var(--lg-composer-overlap, 160px);
-  background: transparent;
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) .portalAsyncState.portalWorkspaceEmpty {
-  bottom: calc(var(--lg-composer-overlap, 160px) + 12px);
-}
-
-html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot > .forwardDock {
-  position: relative;
-  z-index: 13;
-}
-
-html:root[data-portal-theme="liquid-glass"] .composerSplitter {
-  position: relative;
-  z-index: 12;
-  background: transparent;
-  border-top-color: transparent;
-}
-
-html:root[data-portal-theme="liquid-glass"] .composerSplitter::after {
-  background: transparent;
-  box-shadow: none;
-  transition: background-color var(--lg-duration-fast) ease, height var(--lg-duration-fast) ease;
-}
-
-html:root[data-portal-theme="liquid-glass"] .composerSplitter:hover::after,
-html:root[data-portal-theme="liquid-glass"] .composerSplitter.active::after {
-  height: 3px;
-  background: rgba(24, 24, 27, .22);
-}
-
-html:root[data-portal-theme="liquid-glass"] .composer {
-  position: relative;
-  z-index: 12;
-  margin: 4px 12px 12px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-html:root[data-portal-theme="liquid-glass"] .composer::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border: 1px solid rgba(0, 0, 0, .07);
-  border-radius: inherit;
-  background: rgba(255, 255, 255, .92);
-  box-shadow:
-    0 4px 16px rgba(0, 0, 0, .05),
-    0 1px 2px rgba(0, 0, 0, .03);
-  pointer-events: none;
-  transition:
-    border-color var(--lg-duration-fast) ease,
-    box-shadow var(--lg-duration-fast) ease;
-}
-
-html:root[data-portal-theme="liquid-glass"] .composer:focus-within::before {
-  border-color: rgba(0, 0, 0, .14);
-  box-shadow:
-    0 6px 20px rgba(0, 0, 0, .075),
-    0 1px 3px rgba(0, 0, 0, .04);
-}
-
-html:root[data-portal-theme="liquid-glass"] .composerInput {
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  box-shadow: none;
-  padding: 4px 4px 6px;
-}
-
-html:root[data-portal-theme="liquid-glass"] .composerInput:focus {
-  border-color: transparent;
-  box-shadow: none;
-}
-
 html:root[data-portal-theme="liquid-glass"] :is(.sendIconBtn, .portalChatWorkspaceRoot .sendIconBtn) {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  border-radius: var(--lg-radius-pill);
   border: 1px solid rgba(0, 0, 0, .38);
   background:
     radial-gradient(ellipse 72% 48% at 50% 0%, rgba(255, 255, 255, .34) 0%, transparent 72%),
@@ -2250,12 +2171,6 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
     backdrop-filter: var(--lg-blur-panel-glass);
   }
 
-  html:root[data-portal-theme="liquid-glass"] .portalChatQuotaNotice,
-  html:root[data-portal-theme="liquid-glass"] .composer::before {
-    background: rgba(255, 255, 255, .52);
-    -webkit-backdrop-filter: blur(12px) saturate(175%);
-    backdrop-filter: blur(12px) saturate(175%);
-  }
 
   html:root[data-portal-theme="liquid-glass"] .portalButtonTooltip {
     background: var(--lg-surface-popover);
@@ -2365,16 +2280,6 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
     box-shadow: none;
   }
 
-  html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) > .portalWorkspaceBody {
-    margin-bottom: 0;
-  }
-  html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) .paneBody {
-    padding-bottom: 12px;
-    scroll-padding-bottom: 12px;
-  }
-  html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:has(> .composer:not([hidden])) .chatRoundRail {
-    margin-bottom: 0;
-  }
   html:root[data-portal-theme="liquid-glass"] .portalSiteHeader::before,
   html:root[data-portal-theme="liquid-glass"] .portalAgentInbox::before,
   html:root[data-portal-theme="liquid-glass"] .portalAgentInboxPanel::before,
@@ -2681,9 +2586,9 @@ html[data-portal-motion="reduced"] .portalThemeScene > span { animation: none; }
 html:root[data-portal-theme] select { color: var(--text); border-color: var(--border); background-color: var(--panel); }
 html:root[data-portal-theme] select :is(option, optgroup) { color: var(--text); background-color: var(--panel); }
 
-/* Mist Glass and Deep Sea use the same recessed fields and raised actions.
+/* Glass themes share recessed fields and raised actions.
  * The solid panel stays underneath when transparency is unavailable. */
-html:root:is([data-portal-theme="mist-glass"], [data-portal-theme="deepsea"]) {
+html:root:is([data-portal-theme="mist-glass"], [data-portal-theme="sea-glass"], [data-portal-theme="deepsea"]) {
   --portal-control-radius: 10px;
   --portal-surface-radius: 20px;
   --portal-shadow-dialog: inset 0 1px var(--glass-rim), var(--shadow);

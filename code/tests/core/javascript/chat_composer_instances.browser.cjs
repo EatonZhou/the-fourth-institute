@@ -25,7 +25,7 @@ const styles = ['portal_themes.css', 'portal_design_system.css', 'portal_compone
       type = 'text/html';
       body = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
         + styles.map(n => `<link rel="stylesheet" href="/${n}">`).join('')
-        + '<style>body{display:flex;margin:0}section{width:50vw;height:650px;min-width:0}</style>'
+        + '<style>body{display:flex;margin:0;background:var(--bg);color:var(--text);font:13px var(--portal-font)}body>section{width:50vw;height:650px;min-width:0;background:var(--panel)}</style>'
         + '<section id="first"></section><section id="second"></section><script src="/routes.js"></script>'
         + globals.map(n => `<script${n.endsWith('.mjs') ? ' type="module"' : ''} src="/${n}"></script>`).join('')
         + '<script type="module">import Workspace from "/portal_chat_workspace.mjs"; window.Workspace = Workspace;</script>';
@@ -51,12 +51,13 @@ const styles = ['portal_themes.css', 'portal_design_system.css', 'portal_compone
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     await page.goto(origin);
     await page.waitForFunction(() => window.Workspace);
+    await page.addScriptTag({url:'/portal_theme.js'});
     await page.evaluate(() => {
       window.searches = [];
       window.removed = [];
       window.workspaces = {};
       window.mount = id => workspaces[id] = Workspace.createWorkspace({
-        root: document.getElementById(id), id, refs: false,
+        root: document.getElementById(id), id, refs: id === 'first',
         historyScope: () => id, draftOwner: 'composer-fixture', draftNamespace: 'two-instances',
         mentionCandidates: query => new Promise(resolve => searches.push({ id, query, resolve })),
         uploadAttachment: file => Promise.resolve({ upload_id: 'upload_111111111111', name: file.name, content_type: file.type }),
@@ -98,6 +99,40 @@ const styles = ['portal_themes.css', 'portal_design_system.css', 'portal_compone
     assert.equal(await page.locator('#first [data-portal-composer-attachment-token]').count(), 1);
     assert.equal(await page.evaluate(() => workspaces.second.payload().text), 'second draft');
     console.log('PASS undo and draft/attachment restoration leave the other composer untouched');
+
+    // A different height in each chat, with no site header. The tray and editor
+    // share a floating surface; only the history may extend underneath it.
+    await page.setViewportSize({width:760,height:720});
+    const footer = page.locator('#first > .composer');
+    const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    for (const mode of await page.evaluate(() => PortalTheme.options().map(option => option.id))) {
+      await page.evaluate(mode => PortalTheme.setMode(mode), mode);
+      await settled();
+      const sizes = await page.evaluate(() => [...document.querySelectorAll('body > section')].map(root => {
+        const composer = root.querySelector('.composer');
+        const pane = root.querySelector('.paneBody');
+        const input = getComputedStyle(composer.querySelector('.composerInput'));
+        return {
+          clear: pane.getBoundingClientRect().bottom - parseFloat(getComputedStyle(pane).paddingBottom),
+          top: composer.getBoundingClientRect().top,
+          width: composer.scrollWidth - composer.clientWidth,
+          blur: getComputedStyle(composer,'::before').backdropFilter,
+          border: input.borderTopWidth,
+        };
+      }));
+      for (const s of sizes) {
+        assert.ok(s.top - s.clear >= 12 && s.top - s.clear < 40, mode + JSON.stringify(s));
+        assert.ok(s.width <= 1, mode + JSON.stringify(s));
+        assert.match(s.blur, /blur/);
+        assert.equal(s.border, '0px');
+      }
+      assert.ok(sizes[0].top < sizes[1].top, mode);
+    }
+    await page.emulateMedia({contrast:'more'});
+    assert.equal(await footer.evaluate(el => getComputedStyle(el, '::before').backdropFilter), 'none');
+    await page.emulateMedia({contrast:'no-preference'});
+    await page.setViewportSize({width:1000,height:720});
+    console.log('PASS floating composers clear both message lists across all themes');
 
     await page.evaluate(() => workspaces.first.clear());
     await first.click();

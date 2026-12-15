@@ -61,6 +61,13 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'mist-glass');
     assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), 'light');
     await bootstrap();
+    await choose('sea-glass');
+    assert.match(await toggle.innerText(), /海蓝玻璃/);
+    assert.equal(await toggle.locator('svg').count(), 1);
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'sea-glass');
+    assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), 'light');
+    await bootstrap();
     await page.evaluate(async () => {
       const menu = (await import('/static/portal_scope_menu.mjs')).default;
       const lineage = {lineage_id:'lineage_7983b047d221', title:'Ask Me Anything | My Lineage',
@@ -72,7 +79,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     const input = page.locator('#scopeSettingsForm input[name=title]');
     const save = page.locator('#scopeSettingsForm button[type=submit]');
     const style = (locator, prop) => locator.evaluate((el, key) => getComputedStyle(el)[key], prop);
-    for (const mode of ['mist-glass','deepsea']) {
+    for (const mode of ['mist-glass','sea-glass','deepsea']) {
       await page.evaluate(id => PortalTheme.setMode(id), mode);
       await input.waitFor();
       await page.mouse.move(900, 600);

@@ -59,6 +59,24 @@ export default (() => {
           applyComposerInputLayout({ height });
         }) : null;
     observer?.observe(root);
+
+    // The history scrolls behind the floating footer. Measure just this Chat,
+    // including its fixed-height variant and the notice above the input.
+    const footer = [els.composer, els.composerSplitter, root.querySelector(":scope > .portalChatQuotaNotice")].filter(Boolean);
+    let lastOverlap = 0;
+    const footerObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      if (destroyed) return;
+      const overlap = els.composer.offsetHeight ? footer.reduce((sum, element) => {
+        if (!element.offsetHeight) return sum;
+        const style = getComputedStyle(element);
+        return sum + element.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+      }, 0) : 0;
+      if (overlap === lastOverlap) return;
+      lastOverlap = overlap;
+      root.style.setProperty("--portal-composer-overlap", `${overlap}px`);
+      followTailAfterResize();
+    }) : null;
+    for (const element of footer) footerObserver?.observe(element, {box: "border-box"});
     let bound = false;
     const bindComposerSplitter = () => {
       if (bound || destroyed || !composerResizeEnabled || !els.composerSplitter) return;
@@ -91,6 +109,8 @@ export default (() => {
     const destroyComposerHeight = () => {
       destroyed = true;
       observer?.disconnect();
+      footerObserver?.disconnect();
+      root.style.removeProperty("--portal-composer-overlap");
       unbindSplitter();
       window.removeEventListener("resize", handleWindowResize);
     };

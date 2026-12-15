@@ -219,10 +219,151 @@
   flex-wrap: nowrap;
 }
 
-/* Resident Chat is a single surface shared by Lineage Workbench and Lineage. */
-.portalChatWorkspaceRoot .composer {
-  padding: var(--portal-chat-composer-padding, 6px 8px);
+/* Keep the composer, attachments, quote and controls on one floating surface.
+ * The negative margin extends the viewport but not its rail or empty state. */
+.portalChatWorkspaceRoot {
+  --portal-composer-overlap: 0px;
+  --composer-clearance: var(--portal-composer-overlap);
+}
+
+.portalChatWorkspaceRoot:has(> .composer:not([hidden])) > .portalWorkspaceBody {
+  margin-bottom: calc(-1 * var(--composer-clearance));
+
+  & > .paneBody, & > .chatRoundViewport > .paneBody {
+    padding-bottom: calc(var(--composer-clearance) + 16px);
+    scroll-padding-bottom: calc(var(--composer-clearance) + 16px);
+  }
+
+  & .chatRoundRail {
+    margin-bottom: var(--composer-clearance);
+    background: transparent;
+  }
+
+  & .portalAsyncState.portalWorkspaceEmpty {
+    bottom: calc(var(--composer-clearance) + 12px);
+  }
+}
+
+.portalChatWorkspaceRoot > .forwardDock {
+  position: relative;
+  z-index: 13;
+}
+
+.portalChatWorkspaceRoot > .portalChatQuotaNotice {
+  position: relative;
+  z-index: 12;
+  margin: 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--panel);
+}
+
+.portalChatWorkspaceRoot .portalChatQuotaRow { flex-wrap: wrap; }
+.portalChatWorkspaceRoot .portalChatQuotaRow > span { flex: 1 1 16rem; }
+
+.portalChatWorkspaceRoot > .composerSplitter {
+  z-index: 12;
+  background: transparent;
+  border-top-color: transparent;
+}
+
+.portalChatWorkspaceRoot > .composerSplitter::after {
+  background: transparent;
+  box-shadow: none;
+}
+
+.portalChatWorkspaceRoot > .composerSplitter:is(:hover, .active, :focus-visible)::after {
+  background: color-mix(in srgb, var(--text) 32%, transparent);
+}
+
+.portalChatWorkspaceRoot > .composer {
+  position: relative;
+  z-index: 12;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 4px 12px 12px;
+  padding: var(--portal-chat-composer-padding, 10px 12px);
   gap: 5px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+}
+
+.portalChatWorkspaceRoot > .composer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  background: var(--panel);
+  box-shadow: inset 0 1px var(--glass-rim, #ffffff2b), 0 4px 16px #0000000d, 0 1px 2px #00000008;
+}
+
+.portalChatWorkspaceRoot > .composer:focus-within::before {
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: inset 0 1px var(--glass-rim, #ffffff38), 0 6px 20px #00000014, 0 1px 3px #0000000a;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .portalChatWorkspaceRoot > .portalChatQuotaNotice,
+  .portalChatWorkspaceRoot > .composer::before {
+    background: var(--composer-glass, color-mix(in srgb, var(--panel) 64%, transparent));
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
+    backdrop-filter: blur(12px) saturate(165%);
+  }
+}
+
+.portalChatWorkspaceRoot .composerInput,
+.portalChatWorkspaceRoot .composerInput:focus {
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px 4px 6px;
+}
+
+.portalChatWorkspaceRoot .composerActions .portalButton {
+  border-radius: 999px;
+  box-shadow: inset 0 1px #ffffff40, 0 2px 5px #00000012;
+}
+
+.portalChatWorkspaceRoot .composerActions .portalButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.portalChatWorkspaceRoot .composerImageTray {
+  max-height: min(26vh, 180px);
+  overflow: auto;
+  padding-block: 2px;
+}
+
+.portalChatWorkspaceRoot .composer :is(.composerImageChip, .composerImageRef) {
+  background: color-mix(in srgb, var(--panel-2) 74%, transparent);
+  border-color: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+@container portal-chat-workspace (max-width: 460px) {
+  .portalChatWorkspaceRoot > .composer {
+    margin: 3px 6px 6px;
+    padding: 7px 8px;
+    border-radius: 15px;
+  }
+  .portalChatWorkspaceRoot > .portalChatQuotaNotice { margin-inline: 6px; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .portalChatWorkspaceRoot { --composer-clearance: 0px; }
+  .portalChatWorkspaceRoot > .portalChatQuotaNotice,
+  .portalChatWorkspaceRoot > .composer::before {
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .portalChatWorkspaceRoot[data-portal-collapsed="true"] > :not(.portalWorkspaceHead) {
