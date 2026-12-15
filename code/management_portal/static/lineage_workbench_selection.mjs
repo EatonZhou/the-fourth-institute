@@ -46,11 +46,22 @@ export default (() => {
 
     let residentSelectionRequest = 0;
 
+    // Hidden, lazy HATG panels can still carry a restored Chat selection.
+    function clearUnavailableHatgResident(workbench, unavailable) {
+      for (const panel of workbench?.getPanelsByType?.("hatg") || []) {
+        const target = panel?.snapshot?.();
+        if (target?.residentId && unavailable.has(target.residentId)) {
+          panel.restore?.({ ...target, residentId: "" });
+        }
+      }
+    }
+
     async function removeDeletedResidentSurfaces(residentIds) {
       const deleted = new Set(residentIds.map(id => String(id || "").trim()).filter(Boolean));
       if (!deleted.size) return;
       window.PortalNav?.removeDeletedResidents?.([...deleted]);
       for (const id of deleted) unavailableResidentBindings.add(id);
+      clearUnavailableHatgResident(currentLineageWorkbench(), deleted);
       if (deleted.has(selectedResidentId())) {
         const resident = currentResident();
         const target = currentChatTarget();
@@ -392,7 +403,7 @@ export default (() => {
     }
 
     return Object.freeze({
-      removeDeletedResidentSurfaces, openLineageConversationFromInbox, resetChatRenderState,
+      clearUnavailableHatgResident, removeDeletedResidentSurfaces, openLineageConversationFromInbox, resetChatRenderState,
       handleResidentCardClick, selectDerivedResident, publishConversationSelection, selectResident,
       syncSelectedResidentSurface, activateLineageChatWorkspace, handleResidentMemberCardAction,
       refreshResidentSidebarIfDue,

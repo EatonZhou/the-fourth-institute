@@ -100,7 +100,7 @@ function deletionFixture() {
     },
   });
   vm.runInContext(declarations(['lineage_workbench.mjs', ...workbenchModuleFiles()], ['deleteResidentFromWorkbench', 'onResidentDeletionPending', 'removeDeletedResidentSurfaces',
-    'clearDeletedResidentLocation', 'loadDetail']), ctx);
+    'clearUnavailableHatgResident', 'clearDeletedResidentLocation', 'loadDetail']), ctx);
   return {ctx, target, state, removal, historyRead, calls, notices, primary, secondary, other, location};
 }
 
@@ -244,7 +244,12 @@ test('HATG pending deletion leaves the target before any receipt, and cleanup pr
   f.state.previousChatWorkspace = {kind: 'resident', id: 'resident_other', lineage_id: 'lineage_one'};
   f.ctx.onResidentDeletionPending({detail: {resident_id: f.target.id, phase: 'pending'}});
   assert.equal(f.state.chatTarget.id, 'resident_other');
+  let saved = { lineageId: 'lineage_one', residentId: f.target.id, programItemId: 'wire' };
+  const hatg = {snapshot: () => saved, restore: value => {saved = value;}};
+  const panels = f.ctx.lineageWorkbench.getPanelsByType;
+  f.ctx.lineageWorkbench.getPanelsByType = type => type === 'hatg' ? [hatg] : panels(type);
   await f.ctx.removeDeletedResidentSurfaces([f.target.id]);
+  assert.deepEqual({...saved}, {lineageId: 'lineage_one', residentId: '', programItemId: 'wire'});
   assert.equal(f.state.chatTarget.id, 'resident_other');
   assert.equal(f.other.contract, undefined);
 });

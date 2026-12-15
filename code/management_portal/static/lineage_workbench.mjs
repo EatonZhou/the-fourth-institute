@@ -155,7 +155,7 @@ export default (async () => {
       });
 
       const {
-        removeDeletedResidentSurfaces, openLineageConversationFromInbox, resetChatRenderState,
+        clearUnavailableHatgResident, removeDeletedResidentSurfaces, openLineageConversationFromInbox, resetChatRenderState,
         handleResidentCardClick, selectDerivedResident, publishConversationSelection, selectResident,
         syncSelectedResidentSurface, activateLineageChatWorkspace, handleResidentMemberCardAction,
         refreshResidentSidebarIfDue,
@@ -313,6 +313,7 @@ export default (async () => {
           return;
         }
         unavailableResidentBindings.add(residentId);
+        clearUnavailableHatgResident(workbench, new Set([residentId]));
         // A stale Resident URL must not keep requesting the unavailable Chat
         // on every reload. Its explicit Lineage remains a separate binding.
         const location = new URL(window.location.href);
