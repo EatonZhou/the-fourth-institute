@@ -17,6 +17,7 @@ FEATURE = {
         },
     },
     'contributions': {
+        'chatroom.human_post': 'management_portal.features.telepus.telegram_room:on_post',
         'state.declarations': 'management_portal.features.telepus.declaration:STATE',
         'state.cleanup.Web.telepus:resident': 'management_portal.features.telepus.derived_rows:cleanup_objects',
         'business_tasks.handlers.Web': 'management_portal.features.telepus.telegram_outbox:register_handlers',

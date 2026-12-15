@@ -33,6 +33,8 @@ def clean(value, limit):
 def split_result(raw):
     try:
         data = json.loads(raw)
+        if data == {"kind": "history", "answer": "", "review": None}:
+            return "", None
         if isinstance(data, dict) and set(data) == {"kind", "answer", "review"} and clean(data["answer"], 1200):
             kind, review = data["kind"], data["review"]
             if kind in ("answer", "scope", "clarify") and review is None:

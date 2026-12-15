@@ -1,0 +1,116 @@
+"""One-to-one public text bridges. Only human posts originate outbound sends."""
+import json
+import re
+
+from management_common.tasks.attempts import TaskFailure, TaskRetry, current_attempt
+from . import outbound_tasks as outbound
+from .group_support import SENSITIVE
+from .portal_client import PortalClient
+from .runtime import setting
+from .telegram_client import TelegramClient
+
+
+def binding(chat):
+    from .telegram_support import policy
+    cfg = policy(chat)
+    rooms = (cfg or {}).get("chatrooms", {})
+    if isinstance(rooms, dict):
+        room = rooms.get(str(chat))
+        if (isinstance(room, str) and re.fullmatch("chatroom_[0-9a-f]{12}", room)
+                and list(rooms.values()).count(room) == 1):
+            return room
+
+
+def route(chat, room):
+    from .telegram_support import policy, route_key, digest
+    return digest(route_key(policy(chat), chat), room)
+
+
+def label(name):
+    return re.sub(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", "", name)[:64]
+
+
+def quote(chat, topic, sender, text):
+    # A fenced block is inert to Chatroom's Markdown @ parser, including @everyone.
+    title = f"Telegram {chat} · {topic or 0} · {label(sender)}"
+    content = title + "\n" + text
+    fence = "\x60" * max([3] + [len(m) + 1 for m in re.findall(r"\x60+", content)])
+    return fence + "\n" + content + "\n" + fence
+
+
+def enqueue(connection, chat, room, key, direction, text, **extra):
+    from .telegram_support import digest
+    subject = route(chat, room)
+    outbound.tasks.enqueue(connection, kind=outbound.ROOM, task_id=digest(subject, direction, key),
+                           subject=room, payload=dict(chat=chat, room=room, route=subject,
+                           lane=subject + direction, direction=direction, text=text, **extra))
+
+
+def archive(connection, chat, room, mid, topic, sender, text):
+    if SENSITIVE.search(text) or SENSITIVE.search(sender):
+        sender, text = "已脱敏", "［敏感消息已省略］"
+    enqueue(connection, chat, room, mid, "in", quote(chat, topic, sender, text))
+
+
+def on_post(connection, room, author, message_id, text):
+    from .telegram_support import policy
+    config = setting("telegram_group_support") or {}
+    if not isinstance(config, dict) or not text.strip() or SENSITIVE.search(text):
+        return
+    for chat in config.get("group_ids") or []:
+        if binding(chat) == room and policy(chat)["bridge"] != author:
+            # Split before enqueue. Each part has an individually fenced receipt.
+            for pos in range(0, len(text), 1800):
+                chunk = f"【Portal · {label(author)}】\n" + text[pos:pos + 1800]
+                enqueue(connection, chat, room, [message_id, pos], "out", chunk, source=message_id)
+            return
+
+
+def run(task_id, payload):
+    from .telegram_support import policy
+    job = current_attempt()
+    chat, room = payload["chat"], payload["room"]
+    if job["progress"].get("sending"):
+        return TaskFailure("Telegram receipt uncertain")
+    if binding(chat) != room or payload["route"] != route(chat, room):
+        return TaskFailure("Binding removed")
+    cfg = policy(chat)
+    try:
+        if payload["direction"] == "in":
+            PortalClient().call(cfg["bridge"], "CreateChatroomMessage", dict(chatroom_id=room,
+                content_parts=[dict(type="text", text=payload["text"])]), key="telegram-room:" + task_id)
+            return
+        client = TelegramClient()
+        if client.get_me()["result"]["id"] != cfg["bot_id"] or binding(chat) != room:
+            return TaskFailure("Bot or room changed")
+        with outbound.tasks.database().transaction() as conn:
+            if not outbound.tasks.record(conn, outbound.ROOM, task_id,
+                    match=outbound.tasks.Match(attempt=job, uncancelled=True, unexpired=True,
+                                               unless_progress={"sending": True}),
+                    merge={"progress": {"sending": True}}):
+                return 2
+    except Exception:
+        return TaskRetry(15, "Room transport unavailable")
+    try:
+        client.call("sendMessage", dict(chat_id=chat, text=payload["text"],
+                    link_preview_options=json.dumps({"is_disabled": True})))
+    except Exception:
+        return TaskFailure("Telegram send not confirmed")
+
+
+def context(call, cfg, payload):
+    """Only public entries posted by this bridge in this group/topic."""
+    room = binding(payload["chat_id"])
+    if not room or room != payload.get("room"):
+        return []
+    page = call("ListChatroomMessages", chatroom_id=room, limit=60)
+    prefix = f"Telegram {payload['chat_id']} · {payload['topic'] or 0} · "
+    history = []
+    for msg in page["messages"]:
+        if msg.get("author_id") != cfg["bridge"] or msg.get("retracted_at"):
+            continue
+        for part in msg.get("content_parts", []):
+            lines = part.get("text", "").splitlines()
+            if len(lines) >= 4 and lines[1].startswith(prefix):
+                history.append("\n".join(lines[1:-1])[:450])
+    return history[-10:]

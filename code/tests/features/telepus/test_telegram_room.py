@@ -1,0 +1,102 @@
+"""Exercise both data paths without sending to Telegram."""
+from unittest.mock import Mock
+from management_portal.features.chatroom import backend
+from management_portal.features.telepus import telegram_room as mirror, telegram_support as group
+from management_portal.features.telepus import group_support, outbound_tasks as out
+from management_portal.features.telepus.telegram_adapter import TelegramAdapter
+from management_portal.features.telepus.router_core import RouterCore
+from tests.support.telepus_bridge_support import claim_and_run, telepus_schema
+from tests.support.chatroom_backend_test_support import lineage, text, ALICE, BOB, HELPER
+
+CHAT = -1000000000111
+BRIDGE = "resident_222222222222"
+
+
+def configure(monkeypatch, room):
+    cfg = dict(username='demo_bot', bot_id=33, bridge=BRIDGE, resident="resident_111111111111",
+               settings_revision='v', group_ids=[CHAT], chatrooms={str(CHAT):room})
+    for module in (group, mirror):
+        monkeypatch.setattr(module, "setting", lambda key: cfg)
+    return cfg
+
+
+def test_round_trip(lineage, telepus_schema, monkeypatch):
+    room = backend.create_chatroom(ALICE, [BOB])["chatroom_id"]
+    adapter = TelegramAdapter(RouterCore(schema=telepus_schema))
+    cfg = configure(monkeypatch, room)
+    tg = Mock()
+    tg.get_me.return_value = {"result":{"id":33}}
+    monkeypatch.setattr(mirror,"TelegramClient",lambda:tg)
+    class Import:
+        def call(self,actor,method,args,key):
+            assert actor == BRIDGE and method == "CreateChatroomMessage"
+            assert not backend.post_message(actor,**args)["deliveries"]
+    monkeypatch.setattr(mirror,"PortalClient",Import)
+    attack = 'hello\n```\n@全员 @'+BOB
+    assert not backend._mention_text(text(mirror.quote(CHAT, 0, "张三", attack+" @"+HELPER)))
+    msg = {"chat":{"id":CHAT,"type":"supergroup"},"message_id":123,"text":attack,
+           "from":{"first_name":"张三","id":1,"is_bot":False}}
+    assert adapter.handle_update({"update_id":33,"message":msg})["status"] == "ignored"
+    def rows():
+        with adapter.router.store.connect() as c:
+            return c.execute(f"SELECT task_id, payload FROM {out.table()} WHERE kind=? AND subject=?",
+                             (out.ROOM,room)).fetchall()
+    def advance(task_id):
+        def run(job):
+            assert mirror.run(task_id,job["payload"]) is None
+        claim_and_run(out.ROOM,task_id,run)
+    inbound, = rows()
+    advance(inbound['task_id'])
+    assert len(rows()) == 1
+    assert not tg.call.called
+    history = mirror.context(lambda name,**kw:backend.list_messages(ALICE,**kw),cfg,
+                             dict(chat_id=CHAT,room=room,topic=None))
+    assert len(history)==1 and "张三" in history[0] and attack in history[0]
+    backend.post_message(BOB,room,text("您好"))
+    outgoing, = [r for r in rows() if r['payload']['direction']=='out']
+    advance(outgoing['task_id'])
+    sent=tg.call.call_args.args[1]
+    assert sent["chat_id"]==CHAT and BOB in sent["text"] and sent["text"].endswith("您好")
+
+
+def test_isolated_history(monkeypatch):
+    room = "chatroom_123456789abc"
+    cfg = configure(monkeypatch, room)
+    assert group_support.split_result('{"kind":"history","answer":"","review":null}') == ("",None)
+    page = {"messages":[dict(author_id=BRIDGE,content_parts=text(mirror.quote(CHAT,4,"王","别的话题"))),
+                        dict(author_id=ALICE,content_parts=text("内部发言"))]}
+    assert mirror.context(lambda name,**kw:page,cfg,dict(chat_id=CHAT,room=room,topic=5)) == []
+
+
+def test_history_is_requested_once(telepus_schema, monkeypatch):
+    room = "chatroom_123456789abc"
+    cfg = configure(monkeypatch, room)
+    store = RouterCore(schema=telepus_schema).store
+    store.init_schema()
+    client = Mock()
+    client.get_me.return_value = {"result":{"id":33,"username":"demo_bot"}}
+    portal = Mock()
+    progress = {}
+    data = dict(question="上文？",history_available=True)
+    job = dict(subject=group.route_key(cfg,CHAT),actor=BRIDGE, task_id="a"*32,
+               attempts=1, progress=progress, payload=dict(chat_id=CHAT,topic=5,room=room,notice="",
+                   message_id=122, data=data))
+    sent = []
+    def submit(call, target, mid, prompt, revision):
+        sent.append((mid, prompt))
+        return True
+    def mark(*args, **kwargs):
+        progress.update(kwargs["merge"]["progress"])
+        return True
+    monkeypatch.setattr(out.tasks,"record",mark)
+    monkeypatch.setattr(group_support,"submit",submit)
+    monkeypatch.setattr(group_support,"observe",lambda *args:("",None))
+    query = Mock(return_value=["仅在追问时可见"])
+    monkeypatch.setattr(mirror,"context",query)
+    assert group.advance(store,job,client,portal)==2
+    assert sent[0][0]!=sent[1][0]
+    assert "仅在追问时可见" not in sent[0][1] and "仅在追问时可见" in sent[1][1]
+    monkeypatch.setattr(out,"transition",Mock())
+    monkeypatch.setattr(mirror,"archive",Mock())
+    group.advance(store,job,client,portal)
+    assert len(sent)==2 and query.call_count==1 and client.call.call_count==1

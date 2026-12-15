@@ -113,7 +113,8 @@ def expire(task_id, payload, reason):
 
 
 def register_handlers():
-    from . import notification_retry, telegram_support, weixin_adapter
+    from . import notification_retry, telegram_room, telegram_support, weixin_adapter
+    task_runtime.register(outbound.ROOM, telegram_room.run, expire)
     task_runtime.register(telegram_support.KIND, telegram_support.run, expire)
     task_runtime.register(notification_retry.KIND, notification_retry.run, notification_retry.expire)
     task_runtime.register(KIND, deliver, expire)

@@ -6,6 +6,7 @@ import re
 from management_common.tasks.attempts import TaskFailure, TaskRetry, current_attempt
 
 from . import group_support as support
+from . import telegram_room
 from . import outbound_tasks as outbound
 from .portal_client import PortalClient, RESIDENT_ID_RE
 from .router_store import RouterStore
@@ -71,6 +72,12 @@ def accept(store, update_id, message, *, dry_run):
                 ("via_bot", "sender_chat", "forward_origin", "forward_date", "external_reply"))):
         return ignored
     topic = message.get("message_thread_id") if message.get("is_topic_message") else None
+    room = telegram_room.binding(chat)
+    if room and not dry_run:
+        sender = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
+        with store.transaction() as conn:
+            telegram_room.archive(conn.raw, chat, room, message["message_id"], topic,
+                                  sender or user.get("username") or "群成员", text)
     parent = message.get("reply_to_message") or {}
     reply = (parent.get("from") or {}).get("id") == cfg["bot_id"]
     prefix = "/ask@" + cfg["username"].lower()
@@ -96,8 +103,7 @@ def accept(store, update_id, message, *, dry_run):
     conversation = digest(route, topic, who)
     task_id = digest("telegram", cfg["bot_id"], chat, message["message_id"])
     with store.transaction() as conn:
-        history = previous(conn, conversation, parent.get("message_id")) if reply else None
-        if trigger == "回复机器人" and not history:
+        if trigger == "回复机器人" and not previous(conn, conversation, parent.get("message_id")):
             return ignored
         if update_id and not store.mark_update_processed(update_id):
             return dict(ignored, status="duplicate")
@@ -114,9 +120,10 @@ def accept(store, update_id, message, *, dry_run):
         elif len(question) > 2400:
             notice = "请缩短到 2400 字以内，保留版本、环境和关键现象。"
         data = dict(channel="Telegram", group=route[:10], sender=who[:12],
-                    trigger=trigger, previous=history, question=question) if not notice else {}
+                    trigger=trigger, question=question, history_available=bool(room or reply)) if not notice else {}
         payload = dict(chat_id=chat, topic=topic, message_id=message["message_id"], sender=who,
-                       conversation=conversation, data=data, notice=notice)
+                       conversation=conversation, data=data, notice=notice, room=room,
+                       parent=parent.get("message_id") if reply else None)
         admitted = outbound.tasks.enqueue(conn.raw, kind=KIND, task_id=task_id, payload=payload,
                                           actor=cfg["bridge"], subject=route)
     return dict(ignored, status="support_queued" if admitted else "duplicate")
@@ -137,7 +144,8 @@ def advance(store, job, client, portal):
     payload = job["payload"]
     chat = payload["chat_id"]
     cfg = policy(chat)
-    if not cfg or job["subject"] != route_key(cfg, chat) or job["actor"] != cfg["bridge"]:
+    if (not cfg or job["subject"] != route_key(cfg, chat) or job["actor"] != cfg["bridge"]
+            or payload.get("room") != telegram_room.binding(chat)):
         return TaskFailure("Support route disabled")
     target = cfg["resident"]
     mid = "msg_" + job["task_id"]
@@ -157,6 +165,9 @@ def advance(store, job, client, portal):
         identity = client.get_me()["result"]
         return identity["id"] == cfg["bot_id"] and identity["username"].lower() == cfg["username"].lower()
 
+    followup = job["progress"].get("history_request")
+    if followup:
+        mid = "msg_" + digest(mid, "history")
     submitted = job["progress"].get("submitted")
     if not submitted and not correct_bot():
         return TaskFailure("Telegram support identity changed")
@@ -170,6 +181,18 @@ def advance(store, job, client, portal):
         if result is None:
             return min(10, 2 + job["attempts"])
         answer, review = result
+        if not answer and not followup and payload["data"].get("history_available"):
+            context = telegram_room.context(call, cfg, payload)
+            with store.transaction() as conn:
+                prior = previous(conn, payload["conversation"], payload["parent"]) if payload.get("parent") else None
+            data = dict(payload["data"], history_available=False, previous=prior, history=context)
+            next_mid = "msg_" + digest(mid, "history")
+            if not support.submit(call, target, next_mid, support.prompt(data), cfg["settings_revision"]):
+                return TaskFailure("Support history request rejected")
+            mark("history_request")
+            return 2
+        if not answer:
+            answer = "请补充所指的具体问题和必要的脱敏信息。"
     if (submitted and not correct_bot()) or cfg != policy(chat):
         return TaskFailure("Support route changed")
     params = dict(chat_id=chat, text=answer, link_preview_options=json.dumps({"is_disabled": True}),
@@ -192,4 +215,6 @@ def advance(store, job, client, portal):
                                          for k in ("kind", "version", "environment", "steps", "actual")))
         receipt["input"] = mid
     with store.transaction() as conn:
+        if payload.get("room") and payload["room"] == telegram_room.binding(chat):
+            telegram_room.archive(conn.raw, chat, payload["room"], sent, payload["topic"], "Portal 值守", answer)
         outbound.transition(conn, job, state="succeeded", result=receipt)

@@ -1064,6 +1064,11 @@ def post_message(
                 pending.append({"message_id": message["message_id"], "ordinal": message["ordinal"]})
         _mark_read(room, member, message["ordinal"])
         deliveries = _record_mentions(room, message, sender=member)
+        if _is_member(room, author):
+            from management_portal.features.registry import contributions
+            for _, publish_text in contributions("chatroom.human_post"):
+                publish_text(_agent_data().database._current_connection(), clean_id, member,
+                             message["message_id"], _message_text(message))
         rooms[clean_id] = room
         message = _project_messages(clean_id, author, [message])[0]
     _publish(room, fields=["messages"])

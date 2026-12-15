@@ -10,6 +10,7 @@ from .router_store import redact_sensitive
 
 TELEGRAM = "telepus-telegram-reply"
 TELEGRAM_SUPPORT = "telepus-telegram-support"
+ROOM = "telepus-telegram-room"
 WEIXIN = "telepus-weixin-send"
 
 

@@ -120,7 +120,7 @@ def test_public_flow(adapter):
     assert event(adapter,message("追问",44,121,19),3) == "ignored"
     assert event(adapter,message("追问",44,121),4) == "support_queued"
     run(adapter,portal,22)
-    assert "公开答复" in portal.delivered[1] and "私下复核" not in portal.delivered[1]
+    assert "公开答复" not in portal.delivered[1] and "私下复核" not in portal.delivered[1]
 
 
 def test_safety(adapter):
