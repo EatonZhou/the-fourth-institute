@@ -6,6 +6,7 @@
 import psycopg
 import pytest
 
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.dependencies import prepare_write
 from management_portal.society_service import workspace_dependencies as deps
 from tests.support.isa_test_support import isolated_instruction_store  # noqa: F401
@@ -23,6 +24,7 @@ def test_partial_install_protects_remaining_table_and_cannot_authorize_retiremen
         store.cleanup.lock(conn)
         store.mark_deleted(OTHER, deleted_at=now(), deleted_by='test', connection=conn)
     with db.transaction() as conn:
+        store.cleanup.lock(conn)
         conn.execute(f'ALTER TABLE {missing} RENAME TO saved_binding_table')
         for fence in (deps._BINDING_FENCE, deps._MOVE_FENCE):
             conn.execute(f'DROP TRIGGER {fence} ON {remaining}')
@@ -51,6 +53,8 @@ def test_move_scopes_survive_and_can_be_prepared_without_metadata(setup, reinsta
     db, rid = setup
     prepare(db)
     with db.transaction() as conn:
+        # Follow the binding writer's lock order before DDL and the reserved write.
+        get_directory_cleanup_store().lock(conn)
         if reinstall:
             for table in deps._BINDING_TABLES:
                 conn.execute(f'DROP TRIGGER {deps._MOVE_FENCE} ON {table}')
