@@ -67,12 +67,20 @@ class ResidentExecutions:
                 state["queue"] = [{"user_message_id": row["message_id"]} for row in waiting]
         return {"revision": revision, "state": state}
 
+    def queue_publication(self, resident_id):
+        """Read waiting and receiving inputs with their revision, without the active prompt."""
+        with self.database.read_transaction() as connection:
+            revision, state = resident_execution_storage.read(connection, [resident_id], content=False).get(
+                resident_id, (0, {}),
+            )
+            _with_queues(connection, {resident_id: state})
+        return {"revision": revision, "state": state}
+
     def resident_execution_control(self, resident_id):
         from ..runtime_read_models import execution_control_state
-        with self.database.read_transaction() as connection:
-            revision,state = resident_execution_storage.read(connection,[resident_id],content=False).get(resident_id,(0,{}))
-            _with_queues(connection,{resident_id:state})
-        return {'revision':revision,'state':execution_control_state(state)}
+        observed = self.queue_publication(resident_id)
+        observed["state"] = execution_control_state(observed["state"])
+        return observed
 
     def resident_execution_revision(self, resident_id):
         with self.database.read_current() as connection:

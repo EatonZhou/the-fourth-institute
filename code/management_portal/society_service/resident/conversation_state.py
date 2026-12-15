@@ -161,7 +161,7 @@ class ConversationProjection:
         stream_id = required_resident_id(resident_id)
         # Trace fallback for a held input can require Execution. Finish it
         # before taking the conversation lock, then fence stale renderings.
-        observed = self.state_store.resident_execution_record_with_revision(stream_id)
+        observed = self.state_store.executions.queue_publication(stream_id)
         queue = protocol_queue(stream_id, resident_domain_port.public_queue(
             self.repository, stream_id, observed["state"],
         ))
