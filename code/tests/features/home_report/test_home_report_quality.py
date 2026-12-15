@@ -565,7 +565,7 @@ def test_fixed_revision_actions_over_http(reports, auditing, monkeypatch):
             assert updated['review']['status'] == 'submitted' and updated['review']['id'] != first['id']
             count = len(deliveries)
             stale_code, stale_body = post('attachments', args)
-            assert stale_code == 500 and stale_body['code'] == 'operation.failed'
+            assert stale_code == 409 and stale_body['code'] == 'resource_version_conflict'
             assert store.record(RID)['revision'] == 2 and len(deliveries) == count
             state['body'] = 'changed after revision 1'
             assert post('validate', ref) == (200, {'readable': True, 'source_changed': True, 'latest_revision': 2})
