@@ -379,7 +379,7 @@ def test_stop_identity_is_rechecked_when_current_turn_changes(
         "actor": "sample_admin",
         "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"}, snapshot={"status": "running"})
-    cancel = backend.request_resident_execution_cancellation
+    cancel = resident_execution_domain.cancel_resident_execution_for_target
 
     def advance_turn_before_cancellation(*args, **kwargs):
         repository.set_input_state(resident_id, original_message_id, "completed")
@@ -394,7 +394,7 @@ def test_stop_identity_is_rechecked_when_current_turn_changes(
         return cancel(*args, **kwargs)
 
     with (
-        mock.patch.object(resident_execution_domain, "request_resident_execution_cancellation", side_effect=advance_turn_before_cancellation),
+        mock.patch.object(resident_execution_domain, "cancel_resident_execution_for_target", side_effect=advance_turn_before_cancellation),
         pytest.raises(ValueError, match="message is not the active Resident input"),
     ):
         resident_protocol.cancel_resident_execution(resident_id, "sample_admin", original_message_id)
