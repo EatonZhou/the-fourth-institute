@@ -142,7 +142,16 @@ let browser;
  const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});mobile.on('pageerror',e=>errors.push(e.message));
  await mobile.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
  await mobile.goto(origin);await mobile.waitForFunction(()=>PortalConversationStore.snapshot().loaded);
- await mobile.locator('[data-agent-conversation-trigger]').tap();await mobile.locator('[data-agent-conversation-key="chatroom:0"]').tap();
+ // A slow workspace must not delay fetching the view or allow an early room read.
+ await mobile.evaluate(()=>{window.blockAssets=true;});
+ await mobile.locator('[data-agent-conversation-trigger]').tap();
+ await Promise.all([
+   mobile.waitForResponse(r=>new URL(r.url()).pathname===featureModules.chatroom,{timeout:5000}),
+   mobile.locator('[data-agent-conversation-key="chatroom:0"]').tap(),
+ ]);
+ await mobile.waitForFunction(()=>!!window.releaseAssets);
+ assert.equal(await mobile.evaluate(()=>calls.some(c=>['GetChatroom','ListChatroomMessages'].includes(c.name))),false);
+ await mobile.evaluate(()=>{blockAssets=false;releaseAssets();});
  await mobile.locator('[data-mailbox-chatroom-view] .messageList > [data-message-key]').first().waitFor();
  const bounds=await mobile.locator('.portalMailboxChatroom').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=390&&bounds.y+bounds.height<=844);
  const bb=await mobile.locator('[data-mailbox-chatroom-back]').boundingBox();assert.ok(bb.x<40&&bb.y<40,'back is top left');

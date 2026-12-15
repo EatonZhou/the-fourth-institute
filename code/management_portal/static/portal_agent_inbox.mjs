@@ -292,10 +292,12 @@ export default (function () {
     updateChrome();
     root.querySelector("[data-mailbox-chatroom-back]").focus({ preventScroll: true });
     try {
-      await window.PortalNav.loadChatWorkspace();
-      await window.PortalUIPrimitives.loadAsset("/static/portal_components_conversation.css");
-    const {loadFeatureModule} = await import("/static/portal_feature_modules.js");
-      const viewModule = await loadFeatureModule("chatroom");
+      // The embedded view needs the workspace only at mount time, not during import.
+      const [viewModule] = await Promise.all([
+        import("/static/portal_feature_modules.js").then(({ loadFeatureModule }) => loadFeatureModule("chatroom")),
+        window.PortalNav.loadChatWorkspace({ standalone: true }),
+        window.PortalUIPrimitives.loadAsset("/static/portal_components_conversation.css"),
+      ]);
       if (!current()) return;
       container.replaceChildren();
       chat.view = viewModule.mount({
