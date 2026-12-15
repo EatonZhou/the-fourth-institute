@@ -44,7 +44,8 @@ class LeaseRecovery:
             """UPDATE executions SET status = %s, cancel_requested = %s, result_json = %s,
                       error = %s, owner_worker_id = '', claim_token = '', lease_expires_at = NULL,
                       updated_at = %s WHERE execution_id = %s""",
-            (status, cancelled, compact_json(result), error, execution_timestamp(), execution_id),
+            # Let PostgreSQL infer the flag type for both BIGINT and BOOLEAN stores.
+            (status, "1" if cancelled else "0", compact_json(result), error, execution_timestamp(), execution_id),
         )
         self.changes.event(connection, execution_id, status, details)
 
