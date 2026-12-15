@@ -79,6 +79,13 @@ def test_family_membership_commits_with_creation(lineage, monkeypatch, operation
     monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", lambda *a, **k: {})
     source = resident(lineage, "Parent")
     family = ok("Familize", {"lineage_id": lineage, "resident_ids": [source]})
+    from management_portal.society_service.family import facade
+    from management_portal.society_service.database import society_database
+    notices = []
+    def observe(*args, **kwargs):
+        c = society_database()._current_connection()
+        notices.append((bool(c and c.in_transaction), kwargs.get("message_id"), args[3]))
+    monkeypatch.setattr(facade, "tell_steward", observe)
     arguments = {"lineage_id": lineage, "family_id": family["family_id"],
         "settings": {"permission_preset": "ask"}, "reporting": {"initiative": "low", "quality": "high"}}
     if operation == "CreateResident":
@@ -93,6 +100,11 @@ def test_family_membership_commits_with_creation(lineage, monkeypatch, operation
     assert result["resident_id"] in [item["id"] for item in block["elements"]]
     record = resident_catalog.get_catalog().get(result["resident_id"])
     assert record["reporting"] == arguments["reporting"]
+    if operation == "CreateResident":
+        assert len(notices) == 1
+        in_transaction, message_id, content = notices[0]
+        assert not in_transaction and message_id.startswith("msg_")
+        assert result["resident_id"] in content
 
 
 @pytest.mark.parametrize("operation", ["CreateResident", "ForkResident"])
@@ -117,3 +129,37 @@ def test_family_commit_failure_rolls_back_new_membership(lineage, monkeypatch, o
     result = run(operation, arguments)
     assert result.status == "failed"
     assert graph(lineage)["nodes"] == before
+
+
+def test_failed_registration_discards_staged_steward_notice(lineage, monkeypatch):
+    from tests.support.lineage_lifecycle_test_support import resident
+    from management_portal.society_service import followup_tasks
+    from management_portal.society_service.database import society_database
+    from management_portal.society_service.family import facade
+    from management_portal.society_service.resident import intake_domain
+    monkeypatch.setattr(intake_domain, "deliver_resident_message_content", lambda *a, **k: {})
+    source = resident(lineage, "Existing")
+    family = ok("Familize", {"lineage_id": lineage, "resident_ids": [source]})
+    notices, keys = [], []
+    monkeypatch.setattr(facade, "tell_steward", lambda *a, **kw: notices.append(a))
+    stage, wake = followup_tasks.stage, followup_tasks.wake
+
+    def track(c, operation, *args, **kwargs):
+        key = stage(c, operation, *args, **kwargs)
+        if operation == "joined":
+            keys.append(key)
+        return key
+
+    def interrupt(key):
+        wake(key)
+        if key in keys:
+            raise ValueError("rollback after staging membership notice")
+
+    monkeypatch.setattr(followup_tasks, "stage", track)
+    monkeypatch.setattr(followup_tasks, "wake", interrupt)
+    result = run("CreateResident", {"lineage_id": lineage, "family_id": family["family_id"],
+                                    "title": "Interrupted", "provider": "codex"})
+    assert result.status == "failed"
+    assert len(keys) == 1 and not notices
+    with society_database().read() as c:
+        assert not followup_tasks.tasks.store.read_task(c, followup_tasks.KIND, keys[0])

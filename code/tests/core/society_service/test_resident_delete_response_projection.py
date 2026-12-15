@@ -77,6 +77,22 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     assert cleanup and all(job['status'] == 'pending' for job in cleanup)
 
 
+def test_deletion_receipt_excludes_unrelated_concurrent_removal(monkeypatch):
+    """其他写者在定义合并期间移除的组件不计入本次删除。"""
+    def merged(lineage_id, actor, edit, **options):
+        original = {"function_blocks": [{"id": "concurrent"}, {"id": "removed"}]}
+        outcome = edit(original)
+        options["observe_candidate"]({"function_blocks": [{"id": "concurrent"}]})
+        return {"revision": 3}, outcome
+
+    monkeypatch.setattr(lineage_graph_edits, "commit_lineage_edit", merged)
+    result = lineage_graph_edits.apply_lineage_changes(
+        "lineage_111111111111", {"resident_ids": ["resident_222222222222"]}, "sample_admin",
+        include_lineage=False,
+    )
+    assert result["deleted_ids"] == ["removed", "resident_222222222222"]
+
+
 def test_graph_deletion_still_returns_verified_lineage(deletion_set, monkeypatch):
     """图删除仍返回验证后的 Lineage
 

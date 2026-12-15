@@ -171,6 +171,17 @@ def test_workbench_rejects_invalid_combinations_and_fields(operation, payload):
         validate(register if operation == "register" else update, payload, "workbench", operation)
 
 
+def test_invalid_link_reports_the_url_before_other_update_alternatives():
+    """定义修改优先指出外链字段错误，保留其他分支的校验详情。"""
+    _, update = workbench_contracts()
+    manifest = {**V2, "external_links": {"localapp": {"title": "App", "url": "ftp://example.org/"}}}
+    with pytest.raises(ResourceMutationValidationError) as caught:
+        validate(update, {"expected_revision": 1, "manifest": manifest}, "workbench", "update")
+    errors = caught.value.details["errors"]
+    assert errors[0]["path"] == "/manifest/external_links/localapp/url"
+    assert any(error["path"] == "/activate_builtin" for error in errors)
+
+
 def test_workbench_contract_accepts_application_and_partial_page_updates():
     register, update = workbench_contracts()
     assert validate(register, {"title": "Package", "project_ids": ["@public"], "manifest": V2,

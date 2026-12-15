@@ -48,7 +48,7 @@ const restoreSource = findChatWorkspaceFunction('applyLineageUiState', {
       window.boardController = PortalLineageWorkbenchModules.createWatchboard({state,
         getChatElement: name => document.getElementById(elements[name]), getElementById: id => document.getElementById(id), escapeHtml, portalUi: PortalUI,
         applyLayout: () => {}, bindSplitter: () => {}, currentResident: () => ({title: state.detail.watchboard?.telegram_users ? 'Telepus' : 'WireGuard'}),
-        selectedResidentId: () => selected, residentService: {watchboard: async () => ({watchboard: dashboard})}, submitChatPrompt: async () => {}, writeUiState: value => {saved.push(value); localStorage.setItem('fixture-layout', JSON.stringify(value));}});
+        selectedResidentId: () => selected, residentService: {watchboard: async () => ({watchboard: state.detail.watchboard})}, submitChatPrompt: async () => {}, writeUiState: value => {saved.push(value); localStorage.setItem('fixture-layout', JSON.stringify(value));}});
       window.refreshBoard = () => boardController.render(state.detail);
       window.boardState = state;
       refreshBoard();
@@ -172,10 +172,13 @@ const restoreSource = findChatWorkspaceFunction('applyLineageUiState', {
     await page.evaluate(()=>{selected='other';boardState.detail={};refreshBoard();});
     assert.equal(await page.locator('.watchboardEdgeTrigger').isVisible(),false);
     assert.equal(await page.locator('#board').isVisible(),false);
-    await page.evaluate(()=>{selected='fixture';boardState.detail={watchboard:{enabled:true,resident_id:'fixture',signature:'new',status:{},commands:[]}};refreshBoard();});
+    await page.evaluate(()=>{selected='fixture';boardState.detail={watchboard:{enabled:true,resident_id:'fixture',signature:'new',view_manifest:{payload:{title:'Long Watchboard '.repeat(8)+'Member B'}},status:{},commands:[]}};refreshBoard();});
     assert.equal(await page.locator('#board').isVisible(),false);
     await page.locator('.watchboardEdgeTrigger').hover();
     assert.equal(await page.locator('#board').isVisible(),true, 'generic app shares edge behavior');
+    const heading = page.locator('.watchboardTitle');
+    assert.equal(await heading.getAttribute('title'), 'Long Watchboard '.repeat(8)+'Member B');
+    assert.equal(await heading.textContent(), await heading.getAttribute('title'));
     // The actual Telepus application shares the frame; synthetic contacts only.
     await page.evaluate(()=>{
       boardState.detail={watchboard:{enabled:true,resident_id:'fixture',signature:'telepus',

@@ -18,6 +18,27 @@ from management_common.state import notifications
 from management_portal.features.telepus import postgres as telepus
 
 
+def test_connection_retries_only_transient_server_capacity(monkeypatch):
+    """仅连接握手期间短暂达到连接上限才有限重试。"""
+    from unittest.mock import Mock
+    from management_common.postgres import connections
+
+    busy = psycopg.OperationalError("FATAL: sorry, too many clients already")
+    connected = object()
+    attempt = Mock(side_effect=[busy, connected, psycopg.OperationalError("invalid credentials")])
+    monkeypatch.setattr(psycopg.Connection, "connect", attempt)
+    monkeypatch.setattr(connections.time, "sleep", lambda delay: None)
+    assert PhysicalConnection.connect() is connected
+    with pytest.raises(psycopg.OperationalError, match="invalid credentials"):
+        PhysicalConnection.connect()
+    assert attempt.call_count == 3
+    refused = Mock(side_effect=busy)
+    monkeypatch.setattr(psycopg.Connection, "connect", refused)
+    with pytest.raises(psycopg.OperationalError, match="too many clients"):
+        PhysicalConnection.connect()
+    assert refused.call_count == 4
+
+
 @pytest.fixture
 def domains(request):
     dsn = make_conninfo(portal_database_url(), application_name=request.node.name)

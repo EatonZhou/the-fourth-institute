@@ -23,6 +23,7 @@
     } = dependencies;
 
     const REPO_QUERY_LIMIT = 500;
+    const DESCRIPTION_LIMIT = 120;
 
     function cancelRepoQuery(reason = 'owner_disposed') {
       window.PortalAPI.abortRequest(state.requestController, reason);
@@ -129,36 +130,40 @@
       });
       if (render && state.mode === "board") renderRepoBoard();
       try {
-        // Generation may span multiple server-limited model calls.
-        const payload = await writeRepo("GenerateRepoDescriptions", {
-          repo_ids: ids,
-        }, { signal, timeoutMs: 0 });
-        if (querySequence !== state.requestSequence) return null;
-        const descriptions = new Map(
-          (Array.isArray(payload.repos) ? payload.repos : [])
-            .map(item => [String(item?.id || ""), String(item?.description || "").trim()])
-            .filter(([id, description]) => id && description),
-        );
-        state.records.forEach(record => {
-          const description = descriptions.get(String(record.resource_id || ""));
-          if (description) record.summary = description;
-        });
-        const failed = new Set(
-          (Array.isArray(payload.errors) ? payload.errors : [])
-            .map(item => String(item?.id || ""))
-            .filter(Boolean),
-        );
-        ids.forEach(id => {
-          if (!descriptions.has(id) && failed.has(id)) {
-            state.descriptionFailed.add(id);
-          }
-        });
-        return payload;
+        // The catalog can span more than one GenerateRepoDescriptions request.
+        for (let offset = 0; offset < ids.length; offset += DESCRIPTION_LIMIT) {
+          if (signal?.aborted || querySequence !== state.requestSequence) return null;
+          const batch = ids.slice(offset, offset + DESCRIPTION_LIMIT);
+          const payload = await writeRepo("GenerateRepoDescriptions", {
+            repo_ids: batch,
+          }, { signal, timeoutMs: 0 });
+          if (querySequence !== state.requestSequence) return null;
+          const descriptions = new Map(
+            (Array.isArray(payload.repos) ? payload.repos : [])
+              .map(item => [String(item?.id || ""), String(item?.description || "").trim()])
+              .filter(([id, description]) => id && description),
+          );
+          state.records.forEach(record => {
+            const description = descriptions.get(String(record.resource_id || ""));
+            if (description) record.summary = description;
+          });
+          const failed = new Set(
+            (Array.isArray(payload.errors) ? payload.errors : [])
+              .map(item => String(item?.id || ""))
+              .filter(Boolean),
+          );
+          batch.forEach(id => {
+            if (!descriptions.has(id) && failed.has(id)) {
+              state.descriptionFailed.add(id);
+            }
+          });
+          batch.forEach(id => state.descriptionPending.delete(id));
+        }
       } catch (error) {
         if (querySequence !== state.requestSequence || error?.name === "AbortError") {
           ids.forEach(id => state.descriptionAttempted.delete(id));
         } else {
-          ids.forEach(id => state.descriptionFailed.add(id));
+          ids.forEach(id => { if (state.descriptionPending.has(id)) state.descriptionFailed.add(id); });
         }
         throw error;
       } finally {

@@ -327,15 +327,19 @@ def test_old_sql_writer_cannot_publish_retired_target(registration, tmp_path, ow
     with db.transaction() as conn:
         store.cleanup.lock(conn)
         store.mark_deleted(PARENT, deleted_at=now(), deleted_by="sample_admin", connection=conn)
+    def old_writer(conn):
+        prepare_write(conn)  # The previous directory protocol's v1 writer.
+        if owned:
+            conn.execute("UPDATE residents SET owned_workspace_id=%s WHERE resident_id=%s",
+                         (PARENT, resident["resident_id"]))
+        else:
+            conn.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,'')",
+                         (resident["resident_id"], PARENT))
+
+    # Retry a concurrent decision in a fresh transaction. The retired target
+    # must still produce the permanent rejection after contention subsides.
     with pytest.raises(psycopg.errors.CheckViolation, match="workspace_retired.*reselect_workspace"):
-        with db.transaction() as conn:
-            prepare_write(conn)  # The previous directory protocol's v1 writer.
-            if owned:
-                conn.execute("UPDATE residents SET owned_workspace_id=%s WHERE resident_id=%s",
-                             (PARENT, resident["resident_id"]))
-            else:
-                conn.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,'')",
-                             (resident["resident_id"], PARENT))
+        db.write(old_writer)
 
 
 def test_retirement_receipt_requires_both_enabled_binding_triggers(registration):

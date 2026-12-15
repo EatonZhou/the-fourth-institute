@@ -8,15 +8,16 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 // The authenticated catalogue can start empty while the new instance indexes
-// its seed. Keep checking the same authoritative route; HTTP failures still
-// surface immediately and an empty index past the deadline still fails.
+// its seed. Only this read can retry a startup 503 within the same deadline.
+// Other HTTP errors and malformed successes still fail immediately.
+const INDEX_STARTING = Symbol('index starting');
 async function waitForSeedDesigns(getJson, { timeoutMs = 60000, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const start = Date.now();
   let attempts = 0;
   do {
-    const catalog = await getJson('/api/resource-index/query?limit=20&resource_type=decision');
+    const catalog = await getJson('/api/resource-index/query?limit=20&resource_type=decision', { waitForIndex: true });
     attempts += 1;
-    const items = catalog.resources;
+    const items = catalog === INDEX_STARTING ? [] : catalog.resources;
     assert(Array.isArray(items), 'Design catalogue must return the resources array');
     if (items.length > 0) return { items, attempts, elapsedMs: Date.now() - start };
     const remaining = timeoutMs - (Date.now() - start);
@@ -93,10 +94,11 @@ async function main() {
   const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const page = await context.newPage();
   page.on('pageerror', error => result.page_errors.push(redact(error.message)));
-  async function getJson(route) {
+  async function getJson(route, { waitForIndex = false } = {}) {
     const response = await context.request.get(origin + route);
-    assert.equal(response.status(), 200, route);
     result.checks.push({route, status: response.status()});
+    if (waitForIndex && response.status() === 503) return INDEX_STARTING;
+    assert.equal(response.status(), 200, route);
     return response.json();
   }
   try {

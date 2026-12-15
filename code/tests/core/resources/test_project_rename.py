@@ -213,6 +213,25 @@ def test_a_dry_run_reports_and_changes_nothing(world):
     assert {row[0] for row in _probe_rows(world, "items")} == {"Old", "OldX"}
 
 
+def test_dry_run_reports_reserved_descendant_and_destination(world):
+    """改名预演报告源目录下及目标目录的占用，不释放原预留。"""
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+
+    queue = DirectoryCleanupStore()
+    with queue.database.transaction() as connection:
+        queue.reserve(world["old_root"] / "pending", operation_id="creating", purpose="create", connection=connection)
+        queue.reserve(world["new_root"], operation_id="moving", purpose="move", connection=connection)
+    result = project_rename.rename_project("Old", "New", "alice", dry_run=True, execution_control=_Residents())
+    assert [(item["kind"], item["path"]) for item in result["blockers"]] == [
+        ("directory_reservation", str(world["old_root"])),
+        ("directory_reservation", str(world["new_root"])),
+    ]
+    assert "creating" in result["blockers"][0]["reason"]
+    with queue.database.snapshot() as connection:
+        with pytest.raises(FileExistsError, match="moving"):
+            queue.check_available(world["new_root"], connection=connection)
+
+
 def test_same_filesystem_rename_does_not_wait_for_running_resident(world, monkeypatch):
     """同文件系统改名先就绪文件，提交登记后恢复接单。"""
     monkeypatch.setattr(ProjectExecutionControl, "affected_residents", lambda *_args: ["resident_aaaaaaaaaaaa"])

@@ -254,7 +254,7 @@
         return window.PortalI18n.html`
           <div class="watchboardHead">
             <button class="portalButton is-icon is-quiet iconBtn" type="button" data-watchboard-dashboard-toggle aria-label="${collapsed ? window.PortalI18n.t("展开 Watchboard") : window.PortalI18n.t("收起 Watchboard")}" title="${collapsed ? window.PortalI18n.t("展开") : window.PortalI18n.t("收起")}" data-portal-icon="${collapsed ? "chevron-left" : "chevron-right"}"></button>
-            <div class="watchboardTitle">${esc(title)}</div>
+            <div class="watchboardTitle" title="${esc(title)}">${esc(title)}</div>
           </div>
           <div class="watchboardBody">
             ${dashboard.application_error ? window.PortalI18n.html`<div class="paneNote consoleError">${esc(dashboard.application_error)}</div>` : ""}

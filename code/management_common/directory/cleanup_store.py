@@ -201,6 +201,10 @@ class DirectoryCleanupStore(DirectoryClaims):
             self.lock(connection)
         else:
             registration_paths.require(connection, path)
+        self.check_available(path, connection=connection, operation_id=operation_id, for_execution=for_execution)
+
+    def check_available(self, path, *, connection, operation_id=None, for_execution=False):
+        """Observe conflicts without taking a lock. Writers must still use assert_available."""
         pending = self.pending_at(path, connection=connection, include_descendants=not for_execution)
         if pending:
             raise DirectoryPendingCleanup(pending[0])

@@ -189,6 +189,8 @@
   flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .portalWorkspaceHead .chatSubline { flex: 1 10000 240px; }
+/* Keep the copy targets reachable beside long Resident names in split panes. */
+.portalWorkspaceHead .chatSubline:has([data-workspace-resident-id]) { flex-shrink: 1; }
 .portalWorkspaceHead .chatSubline .paneNote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .portalWorkspaceHead .chatSubline .paneNote.hasSessionIdentity { flex-wrap: nowrap; }
 .portalWorkspaceHead .chatHeaderCopyId {

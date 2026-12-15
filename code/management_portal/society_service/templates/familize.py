@@ -567,8 +567,20 @@ def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids
         titles = {row["resident_id"]: row.get("title")
                   for row in resident_catalog.get_catalog().get_identity_records(outcome["added"])}
         joined = "、".join(f"{titles.get(rid) or rid}（{rid}）" for rid in outcome["added"])
-        family_facade.tell_steward(family["facade"], family["steward"], actor,
-            f"结构信号：{creator} 加入的 {joined} 已加入 Family。请明确它的职责和协作关系；工作摘要由成员本人维护，遗漏由 Effect 挂到下一轮提醒。",task_trigger="organization")
+        content = f"结构信号：{creator} 加入的 {joined} 已加入 Family。请明确它的职责和协作关系；工作摘要由成员本人维护，遗漏由 Effect 挂到下一轮提醒。"
+        if _initial_completions is not None:
+            # Registration still holds the directory lock. Stage the notice in
+            # that transaction and take the Steward lock only after commit.
+            from .. import followup_tasks
+            from ..state_store import get_lineage_data_store
+            members = sorted(outcome["added"])
+            task = get_lineage_data_store().database.write(lambda c: followup_tasks.stage(
+                c, "joined", [family_id, members], lineage_id=lineage_id, family_id=family_id,
+                members=members, facade=family["facade"], steward=family["steward"],
+                actor=actor, content=content))
+            followup_tasks.wake(task)
+        else:
+            family_facade.tell_steward(family["facade"], family["steward"], actor, content, task_trigger="organization")
     return {"family_id": family_id, "resource_id": block["family"]["resource_id"], "function_block": block}
 
 

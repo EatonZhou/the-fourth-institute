@@ -34,6 +34,19 @@ def ssh_key(tmp_path, monkeypatch):
 
 
 
+def test_unborn_repo_does_not_cache_an_empty_summary(tmp_path):
+    """首次提交前不生成会在提交后过时的仓库简介。"""
+    from management_portal.features.repo.workspace_descriptions import generate_repo_descriptions
+
+    path = tmp_path / "unborn"
+    path.mkdir()
+    _git(path, "init", "-q", "-b", "main")
+    rid = resource_identity_backend.register_repo_checkout(path)["id"]
+    report = generate_repo_descriptions([rid], description_generator=lambda _: pytest.fail("unborn HEAD"))
+    assert report["skipped"] == [rid] and not report["errors"]
+    assert not resource_identity_backend.get_repo_record(rid).get("description")
+
+
 def test_no_remote_does_not_treat_current_branch_as_default(tmp_path: Path) -> None:
     """仓库没有远端时，默认分支留空而不取当前分支"""
     repo_id, checkout = _repo(tmp_path)

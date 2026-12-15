@@ -171,6 +171,9 @@ class RegistrySync:
                 if writer is not None:
                     for item in group:
                         queue.assert_available(item['path'], connection=writer.connection)
+                        # Cleanup may have finished while registration waited for the path lock.
+                        if kind == "repo" and not Path(item["path"]).is_dir():
+                            raise FileNotFoundError(f"Repo directory not found: {item['path']}")
                 matches = {
                     record_id
                     for item in group

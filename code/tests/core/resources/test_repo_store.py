@@ -64,6 +64,23 @@ def test_formal_project_rename_rolls_back_repo(world,directory_owners,monkeypatc
     assert row()==before and world['old_root'].exists() and not world['new_root'].exists()
 
 
+def test_exported_tree_disappears_before_registration_lock(tmp_path, directory_owners, monkeypatch):
+    """清理在登记取得路径锁前完成时，不写入悬空 Repo。"""
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+
+    path = tmp_path / "removed-export"
+    path.mkdir()
+    original = DirectoryCleanupStore.assert_available
+    def after_cleanup(self, target, **kwargs):
+        if str(target) == str(path) and path.exists():
+            path.rmdir()
+        return original(self, target, **kwargs)
+    monkeypatch.setattr(DirectoryCleanupStore, "assert_available", after_cleanup)
+    with pytest.raises(FileNotFoundError, match="Repo directory not found"):
+        backend.register_exported_tree(path)
+    assert not any(r["canonical_checkout"] == str(path) for r in backend.load_repo_records())
+
+
 def test_repo_rescan_preserves_unknown_producer_fields(tmp_path,directory_owners):
     path=tmp_path/'repo';_make_repo(path,'https://example.invalid/repo.git')
     record=backend.register_repo_checkout(path);s=get_registry_store()

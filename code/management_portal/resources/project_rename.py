@@ -501,6 +501,16 @@ def rename_project(
             "external_references": external_references(change),
         }
         if dry_run:
+            if change.moves:
+                from management_common.directory.cleanup_store import DirectoryCleanupStore
+
+                queue = DirectoryCleanupStore()
+                with queue.database.snapshot() as connection:
+                    for path in (change.old_root, change.new_root):
+                        try:
+                            queue.check_available(path, connection=connection)
+                        except FileExistsError as exc:
+                            blockers.append({"kind": "directory_reservation", "path": str(path), "reason": str(exc)})
             database = control.rewrite_database(change, rewriter, apply=False)
             return {
                 **report,

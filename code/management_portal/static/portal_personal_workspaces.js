@@ -7,7 +7,7 @@
   const button = (action, glyph, label, pressed, folder) => window.PortalI18n.html`<button type="button" class="portalButton is-icon is-quiet" data-workspace-action="${action}" title="${esc(label)}" aria-label="${esc(label)}" ${pressed === undefined ? "" : `aria-pressed="${pressed}"`} ${folder ? `data-workspace-directory="${esc(folder)}"` : ""}>${icon(glyph)}</button>`;
   const directoryKey = path => `directory:${path}`;
 
-  function mount({ root, onOpen, onRefresh }) {
+  function mount({ root, onOpen, onRefresh, restoredPreviewPath }) {
     let items = [];
     let locks = [];
     let resourceItem = null;
@@ -115,6 +115,9 @@
     function render() {
       if (destroyed) return;
       const visible = visibleItems();
+      // Preview restoration can finish after the tree mounts. Resolve its
+      // readable path when rendering, until the first successful local open.
+      if (!selectionRevision) selected = restoredPreviewPath?.() || "";
       const directoriesPending = [...directories.values()].some(data => data.loading)
         || visible.some(item => isOpen(item)
           && item.value.folders.some(path => membership(item.key).has(path) && !directories.has(path)));

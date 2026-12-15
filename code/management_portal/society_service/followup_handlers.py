@@ -42,6 +42,14 @@ def _apply(key, operation, facts):
     elif operation == "retitle":
         from .family.steward_notifications import announce_member_retitle
         announce_member_retitle(**facts, message_id="msg_" + key[:32])
+    elif operation == "joined":
+        from .family import facade, storage
+        with get_lineage_data_store().database.read() as c:
+            roles = storage.roles_of(c, facts["family_id"])
+        if (facts["facade"] in roles["facade"] and facts["steward"] in roles["steward"]
+                and set(facts["members"]).issubset(set().union(*roles.values()))):
+            facade.tell_steward(facts["facade"], facts["steward"], facts["actor"], facts["content"],
+                                task_trigger="organization", message_id="msg_" + key[:32])
     elif operation == "moved":
         from .templates.familize import member_moved_out
         from .family import storage
@@ -70,7 +78,7 @@ def run(task_id, payload):
         if not owned:
             return 1
         op, facts = payload["operation"], payload["facts"]
-        notice = op in {"retitle", "moved"} or (op == "facade" and facts.get("info"))
+        notice = op in {"retitle", "moved", "joined"} or (op == "facade" and facts.get("info"))
         token = _notice_task.set(task_id if notice else None)
         try:
             return _apply(task_id, op, facts)

@@ -228,7 +228,7 @@ def record_event_delivery_summary(
         "delivered_count": sum(
             count
             for status, count in statuses.items()
-            if status not in queued_statuses | dropped_statuses | failed_statuses
+            if status not in queued_statuses | dropped_statuses | failed_statuses | {"empty"}
         ),
         "queued_count": sum(statuses.get(status, 0) for status in queued_statuses),
         "dropped_count": sum(statuses.get(status, 0) for status in dropped_statuses),

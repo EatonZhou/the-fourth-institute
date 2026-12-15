@@ -58,6 +58,7 @@ async function harness(t, { category = 'portal_admin', view = 'users', pendingAc
   let panel;
   t.after(() => { panel?.destroy(); w.close(); });
   const mounting = w.PortalManagementPanel.mount(root, {
+    onLayoutReady() { if (category === "member") assert.equal(root.querySelector('[data-management-tab="network"]').hidden, true); },
     me: { username: 'admin', access: { user_category: category, permission_system_enabled: true, allows: { GetExecutionSettings: true, CreateUser: pendingAccess, ...allows } } },
     ...(view ? { view } : {}),
   }).then(value => { panel = value; return value; });

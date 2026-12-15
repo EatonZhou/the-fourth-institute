@@ -633,6 +633,20 @@ def test_event_source_runtime_projects_and_resets_latest_delivery_summary(
     assert after_reset["last_delivery"] == {}
 
 
+def test_filtered_event_is_not_a_delivery(lineage_id):
+    """阀门过滤后送达为零，混合结果只计算实际送达。"""
+    from management_portal.society_service.lineage import program_runtime
+
+    for statuses, count in ((["empty"], 0), (["empty", "sent", "queued"], 1)):
+        result = lineage_program_occurrences.record_event_delivery_summary(
+            lineage_id, "event_filtered", [{"status": status} for status in statuses],
+        )
+        assert result["delivered_count"] == count
+        assert result["statuses"]["empty"] == 1
+        legacy = {**result, "delivered_count": count + 1}
+        assert program_runtime._last_delivery_state(legacy)["delivered_count"] == count
+
+
 def test_drop_consumes_occurrence_without_creating_backlog(
     lineage_id: str,
 ) -> None:

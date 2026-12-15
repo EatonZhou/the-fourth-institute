@@ -230,6 +230,13 @@ def validate_mutation_payload(contract, payload, *, resource_type, operation) ->
     errors = [item for error in validator.iter_errors(dict(payload))
               for item in _errors(error, prefix)]
     if errors:
-        errors.sort(key=lambda item: (item['path'], item['schema_path'], item['keyword']))
+        # A value rejected by a matching property is more actionable than
+        # missing or extra keys from unrelated alternatives. Keep all details.
+        def priority(item):
+            alternative = any(key in item['schema_path'] for key in ('/oneOf/', '/anyOf/'))
+            mismatch = alternative and item['keyword'] in ('required', 'additionalProperties')
+            return mismatch, item['path'], item['schema_path'], item['keyword']
+
+        errors.sort(key=priority)
         raise ResourceMutationValidationError(resource_type, operation, errors)
     return 'write'

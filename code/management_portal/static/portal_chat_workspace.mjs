@@ -1672,6 +1672,7 @@ export default (function () {
       this.unsubscribeProjection = null;
       this.pendingTurnSubmissions = new Map();
       this.withdrawnEdits = new Set();
+      this.terminalStop = null;
       this.stopRequest = null;
       this.conversationResetInFlight = false;
       this.conversationResetSuppressSnapshots = false;
@@ -3065,10 +3066,17 @@ export default (function () {
       // work state and controls cover the whole Family, ignore personal settings and
       // differ between the Conversation and Resident state reads, so the
       // Solo-filtered requests decide, as they do for what Stop cancels.
+      // The cancellation receipt may reach this panel before the live cursor.
+      // Suppress only the finished input, never a successor or a Family request.
+      const activeId = snapshot?.state?.active_message_id;
+      const finished = activeId && ((this.terminalStop?.scope === scope
+        && this.terminalStop.messageId === activeId)
+        || snapshot.input_states?.some(input => input.message_id === activeId
+          && ["completed", "failed", "cancelled"].includes(input.state)));
       const protocolCanStop = snapshot?.family_facade
         ? familyExecution(snapshot).active.length > 0
         : snapshot
-          ? snapshot.controls?.can_stop === true
+          ? snapshot.controls?.can_stop === true && !finished
           : Boolean(composer.can_stop);
       return stopping || protocolCanStop || Boolean(this.pendingTurnForTarget());
     }
@@ -3224,6 +3232,7 @@ export default (function () {
       const messageId = String(pending?.messageId || snapshot?.state?.active_message_id || "").trim();
       if (!target.resident_id || !messageId) return null;
       const scope = residentSessionScope(target);
+      if (this.terminalStop?.scope === scope && this.terminalStop.messageId === messageId) return null;
       if (this.stopRequest?.scope === scope && this.stopRequest.messageId === messageId) {
         return this.stopRequest.promise;
       }
@@ -3233,7 +3242,12 @@ export default (function () {
       this.stopRequest = request;
       this.refreshPendingTurnStopCapability();
       request.promise = this.requestStop(target, pending, messageId).then(result => {
-        if ((!result || ["completed", "failed", "cancelled"].includes(result.input_state?.state)) && this.stopRequest === request) {
+        const terminal = ["completed", "failed", "cancelled"].includes(result?.input_state?.state);
+        if ((!result || terminal) && this.stopRequest === request) {
+          if (terminal) {
+            this.terminalStop = { scope, messageId };
+            this.pendingTurnSubmissions.delete(messageId);
+          }
           this.stopRequest = null;
           this.refreshPendingTurnStopCapability();
         }

@@ -56,11 +56,20 @@ class PhysicalConnection(psycopg.Connection):
         # A pooled session serves several schemas. Identical SQL can return
         # different row types after search_path changes between checkouts.
         kwargs.setdefault("prepare_threshold", None)
-        try:
-            return super().connect(*args, **kwargs)
-        except BaseException as error:
-            _release_failed_attempt(error)
-            raise
+        # PostgreSQL can refuse a new session during a short connection
+        # burst. Only retry admission, before any caller statement can run.
+        deadline = time.monotonic() + min(3.0, float(kwargs.get("connect_timeout") or 3))
+        for delay in (0.15, 0.4, 0.9, None):
+            try:
+                return super().connect(*args, **kwargs)
+            except BaseException as error:
+                _release_failed_attempt(error)
+                # libpq may expose a startup FATAL without its SQLSTATE.
+                if (delay is None or time.monotonic() + delay >= deadline
+                        or not isinstance(error, psycopg.OperationalError)
+                        or not (error.sqlstate == "53300" or "too many clients already" in str(error))):
+                    raise
+                time.sleep(delay)
 
 
 class DomainCursor(psycopg.Cursor):

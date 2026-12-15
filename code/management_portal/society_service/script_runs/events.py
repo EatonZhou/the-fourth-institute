@@ -26,8 +26,15 @@ def publish(record):
     alert = first_failure(record)
     payload = {key: record.get(key) for key in ('script_run_id', 'status', 'exit_code', 'outputs', 'path', 'duration_seconds', 'effect_id')}
     payload['cause'] = {'kind': 'external', 'id': record['script_run_id']}
+    # Allocation metadata belongs to the stored run. The event accepts
+    # OperationIdentity only, including its original principal and producer.
+    identity = record.get("identity")
+    if isinstance(identity, dict):
+        identity = identity.copy()
+        identity.pop("resource_lifecycle_id", None)
+        identity.pop("test_run_id", None)
     event = lineage_primitives.make_event('script.finished', payload=payload,
-                                         correlation=record['script_run_id'], identity=record.get('identity') or None,
+                                         correlation=record['script_run_id'], identity=identity or None,
                                          occurred_at=record['finished_at'])
     for watcher_id, watcher in sorted(plan.get('event_sources', {}).items()):
         if watcher.get('event_type') != 'script.finished':

@@ -574,6 +574,16 @@ class ResidentRecords:
 
         def write(connection: Any) -> list[str]:
             from management_common.directory.cleanup_store import get_directory_cleanup_store
+            # Registration locks the definition before directory cleanup. Graph
+            # removal updates the same definition even without a version guard.
+            # Lock all affected teams in a stable order before taking the path lock.
+            resident_ids = [record["resident_id"] for record in values]
+            locked = connection.execute(
+                "SELECT lineage_id FROM lineages WHERE lineage_id IN "
+                "(SELECT lineage_id FROM lineage_nodes WHERE node_id=ANY(%s::text[])) "
+                "ORDER BY lineage_id FOR NO KEY UPDATE", (resident_ids,),
+            ).fetchall()
+            locked_lineages = {row["lineage_id"] for row in locked}
             get_directory_cleanup_store().lock(connection)
             workspace_paths = []
             for record in sorted(values, key=lambda value: value['resident_id']):
@@ -591,6 +601,8 @@ class ResidentRecords:
                 membership = connection.execute('SELECT lineage_id FROM lineage_nodes WHERE node_id=%s', (rid,)).fetchone()
                 if membership:
                     lid = membership["lineage_id"]
+                    if lid not in locked_lineages:
+                        raise RuntimeError("Resident membership changed during deletion")
                     folder = lineage_folders([lid], connection=connection)[lid]
                 else:
                     raise RuntimeError("Resident has no canonical Lineage directory: " + rid)

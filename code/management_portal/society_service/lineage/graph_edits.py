@@ -134,6 +134,7 @@ def commit_lineage_edit(
     expected_revision: Any = None,
     members=None,
     initial_completions: dict[str, dict] | None = None,
+    observe_candidate: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[dict[str, Any], Any]:
     """Apply ``edit(body)`` to a copy of the definition and commit it once.
 
@@ -168,6 +169,8 @@ def commit_lineage_edit(
             _nodes, patch = _resident_projections_removal_patch(body, set(deleted) & present)
             body.update(patch)
         lineage = lineage_state._normalize_lineage_payload(body, previous, actor_id, resident_references=references or None)
+        if observe_candidate is not None:
+            observe_candidate(lineage)
         if dry_run:
             return lineage, outcome
         impact = _program_execution_contract_change(previous, lineage)
@@ -356,6 +359,9 @@ def apply_lineage_changes(
             lineage_id, actor, edit, reason="ApplyLineageChanges", resident_ids=resident_ids,
             placement_request=payload, preserve_event_source_ids=preserve, full_view=include_lineage,
             dry_run=dry_run, expected_revision=expected_revision,
+            # The merged definition can include other edits. Only attribute
+            # removals already present in our own normalized candidate.
+            observe_candidate=lambda candidate: previous_ids.difference_update(graph_ids(candidate)),
         )
 
     expected_revision = payload.get("expected_revision")

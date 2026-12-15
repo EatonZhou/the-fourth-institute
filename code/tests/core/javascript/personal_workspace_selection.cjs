@@ -21,7 +21,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 let resolveSlow;
 let failures=0;
 (async()=>{
- const panel=w.PortalPersonalWorkspaces.mount({root,onOpen:async target=>{
+ const panel=w.PortalPersonalWorkspaces.mount({root,restoredPreviewPath:()=>'/fixture/shared/new.zip',onOpen:async target=>{
   if(target.endsWith('/failed.zip'))return ++failures===1 ? {accepted:true,error:Error('fixture 404')} : {accepted:true,payload:null};
   if(target.endsWith('/slow.zip'))return await new Promise(resolve=>{resolveSlow=resolve;});
   return {accepted:true,payload:{path:target}};
@@ -29,6 +29,7 @@ let failures=0;
  await panel.openResource({workspaceId:'workspace_fixture',title:'Fixture',path:'/fixture/shared'});
  const click=async name=>{root.querySelector(`[data-portal-file-path="/fixture/shared/${name}"]`).click();await tick();};
  const selected=()=>root.querySelector('[role=treeitem][aria-selected=true]')?.dataset.portalFilePath;
+ assert.equal(selected(),'/fixture/shared/new.zip','restored readable preview selects the matching entry');
  await click('old.zip');assert.equal(selected(),'/fixture/shared/old.zip');
  await click('failed.zip');assert.equal(selected(),'/fixture/shared/old.zip');
  assert.match(root.textContent,/failed.zip.*fixture 404/,'failure names the attempted file while the old document stays selected');

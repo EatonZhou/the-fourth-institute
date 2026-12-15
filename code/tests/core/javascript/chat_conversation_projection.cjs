@@ -370,6 +370,26 @@ async function eventProjectionBudget() {
   assert.equal(runtime(), null);
   last.snapshot.messages[0].content_parts[0].text='subscriber changed';
   assert.equal(sub.snapshot().messages[0].content_parts[0].text,'history 0','emissions remain isolated from store');
+  const stale = {controls:{can_stop:true}, state:{active_message_id:'old'}, cursor:40};
+  const previous = w.PortalResidentProtocol;
+  const subscription = panel.protocol;
+  let calls = 0;
+  try {
+    panel.protocol = {snapshot: () => stale};
+    w.PortalResidentProtocol = {...previous, cancelInput: async () => {
+      calls++;
+      return {input_state: {state:'cancelled', message_id:'old'}};
+    }};
+    await panel.stop();
+    assert.equal(panel.pendingTurnStopCapability({}, stale), false, 'stale controls cannot revive cancelled input');
+    await panel.stop();
+    assert.equal(calls, 1);
+    stale.state.active_message_id = 'next';
+    assert.equal(panel.pendingTurnStopCapability({}, stale), true, 'the next input can stop immediately');
+  } finally {
+    w.PortalResidentProtocol = previous;
+    panel.protocol = subscription;
+  }
   sub.destroy();panel.destroy();w.JSON.stringify=stringify;
   console.log(JSON.stringify({history_messages:30,activity_snapshot_copies:1,message_projection_reused:true,input_queue_invalidate:true}));
 }

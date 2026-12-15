@@ -236,6 +236,11 @@ def generate_repo_descriptions(
                 if stripped_text(record.get("description")) and not force:
                     skipped.append(repo_id)
                     continue
+                # A summary generated before the first commit outlives the empty state.
+                _, checkout = _checkout(repo_id)
+                if not _git(checkout, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", allowed_returncodes=(0, 1)):
+                    skipped.append(repo_id)
+                    continue
                 contexts.append(_repo_description_context(repo_id))
             except (KeyError, FileNotFoundError, ValueError, GitOperationError) as exc:
                 errors.append({"id": repo_id, "error": str(exc)})

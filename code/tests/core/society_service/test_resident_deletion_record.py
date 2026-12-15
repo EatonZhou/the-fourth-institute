@@ -162,6 +162,31 @@ def test_removing_a_resident_requires_its_deletion_time(future_creation_store):
     assert resident_catalog.get_catalog().get(record["resident_id"])["resident_id"] == record["resident_id"]
 
 
+def test_deletion_locks_definition_before_directory_cleanup(future_creation_store, monkeypatch):
+    """删除成员与并发创建成员按同一顺序锁定团队定义和目录。"""
+    import psycopg
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+
+    record = resident_domain.register_resident(_new_session_payload("Lock order"), "sample_admin")
+    store = resident_catalog.get_catalog().state_store
+    original = DirectoryCleanupStore.lock
+    observed = []
+    def observe(self, connection):
+        if not observed:
+            with psycopg.connect(store.database.dsn) as probe:
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    probe.execute(psycopg.sql.SQL(
+                        "SELECT 1 FROM {}.lineages WHERE lineage_id=%s FOR NO KEY UPDATE NOWAIT"
+                    ).format(psycopg.sql.Identifier(store.database.schema)), (record["lineage_id"],))
+            observed.append(True)
+        return original(self, connection)
+    monkeypatch.setattr(DirectoryCleanupStore, "lock", observe)
+    store.remove_residents([{
+        "resident_id": record["resident_id"], "deleted_at": "2026-10-08T00:00:00Z", "deleted_by": "sample_admin",
+    }])
+    assert observed
+
+
 def test_store_deletion_retains_domain_facts_without_workspace_hydration(future_creation_store, monkeypatch):
     """删除记录保留执行设置、用量与额度等字段，读取历史时不查 Workspace 注册表
 

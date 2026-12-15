@@ -378,6 +378,9 @@ export default (function () {
       throw new Error("Portal Management needs permission for CreateUser or GetExecutionSettings.");
     }
     root.innerHTML = panelMarkup();
+    const {
+      entries, executionSection,
+    } = PortalManagementLayout.createLayout({ allows, me, portalAdmin, root });
     options.onLayoutReady?.();
     const {mountEnrollment} = await import("/static/portal_user_enrollment.js");
     const enrollment = mountEnrollment(root.querySelector("[data-user-invitations]"), {invitations: true});
@@ -393,9 +396,6 @@ export default (function () {
       savedExecution: {},
     };
 
-    const {
-      entries, executionSection,
-    } = PortalManagementLayout.createLayout({ allows, me, portalAdmin, root });
     const { readPaths } = PortalManagementPaths.createPaths({ panelState, root });
     const {
       executionStatus, included, readExecutionSettings,

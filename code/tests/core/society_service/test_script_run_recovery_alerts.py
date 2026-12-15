@@ -111,3 +111,23 @@ def test_completion_observers_keep_cancelled_events_without_failure_alerts(monke
     events.publish(_committed({**row, 'script_run_id': 'repeat', 'status': 'failed'}))
     assert deliveries.count('failed') == 1 and deliveries.count('any') == 2
     assert len(notices) == 1
+
+
+def test_scoped_script_completion_preserves_actor_and_cleanup_ownership(monkeypatch):
+    from management_common.principal.principal_core import OperationIdentity
+    monkeypatch.setattr(events.lineage_aggregate, "read_lineage_state", lambda _: {})
+    monkeypatch.setattr(events.lineage_program_queries, "_compiled_program", lambda _: {"event_sources": {
+        "done": {"event_type": "script.finished", "subject_effect_ids": ["effect_a"]}}})
+    received = []
+    monkeypatch.setattr(events.lineage_domain, "dispatch_lineage_program_event",
+                        lambda *a, **k: received.append(a[2].identity))
+    actor = OperationIdentity.for_actor("sample_admin").to_dict()
+    row = {"script_run_id": "scoped", "lineage_id": "lineage_a", "effect_id": "effect_a",
+           "caller_id": "sample_admin", "finished_at": service.now(), "status": "succeeded",
+           "identity": dict(actor, test_run_id="test", resource_lifecycle_id="allocation")}
+    events.publish(row)
+    assert received == [actor]
+    assert row["identity"] == dict(actor, test_run_id="test", resource_lifecycle_id="allocation")
+    row["identity"]["unexpected"] = True
+    with pytest.raises(ValueError, match="invalid operation identity fields"):
+        events.publish(row)

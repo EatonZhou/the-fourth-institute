@@ -180,6 +180,12 @@ def _last_delivery_state(last_delivery: dict[str, Any]) -> dict[str, Any]:
         "failed_count": max(0, int(last_delivery.get("failed_count") or 0)),
         "statuses": normalized_statuses,
     }
+    # Older snapshots counted a filtered route as a delivery. Bound the
+    # projection by the remaining outcomes without changing stored history.
+    if normalized_statuses.get("empty") and "total_count" in last_delivery:
+        possible = (result["total_count"] - normalized_statuses["empty"]
+                    - result["queued_count"] - result["dropped_count"] - result["failed_count"])
+        result["delivered_count"] = min(result["delivered_count"], max(0, possible))
     for identity_field in ("event_id", "trigger_path_id"):
         identity = _optional_id(last_delivery.get(identity_field), field=f"Event delivery {identity_field}")
         if identity:
