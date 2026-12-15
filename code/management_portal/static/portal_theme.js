@@ -4,9 +4,7 @@
     auto: "Auto",
     light: "Light",
     dark: "Dark",
-    fire: "Fire",
     deepsea: "Deep Sea",
-    forest: "Forest",
     scifi: "Sci-Fi",
     moonwalker: "Moon Walker",
     "mist-glass": "Mist Glass",
@@ -14,7 +12,7 @@
     "liquid-glass": "Liquid Glass",
   };
   const MODES = Object.keys(MODE_NAMES);
-  const DARK_MODES = new Set(["dark", "fire", "deepsea", "forest", "scifi", "moonwalker"]);
+  const DARK_MODES = new Set(["dark", "deepsea", "scifi", "moonwalker"]);
   const modeLabel = mode => window.PortalI18n.t(MODE_NAMES[mode]);
   const MOTION_MODES = ["system", "full", "reduced"];
   function normalizeColor(value) {

@@ -1089,9 +1089,7 @@ a.agent-status-creature.queued:hover {
 }
 :root:is(
   [data-portal-theme="dark"],
-  [data-portal-theme="fire"],
   [data-portal-theme="deepsea"],
-  [data-portal-theme="forest"],
   [data-portal-theme="scifi"],
   [data-portal-theme="moonwalker"]
 ) .agent-status-segment-color {

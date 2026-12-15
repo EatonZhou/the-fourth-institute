@@ -710,17 +710,6 @@
   50% { opacity: .82; }
 }
 
-html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggingNode):not(.blockDragTarget):not(.absorptionDropTarget) {
-  will-change: transform;
-  animation: hatgFireRunningNodeBounce 1.2s cubic-bezier(.22, .72, .28, 1) infinite;
-}
-
-@keyframes hatgFireRunningNodeBounce {
-  0%, 14%, 62%, 100% { transform: translate(-50%, -50%) translateY(0); }
-  30% { transform: translate(-50%, -50%) translateY(-8px); }
-  48% { transform: translate(-50%, -50%) translateY(-3px); }
-}
-
 .hatgNode[data-status="running"]::before,
 .hatgNode[data-status="queued"]::before {
   content: "";

@@ -93,7 +93,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-portal-motion="full"]) .hatgNode[data-status="running"]:not(.draggingNode):not(.blockDragTarget):not(.absorptionDropTarget),
-  html:root:not([data-portal-motion="full"])[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggingNode):not(.blockDragTarget):not(.absorptionDropTarget),
   :root:not([data-portal-motion="full"]) .hatgNode[data-status="running"] .nodeStatus::before,
   :root:not([data-portal-motion="full"]) .hatgNode[data-status="queued"] .nodeStatus::before,
   :root:not([data-portal-motion="full"]) .hatgNode[data-status="running"]::before,

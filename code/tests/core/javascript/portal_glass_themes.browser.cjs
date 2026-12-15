@@ -50,6 +50,14 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       assert.equal(await option(mode).getAttribute('aria-checked'), 'true');
       assert.equal(await page.evaluate(() => PortalTheme.mode()), mode);
     };
+    for (const oldMode of ['fire', 'forest']) {
+      assert.equal(await option(oldMode).count(), 0);
+      await page.evaluate(mode => localStorage.setItem(PortalCompatibility.identifier('theme'), mode), oldMode);
+      await page.reload();
+      assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'auto');
+      await bootstrap();
+      assert.equal(await option('auto').getAttribute('aria-checked'), 'true');
+    }
     await choose('liquid-glass');
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'liquid-glass');
@@ -62,7 +70,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme), 'light');
     await bootstrap();
     await choose('sea-glass');
-    assert.match(await toggle.innerText(), /海蓝玻璃/);
+    assert.match(await toggle.innerText(), /海青玻璃/);
     assert.equal(await toggle.locator('svg').count(), 1);
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'sea-glass');

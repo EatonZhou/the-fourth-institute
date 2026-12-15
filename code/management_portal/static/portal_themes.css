@@ -122,33 +122,6 @@ html:root[data-portal-theme="dark"] {
   --shadow-hover: 0 28px 70px rgba(0, 0, 0, .34);
 }
 
-html:root[data-portal-theme="fire"] {
-  color-scheme: dark;
-  --bg: radial-gradient(ellipse at 20% 18%, rgba(122, 18, 8, .24), transparent 34%), radial-gradient(ellipse at 82% 16%, rgba(116, 18, 78, .18), transparent 30%), linear-gradient(145deg, #150207, #24040b 42%, #140318 72%, #07020a);
-  --panel: rgba(42, 5, 7, .95);
-  --panel-2: rgba(60, 8, 11, .96);
-  --panel-3: rgba(82, 14, 12, .97);
-  --text: rgba(255, 248, 236, .99);
-  --muted: #ffc0a3;
-  --border: rgba(255, 180, 61, .66);
-  --chip: rgba(255, 155, 32, .24);
-  --accent: #ff3d00;
-  --accent-2: #ffe066;
-  --on-accent: #1f0800;
-  --danger: #ff1f62;
-  --on-danger: #26000b;
-  --bad: #ff2e63;
-  --warn: #ffc400;
-  --warning: #ffc400;
-  --ok: #9cff57;
-  --good: #9cff57;
-  --success: #9cff57;
-  --header-bg: rgba(35, 4, 9, .92);
-  --modal-overlay: rgba(26, 0, 0, .80);
-  --shadow: 0 24px 68px rgba(80, 8, 14, .50), 0 0 30px rgba(255, 80, 0, .12);
-  --shadow-hover: 0 28px 80px rgba(255, 73, 0, .30), 0 0 24px rgba(255, 196, 0, .14);
-}
-
 html:root[data-portal-theme="mist-glass"] {
   color-scheme: light;
   --bg: radial-gradient(ellipse at 12% 0%, #fff, transparent 62%), linear-gradient(135deg, #f4f5f6, #e5e9ee);
@@ -183,16 +156,16 @@ html:root[data-portal-theme="mist-glass"] {
 
 html:root[data-portal-theme="sea-glass"] {
   color-scheme: light;
-  --bg: radial-gradient(ellipse at 12% 0%, #ddfcf6, transparent 60%), linear-gradient(135deg, #b9dfed, #b9d2f4);
-  --panel: #eaf6fd;
-  --panel-2: #d7ebf8;
-  --panel-3: #bfdfee;
-  --text: #102f46;
-  --muted: #42647c;
-  --border: rgba(48, 104, 140, .23);
-  --chip: #d5edf8;
-  --accent: #006886;
-  --accent-2: #00586d;
+  --bg: radial-gradient(ellipse at 12% 0%, #e5fcf1, transparent 60%), linear-gradient(135deg, #a9dfcc, #76b8b1);
+  --panel: #e7f6ef;
+  --panel-2: #d0ece2;
+  --panel-3: #b1dacf;
+  --text: #0d302a;
+  --muted: #395f58;
+  --border: rgba(14, 85, 69, .22);
+  --chip: #c9e9df;
+  --accent: #065b4c;
+  --accent-2: #004b42;
   --on-accent: #fff;
   --danger: #ad2540;
   --on-danger: #fff;
@@ -202,18 +175,18 @@ html:root[data-portal-theme="sea-glass"] {
   --ok: #106848;
   --good: var(--ok);
   --success: var(--ok);
-  --header-bg: rgba(226, 246, 255, .85);
-  --modal-overlay: rgba(51, 115, 159, .14);
-  --shadow: 0 4px 14px #154d7414, 0 20px 58px #184e782b;
-  --shadow-hover: 0 6px 18px #154d741a, 0 24px 62px #184e7833;
-  --nav-selected: rgba(90, 222, 207, .25);
-  --glass-surface: radial-gradient(ellipse at top left, #d7fffa99, transparent 62%),
-    linear-gradient(130deg, #daf3fada, #c4def9da 70%, #bcd3f9d9);
-  --glass-rim: rgba(255, 255, 255, .86);
-  --glass-inset: rgba(27, 98, 142, .11);
-  --glass-raised: rgba(233, 249, 255, .46);
-  --glass-depth: rgba(22, 74, 113, .14);
-  --composer-glass: linear-gradient(120deg, #d3faf88f, #c0dffba8);
+  --header-bg: rgba(223, 246, 236, .85);
+  --modal-overlay: rgba(6, 60, 52, .18);
+  --shadow: 0 4px 14px #063d3314, 0 20px 58px #0c483f2b;
+  --shadow-hover: 0 6px 18px #063d331a, 0 24px 62px #0c483f33;
+  --nav-selected: rgba(14, 135, 111, .17);
+  --glass-surface: radial-gradient(ellipse at top left, #ebfff2aa, transparent 62%),
+    linear-gradient(130deg, #d5f5e5da, #bce4d9da 68%, #9ed2ccd9);
+  --glass-rim: rgba(245, 255, 249, .86);
+  --glass-inset: rgba(8, 86, 72, .11);
+  --glass-raised: rgba(235, 255, 246, .48);
+  --glass-depth: rgba(7, 65, 55, .14);
+  --composer-glass: linear-gradient(120deg, #d6f9e88f, #a4dcd2a8);
 }
 
 html:root[data-portal-theme="deepsea"] {
@@ -247,33 +220,6 @@ html:root[data-portal-theme="deepsea"] {
   --glass-raised: rgba(121, 181, 210, .13);
   --glass-depth: rgba(0, 7, 18, .24);
   --composer-glass: linear-gradient(135deg, #143e4dc9, #0e2038c9);
-}
-
-html:root[data-portal-theme="forest"] {
-  color-scheme: dark;
-  --bg: radial-gradient(ellipse at 18% 12%, rgba(95, 146, 72, .20), transparent 34%), radial-gradient(ellipse at 82% 18%, rgba(184, 160, 78, .14), transparent 30%), linear-gradient(145deg, #06140d, #0d2618 45%, #172b17 72%, #080e09);
-  --panel: rgba(10, 31, 20, .96);
-  --panel-2: rgba(14, 43, 27, .97);
-  --panel-3: rgba(24, 56, 34, .98);
-  --text: rgba(242, 250, 230, .98);
-  --muted: #b8cda8;
-  --border: rgba(151, 198, 112, .42);
-  --chip: rgba(143, 194, 95, .18);
-  --accent: #9bd66f;
-  --accent-2: #e0c46a;
-  --on-accent: #10200f;
-  --danger: #ff8f87;
-  --on-danger: #280805;
-  --bad: #ff8f87;
-  --warn: #e0c46a;
-  --warning: #e0c46a;
-  --ok: #79e287;
-  --good: #79e287;
-  --success: #79e287;
-  --header-bg: rgba(7, 22, 14, .94);
-  --modal-overlay: rgba(3, 10, 6, .76);
-  --shadow: 0 24px 68px rgba(0, 10, 4, .48), 0 0 28px rgba(142, 196, 94, .10);
-  --shadow-hover: 0 28px 78px rgba(95, 146, 72, .22), 0 0 22px rgba(224, 196, 106, .12);
 }
 
 html:root[data-portal-theme="scifi"] {
