@@ -220,6 +220,12 @@ def _external_source(room_id, author, text):
             return source
 
 
+def _source_excerpt(source):
+    if source.get("kind") == "resident":
+        return source["body"]
+    return source["sender"] + " · " + source["body"]
+
+
 def _last_display(room):
     last = dict(room.get("last_message") or {})
     if str(last.get("preview", "")).startswith("\x60\x60\x60"):
@@ -228,7 +234,7 @@ def _last_display(room):
             source = _external_source(room["chatroom_id"], last["author_id"], _message_text(stored))
             if source:
                 last["author_id"] = source["name"]
-                last["preview"] = " ".join((source["sender"] + " · " + source["body"]).split())[:120]
+                last["preview"] = " ".join(_source_excerpt(source).split())[:120]
     return last
 
 
@@ -803,7 +809,7 @@ def _project_messages(chatroom_id, viewer, messages):
                 origin = _external_source(chatroom_id, source.get("author_id"), _message_text(source))
                 if origin:
                     message["quote"] = dict(message["quote"], author_id=origin["name"],
-                                            text=(origin["sender"] + " · " + origin["body"])[:1000])
+                                            text=_source_excerpt(origin)[:1000])
         if not message.get("retracted_at"):
             origin = _external_source(chatroom_id, message.get("author_id"), _message_text(message))
             if origin:

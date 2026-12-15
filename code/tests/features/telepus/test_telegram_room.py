@@ -89,6 +89,30 @@ def test_round_trip(lineage, telepus_schema, monkeypatch):
     assert history_at("2100-01-01T00:00:00Z") == public
 
 
+def test_duty_display_is_not_the_telegram_sender(lineage, telepus_schema, monkeypatch):
+    room = backend.create_chatroom(ALICE, [BOB])["chatroom_id"]
+    cfg = configure(monkeypatch, room)
+    reply = mirror.quote(CHAT, None, "Portal 值守", "公开答复", mid=137, speaker="bot")
+    assert not mirror.external_source(room, BOB, reply)
+    assert not mirror.external_source("chatroom_000000000000", BRIDGE, reply)
+    for nickname in ("Portal 值守", "[137:bot] · Portal 值守", "Telepus · 开源群聊值守"):
+        body = mirror.quote(CHAT, None, nickname, "外部发言", mid=136, speaker="a" * 12)
+        assert mirror.external_source(room, BRIDGE, body)["id"] == f"telegram:{CHAT}"
+    legacy = mirror.quote(CHAT, None, "[137:bot] · Portal 值守", "老记录")
+    assert mirror.external_source(room, BRIDGE, legacy)["id"] == f"telegram:{CHAT}"
+    backend.post_message(BRIDGE, room, text(reply))
+    msg = backend.list_messages(ALICE, room)["messages"][-1]
+    origin = msg["external_source"]
+    assert msg["author_id"] == BRIDGE
+    assert origin["kind"] == "resident" and origin["id"] == cfg["resident"]
+    assert origin["body"] == "公开答复"
+    last = backend.get_chatroom(ALICE, room)["last_message"]
+    assert last["author_id"] == origin["name"] and last["preview"] == "公开答复"
+    backend.post_message(ALICE, room, text("收到"), quote={"message_id": msg["message_id"]})
+    quote = backend.list_messages(BOB, room)["messages"][-1]["quote"]
+    assert quote["author_id"] == origin["name"] and quote["text"] == "公开答复"
+
+
 def test_isolated_history(monkeypatch):
     room = "chatroom_123456789abc"
     cfg = configure(monkeypatch, room)

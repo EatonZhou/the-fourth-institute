@@ -357,6 +357,7 @@ test('external group has its own identity, inert source and body, and no bridge 
   view.room = room('1', { permissions: { can_post: true } });
   const source = { id: 'telegram:-111', name: 'Telegram 群聊', topic: '0', sender: '甲<img>', body: '@alice\n<b>hi</b>' };
   const message = { message_id: 'msg_external', ordinal: 1, author_id: 'resident_111111111111', role: 'user',
+    created_at: '2026-12-15T08:29:51Z',
     external_source: source, content_parts: [{ type: 'text', text: 'fenced source' }] };
   view.mergeMessages([message]); view.apply();
   assert.equal(root.querySelector('.chatroomSource strong').textContent, source.sender);
@@ -368,4 +369,23 @@ test('external group has its own identity, inert source and body, and no bridge 
   await view.messageAction('quote', item);
   assert.equal(view.controller.draftText(), '');
   assert.equal(view.controller.quote().author_id, source.name);
+
+  const resident = { kind: 'resident', id: 'resident_222222222222', name: 'Telepus · 开源群聊值守',
+    topic: '0', sender: '', body: '公开答复 <b>test</b>' };
+  const reply = { ...message, message_id: 'msg_duty', ordinal: 2, external_source: resident,
+    created_at: '2026-12-15T08:30:49Z' };
+  view.mergeMessages([reply]); view.apply();
+  const row = root.querySelector('article[data-message-key="msg_duty"]');
+  assert.equal(row.querySelector('.chatroomSourceBody').textContent, resident.body);
+  assert.equal(row.querySelector('.chatroomSource, .chatroomSourceBody b'), null);
+  assert.equal(row.querySelector('[data-resource-label]')?.dataset.resourceLabel, resident.id);
+  assert.ok(row.querySelector('[data-message-avatar-principal="' + resident.id + '"]'));
+  const duty = view.workspaceMessage(reply);
+  assert.equal(duty.author_id, resident.id);
+  assert.equal(duty.author, resident.name);
+  assert.equal(duty.content, resident.body);
+  await view.messageAction('quote', duty);
+  assert.equal(view.controller.draftText(), '');
+  assert.equal(view.controller.quote().author_id, resident.name);
+  assert.equal(view.controller.quote().text, resident.body);
 });

@@ -104,6 +104,9 @@
         renderMessageBody: item => {
           const source = item.external_source;
           if (!source || item.retracted_at) return null;
+          if (source.kind === "resident") {
+            return '<div class="chatroomSourceBody" data-resource-chip-skip>' + esc(source.body) + '</div>';
+          }
           const topic = source.topic === "0" ? "" : " · " + source.topic;
           return '<div data-resource-chip-skip title="' + esc(source.id + topic) + '">'
             + '<div class="chatroomSource"><small><em>' + esc(source.name + topic) + ' · </em><strong>'
@@ -200,7 +203,10 @@
     }
 
     workspaceMessage(message) {
-      const display = message.retracted_at ? { ...message, quote: undefined, content_parts: [{ type: "text", text: window.PortalI18n.t("这条消息已撤回") }] } : message;
+      let display = message.retracted_at ? { ...message, quote: undefined, content_parts: [{ type: "text", text: window.PortalI18n.t("这条消息已撤回") }] } : message;
+      if (display.external_source?.kind === "resident" && !display.retracted_at) {
+        display = { ...display, content_parts: [{ type: "text", text: display.external_source.body }] };
+      }
       const projected = window.PortalChatWorkspace.residentProtocolMessageToWorkspace(display);
       const authorId = String(display.external_source?.id || message.author_id || "");
       const name = display.external_source?.name || this.authorName(authorId);
@@ -334,7 +340,8 @@
         const author = String(item.author_id || "");
         const id = /^resident_[0-9a-f]{12}$/.test(author) ? author
           : (this.room?.members || []).find(member => sameUser(member, author));
-        if (id && id !== "portal" && !sameUser(id, this.me())) {
+        // Quoting a mirrored public reply must not trigger a separate Resident call.
+        if (!item.external_source && id && id !== "portal" && !sameUser(id, this.me())) {
           const draft = this.controller.draftText();
           // Reuse the displayed mention parser: code, quotes, links and partial
           // usernames are not mentions. The draft retains stable IDs/attachments.
@@ -347,7 +354,9 @@
         return this.controller.setQuote({
           message_id: String(item.message_id),
           author_id: String(item.external_source?.name || item.author_id || "portal"),
-          text: item.external_source ? (item.external_source.sender + " · " + item.external_source.body).slice(0, 1000) : window.PortalChatWorkspace.messageQuoteExcerpt(item),
+          text: item.external_source && item.external_source.kind !== "resident"
+            ? (item.external_source.sender + " · " + item.external_source.body).slice(0, 1000)
+            : window.PortalChatWorkspace.messageQuoteExcerpt(item),
         });
       }
       if (action !== "forward" || !messageText(item)) return false;
