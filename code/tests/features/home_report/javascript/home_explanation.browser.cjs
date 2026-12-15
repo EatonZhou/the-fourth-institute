@@ -421,6 +421,8 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await jumps.last().click();
       assert.ok((await jumps.last().textContent()).endsWith(title));
       await page.evaluate(() => getSelection().removeAllRanges());
+      // The next generation scenario needs a plan, not the fixed long-title video.
+      if (process.argv.length === 2) await setup(planned);
     }
     if (process.argv.includes('--presentation-only')) {
       const subject = manifest('reader-presentation', {...base, quality:'high', title:'The beauty of chaos: two worlds, one rule'});
