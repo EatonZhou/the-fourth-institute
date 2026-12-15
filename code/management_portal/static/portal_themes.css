@@ -347,7 +347,7 @@ html:root[data-portal-theme="moonwalker"] {
 
 html:root[data-portal-theme] body { background: var(--bg) fixed; }
 
-/* Detached floating Mist Glass vertical pill dock (glass rendered on ::before so child flyout panels keep real backdrop blur) */
+/* Detached floating Liquid Glass vertical pill dock (glass rendered on ::before so child flyout panels keep real backdrop blur) */
 html:root[data-portal-theme="mist-glass"] .portalAgentInbox {
   --portal-agent-inbox-panel-gap: 10px;
   right: 12px;

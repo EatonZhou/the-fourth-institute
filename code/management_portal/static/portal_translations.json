@@ -8731,6 +8731,10 @@
     "en": "Linux",
     "zh-CN": "Linux"
   },
+  "Liquid Glass": {
+    "en": "Liquid Glass",
+    "zh-CN": "液态玻璃"
+  },
   "ListPosts": {
     "en": "ListPosts",
     "zh-CN": "ListPosts"
@@ -8962,10 +8966,6 @@
   "Missing server-issued preservation plan": {
     "en": "Missing server-issued preservation plan",
     "zh-CN": "缺少服务器签发的保留计划"
-  },
-  "Mist Glass": {
-    "en": "Mist Glass",
-    "zh-CN": "雾光玻璃"
   },
   "Mode": {
     "en": "Mode",

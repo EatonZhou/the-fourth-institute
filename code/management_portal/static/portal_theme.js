@@ -7,7 +7,7 @@
     deepsea: "Deep Sea",
     scifi: "Sci-Fi",
     moonwalker: "Moon Walker",
-    "mist-glass": "Mist Glass",
+    "mist-glass": "Liquid Glass",
     "sea-glass": "Sea Glass",
   };
   const MODES = Object.keys(MODE_NAMES);
