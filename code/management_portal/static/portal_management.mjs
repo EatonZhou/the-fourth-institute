@@ -16,7 +16,7 @@ export default (function () {
   function panelMarkup() {
     const menu = PortalDetailSurface.menu;
     const tabs = [
-      ["users", "用户"], ["backend", "AI Backend"], ["execution", "执行设置"], ["resource-types", "资源类型"],
+      ["users", "用户"], ["backend", "AI Backend"], ["execution", "执行设置"], ["telepus", "Telepus"], ["resource-types", "资源类型"],
       ["schemes", "权限方案"], ["entries", "权限表项"], ["paths", "数据目录"], ["network", "网络设置"], ["instances", "Portal 实例"],
     ].map(([key, label]) => ({ key, label, id: `portal-management-tab-${key}`, panel: `portal-management-panel-${key}` }));
     const layout = menu.layout({
@@ -99,15 +99,6 @@ export default (function () {
         </div>
         <div class="managementExecutionGroup">
           <h3>服务与自动化</h3>
-          <div data-management-telepus>
-            <label class="settingsPreferenceRow">
-              <span class="settingsPreferenceCopy"><strong>Telepus</strong>
-                <small>连接 Telegram、微信与 Portal。关闭后停止 Telepus 的三个服务并取消开机自启；已有联系人和数据保留。</small>
-              </span>
-              <input type="checkbox" role="switch" data-telepus-enabled disabled />
-            </label>
-            <p data-telepus-status role="status"></p>
-          </div>
           <div data-management-wall-scheduling>
             <strong>WALL 定时任务</strong>
             <p data-wall-scheduling-status role="status"></p>
@@ -352,7 +343,7 @@ export default (function () {
   //     free space and moving an area
   //   portal_management_execution.mjs  the execution settings: reading them
   //     when the tab opens and saving an input when it changes
-  //   portal_management_services.mjs  Telepus, WALL scheduling and the
+  //   portal_management_services.mjs  WALL scheduling and the
   //     feature switches
   //   portal_management_permission_system.mjs  the scheme in use and scheme activation
   //   portal_management_guards.mjs  form baselines, the account dialogs, user
@@ -403,12 +394,12 @@ export default (function () {
     } = PortalManagementExecution.createExecution({
       allows, executionSection, me, panelState,
       readFeatureSwitches: (...args) => readFeatureSwitches(...args), readSchemes: (...args) => readSchemes(...args),
-      readTelepus: (...args) => readTelepus(...args), readWallScheduling: (...args) => readWallScheduling(...args),
+      readWallScheduling: (...args) => readWallScheduling(...args),
       root,
       showReadNote: (...args) => showReadNote(...args),
     });
     const {
-      readFeatureSwitches, readTelepus, readWallScheduling,
+      readFeatureSwitches, readWallScheduling,
     } = PortalManagementServices.createServices({
       allows, executionSection, included, panelState, portalAdmin,
     });

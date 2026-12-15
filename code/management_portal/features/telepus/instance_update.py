@@ -1,5 +1,6 @@
 """Bridge requirements are derived from instance bindings, not source accounts."""
 from .router_store import RouterStore
+from . import configuration as config
 from .weixin_store import WeixinStore
 from .runtime import WEIXIN_COMPONENTS, COMPONENTS
 from management_common import instance_services
@@ -15,10 +16,25 @@ def update(instance, phase, plan):
     with database().read() as connection:
         if contacts(connection):
             wanted.update(COMPONENTS[:2])
+    state = config.snapshot(instance)
+    group = config.groups(instance, state)
+    if group.get('group_ids'):
+        wanted.update(COMPONENTS[:2])
+    for channel, component in zip(('telegram', 'weixin'), COMPONENTS[1:]):
+        if state.get(channel) is False:
+            wanted.discard(component)
+        elif state.get(channel):
+            wanted.add(component)
+    wanted = (wanted | {COMPONENTS[0]}) if wanted.intersection(COMPONENTS[1:]) else set()
     registered = set(instance_services.components(instance))
     control = instance_services.controller(instance)
     missing = sorted(wanted - registered)
     blocked = []
+    rooms = list((group.get('chatrooms') or {}).values())
+    if len(set(rooms)) != len(rooms):
+        blocked.append({'component': COMPONENTS[1], 'error': 'duplicate_telegram_room_binding'})
+    if group.get('bot_id') and group['bot_id'] != state.get('identity', {}).get('bot_id', group['bot_id']):
+        blocked.append({'component': COMPONENTS[1], 'error': 'telegram_bot_identity_conflict'})
     prerequisites = ('nats', 'resource', 'execution', 'society')
     active = {c for c in prerequisites if c in registered and
               control.status(instance_services.unit_name(instance, c))['active'] == 'active'}

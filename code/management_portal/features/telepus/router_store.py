@@ -222,10 +222,12 @@ class RouterStore:
 
     def watched_chats(self, limit: int = 100, channel: str = "telegram") -> list[dict[str, Any]]:
         self.init_schema()
+        from .configuration import prefix
+        scope = prefix() if channel == "telegram" else ""
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM chat_state WHERE watch_resident_id != '' AND channel=? ORDER BY updated_at DESC LIMIT ?",
-                (channel, int(limit)),
+                "SELECT * FROM chat_state WHERE watch_resident_id != '' AND channel=? AND chat_id LIKE ? ORDER BY updated_at DESC LIMIT ?",
+                (channel, scope + "%", int(limit)),
             ).fetchall()
         return [self._chat(row, row["chat_id"]) for row in rows]
 
@@ -437,6 +439,12 @@ class RouterStore:
         logging.getLogger(__name__).info("Telepus event %s", event_type)
 
     def mark_update_processed(self, update_id: int) -> bool:
+        from .configuration import prefix
+        import hashlib
+        scope = prefix()
+        if scope:
+            # Legacy Telegram update IDs are positive. Keep those rows untouched.
+            update_id = -1 - (int.from_bytes(hashlib.sha256(f"{scope}{update_id}".encode()).digest()[:8], "big") >> 1)
         self.init_schema()
         with self.connect() as conn:
             cur = conn.execute(

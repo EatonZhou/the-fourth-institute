@@ -649,6 +649,9 @@ class WeixinAdapter:
 
 
 def deliver(task_id, payload):
+    from .configuration import permitted
+    if not permitted("weixin"):
+        return 60
     adapter = WeixinAdapter()
     job = current_attempt()
     if job:

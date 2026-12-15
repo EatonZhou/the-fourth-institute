@@ -373,3 +373,24 @@ def test_independent_update_job_uses_updater_and_records_terminal_state(tmp_path
     if not fails:
         assert record['update_id'] == 'verified-update'
     assert manager.operation(instance.root)['status'] == record['status']
+
+
+def test_group_only_recovery_keeps_admin_stop(rig, monkeypatch):
+    from contextlib import nullcontext
+    from management_portal.features.telepus import instance_update as owner, contacts_store, configuration
+    instance, states, calls, options = rig
+    monkeypatch.setattr(owner, 'RouterStore', lambda: SimpleNamespace(init_schema=lambda: None))
+    monkeypatch.setattr(owner, 'WeixinStore', lambda _: SimpleNamespace(active_actors=lambda: []))
+    monkeypatch.setattr(contacts_store, 'database', lambda: SimpleNamespace(read=lambda: nullcontext(None)))
+    monkeypatch.setattr(contacts_store, 'contacts', lambda _: [])
+    room = 'chatroom_' + '1' * 12
+    group = dict(group_ids=[-75], chatrooms={'-75':room}, speaker_scope='legacy')
+    (instance.root / 'site.json').write_text(json.dumps({'deployment':{'telepus':{'telegram_group_support':group}}}))
+    assert owner.update(instance, 'plan', {})['services'] == sorted(owner.COMPONENTS[:2])
+    configuration.save(instance, dict(telegram=False))
+    for _ in range(2):
+        assert not owner.update(instance, 'plan', {})['services']
+        assert configuration.groups(instance, configuration.snapshot(instance)) == group
+    group['chatrooms']['-76'] = room
+    configuration.save(instance, dict(groups=group))
+    assert owner.update(instance, 'plan', {})['blockers'][0]['error'] == 'duplicate_telegram_room_binding'

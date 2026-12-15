@@ -23,7 +23,12 @@ def binding(chat):
 
 def route(chat, room):
     from .telegram_support import policy, route_key, digest
-    return digest(route_key(policy(chat), chat), room)
+    cfg = policy(chat)
+    if not cfg:
+        return ""
+    if cfg.get("binding_key"):
+        return digest(cfg["bot_id"], chat, room, cfg["bridge"], cfg["binding_key"])
+    return digest(route_key(cfg, chat), room)
 
 
 def label(name):
@@ -54,8 +59,8 @@ def external_source(room, author, text):
     if match["modern"]:
         # Only the bridge writes the bot stamp. A Telegram nickname (including
         # one that looks like a stamp) must never select a Resident identity.
-        if re.match(r"^\[[0-9]+:bot\] · ", head):
-            return dict(kind="resident", id=cfg["resident"], name="Telepus · 开源群聊值守",
+        if cfg["resident"] and re.match(r"^\[[0-9]+:bot\] · ", head):
+            return dict(kind="resident", id=cfg["resident"], name=cfg.get("name") or "群聊值守",
                         sender="", topic=match[4], body=match[6])
         head = re.sub(r"^\[[0-9]+:(?:bot|[a-f0-9]{12})\] · ", "", head)
     return dict(id=f"telegram:{chat}", name="Telegram 群聊", sender=label(head),
@@ -112,6 +117,10 @@ def run(task_id, payload):
     if binding(chat) != room or payload["route"] != route(chat, room):
         return TaskFailure("Binding removed")
     cfg = policy(chat)
+    if cfg.get("authorized"):
+        from management_portal import permission_system
+        if not permission_system.allows_elements(cfg["bridge"], [("CreateChatroomMessage", room), ("ListChatroomMessages", room)]):
+            return TaskFailure("Room access revoked")
     try:
         if payload["direction"] == "in":
             PortalClient().call(cfg["bridge"], "CreateChatroomMessage", dict(chatroom_id=room,

@@ -71,6 +71,9 @@ export default (function () {
       ${appearanceMarkup()}
       <div data-settings-package role="tabpanel" aria-label="Package" hidden></div>
       <div data-settings-content role="tabpanel" aria-label="Settings">
+      <details class="settingsSection" data-personal-telepus>
+        <summary>Telepus · 手机助手与提醒</summary><div></div>
+      </details>
       <section aria-label="User avatar" data-settings-avatar></section>
       <section class="menuRow" aria-label="Password">
         <div class="menuRowCopy"><strong>Password</strong><small>Change the password used to sign in to Portal.</small></div>
@@ -220,6 +223,13 @@ export default (function () {
     };
     const noticeBox = root.querySelector("[data-settings-notice]");
     const motionInputs = [...root.querySelectorAll("[data-settings-motion]")];
+    const telepus = root.querySelector("[data-personal-telepus]");
+    telepus.addEventListener("toggle", async () => {
+      if (!telepus.open) return;
+      const node = telepus.querySelector("div");
+      try { await (await import("./portal_telepus.mjs")).personal(node); }
+      catch (error) { node.textContent = error.message; }
+    });
     const passwordOpen = root.querySelector("[data-settings-password-open]");
     const passwordForm = root.querySelector("[data-settings-password-form]");
     const currentPasswordInput = root.querySelector("[data-settings-current-password]");

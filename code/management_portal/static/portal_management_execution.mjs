@@ -9,14 +9,14 @@ export default (function () {
 
   const DEPENDENCIES = Object.freeze([
     "allows", "executionSection", "me", "panelState", "readFeatureSwitches", "readSchemes",
-    "readTelepus", "readWallScheduling", "root", "showReadNote",
+    "readWallScheduling", "root", "showReadNote",
   ]);
 
   function createExecution(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalManagementExecution is missing: ${missing.join(", ")}`);
     const {
-      allows, executionSection, me, panelState, readFeatureSwitches, readSchemes, readTelepus,
+      allows, executionSection, me, panelState, readFeatureSwitches, readSchemes,
       readWallScheduling, root, showReadNote,
     } = dependencies;
 
@@ -52,9 +52,8 @@ export default (function () {
     };
 
     const readExecutionSettings = () => {
-      if (executionRead) { void readTelepus(); void readWallScheduling(); readFeatureSwitches(); return; }
+      if (executionRead) { void readWallScheduling(); readFeatureSwitches(); return; }
       executionRead = true;
-      void readTelepus();
       void readWallScheduling();
       readFeatureSwitches();
       readSchemes();

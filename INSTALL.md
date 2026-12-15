@@ -29,3 +29,9 @@ python3 code/scripts/tfi_release_install.py first-admin --instance my_portal --u
 启动、停止、修改端口、代码更新和退役等完整说明见 [安装器说明](code/INSTALL.md)。
 
 最小种子包含 Portal 正式知识正文与项目目录。可选案例创建元胞自动机研究项目，并提供可离线运行的连续元胞自动机脚本与说明；研究历史、帧、PDF、源站团队、账号、授权与投影构建包均不导入。安装通过当前领域 owner 初始化空库，默认启用权限系统；用户首次注册、配置执行账号后创建自己的团队。`prepare_install.py` 验证并生成安装文件，源正文缺失、变更或夹带未声明文件时停止构建。
+
+## 可选的手机助手和群聊
+
+在包含社区配置功能的主分支构建中，首次安装不会启动 Telepus。管理员打开 **Portal 管理 → Telepus**，选择 Telegram 或微信，按页面指引启用。每位用户在 **个人设置 → Telepus** 绑定本人。无需预建名为 Telepus 的团队或面板。
+
+公开标签 v1.1.0 未包含后续的 Telegram 群聊同步、值守与本站配置入口。使用前请核对所用发行内容。详见 [Telepus 接入、升级与故障恢复](code/INSTALL.md#telepus)。

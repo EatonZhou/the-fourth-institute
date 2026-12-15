@@ -45,6 +45,7 @@ export default (function () {
         entry.target = principalId;
         entry.container.textContent = window.PortalI18n.t("正在加载…");
         entry.promise = Promise.resolve().then(async () => {
+          if (view === "telepus") return (await import("./portal_telepus.mjs")).mount(entry.container);
           if (view === "network") return mountNetwork(entry.container);
           if (view === "instances") return (await import("/static/portal_management_instances.js")).mount(entry.container);
           if (view === "resource-types") return (await import("/static/portal_management_resource_types.js")).mount(entry.container, {me});
@@ -82,7 +83,7 @@ export default (function () {
     };
     const openSection = async ({view = "users", principalId, accountId, createAccount = false, createApi = false} = {}) => {
       if (!entries.has(view)) throw new Error("Unknown Portal Management view.");
-      if (["network", "instances"].includes(view) && !portalAdmin) return false;
+      if (["network", "instances", "telepus"].includes(view) && !portalAdmin) return false;
       if (view === "execution" && root.querySelector('[data-management-tab="execution"]').hidden) return false;
       if (panelState.destroyed || panelState.confirming) return false;
       const current = entries.get(currentView);

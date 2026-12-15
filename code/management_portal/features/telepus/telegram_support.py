@@ -22,11 +22,18 @@ def policy(chat_id):
             or not isinstance(config.get("group_ids"), list)
             or not any(type(i) is int and i == chat_id for i in config["group_ids"])):
         return None
-    if (not all(RESIDENT_ID_RE.fullmatch(str(config.get(k, ""))) for k in ("bridge", "resident"))
-            or config["bridge"] == config["resident"] or not config.get("settings_revision")
+    local = config.get("policies", {}).get(str(chat_id))
+    if local is not None:
+        config = {**config, "resident": "", "settings_revision": "", **local}
+    if (not RESIDENT_ID_RE.fullmatch(str(config.get("bridge", "")))
             or not re.fullmatch(r"[a-zA-Z0-9_]{5,32}", str(config.get("username", "")))
             or type(config.get("bot_id")) is not int or config["bot_id"] <= 0):
         return None
+    if (not RESIDENT_ID_RE.fullmatch(str(config.get("resident", "")))
+            or config["bridge"] == config.get("resident") or not config.get("settings_revision")):
+        if not config.get("chatrooms", {}).get(str(chat_id)):
+            return None
+        return dict(config, resident="", settings_revision="")
     return config
 
 
@@ -48,12 +55,13 @@ def digest(*parts):
 
 
 def route_key(cfg, chat):
-    return digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg["settings_revision"])
+    base = digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg["settings_revision"])
+    return digest(base, cfg["binding_key"]) if cfg.get("binding_key") else base
 
 
 def speaker_key(cfg, chat, user_id):
     # Stable across prompt edits, unlike the policy-pinned queue route.
-    scope = digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg.get("speaker_scope", ""))
+    scope = digest(cfg["bot_id"], chat, cfg.get("speaker_resident", cfg["resident"]), cfg["bridge"], cfg.get("speaker_scope", ""))
     return digest(scope, user_id)
 
 
@@ -86,6 +94,8 @@ def accept(store, update_id, message, *, dry_run):
         with store.transaction() as conn:
             telegram_room.archive(conn.raw, chat, room, message["message_id"], topic,
                                   sender or user.get("username") or "群成员", text, speaker=who[:12])
+    if not cfg["resident"] or (str(chat) in cfg.get("policies", {}) and not room):
+        return ignored
     parent = message.get("reply_to_message") or {}
     reply = (parent.get("from") or {}).get("id") == cfg["bot_id"]
     prefix = "/ask@" + cfg["username"].lower()
@@ -153,6 +163,11 @@ def advance(store, job, client, portal):
     if (not cfg or job["subject"] != route_key(cfg, chat) or job["actor"] != cfg["bridge"]
             or payload.get("room") != telegram_room.binding(chat)):
         return TaskFailure("Support route disabled")
+    if cfg.get("authorized"):
+        from management_portal import permission_system
+        if not permission_system.allows_elements(cfg["bridge"], [("CreateChatroomMessage", payload["room"]),
+                                                                  ("ListChatroomMessages", payload["room"])]):
+            return TaskFailure("Room access revoked")
     target = cfg["resident"]
     mid = "msg_" + job["task_id"]
 
@@ -179,7 +194,7 @@ def advance(store, job, client, portal):
         return TaskFailure("Telegram support identity changed")
     if not answer:
         if not submitted:
-            if not support.submit(call, target, mid, support.prompt(payload["data"]), cfg["settings_revision"]):
+            if not support.submit(call, target, mid, support.prompt(payload["data"], cfg.get("guide")), cfg["settings_revision"]):
                 return TaskFailure("Support resident configuration or receipt mismatch")
             if not mark("submitted"):
                 return 2
@@ -193,19 +208,23 @@ def advance(store, job, client, portal):
                 prior = previous(conn, payload["conversation"], payload["parent"]) if payload.get("parent") else None
             data = dict(payload["data"], history_available=False, previous=prior, history=context)
             next_mid = "msg_" + digest(mid, "history")
-            if not support.submit(call, target, next_mid, support.prompt(data), cfg["settings_revision"]):
+            if not support.submit(call, target, next_mid, support.prompt(data, cfg.get("guide")), cfg["settings_revision"]):
                 return TaskFailure("Support history request rejected")
             mark("history_request")
             return 2
         if not answer:
             answer = "请补充所指的具体问题和必要的脱敏信息。"
+    if submitted and cfg.get("authorized"):
+        snapshot = call("GetResidentTextInputSnapshot", resident_id=target, text="公开答疑配置检查")
+        if not support.safe_snapshot(snapshot, cfg["settings_revision"]):
+            return TaskFailure("Support resident settings changed")
     if (submitted and not correct_bot()) or cfg != policy(chat):
         return TaskFailure("Support route changed")
     params = dict(chat_id=chat, text=answer, link_preview_options=json.dumps({"is_disabled": True}),
                   reply_parameters=json.dumps({"message_id": payload["message_id"],
                                                "allow_sending_without_reply": False}))
     if payload.get("room"):
-        params.update(telegram_room.telegram_text("开源群聊值守", answer))
+        params.update(telegram_room.telegram_text(cfg.get("name") or "群聊值守", answer))
     if payload["topic"] is not None:
         params["message_thread_id"] = payload["topic"]
     if not mark("dispatch_started"):
@@ -224,5 +243,5 @@ def advance(store, job, client, portal):
         receipt["input"] = mid
     with store.transaction() as conn:
         if payload.get("room") and payload["room"] == telegram_room.binding(chat):
-            telegram_room.archive(conn.raw, chat, payload["room"], sent, payload["topic"], "Portal 值守", answer)
+            telegram_room.archive(conn.raw, chat, payload["room"], sent, payload["topic"], cfg.get("name") or "群聊值守", answer)
         outbound.transition(conn, job, state="succeeded", result=receipt)

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from management_common.clock import utc_now_iso as now_iso
 from .router_core import RouterCore
+from .configuration import receiver, permitted, prefix, revision
 from .telegram_adapter import TelegramAdapter
 from .telegram_client import TelegramClient
 
@@ -84,6 +85,7 @@ def run_telegram_handle_update_file(argv: list[str]) -> dict:
     return telegram_adapter().handle_update_file(Path(path), dry_run=not option_bool(argv, "send"))
 
 
+@receiver()
 def run_telegram_poll_once(argv: list[str]) -> dict:
     return telegram_adapter(TelegramClient()).poll_once(
         limit=option_int(argv, "limit", 20), timeout=option_int(argv, "timeout", 0), dry_run=False)
@@ -106,17 +108,20 @@ def register_bot_commands(client: TelegramClient) -> None:
                           "error": f"{type(exc).__name__}: {str(exc)[:300]}"}, ensure_ascii=False), flush=True)
 
 
+@receiver()
 def run_telegram_daemon(argv: list[str]) -> int:
     """Receive Telegram updates until stopped; a pass that received nothing is not logged."""
     max_iterations = option_int(argv, "max_iterations", 0)
     poll_limit = option_int(argv, "poll_limit", 20)
     poll_timeout = option_int(argv, "poll_timeout", 10)
     sleep_seconds = option_int(argv, "sleep_seconds", 1)
+    if not permitted("telegram"):
+        return 0
     client = TelegramClient()
     adapter = telegram_adapter(client)
     register_bot_commands(client)
     index = 0
-    while True:
+    while permitted("telegram"):
         index += 1
         started_at = now_iso()
         try:
@@ -124,8 +129,16 @@ def run_telegram_daemon(argv: list[str]) -> int:
             payload = {"schema": "telepus.telegram.daemon_iteration.v2", "index": index, "started_at": started_at,
                        "finished_at": now_iso(), "status": "success", "poll_updates": result.get("updates", 0)}
         except Exception as exc:
+            problem = "conflict" if "HTTP 409" in str(exc) else "credentials" if "HTTP 401" in str(exc) else "network"
             payload = {"schema": "telepus.telegram.daemon_iteration.v2", "index": index, "started_at": started_at,
-                       "finished_at": now_iso(), "status": "failed", "error": f"{type(exc).__name__}: {str(exc)[:500]}"}
+                       "finished_at": now_iso(), "status": "failed", "error": problem}
+        try:
+            key = prefix() + "telegram_poll"
+            status = payload.get("error", "ok")
+            if adapter.router.store.get_meta(key) != status:
+                adapter.router.store.set_meta(key, status)
+        except Exception:
+            pass
         if payload["status"] != "success" or payload.get("poll_updates"):
             print(json.dumps(payload, ensure_ascii=False), flush=True)
         if max_iterations and index >= max_iterations:
@@ -141,6 +154,7 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
     # WeChat replies must work in an instance with no Telegram bot configured.
     from .telegram_client import TelegramConfigError
     adapter = None
+    loaded_revision = None
     from .weixin_adapter import WeixinAdapter
     from concurrent.futures import ThreadPoolExecutor
     weixin = WeixinAdapter()
@@ -165,6 +179,12 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
             pending = {actor: task for actor, task in pending.items() if not task.done()}
             index += 1
             started_at = now_iso()
+            # Reload credentials on atomic replacement, without depending on
+            # transport internals or keeping an extra copy of a secret.
+            generation = revision()
+            if generation != loaded_revision:
+                adapter = None
+                loaded_revision = generation
             if adapter is None:
                 try:
                     adapter = telegram_adapter(TelegramClient())
@@ -182,7 +202,7 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
                 except Exception as exc:
                     weixin.notifications.diagnostic('', exc)
             try:
-                for actor in weixin.store.active_actors():
+                for actor in weixin.store.active_actors() if permitted("weixin") else ():
                     if actor not in pending or pending[actor].done():
                         pending[actor] = weixin_pool.submit(weixin.refresh, actor)
                 result = adapter.refresh_routes(limit=refresh_limit, dry_run=False) if adapter else {}

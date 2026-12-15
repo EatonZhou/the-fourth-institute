@@ -81,6 +81,7 @@
 - [Resident Conversation、Input、异步接收与回执核对](/r/decision_c524c775e0be)
 - [Mailbox 的收件、队尾追加、失败恢复、阅读状态与置顶](/r/decision_15f7df737ed5)
 - [Chatroom：用户聊天室与 @ Resident 投递](/r/decision_a6bebf4ac283)
+- [Telepus 社区自部署与多渠道配置管理](/r/decision_81e798e52e16)
 - [Telepus 外部消息、联系人映射与 Resident 投递](/r/decision_692a484e9bea)
 - [Telepus：Telegram 连接个人助手门面与按 ID 精准路由](/r/decision_66f5be947b67)
 - [Telepus 微信渠道：扫码绑定个人 ClawBot 接入个人助手门面](/r/decision_e1f177f05e4c)

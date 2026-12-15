@@ -8,6 +8,7 @@ import threading
 
 from management_common.backoff import next_delay
 from .weixin_adapter import WeixinAdapter
+from .configuration import permitted
 
 
 LOGGER = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def main():
                 local.client_factory(account).request('msg/notifystart')
             except Exception as exc:
                 local._failure(actor, exc)
-            while not stopped.is_set():
+            while not stopped.is_set() and permitted("weixin"):
                 account = local.store.account(actor)
                 if not account or account['status'] != 'active' or account['bot_token'] != token:
                     return
@@ -54,7 +55,7 @@ def main():
                 except Exception as exc:
                     LOGGER.warning("Weixin notification stop unavailable (%s)", type(exc).__name__)
 
-    while not stopped.is_set():
+    while not stopped.is_set() and permitted("weixin"):
         workers = {actor: worker for actor, worker in workers.items() if worker.is_alive()}
         for actor in adapter.store.active_actors():
             if actor not in workers or not workers[actor].is_alive():

@@ -560,6 +560,8 @@ modules:
   - management_portal/static/portal_management_permission_system.mjs
   - management_portal/static/portal_management_sections.mjs
   - management_portal/static/portal_management_services.mjs
+  - management_portal/static/portal_telepus_groups.mjs
+  - management_portal/static/portal_telepus.mjs
   - management_portal/static/portal_management_users.mjs
   - management_portal/static/portal_mermaid.mjs
   - management_portal/static/portal_mermaid_realm.mjs
@@ -3330,6 +3332,13 @@ modules:
   - management_portal/features/pulse/tools.py
   - management_portal/features/telepus/__init__.py
   - management_portal/features/telepus/channel.py
+  - management_portal/features/telepus/telegram_support.py
+  - management_portal/features/telepus/telegram_room.py
+  - management_portal/features/telepus/group_support.py
+  - management_portal/features/telepus/setup.py
+  - management_portal/features/telepus/http.py
+  - management_portal/features/telepus/group_setup.py
+  - management_portal/features/telepus/configuration.py
   - management_portal/features/telepus/cli.py
   - management_portal/features/telepus/contacts_store.py
   - management_portal/features/telepus/database_time.py
@@ -7009,6 +7018,8 @@ modules:
   - tests/features/telepus/test_telepus_record_cleanup.py
   - tests/features/telepus/test_telepus_reminder_transport.py
   - tests/features/telepus/test_telepus_runtime.py
+  - tests/features/telepus/test_telegram_room.py
+  - tests/features/telepus/test_telegram_support.py
   - tests/features/telepus/test_telepus_scheduler_lifetime.py
   - tests/features/telepus/test_telepus_waiting.py
   - tests/features/telepus/test_telepus_weixin.py

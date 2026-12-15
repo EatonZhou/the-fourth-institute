@@ -13,6 +13,7 @@ from typing import Any, Callable, Iterable
 
 
 from .runtime import setting
+from . import configuration as config
 
 
 class TelegramConfigError(RuntimeError):
@@ -28,11 +29,13 @@ def _http_error_preview(error: urllib.error.HTTPError) -> str:
 
 def load_bot_token() -> str:
     from management_common.instance.manifest import load
-    path = load().directory('secrets') / 'telepus_telegram_bot.key'
-    try:
-        return path.read_text(encoding='utf-8').strip()
-    except OSError:
-        raise TelegramConfigError('Instance Telegram bot secret is unavailable') from None
+    instance = load()
+    state = config.snapshot(instance)
+    if state.get('telegram') is not False:
+        value = config.token(instance, state)
+        if value:
+            return value
+    raise TelegramConfigError('Instance Telegram bot secret is unavailable')
 
 
 class TelegramClient:
@@ -80,10 +83,10 @@ class TelegramClient:
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                 data = response.read(max(1, int(max_bytes)) + 1)
         except urllib.error.HTTPError as exc:
-            body = _http_error_preview(exc)
-            raise RuntimeError(f"telegram file download failed: HTTP {exc.code}: {body}") from exc
+            body = _http_error_preview(exc).replace(self.token, "[redacted]")
+            raise RuntimeError(f"telegram file download failed: HTTP {exc.code}: {body}") from None
         except urllib.error.URLError as exc:
-            raise RuntimeError(f"telegram file download failed: {exc.reason}") from exc
+            raise RuntimeError(f"telegram file download failed: {type(exc.reason).__name__}") from None
         if len(data) > int(max_bytes):
             raise RuntimeError("telegram file exceeds configured image size limit")
         return data
@@ -98,7 +101,7 @@ class TelegramClient:
         parse_mode: str | None = None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
-            "chat_id": str(chat_id),
+            "chat_id": config.remote_chat(chat_id),
             "text": str(text),
             "disable_web_page_preview": True,
         }
@@ -122,7 +125,7 @@ class TelegramClient:
     ) -> dict[str, Any]:
         return self.call_multipart(
             "sendDocument",
-            {"chat_id": str(chat_id)},
+            {"chat_id": config.remote_chat(chat_id)},
             file_field="document",
             filename=filename,
             file_data=data,
@@ -141,7 +144,7 @@ class TelegramClient:
     ) -> dict[str, Any]:
         return self.call_multipart(
             "sendPhoto",
-            {"chat_id": str(chat_id)},
+            {"chat_id": config.remote_chat(chat_id)},
             file_field="photo",
             filename=filename,
             file_data=data,
@@ -159,7 +162,7 @@ class TelegramClient:
         parse_mode: str | None = None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
-            "chat_id": str(chat_id),
+            "chat_id": config.remote_chat(chat_id),
             "message_id": int(message_id),
             "text": str(text),
             "disable_web_page_preview": True,
@@ -295,16 +298,16 @@ class TelegramClient:
                     timeout=self.upload_timeout_seconds + 5,
                 )
             except subprocess.TimeoutExpired as exc:
-                raise RuntimeError(f"telegram {method} failed: upload timed out") from exc
+                raise RuntimeError(f"telegram {method} failed: upload timed out") from None
         if completed.returncode != 0:
-            error = completed.stderr.decode("utf-8", errors="replace").strip()[:500]
+            error = completed.stderr.decode("utf-8", errors="replace").replace(self.token, "[redacted]").strip()[:500]
             raise RuntimeError(f"telegram {method} failed: curl exit {completed.returncode}: {error}")
         try:
             payload = json.loads(completed.stdout.decode("utf-8", errors="replace"))
         except json.JSONDecodeError as exc:
-            raise RuntimeError(f"telegram {method} returned invalid JSON") from exc
+            raise RuntimeError(f"telegram {method} returned invalid JSON") from None
         if not isinstance(payload, dict) or not payload.get("ok"):
-            raise RuntimeError(f"telegram {method} returned non-ok response: {str(payload)[:1000]}")
+            raise RuntimeError(f"telegram {method} returned non-ok response: {str(payload).replace(self.token, "[redacted]")[:1000]}")
         if progress_callback:
             progress_callback(len(file_data), len(file_data))
         return payload
@@ -341,11 +344,11 @@ class TelegramClient:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
                 raw = response.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
-            body = _http_error_preview(exc)
-            raise RuntimeError(f"telegram {method} failed: HTTP {exc.code}: {body}") from exc
+            body = _http_error_preview(exc).replace(self.token, "[redacted]")
+            raise RuntimeError(f"telegram {method} failed: HTTP {exc.code}: {body}") from None
         except urllib.error.URLError as exc:
-            raise RuntimeError(f"telegram {method} failed: {exc.reason}") from exc
+            raise RuntimeError(f"telegram {method} failed: {type(exc.reason).__name__}") from None
         payload = json.loads(raw)
         if not isinstance(payload, dict) or not payload.get("ok"):
-            raise RuntimeError(f"telegram {method} returned non-ok response: {str(payload)[:1000]}")
+            raise RuntimeError(f"telegram {method} returned non-ok response: {str(payload).replace(self.token, "[redacted]")[:1000]}")
         return payload

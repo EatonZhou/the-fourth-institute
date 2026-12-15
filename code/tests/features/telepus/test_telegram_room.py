@@ -218,3 +218,58 @@ def test_final_answer_with_provider_artifact():
     assert group_support.observe(call, "duty", "q") == (group_support.RETRY, None)
     parts[-1] = {"type": "tool_call"}
     assert group_support.observe(call, "duty", "q") == (group_support.RETRY, None)
+
+
+def test_site_sync_and_two_local_duties(lineage, telepus_schema, monkeypatch, tmp_path):
+    from tests.support.instance_test_support import select_instance
+    from management_portal.features.telepus import configuration, group_setup
+    from management_portal import permission_system
+    import pytest
+    instance = select_instance(monkeypatch, tmp_path / 'site')
+    first, second = [backend.create_chatroom(ALICE, [BOB])["chatroom_id"] for _ in range(2)]
+    monkeypatch.setattr(permission_system, 'allows_roles', lambda *a: True)
+    monkeypatch.setattr(permission_system, 'allows_elements', lambda *a: True)
+    monkeypatch.setattr(group_setup, 'check_group', lambda *a: {'title': '公开群'})
+    def call(actor, instruction, args, **kw):
+        if instruction == 'GetChatroom':
+            return {'chatroom': backend.get_chatroom(actor, args['chatroom_id'])}
+        if instruction == 'GetResident':
+            return {'resident': {'title': '本站答疑'}}
+        if instruction == 'GetResidentTextInputSnapshot':
+            return dict(backend='provider_api', settings_revision='v1',
+                        settings=dict(prompt_injection=dict(preset='pure'), allow_subagents=False,
+                                      allow_request_permission=False, prompt_context=dict(history=dict(enabled=False))))
+        raise AssertionError(instruction)
+    monkeypatch.setattr(group_setup.isa_client, 'call', call)
+    state = dict(groups=dict(bot_id=81, username='demo_bot'))
+    def bind(chat, room, **fields):
+        group_setup.configure(instance, state, dict(action='bind', chat=chat, room=room, title='公开群',
+                              public=True, bridge=BRIDGE, **fields), ALICE)
+    bind(CHAT, first)
+    before = mirror.route(CHAT, first)
+    bind(CHAT, first)
+    assert before == mirror.route(CHAT, first)
+    assert BRIDGE in next(r for r in backend.resource_records() if r['resource_id'] == first)['members']
+    assert BRIDGE not in backend.get_chatroom(ALICE, first)['members']
+    with pytest.raises(configuration.SetupError):
+        bind(-55, first)
+    adapter = TelegramAdapter(RouterCore(schema=telepus_schema))
+    def send(chat, mid, content):
+        msg = {'chat': {'id': chat, 'type': 'supergroup'}, 'message_id': mid, 'text': content,
+               'from': {'is_bot': False, 'id': 4455}}
+        return adapter.handle_update({'message': msg, 'update_id': mid})['status']
+    assert send(CHAT, 3, '/ask@demo_bot hello') == 'ignored'
+    for i, (chat, room) in enumerate([(CHAT, first), (-55, second)]):
+        target = 'resident_' + str(i + 3) * 12
+        bind(chat, room, resident=target, guide='本群资料' + str(i))
+        assert group.policy(chat)['resident'] == target
+        assert send(chat, 10+i, 'normal') == 'ignored'
+        assert send(chat, 20+i, '/ask@demo_bot hello') == 'support_queued'
+    with adapter.router.store.connect() as c:
+        rows = c.execute(f"SELECT kind,subject FROM {out.table()} WHERE kind IN (?,?)", (out.ROOM,group.KIND)).fetchall()
+        assert sum(row['kind'] == out.ROOM for row in rows) == 5
+        assert len({row['subject'] for row in rows if row['kind'] == group.KIND}) == 2
+    group_setup.configure(instance, state, dict(action='unbind', chat=CHAT), ALICE)
+    assert not group.policy(CHAT) and mirror.binding(-55) == second
+    assert not group_setup.bridge_member(first)
+    assert group_setup.bridge_member(second) == [BRIDGE]

@@ -225,3 +225,16 @@ def test_stale_delete_cannot_remove_a_reassigned_telegram_id(contacts):
     with pytest.raises(OperationError, match="原联系人"):
         telepus.unbind_contact("alice", "123456")
     assert telepus._read_telepus_telegram_user_contacts()["123456"]["portal_actor"] == "bob"
+
+
+def test_site_secret_never_read_for_unauthorized_browser(monkeypatch):
+    from management_portal.features.telepus import http
+    request = SimpleNamespace(headers={'X-Telepus': '1'})
+    monkeypatch.setattr(http.http_auth, '_get_session_username', lambda req: 'bob')
+    monkeypatch.setattr(http.permission_system, 'user_category', lambda actor: 'member')
+    monkeypatch.setattr(http.http_request_body, '_read_bounded_json_object', lambda *a, **k: pytest.fail('read body'))
+    monkeypatch.setattr(http.http_responses, '_serve_json', lambda request, code, payload: code)
+    for caller in ('bob', 'alice', R):
+        assert http.endpoint(http.manage)(request, None, caller) == 403
+    request.headers['Sec-Fetch-Site'] = 'cross-site'
+    assert http.endpoint(http.personal)(request, None, 'bob') == 403

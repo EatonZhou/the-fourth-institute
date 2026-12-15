@@ -184,12 +184,13 @@
         const name = String(watchboardPayload()?.telegram_users?.current_user || "");
         const token = String(user?.telegram_user_id || "");
         const body = window.PortalI18n.html`
+          <p class="paneNote">私聊本站 Bot 可获取本人数字 ID。请勿在此填写 Bot Token。管理员在 Portal 管理 → Telepus 配置站点。</p>
           <div class="watchboardControlRow">
             <span>name</span>
             <span data-telepus-bound-user>${esc(name)}</span>
           </div>
           <div class="watchboardControlRow">
-            <span>telegram id</span>
+            <span>Telegram 用户 ID</span>
             <input type="text" inputmode="numeric" pattern="[0-9]*" data-telepus-user-token autocomplete="off" value="${esc(token)}">
           </div>
           <div class="watchboardMiniActions">
@@ -219,7 +220,7 @@
         if (!residentId || state.telepusUserSaving) return;
         const idToken = String(overlay?.querySelector("[data-telepus-user-token]")?.value || "").trim();
         if (!idToken) {
-          portalUi.toast(window.PortalI18n.t("请填写 Telegram id token。"), "warning");
+          portalUi.toast(window.PortalI18n.t("请填写本人的 Telegram 数字用户 ID。"), "warning");
           return;
         }
         const saveButton = overlay?.querySelector("[data-telepus-user-save]");

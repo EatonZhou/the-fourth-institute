@@ -22,7 +22,7 @@ export default (function () {
 
     const tabs = root.querySelector(".managementTabs");
     const stage = root.querySelector(".managementStage");
-    for (const view of ["users", "backend", "execution", "resource-types", "schemes", "entries", "paths", "network", "instances"]) {
+    for (const view of ["users", "backend", "execution", "telepus", "resource-types", "schemes", "entries", "paths", "network", "instances"]) {
       const pane = document.createElement("section");
       pane.className = "managementView"; pane.dataset.managementView = view;
       pane.setAttribute("role", "tabpanel");
@@ -35,6 +35,7 @@ export default (function () {
       entries.set(view, {pane, container, instance: null, promise: null, target: "", invalidation: null, syncing: false});
     }
     entries.get("users").pane.append(root.querySelector("[data-management-users]"));
+    tabs.querySelector('[data-management-tab="telepus"]').hidden = !portalAdmin;
     const executionSection = root.querySelector("[data-management-execution]");
     entries.get("execution").pane.append(executionSection);
     entries.get("paths").pane.append(root.querySelector("[data-management-paths]"));

@@ -18,51 +18,6 @@ export default (function () {
       allows, executionSection, included, panelState, portalAdmin,
     } = dependencies;
 
-    const telepusSection = executionSection.querySelector("[data-management-telepus]");
-    const telepusToggle = telepusSection.querySelector("[data-telepus-enabled]");
-    const telepusStatus = telepusSection.querySelector("[data-telepus-status]");
-    telepusSection.hidden = !portalAdmin || allows.GetTelepusStatus !== true;
-    const maySwitchTelepus = allows.SetTelepusEnabled === true;
-    let telepusBusy = false;
-    const renderTelepus = status => {
-      telepusToggle.checked = status.enabled === true;
-      telepusToggle.disabled = telepusBusy || !maySwitchTelepus || status.available !== true
-        || (status.missing?.length > 0 && !status.enabled);
-      const incomplete = (status.units || []).filter(unit => !unit.active || !unit.enabled).map(unit => unit.name);
-      telepusStatus.textContent = status.available !== true
-        ? window.PortalI18n.t("Telepus 服务状态不可用：{p0}", {p0: status.error || "systemd"})
-        : status.missing?.length
-          ? window.PortalI18n.t("缺少 Telepus 服务：{p0}。", {p0: status.missing.join("、")})
-          : status.complete ? window.PortalI18n.t("Telepus 已开启，三个服务正在运行。")
-            : status.enabled ? window.PortalI18n.t("Telepus 部分开启；需检查：{p0}。", {p0: incomplete.join("、")})
-              : window.PortalI18n.t("Telepus 已关闭，三个服务已停止并取消开机自启。");
-    };
-    const readTelepus = async () => {
-      if (telepusSection.hidden || panelState.destroyed || telepusBusy) return;
-      try {
-        const result = await window.PortalToolClient.execute("builtin:telepus", "GetTelepusStatus", {});
-        if (!panelState.destroyed) renderTelepus(result.status);
-      } catch (error) {
-        if (!panelState.destroyed) { telepusToggle.disabled = true; telepusStatus.textContent = error.message; }
-      }
-    };
-    telepusToggle.addEventListener("change", async () => {
-      const requested = telepusToggle.checked;
-      telepusBusy = true;
-      telepusToggle.disabled = true;
-      telepusStatus.textContent = window.PortalI18n.t(requested ? "正在启动 Telepus 服务…" : "正在停止 Telepus 服务…");
-      try {
-        const result = await window.PortalToolClient.execute("builtin:telepus", "SetTelepusEnabled", {enabled: requested},
-          {idempotencyKey: `telepus-enabled:${globalThis.PortalUIPrimitives.randomUUID()}`});
-        if (!panelState.destroyed) { telepusBusy = false; renderTelepus(result.status); }
-      } catch (error) {
-        if (!panelState.destroyed) {
-          telepusBusy = false;
-          await readTelepus();
-          telepusStatus.textContent = error.message;
-        }
-      }
-    });
     const wallSchedulingSection = executionSection.querySelector("[data-management-wall-scheduling]");
     const wallSchedulingStatus = wallSchedulingSection.querySelector("[data-wall-scheduling-status]");
     wallSchedulingSection.hidden = !portalAdmin;
@@ -114,7 +69,7 @@ export default (function () {
     const readFeatureSwitches = () => featureSwitches.forEach(read => { void read(); });
 
     return {
-      readFeatureSwitches, readTelepus, readWallScheduling,
+      readFeatureSwitches, readWallScheduling,
     };
   }
 

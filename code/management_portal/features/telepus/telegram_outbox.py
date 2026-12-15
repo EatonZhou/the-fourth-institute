@@ -48,6 +48,9 @@ def send_pending(adapter, task_id):
 
 def _invalid(conn, job):
     payload = job['payload']
+    from .configuration import current_chat, permitted
+    if not permitted('telegram') or not current_chat(payload['chat_id']):
+        return True
     found = conn.execute(
         "SELECT 1 FROM chat_state AS chat JOIN telegram_contacts AS contacts USING (telegram_user_id) "
         "WHERE chat.chat_id=? AND chat.channel='telegram' AND chat.telegram_user_id=? "

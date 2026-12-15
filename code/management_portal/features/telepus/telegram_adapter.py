@@ -15,6 +15,7 @@ from typing import Any
 
 from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore
+from . import configuration as config
 from .telegram_client import TelegramClient
 from .telegram_outbox import TelegramSender, is_telegram_format_error as is_telegram_format_error
 from .telegram_format import markdown_to_telegram_html, split_telegram_text
@@ -44,14 +45,17 @@ class TelegramAdapter(TelegramSender):
         if dry_run:
             raise ValueError("poll_once dry_run still needs Telegram network; use handle_update_file for local tests")
         client = self.client or TelegramClient()
-        offset_raw = self.router.store.get_meta("telegram_update_offset", "")
+        cursor = config.prefix() + "telegram_update_offset"
+        offset_raw = self.router.store.get_meta(cursor, "")
         offset = int(offset_raw) + 1 if offset_raw.isdigit() else None
         updates = client.get_updates(offset=offset, limit=limit, timeout=timeout)
+        if not config.permitted("telegram") or cursor != config.prefix() + "telegram_update_offset":
+            return {"updates": 0, "handled": []}
         handled = [self.handle_update(update, dry_run=False) for update in updates]
         if updates:
             max_update_id = max(int(item.get("update_id") or 0) for item in updates)
             if max_update_id:
-                self.router.store.set_meta("telegram_update_offset", str(max_update_id))
+                self.router.store.set_meta(cursor, str(max_update_id))
         return {"schema": "telepus.telegram.poll_once.v1", "updates": len(updates), "handled": handled}
 
     def refresh_routes(self, *, limit: int = 100, dry_run: bool = False) -> dict[str, Any]:
@@ -60,7 +64,7 @@ class TelegramAdapter(TelegramSender):
         handled = []
         for state in states:
             chat_id = state["chat_id"]
-            if not self._still_acts_as(state):
+            if not config.current_chat(chat_id) or not self._still_acts_as(state):
                 # The contact was removed or rebound; Portal would be read as a deleted or different User.
                 handled.append({"chat_id": chat_id, "status": "unbound"})
                 continue
@@ -128,7 +132,7 @@ class TelegramAdapter(TelegramSender):
     def _handle_message(self, update_id: int, message: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
         chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
         user = message.get("from") if isinstance(message.get("from"), dict) else {}
-        chat_id = str(chat.get("id") or "")
+        chat_id = config.private_chat(chat.get("id"))
         user_id = str(user.get("id") or "")
         message_id = int(message.get("message_id") or 0)
         base_text = self._message_base_text(message)
@@ -159,7 +163,7 @@ class TelegramAdapter(TelegramSender):
         user_id = str(user.get("id") or "")
         message = callback.get("message") if isinstance(callback.get("message"), dict) else {}
         chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
-        chat_id = str(chat.get("id") or "")
+        chat_id = config.private_chat(chat.get("id"))
         actor = self._actor_for_user(user_id)
         if not actor:
             return self._send(chat_id, [{"text": self._unauthorized_text(user_id)}], dry_run=dry_run,
@@ -367,7 +371,7 @@ class TelegramAdapter(TelegramSender):
         return "\n".join([
             "未授权使用 Telepus。",
             f"你的 Telegram 数字 ID 是 `{user_id}`。",
-            "请登录 Portal，在 Telepus → Contacts 绑定本人；或请管理员代为绑定。",
+            "请登录 Portal，在个人设置 → Telepus 绑定本人。",
         ])
 
     # -- Telegram images -----------------------------------------------------------------------

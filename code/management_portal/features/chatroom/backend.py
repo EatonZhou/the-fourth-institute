@@ -297,9 +297,21 @@ def resource_records(*, read_only: bool = False):
     return [_permission_record(room) for room in rooms if room.get("chatroom_id")]
 
 
+def refresh_bridge_permissions(chatroom_id):
+    """Reproject a changed service binding without adding a human mailbox."""
+    with chatroom_store.database().transaction('room:' + chatroom_id) as connection:
+        room = _store().get(chatroom_id, delivery_ids=())
+        if room:
+            _sync_permissions(room, deleted=False, connection=connection)
+
+
 def _permission_record(room):
+    from management_portal.features.registry import contributions
+    members = list(room.get("members") or [])
+    for _, principals in contributions("chatroom.bridge_members"):
+        members.extend(principals(room["chatroom_id"]))
     return {"resource_id": room["chatroom_id"], "resource_type": "chatroom",
-            "created_by": room.get("created_by"), "members": room.get("members") or []}
+            "created_by": room.get("created_by"), "members": members}
 
 
 def _resource_summary(room):
