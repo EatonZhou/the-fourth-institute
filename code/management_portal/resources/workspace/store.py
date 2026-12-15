@@ -19,7 +19,7 @@ from management_common.database.time import decode_times
 from management_common.instance.locations import located_path, stored_location
 from management_common.instance.manifest import AREAS
 from management_common.directory.cleanup_store import get_directory_cleanup_store
-from management_common.directory.paths import location_key
+from management_common.directory.paths import lexical_path, location_key
 
 from ..errors import ResourceVersionConflict
 
@@ -246,19 +246,24 @@ class WorkspaceStore:
             descriptor = self.descriptor(self.rows([workspace_id], connection=connection)[workspace_id])
             permission_system.sync_resource(descriptor, resource_type="workspace", connection=connection)
 
-    def _location(self, connection, absolute):
-        # One target key for this locked decision. Never retain native-case
-        # evidence across calls or trust it as a reservation.
+    def _location(self, connection, absolute, *, exclude=None):
+        # Equal native keys must also agree after folding every component.
+        # Reject unrelated paths without probing their parent directories.
+        # Only the native comparison can establish equality.
         key = location_key(Path(absolute))
-        return next((row for row in connection.execute(
-            f'SELECT workspace_id,path FROM {self.table}').fetchall()
-            if location_key(Path(located_path(row['path']))) == key), None)
+        folded = tuple(part.casefold() for part in key)
+        for row in connection.execute(f'SELECT workspace_id,path FROM {self.table}').fetchall():
+            if row['workspace_id'] == exclude:
+                continue
+            candidate = lexical_path(located_path(row['path']))
+            if tuple(part.casefold() for part in candidate.parts) == folded and location_key(candidate) == key:
+                return row
+        return None
 
     def _require_distinct_location(self, connection, path, workspace_id):
-        key = location_key(Path(path))
-        for row in connection.execute(f'SELECT workspace_id,path FROM {self.table}').fetchall():
-            if row['workspace_id'] != workspace_id and location_key(Path(located_path(row['path']))) == key:
-                raise ValueError('Workspace location already has a different identity: ' + row['workspace_id'])
+        row = self._location(connection, path, exclude=workspace_id)
+        if row is not None:
+            raise ValueError('Workspace location already has a different identity: ' + row['workspace_id'])
 
     def require_owner(self, workspace_id, *, expected_version, expected_owner,
                               expected_path, connection):

@@ -74,7 +74,7 @@ def test_exact_path_observation_does_not_allocate_or_probe_registry(store, tmp_p
 
 
 def test_new_registration_compares_registry_once(store, tmp_path, monkeypatch):
-    """新增路径只做一轮完整身份比较，目标 key 只计算一次。"""
+    """新增路径只计算一次目标身份，不探测无关目录的大小写规则。"""
     from management_portal.resources.workspace import store as module
     for index in range(5):
         store.ensure(f'workspace_{index:012x}', str(tmp_path / f'old-{index}'))
@@ -82,8 +82,7 @@ def test_new_registration_compares_registry_once(store, tmp_path, monkeypatch):
     key = module.location_key
     monkeypatch.setattr(module, 'location_key', lambda path: (calls.append(path), key(path))[1])
     store.for_path(str(tmp_path), new_id=lambda: 'workspace_aaaaaaaaaaaa')
-    assert len(calls) == 6
-    assert calls.count(tmp_path) == 1
+    assert calls == [tmp_path]
 
 
 def test_miss_rechecks_concurrent_registration_under_lock(store, tmp_path, monkeypatch):
