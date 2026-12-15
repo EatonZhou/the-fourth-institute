@@ -72,6 +72,22 @@ def test_round_trip(lineage, telepus_schema, monkeypatch):
     sent=tg.call.call_args.args[1]
     assert sent["chat_id"]==CHAT and BOB in sent["text"] and sent["text"].endswith("您好")
 
+    page = backend.list_messages(ALICE, room)
+    payload = dict(chat_id=CHAT, room=room, topic=None, message_id=124)
+    def history_at(cutoff):
+        return mirror.context(lambda *a, **kw: page, cfg, payload, before=cutoff)
+    assert len(history_at("2000-01-01T00:00:00Z")) == 1
+    public = history_at("2100-01-01T00:00:00Z")
+    assert len(public) == 2 and public[-1].endswith("您好") and BOB in public[-1]
+    payload["topic"] = 9
+    assert not history_at("2100-01-01T00:00:00Z")
+    payload["topic"] = None
+    page["messages"][-1]["retracted_at"] = "now"
+    assert len(history_at("2100-01-01T00:00:00Z")) == 1
+    backend.post_message(BOB, room, text("未发送的内容"))
+    page = backend.list_messages(ALICE, room)
+    assert history_at("2100-01-01T00:00:00Z") == public
+
 
 def test_isolated_history(monkeypatch):
     room = "chatroom_123456789abc"
@@ -139,6 +155,17 @@ def test_bridge_identity_and_entities(monkeypatch):
     assert italic["type"] == "italic" and bold["type"] == "bold"
     assert bold["offset"] == italic["length"] and bold["length"] == 3
     assert params["text"].endswith("\n\n<b>test</b>")
+
+
+def test_speaker_survives_prompt_edits(monkeypatch):
+    cfg = configure(monkeypatch, "chatroom_123456789abc")
+    old = group.digest(group.route_key(cfg, CHAT), 42)
+    cfg["speaker_scope"] = cfg["settings_revision"]
+    cfg["settings_revision"] = "new"
+    assert group.speaker_key(cfg, CHAT, 42) == old
+    assert group.speaker_key(cfg, CHAT, 43) != old
+    assert group.speaker_key(cfg, CHAT - 1, 42) != old
+    assert group.digest(group.route_key(cfg, CHAT), 42) != old
 
 
 def test_site_source_label(monkeypatch):

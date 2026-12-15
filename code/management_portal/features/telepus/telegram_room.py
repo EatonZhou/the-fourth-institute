@@ -131,16 +131,45 @@ def run(task_id, payload):
         return TaskFailure("Telegram send not confirmed")
 
 
-def context(call, cfg, payload):
-    """Only public entries posted by this bridge in this group/topic."""
+def _delivered_posts(messages, room, chat, before):
+    """Only the text actually sent to this Telegram group, never private room drafts."""
+    from .router_store import RouterStore
+    ids = [msg["message_id"] for msg in messages
+           if msg.get("role") == "user" and msg.get("message_id")
+           and not msg.get("retracted_at") and not msg.get("edited_at")]
+    if not ids or not before:
+        return {}
+    with RouterStore().connect() as conn:
+        rows = conn.execute(
+            f"SELECT payload->>'source' AS source, payload->>'text' AS body FROM {outbound.table()} "
+            "WHERE kind=? AND subject=? AND state='succeeded' AND ended_at < ?::timestamptz "
+            "AND payload->>'direction'='out' AND payload->>'chat'=? AND payload->>'room'=? "
+            "AND payload->>'source'=ANY(?::text[]) ORDER BY created_at",
+            (outbound.ROOM, room, before, str(chat), room, ids)).fetchall()
+    posts = {}
+    for row in rows:
+        # The first chunk includes the public author label. Never read a later
+        # Chatroom edit or an unsent part of a split post into the prompt.
+        if row["body"] and not SENSITIVE.search(row["body"]):
+            posts.setdefault(row["source"], ("Portal 群发言 · " + row["body"])[:450])
+    return posts
+
+
+def context(call, cfg, payload, *, before=None):
+    """Read the bound room once, in conversation order, for this public topic."""
     room = binding(payload["chat_id"])
     if not room or room != payload.get("room"):
         return []
     page = call("ListChatroomMessages", chatroom_id=room, limit=60)
     prefix = f"Telegram {payload['chat_id']} · {payload['topic'] or 0} · "
     versioned = prefix.replace("Telegram ", "Telegram/v2 ")
+    # Portal-originated posts go to General, without a message_thread_id.
+    posts = {} if payload["topic"] else _delivered_posts(page["messages"], room, payload["chat_id"], before)
     history = []
     for msg in page["messages"]:
+        if msg.get("message_id") in posts:
+            history.append(posts[msg["message_id"]])
+            continue
         if msg.get("author_id") != cfg["bridge"] or msg.get("retracted_at"):
             continue
         for part in msg.get("content_parts", []):

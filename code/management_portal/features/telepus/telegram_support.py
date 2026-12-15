@@ -51,6 +51,12 @@ def route_key(cfg, chat):
     return digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg["settings_revision"])
 
 
+def speaker_key(cfg, chat, user_id):
+    # Stable across prompt edits, unlike the policy-pinned queue route.
+    scope = digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg.get("speaker_scope", ""))
+    return digest(scope, user_id)
+
+
 def previous(conn, conversation, parent):
     row = conn.execute(
         f"SELECT payload,result_ref FROM {outbound.table()} WHERE kind=? AND state='succeeded' "
@@ -74,7 +80,7 @@ def accept(store, update_id, message, *, dry_run):
     topic = message.get("message_thread_id") if message.get("is_topic_message") else None
     room = telegram_room.binding(chat)
     route = route_key(cfg, chat)
-    who = digest(route, user["id"])
+    who = speaker_key(cfg, chat, user["id"])
     if room and not dry_run:
         sender = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
         with store.transaction() as conn:
@@ -182,7 +188,7 @@ def advance(store, job, client, portal):
             return min(10, 2 + job["attempts"])
         answer, review = result
         if not answer and not followup and payload["data"].get("history_available"):
-            context = telegram_room.context(call, cfg, payload)
+            context = telegram_room.context(call, cfg, payload, before=job.get("created_at"))
             with store.transaction() as conn:
                 prior = previous(conn, payload["conversation"], payload["parent"]) if payload.get("parent") else None
             data = dict(payload["data"], history_available=False, previous=prior, history=context)
