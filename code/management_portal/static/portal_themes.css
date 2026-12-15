@@ -149,31 +149,68 @@ html:root[data-portal-theme="fire"] {
   --shadow-hover: 0 28px 80px rgba(255, 73, 0, .30), 0 0 24px rgba(255, 196, 0, .14);
 }
 
+html:root[data-portal-theme="mist-glass"] {
+  color-scheme: light;
+  --bg: radial-gradient(ellipse at 12% 0%, #fff, transparent 62%), linear-gradient(135deg, #f4f5f6, #e5e9ee);
+  --panel: #fafafa;
+  --panel-2: #f0f1f3;
+  --panel-3: #e5e8ec;
+  --text: #23272c;
+  --muted: #59616b;
+  --border: rgba(49, 61, 75, .18);
+  --chip: #e7eaee;
+  --accent: #465e75;
+  --accent-2: #364c62;
+  --on-accent: #fff;
+  --danger: #b02e40;
+  --on-danger: #fff;
+  --bad: var(--danger);
+  --warn: #885704;
+  --warning: var(--warn);
+  --ok: #277052;
+  --good: var(--ok);
+  --success: var(--ok);
+  --header-bg: rgba(250, 250, 251, .91);
+  --modal-overlay: rgba(56, 65, 76, .16);
+  --shadow: 0 3px 12px #202b3710, 0 18px 54px #202b371c;
+  --shadow-hover: 0 5px 18px #202b3714, 0 20px 56px #202b3726;
+  --glass-surface: linear-gradient(125deg, rgba(255, 255, 255, .89), rgba(241, 244, 247, .83));
+  --glass-rim: rgba(255, 255, 255, .92);
+  --glass-inset: rgba(63, 80, 99, .065);
+  --glass-raised: rgba(255, 255, 255, .54);
+  --glass-depth: rgba(30, 43, 57, .09);
+}
+
 html:root[data-portal-theme="deepsea"] {
   color-scheme: dark;
-  --bg: radial-gradient(circle at 18% 12%, rgba(39, 226, 217, .20), transparent 24%), radial-gradient(circle at 84% 18%, rgba(140, 90, 255, .18), transparent 26%), linear-gradient(145deg, #010814, #021a2a 38%, #032d3f 66%, #07091f);
-  --panel: rgba(3, 19, 35, .94);
-  --panel-2: rgba(5, 32, 52, .95);
-  --panel-3: rgba(8, 48, 72, .96);
-  --text: rgba(230, 253, 255, .98);
-  --muted: #8ccbd0;
-  --border: rgba(92, 224, 224, .38);
-  --chip: rgba(66, 217, 219, .14);
-  --accent: #3ee7e1;
-  --accent-2: #9b7cff;
-  --on-accent: #03161b;
-  --danger: #ff6fae;
-  --on-danger: #260713;
-  --bad: #ff6fae;
-  --warn: #f2d06b;
-  --warning: #f2d06b;
-  --ok: #7dffcf;
-  --good: #7dffcf;
-  --success: #7dffcf;
-  --header-bg: rgba(2, 15, 28, .90);
-  --modal-overlay: rgba(0, 8, 18, .78);
-  --shadow: 0 26px 74px rgba(0, 8, 24, .62), 0 0 34px rgba(62, 231, 225, .12);
-  --shadow-hover: 0 30px 84px rgba(0, 180, 210, .24), 0 0 26px rgba(155, 124, 255, .16);
+  --bg: radial-gradient(ellipse at 12% 0%, #144151, transparent 62%), linear-gradient(145deg, #091d30, #061320);
+  --panel: #0e2536;
+  --panel-2: #143044;
+  --panel-3: #1c4052;
+  --text: #e8f3f7;
+  --muted: #a6bdcc;
+  --border: rgba(154, 205, 220, .21);
+  --chip: #1a3a4b;
+  --accent: #73d6c8;
+  --accent-2: #98d3e8;
+  --on-accent: #07242c;
+  --danger: #ff8996;
+  --on-danger: #310a16;
+  --bad: var(--danger);
+  --warn: #f4ce82;
+  --warning: var(--warn);
+  --ok: #81dbad;
+  --good: var(--ok);
+  --success: var(--ok);
+  --header-bg: rgba(10, 32, 48, .93);
+  --modal-overlay: rgba(2, 12, 23, .48);
+  --shadow: 0 4px 14px #010b1640, 0 24px 64px #010b1666;
+  --shadow-hover: 0 6px 18px #010b164d, 0 28px 72px #010b167a;
+  --glass-surface: linear-gradient(135deg, rgba(20, 59, 73, .91), rgba(12, 35, 54, .94) 58%, rgba(9, 27, 46, .94));
+  --glass-rim: rgba(183, 241, 244, .22);
+  --glass-inset: rgba(2, 14, 30, .46);
+  --glass-raised: rgba(121, 181, 210, .13);
+  --glass-depth: rgba(0, 7, 18, .24);
 }
 
 html:root[data-portal-theme="forest"] {
@@ -2643,6 +2680,118 @@ html[data-portal-motion="reduced"] .portalThemeScene > span { animation: none; }
 
 html:root[data-portal-theme] select { color: var(--text); border-color: var(--border); background-color: var(--panel); }
 html:root[data-portal-theme] select :is(option, optgroup) { color: var(--text); background-color: var(--panel); }
+
+/* Mist Glass and Deep Sea use the same recessed fields and raised actions.
+ * The solid panel stays underneath when transparency is unavailable. */
+html:root:is([data-portal-theme="mist-glass"], [data-portal-theme="deepsea"]) {
+  --portal-control-radius: 10px;
+  --portal-surface-radius: 20px;
+  --portal-shadow-dialog: inset 0 1px var(--glass-rim), var(--shadow);
+  --portal-shadow-popover: var(--shadow);
+  --portal-focus-ring: inset 0 0 0 2px var(--accent);
+  --glass-lift: inset 0 1px var(--glass-rim), 0 2px 5px var(--glass-depth);
+
+  & .portalSiteHeader {
+    background: var(--header-bg);
+  }
+
+  & .portalDetailOverlay,
+  & dialog.portalDetailSurface::backdrop {
+    background: var(--modal-overlay);
+  }
+
+  & .portalDetailSurface:not(.is-media) {
+    background: var(--modal-card-bg);
+    border-color: var(--glass-rim);
+  }
+
+  & .portalDetailSurface:not(.is-media) > .portalDetailHeader {
+    background: transparent;
+  }
+
+  & .nodeSettingsTab:is(.active, [aria-selected="true"]) {
+    color: var(--accent-2);
+    background: var(--nav-selected);
+    box-shadow: inset 0 1px var(--glass-rim);
+  }
+
+  & :is(
+    input:not([type]),
+    input:is([type="text"], [type="search"], [type="password"], [type="email"], [type="url"], [type="tel"], [type="number"], [type="date"], [type="time"], [type="datetime-local"]),
+    textarea, select, .portalSearchField
+  ):where(:not(.monaco-editor *, .xterm *, .cm-editor *, .CodeMirror *, .ace_editor *, .portalSearchField *, .composerInput)) {
+    background-color: var(--glass-inset);
+    border-color: var(--border);
+    border-radius: var(--portal-control-radius);
+    box-shadow: inset 0 1px 3px var(--glass-depth), 0 1px var(--glass-rim);
+    &:focus-within {
+      border-color: var(--accent);
+      box-shadow: var(--portal-focus-ring);
+    }
+  }
+
+  & .portalDetailClose:focus-visible {
+    outline: none;
+    box-shadow: var(--portal-focus-ring);
+  }
+
+  & .portalButton:where(:not([role="switch"], .is-icon, .is-quiet, .is-active, .is-danger, .is-warning,
+      [aria-pressed="true"], [aria-expanded="true"], [data-variant]:not([data-variant="primary"]))) {
+    --portal-button-bg: var(--glass-raised);
+    border-radius: 999px;
+    box-shadow: var(--glass-lift);
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      --portal-button-bg: color-mix(in srgb, var(--glass-raised), var(--panel-3));
+    }
+    &:is(.is-primary, [data-variant="primary"]) {
+      --portal-button-bg: linear-gradient(color-mix(in srgb, var(--accent) 92%, white), var(--accent));
+      --portal-button-border: color-mix(in srgb, var(--accent) 84%, black);
+      --portal-button-color: var(--on-accent);
+      &:hover:not(:disabled, [aria-disabled="true"]) {
+        --portal-button-bg: color-mix(in srgb, var(--accent) 92%, var(--text));
+      }
+    }
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1px var(--panel), inset 0 0 0 3px var(--text);
+    }
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    --modal-card-bg: var(--glass-surface);
+    & :is(.portalDetailSurface:where(:not(.is-media)), .portalThemeMenu, .portalUserMenuPopover, .portalSecondaryNavPopover, .portalWorkbenchMenu) {
+      background: var(--glass-surface);
+      backdrop-filter: blur(26px) saturate(110%);
+    }
+    & .portalSiteHeader {
+      backdrop-filter: blur(18px);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    --modal-card-bg: var(--panel);
+    --glass-surface: var(--panel);
+    --glass-inset: var(--panel-2);
+    --glass-raised: var(--panel);
+    --glass-rim: var(--border);
+    --header-bg: var(--panel);
+    & :is(.portalDetailOverlay, .portalDetailSurface, .portalThemeMenu, .portalUserMenuPopover, .portalSecondaryNavPopover, .portalWorkbenchMenu, .portalSiteHeader),
+    & dialog.portalDetailSurface::backdrop {
+      backdrop-filter: none;
+    }
+  }
+  @media (forced-colors: active) {
+    & :is(.portalButton, .portalDetailClose, input, textarea, select):focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -3px;
+    }
+  }
+}
+
+.portalThemeMenu {
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
 
 .portalThemePicker { position: relative; display: inline-flex; align-items: center; }
 .portalThemeMenu { min-width: 154px; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 9px; background: color-mix(in srgb, var(--panel) 96%, transparent); color: var(--text); box-shadow: var(--shadow); }

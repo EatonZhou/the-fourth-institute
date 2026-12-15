@@ -9,6 +9,7 @@
     forest: "Forest",
     scifi: "Sci-Fi",
     moonwalker: "Moon Walker",
+    "mist-glass": "Mist Glass",
     "liquid-glass": "Liquid Glass",
   };
   const MODES = Object.keys(MODE_NAMES);
@@ -814,9 +815,9 @@
   function paintMode(mode) {
     const next = MODES.includes(mode) ? mode : "auto";
     document.documentElement.dataset.portalTheme = next;
-    document.documentElement.style.colorScheme = next === "light" || next === "liquid-glass"
-      ? "light"
-      : DARK_MODES.has(next) ? "dark" : "light dark";
+    document.documentElement.style.colorScheme = next === "auto"
+      ? "light dark"
+      : DARK_MODES.has(next) ? "dark" : "light";
     return next;
   }
 
