@@ -58,11 +58,15 @@ def external_source(room, author, text):
 
 
 def telegram_text(sender, body):
-    prefix = "Portal · "
+    config = setting("telegram_group_support") or {}
+    source = config.get("source_label") if isinstance(config, dict) else None
+    title = (label(source).strip() if isinstance(source, str) else "") or "Portal"
+    prefix = f"{title} · "
+    offset = len(prefix.encode("utf-16-le")) // 2
     name = label(sender) or "Portal"
     return dict(text=f"{prefix}{name}\n\n{body}", entities=json.dumps([
-        dict(type="italic", offset=0, length=len(prefix)),
-        dict(type="bold", offset=len(prefix), length=len(name.encode("utf-16-le")) // 2),
+        dict(type="italic", offset=0, length=offset),
+        dict(type="bold", offset=offset, length=len(name.encode("utf-16-le")) // 2),
     ]))
 
 

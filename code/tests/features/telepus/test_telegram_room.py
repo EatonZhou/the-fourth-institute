@@ -141,6 +141,19 @@ def test_bridge_identity_and_entities(monkeypatch):
     assert params["text"].endswith("\n\n<b>test</b>")
 
 
+def test_site_source_label(monkeypatch):
+    cfg = configure(monkeypatch, "chatroom_123456789abc")
+    assert mirror.telegram_text("ET", "你好")["text"].startswith("Portal · ET")
+    for title in ("TFI-dirtybase", "测试😀站点"):
+        cfg["source_label"] = title
+        params = mirror.telegram_text("ET", "你好")
+        assert params["text"] == f"{title} · ET\n\n你好"
+        italic, bold = json.loads(params["entities"])
+        raw = params["text"].encode("utf-16-le")
+        assert raw[:italic["length"] * 2].decode("utf-16-le") == title + " · "
+        assert raw[bold["offset"] * 2:][:bold["length"] * 2].decode("utf-16-le") == "ET"
+
+
 def test_final_answer_with_provider_artifact():
     part = dict(type="text", text=json.dumps(dict(kind="answer", answer="安全回答", review=None)))
     parts = [part, dict(type="artifact_reference", name="provider_response.json")]
