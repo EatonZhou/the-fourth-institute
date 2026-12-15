@@ -569,7 +569,7 @@
         const data = await read(target, limits.manifest, key);
         const value = JSON.parse(decode(data.bytes));
         if (!value || !Number.isSafeInteger(value.revision) || value.revision < 1
-          || typeof value.title !== "string" || !value.title.trim() || value.title.length > 300
+          || typeof value.title !== "string" || !value.title.trim()
           || ![value.video, value.video_plan, value.interaction, value.supplement].some(Boolean)) throw new Error(t("解释页内容包格式无效。"));
         manifest = value; root.replaceChildren();
         const header = node("header", null, "homeExplanationHeader");

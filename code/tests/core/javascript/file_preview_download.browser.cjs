@@ -160,6 +160,16 @@ const server = http.createServer((req, res) => {
       return [window.selectionValue?.text === text, window.selectionValue?.address];
     });
     assert.deepEqual(selection, [true, 'article_0123456789a1']);
+    assert.equal(await page.evaluate(() => {
+      const preview = entries[1].root.querySelector('.portalFileDocument');
+      const outside = document.body.appendChild(document.createTextNode('无关面板文字'));
+      window.selectionValue = null;
+      getSelection().setBaseAndExtent(preview.lastChild, 0, outside, outside.length);
+      preview.dispatchEvent(new KeyboardEvent('keyup', {bubbles: true}));
+      getSelection().removeAllRanges();
+      outside.remove();
+      return window.selectionValue === null;
+    }), true, 'a range spanning a different panel cannot be attributed to the file');
     await page.evaluate(async () => { await selectFile(0); window.denied = true; await activeFile.show({address: 'article_0123456789a0'}); });
     assert.equal(await button.getAttribute('href'), null, 'failed authorization removes the previous download target');
     assert.equal(await button.isVisible(), false);

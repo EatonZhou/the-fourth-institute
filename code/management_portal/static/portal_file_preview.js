@@ -107,7 +107,8 @@
     const selection = () => {
       if (!readable()) return;
       const selected = window.getSelection();
-      const text = editor.hidden ? (selected?.anchorNode && body.contains(selected.anchorNode) ? String(selected) : "") : editor.value.slice(editor.selectionStart, editor.selectionEnd);
+      if (editor.hidden && (!body.contains(selected?.anchorNode) || !body.contains(selected?.focusNode))) return;
+      const text = editor.hidden ? String(selected) : editor.value.slice(editor.selectionStart, editor.selectionEnd);
       if (text.trim()) onSelection?.({ address, label: session.snapshot().payload?.title || address, text });
     };
     root.addEventListener("mouseup", selection); root.addEventListener("keyup", selection);

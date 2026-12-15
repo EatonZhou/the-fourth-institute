@@ -9,7 +9,7 @@ from management_portal.features.home_report import revision_actions
 from management_portal.features.home_report.store import ReportStore, revision_number, authored_package_required
 from management_portal.features.home_report.persistent_media import PersistentMedia
 from management_portal.features.home_report.media import MediaStore
-from management_portal.resources.errors import ResourceVersionConflict
+from management_portal.resources.errors import ResourceVersionConflict, resource_error_http_response
 from management_portal.web.http_media_range import plan_media_response
 
 _MEDIA = None
@@ -28,6 +28,8 @@ def _report_endpoint(handler):
     def dispatch(request, parsed, actor):
         try:
             return handler(request, parsed, actor)
+        except ResourceVersionConflict as exc:
+            return http_responses._serve_json(request, *resource_error_http_response(exc))
         except Exception as exc:
             return http_responses._serve_exception_json(request, exc)
 
@@ -52,7 +54,7 @@ def _explanations(request, parsed, actor):
         value = http_request_body._read_bounded_json_object(request, max_bytes=8192)
         result = service.register(value, actor)
     else:
-        query = parse_qs(parsed.query)
+        query = parse_qs(parsed.query, keep_blank_values=True)
         value = {'address': query.get('address', [''])[0]}
         if 'sha256' in query:
             value['sha256'] = query['sha256'][0]

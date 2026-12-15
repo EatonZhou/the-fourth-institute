@@ -883,3 +883,112 @@ def test_recommendation_permission_denial_cannot_become_fallback(monkeypatch):
     monkeypatch.setattr(backend, "_available_recommendation_resident_binding", denied)
     with pytest.raises(PermissionError):
         backend.recommend_residents(actor="limited", query="长查询" * 2000, client=Discovery(), allow_fallback=True)
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_recommendation_submission_receipt_is_required(monkeypatch, capability_binding, rejected):
+    """真实投递适配层会返回待确认或明确拒绝的句柄，两者都没有已受理消息。"""
+    from management_portal.society_service.resident import handoff
+    from management_portal.society_service.workflow import lineage_workflows as workflows
+
+    actor = "test-actor"
+    query = "查找负责发布的成员🧩" * 600
+    capability_binding.update(event_source_id="event_111111111111", effect_id="effect_111111111111")
+    monkeypatch.setattr(handoff, "ensure_invocation_resident", lambda **_: capability_binding)
+    submissions = []
+    before_dispatch = []
+
+    def trigger(self, binding, *, request_id, **kwargs):
+        prepared = self.prepare(binding, request_id=request_id)
+        submissions.append(prepared)
+        store = backend.get_portal_ui_state_store()
+        before_dispatch.append(store.get(actor, backend.RECOMMENDATION_UI_NAMESPACE, backend.RECOMMENDATION_UI_KEY))
+        if rejected:
+            raise workflows.WorkflowFailed(prepared, {"submission_reason": "明确拒绝"})
+        # The caller lost the receipt before even learning the event ID.
+        raise workflows.WorkflowPending(prepared, {"submission_reason": "回执暂不可读"})
+
+    monkeypatch.setattr(workflows.WorkflowBindings, "trigger", trigger)
+    if rejected:
+        result = backend.start_recommendation(actor=actor, query=query, client=Discovery())
+        assert result["status"] == "failed"
+        assert "明确拒绝" in result["error"] and not result["retryable"]
+        assert backend.latest_recommendation(actor=actor)["status"] == "failed"
+    else:
+        with pytest.raises(backend.ResidentDiscoveryUnavailable, match="回执暂不可读"):
+            backend.start_recommendation(actor=actor, query=query, client=Discovery())
+        ready = False
+
+        def resolve(self, handle, *, actor, entry):
+            assert actor == "test-actor" and entry == "web"
+            assert handle["idempotency_key"] == submissions[0]["idempotency_key"]
+            assert handle["request_id"] == submissions[0]["request_id"]
+            assert not handle.get("message_id")
+            if not ready:
+                return workflows.submission_handle(handle)
+            return workflows.submission_handle(handle, state="submitted", message_id="actual-input")
+
+        monkeypatch.setattr(workflows.WorkflowBindings, "resolve", resolve)
+        with pytest.raises(backend.ResidentDiscoveryUnavailable):
+            backend.start_recommendation(actor=actor, query="另一条未提交的草稿", client=Discovery())
+        ready = True
+        result = backend.latest_recommendation(actor=actor)
+        assert result["status"] == "accepted" and result["message_id"] == "actual-input"
+        assert result["query"] == query
+        assert backend.latest_recommendation(actor=actor)["message_id"] == "actual-input"
+    assert len(submissions) == 1
+    saved = before_dispatch[0]["value"]
+    assert saved["status"] == "workflow_pending" and not saved.get("message_id")
+    assert saved["request_id"] == result["request_id"] != submissions[0]["request_id"]
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_candidate_budget_reuses_space_left_by_short_entries(snapshot):
+    """短候选不用的份额足够保留另一个候选的全部主要职责或名称。"""
+    item = Discovery().routing_candidates()["results"][0]
+    long = '发布🧩"\\\n' * 300
+    second = {**item, "resident_id": "resident_bbbbbbbbbbbb", "summary": {}}
+    if snapshot:
+        item.update(title=long)
+        item["summary"].update(current_focus=long * 2)
+        project = backend._candidate_snapshot
+    else:
+        item["summary"].update(primary_ownership=[long], supporting_expertise=[long] * 3)
+        project = backend._compact_candidate
+    candidates = [project(item), project(second)]
+    expected = [project(item), project(second)]
+    if snapshot:
+        expected[0]["summary"]["current_focus"] = ""
+    else:
+        expected[0]["supporting_expertise"] = []
+    assert backend._fit_candidates(candidates, backend._json_size(expected)) == expected
+
+
+def test_candidate_identities_fit_exact_remaining_budget():
+    """先给每条候选留足不可压缩的身份字节，避免误拒绝刚好能容纳的查询。"""
+    item = Discovery().routing_candidates()["results"][0]
+    items = [{**item, "lineage_id": ""}, {**item, "resident_id": "resident_bbbbbbbbbbbb"}]
+    bare = [backend._candidate_snapshot({"resident_id": value["resident_id"], "lineage_id": value["lineage_id"]})
+            for value in items]
+    budget = backend._json_size(bare)
+    assert backend._fit_candidates([backend._candidate_snapshot(value) for value in items], budget) == bare
+    with pytest.raises(backend.RecommendationPayloadTooLarge):
+        backend._fit_candidates([backend._candidate_snapshot(value) for value in items], budget - 1)
+
+
+def test_slow_workflow_observation_cannot_replace_newer_history(monkeypatch):
+    actor = "test-actor"
+    store = backend.get_portal_ui_state_store()
+    key = (actor, backend.RECOMMENDATION_UI_NAMESPACE, backend.RECOMMENDATION_UI_KEY)
+    # A request saved before the separate invocation handle was introduced.
+    store.put(*key, {"status": "workflow_pending", "request_id": "first", "query": "原查询",
+                     "resident_id": "resident_aaaaaaaaaaaa", "event_id": "event1", "trigger_path_id": "path1"})
+    newer = {"status": "completed", "request_id": "second", "query": "另一页的查询", "result": {"recommendations": []}}
+
+    def observe(self, handle, **kwargs):
+        store.put(*key, newer)
+        return {**handle, "message_id": "m1"}
+
+    monkeypatch.setattr(backend.WorkflowBindings, "observe", observe)
+    backend.latest_recommendation(actor=actor)
+    assert backend.latest_recommendation(actor=actor) == newer

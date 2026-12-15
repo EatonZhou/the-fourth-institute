@@ -526,8 +526,11 @@ def test_the_instructions_run_for_members_and_called_residents(lineage, monkeypa
     # ListChatrooms names a registered User.
     monkeypatch.setattr(web_isa, "_access", lambda: SimpleNamespace(user=lambda name: {"configured": name in (ALICE, BOB, DAVE)}))
 
-    created = run("CreateChatroom", {"members": [BOB], "title": "ISA"}, actor=ALICE).raise_for_error()
+    room = {"members": [BOB], "title": "ISA"}
+    created = run("CreateChatroom", room, actor=ALICE, key="chatroom-create:retry").raise_for_error()
     chatroom_id = created["chatroom"]["chatroom_id"]
+    recovered = run("CreateChatroom", room, actor=ALICE, key="chatroom-create:retry").raise_for_error()
+    assert recovered["chatroom"]["chatroom_id"] == chatroom_id
     arguments = {"chatroom_id": chatroom_id, "content_parts": text(f"大家好 @{HELPER}")}
     posted = run("CreateChatroomMessage", arguments, actor=ALICE, key="post-1").raise_for_error()
     replay = run("CreateChatroomMessage", arguments, actor=ALICE, key="post-1").raise_for_error()

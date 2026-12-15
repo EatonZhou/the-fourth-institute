@@ -1,6 +1,7 @@
 """Invoke the persistent-report owners with the authenticated caller."""
 import json
-from management_portal.hatg.contracts import not_found
+from management_portal.hatg.contracts import InstructionError, not_found
+from management_portal.resources.errors import ResourceVersionConflict
 from . import revision_actions, review
 from .persistent_media import PersistentMedia
 from .store import ReportStore
@@ -14,14 +15,19 @@ def page_operation(operation):
     from functools import wraps
 
     @wraps(operation)
-    def authorized(inv, *args):
+    def authorized(inv, receipt=None):
         from management_common.principal.principal_core import actor_principal
         from management_portal.web import page_api_auth
 
         principal = actor_principal(inv.caller)
         page_api_auth.authorize({"type": {"user": "user", "resident": "agent"}.get(principal.kind),
                                  "id": principal.id, "lineage_id": inv.argument("lineage_id")})
-        return operation(inv, *args)
+        try:
+            return operation(inv) if receipt is None else operation(inv, receipt)
+        except ResourceVersionConflict as exc:
+            # A replay reads an already committed revision, even if its source has since changed.
+            raise InstructionError("instruction.version_conflict", str(exc), details=exc.as_dict(),
+                                   commit_state="committed" if receipt is not None else "not_committed") from exc
     return authorized
 
 

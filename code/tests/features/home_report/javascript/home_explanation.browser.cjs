@@ -404,10 +404,13 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
     }
     await setup(planned);
     if (process.argv.includes('--presentation-only') || process.argv.length === 2) {
-      const summary = '文'.repeat(11999) + '🧭末段';
+      const summary = '文'.repeat(16001) + '🧭末段';
+      const heading = '长标题'.repeat(1340) + '🎬结尾';
       const title = '图'.repeat(241) + '末章';
-      await setup(manifest('long', { ...base, summary, video_plan: undefined, video: { ...videoRef,
+      await setup(manifest('long', { ...base, title: heading, summary, video_plan: undefined, video: { ...videoRef,
         chapters: Array.from({length:81}, (_, i) => ({time:i / 100, title: i === 80 ? title : String(i)})) } }));
+      assert.equal(await page.locator('.homeExplanationHeader h1').count(), 1);
+      assert.equal(await page.locator('.homeExplanationHeader h1').textContent(), heading);
       const selected = await page.locator('.homeExplanationSummary').evaluate(el => {
         window.getSelection().selectAllChildren(el);
         el.dispatchEvent(new MouseEvent('mouseup', {bubbles:true}));

@@ -152,6 +152,17 @@ class _RegistrationReader(PackageReader):
             raise ResourceVersionConflict(str(exc)) from exc
 
 
+def validate_for_registration(manifest):
+    """Require the fields used by the explanation viewer only on new registrations."""
+    title, revision = manifest.get('title'), manifest.get('revision')
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError('解释包需要非空标题')
+    if type(revision) is not int or not 1 <= revision <= 2**53 - 1:
+        raise ValueError('解释包需要有效的正整数修订号')
+    if not any(manifest.get(key) for key in ('video', 'video_plan', 'interaction', 'supplement')):
+        raise ValueError('解释包至少需要一项视频、视频计划、交互页面或图文材料')
+
+
 def load(ref, actor, *, service=None):
     if not actor:
         raise PermissionError('解释包登记需要认证主体')
@@ -165,9 +176,8 @@ def load(ref, actor, *, service=None):
         data = media.read(asset, actor, limit=remaining)
         remaining -= len(data)
     manifest = context['manifest']
-    for key, maximum in (('title', 4000), ('summary', 16000)):
-        value = manifest.get(key, '')
-        if not isinstance(value, str) or len(value) > maximum:
-            raise ValueError('解释包标题或摘要无效')
+    # The manifest read already bounds the entire payload, including prose.
+    if not all(isinstance(manifest.get(key, ''), str) for key in ('title', 'summary')):
+        raise ValueError('解释包标题或摘要无效')
     quality(manifest.get('quality'))
     return manifest

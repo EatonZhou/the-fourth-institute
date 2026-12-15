@@ -119,7 +119,7 @@ export default (function () {
       const automatic = !["explicit_read", "mutation", "panel_visible"].includes(reason);
       if (automatic && readBlocked) return;
       if (!automatic) readBlocked = false;
-      if (signal.aborted || state.busy || (!force && (state.editing || state.drag))) return;
+      if (signal.aborted || (state.busy && reason !== "mutation") || (!force && (state.editing || state.drag))) return;
       if (state.request) return state.request;
       const revision = state.revision;
       const request = window.PortalIdentity.userId().then(userId => {
@@ -167,7 +167,7 @@ export default (function () {
         let result;
         if (operation === "create") {
           const userId = await window.PortalIdentity.userId();
-          if (signal.aborted) return false;
+          if (signal.aborted || revision !== state.revision) return false;
           result = await execute("RegisterResource", {resource_type: "mailbox_todo", fields: {...fields, user_id: userId}}, options);
         } else if (operation === "delete") {
           result = await execute("UnregisterResource", {resource_id: resourceId}, options);
@@ -183,7 +183,6 @@ export default (function () {
           state.items = state.items.filter(value => value.todo_id !== item.todo_id).concat(item);
         }
         state.request = null;
-        state.busy = false;
         await refresh(true, "mutation");
         return !signal.aborted && revision === state.revision;
       } catch (reason) {
@@ -236,10 +235,9 @@ export default (function () {
     text.addEventListener("input", validate, { signal });
     form.addEventListener("submit", async event => {
       event.preventDefault(); validate();
-      if (save.disabled || !form.reportValidity() || !(await finishEdit())) return;
-      // A User adds to their own list, named explicitly (user_id is required).
-      const { username = "" } = await window.PortalIdentity.load().catch(() => ({}));
-      const draft = { user_id: username, text: text.value.trim(), date: date.value };
+      if (save.disabled || !form.reportValidity()) return;
+      const draft = { text: text.value.trim(), date: date.value };
+      if (state.editing && !(await finishEdit())) return;
       if (await mutate("create", draft) && text.value.trim() === draft.text && date.value === draft.date) resetForm();
     }, { signal });
     groups.addEventListener("toggle", event => {

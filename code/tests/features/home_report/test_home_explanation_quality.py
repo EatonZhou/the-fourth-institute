@@ -241,6 +241,30 @@ def test_quality_binds_artifacts_and_enforces_authored_visual_policy(rig):
     assert '3Blue1Brown' in policy('medium')['guidance']
 
 
+@pytest.mark.parametrize('endpoint,field', [('media', 'media'), ('reviews', 'review')])
+def test_http_status_by_address_keeps_explicit_digest_and_access_checks(rig, monkeypatch, endpoint, field):
+    from types import SimpleNamespace
+    from urllib.parse import urlencode
+    from management_portal.features.home_report import home_explanation_http as http
+
+    resources, reviews, media, calls, renders, put, package, done = rig
+    ref = put('current.json', {'quality': 'high', 'supplement': put('notes.md', b'Notes')})
+    monkeypatch.setattr(http.http_responses, '_serve_json', lambda request, status, body: (status, body))
+    handler = http._media if endpoint == 'media' else http._reviews
+
+    def status(**params):
+        query = urlencode({'address': ref['address'], **params})
+        return handler(SimpleNamespace(command='GET'), urlparse('/api/home-explanation/' + endpoint + '?' + query), AUTHOR)
+
+    assert status() == (200, {field: None})
+    assert status(**ref) == status()
+    for invalid in ('', '0' * 64):
+        assert status(sha256=invalid)[0] == 400
+    resources.denied.add(AUTHOR)
+    assert status()[0] == 403
+    assert not calls and not renders
+
+
 def test_http_rejection_author_notification_new_version_rereview_and_recovery(rig, monkeypatch):
     from management_portal.features.home_report import home_explanation_http as http
     resources, reviews, media, calls, renders, put, package, done = rig

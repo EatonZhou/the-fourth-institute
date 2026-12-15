@@ -128,6 +128,7 @@
     async function send(payload) {
       if (busy || !writable || articleId !== state.selectedId) return;
       const id = articleId, gen = ++generation; loading = null; busy = true; render(); $('articleCommentSubmit').disabled = true;
+      const draft = pending;
       const args = { article_id: id, ...payload };
       const signature = JSON.stringify(args);
       const key = unconfirmed?.signature === signature ? unconfirmed.key : window.PortalUIPrimitives.randomUUID();
@@ -136,8 +137,14 @@
         const result = await writeInstruction("ApplyArticleCommentAction", args, { idempotencyKey: key });
         if (gen !== generation) return;
         threads = [...threads.filter(t => t.id !== result.thread.id), result.thread].sort((a,b) => a.created_at.localeCompare(b.created_at));
-        if (['create','reply','edit'].includes(payload.action)) cancelCompose();
         status.textContent = '评论已保存';
+        if (draft && pending === draft && payload.action === draft.action) {
+          if (input.value === payload.text) cancelCompose();
+          else {
+            if (draft.action === 'edit') draft.version = result.thread.version;
+            status.textContent = '评论已保存，后续输入仍在草稿中。';
+          }
+        }
       } catch (e) {
         if (gen !== generation) return;
         // A lost response or an unfinished request can already have committed the comment.

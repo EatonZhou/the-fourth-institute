@@ -488,7 +488,7 @@ export default (() => {
     }
 
     // One user picker serves “新建聊天室” and “添加成员”.
-    async function openChatroomUserPicker({ title, confirmLabel, exclude = [], withTitle = false, onConfirm }) {
+    async function openChatroomUserPicker({ title, confirmLabel, exclude = [], withTitle = false, onConfirm, onSaved }) {
       const owner = state.me, request = ++pickerRequest;
       const users = await loadChatroomUsers({ force: true });
       if (owner !== state.me || request !== pickerRequest) return;
@@ -523,6 +523,8 @@ export default (() => {
       const list = overlay.querySelector("[data-chatroom-picker-list]");
       const search = overlay.querySelector("[data-chatroom-picker-search]");
       const confirm = overlay.querySelector("[data-chatroom-picker-confirm]");
+      const titleInput = overlay.querySelector("[data-chatroom-picker-title]");
+      let submitting = false, attempt = null;
       const hint = overlay.querySelector("[data-chatroom-picker-hint]");
       const more = overlay.querySelector("[data-chatroom-picker-more]");
       let matches = [], shown = 0;
@@ -548,14 +550,16 @@ export default (() => {
         appendPage();
       }
       function updateSelection() {
-        confirm.disabled = !withTitle && !selected.size;
+        confirm.disabled = submitting || (!withTitle && !selected.size);
+        if (titleInput) titleInput.disabled = submitting;
+        list.inert = submitting;
         hint.textContent = selected.size
           ? window.PortalI18n.text`已选择 ${selected.size} 位用户`
           : (withTitle ? window.PortalI18n.t("可以先只有自己，之后再添加成员；在消息中输入 @ 选择要召唤的 Resident。") : "");
       };
       list.addEventListener("click", event => {
         const button = event.target.closest("[data-chatroom-picker-item]");
-        if (!button) return;
+        if (submitting || !button) return;
         const id = button.dataset.chatroomPickerItem || "";
         if (selected.has(id)) selected.delete(id);
         else selected.add(id);
@@ -574,19 +578,37 @@ export default (() => {
       });
       overlay.querySelectorAll("[data-chatroom-picker-close]").forEach(button => button.addEventListener("click", close));
       confirm.addEventListener("click", async () => {
-        confirm.disabled = true;
+        if (submitting || owner !== state.me || request !== pickerRequest) return;
+        submitting = true;
+        updateSelection();
+        const members = [...selected], chosenTitle = String(titleInput?.value || "").trim();
+        const signature = JSON.stringify([members, chosenTitle]);
+        if (attempt?.signature !== signature) {
+          attempt = { signature, key: globalThis.PortalUIPrimitives.randomUUID() };
+        }
+        let result;
         try {
-          const chosenTitle = String(overlay.querySelector("[data-chatroom-picker-title]")?.value || "").trim();
-          await onConfirm([...selected], chosenTitle);
-          close();
+          result = await onConfirm(members, chosenTitle, attempt.key);
+        } catch (error) {
+          if (error?.commit_state === "not_committed") attempt = null;
+          submitting = false;
+          updateSelection();
+          window.PortalUI.toast(error.message || String(error), "error");
+          return;
+        }
+        // The write has committed. A later navigation error must not invite another write.
+        const active = overlay.isConnected && owner === state.me && request === pickerRequest;
+        close();
+        if (!active) return;
+        try {
+          await onSaved(result);
         } catch (error) {
           window.PortalUI.toast(error.message || String(error), "error");
-          confirm.disabled = false;
         }
       });
       searchUsers();
       updateSelection();
-      (overlay.querySelector("[data-chatroom-picker-title]") || search).focus();
+      (titleInput || search).focus();
     }
 
     function openCreateChatroomPicker() {
@@ -594,11 +616,11 @@ export default (() => {
         title: window.PortalI18n.t("新建聊天室"),
         confirmLabel: "创建",
         withTitle: true,
-        onConfirm: async (members, title) => {
-          const result = await window.PortalInstructionClient.execute("CreateChatroom", {
-            members,
-            ...(title ? { title } : {}),
-          }, { idempotencyKey: `chatroom-create:${globalThis.PortalUIPrimitives.randomUUID()}` });
+        onConfirm: (members, title, key) => window.PortalInstructionClient.execute("CreateChatroom", {
+          members,
+          ...(title ? { title } : {}),
+        }, { idempotencyKey: `chatroom-create:${key}` }),
+        onSaved: async result => {
           setSideView("chatrooms");
           await loadChatrooms();
           await selectChatroom(result?.chatroom?.chatroom_id);
@@ -639,12 +661,10 @@ export default (() => {
           title: window.PortalI18n.t("添加成员"),
           confirmLabel: "添加",
           exclude: chatroom.members || [],
-          onConfirm: async members => {
-            await window.PortalInstructionClient.execute("UpdateChatroom", {
-              chatroom_id: chatroomId, add_members: members,
-            }, { idempotencyKey: `chatroom-add:${globalThis.PortalUIPrimitives.randomUUID()}` });
-            await afterChatroomChange(chatroomId);
-          },
+          onConfirm: (members, _title, key) => window.PortalInstructionClient.execute("UpdateChatroom", {
+            chatroom_id: chatroomId, add_members: members,
+          }, { idempotencyKey: `chatroom-add:${key}` }),
+          onSaved: () => afterChatroomChange(chatroomId),
         });
       } else if (action === "leave") {
         const ok = await window.PortalUI.confirm({

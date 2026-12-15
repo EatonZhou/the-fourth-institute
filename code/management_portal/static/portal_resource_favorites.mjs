@@ -42,7 +42,7 @@ export default (() => {
     }
   }
 
-  let retryTimer = 0, needsRecovery = false;
+  let retryTimer = 0, needsRecovery = false, refreshAgain = false;
   function rejected(failure) {
     const status = Number(failure?.status || failure?.http_status || 0);
     return (status >= 400 && status < 500 && ![408, 429].includes(status))
@@ -57,6 +57,7 @@ export default (() => {
 
   function refresh(attempt = 0) {
     if (loading) return loading;
+    refreshAgain = false;
     window.clearTimeout(retryTimer);
     const current = ++revision;
     const recover = () => {
@@ -68,7 +69,11 @@ export default (() => {
     };
     loading = window.PortalInstructionClient.execute("ListResourceFavorites").then(payload => {
       if (current !== revision) return false;
-      items = payload.items || []; loaded = true; error = ""; needsRecovery = false;
+      // A missing or partial response cannot confirm an empty collection or a removal.
+      if (!Array.isArray(payload?.items) || payload.items.some(item => typeof item?.address !== "string" || !item.address)) {
+        throw Object.assign(new Error(text("读取失败")), { retryable: true });
+      }
+      items = payload.items; loaded = true; error = ""; needsRecovery = false;
       if (items.some(item => item.status === "unavailable")) recover();
       return true;
     }).catch(failure => {
@@ -81,6 +86,7 @@ export default (() => {
     }).finally(() => {
       if (current !== revision) return;
       loading = null; render();
+      if (refreshAgain && (buttons.size || lists.size)) void refresh();
     });
     syncButtons();
     return loading;
@@ -224,20 +230,25 @@ export default (() => {
   enhancer({ id: "resource-favorite-buttons", selector: "[data-resource-favorite]", attributes: ["data-resource-favorite"], enhance: mountButton, remove: removeButton });
   enhancer({ id: "resource-favorite-lists", selector: "[data-resource-favorites]", enhance: mountList, remove: root => lists.delete(root) });
   const reload = () => { if (buttons.size || lists.size) void refresh(); };
-  channel?.addEventListener("message", reload);
+  function invalidate() {
+    // A read started before this change may return a valid but obsolete snapshot.
+    if (loading) refreshAgain = true;
+    else reload();
+  }
+  channel?.addEventListener("message", invalidate);
   window.addEventListener("focus", reload);
   window.addEventListener("portal:history-restored", reload);
   window.addEventListener("portal:events-ready", event => {
-    if (event.detail?.reconnected || event.detail?.snapshot_required || needsRecovery) reload();
+    if (event.detail?.reconnected || event.detail?.snapshot_required || needsRecovery) invalidate();
   });
   const resume = () => { if (!document.hidden && needsRecovery) reload(); };
   window.addEventListener("online", resume);
   document.addEventListener("visibilitychange", resume);
-  window.addEventListener("portal:user-navigation-changed", reload);
-  window.addEventListener("portal:paper-favorite-changed", () => { channel?.postMessage("changed"); reload(); });
+  window.addEventListener("portal:user-navigation-changed", invalidate);
+  window.addEventListener("portal:paper-favorite-changed", () => { channel?.postMessage("changed"); invalidate(); });
   function resetAccess() {
     window.clearTimeout(retryTimer);
-    needsRecovery = false;
+    refreshAgain = needsRecovery = false;
     identity++; revision++; loading = null; loaded = false; items = []; error = ""; pending.clear(); render(); reload();
   }
   window.addEventListener("portal:identity-changed", resetAccess);

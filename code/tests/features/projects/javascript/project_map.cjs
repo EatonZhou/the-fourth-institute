@@ -195,6 +195,9 @@ const HISTORY = [
     assert.deepEqual((await lastApplied()).changes, [
       { op: 'add_note', direction_id: 'direction_aaaaaaaaaaaa', kind: 'note', text: 'Check the new gripper first' }]);
 
+    await page.waitForFunction(() => document.querySelector('[data-map-reads]').hidden);
+    assert.equal(await page.inputValue('.mapNoteForm input'), '', 'the saved note must not be left ready for resubmission');
+
     // Handing a direction to a team: the map names it and its Leader hears it from the user.
     await page.evaluate(() => map.select('direction_bbbbbbbbbbbb'));
     await page.selectOption('.mapDrawer [data-team-pick]', 'lineage_bbbbbbbbbbbb');
@@ -222,6 +225,23 @@ const HISTORY = [
     await page.click('.mapNoteForm button[type="submit"]');
     await page.waitForFunction(() => f.toasts.some(([, kind]) => kind === 'info'));
     assert.equal(await quickReads(), reads + 1);
+
+    assert.equal(await page.inputValue('.mapNoteForm input'), 'Late note', 'a rejected note remains editable');
+
+    // Only the submitted draft is consumed. A second submit while waiting is ignored.
+    await page.evaluate(() => {
+      f.intercept = name => name === 'ApplyResearchMapChanges'
+        ? new Promise(resolve => { f.finishNote = () => resolve({revision:8}); }) : undefined;
+      const form = document.querySelector('[data-note-form]');
+      form.requestSubmit();
+      form.requestSubmit();
+      form.elements.text.value = 'Next draft';
+    });
+    await page.waitForFunction(() => f.finishNote);
+    await page.evaluate(() => { f.intercept = null; f.finishNote(); });
+    await page.waitForFunction(() => !document.querySelector('[data-note-form] button').disabled);
+    assert.equal(await page.inputValue('.mapNoteForm input'), 'Next draft');
+    assert.equal((await applied()).filter(a => a.changes.some(c => c.text === 'Late note')).length, 2);
 
     // A direction dragged keeps its place.
     await page.click('.mapDrawer [data-close]');

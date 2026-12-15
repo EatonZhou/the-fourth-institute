@@ -63,7 +63,32 @@ export default (() => {
 
     let whichResidentInputWatch = null;
 
-    let whichResidentRetryTimer = 0;
+    const retryTimers = new Map();
+
+    function clearRetry(kind) {
+      if (!retryTimers.has(kind)) return;
+      window.clearTimeout(retryTimers.get(kind));
+      retryTimers.delete(kind);
+    }
+
+    function stopObservation() {
+      clearRetry("watch");
+      clearRetry("result");
+      whichResidentInputWatch?.destroy?.();
+      whichResidentInputWatch = null;
+    }
+
+    function resetRequest() {
+      stopObservation();
+      clearRetry("latest");
+      clearRetry("cancelled");
+    }
+
+    function temporaryReadFailure(error) {
+      const status = Number(error?.status);
+      if ([401, 403, 404, 410].includes(status)) return false;
+      return !status || status >= 500 || [408, 429].includes(status) || error?.retryable === true;
+    }
 
     function whichResidentPanelHtml() {
       const finder = state.whichResident;
@@ -220,10 +245,8 @@ export default (() => {
     async function runWhichResident(query, { recoveryRetry = false } = {}) {
       const clean = String(query || "").trim();
       if (!clean || state.whichResident.busy) return;
-      window.clearTimeout(whichResidentRetryTimer);
-      whichResidentRetryTimer = 0;
-      whichResidentInputWatch?.destroy?.();
-      whichResidentInputWatch = null;
+      resetRequest();
+      const previousId = state.whichResident.requestId || "";
       const requestSeq = Number(state.whichResident.requestSeq || 0) + 1;
       state.whichResident = {
         ...state.whichResident,
@@ -242,12 +265,14 @@ export default (() => {
       };
       persistWhichResidentState({ immediate: true });
       renderAgentList();
+      let awaitingReceipt = true;
       try {
         const started = await residentDiscovery.recommend({
           query: clean,
           limit: 5,
         });
         if (requestSeq !== state.whichResident.requestSeq) return;
+        awaitingReceipt = false;
         // A retry can recover a previously admitted workflow. Its receipt
         // cannot acknowledge a different query now in the composer.
         if (started?.query && started.query !== clean) {
@@ -270,55 +295,57 @@ export default (() => {
         }
       } catch (error) {
         if (requestSeq !== state.whichResident.requestSeq) return;
+        // A lost submission receipt may already have a workflow. Check it by
+        // reading latest, never by issuing another recommendation.
+        const unconfirmed = awaitingReceipt && temporaryReadFailure(error);
         state.whichResident = {
           ...state.whichResident,
-          busy: false,
+          busy: unconfirmed,
           result: null,
           error: error.message || String(error),
-          inputStatus: "failed",
+          inputStatus: unconfirmed ? "unconfirmed" : "failed",
+          previousId,
         };
+        if (unconfirmed) retryLatest(requestSeq);
       }
       persistWhichResidentState({ immediate: true });
       renderAgentList();
-      return state.whichResident.inputStatus !== "failed";
+      return !["failed", "unconfirmed"].includes(state.whichResident.inputStatus);
     }
 
     function stopUnavailableWhichResident(error, requestSeq) {
-      if (![401, 403, 404, 410].includes(Number(error?.status)) || requestSeq !== state.whichResident.requestSeq) return false;
-      window.clearTimeout(whichResidentRetryTimer);
-      whichResidentRetryTimer = 0;
-      whichResidentInputWatch?.destroy?.();
-      whichResidentInputWatch = null;
+      if (temporaryReadFailure(error) || requestSeq !== Number(state.whichResident.requestSeq || 0)) return false;
+      resetRequest();
       state.whichResident = {
         ...state.whichResident,
         busy: false,
         resultLoading: false,
         requestSeq: requestSeq + 1,
         inputStatus: "unavailable",
-        error: `原查询不存在或当前无权读取，已停止自动重试；可修改查询后重新提交：${error.message || String(error)}`,
+        error: `原查询无法读取，已停止自动重试；可修改查询后重新提交：${error.message || String(error)}`,
       };
       persistWhichResidentState({ immediate: true });
       renderAgentList();
       return true;
     }
 
-    function scheduleWhichResidentRetry(requestSeq, retry) {
-      if (whichResidentRetryTimer || requestSeq !== state.whichResident.requestSeq) return;
-      whichResidentRetryTimer = window.setTimeout(() => {
-        whichResidentRetryTimer = 0;
-        if (requestSeq !== state.whichResident.requestSeq || state.whichResident.result) return;
+    function scheduleWhichResidentRetry(kind, requestSeq, retry, delay = 2000) {
+      if (retryTimers.has(kind) || requestSeq !== Number(state.whichResident.requestSeq || 0)) return;
+      retryTimers.set(kind, window.setTimeout(() => {
+        retryTimers.delete(kind);
+        if (requestSeq !== Number(state.whichResident.requestSeq || 0)) return;
         retry();
-      }, 2000);
+      }, delay));
     }
 
-    function retryWhichResidentObservation(requestSeq) {
-      scheduleWhichResidentRetry(requestSeq, () => {
-        bindWhichResidentInputWatch(state.whichResident, requestSeq);
+    function retryLatest(requestSeq, current = () => true) {
+      scheduleWhichResidentRetry("latest", requestSeq, () => {
+        if (current()) void restoreLatestWhichResident(current);
       });
     }
 
     function retryWhichResidentResult(requestSeq) {
-      scheduleWhichResidentRetry(requestSeq, () => {
+      scheduleWhichResidentRetry("result", requestSeq, () => {
         loadWhichResidentResult(requestSeq).catch(() => {});
       });
     }
@@ -327,9 +354,7 @@ export default (() => {
       if (requestSeq !== state.whichResident.requestSeq || Number(state.whichResident.retryCount || 0) >= 1) return false;
       const query = String(state.whichResident.submittedQuery || "").trim();
       if (!query) return false;
-      window.clearTimeout(whichResidentRetryTimer);
-      whichResidentInputWatch?.destroy?.();
-      whichResidentInputWatch = null;
+      resetRequest();
       const retrySeq = requestSeq + 1;
       state.whichResident = {
         ...state.whichResident,
@@ -342,9 +367,8 @@ export default (() => {
       };
       persistWhichResidentState({ immediate: true });
       renderAgentList();
-      whichResidentRetryTimer = window.setTimeout(() => {
-        whichResidentRetryTimer = 0;
-        if (retrySeq !== state.whichResident.requestSeq || state.whichResident.inputStatus !== "retrying") return;
+      scheduleWhichResidentRetry("cancelled", retrySeq, () => {
+        if (state.whichResident.inputStatus !== "retrying") return;
         state.whichResident.busy = false;
         runWhichResident(query, { recoveryRetry: true }).catch(() => {});
       }, 1000);
@@ -355,6 +379,7 @@ export default (() => {
       const finder = state.whichResident;
       if (
         requestSeq !== finder.requestSeq
+        || !finder.busy
         || finder.resultLoading
         || !finder.residentId
         || !finder.messageId
@@ -365,7 +390,7 @@ export default (() => {
           resident_id: finder.residentId,
           message_id: finder.messageId,
         });
-        if (requestSeq !== state.whichResident.requestSeq) return;
+        if (requestSeq !== state.whichResident.requestSeq || !state.whichResident.busy) return;
         const resultStatus = String(payload?.status || "").trim().toLowerCase();
         if (resultStatus === "cancelled" && retryCancelledWhichResident(requestSeq)) return;
         if (["failed", "cancelled", "unavailable", "missing"].includes(resultStatus)) {
@@ -377,14 +402,12 @@ export default (() => {
             inputStatus: resultStatus,
             error: String(payload?.error || payload?.input_state?.error?.message || `Resident 推荐已${resultStatus === "cancelled" ? "取消" : "失败"}`),
           };
-          window.clearTimeout(whichResidentRetryTimer);
-          whichResidentRetryTimer = 0;
-          whichResidentInputWatch?.destroy?.();
-          whichResidentInputWatch = null;
+          stopObservation();
           return;
         }
-        if (payload.status !== "completed" || !payload.result) {
-          retryWhichResidentResult(requestSeq);
+        if (resultStatus !== "completed" || !payload.result) {
+          if (state.whichResident.inputStatus === "completed" || payload?.input_state?.state === "completed"
+              || resultStatus === "completed") retryWhichResidentResult(requestSeq);
           return;
         }
         state.whichResident = {
@@ -396,12 +419,9 @@ export default (() => {
           error: "",
           inputStatus: "completed",
         };
-        window.clearTimeout(whichResidentRetryTimer);
-        whichResidentRetryTimer = 0;
-        whichResidentInputWatch?.destroy?.();
-        whichResidentInputWatch = null;
+        stopObservation();
       } catch (error) {
-        if (requestSeq !== state.whichResident.requestSeq) return;
+        if (requestSeq !== state.whichResident.requestSeq || !state.whichResident.busy) return;
         if (stopUnavailableWhichResident(error, requestSeq)) return;
         state.whichResident = {
           ...state.whichResident,
@@ -424,8 +444,7 @@ export default (() => {
       const residentId = String(handle?.resident_id || state.whichResident.residentId || "").trim();
       const messageId = String(handle?.message_id || state.whichResident.messageId || "").trim();
       if (!residentId || !messageId) throw new Error("Resident 推荐未返回消息身份");
-      window.clearTimeout(whichResidentRetryTimer);
-      whichResidentRetryTimer = 0;
+      clearRetry("watch");
       whichResidentInputWatch?.destroy?.();
       state.whichResident.residentId = residentId;
       state.whichResident.messageId = messageId;
@@ -435,34 +454,32 @@ export default (() => {
         residentId,
         messageId,
         update => {
-          if (requestSeq !== state.whichResident.requestSeq) return;
+          if (requestSeq !== state.whichResident.requestSeq || !state.whichResident.busy) return;
           if (update.type === "error") {
-            if (state.whichResident.result) return;
             if (stopUnavailableWhichResident(update.error, requestSeq)) return;
             state.whichResident.error = `状态读取暂不可用，正在重试：${update.error?.message || String(update.error || "未知错误")}`;
-            retryWhichResidentObservation(requestSeq);
+            scheduleWhichResidentRetry("watch", requestSeq, () => {
+              bindWhichResidentInputWatch(state.whichResident, requestSeq);
+            });
             persistWhichResidentState({ immediate: true });
             renderAgentList();
             return;
           }
           const inputState = update.input_state;
           if (!inputState) return;
+          clearRetry("watch");
           const status = String(inputState.state || "");
           if (status === "cancelled" && retryCancelledWhichResident(requestSeq)) return;
           state.whichResident.inputStatus = status;
           state.whichResident.error = "";
-          state.whichResident.busy = !["failed", "cancelled"].includes(status);
-          if (["failed", "cancelled"].includes(status)) {
-            window.clearTimeout(whichResidentRetryTimer);
-            whichResidentRetryTimer = 0;
+          if (["failed", "cancelled", "missing", "unavailable"].includes(status)) {
+            stopObservation();
             state.whichResident.busy = false;
+            state.whichResident.resultLoading = false;
             state.whichResident.error = String(inputState.error?.message || `Resident 推荐已${status === "cancelled" ? "取消" : "失败"}`);
           } else if (status === "completed") {
-            loadWhichResidentResult(requestSeq).catch(error => {
-              state.whichResident.busy = false;
-              state.whichResident.error = error.message || String(error);
-              renderAgentList();
-            });
+            stopObservation();
+            loadWhichResidentResult(requestSeq).catch(() => {});
           }
           persistWhichResidentState({ immediate: true });
           renderAgentList();
@@ -470,37 +487,55 @@ export default (() => {
         { historyLimit: 1 },
       );
       persistWhichResidentState({ immediate: true });
-      if (state.whichResident.inputStatus === "queued") {
+      if (state.whichResident.inputStatus === "queued" && !retryTimers.has("result")) {
         loadWhichResidentResult(requestSeq).catch(() => {});
       }
     }
 
     async function restoreLatestWhichResident(current = () => true) {
-      if ((state.whichResident.busy && !state.whichResident.messageId)
-        || state.whichResident.inputStatus === "retrying"
-        || (state.whichResident.inputStatus === "cancelled" && state.whichResident.submittedQuery)) return;
+      const unconfirmed = state.whichResident.inputStatus === "unconfirmed";
+      if ((state.whichResident.busy && !state.whichResident.messageId && !unconfirmed && state.whichResident.inputStatus !== "retrying")
+        || retryTimers.has("cancelled")) return;
       // A submission that failed before the server recorded it is newer than anything
       // the server's latest record holds: keep its query and error.
       if (!state.whichResident.requestId && state.whichResident.submittedQuery
         && ["failed", "unavailable"].includes(String(state.whichResident.inputStatus || ""))) return;
       const observedRequestSeq = Number(state.whichResident.requestSeq || 0);
-      const latest = await residentDiscovery.latestRecommendation();
-      if (!current() || observedRequestSeq !== Number(state.whichResident.requestSeq || 0)) return;
+      const isCurrent = () => current() && observedRequestSeq === Number(state.whichResident.requestSeq || 0);
+      clearRetry("latest");
+      let latest;
+      try {
+        latest = await residentDiscovery.latestRecommendation();
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (temporaryReadFailure(error)) {
+          retryLatest(observedRequestSeq, current);
+        } else if (unconfirmed || state.whichResident.inputStatus === "retrying") {
+          stopUnavailableWhichResident(error, observedRequestSeq);
+        }
+        return;
+      }
+      if (!isCurrent()) return;
       // The server records every accepted request, so a different request ID there is
       // newer than the result this page last showed (for example one sent from another tab).
       const latestRequestId = String(latest?.request_id || "");
       const finder = state.whichResident;
       const submittedQuery = String(latest?.query || latest?.result?.query || "");
+      if (unconfirmed && (!latestRequestId || latestRequestId === finder.previousId || submittedQuery !== finder.submittedQuery)) {
+        // The read recovered only older history. Preserve this submission's error and draft.
+        finder.busy = false;
+        finder.inputStatus = "failed";
+        persistWhichResidentState({ immediate: true });
+        renderAgentList();
+        return;
+      }
       // A newer draft belongs to the editor, even when another tab has
       // submitted a different query or this snapshot predates full-text storage.
       const query = finder.query && finder.query !== finder.submittedQuery
         ? finder.query : submittedQuery || finder.query || "";
       const failed = latest?.status === "failed";
       if (failed || (latest?.status === "completed" && latest.result)) {
-        window.clearTimeout(whichResidentRetryTimer);
-        whichResidentRetryTimer = 0;
-        whichResidentInputWatch?.destroy?.();
-        whichResidentInputWatch = null;
+        resetRequest();
         state.whichResident = {
           ...finder,
           query,
@@ -521,7 +556,16 @@ export default (() => {
       }
       const residentId = String(latest?.resident_id || "").trim();
       const messageId = String(latest?.message_id || "").trim();
-      if (!residentId || !messageId) return;
+      if (!residentId || !messageId) {
+        if (finder.inputStatus === "retrying" || unconfirmed) {
+          finder.busy = false;
+          finder.inputStatus = "missing";
+          finder.error = "未找到原推荐请求，已停止自动重试。";
+          persistWhichResidentState({ immediate: true });
+          renderAgentList();
+        }
+        return;
+      }
       if (
         residentId === String(state.whichResident.residentId || "")
         && messageId === String(state.whichResident.messageId || "")
@@ -532,14 +576,19 @@ export default (() => {
           persistWhichResidentState({ immediate: true });
           renderAgentList();
         }
+        if (finder.inputStatus === "retrying" && finder.submittedQuery) {
+          finder.busy = false;
+          await runWhichResident(finder.submittedQuery, { recoveryRetry: true });
+        }
         return;
       }
       const requestSeq = observedRequestSeq + 1;
+      resetRequest();
       state.whichResident = {
         ...state.whichResident,
         query,
         submittedQuery,
-        retryCount: 0,
+        retryCount: unconfirmed ? finder.retryCount : 0,
         requestId: String(latest.request_id || ""),
         busy: true,
         requestSeq,
@@ -644,6 +693,7 @@ export default (() => {
         submitted_query: String(finder.submittedQuery || ""),
         result: compactWhichResidentResult(finder.result),
         request_id: String(finder.requestId || ""),
+        previous_id: finder.inputStatus === "unconfirmed" ? finder.previousId : undefined,
         resident_id: String(finder.residentId || ""),
         message_id: String(finder.messageId || ""),
         details_request_key: String(finder.detailsRequestKey || ""),
@@ -680,6 +730,7 @@ export default (() => {
           && Boolean(restored.resident_id && restored.message_id),
         result: restoredResult,
         requestId: String(restored.request_id || ""),
+        previousId: String(restored.previous_id || ""),
         error: String(restored.error || ""),
         residentId: String(restored.resident_id || ""),
         messageId: String(restored.message_id || ""),
@@ -689,20 +740,18 @@ export default (() => {
         retryCount: Number(restored.retry_count || 0),
         resultLoading: false,
       };
-      if (restoredStatus === "retrying" && state.whichResident.submittedQuery) {
-        // The page closed during the delay, before the one retry was sent.
-        state.whichResident.busy = false;
-        runWhichResident(state.whichResident.submittedQuery, { recoveryRetry: true }).catch(() => {});
+      if (restoredStatus === "unconfirmed") {
+        state.whichResident.busy = true;
         return;
       }
-      if (restoredStatus === "cancelled" && state.whichResident.retryCount < 1 && state.whichResident.submittedQuery) {
-        const requestSeq = Number(state.whichResident.requestSeq || 0) + 1;
-        state.whichResident.requestSeq = requestSeq;
-        window.setTimeout(() => {
-          if (requestSeq === state.whichResident.requestSeq && state.whichResident.inputStatus === "cancelled") {
-            retryCancelledWhichResident(requestSeq);
-          }
-        }, 0);
+      if ((restoredStatus === "retrying" || (restoredStatus === "cancelled" && state.whichResident.retryCount < 1))
+          && state.whichResident.submittedQuery) {
+        // Another tab may already have retried. Wait for the latest receipt
+        // before resuming the one retry of this exact message.
+        state.whichResident.busy = true;
+        state.whichResident.inputStatus = "retrying";
+        state.whichResident.retryCount = 1;
+        return;
       }
       if (state.whichResident.busy) {
         const requestSeq = Number(state.whichResident.requestSeq || 0) + 1;

@@ -48,6 +48,7 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
           if (p.action === 'reply') replyKeys.push(options.idempotencyKey);
           requests.push(name);
           if (fail) throw new Error('offline');
+          if (window.pauseReply && p.action === 'reply') await new Promise(resolve => { window.resumeReply = resolve; });
           let t = threads.find(t => t.id === p.thread_id);
           if (p.action === 'create') {
             t = { id: 't1', anchor: { path: p.path, quote: p.quote, start: p.start, end: p.end, prefix: 'before ', suffix: ' after', line: 1 },
@@ -90,9 +91,14 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await page.click('#articleCommentSubmit');
     await page.waitForFunction(() => document.getElementById('articleCommentStatus').textContent.includes('offline'));
     assert.equal(await page.inputValue('#articleCommentText'), 'reply draft');
-    await page.evaluate(() => { fail = false; });
+    await page.evaluate(() => { fail = false; window.pauseReply = true; });
     await page.click('#articleCommentSubmit');
+    await page.waitForFunction(() => window.resumeReply !== undefined);
+    await page.fill('#articleCommentText', 'next reply');
+    await page.evaluate(() => { window.pauseReply = false; window.resumeReply(); });
     await page.waitForFunction(() => document.querySelectorAll('.articleCommentMessage').length === 2);
+    assert.equal(await page.inputValue('#articleCommentText'), 'next reply');
+    await page.click('#articleCommentCancel');
     await page.getByRole('button', { name: '解决', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('.articleCommentThread'));
     await page.selectOption('#articleCommentFilter', 'resolved');

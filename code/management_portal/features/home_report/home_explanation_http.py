@@ -14,8 +14,9 @@ def _media(request, parsed, actor):
             state = Media().start(body.get('address'), body.get('sha256'), actor, body.get('quality', 'medium'), body.get('previous_review_id'))
             code = 202 if state and state.get('status') == 'generating' else 200
         else:
-            query = parse_qs(parsed.query)
-            state = Media().status(query.get('address', [''])[0], query.get('sha256', [''])[0], actor, query.get('quality', ['medium'])[0])
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            state = Media().status(query.get('address', [''])[0], query.get('sha256', [None])[0],
+                                   actor, query.get('quality', [''])[0] or 'medium')
             code = 200
         return http_responses._serve_json(request, code, {'media': state})
     except Exception as exc:
@@ -64,10 +65,10 @@ def _cancel_media(request, parsed, actor):
 def _reviews(request, parsed, actor):
     try:
         if request.command == 'GET':
-            query = parse_qs(parsed.query)
+            query = parse_qs(parsed.query, keep_blank_values=True)
             identifier = query.get('id', [''])[0]
             if not identifier:
-                value = Media().page_review(query.get('address', [''])[0], query.get('sha256', [''])[0], actor)
+                value = Media().page_review(query.get('address', [''])[0], query.get('sha256', [None])[0], actor)
             else:
                 value = ReviewService().read(identifier, actor)
         else:

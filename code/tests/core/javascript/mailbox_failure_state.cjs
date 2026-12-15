@@ -41,8 +41,9 @@ function mailbox(t) {
     PortalEvents: { isConnected: () => true, connect() {} },
     PortalNav: { personalAssistantTarget: async () => null },
     setTimeout: schedule, clearTimeout: clear, requestAnimationFrame: schedule,
-    PortalIdentity: { username: () => 'playwright', load: async () => {} },
+    PortalIdentity: { username: () => 'playwright', userId: async () => 'user_fixture', load: async () => ({username: 'playwright'}) },
     PortalInstructionClient: { execute(instruction, args, options) {
+      if (instruction === 'SearchResources' && args.resource_type === 'mailbox_todo') return Promise.resolve({items: []});
       if (instruction === 'GetConversationIndexPage') {
         assert.ok(Object.keys(args).every(key => key === 'page_token'));
         reads.push(clone(args));
@@ -213,4 +214,66 @@ test('Mailbox shows entries only as far as the loaded Resident pages reach', asy
   await drain();
   assert.deepEqual(keys(), ['resident:resident_aaaaaaaaaaaa', 'lineage-notification:lineage_aaaaaaaaaaaa:n1',
     'resident:resident_bbbbbbbbbbbb', 'resident:resident_cccccccccccc', 'lineage-notification:lineage_aaaaaaaaaaaa:n2']);
+});
+
+test('an alert arriving while the mark button is held cannot be marked read by the stale gesture', async t => {
+  const app = mailbox(t);
+  const initial = app.request();
+  const first = app.inbox.refresh();
+  initial.resolve({ ready: true, unread_count: 1, content_signature: 'shown', entries: [unreadEntry] });
+  await first;
+  const mark = app.list().querySelector('[data-agent-toggle-read]');
+  const view = mark.ownerDocument.defaultView;
+  mark.dispatchEvent(new view.KeyboardEvent('keydown', {bubbles: true, key: ' '}));
+  const next = app.request();
+  const refresh = app.inbox.refresh();
+  next.resolve({ready:true, unread_count:1, content_signature:'updated',
+    entries:[{...unreadEntry, read_revision: 6}]});
+  await refresh;
+  assert.equal(app.store.entry(key).read_revision, 6);
+  mark.dispatchEvent(new view.KeyboardEvent('keyup', {bubbles: true, key: ' '}));
+  app.save();
+  mark.click();
+  assert.equal(app.saves.length, 0);
+  assert.equal(app.store.entry(key).unread, true);
+});
+
+test('adding a todo submits the clicked draft once and preserves later typing', async t => {
+  const app = mailbox(t);
+  const web = app.surface.ownerDocument.defaultView;
+  const form = app.surface.querySelector('[data-mailbox-todo-form]');
+  const text = form.querySelector('textarea');
+  const identity = deferred();
+  web.PortalIdentity.load = () => identity.promise;
+  const draft = '本周工作'.repeat(40);
+  text.value = draft;
+  const save = app.save();
+  form.requestSubmit();
+  form.requestSubmit();
+  text.value = '接下来一项';
+  text.dispatchEvent(new web.Event('input'));
+  await drain();
+  identity.resolve({username: 'playwright'});
+  await drain();
+  assert.equal(app.saves.length, 1);
+  assert.equal(app.saves[0].args.fields.text, draft);
+  save.resolve({});
+  await drain();
+  assert.equal(text.value, '接下来一项');
+});
+
+test('changing accounts while resolving a todo owner cancels the old submission', async t => {
+  const app = mailbox(t);
+  const web = app.surface.ownerDocument.defaultView;
+  const form = app.surface.querySelector('[data-mailbox-todo-form]');
+  const identity = deferred();
+  web.PortalIdentity.userId = () => identity.promise;
+  form.querySelector('textarea').value = 'previous account';
+  app.save();
+  form.requestSubmit();
+  await drain();
+  web.dispatchEvent(new web.Event('portal:identity-changed'));
+  identity.resolve('user_second');
+  await drain();
+  assert.equal(app.saves.length, 0);
 });

@@ -172,6 +172,165 @@ async function longRecommendation() {
   assert.equal(denied.io.watches, 0);
 }
 
+function scheduledPage(discovery) {
+  let id = 0;
+  const timers = new Map();
+  const page = whichResident({discovery, window: {
+    setTimeout(fn) { timers.set(++id, fn); return id; },
+    clearTimeout(key) { timers.delete(key); },
+  }});
+  return {...page, timers, async tick() {
+    for (const [key, fn] of [...timers]) if (timers.delete(key)) fn();
+    await new Promise(resolve => setImmediate(resolve));
+  }};
+}
+
+const accepted = {status: 'accepted', request_id: 'r1', resident_id: RECOMMENDER, message_id: 'm1', query: '原查询'};
+
+async function latestReadRecovery() {
+  let reads = 0, posts = 0;
+  const page = scheduledPage({
+    recommend: async () => { posts++; throw Object.assign(new Error('回执暂不可读'), {status: 503}); },
+    latestRecommendation: async () => {
+      if (++reads === 1) throw new Error('offline');
+      return accepted;
+    },
+  });
+  await assert.rejects(send(page.part, accepted.query), /回执暂不可读/);
+  await page.tick();
+  await page.tick();
+  assert.equal(posts, 1);
+  assert.equal(page.io.saved.message_id, accepted.message_id, 'recover the original receipt after a temporary outage');
+  assert.equal(page.io.watches, 1);
+  const fresh = scheduledPage({latestRecommendation: async () => {
+    if (++reads === 3) throw new Error('offline');
+    return accepted;
+  }});
+  await fresh.part.restoreLatestWhichResident();
+  await fresh.tick();
+  assert.equal(fresh.io.watches, 1, 'the first latest read after refresh can fail transiently');
+
+  const denied = scheduledPage({latestRecommendation: async () => { throw Object.assign(new Error('denied'), {status: 403}); }});
+  await denied.part.restoreLatestWhichResident();
+  assert.equal(denied.timers.size, 0);
+  const interrupted = scheduledPage({
+    latestRecommendation: async () => { throw new Error('offline'); },
+    recommend: async () => ({status: 'completed', request_id: 'new', result: {query: '新任务'}}),
+  });
+  await interrupted.part.restoreLatestWhichResident();
+  assert.equal(interrupted.timers.size, 1);
+  await send(interrupted.part, '新任务');
+  assert.equal(interrupted.timers.size, 0);
+  assert.equal(interrupted.io.saved.request_id, 'new');
+
+  const old = scheduledPage({
+    latestRecommendation: async () => accepted,
+    recommend: async () => { throw new Error('未取得新回执'); },
+  });
+  old.state.whichResident.requestId = accepted.request_id;
+  await assert.rejects(send(old.part, accepted.query), /未取得新回执/);
+  const refreshed = scheduledPage({latestRecommendation: async () => accepted});
+  refreshed.part.restoreWhichResidentState(old.io.saved);
+  await refreshed.part.restoreLatestWhichResident();
+  assert.equal(refreshed.io.saved.busy, false);
+  assert.equal(refreshed.io.saved.error, '未取得新回执', 'a previous receipt for identical text cannot acknowledge a new send');
+  assert.equal(refreshed.io.watches, 0);
+}
+
+async function simultaneousReadFailures() {
+  let reads = 0;
+  const page = scheduledPage({
+    recommend: async () => ({...accepted, status: 'queued'}),
+    loadRecommendationResult: async () => {
+      if (++reads === 1) throw new Error('result offline');
+      return {status: 'running'};
+    },
+  });
+  await send(page.part, accepted.query);
+  page.io.update({type: 'error', error: new Error('watch offline')});
+  await page.tick();
+  assert.equal(page.io.watches, 2, 'a result retry cannot prevent the failed observation from being rebuilt');
+  assert.equal(reads, 2);
+  page.io.update({input_state: {state: 'failed', error: {message: '输入失败'}}});
+  assert.equal(page.io.stopped, 2, 'terminal inputs release their observation');
+  assert.equal(page.timers.size, 0);
+}
+
+async function terminalInputWins() {
+  let rejectResult;
+  const page = scheduledPage({
+    recommend: async () => ({...accepted, status: 'queued'}),
+    loadRecommendationResult: () => new Promise((_, reject) => { rejectResult = reject; }),
+  });
+  await send(page.part, accepted.query);
+  page.io.update({input_state: {state: 'failed', error: {message: '输入失败'}}});
+  rejectResult(new Error('late read failure'));
+  await page.tick();
+  assert.equal(page.io.saved.busy, false, 'an older result read must not restart a failed request');
+  assert.equal(page.io.saved.error, '输入失败');
+  page.io.update({input_state: {state: 'cancelled'}});
+  assert.equal(page.timers.size, 0, 'a late cancellation cannot resubmit a failed input');
+}
+
+async function delayedReply() {
+  let reads = 0;
+  const page = scheduledPage({
+    recommend: async () => accepted,
+    loadRecommendationResult: async () => {
+      if (++reads === 1) return {status: 'running', input_state: {state: 'completed'}};
+      if (reads === 2) throw new Error('temporary projection error');
+      return {status: 'completed', result: {query: accepted.query, summary: '找到结果'}};
+    },
+  });
+  await send(page.part, accepted.query);
+  page.io.update({input_state: {state: 'completed'}});
+  await new Promise(resolve => setImmediate(resolve));
+  await page.tick();
+  await page.tick();
+  assert.equal(page.io.saved.result.summary, '找到结果');
+  assert.equal(page.io.watches, 1);
+  assert.equal(page.io.stopped, 1);
+  assert.equal(page.timers.size, 0);
+}
+
+async function cancelledReload() {
+  for (const status of ['cancelled', 'retrying']) {
+    const posts = [];
+    const page = scheduledPage({
+      latestRecommendation: async () => ({...accepted, message_id: 'm2', request_id: 'new', query: '新任务'}),
+      recommend: async args => { posts.push(args.query); return accepted; },
+    });
+    page.part.restoreWhichResidentState({version: 10, input_status: status, request_id: 'r1',
+      resident_id: RECOMMENDER, message_id: 'm1', retry_count: 1, submitted_query: accepted.query, query: '新草稿'});
+    await page.part.restoreLatestWhichResident();
+    await page.tick();
+    assert.deepEqual(posts, [], 'never resend the cancelled query over a newer request');
+    assert.equal(page.state.whichResident.requestId, 'new');
+    assert.equal(page.state.whichResident.query, '新草稿');
+  }
+  const posts = [];
+  const retry = scheduledPage({
+    latestRecommendation: async () => accepted,
+    recommend: async args => { posts.push(args.query); return {...accepted, request_id: 'retry', message_id: 'm2'}; },
+  });
+  retry.part.restoreWhichResidentState({version: 10, input_status: 'retrying', request_id: 'r1',
+    resident_id: RECOMMENDER, message_id: 'm1', retry_count: 1, submitted_query: accepted.query, query: '新草稿'});
+  await retry.part.restoreLatestWhichResident();
+  retry.io.update({input_state: {state: 'cancelled'}});
+  await retry.tick();
+  assert.deepEqual(posts, [accepted.query], 'a delayed retry uses only the submitted query and runs once');
+  assert.equal(retry.io.saved.query, '新草稿');
+  assert.equal(retry.io.saved.busy, false);
+
+  const denied = scheduledPage({latestRecommendation: async () => { throw Object.assign(new Error('denied'), {status: 403}); }});
+  denied.part.restoreWhichResidentState({version: 10, input_status: 'retrying', request_id: 'r1',
+    resident_id: RECOMMENDER, message_id: 'm1', retry_count: 1, submitted_query: accepted.query});
+  await denied.part.restoreLatestWhichResident();
+  assert.equal(denied.state.whichResident.busy, false);
+  assert.equal(denied.state.whichResident.inputStatus, 'unavailable');
+  assert.equal(denied.timers.size, 0);
+}
+
 async function main() {
   const failure = {
     status: 'failed', request_id: 'recommendation-too-large',
@@ -215,6 +374,11 @@ async function main() {
     assert.equal(io.stopped, stopped + 1, 'restoring a failure stops the old observation');
   }
   await longRecommendation();
+  await latestReadRecovery();
+  await simultaneousReadFailures();
+  await terminalInputWins();
+  await delayedReply();
+  await cancelledReload();
   requestDetailsRecovery();
   console.log('PASS recommendation terminal failure and refresh recovery');
 }

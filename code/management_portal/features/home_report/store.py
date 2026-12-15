@@ -188,7 +188,8 @@ class ReportStore(ReportReader):
 
     def create(self, identifier, payload, actor):
         if 'explanation_target' in payload:
-            from management_portal.features.home_report.explanations import ExplanationReports, fields, snapshot as explanation_snapshot, load
+            from .explanation_package import load, validate_for_registration
+            from .explanations import ExplanationReports, fields, snapshot as explanation_snapshot
             normalized = fields(payload['explanation_target'])
             if set(payload) - {'explanation_target', 'origin_key'} or payload.get('origin_key', normalized['origin_key']) != normalized['origin_key']:
                 raise ValueError('解释包登记仅接受固定explanation_target；来源键由Report生成')
@@ -214,6 +215,7 @@ class ReportStore(ReportReader):
                     load(snapshot['explanation_target'], actor)
                 else:
                     snapshot = explanation_snapshot(normalized['explanation_target'], actor)
+                validate_for_registration(snapshot['explanation_manifest'])
                 return self._create_locked(identifier, normalized, actor, snapshot)
         allowed = {"target", "version", "import_job", "origin_key", "quality", "origin_context"}
         if set(payload) - allowed:

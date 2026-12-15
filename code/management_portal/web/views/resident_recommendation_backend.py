@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from ...society_service import get_society_service; from ...society_service.resi
 from ...society_service.resident.protocol import WORKING_DIRECTORY_FIELD
 from ...identity.presentation_store import get_portal_ui_state_store
 from ...society_service.workflow import system_application_flows
-from ...society_service.workflow.lineage_workflows import WorkflowBindings, WorkflowPending, WorkflowFailed
+from ...society_service.workflow.lineage_workflows import WorkflowBindings, WorkflowPending, WorkflowFailed, submission_handle
 from ...society_service.resident.handoff import run_resident_turn, submit_invocation
 
 
@@ -61,8 +62,20 @@ def _fit_candidates(candidates: list[dict[str, Any]], budget: int) -> list[dict[
     """Bound fresh projections, retaining every identity and the original order."""
     if _json_size(candidates) <= budget:
         return candidates
-    per_candidate = (budget - 2 - max(0, len(candidates) - 1)) // max(1, len(candidates))
+    # Reserve the variable-length IDs first. Short entries release their unused
+    # share before larger ones are clipped, without changing the payload order.
+    remaining = budget - 2 - max(0, len(candidates) - 1)
+    allocations = []
     for candidate in candidates:
+        identity_size = _json_size(candidate["resident_id"]) + _json_size(candidate["lineage_id"])
+        remaining -= identity_size
+        allocations.append((_json_size(candidate) - identity_size, identity_size, candidate))
+    for index, (size, identity_size, candidate) in enumerate(sorted(allocations, key=lambda item: item[0])):
+        share = remaining // (len(candidates) - index)
+        if size <= share:
+            remaining -= size
+            continue
+        per_candidate = share + identity_size
         details = candidate.get("summary", candidate)
         # Spend space on primary ownership and current work before ancillary
         # expertise. Identity fields are never shortened or removed.
@@ -87,6 +100,7 @@ def _fit_candidates(candidates: list[dict[str, Any]], budget: int) -> list[dict[
                     excess -= size + int(bool(value))
             elif isinstance(value, str):
                 owner[key] = _clip_json_text(value, _json_size(value) - excess)
+        remaining -= _json_size(candidate) - identity_size
     if _json_size(candidates) > budget:
         raise RecommendationPayloadTooLarge("候选身份资料", _json_size(candidates), budget)
     return candidates
@@ -426,6 +440,7 @@ def _store_latest_recommendation(
     actor: str,
     query: str,
     response: Mapping[str, Any],
+    if_pending: bool = False,
 ) -> None:
     status = str(response.get("status") or "").strip()
     value: dict[str, Any] = {
@@ -438,7 +453,10 @@ def _store_latest_recommendation(
     elif status == "failed":
         value.update({"error": str(response.get("error") or ""), "retryable": False})
         value.update({key: response[key] for key in ("error_code", "payload_section", "size_bytes", "budget_bytes") if key in response})
-    elif status in {"accepted", "workflow_pending"}:
+    elif status == "workflow_pending":
+        # The workflow's request_id and the public recommendation ID are distinct.
+        value["workflow_handle"] = submission_handle(response["workflow_handle"])
+    elif status == "accepted":
         value.update({
             "resident_id": str(response.get("resident_id") or ""),
             "lineage_id": str(response.get("lineage_id") or ""),
@@ -447,12 +465,16 @@ def _store_latest_recommendation(
         value.update({key: response[key] for key in ("event_id", "event_source_id", "effect_id", "trigger_path_id") if key in response})
     else:
         return
-    get_portal_ui_state_store().put(
-        actor,
-        RECOMMENDATION_UI_NAMESPACE,
-        RECOMMENDATION_UI_KEY,
-        value,
-    )
+    store = get_portal_ui_state_store()
+    key = (actor, RECOMMENDATION_UI_NAMESPACE, RECOMMENDATION_UI_KEY)
+    lock = getattr(store, "association_lock", None)
+    # Only serialize the check and write, never discovery or workflow I/O.
+    with lock(*key) if lock else nullcontext():
+        if if_pending:
+            current = (store.get(*key) or {}).get("value") or {}
+            if current.get("status") != "workflow_pending" or current.get("request_id") != value["request_id"]:
+                return
+        store.put(*key, value)
 
 
 def _input_too_large(actor, query, request_id, exc: RecommendationPayloadTooLarge):
@@ -534,19 +556,33 @@ def start_recommendation(
         }
         _store_latest_recommendation(actor=actor_id, query=clean_query, response=response)
         return response
-    try:
-        handle = _submit_recommendation(binding, actor_id, prompt, context, request_id)
-    except WorkflowPending as exc:
+    prepared = False
+
+    def save_pending(handle):
+        nonlocal prepared
         _store_latest_recommendation(actor=actor_id, query=clean_query, response={
-            **exc.handle, "status": "workflow_pending", "request_id": request_id,
-        })
+            "workflow_handle": handle, "status": "workflow_pending", "request_id": request_id,
+        }, if_pending=prepared)
+        prepared = True
+
+    try:
+        handle = _submit_recommendation(binding, actor_id, prompt, context, request_id, save_pending)
+        if handle.get("submission_state") == "not_submitted":
+            raise WorkflowFailed(handle, {})
+        if handle.get("submission_state") == "pending" or not handle.get("message_id"):
+            raise WorkflowPending(handle, {})
+    except WorkflowPending as exc:
+        save_pending(exc.handle)
         raise ResidentDiscoveryUnavailable(str(exc)) from exc
-    result = {**handle, "status": "accepted", "request_id": request_id}
-    _store_latest_recommendation(actor=actor_id, query=clean_query, response=result)
+    except WorkflowFailed as exc:
+        result = {"status": "failed", "request_id": request_id, "error": str(exc), "retryable": False}
+    else:
+        result = {**handle, "status": "accepted", "request_id": request_id}
+    _store_latest_recommendation(actor=actor_id, query=clean_query, response=result, if_pending=prepared)
     return result
 
 
-def _submit_recommendation(binding, actor_id, prompt, context, request_id):
+def _submit_recommendation(binding, actor_id, prompt, context, request_id, save_pending):
     return submit_invocation(
         resident_binding=binding,
         workflow_binding=binding,
@@ -559,21 +595,22 @@ def _submit_recommendation(binding, actor_id, prompt, context, request_id):
         cwd=str(PORTAL_ROOT),
         context_refs=context,
         business_ref=request_id,
+        on_assigned=save_pending,
         metadata={"surface": "resident-discovery"},
     )
 
 
 def _recover_recommendation_workflow(actor, value):
     try:
-        handle = WorkflowBindings().observe(value, actor=actor)
+        handle = WorkflowBindings().observe(value.get("workflow_handle") or value, actor=actor)
     except WorkflowPending as exc:
         raise ResidentDiscoveryUnavailable(str(exc)) from exc
     except WorkflowFailed as exc:
-        response = {**value, "status": "failed", "error": str(exc), "retryable": False}
-        _store_latest_recommendation(actor=actor, query=value["query"], response=response)
-        return response
-    response = {**handle, "status": "accepted", "request_id": value["request_id"], "query": value["query"]}
-    _store_latest_recommendation(actor=actor, query=value["query"], response=response)
+        response = {"status": "failed", "request_id": value["request_id"], "query": value["query"],
+                    "error": str(exc), "retryable": False}
+    else:
+        response = {**handle, "status": "accepted", "request_id": value["request_id"], "query": value["query"]}
+    _store_latest_recommendation(actor=actor, query=value["query"], response=response, if_pending=True)
     return response
 
 

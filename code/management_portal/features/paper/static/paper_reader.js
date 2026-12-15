@@ -263,28 +263,21 @@
       }
     }
 
-    function selectionInfoFromWindow(win, offset = { left: 0, top: 0 }) {
-      try {
-        const selection = win?.getSelection?.();
-        const text = String(selection || "").trim();
-        if (!text || !selection.rangeCount) return null;
-        const rect = selection.getRangeAt(0).getBoundingClientRect();
-        return {
-          text,
-          x: offset.left + rect.left + Math.max(0, rect.width / 2),
-          y: offset.top + rect.top - 8,
-        };
-      } catch {}
-      return null;
+    let selectionOwner = null;
+
+    function isCurrentReader(owner) {
+      return owner.generation === readerGeneration && owner.paperId === state.selectedId && owner.account === state.principalId;
     }
 
-    function currentReaderSelectionInfo(fallbackEvent = null) {
+    function currentReaderSelectionInfo(event) {
       const workspace = $("workspaceMain");
-      const pageInfo = selectionInfoFromWindow(window);
-      if (pageInfo && (!workspace || workspace.contains(document.getSelection?.()?.anchorNode || null))) return pageInfo;
-      const text = String(window.getSelection?.() || "").trim();
-      if (text && fallbackEvent) return { text, x: fallbackEvent.clientX, y: fallbackEvent.clientY - 8 };
-      return null;
+      const selection = window.getSelection?.();
+      if (!selection?.rangeCount || !workspace?.contains(selection.anchorNode) || !workspace.contains(selection.focusNode)) return null;
+      const text = String(selection);
+      if (!text.trim()) return null;
+      const rect = selection.getRangeAt(0).getBoundingClientRect?.();
+      if (rect) return { text, x: rect.left + Math.max(0, rect.width / 2), y: rect.top - 8 };
+      return event ? { text, x: event.clientX, y: event.clientY - 8 } : null;
     }
 
     function showSelectionMenu(info) {
@@ -298,9 +291,11 @@
     }
 
     function maybeShowSelectionMenu(event = null) {
+      const owner = {generation: readerGeneration, paperId: state.selectedId, account: state.principalId};
       setTimeout(() => {
-        if (event?.target?.closest?.("#selectionMenu")) return;
+        if (!isCurrentReader(owner) || event?.target?.closest?.("#selectionMenu")) return;
         const info = currentReaderSelectionInfo(event);
+        if (info) selectionOwner = owner;
         if (info?.text) showSelectionMenu(info);
         else hideSelectionMenu();
       }, 20);
@@ -327,9 +322,10 @@
     }
 
     async function runSelectionAction(action) {
-      const selected = String(state.selectionText || "").trim();
       hideSelectionMenu();
-      if (!selected) {
+      if (selectionOwner && !isCurrentReader(selectionOwner)) return;
+      const selected = String(state.selectionText || "");
+      if (!selected.trim()) {
         window.PortalUI.toast(window.PortalI18n.t("没有读到选中文本。原生浏览器 PDF viewer 有时不允许页面读取选区；可以先复制 PDF 文字，再粘贴到 Research Chat。"), "warning");
         return;
       }

@@ -269,3 +269,77 @@ test('the member picker reaches all matches and keeps earlier choices across pag
   assert.equal(get('more').hidden, false);
   get('close').click();
 });
+
+test('the member picker cannot create a second room while the first creation is pending', async t => {
+  const users = [{username:'alice'}, {username:'bob'}];
+  const page = await startWorkbenchPage({
+    answers: {'/api/me': {username:'fixture'}, '/api/users': users},
+    instructions: {ListUsers: () => ({users}), CreateChatroom: () => { throw new Error('creation failed'); }},
+  });
+  t.after(page.close);
+  await page.until(() => page.parts.PortalLineageWorkbenchChatrooms?.exports.openCreateChatroomPicker);
+  await page.parts.PortalLineageWorkbenchChatrooms.exports.openCreateChatroomPicker();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const fetch = page.window.fetch;
+  const sent = [];
+  page.window.fetch = async (input, init) => {
+    if (typeof init?.body === 'string' && init.body.includes('CreateChatroom')) {
+      sent.push(JSON.parse(init.body).arguments);
+      await pending;
+    }
+    return fetch(input, init);
+  };
+  const get = name => page.document.querySelector('[data-chatroom-picker-' + name + ']');
+  const bob = page.document.querySelector('[data-chatroom-picker-item="bob"]');
+  get('title').value = 'New room';
+  get('item').click();
+  get('confirm').click();
+  await page.until(() => sent.length);
+  bob.click();
+  get('confirm').click();
+  assert.equal(get('confirm').disabled, true);
+  assert.equal(bob.getAttribute('aria-selected'), 'false');
+  assert.equal(get('title').disabled, true);
+  release();
+  await page.until(() => !get('confirm').disabled);
+  assert.deepEqual(sent, [{members:['alice'], title:'New room'}]);
+  assert.equal(get('title').disabled, false);
+  bob.click();
+  assert.equal(bob.getAttribute('aria-selected'), 'true');
+});
+
+test('recovering a lost room receipt reuses the write and a failed opening cannot resubmit it', async t => {
+  let opens = 0;
+  const page = await startWorkbenchPage({
+    answers: {'/api/me': {username:'fixture'}, '/api/users': []},
+    instructions: {
+      ListUsers: () => ({users: []}), CreateChatroom: () => ({chatroom: ROOMS[0]}),
+      ListChatrooms: () => ({chatrooms: ROOMS}),
+    },
+    chatroomModule: {mount: () => ({
+      setChatroom: async () => { opens++; throw new Error('open failed'); },
+      destroy() {},
+    })},
+  });
+  t.after(page.close);
+  await page.until(() => page.parts.PortalLineageWorkbenchChatrooms?.exports.openCreateChatroomPicker);
+  await page.parts.PortalLineageWorkbenchChatrooms.exports.openCreateChatroomPicker();
+  const fetch = page.window.fetch, keys = [];
+  page.window.fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (typeof init?.body === 'string' && init.body.includes('CreateChatroom')) {
+      keys.push(JSON.parse(init.body).idempotency_key);
+      if (keys.length === 1) throw new TypeError('receipt lost');
+    }
+    return response;
+  };
+  const submit = page.document.querySelector('[data-chatroom-picker-confirm]');
+  submit.click();
+  await page.until(() => keys.length === 1 && !submit.disabled);
+  submit.click();
+  await page.until(() => opens === 1);
+  assert.ok(keys[0]);
+  assert.deepEqual(keys, [keys[0], keys[0]]);
+  assert.equal(submit.isConnected, false);
+});

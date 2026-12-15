@@ -41,7 +41,7 @@ def reporting(workspace, monkeypatch, tmp_path):
     permissions.grant('alice', WID, '@viewer')
     page = b'<html><body>Authored package fixture</body></html>'
     (tmp_path/'page.html').write_bytes(page)
-    package = {'schema': 'portal-explanation/v1', 'quality': 'medium', 'title': 'Authored',
+    package = {'schema': 'portal-explanation/v1', 'quality': 'medium', 'title': 'Authored', 'revision': 1,
         'interaction': {'address': WID+'/file/page.html', 'sha256': hashlib.sha256(page).hexdigest()}}
     data = json.dumps(package).encode()
     (tmp_path/'manifest.json').write_bytes(data)

@@ -635,6 +635,9 @@ export default (function () {
           record.markup = markup;
         }
         if (list.children[index] !== record.row) list.insertBefore(record.row, list.children[index] || null);
+        // A press can keep this row visible while newer alerts reach the store.
+        record.readRevision = entry.read_revision;
+        record.unread = Boolean(entry.unread);
         rendered.set(entry.key, record);
       });
       for (const child of Array.from(list.children)) {
@@ -798,7 +801,9 @@ export default (function () {
 
   function toggleEntryRead(key) {
     const entry = store()?.entry?.(key);
-    if (entry) store()?.setReadState?.(entry, !entry.unread)?.catch?.(() => {
+    const shown = state.renderedEntries.get(key);
+    if (!shown || !entry || entry.read_revision !== shown.readRevision || Boolean(entry.unread) !== shown.unread) return;
+    store()?.setReadState?.(entry, !shown.unread)?.catch?.(() => {
       window.PortalUI?.toast?.(window.PortalI18n.t("未读状态保存失败，请重试。"), "error");
     });
   }

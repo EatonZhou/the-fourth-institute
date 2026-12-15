@@ -275,8 +275,17 @@
           editing = false;
           render();
         } else if (form.matches("[data-note-form]")) {
-          const text = form.elements.text.value.trim();
-          if (text) await apply([{ op: "add_note", direction_id: direction.direction_id, kind: "note", text }]);
+          const field = form.elements.text, submit = form.querySelector('[type="submit"]');
+          const value = field.value, text = value.trim();
+          if (!text || submit.disabled) return;
+          submit.disabled = true;
+          try {
+            await apply([{ op: "add_note", direction_id: direction.direction_id, kind: "note", text }], {
+              onCommitted() { if (field.value === value) field.value = ""; },
+            });
+          } finally {
+            submit.disabled = false;
+          }
         } else if (form.matches("[data-relation-form]")) {
           if (form.elements.to.value) {
             await apply([{ op: "add_relation", from: direction.direction_id, to: form.elements.to.value, kind: form.elements.kind.value }]);

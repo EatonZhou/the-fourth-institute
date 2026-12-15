@@ -55,6 +55,10 @@ def test_http_registration_read_lookup_and_original_package_are_fixed(explanatio
     by_address = {'address': e.ref['address']}
     assert e.api.register(by_address, 'alice')['report_id'] == identifier
     assert e.api.lookup(by_address, 'alice')['explanation_target'] == e.ref
+    current = urlparse('/api/home-report/explanations?' + urlencode(by_address))
+    assert home_report_http._explanations(get, current, 'alice') == (200, first)
+    empty = urlparse(current.geturl() + '&sha256=')
+    assert home_report_http._explanations(get, empty, 'alice')[0] == 400
     assert (e.workspace.root / 'manifest.json').read_bytes() == original
     assert not (e.workspace.root / 'explanation-media').exists()
 
@@ -170,8 +174,12 @@ def test_real_personal_ama_and_owner_reuse_same_report(personal, workspace, monk
     monkeypatch.setattr(resources, 'get_resource_service', lambda: workspace.service)
     workspace.service._index().project_registered = lambda *a, **kw: None
     root = Path(record['owned_workspace']['path'])
+    text = b'Private authored content'
+    (root / 'content.md').write_bytes(text)
+    supplement = {'address': record['owned_workspace_id'] + '/file/content.md',
+                  'sha256': hashlib.sha256(text).hexdigest()}
     data = json.dumps({'schema': 'portal-explanation/v1', 'title': 'Private fixed package',
-                       'quality': 'medium'}).encode()
+                       'quality': 'medium', 'revision': 1, 'supplement': supplement}).encode()
     (root / 'manifest.json').write_bytes(data)
     ref = {'address': record['owned_workspace_id'] + '/file/manifest.json',
            'sha256': hashlib.sha256(data).hexdigest()}
@@ -237,6 +245,41 @@ def test_digest_conflict_does_not_rebind_or_rewrite(explanations, changed):
             read()
     assert (e.store.directory(result['report_id']) / '1/report.json').read_bytes() == report_bytes
     assert len(e.store.registry.documents(COLLECTION)) == 1
+
+
+def test_http_explicit_digest_conflict_is_not_a_server_failure(explanations, monkeypatch):
+    e = explanations
+    e.api.register({'address': e.ref['address']}, 'alice')
+    e.put('manifest.json', {**e.package, 'title': 'New bytes'})
+    monkeypatch.setattr(home_report_http.http_request_body, '_read_bounded_json_object', lambda *a, **kw: e.ref)
+    parsed = urlparse('/api/home-report/explanations?' + urlencode(e.ref))
+    for method in ('GET', 'POST'):
+        status, body = home_report_http._explanations(SimpleNamespace(command=method), parsed, 'alice')
+        assert status == 409, body
+        assert body['code'] == 'resource_version_conflict'
+    assert len(e.store.registry.documents(COLLECTION)) == 1
+
+
+def test_registration_preserves_long_explanation_title_and_summary(explanations):
+    e = explanations
+    manifest = {**e.package, 'title': '长标题' * 1340 + '🎬结尾', 'summary': '文' * 16001 + '🧭末段'}
+    ref = e.put('complete.json', manifest)
+    result = e.api.register({'address': ref['address']}, 'alice')
+    assert result['title'] == manifest['title']
+    assert result['goal'] == manifest['summary']
+    assert e.api.lookup(ref, 'alice')['explanation_manifest'] == manifest
+
+
+def test_registration_rejects_json_without_a_displayable_explanation(explanations):
+    e = explanations
+    for manifest in ({}, {**e.package, 'revision': 0}, {**e.package, 'revision': True},
+                     {**e.package, 'revision': 2**53}, {**e.package, 'title': '  '},
+                     {**e.package, 'title': 1}, {**e.package, 'summary': []},
+                     {**e.package, 'interaction': None}):
+        ref = e.put('invalid.json', manifest)
+        with pytest.raises(ValueError):
+            e.api.register({'address': ref['address']}, 'alice')
+    assert not e.store.registry.documents(COLLECTION)
 
 
 def test_dependency_acl_and_initial_invalid_package_prevent_registration(explanations):
@@ -375,7 +418,8 @@ def test_standalone_loads_shared_preview_before_report(monkeypatch):
     assert names.index('portalSiteScript') < names.index('/static/portal_resource_chips.js')
 
 
-def test_report_tool_registers_fixed_package_once(explanations, registered_portal_tools, monkeypatch):
+@pytest.fixture
+def report_tool(explanations, registered_portal_tools, monkeypatch):
     from starlette.applications import Starlette
     from starlette.routing import Route
     from starlette.testclient import TestClient
@@ -389,18 +433,47 @@ def test_report_tool_registers_fixed_package_once(explanations, registered_porta
     app.state.resolve_browser_session = session_resolver('alice')
     with TestClient(app, base_url='http://localhost', headers=session_headers()) as client:
         client.headers['Origin'] = 'http://localhost'
-        args = dict(tool='builtin:home_report', arguments=explanations.ref)
-        args['arguments'] = {'address': explanations.ref['address']}
-        lookup = dict(args, operation='ResolveExplanationReport')
-        create = dict(args, operation='RegisterExplanationReport', idempotency_key='fixed-package')
-        assert client.post(path, json=lookup).status_code == 404
-        first = client.post(path, json=create)
-        assert first.status_code == 200, first.text
-        reference = first.json()['result']['reference']
-        replay = client.post(path, json=create).json()
-        assert replay['replayed'] and replay['result']['reference'] == reference
-        assert client.post(path, json=lookup).json()['result']['reference'] == reference
-        assert client.post(path, json=dict(lookup, arguments=explanations.ref)).json()['result']['reference'] == reference
-        explanations.put('manifest.json', {**explanations.package, 'title': 'New bytes'})
-        assert client.post(path, json=create).status_code != 200
-        assert len(explanations.store.registry.documents(COLLECTION)) == 1
+        def call(arguments, key=None):
+            data = dict(tool='builtin:home_report', arguments=arguments, operation='ResolveExplanationReport')
+            if key:
+                data.update(operation='RegisterExplanationReport', idempotency_key=key)
+            return client.post(path, json=data)
+        yield call
+
+
+def test_report_tool_registers_fixed_package_once(explanations, report_tool):
+    e = explanations
+    current = {'address': e.ref['address']}
+    assert report_tool(current).status_code == 404
+    first = report_tool(current, 'fixed-package')
+    assert first.status_code == 200, first.text
+    reference = first.json()['result']['reference']
+    replay = report_tool(current, 'fixed-package').json()
+    assert replay['replayed'] and replay['result']['reference'] == reference
+    assert report_tool(current).json()['result']['reference'] == reference
+    assert report_tool(e.ref).json()['result']['reference'] == reference
+    e.put('manifest.json', {**e.package, 'title': 'New bytes'})
+    assert report_tool(current).status_code == 404
+    stale = report_tool(current, 'fixed-package')
+    assert stale.status_code == 409, stale.text
+    assert stale.json()['error']['code'] == 'instruction.version_conflict'
+    assert stale.json()['error']['commit_state'] == 'committed'
+    assert len(e.store.registry.documents(COLLECTION)) == 1
+    newer = report_tool(current, 'new-package').json()['result']['reference']
+    assert newer['target']['id'] != reference['target']['id']
+    assert report_tool(current, 'fixed-package').status_code == 409
+    e.put('manifest.json', e.package)
+    assert report_tool(current, 'fixed-package').json()['result']['reference'] == reference
+
+
+@pytest.mark.parametrize('revoked', ['workspace', 'report'])
+def test_registration_replay_checks_current_access(explanations, report_tool, revoked):
+    e = explanations
+    current = {'address': e.ref['address']}
+    identifier = report_tool(current, 'create').json()['result']['report_id']
+    assert report_tool(e.ref, 'explicit').json()['result']['report_id'] == identifier
+    e.permissions.deny('alice', WID if revoked == 'workspace' else identifier)
+    for args, key in ((current, 'create'), (e.ref, 'explicit')):
+        assert report_tool(args, key).status_code == 403
+        assert report_tool(args).status_code == 403
+    assert len(e.store.registry.documents(COLLECTION)) == 1

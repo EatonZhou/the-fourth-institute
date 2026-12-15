@@ -59,10 +59,14 @@ def authoring_case(personal, workspace, monkeypatch, tmp_path):
     monkeypatch.setattr(resources, 'get_resource_service', lambda: workspace.service)
     workspace.service._index().project_registered = lambda *a, **kw: None
     root = Path(record['owned_workspace']['path'])
+    text = b'Synthetic page content'
+    (root / 'content.md').write_bytes(text)
+    supplement = {'address': record['owned_workspace_id'] + '/file/content.md',
+                  'sha256': hashlib.sha256(text).hexdigest()}
 
     def package(name='manifest.json', **values):
         data = json.dumps({'schema': 'portal-explanation/v1', 'title': 'Synthetic fixed page',
-                           'quality': 'medium', **values}).encode()
+                           'quality': 'medium', 'revision': 1, 'supplement': supplement, **values}).encode()
         (root / name).write_bytes(data)
         return {'address': record['owned_workspace_id'] + '/file/' + name,
                 'sha256': hashlib.sha256(data).hexdigest()}

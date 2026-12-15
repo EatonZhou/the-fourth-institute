@@ -460,12 +460,14 @@
       return map;
     }
 
-    async function apply(changes, { select: key = "", expectedRevision = state.map.revision } = {}) {
+    async function apply(changes, { select: key = "", expectedRevision = state.map.revision, onCommitted } = {}) {
       const current = state.generation;
       try {
         const result = await mapCall("ApplyResearchMapChanges", {
           project_id: state.projectId, expected_revision: expectedRevision, changes,
         }, "research-map");
+        // A concurrent refresh can invalidate this view but cannot undo the write.
+        onCommitted?.();
         if (current !== state.generation || !await load(state.projectId)) return null;
         if (key && result.created?.[key]) select(result.created[key]);
         return result;

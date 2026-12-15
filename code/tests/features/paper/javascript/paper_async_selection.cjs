@@ -187,3 +187,34 @@ test('all paper selection actions send the complete passage to Research Chat', a
   assert.equal(messages.length, 4);
   for (const message of messages) assert.ok(message.endsWith(selectionText));
 });
+
+test('paper actions ignore cross-panel ranges and selections from an earlier paper', async () => {
+  const inside = {}, outside = {}, state = {selectedId: 'first', principalId: 'me'};
+  const range = {anchorNode: inside, focusNode: outside, rangeCount: 1, toString: () => ' selected passage ',
+    getRangeAt: () => ({getBoundingClientRect: () => ({left: 1, width: 2, top: 10})})};
+  const window = {PortalPaperArtifactPresentation: {}, getSelection: () => range};
+  const messages = [], opened = [], timers = [];
+  vm.runInNewContext(fixtureScript(fixtureStaticPath('paper_reader.js')), {
+    window, document: window, setTimeout: callback => timers.push(callback),
+  });
+  const {createReader, dependencies} = window.PortalPaperReader;
+  const reader = createReader({
+    ...Object.fromEntries(dependencies.map(name => [name, () => {}])),
+    state, $: () => ({contains: node => node === inside}),
+    paperSelectionPopover: {open: point => opened.push(point), close() {}},
+    submitChatMessage: text => messages.push(text),
+  });
+  reader.maybeShowSelectionMenu({});
+  timers.shift()();
+  assert.equal(opened.length, 0);
+  range.focusNode = inside;
+  reader.maybeShowSelectionMenu({});
+  timers.shift()();
+  assert.equal(opened.length, 1);
+  reader.maybeShowSelectionMenu({});
+  state.selectedId = 'second';
+  timers.shift()();
+  assert.equal(opened.length, 1);
+  await reader.runSelectionAction('translate');
+  assert.deepEqual(messages, []);
+});

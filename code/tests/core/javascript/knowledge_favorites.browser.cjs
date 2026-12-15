@@ -18,6 +18,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
 (async () => {
   const browser = await chromium.launch({ headless: true });
   const saved = new Set(), requests = [], unexpected = [], errors = [];
+  let holdList = null, malformed = false;
   let offline = false, loseResponse = false, failedReads = 0;
   let failNext = false, releasePost, markPostStarted;
   const postStarted = new Promise(resolve => { markPostStarted = resolve; });
@@ -55,7 +56,10 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
         failedReads++;
         return route.fulfill({status: 503, json: {error: {message: 'temporary outage'}}});
       }
-      return commit({items: [...saved].map(address => ({address, title: '知识收藏测试', status: 'available'}))});
+      if (malformed) return commit({});
+      const snapshot = [...saved];
+      if (holdList) await new Promise(resolve => { const hold = holdList; holdList = null; hold(resolve); });
+      return commit({items: snapshot.map(address => ({address, title: '知识收藏测试', status: 'available'}))});
     });
     await page.goto('http://knowledge.test/');
     for (const name of ['portal_design_system.css', 'portal_components.css', 'knowledge_board.css']) {
@@ -172,6 +176,24 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
     await page.evaluate(id => PortalResourceFavorites.set(id, false), id);
     assert.equal(writes(), before + 1);
     assert.equal(await page.locator('#saved .resourceFavoriteRow').count(), 1);
+    malformed = true;
+    assert.equal(await page.evaluate(() => PortalResourceFavorites.refresh()), false,
+      'a response without items does not confirm removal');
+    assert.equal(await page.locator('#saved .resourceFavoriteRow').count(), 1);
+    malformed = false;
+    // Membership changes while the stale list read is pending. A reconnect must fetch the new truth.
+    const started = new Promise(resolve => { holdList = resolve; });
+    await page.evaluate(() => { window.pendingList = PortalResourceFavorites.refresh(); });
+    const release = await started;
+    saved.add(id);
+    await page.evaluate(() => {
+      for (let i = 0; i < 5; ++i) window.dispatchEvent(new CustomEvent('portal:events-ready', {detail:{reconnected:true}}));
+    });
+    const readCount = requests.length;
+    release();
+    await page.evaluate(() => window.pendingList);
+    await page.waitForFunction(() => document.querySelectorAll('#saved .resourceFavoriteRow').length === 2, null, {timeout:4000});
+    assert.equal(requests.length, readCount + 1);
     saved.clear();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:events-ready', {detail:{reconnected:true}})));
     await page.waitForFunction(() => !document.querySelector('#saved .resourceFavoriteRow'));
