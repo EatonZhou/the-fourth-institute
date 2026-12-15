@@ -350,8 +350,11 @@ class LineageDefinitions:
     def lineage_access_records(self, lineage_ids: Iterable[str] | None = None) -> list[dict[str, Any]]:
         from management_common.state.notifications import generations
 
+        from ..read_snapshot import display_read
+
         ids = tuple(dict.fromkeys(lineage_ids)) if lineage_ids is not None else None
-        if self.database._current_connection() is not None:
+        # A command can follow a membership change before its notification arrives.
+        if not display_read(self.database):
             return self._access_records(ids)
         prefix = f"{self.database.schema}:snapshot:"
         keys = (prefix + "*",) if ids is None else tuple(prefix + rid for rid in ids)
