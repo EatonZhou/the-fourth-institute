@@ -15,6 +15,16 @@ from management_portal.notifications import view_changes
 from .web_read_caches import _SCHEDULED_TRIGGERED_READ_CACHE
 
 
+def _schedule_changed(lineages):
+    # A definition change can remove visible items. Runtime progress can
+    # arrive faster than a full overview builds. Let that read publish a
+    # refreshing snapshot and request a successor on its ready signal.
+    if any(source == "GetLineage" for _, source in lineages):
+        _SCHEDULED_TRIGGERED_READ_CACHE.discard(lambda key: True)
+    else:
+        _SCHEDULED_TRIGGERED_READ_CACHE.mark_all_changed()
+
+
 def start_home_listener():
     hub = get_notification_hub()
     dsn = portal_database_url()
@@ -68,7 +78,7 @@ def start_home_listener():
                         if accounts:
                             hub.publish(business_projection_subject("home_status", "accounts"), {"fields": ["accounts"]})
                         if lineages:
-                            invalidate()
+                            _schedule_changed(lineages)
                             for key, read in lineages:
                                 lineage, _, resident = key.partition(":")
                                 guards = {"lineage_id": lineage, "source_read": read}

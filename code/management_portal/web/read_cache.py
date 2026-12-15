@@ -124,6 +124,7 @@ class ProjectionCache:
 
         if previous is _NO_COLD_READ_VALUE:
             slot = entry.current = _Slot()
+            generation = slot.refresh_generation
             slot.building[0] = True
             try:
                 result = builder()
@@ -160,6 +161,11 @@ class ProjectionCache:
                 self._schedule()
                 LOGGER.warning("Portal read cache refresh thread unavailable")
         return stale_transform(value) if has_stale and stale_transform else previous
+
+    def mark_all_changed(self):
+        """Expire values without detaching builders during a burst of changes."""
+        for key in self._slots.copy():
+            self.mark_changed(key)
 
     def mark_changed(self, key):
         entry = self._slots.get(key)

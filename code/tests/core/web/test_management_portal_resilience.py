@@ -498,3 +498,39 @@ def test_active_agent_failed_refresh_returns_stale_rows_with_error(monkeypatch):
     assert snapshot['revision'] == 1
     assert not snapshot['refreshing']
     assert snapshot['error'] == 'projection unavailable'
+
+
+def test_schedule_progress_keeps_cold_builder_and_refreshes_its_result(monkeypatch):
+    from management_portal.web import home_changes
+    cache = web_read_caches.ProjectionCache(30)
+    monkeypatch.setattr(home_changes, "_SCHEDULED_TRIGGERED_READ_CACHE", cache)
+    monkeypatch.setattr(web_read_caches, "_SCHEDULED_TRIGGERED_READ_CACHE", cache)
+    release = threading.Event()
+    calls = []
+
+    def build(actor):
+        calls.append(actor)
+        if len(calls) == 1:
+            assert release.wait(timeout=3)
+        return {"loaded": True, "items": [len(calls)]}
+
+    monkeypatch.setattr(web_read_caches.scheduled_triggered_monitor, "get_scheduled_triggered_status", build)
+    read = web_read_caches._cached_scheduled_triggered_status
+    try:
+        assert not read("viewer")["loaded"]
+        slot = cache._slots["viewer"].current
+        for source in ("ListTriggerPaths", "GetComponentRuntime", "ListScriptRuns"):
+            home_changes._schedule_changed({("lineage_a", source)})
+            assert not read("viewer")["loaded"]
+            assert cache._slots["viewer"].current is slot
+    finally:
+        release.set()
+    _await_slot(slot)
+    assert read("viewer") == {"loaded": True, "items": [1], "refreshing": True}
+    _await_slot(slot)
+    assert read("viewer")["items"] == [2]
+    home_changes._schedule_changed({("lineage_a", "ListTriggerPaths")})
+    assert read("viewer", fresh=True)["items"] == [3]
+    assert read("viewer") == {"loaded": True, "items": [3]}
+    home_changes._schedule_changed({("lineage_a", "GetLineage")})
+    assert not cache.diagnostics()["entries"]

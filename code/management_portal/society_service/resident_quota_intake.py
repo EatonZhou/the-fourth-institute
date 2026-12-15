@@ -120,7 +120,11 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
         resident_backend.execution_binding_id(r) for r in records)
     with family_facade.membership_projection(r["resident_id"] for r in records):
         for record in records:
-            if not resident_catalog.registration_ready(record) or family_facade.is_facade(record):
+            if not resident_catalog.registration_ready(record):
+                continue
+            if family_facade.is_facade(record):
+                if _needs_change(record, "open"):
+                    _recover_facade_intake(record)
                 continue
             binding = bindings.get(resident_backend.execution_binding_id(record), {})
             account_id = resolve(record, binding)
@@ -203,11 +207,27 @@ def recheck_quota_closed_intake(record, *, account_switched=False):
                                             record["resident_id"], type(error).__name__)
 
 
+def _recover_facade_intake(snapshot):
+    # A role can be published after its Resident's first quota observation.
+    # Facades do not execute on the retained account. Recheck membership in
+    # the write transaction and leave manual and rejection transitions alone.
+    rid = snapshot["resident_id"]
+    with resident_record_domain.state_lock(rid):
+        current = resident_record_domain.find_resident_canonical(rid)
+        if (not current or not _needs_change(current, "open")
+                or current.get("intake_transition_id") != snapshot.get("intake_transition_id")
+                or resident_record_domain.lifecycle_operations().pending(rid)
+                or not family_facade.is_facade(current)):
+            return
+        resident_input_queue_domain.commit_resident_intake_state(current, "open")
+    wake_execution_binding(rid)
+
+
 def _apply(snapshot, target, account_id, account, resolve, binding, *, released):
     rid = snapshot["resident_id"]
     with resident_record_domain.state_lock(rid):
         current = resident_record_domain.find_resident_canonical(rid)
-        if (not current or not _needs_change(current, target)
+        if (not current or not _needs_change(current, target) or family_facade.is_facade(current)
                 or current.get("intake_transition_id") != snapshot.get("intake_transition_id")
                 or current.get("quota_reserve_override") != snapshot.get("quota_reserve_override")
                 or resident_record_domain.lifecycle_operations().pending(rid)

@@ -327,3 +327,24 @@ def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
     (args, kwargs), = calls
     assert args[2]["target_account"] == "two"
     assert kwargs["intake_transition_id"] == store.resident_record(rid)["intake_transition_id"]
+
+
+def test_facade_registration_recovers_only_observed_quota_closures(catalog, monkeypatch):
+    from tests.support.family_test_support import set_role
+
+    rid, = populate(1, routes=[("codex", "one")])
+    service = SimpleNamespace(accounts=lambda: {"accounts": [observation()]})
+    monkeypatch.setattr(observer.execution_port, "service", lambda: service)
+    wake = []
+    monkeypatch.setattr(observer, "wake_execution_binding", wake.append)
+    get = resident_catalog.get_catalog().get
+    observer.reconcile_quota_intake(resident_ids=[rid])
+    before = get(rid)
+    assert not before["intake_open"] and before["intake_transition_id"].startswith("quota:")
+    set_role(rid, family_id="fbi_000000000001", role="facade")
+    observer.reconcile_quota_intake()
+    assert get(rid)["intake_open"] and wake == [rid]
+    management._commit_manual_resident_intake_state(get(rid), "closed", allow_quota_override=False)
+    observer._recover_facade_intake(before)
+    observer.reconcile_quota_intake(resident_ids=[rid])
+    assert not get(rid)["intake_open"] and wake == [rid]
