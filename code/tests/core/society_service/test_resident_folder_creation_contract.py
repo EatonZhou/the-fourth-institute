@@ -1359,14 +1359,10 @@ def test_cross_lineage_context_fork_keeps_external_source_as_provenance(
 
     exact_created = resident_record_domain.find_resident(result["resident_id"])
     assert exact_created is not None
-    resident_session_backend_domain.create_exact_resident_session(
-        exact_created,
-        {
-            'execution_id': "job_cross_lineage_native_fork",
-            'operation': "context_fork_create",
-            "actor": "sample_admin",
-        },
-    )
+    creation_job = resident_execution_work.read(exact_created)
+    assert creation_job["operation"] == "context_fork_create"
+    assert resident_execution_work.request_actor(creation_job) == "sample_admin"
+    resident_session_backend_domain.create_exact_resident_session(exact_created, creation_job)
 
     assert native_operations[0]['operation'] == 'create'
     assert native_operations[0]["binding_id"] == (
