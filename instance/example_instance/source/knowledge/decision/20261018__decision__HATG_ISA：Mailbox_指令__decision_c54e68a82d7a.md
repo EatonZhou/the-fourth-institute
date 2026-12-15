@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 25
+  number: 30
   created_at: "2026-10-18"
   created_by:
     user: ""
     agent: "resident_7765faecc45a"
-  updated_at: "2026-12-05T19:21:59Z"
+  updated_at: "2026-12-15T02:43:05Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_7c2eadd4b668"
 importance: 5
 ai_generated: false
 links:
@@ -85,7 +85,7 @@ Mailbox 指令读取和整理两种收件：User 的 Mailbox 列出这位用户�
 
 ### `UpdateMailboxItem`
 
-参数为条目 `key`，以及 `muted`、`pinned`、`unread` 中至少一个布尔标记。省略的标记沿用当前值，条目仅属于实际调用者。结果为更新后的 `item`。通知只支持已读标记；对话置顶最多 50 个。静音保留实际未读，普通未读不计入提醒，聊天室 @ 仍提醒。
+参数为条目 `key`，以及 `muted`、`pinned`、`unread` 中至少一个布尔标记。省略的标记沿用当前值，条目仅属于实际调用者。结果为更新后的 `item`。通知只支持已读标记。对话置顶不设数量上限。静音保留实际未读，普通未读不计入提醒，聊天室 @ 仍提醒。
 
 `unread=false` 将读点推进到当前提醒，`unread=true` 重新标为未读。调用信封的 `expected_version` 可指定实际看到的条目版本，冲突时返回 `instruction.version_conflict`。打开对话时可以使用 `key=resident:<Resident ID>`、`unread=false` 读到当前已索引提醒。
 
@@ -113,7 +113,8 @@ Mailbox 指令读取和整理两种收件：User 的 Mailbox 列出这位用户�
 
 **把若干条等待消息合并为一条 Mailbox 群体消息（decision_15f7df737ed5 的“合并”）。**
 
-- 参数：`resident_id`、`message_ids`（选中的顶层等待消息，至少两条）。
+- 参数：`resident_id`、`message_ids`（至少两条不同的顶层等待消息）、可选布尔值 `all_waiting`（默认 `false`）。
+- 默认只合并所选项。指定 `all_waiting=true` 时，在同一把 Resident 状态锁内核对整理权限和所列消息仍在等待，再按队列顺序合并那一刻的全部等待请求和群体，包括预览外的项。正在执行的输入和背景 info 不参与。所列消息已离开等待队列或有任一项不能合并时，整次拒绝，队列不变。
 - 结果：`group_message_id`、按处理顺序排列的 `member_message_ids`、调整后的队列与 `revision`。
 - 展开后至少包含两条原始消息，成员条数不设固定上限；直接选择多条消息或展开已有群体遵循同一规则。
 - 群体消息的作者是 Mailbox（来源 `tfi.message-origin.v2`，`initiated_by` 记录合并者），只有一个 `mailbox` 内容分段，按顺序引用成员。成员消息的原文、作者和时间都不变。
@@ -142,6 +143,7 @@ Mailbox 指令读取和整理两种收件：User 的 Mailbox 列出这位用户�
 - 恢复已接收但丢失执行位置的输入，是另一种明确受控的情况：输入必须仍为 `queued`，没有活动或等待中的执行位置，且同一 Resident 的持久接收项及准备记录或本地检查点能证明原请求、群体成员和随行 info 的完整原文与身份。参数仍只有 `resident_id`、`message_id`，默认权限不变。记录缺失、冲突、跨 Resident、群体成员另属其他工作、输入已完成或取消时拒绝，失败不留下部分恢复。
 - 恢复沿原输入 owner 加锁及事务提交：保留消息 ID、作者、时间、附件、引用、origin 和群体顺序，恢复必要的原消息并建立唯一队列位置，接单和额度门控照常生效。info 仍是 info，不单独激活。相同有效待执行位置再次恢复保持不变；原停止和错误历史不删除。
 - 随行 info 必须有同一 Resident 的完整原消息及原轮次附带关系。正常随原失败或停止轮次消费的 info 可随原请求恢复；info 被独立撤回、原文缺失、身份或归属冲突时，整项恢复拒绝且不留下部分写入。
+- 重试沿用原输入归属。原消息、执行关系、群组与随行信息在一次提交中复核。准备缺失附件时先释放状态锁，再按原检查点核对后提交。检查点变化时不得沿用旧准备结果。
 - 门面的失败输入：`resident_id` 为门面时，状态为 `failed` 的原请求放回 `queued`，重新发出门面收到消息的 Event，转交流程重新运行。门面输入没有执行轮次和检查点，不受最近 10 轮窗口限制；保持原消息 ID、作者、时间、正文和附件，失败回执留在 Conversation 事件中。已取消的请求拒绝，已有承接者的请求保持现状并返回成功，已排队、运行或完成的请求只返回现状。
 - User 与 Resident 调用均属于显式恢复，不受后台自动恢复次数限制，也不消耗或重置后台计数；无需人类 owner 再次操作。后台扫描与后台发起的 Session 迁移恢复仍受自动恢复上限约束。调用者身份不能代替操作来源分类。
 
@@ -193,7 +195,7 @@ Todo owner 在表不存在时于同一事务内创建完整业务列和排序索
 | `WatchMailbox` | `user_id`、`after_cursor`、`timeout_seconds` |
 | `ClearMailbox` | `resident_id`、`user_id`、`mode`、`section` |
 | `MoveMailboxItems` | `resident_id`、`message_id`、`before_message_id`、`after_message_id`、`order` |
-| `MergeMailboxItems` | `resident_id`、`message_ids` |
+| `MergeMailboxItems` | `resident_id`、`message_ids`、`all_waiting` |
 | `SplitMailboxItem` | `resident_id`、`message_id` |
 | `RequeueMessage` | `resident_id`、`message_id` |
 | `InjectMailboxItem` | `resident_id`、`message_id` |
@@ -206,4 +208,3 @@ Todo owner 在表不存在时于同一事务内创建完整业务列和排序索
 ### 原输入恢复与 Trigger Path 终态
 
 显式恢复失败或按既有合同可恢复的取消轮次时，沿原 ID、作者、时间、正文、成员及 info 恢复；预留新的 Execution 时同事务记录 input_retry 回执，绑定确切原执行与新执行。原 Trigger Path 保持原交付及终态事实，后续新执行属于原输入的独立重试，不追加到历史路径，不重开或清除历史终态。普通关联仍受终态禁止约束；只有恢复 owner 的完整、同 Resident/actor/原 primary/member 身份回执链才能识别独立重试。没有原 Execution 的合法 accepted orphan 沿现有接收恢复合同处理，不人为要求 Execution。接口参数、默认权限和取消恢复准入均不变；重复调用继续只保留一个执行位置。详见 decision_4adcc1ff2f2c 的运行恢复边界。
-
