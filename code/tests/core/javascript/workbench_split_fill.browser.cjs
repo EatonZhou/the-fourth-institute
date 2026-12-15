@@ -15,7 +15,7 @@ const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
       const errors = [];
       page.on('pageerror', error => errors.push(String(error)));
       await page.route('**/*', route => route.request().url() === 'http://workbench.fixture/'
-        ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html data-portal-theme="liquid-glass"><body><main id="root" style="height:900px"></main></body></html>' })
+        ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html data-portal-theme="mist-glass"><body><main id="root" style="height:900px"></main></body></html>' })
         : route.abort());
       await page.goto('http://workbench.fixture/');
       for (const file of [...PORTAL_COMPONENTS_STYLES.map(name => name + '.css'), 'portal_workbench.css', 'portal_themes.css']) {

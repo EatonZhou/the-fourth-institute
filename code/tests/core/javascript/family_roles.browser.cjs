@@ -52,14 +52,14 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
     assert.ok(folded>=3);
     assert.equal(await page.evaluate(()=>workshop.dirty()),false);
     const folder='/tmp/family-role-evidence';fs.mkdirSync(folder,{recursive:true});
-    for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
+    for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
       await page.setViewportSize({width,height:1000});await page.evaluate(theme=>PortalTheme.setMode(theme),theme);
       await page.waitForTimeout(350);await page.locator('[data-graph-fit]').click();await page.waitForTimeout(350);
       await page.screenshot({path:`${folder}/family-folded-${theme}-${width}.png`});
     }
     const cdp=await page.context().newCDPSession(page);
     await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
-    await page.evaluate(()=>PortalTheme.setMode('liquid-glass'));
+    await page.evaluate(()=>PortalTheme.setMode('mist-glass'));
     assert.equal(await page.evaluate(()=>matchMedia('(prefers-reduced-transparency: reduce)').matches),true);
     assert.equal(await page.locator('.workshopLibrary').evaluate(node=>getComputedStyle(node).backdropFilter),'none');
     await page.screenshot({path:`${folder}/family-reduced-transparency.png`});

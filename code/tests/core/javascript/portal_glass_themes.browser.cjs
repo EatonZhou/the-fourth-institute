@@ -58,10 +58,14 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       await bootstrap();
       assert.equal(await option('auto').getAttribute('aria-checked'), 'true');
     }
-    await choose('liquid-glass');
+    assert.equal(await option('liquid-glass').count(), 0);
+    await page.evaluate(() => localStorage.setItem(PortalCompatibility.identifier('theme'), 'liquid-glass'));
     await page.reload();
-    assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'liquid-glass');
+    assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'mist-glass');
+    assert.equal(await page.evaluate(() => localStorage.getItem(PortalCompatibility.identifier('theme'))), 'mist-glass');
     await bootstrap();
+    assert.equal(await option('mist-glass').getAttribute('aria-checked'), 'true');
+    await choose('light');
     await choose('mist-glass');
     assert.match(await toggle.innerText(), /雾光玻璃/);
     assert.equal(await toggle.locator('svg').count(), 1);
@@ -120,7 +124,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     await option('deepsea').focus();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
-    assert.equal(await page.evaluate(() => PortalTheme.mode()), 'liquid-glass');
+    assert.equal(await page.evaluate(() => PortalTheme.mode()), 'sea-glass');
     assert.deepEqual(errors, []);
     console.log('Glass themes: picker, persistence, settings fields, focus, hover and keyboard passed');
   } finally {

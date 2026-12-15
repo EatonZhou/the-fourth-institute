@@ -73,7 +73,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
    const host=document.createElement('div');host.id='fixedDuty';host.style='position:fixed;right:0;top:0;width:500px;height:700px;z-index:220';document.body.append(host);window.fixedDuty=PortalTemplateWorkshopLoader.create({root:host,id:'fixed-duty',target:{lineage_id:lineageId,function_block_id:duty.function_block_ids[0]},execute});await fixedDuty.show();
   },process.env.WORKSHOP_TEST_LINEAGE);
   await anchor('fixedDuty');await page.locator('#fixedDuty .dutyWorkshopMemory > summary').click();await anchor('fixedDuty');await page.locator('#fixedDuty [data-workshop-assistant]').hover();await contained('fixedDuty');assert.equal(await page.evaluate(()=>fixedDutyWorkshop.dirty()),false);assert.equal(await page.locator('#fixedDuty [data-workshop-history="undo"]').isDisabled(),true);await page.evaluate(()=>{fixedDuty.destroy();document.getElementById('fixedDuty').remove();});
-  for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
+  for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
    await page.setViewportSize({width,height:1000});await page.evaluate(theme=>PortalTheme.setMode(theme),theme);await anchor();await icon.press('Escape');await page.mouse.move(5,5);await page.waitForTimeout(200);await page.screenshot({path:`${folder}/fixed-${theme}-${width}.png`});
    await icon.hover();await panel.waitFor({state:'visible'});await contained();await panel.evaluate(async node=>{await Promise.all(node.getAnimations().map(animation=>animation.finished));});await page.screenshot({path:`${folder}/expanded-${theme}-${width}.png`});await icon.press('Escape');
   }

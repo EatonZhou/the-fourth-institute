@@ -157,7 +157,6 @@
     "theme-moonwalker": strokeIcon('<circle cx="12" cy="12" r="7.5"/><path d="M15.6 5.4a7.5 7.5 0 0 0 0 13.2M3.6 15.1c3.9 3.3 10.5 4.1 16.8 1.7"/><circle cx="18.9" cy="7.2" r=".8" fill="currentColor" stroke="none"/>'),
     "theme-mist-glass": strokeIcon('<path d="M5 10a7 7 0 0 1 14 0M3 13h12m3 0h3M6 17h14M4 21h9"/>'),
     "theme-sea-glass": strokeIcon('<path d="M3 9c3-4 6-4 9-2s6 2 9-2M3 14c3-4 6-4 9-2s6 2 9-2M3 19c3-4 6-4 9-2s6 2 9-2"/>'),
-    "theme-liquid-glass": strokeIcon('<path d="M12 2.7c-3.8 4.8-7 8.4-7 12.1a7 7 0 0 0 14 0c0-3.7-3.2-7.3-7-12.1ZM8.5 15a3.5 3.5 0 0 0 3.5 3.4"/>'),
     cursor: fillIcon('<path d="M3 2.5 23.5 20l-9.2 1.4-4.8 8.1L3 2.5Z"/>', { viewBox: "0 0 28 32" }),
     "status-dot": fillIcon('<circle cx="12" cy="12" r="8"/>'),
   });

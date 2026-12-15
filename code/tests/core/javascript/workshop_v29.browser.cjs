@@ -54,7 +54,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   await promptCard.locator('[data-card-close]').click();
   await open('family_role_router');
   await root.locator('[data-graph-arrange]').click();
-  for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
+  for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
    await page.setViewportSize({width,height:1000});await page.evaluate(t=>PortalTheme.setMode(t),theme);await root.locator('[data-graph-fit]').click();await page.mouse.move(3,3);await page.waitForTimeout(250);
    assert.ok(Number(await root.locator('.hatgCanvas').getAttribute('data-zoom'))>=.6);await page.screenshot({path:`${folder}/router-${theme}-${width}.png`});
   }

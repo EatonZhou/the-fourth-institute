@@ -16,13 +16,13 @@
 .workshopToolGroup small { color:var(--muted); font-size:12px; white-space:nowrap; }
 .workshopToolGroup + .workshopToolGroup { border-left:1px solid var(--border); padding-left:12px; }
 .workshopToolGroup button { flex:none; }
-[data-portal-theme="liquid-glass"] .workshopLibrary { background:var(--lg-surface-panel-glass,var(--panel)); backdrop-filter:blur(16px); }
-[data-portal-theme="liquid-glass"] .workshopTools { background:var(--lg-surface-bar,var(--panel)); backdrop-filter:blur(12px); }
+[data-portal-theme="mist-glass"] .workshopLibrary { background:var(--glass-surface,var(--panel)); backdrop-filter:blur(16px); }
+[data-portal-theme="mist-glass"] .workshopTools { background:var(--glass-surface,var(--panel)); backdrop-filter:blur(12px); }
 @media(prefers-reduced-transparency:reduce),(forced-colors:active) {
-  [data-portal-theme="liquid-glass"] .workshopLibrary,[data-portal-theme="liquid-glass"] .workshopTools { background:var(--panel); backdrop-filter:none; }
+  [data-portal-theme="mist-glass"] .workshopLibrary,[data-portal-theme="mist-glass"] .workshopTools { background:var(--panel); backdrop-filter:none; }
 }
 @supports not (backdrop-filter:blur(1px)) {
-  [data-portal-theme="liquid-glass"] .workshopLibrary,[data-portal-theme="liquid-glass"] .workshopTools { background:var(--panel); }
+  [data-portal-theme="mist-glass"] .workshopLibrary,[data-portal-theme="mist-glass"] .workshopTools { background:var(--panel); }
 }
 .templateRecipeGraph { height:100%; display:flex; flex-direction:column; min-height:0; }
 .templateRecipeToolbar { display:flex; gap:8px; align-items:center; padding:6px 12px; font-size:12px; overflow-x:auto; }
@@ -43,7 +43,7 @@
 .workshopBar footer,.workshopHistoryGroup { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .workshopBar footer { border-left:1px solid var(--border); padding-left:8px; }
 .templateWorkshop .workshopChoiceMenu { position:fixed; inset:auto; margin:0; padding:4px; max-inline-size:calc(100vw - 16px); color:var(--text); background:linear-gradient(var(--panel),var(--panel)),var(--bg); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px #0003; }
-[data-portal-theme="liquid-glass"] .templateWorkshop .workshopChoiceMenu { background:var(--lg-surface-popover,var(--panel)); }
+[data-portal-theme="mist-glass"] .templateWorkshop .workshopChoiceMenu { background:var(--glass-surface,var(--panel)); }
 .templateWorkshop .workshopChoiceMenu:popover-open { display:grid; gap:2px; }
 .workshopChoiceMenu .portalButton { justify-content:flex-start; text-align:start; white-space:normal; }
 .workshopChoiceMenu [aria-checked="true"] { color:var(--accent); background:var(--panel-2,var(--panel)); }
@@ -65,7 +65,7 @@
 .workshopInfoOverlay [data-meta="title"] { width:100%; }
 .templateWorkshop .templateGraphWorkspace { position:relative; display:block; height:100%; min-height:0; overflow:hidden; }
 .templateWorkshop .templateGraphHost { height:100%; }
-.templateWorkshop .templateGraphWorkspace > .templateGraphInspector { position:absolute; width:320px; max-width:calc(100% - 24px); max-height:calc(100% - 24px); overflow:auto; z-index:30; background:var(--lg-surface-popover,var(--panel)); box-sizing:border-box; }
+.templateWorkshop .templateGraphWorkspace > .templateGraphInspector { position:absolute; width:320px; max-width:calc(100% - 24px); max-height:calc(100% - 24px); overflow:auto; z-index:30; background:var(--glass-surface,var(--panel)); box-sizing:border-box; }
 .templateWorkshop .templateGraphInspector :is(input,select,textarea) { max-width:100%; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:6px; }
 .templateWorkshop [data-structure-content] { height:100%; min-height:0; }
 .templateWorkshop .templateCodeEditor { height:100%; min-height:180px; }
@@ -95,11 +95,11 @@
 .workshopAssistantDock { position:absolute; width:36px; height:36px; z-index:35; }
 .workshopAssistantDock>[data-workshop-assistant] { position:relative; z-index:2; touch-action:manipulation; border-radius:50%; width:36px; height:36px; background:var(--panel); box-shadow:0 3px 12px #0002; color:var(--accent); }
 .workshopChatColumn { position:absolute; z-index:1; min-width:0; min-height:0; border:1px solid var(--border); border-radius:var(--portal-radius-lg,12px); box-shadow:0 8px 30px #0003; background:var(--panel); display:flex; flex-direction:column; overflow:hidden; }
-[data-portal-theme="liquid-glass"] .workshopChatColumn { background:var(--lg-surface-popover,var(--panel)); backdrop-filter:blur(16px); }
+[data-portal-theme="mist-glass"] .workshopChatColumn { background:var(--glass-surface,var(--panel)); backdrop-filter:blur(16px); }
 @media(prefers-reduced-transparency:reduce),(forced-colors:active) {
-  [data-portal-theme="liquid-glass"] .workshopChatColumn { background:var(--panel); backdrop-filter:none; }
+  [data-portal-theme="mist-glass"] .workshopChatColumn { background:var(--panel); backdrop-filter:none; }
 }
-@supports not(backdrop-filter:blur(1px)) { [data-portal-theme="liquid-glass"] .workshopChatColumn { background:var(--panel); } }
+@supports not(backdrop-filter:blur(1px)) { [data-portal-theme="mist-glass"] .workshopChatColumn { background:var(--panel); } }
 .workshopChatColumn > header { min-height:44px; display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-bottom:1px solid var(--border); }
 .workshopChatColumn:not([hidden]) { animation:workshopAssistantReveal var(--portal-motion-fast,120ms) ease-out; }
 @keyframes workshopAssistantReveal { from {opacity:0;transform:translateX(-8px);} to {opacity:1;transform:none;} }

@@ -26,10 +26,10 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.equal(await menu.locator('[data-memory-level]').count(),4);
   assert.match(await menu.innerText(),/角色记忆/);assert.match(await menu.innerText(),/职责指南/);
   const folder='/tmp/workshop-template-menu-evidence';fs.mkdirSync(folder,{recursive:true});
-  for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
+  for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
    await page.setViewportSize({width,height:1000});await page.evaluate(theme=>PortalTheme.setMode(theme),theme);await page.waitForTimeout(150);await page.screenshot({path:`${folder}/memory-${theme}-${width}.png`});
   }
-  const cdp=await page.context().newCDPSession(page);await page.evaluate(()=>PortalTheme.setMode('liquid-glass'));await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});assert.equal(await page.evaluate(()=>matchMedia('(prefers-reduced-transparency: reduce)').matches),true);await page.screenshot({path:`${folder}/memory-reduced-transparency.png`});await cdp.send('Emulation.setEmulatedMedia',{features:[]});
+  const cdp=await page.context().newCDPSession(page);await page.evaluate(()=>PortalTheme.setMode('mist-glass'));await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});assert.equal(await page.evaluate(()=>matchMedia('(prefers-reduced-transparency: reduce)').matches),true);await page.screenshot({path:`${folder}/memory-reduced-transparency.png`});await cdp.send('Emulation.setEmulatedMedia',{features:[]});
   if(process.env.WORKSHOP_MENU_VISUAL_ONLY==='1')return;
   await page.setViewportSize({width:1440,height:1000});
   await menu.locator('[data-template-menu-tab="duties"]').click();await menu.locator('.residentMenuDuty summary').first().click();
