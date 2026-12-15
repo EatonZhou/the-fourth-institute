@@ -4201,7 +4201,7 @@
         "discovery_group": "application",
         "owner": "web",
         "owner_title": "Portal Web",
-        "description": "请求推荐 Resident。",
+        "description": "请求推荐 Resident。完整查询与候选按序列化字节预算校验，超限不投递。",
         "mutates": true,
         "streaming": false
       },
@@ -4249,7 +4249,7 @@
         "discovery_group": "application",
         "owner": "web",
         "owner_title": "Portal Web",
-        "description": "提交固定 high 解释页的独立审核。",
+        "description": "按清单地址提交 high 解释页，自动固定送审版本。",
         "mutates": true,
         "streaming": false
       },
@@ -5278,15 +5278,13 @@
             "name": "quote",
             "type": "string",
             "required": false,
-            "description": "评论锚点对应的引用文本",
-            "max_length": 8000
+            "description": "评论锚点对应的引用文本"
           },
           {
             "name": "text",
             "type": "string",
             "required": false,
-            "description": "评论消息正文",
-            "max_length": 6000
+            "description": "评论消息正文"
           }
         ],
         "result": [
@@ -11776,8 +11774,7 @@
             "name": "ids",
             "type": "array",
             "required": false,
-            "description": "同一 kind 按输入顺序批量读取，最多 100 个",
-            "max_length": 100,
+            "description": "同一 kind 按输入顺序分批读取",
             "items": {
               "type": "string"
             }
@@ -11915,8 +11912,8 @@
           {
             "name": "sha256",
             "type": "string",
-            "required": true,
-            "description": "manifest 的固定 SHA-256 摘要",
+            "required": false,
+            "description": "可选，指定已有固定版本",
             "max_length": 64
           },
           {
@@ -11963,8 +11960,8 @@
           {
             "name": "sha256",
             "type": "string",
-            "required": true,
-            "description": "manifest 的固定 SHA-256 摘要",
+            "required": false,
+            "description": "可选，指定已有固定版本",
             "max_length": 64
           }
         ],
@@ -12898,8 +12895,7 @@
             "name": "team_lineage_ids",
             "type": "array",
             "required": false,
-            "description": "只取指定团队的标识、标题、负责人和成员数，最多 128 个，空列表返回空",
-            "max_length": 128,
+            "description": "只取指定团队的标识、标题、负责人和成员数，自动分批，空列表返回空",
             "items": {
               "type": "string"
             }
@@ -15575,8 +15571,7 @@
             "name": "addresses",
             "type": "array",
             "required": false,
-            "description": "按输入顺序读取，最多 100 个；逐项失败返回 null",
-            "max_length": 100,
+            "description": "按输入顺序分批读取，逐项失败返回 null",
             "items": {
               "type": "string"
             }
@@ -19208,6 +19203,12 @@
             "items": {
               "type": "string"
             }
+          },
+          {
+            "name": "all_waiting",
+            "type": "boolean",
+            "required": false,
+            "description": "合并处理时仍在排队的全部请求与群体，包括预览外的项。message_ids 至少两项且都须仍在等待。默认只合并选中项。"
           }
         ],
         "result": [
@@ -23961,7 +23962,7 @@
         "discovery_group": "application",
         "owner": "web",
         "owner_title": "Portal Web",
-        "description": "请求推荐 Resident。",
+        "description": "请求推荐 Resident。完整查询与候选按序列化字节预算校验，超限不投递。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -23969,7 +23970,7 @@
             "name": "query",
             "type": "string",
             "required": true,
-            "description": "用于匹配候选项的查询文本"
+            "description": "用于匹配候选项的完整查询文本"
           },
           {
             "name": "limit",
@@ -23986,6 +23987,18 @@
         ],
         "result": [
           {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "description": "accepted、completed 或 failed"
+          },
+          {
+            "name": "request_id",
+            "type": "string",
+            "required": false,
+            "description": "推荐请求 ID"
+          },
+          {
             "name": "resident_id",
             "type": "string",
             "required": false,
@@ -23996,6 +24009,48 @@
             "type": "string",
             "required": false,
             "description": "消息的稳定 ID"
+          },
+          {
+            "name": "result",
+            "type": "object",
+            "required": false,
+            "description": "即时完成的推荐结果"
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "required": false,
+            "description": "失败原因"
+          },
+          {
+            "name": "error_code",
+            "type": "string",
+            "required": false,
+            "description": "输入超限时为 recommendation.input_too_large"
+          },
+          {
+            "name": "retryable",
+            "type": "boolean",
+            "required": false,
+            "description": "能否重试原请求"
+          },
+          {
+            "name": "payload_section",
+            "type": "string",
+            "required": false,
+            "description": "超限部分"
+          },
+          {
+            "name": "size_bytes",
+            "type": "integer",
+            "required": false,
+            "description": "序列化大小（字节）"
+          },
+          {
+            "name": "budget_bytes",
+            "type": "integer",
+            "required": false,
+            "description": "可用预算（字节）"
           }
         ],
         "target": "",
@@ -24128,7 +24183,7 @@
         "discovery_group": "application",
         "owner": "web",
         "owner_title": "Portal Web",
-        "description": "提交固定 high 解释页的独立审核。",
+        "description": "按清单地址提交 high 解释页，自动固定送审版本。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -24142,8 +24197,8 @@
           {
             "name": "sha256",
             "type": "string",
-            "required": true,
-            "description": "manifest 的固定 SHA-256 摘要",
+            "required": false,
+            "description": "可选，指定已有固定版本",
             "max_length": 64
           }
         ],
@@ -25594,7 +25649,7 @@
             "name": "pinned",
             "type": "boolean",
             "required": false,
-            "description": "true 置顶，false 取消置顶，最多 50 个"
+            "description": "true 置顶，false 取消置顶"
           },
           {
             "name": "unread",
