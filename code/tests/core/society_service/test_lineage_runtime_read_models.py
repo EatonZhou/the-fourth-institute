@@ -134,21 +134,22 @@ def test_retired_arrival_leaves_history_and_later_routing_retries_intact(convers
     repository = conversation_repository(tmp_path)
     message_id = "old-input"
 
-    def record(state, **extra):
+    def record(state, second, **extra):
         event = repository.state_store.database.write(lambda connection: repository.events.record_event(
             connection, RESIDENT, INPUT_STATE_CHANGED,
-            {"input_state": {"message_id": message_id, "state": state}, **extra}, subject_id=message_id,
+            {"input_state": {"message_id": message_id, "state": state,
+                             "updated_at": f"2026-10-10T00:00:{second:02d}Z"}, **extra}, subject_id=message_id,
         ))
         return event["cursor"]
 
     def cursors(*, routing):
         return [event["cursor"] for event in repository.events_after(RESIDENT, 0, arrivals_only=routing)["events"]]
 
-    first = record("queued")
+    first = record("queued", 0)
     assert repository.retire_missing_arrival(RESIDENT, message_id, first, payload_message_id=message_id) == (None, True)
     assert cursors(routing=True) == []
-    cancelled = record("cancelled")
-    retry = record("queued", routing_retry=True)
+    cancelled = record("cancelled", 1)
+    retry = record("queued", 2, routing_retry=True)
     assert repository.retire_missing_arrival(RESIDENT, message_id, first, payload_message_id=message_id) == (None, False)
     assert cursors(routing=True) == [cancelled, retry]
     assert cursors(routing=False) == [first, cancelled, retry]
