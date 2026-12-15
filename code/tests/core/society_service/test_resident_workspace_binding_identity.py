@@ -220,3 +220,38 @@ def test_workspace_binding_and_projection_request_commit_together(
         mutate()
     assert resident_record_domain.find_resident(resident_id) == before_record
     assert document.read_bytes() == before_document
+
+
+def test_workspace_document_flush_does_not_exclude_unrelated_registrations(
+    future_creation_store, monkeypatch,
+):
+    """工作区说明落盘允许独立路径登记，同时阻止同路径替换和整体清理。"""
+    import psycopg
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.directory.paths import lexical_path
+
+    record = resident_domain.register_resident(_new_session_payload("Workspace flush"), "sample_admin")
+    record = resident_record_domain.find_resident(record["resident_id"])
+    folder = lexical_path(resident_record_domain.resident_folder_path(record))
+    queue = get_directory_cleanup_store()
+    calls = []
+    with psycopg.connect(queue.database.dsn, autocommit=True) as observer:
+        def available(function, suffix):
+            return observer.execute(
+                f"SELECT {function}(hashtextextended(%s,0))",
+                (queue.lock_namespace + suffix,),
+            ).fetchone()[0]
+
+        original = resident_workspace_domain.os.fsync
+
+        def flush(fd):
+            assert available("pg_try_advisory_xact_lock_shared", ":paths")
+            assert not available("pg_try_advisory_xact_lock", ":paths")
+            assert not available("pg_try_advisory_xact_lock", ":registration-location:" + folder.as_posix().casefold())
+            calls.append(fd)
+            original(fd)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(resident_workspace_domain.os, "fsync", flush)
+            resident_workspace_domain.refresh_resident_workspace_document(record)
+        assert calls and available("pg_try_advisory_xact_lock", ":paths")

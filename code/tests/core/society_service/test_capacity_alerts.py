@@ -178,6 +178,40 @@ def run(isa):
     return alerts.run_once(isa, lineage_id="lineage_test", recipients=["sample_admin"])
 
 
+def test_database_notice_explains_occupancy_and_contention_without_changing_policy():
+    """新快照在原通知内解释用途、事务和锁，旧快照仍可开始计时和完成恢复。"""
+    isa = FakeISA()
+    isa.sample = snapshot(database=80)
+    run(isa)
+    assert not isa.notices
+    isa.sample = snapshot(300, database=85)
+    isa.sample["database"].update(
+        by_role={"pool": 45, "read": 10, "listener": 5, "advisory": 22, "other": 3},
+        by_state={"active": 6, "idle": 76, "idle_in_transaction": 2, "other": 1},
+        idle_pool=38, idle_read=9,
+        locks={"advisory_holders": 19, "idle_advisory_holders": 16,
+               "waiters": 4, "advisory_waiters": 3},
+    )
+    run(isa)
+    notice, = isa.notices.values()
+    assert notice["severity"] == "warning"
+    for detail in ("连接 85 / 普通连接槽 100", "普通池 45（空闲 38）", "读取池 10（空闲 9）",
+                   "监听 5", "锁专用连接 22", "事务内空闲 2", "4 条连接正在等锁",
+                   "3 条等咨询锁", "19 条连接持有咨询锁", "16 条空闲"):
+        assert detail in notice["message"]
+    isa.sample = snapshot(600, database=90)
+    isa.sample["database"]["by_role"] = {"pool": "private-client"}
+    run(isa)
+    critical = list(isa.notices.values())[-1]
+    assert critical["severity"] == "error"
+    assert "连接 90 / 普通连接槽 100" in critical["message"]
+    assert "private-client" not in critical["message"] and "普通池" not in critical["message"]
+    for seconds in (900, 1200):
+        isa.sample = snapshot(seconds, database=70)
+        run(isa)
+    assert [n["severity"] for n in isa.notices.values()] == ["warning", "error", "success"]
+
+
 def test_media_monitor_scans_once_per_five_minutes(monkeypatch):
     """同一五分钟窗口只采集一次磁盘。"""
     fake = FakeISA()

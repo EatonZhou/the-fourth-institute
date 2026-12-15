@@ -589,3 +589,115 @@ def test_slow_hold_diagnostics_and_all_deferred_effects_run_after_unlock(
     assert events[1]["operation"] == "second-hold" and events[1]["hold_seconds"] >= 0.1
     assert effects == ["first", "second"]
     assert diagnostic_lock_states == [False]
+
+
+def test_waiters_share_one_backend_but_never_ownership(isolated_portal_case):
+    """并发续跑共用一条连接，各任务独立释放，旧进程仍能识别新锁。"""
+    from contextlib import ExitStack
+
+    import psycopg
+
+    with isolated_portal_case(), ExitStack() as owners:
+        db = invariant_locks._database()
+        residents = [f"resident_{i:012x}" for i in range(1, 13)]
+        keys = [invariant_locks._lock_key(db.schema, f"resident-continuation:{r}") for r in residents]
+        for resident in residents:
+            assert owners.enter_context(invariant_locks.resident_continuation_lock(resident))
+        with psycopg.connect(db.dsn, autocommit=True) as observer:
+            assert observer.execute(
+                "SELECT count(DISTINCT pid), count(*) FROM pg_locks "
+                "WHERE locktype='advisory' AND granted AND objsubid=1 AND "
+                "((classid::bigint << 32) | objid::bigint) = ANY(%s)", (keys,)
+            ).fetchone() == (1, len(keys))
+        with db.advisory_lock(keys[0], blocking=False) as legacy:
+            assert not legacy
+        with pytest.raises(ValueError, match="task error"):
+            with db.try_task_lock(8123441) as extra:
+                assert extra
+                raise ValueError("task error")
+        with db.advisory_lock(8123441, blocking=False) as legacy:
+            assert legacy
+            with db.try_task_lock(8123441) as claimed:
+                assert not claimed
+        with db.advisory_lock(keys[-1], blocking=False) as legacy:
+            assert not legacy
+        owners.close()
+        for key in keys:
+            with db.advisory_lock(key, blocking=False) as legacy:
+                assert legacy
+
+
+def _lock_until_worker_exit(dsn, channel, keys):
+    import os
+    from management_common.postgres.database import PostgresDatabase
+
+    database = PostgresDatabase(dsn, schema="society")
+    with database.try_task_lock(keys[0]) as first, database.try_task_lock(keys[1]) as second:
+        channel.send((first, second))
+        channel.recv()
+        os._exit(0)  # simulate an abrupt exit without context manager cleanup
+
+
+def test_worker_exit_releases_only_its_task_locks(isolated_portal_case):
+    """进程退出允许接管，其他进程已有锁仍有效。"""
+    import multiprocessing
+
+    with isolated_portal_case():
+        db = invariant_locks._database()
+        keys = [invariant_locks._lock_key(db.schema, f"crash-{i}") for i in range(2)]
+        ctx = multiprocessing.get_context("spawn")
+        with db.try_task_lock(keys[0]) as owned:
+            assert owned
+            parent, child = ctx.Pipe()
+            worker = ctx.Process(target=_lock_until_worker_exit, args=(db.dsn, child, keys))
+            worker.start()
+            child.close()
+            try:
+                assert parent.poll(20) and parent.recv() == (False, True)
+                with db.try_task_lock(keys[1]) as taken:
+                    assert not taken
+                parent.send("exit")
+                worker.join(20)
+                assert worker.exitcode == 0
+            finally:
+                parent.close()
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join()
+            with db.advisory_lock(keys[1], timeout=5) as recovered:
+                assert recovered
+            with db.try_task_lock(keys[0]) as duplicate:
+                assert not duplicate
+
+
+def test_uncertain_task_lock_is_quarantined_without_dropping_its_peers(monkeypatch, isolated_portal_case):
+    """获取回执丢失时，旧连接保留其他持有者并在最后释放时关闭。"""
+    from management_common.postgres.connections import PhysicalConnection
+
+    with isolated_portal_case():
+        db = invariant_locks._database()
+        original = PhysicalConnection.execute
+        uncertain = []
+
+        def lost_result(connection, query, params=None, **kw):
+            result = original(connection, query, params, **kw)
+            if query == "SELECT pg_try_advisory_lock(%s)" and params == (8123452,) and not uncertain:
+                uncertain.append(connection)
+                raise OSError("lost response")
+            return result
+
+        with db.try_task_lock(8123451) as first:
+            assert first
+            monkeypatch.setattr(PhysicalConnection, "execute", lost_result)
+            with pytest.raises(OSError, match="lost response"):
+                with db.try_task_lock(8123452):
+                    pytest.fail("uncertain owner")
+            with db.advisory_lock(8123451, blocking=False) as legacy:
+                assert not legacy
+            with db.try_task_lock(8123452) as second:
+                assert not second
+            with db.try_task_lock(8123453) as unrelated:
+                assert unrelated
+        assert uncertain[0].closed
+        with db.advisory_lock(8123452, timeout=5) as recovered:
+            assert recovered

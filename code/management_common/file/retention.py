@@ -41,8 +41,7 @@ def cache_file(path, *, group, owner_id=None):
         finally:
             if path.exists():
                 size = _size(path)
-                with store.database.transaction() as connection:
-                    store.queue.lock(connection)
+                with store.locked_path(path.absolute(), cache_receipt=True) as (connection, _):
                     connection.execute(f'UPDATE {store.table} SET last_access=%s,bytes=%s WHERE location=%s',
                                        (utc_now(), size, location))
 

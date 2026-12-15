@@ -124,13 +124,22 @@ def test_read_worker_reuses_one_bounded_pool_across_domains(monkeypatch):
                 pids.add(row[0])
                 assert row[1] == database.schema
         assert len({id(db._pool) for db in databases}) == 1
-        assert len(pids) <= 2
-        deadline = time.monotonic() + 4
-        while time.monotonic() < deadline:
-            if all(db._pool.get_stats()["pool_size"] == 1 for db in databases):
-                break
-            time.sleep(.05)
-        assert all(db._pool.get_stats()["pool_size"] == 1 for db in databases)
+        assert len(pids) == 1
+        # Hold the snapshot open so idle reclamation can only touch the
+        # independently borrowed second connection.
+        from management_common.postgres.admission import checkout_policy
+        with checkout_policy(read_only=True), databases[0].snapshot() as outer:
+            with databases[1].read() as nested:
+                secondary = nested.raw
+                assert secondary is not outer.raw
+            deadline = time.monotonic() + 4
+            while not secondary.closed and time.monotonic() < deadline:
+                time.sleep(.05)
+            assert secondary.closed
+            assert databases[0]._pool.get_stats()["pool_size"] == 1
+            with databases[1].read() as nested:
+                assert nested.execute("SELECT current_schema()").fetchone()[0] == databases[1].schema
+            assert outer.execute("SELECT current_schema()").fetchone()[0] == databases[0].schema
         # Reuse after idle shrinkage still resolves the correct domain.
         for database in databases:
             with database.read() as connection:
@@ -313,6 +322,50 @@ def test_failed_read_connection_wakes_an_already_queued_checkout(monkeypatch):
             assert waiting.result() == 1
 
 
+@pytest.mark.parametrize("reader, connections, minimum, retained", [
+    (True, 2, 0, 1),
+    (False, 8, 0, 2),
+    (False, 8, 3, 3),
+])
+def test_pool_shrinks_only_capacity_spare_for_a_full_window(reader, connections, minimum, retained):
+    """连续突发复用已建连接，负载回落后按空闲容量收缩，保留热连接和显式最小值。"""
+    from contextlib import ExitStack
+    from psycopg.conninfo import make_conninfo
+    from management_common.postgres.admission import checkout_policy
+
+    configure_runtime(society_read_worker=reader, postgres_pool_max_idle_seconds=None)
+    dsn = make_conninfo(portal_database_url(), application_name="peak_capacity")
+    owners = [PostgresDatabase(dsn, schema=f"peak_{i}", min_size=minimum if i == 0 else 0)
+              for i in range(connections)]
+
+    def burst():
+        with ExitStack() as stack:
+            sessions = [stack.enter_context(db.read()) for db in owners]
+            return {c.execute("SELECT pg_backend_pid()").fetchone()[0] for c in sessions}
+
+    try:
+        with checkout_policy(read_only=reader):
+            initial = burst()
+            assert len(initial) == connections
+            pool = owners[0]._pool
+            # Drive consecutive maintenance windows without sleeping for
+            # the production idle interval.
+            pool._shrink_pool()
+            assert burst() == initial
+            pool._shrink_pool()
+            assert pool.get_stats()["pool_size"] == connections
+            # Even if serial requests use every profile, peak demand is one.
+            for db in owners:
+                with db.read() as c:
+                    assert c.execute("SELECT pg_backend_pid()").fetchone()[0] in initial
+            pool._shrink_pool()
+            assert pool.get_stats()["pool_size"] == retained
+            assert len(burst()) == connections
+    finally:
+        for db in owners:
+            db.close()
+
+
 def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(monkeypatch):
     """默认连接池允许 8 个并发连接，突发结束后回收空闲连接"""
     import threading
@@ -331,15 +384,17 @@ def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(mo
         with database.read() as connection:
             value = connection.execute("SELECT 1").fetchone()[0]
             barrier.wait()
-            return value
+            return value, connection.raw
 
     try:
         with ThreadPoolExecutor(max_workers=8) as executor:
-            assert list(executor.map(lambda _: query(), range(8))) == [1] * 8
+            results = list(executor.map(lambda _: query(), range(8)))
+        assert [value for value, _ in results] == [1] * 8
         deadline = time.monotonic() + 5
-        while database._pool.get_stats()["pool_size"] > 6 and time.monotonic() < deadline:
+        while not all(raw.closed for _, raw in results) and time.monotonic() < deadline:
             time.sleep(.05)
-        assert database._pool.get_stats()["pool_size"] <= 6
+        assert all(raw.closed for _, raw in results)
+        assert database._pool.get_stats()["pool_size"] == 0
         with database.read() as connection:
             assert connection.execute("SELECT 2").fetchone()[0] == 2
     finally:

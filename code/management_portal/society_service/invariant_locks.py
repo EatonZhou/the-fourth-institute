@@ -384,7 +384,9 @@ def resident_deletion_locks(resident_ids: Iterable[object], *, operation: str, t
 def resident_continuation_lock(resident_id: object) -> Iterator[bool]:
     """Try to own one Resident waiter across Portal processes."""
 
-    with _try_ownership_scope(_resident_continuation_scope_id(resident_id)) as owned:
+    db = _database()
+    key = _lock_key(db.schema, _resident_continuation_scope_id(resident_id))
+    with db.try_task_lock(key) as owned:
         yield owned
 
 

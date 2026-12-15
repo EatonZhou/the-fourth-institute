@@ -96,6 +96,29 @@ def _timestamp(value):
     return parsed.timestamp()
 
 
+def _database_detail(data):
+    summary = f"连接 {data['connections']} / 普通连接槽 {data['usable_connections']}"
+    # A snapshot with only the original totals still drives the same alert.
+    roles, states, locks = data.get("by_role"), data.get("by_state"), data.get("locks")
+    for group, keys in (
+        (data, ("idle_pool", "idle_read")),
+        (roles, ("pool", "read", "listener", "advisory", "other")),
+        (states, ("active", "idle", "idle_in_transaction", "other")),
+        (locks, ("advisory_holders", "idle_advisory_holders", "waiters", "advisory_waiters")),
+    ):
+        if not isinstance(group, dict) or any(type(group.get(k)) is not int or group[k] < 0 for k in keys):
+            return summary
+    return (
+        f"{summary}。\n普通池 {roles['pool']}（空闲 {data['idle_pool']}），"
+        f"读取池 {roles['read']}（空闲 {data['idle_read']}），监听 {roles['listener']}，"
+        f"锁专用连接 {roles['advisory']}，其他 {roles['other']}。\n"
+        f"活跃 {states['active']}（含采样），空闲 {states['idle']}，"
+        f"事务内空闲 {states['idle_in_transaction']}，其他或不可见 {states['other']}。\n"
+        f"{locks['waiters']} 条连接正在等锁（其中 {locks['advisory_waiters']} 条等咨询锁），"
+        f"{locks['advisory_holders']} 条连接持有咨询锁（其中 {locks['idle_advisory_holders']} 条空闲）"
+    )
+
+
 def _samples(snapshot):
     """Unavailable sources never manufacture zero capacity or a recovery."""
     samples = {}
@@ -116,7 +139,7 @@ def _samples(snapshot):
         if source == "database":
             samples["database"] = {"kind": "database", "label": label,
                 "value": _number(data["used_percent"]), "unit": "%",
-                "detail": f"连接 {data['connections']} / 普通连接槽 {data['usable_connections']}"}
+                "detail": _database_detail(data)}
         elif source == "disks":
             if not data["filesystems"]:
                 raise ValueError("A successful disk observation must contain filesystems")

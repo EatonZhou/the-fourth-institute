@@ -158,14 +158,19 @@ def replace(connection, kind, object_id, entries, *, registration_paths=None):
     if registration_paths is None:
         queue.lock(connection)
     else:
-        if kind != 'resource':
+        if kind not in {'resource', 'workspace', 'artifact'}:
             raise ValueError('Unexpected owner for scoped registration')
+        if kind != 'resource' and len(entries) != 1:
+            raise ValueError('Scoped registration requires one live location')
         for _, _, path, _ in entries:
             registration_paths.require(connection, path)
     s = schema()
     rebuilding = _REBUILD_CONNECTION.get() is connection
     old = {row['location'] for row in connection.execute(
         f'SELECT location FROM {s}.directory_dependencies WHERE kind=%s AND object_id=%s', (kind, object_id)).fetchall()}
+    if registration_paths is not None and kind != 'resource':
+        for location in old:
+            registration_paths.require(connection, cleanup_path(location))
     if kind == 'identity' and entries and not rebuilding:
         from .move_authority import MoveAuthority
         MoveAuthority(queue).require_identity_move_writer(connection,

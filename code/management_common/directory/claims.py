@@ -33,10 +33,12 @@ class DirectoryClaims:
             attempts,last_error,state,kind FROM {self.tasks} WHERE kind IN ({_KIND_SQL})) AS cleanup"""
         self.reservations = f'"{self.database.schema}".path_reservations'
 
-    def lock(self, connection):
+    def lock(self, connection, *, shared=False):
         # Serialize short path decisions, never the physical filesystem walk.
-        # Durable reservations protect overlapping paths between transactions.
-        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
+        # Shared users must also order their own conflict set (path/owner)
+        # and may not expand it or upgrade this gate within the transaction.
+        function = 'pg_advisory_xact_lock_shared' if shared else 'pg_advisory_xact_lock'
+        connection.execute(f'SELECT {function}(hashtextextended(%s,0))',
                            (self.lock_namespace + ':paths',))
 
     def pending_at(self, path, *, connection=None, include_descendants=True):

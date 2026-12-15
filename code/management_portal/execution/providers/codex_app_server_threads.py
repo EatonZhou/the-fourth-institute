@@ -111,7 +111,7 @@ def codex_thread_execution_lock(
     while True:
         if cancellation_requested and cancellation_requested():
             raise InterruptedError(f"Codex thread lock cancelled for {safe_thread_id}")
-        with database.advisory_lock(key, blocking=False) as acquired:
+        with database.try_task_lock(key) as acquired:
             if acquired or not blocking:
                 yield acquired
                 return

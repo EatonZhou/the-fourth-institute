@@ -222,7 +222,7 @@ class Scanner:
         # run, expiry and cancellation across all live attempts of this generation.
         identity = "\0".join((schema_name(), job["kind"], job["task_id"]))
         key = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], "big", signed=True)
-        with self.database.advisory_lock(key, blocking=False) as held:
+        with self.database.try_task_lock(key) as held:
             if not held:
                 with self.database.transaction() as connection:
                     store.finish(connection, job, delay=1, error="Action still running", defer_cancel=True)

@@ -175,12 +175,12 @@ def _display_dsn(dsn: str) -> str:
 def _postgres_modules():
     try:
         import psycopg
-        from .connections import PortalConnectionPool
+        from .pool import DomainConnectionPool
     except ImportError as exc:  # pragma: no cover - exercised by deployment checks
         raise RuntimeError(
             "PostgreSQL Lineage storage requires psycopg[binary,pool]"
         ) from exc
-    return psycopg, _portal_row_factory, PortalConnectionPool
+    return psycopg, _portal_row_factory, DomainConnectionPool
 
 
 @contextmanager
@@ -502,7 +502,13 @@ class _PoolOwner:
                         conninfo=self.dsn,
                         min_size=self._min_size,
                         max_size=self._process_max,
-                        max_idle=self._max_idle,
+                        # A projection worker runs one request at a time, but
+                        # may still need an independent nested transaction.
+                        # Give burst capacity a shorter window than the hot
+                        # sessions used between requests.
+                        max_idle=min(self._max_idle, 5.0 if self._read_worker else 15.0),
+                        warm_size=1 if self._read_worker else 2,
+                        warm_idle=self._max_idle,
                         timeout=90.0,
                         reconnect_timeout=900.0,
                         kwargs={
@@ -788,6 +794,12 @@ class PostgresDatabase(_PoolOwner):
                     raise
                 time.sleep(delay)
                 delay = next_delay(delay, 0.1)
+
+    def try_task_lock(self, key: int):
+        """Exclusive nonblocking ownership. No transaction or session is exposed."""
+        with self._pool_lock:
+            sessions = self._advisory_sessions
+        return sessions.try_task_lock(key, f"tfi:{self._instance}:advisory:{os.getpid()}"[:63])
 
     @contextmanager
     def advisory_lock(self, key: int, *, blocking: bool = True, shared: bool = False,

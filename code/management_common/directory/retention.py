@@ -6,16 +6,15 @@ No scheduler or worker is started here.
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import timedelta
 from hashlib import sha256
-import os
 from uuid import uuid4
 
 from management_common.clock import utc_now
 from .cleanup_store import get_directory_cleanup_store
-from .paths import FIXED_ARTIFACT_SCOPES, DirectoryComparison, cleanup_location, cleanup_path, contains, lexical_path
-from ..instance.manifest import AREAS, current_instance
+from .paths import FIXED_ARTIFACT_SCOPES, DirectoryComparison, cleanup_location, cleanup_path, lexical_path, stored_location_filter
+from ..instance.manifest import current_instance
 from ..portal.database import portal_database
 
 
@@ -42,7 +41,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
 """
 
 
-def refresh_artifact(connection, location):
+def refresh_artifact(connection, location, *, registration_paths=None):
     from . import dependencies as deps
     if not deps.installed(connection):
         return
@@ -50,43 +49,7 @@ def refresh_artifact(connection, location):
     row = connection.execute(f'SELECT owner_id,category FROM {table} WHERE location=%s', (location,)).fetchone()
     entries = [] if row is None else [('', row['owner_id'], cleanup_path(location),
         'owned' if row['category'] in {'runtime_tmp', 'cache', 'object_data'} else 'protected')]
-    deps.replace(connection, 'artifact', location, entries)
-
-
-def _tree_location_filter(roots, instance, comparison):
-    """Conservative stored-location candidates; native membership is final.
-
-    Stored area paths and historical absolute paths can name the same tree.
-    Prefixes stop at the first uncertain native case rule. Windows historical
-    separator/drive spellings need the full fallback; no SQL case folding is
-    used as a substitute for DirectoryComparison's filesystem evidence.
-    """
-    if os.name == 'nt':
-        return 'TRUE', ()
-    exact = set()
-    for root in roots:
-        prefix = comparison.case_sensitive_prefix(root)
-        exact.add(prefix.as_posix())
-        exact.add(cleanup_location(prefix, instance=instance))
-        for area in AREAS:
-            area_root = instance.area(area)
-            if area_root.is_relative_to(prefix):
-                exact.add(area + ':')
-            elif prefix.is_relative_to(area_root):
-                exact.add(area + ':' + prefix.relative_to(area_root).as_posix())
-    exact = sorted(exact)
-    children = [value if value.endswith(('/', ':')) else value + '/' for value in exact]
-    # Old absolute spellings may normalize dots, separators or '~'. Keep them
-    # in the candidate set, together with malformed locations whose existing
-    # parser must still reject them. Canonical declarations use the prefixes.
-    legacy = r'//|(^|/|:)\.{1,2}(/|$)|/$|^~|:/'
-    return (
-        '(location=ANY(%s::text[]) OR EXISTS '
-        '(SELECT 1 FROM unnest(%s::text[]) AS p(prefix) WHERE starts_with(location,p.prefix)) '
-        'OR location ~ %s OR (NOT starts_with(location,\'/\') '
-        'AND NOT split_part(location,\':\',1)=ANY(%s::text[])))',
-        (exact, children, legacy, list(AREAS)),
-    )
+    deps.replace(connection, 'artifact', location, entries, registration_paths=registration_paths)
 
 
 def enqueue_directory_cleanup(path, *, owner_id, operation_id, actor, connection):
@@ -131,7 +94,7 @@ def automatic_cache_owner(location):
     return 'cache:' + sha256(location.encode()).hexdigest()
 
 
-def _rebase_fixed_artifact(connection, table, old, target):
+def _rebase_fixed_artifact(connection, table, old, target, *, registration_paths):
     from .dependencies import prepare_write
     prepare_write(connection)
     source = connection.execute(f'SELECT * FROM {table} WHERE location=%s FOR UPDATE', (old,)).fetchone()
@@ -152,7 +115,7 @@ def _rebase_fixed_artifact(connection, table, old, target):
         connection.execute(f'DELETE FROM {table} WHERE location=%s', (old,))
     else:
         connection.execute(f'UPDATE {table} SET location=%s, owner_id=%s WHERE location=%s', (target, owner, old))
-    refresh_artifact(connection, target)
+    refresh_artifact(connection, target, registration_paths=registration_paths)
 
 
 def initialize_retention_schema(connection, schema):
@@ -175,6 +138,29 @@ class RetentionStore:
         with self.database.install_schema() as connection:
             initialize_retention_schema(connection, self.database.schema)
 
+    @contextmanager
+    def locked_path(self, path, *, connection=None, cache_receipt=False):
+        """One complete path decision, or join the caller's wider lock order."""
+        standalone = connection is None and self.database._current_connection() is None
+        with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
+            # Composed operations may need additional paths later. Let
+            # assert_available take the exclusive gate once in that case.
+            locks = self.queue.lock_registration_paths(conn, [path]) if standalone else None
+            if not cache_receipt:
+                self.queue.assert_available(path, connection=conn, registration_paths=locks)
+            elif locks is None:
+                # A cache receipt only updates an existing row. Removal
+                # during use leaves no row and must not fail the caller.
+                self.queue.lock(conn)
+            yield conn, locks
+
+    def _lock_deadline_owner(self, connection, owner_id, *, declaring):
+        # A finish must see prior declarations, including inserts that
+        # have no row to lock yet. Independent declarations may coexist.
+        function = 'pg_advisory_xact_lock_shared' if declaring else 'pg_advisory_xact_lock'
+        connection.execute(f'SELECT {function}(hashtextextended(%s,0))',
+                           (f'{self.table}:deadline:{owner_id}',))
+
     def declare(self, path, *, category, owner_id, created_at=None,
                 finished_at=None, bytes=0, cache_group='', connection=None):
         if category not in POLICIES or not owner_id:
@@ -188,12 +174,14 @@ class RetentionStore:
         scope_id = current_lifecycle()
         scope = LifecycleStore().scope(scope_id) if scope_id else None
         test_run_id = scope['run_id'] if scope else ''
-        with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
-            self.queue.assert_available(path, connection=conn)
+        with self.locked_path(path, connection=connection) as (conn, locks):
+            if locks is not None and clock == 'finished_at':
+                self._lock_deadline_owner(conn, owner_id, declaring=True)
             from .dependencies import prepare_write
             prepare_write(conn)
             if location.partition(':')[0] in FIXED_ARTIFACT_SCOPES:
-                _rebase_fixed_artifact(conn, self.table, lexical_path(path).as_posix(), location)
+                _rebase_fixed_artifact(conn, self.table, lexical_path(path).as_posix(), location,
+                                       registration_paths=locks)
             prior = conn.execute(f'SELECT owner_id,category FROM {self.table} WHERE location=%s', (location,)).fetchone()
             if prior:
                 if (prior['owner_id'], prior['category']) != (owner_id, category):
@@ -203,17 +191,25 @@ class RetentionStore:
                          (location,owner_id,category,created_at,eligible_at,last_access,bytes,cache_group,test_run_id)
                          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
                          (location, owner_id, category, created_at, expiry, created_at, bytes, cache_group, test_run_id))
-            refresh_artifact(conn, location)
+            refresh_artifact(conn, location, registration_paths=locks)
 
     def finish(self, owner_id, *, at=None, connection=None):
         """The writer confirms work has ended; live Provider sessions never age out."""
         at = at or utc_now()
+        deadlines = {category: at + timedelta(days=policy['days'])
+                     for category, policy in POLICIES.items() if policy['clock'] == 'finished_at'}
+        standalone = connection is None and self.database._current_connection() is None
         with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
-            self.queue.lock(conn)
-            for category, policy in POLICIES.items():
-                if policy['clock'] == 'finished_at':
-                    conn.execute(f'UPDATE {self.table} SET eligible_at=%s WHERE owner_id=%s AND category=%s AND eligible_at IS NULL',
-                                 (at + timedelta(days=policy['days']), owner_id, category))
+            if standalone:
+                self.queue.lock(conn, shared=True)
+                self._lock_deadline_owner(conn, owner_id, declaring=False)
+            else:
+                self.queue.lock(conn)
+            conn.execute(f'UPDATE {self.table} AS artifact SET eligible_at=policy.deadline '
+                         'FROM unnest(%s::text[], %s::timestamptz[]) AS policy(category,deadline) '
+                         'WHERE artifact.owner_id=%s AND artifact.category=policy.category '
+                         'AND artifact.eligible_at IS NULL',
+                         (list(deadlines), list(deadlines.values()), owner_id))
 
     def used(self, path, *, owner_id, connection=None):
         """An accepted upload becomes object data, owned by its consuming object."""
@@ -234,8 +230,7 @@ class RetentionStore:
             refresh_artifact(conn, cleanup_location(path))
 
     def touch(self, path, *, bytes=None, at=None):
-        with self.database.transaction() as conn:
-            self.queue.assert_available(path, connection=conn)
+        with self.locked_path(path) as (conn, _):
             conn.execute(f'UPDATE {self.table} SET last_access=%s,bytes=coalesce(%s,bytes) WHERE location=%s',
                          (at or utc_now(), bytes, cleanup_location(path)))
 
@@ -254,7 +249,7 @@ class RetentionStore:
         # Do not lock or repeatedly parse unrelated registrations on deletion.
         instance = current_instance()
         comparison = DirectoryComparison()
-        predicate, params = _tree_location_filter(roots, instance, comparison)
+        predicate, params = stored_location_filter(roots, instance, comparison)
         rows = connection.execute(
             f'SELECT location FROM {self.table} WHERE {predicate} FOR UPDATE', params).fetchall()
         locations = []
@@ -367,33 +362,63 @@ class RetentionStore:
                 (prefix, len(prefix), len(prefix)+1, list(categories))).fetchall()
         return [cleanup_path(row['location']) for row in rows]
 
-    def sweep(self, *, now=None, cache_capacities=None, owner_id=None, categories=None):
-        now = now or utc_now()
+    def _sweep_candidate(self, connection, candidate):
+        # The scan is advisory. Never claim a touched, replaced or relocated
+        # row, even if a new lifetime reused the same location and owner ID.
+        return connection.execute(f'SELECT * FROM {self.table} '
+                                  'WHERE location=%s AND xmin::text=%s FOR UPDATE',
+                                  (candidate['location'], candidate['revision'])).fetchone()
+
+    def _sweep_cache(self, group, capacity):
+        from ..cache_retention_lock import cache_lease
+
+        with self.database.read() as conn:
+            rows = conn.execute(f"SELECT location,bytes,xmin::text AS revision FROM {self.table} "
+                                "WHERE category='cache' AND cache_group=%s ORDER BY last_access,location",
+                                (group,)).fetchall()
+        size = sum(row['bytes'] for row in rows)
         count = 0
-        with self.database.transaction() as conn:
-            self.queue.lock(conn)
-            rows = conn.execute(f'SELECT * FROM {self.table} WHERE eligible_at<=%s '
-                                'AND (%s::text IS NULL OR owner_id=%s) '
-                                'AND (%s::text[] IS NULL OR category=ANY(%s::text[])) FOR UPDATE',
-                                (now, owner_id, owner_id, categories, categories)).fetchall()
-            for row in self._detach_chat_uploads(rows, conn):
-                count += self._release(row, conn) is not None
-            for group, capacity in (cache_capacities or {}).items():
-                if capacity < 0:
-                    raise ValueError('Cache capacity cannot be negative')
-                rows = conn.execute(f"SELECT * FROM {self.table} WHERE category='cache' AND cache_group=%s ORDER BY last_access,location FOR UPDATE", (group,)).fetchall()
-                size = sum(row['bytes'] for row in rows)
-                for row in rows:
+        for candidate in rows:
+            if size <= capacity:
+                break
+            # Acquire the external lease before a connection or directory
+            # lock. Keep it through the commit that publishes the cleanup.
+            with cache_lease(cleanup_path(candidate['location']), blocking=False) as acquired:
+                if not acquired:
+                    continue
+                with self.database.transaction() as conn:
+                    self.queue.lock(conn)
+                    # An outer release may have evicted other members of the
+                    # same group since the scan. Never rely on the old total.
+                    size = conn.execute(f"SELECT coalesce(sum(bytes),0) FROM {self.table} "
+                                        "WHERE category='cache' AND cache_group=%s",
+                                        (group,)).fetchone()[0]
                     if size <= capacity:
                         break
-                    from ..cache_retention_lock import cache_lease
-                    with cache_lease(cleanup_path(row['location']), blocking=False) as acquired:
-                        if acquired:
-                            count += self._release(row, conn) is not None
-                            # An evicted outer cache can cover other entries
-                            # in this group. Do not evict unrelated survivors
-                            # using the batch's now-stale byte total.
-                            size = conn.execute(f"SELECT coalesce(sum(bytes),0) FROM {self.table} "
-                                                "WHERE category='cache' AND cache_group=%s",
-                                                (group,)).fetchone()[0]
+                    row = self._sweep_candidate(conn, candidate)
+                    if row and self._release(row, conn) is not None:
+                        size -= row['bytes']
+                        count += 1
+        return count
+
+    def sweep(self, *, now=None, cache_capacities=None, owner_id=None, categories=None):
+        """Discover without the path gate. Retire and enqueue one lifetime atomically."""
+        now = now or utc_now()
+        capacities = cache_capacities or {}
+        if any(capacity < 0 for capacity in capacities.values()):
+            raise ValueError('Cache capacity cannot be negative')
+        with self.database.read() as conn:
+            rows = conn.execute(f'SELECT location,xmin::text AS revision FROM {self.table} WHERE eligible_at<=%s '
+                                'AND (%s::text IS NULL OR owner_id=%s) '
+                                'AND (%s::text[] IS NULL OR category=ANY(%s::text[])) ORDER BY location',
+                                (now, owner_id, owner_id, categories, categories)).fetchall()
+        count = 0
+        for candidate in rows:
+            with self.database.transaction() as conn:
+                self.queue.lock(conn)
+                row = self._sweep_candidate(conn, candidate)
+                if row and self._detach_chat_uploads([row], conn):
+                    count += self._release(row, conn) is not None
+        for group, capacity in capacities.items():
+            count += self._sweep_cache(group, capacity)
         return {'queued': count}

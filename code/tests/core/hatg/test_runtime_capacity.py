@@ -7,14 +7,17 @@
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from management_portal.execution.shared import runtime_capacity as capacity; from management_portal.web import web_isa
+from management_portal.execution.shared import runtime_capacity as capacity
+from management_portal.web import web_isa
 from management_portal.hatg import kernel as kernel_module, routing
 from management_portal.hatg.catalog import instruction_catalog
 from management_portal.hatg.contracts import InstructionContext
@@ -29,7 +32,12 @@ ACTOR = "resident_e0076dfaca67"
 def sources(monkeypatch):
     state = SimpleNamespace(
         events=[], queries=[], disk_reads=[],
-        row={"connections": 76, "max_connections": 100, "reserved_connections": 5},
+        row={"connections": 76, "max_connections": 100, "reserved_connections": 5,
+             "pool": 36, "read": 12, "advisory": 15, "listener": 10,
+             "active": 4, "idle": 68, "idle_in_transaction": 3,
+             "idle_pool": 31, "idle_read": 11, "advisory_holders": 14,
+             "idle_advisory_holders": 12, "waiters": 2, "advisory_waiters": 1,
+             "application_name": PRIVATE_ERROR},
         database_error=None, devices={"/": 11, "/share": 11, "/data": 22},
         disks={11: (1000, 200), 22: (2000, 1400)},
         health={"ok": True, "scheduler": {
@@ -109,6 +117,11 @@ def test_complete_snapshot_ordinary_database_slots_disks_and_queue_semantics(sou
     assert result["database"] == {
         "status": "ok", "connections": 76, "max_connections": 100,
         "reserved_connections": 5, "usable_connections": 95, "used_percent": 80.0,
+        "by_role": {"pool": 36, "read": 12, "advisory": 15, "listener": 10, "other": 3},
+        "by_state": {"active": 4, "idle": 68, "idle_in_transaction": 3, "other": 1},
+        "idle_pool": 31, "idle_read": 11,
+        "locks": {"advisory_holders": 14, "idle_advisory_holders": 12,
+                  "waiters": 2, "advisory_waiters": 1},
     }
     assert result["disks"] == {"status": "ok", "shared_dependencies": {"status": "ok", "devices": [], "errors": []}, "filesystems": [
         {"key": "device:11", "path": "/", "total_bytes": 1000, "free_bytes": 200, "used_percent": 80.0},
@@ -123,15 +136,10 @@ def test_complete_snapshot_ordinary_database_slots_disks_and_queue_semantics(sou
     assert PRIVATE_ERROR not in json.dumps(result)
     assert sources.events == ["open", "read_enter", "read_exit", "close"]
     assert len(sources.queries) == 1
-    query = sources.queries[0]
-    assert "backend_type = 'client backend'" in query
-    assert "current_setting('superuser_reserved_connections')" in query
-    assert "current_setting('reserved_connections')" in query
-    assert "datname =" not in query  # Shared instance, not only the Portal DB.
 
 
 @pytest.mark.parametrize("source", ["database", "disks", "execution_queue"])
-def test_source_failure_is_independent_and_redacted(sources, source):
+def test_source_failure_is_independent_and_redacted(sources, source, caplog):
     """数据库、磁盘或执行队列任一来源失败只标记该项不可用，并隐去错误细节"""
     if source == "database":
         sources.database_error = "query"
@@ -144,6 +152,7 @@ def test_source_failure_is_independent_and_redacted(sources, source):
     for other in {"database", "disks", "execution_queue"} - {source}:
         assert result[other]["status"] == "ok"
     assert PRIVATE_ERROR not in json.dumps(result)
+    assert PRIVATE_ERROR not in caplog.text
 
 
 @pytest.mark.parametrize("failure", ["acquire", "query", "invalid_row"])
@@ -188,6 +197,61 @@ def test_real_postgresql_snapshot_closes_its_handle(monkeypatch):
     assert result["usable_connections"] == result["max_connections"] - result["reserved_connections"] > 0
     assert result["used_percent"] == round(result["connections"] * 100.0 / result["usable_connections"], 2)
     assert len(handles) == 1 and handles[0]._pool is None
+
+
+def test_real_postgresql_counts_clients_once_and_separates_holders_from_waiters():
+    """同一连接持多把锁仍只占一个槽，区分实际持锁、锁连接和等待，并覆盖跨库和异常事务。"""
+    import psycopg
+    from management_common.portal.database import portal_database_url
+
+    dsn = portal_database_url()
+    with ExitStack() as clients:
+        def connect(name, **options):
+            return clients.enter_context(psycopg.connect(
+                dsn, autocommit=True, application_name=name, **options
+            ))
+
+        observer = connect("capacity-test")
+        before = capacity._database_capacity()
+        connect("tfi:dev:read:1")
+        connect("tfi:dev:pool:2")
+        connect("portal-state-listener").execute("LISTEN test_capacity")
+        holder = connect("tfi:dev:advisory:3")
+        connect("tfi:dev:advisory:4")  # unlocked but still connected
+        transaction = connect("tfi:release:pool:5")
+        aborted = connect("private-client-name", dbname="template1")
+        waiter = connect("tfi:release:pool:6", options="-c lock_timeout=10s")
+
+        key, waiting_pid = holder.info.backend_pid, waiter.info.backend_pid
+        holder.execute("SELECT pg_advisory_lock(%s, 1), pg_advisory_lock(%s, 2)", (key, key))
+        transaction.execute("BEGIN")
+        transaction.execute("SELECT pg_advisory_xact_lock(%s, 3)", (key,))
+        aborted.execute("BEGIN")
+        with pytest.raises(psycopg.errors.DivisionByZero):
+            aborted.execute("SELECT 1 / 0 /* private-query-text */")
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            pending = worker.submit(waiter.execute, "SELECT pg_advisory_xact_lock(%s, 1)", (key,))
+            try:
+                deadline = time.monotonic() + 5
+                while not observer.execute(
+                    "SELECT %s = ANY(pg_blocking_pids(%s))", (key, waiting_pid)
+                ).fetchone()[0]:
+                    assert time.monotonic() < deadline, "test waiter never reached the held lock"
+                    time.sleep(.01)
+                result = capacity._database_capacity()
+            finally:
+                holder.execute("SELECT pg_advisory_unlock_all()")
+            pending.result()
+        assert sum(result["by_role"].values()) == sum(result["by_state"].values()) == result["connections"]
+        for role, minimum in {"read": 1, "pool": 4, "listener": 1, "advisory": 2, "other": 2}.items():
+            assert result["by_role"][role] >= minimum
+        assert result["idle_read"] >= 1 and result["idle_pool"] >= 1
+        assert result["by_state"]["active"] >= 2  # waiter and sampler
+        assert result["by_state"]["idle_in_transaction"] >= 2
+        for metric, delta in {"advisory_holders": 2, "idle_advisory_holders": 1,
+                              "waiters": 1, "advisory_waiters": 1}.items():
+            assert result["locks"][metric] == before["locks"][metric] + delta
+        assert "private-" not in json.dumps(result)
 
 
 @pytest.mark.parametrize("source,field,value", [

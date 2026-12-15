@@ -115,8 +115,16 @@ def refresh_resident_workspace_document(record: dict[str, Any]) -> None:
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     resident_folder = resident_record_domain.resident_folder_path(record)
     queue = get_directory_cleanup_store()
-    with resident_catalog.get_catalog().state_store.database.transaction() as connection:
-        queue.lock(connection)
+    database = resident_catalog.get_catalog().state_store.database
+    standalone = database._current_connection() is None
+    with database.transaction() as connection:
+        if standalone:
+            # One folder is the entire write set, including the temporary
+            # sibling. Unrelated registrations can proceed during fsync.
+            queue.lock_registration_paths(connection, [resident_folder])
+        else:
+            # An enclosing mutation may need more paths. Avoid lock upgrades.
+            queue.lock(connection)
         if not filesystem_path(resident_folder).is_dir() or queue.pending_at(resident_folder, connection=connection):
             return
         # This projection may replace a generated file, but never creates its

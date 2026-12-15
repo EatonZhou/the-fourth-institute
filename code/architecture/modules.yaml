@@ -2070,6 +2070,7 @@ modules:
   - management_common/portal/database.py
   - management_common/postgres/database.py
   - management_common/postgres/connections.py
+  - management_common/postgres/pool.py
   - management_common/postgres/advisory_sessions.py
   - management_common/postgres/commit_observation.py
   - management_common/postgres_notifications.py

@@ -80,8 +80,8 @@ def _initialize_read_worker(role: str = 'read', runtime_configuration=None, gene
     from . import memory_profile
     memory_profile.install(role=role)
     memory_profile.start()
-    # Stores initialize on the first real read. Warming an otherwise idle
-    # projection process opens several domain pools in each service generation.
+    # Defer store initialization until the first real read so idle projection
+    # processes need no PostgreSQL sessions at startup.
 
 
 def _read_worker_identity(delay: float = 0.0) -> int:
@@ -117,10 +117,9 @@ def _execute_scoped_read_domain_call(params: dict[str, Any]) -> Any:
         return _invoke_domain(operation, handler, bound)
 
 
-# Dev and Release each run a SocietyService on the same cores: twelve read
-# processes apiece, three more for Inbox activity.  A busy read process holds
-# a PostgreSQL connection only while a domain read is using it; the common
-# database boundary releases idle read-worker connections immediately.
+# Each process handles one request at a time. Its shared database pool can
+# borrow a second session for a nested transaction and reclaims spare
+# sessions independently of the number of workers.
 DEFAULT_READ_WORKERS = 12
 CONVERSATION_INDEX_WORKERS = 3
 # A restarted read pool holds its lock while the new workers start.

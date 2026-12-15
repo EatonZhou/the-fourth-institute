@@ -20,6 +20,8 @@ from management_portal.execution import get_execution_service
 
 
 SCHEMA = "tfi.runtime-capacity"
+
+
 def disk_paths():
     from management_common.instance.manifest import load, AREAS
     instance = load()
@@ -32,19 +34,59 @@ def _count(value: Any) -> int:
     return value
 
 
+def _partition(row, *fields):
+    counts = {key: _count(row[key]) for key in fields}
+    # Include unrecognised clients and states hidden from the observing role.
+    counts["other"] = _count(row["connections"] - sum(counts.values()))
+    return counts
+
+
 def _database_capacity() -> dict[str, Any]:
     # Reuse the existing Web owner schema and release the database handle as
     # well as its checkout, including when acquisition or the query fails.
     with closing(portal_database(schema="web_instructions", max_size=1)) as database:
         with database.read() as connection:
+            # Names describe a connection's purpose, not whether it holds a
+            # lock. Reduce lock requests to one row per backend before joining
+            # so that multiple locks never inflate the slot count. No backend
+            # identifiers, application names or query text leave PostgreSQL.
             row = connection.execute("""
+                WITH clients AS MATERIALIZED (
+                    SELECT pid, state,
+                           CASE WHEN application_name = 'portal-state-listener' THEN 'listener'
+                                ELSE substring(application_name FROM '^tfi:[^:]+:(pool|read|advisory):[0-9]+$')
+                           END AS purpose
+                    FROM pg_catalog.pg_stat_activity
+                    WHERE backend_type = 'client backend'
+                ), locks AS (
+                    SELECT pid,
+                           bool_or(granted AND locktype = 'advisory') AS holds_advisory,
+                           bool_or(NOT granted) AS waiting,
+                           bool_or(NOT granted AND locktype = 'advisory') AS waiting_advisory
+                    FROM pg_catalog.pg_locks
+                    WHERE locktype = 'advisory' OR NOT granted
+                    GROUP BY pid
+                )
                 SELECT COUNT(*)::bigint AS connections,
                        current_setting('max_connections')::integer AS max_connections,
                        current_setting('superuser_reserved_connections')::integer
                          + current_setting('reserved_connections')::integer
-                         AS reserved_connections
-                FROM pg_catalog.pg_stat_activity
-                WHERE backend_type = 'client backend'
+                         AS reserved_connections,
+                       count(*) FILTER (WHERE purpose = 'pool') AS pool,
+                       count(*) FILTER (WHERE purpose = 'read') AS read,
+                       count(*) FILTER (WHERE purpose = 'listener') AS listener,
+                       count(*) FILTER (WHERE purpose = 'advisory') AS advisory,
+                       count(*) FILTER (WHERE state = 'active') AS active,
+                       count(*) FILTER (WHERE state = 'idle') AS idle,
+                       count(*) FILTER (WHERE state IN ('idle in transaction',
+                                                       'idle in transaction (aborted)')) AS idle_in_transaction,
+                       count(*) FILTER (WHERE state = 'idle' AND purpose = 'pool') AS idle_pool,
+                       count(*) FILTER (WHERE state = 'idle' AND purpose = 'read') AS idle_read,
+                       count(*) FILTER (WHERE holds_advisory) AS advisory_holders,
+                       count(*) FILTER (WHERE holds_advisory AND state = 'idle') AS idle_advisory_holders,
+                       count(*) FILTER (WHERE waiting) AS waiters,
+                       count(*) FILTER (WHERE waiting_advisory) AS advisory_waiters
+                FROM clients LEFT JOIN locks USING (pid)
             """).fetchone()
     connections = _count(row["connections"])
     maximum = _count(row["max_connections"])
@@ -58,6 +100,13 @@ def _database_capacity() -> dict[str, Any]:
         "usable_connections": usable,
         # Do not clamp: reserved-slot clients can take usage over 100%.
         "used_percent": round(connections * 100.0 / usable, 2),
+        "by_role": _partition(row, "pool", "read", "listener", "advisory"),
+        "by_state": _partition(row, "active", "idle", "idle_in_transaction"),
+        "idle_pool": _count(row["idle_pool"]),
+        "idle_read": _count(row["idle_read"]),
+        "locks": {key: _count(row[key]) for key in (
+            "advisory_holders", "idle_advisory_holders", "waiters", "advisory_waiters"
+        )},
     }
 
 
@@ -119,6 +168,6 @@ def runtime_capacity(*, include_disks: bool = True) -> dict[str, Any]:
         try:
             capacity[name] = read()
         except Exception as exc:
-            logging.getLogger(__name__).warning("Runtime capacity %s unavailable (%s: %s)", name, type(exc).__name__, exc)
+            logging.getLogger(__name__).warning("Runtime capacity %s unavailable (%s)", name, type(exc).__name__)
             capacity[name] = {"status": "unavailable", "code": f"{name}_unavailable"}
     return capacity

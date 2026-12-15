@@ -21,6 +21,29 @@ def test_registration_arbitrates_concurrent_path_identity(store, tmp_path):
     assert store.paths(ids) == {ids[0]: str(tmp_path)}
 
 
+def test_distinct_paths_compete_for_one_preferred_identity(store, tmp_path):
+    """不同路径并发指定同一身份时只有一个胜者，另一方收到路径冲突。"""
+    from threading import Barrier
+    wid = 'workspace_123456789abc'
+    ready = Barrier(2)
+    paths = [tmp_path / name for name in ('first', 'second')]
+
+    def register(path):
+        path.mkdir()
+        ready.wait(timeout=15)
+        try:
+            assert store.for_path(str(path), preferred_id=wid, new_id=lambda: pytest.fail('allocated')) == wid
+        except ValueError as error:
+            assert 'differs from its registered location' in str(error)
+            return None
+        return str(path)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winners = [result for result in pool.map(register, paths) if result]
+    assert len(winners) == 1
+    assert store.paths([wid]) == {wid: winners[0]}
+
+
 def test_deleted_identity_cannot_be_revived_or_reused(store, tmp_path):
     """已删除的 Workspace ID 不能恢复，原路径再次登记时得到新 ID"""
     wid = "workspace_123456789abc"
@@ -66,7 +89,7 @@ def test_exact_path_observation_does_not_allocate_or_probe_registry(store, tmp_p
     store.ensure(wid, str(tmp_path))
     with monkeypatch.context() as patch:
         patch.setattr(store.cleanup, 'lock', lambda *a: pytest.fail('observation acquired cleanup lock'))
-        patch.setattr(module, 'location_key', lambda *a: pytest.fail('observation compared locations'))
+        patch.setattr(module.DirectoryComparison, 'location_key', lambda *a: pytest.fail('observation compared locations'))
         patch.setattr(store.database, 'write', lambda *a: pytest.fail('observation opened write transaction'))
         assert store.for_path(str(tmp_path), new_id=lambda: pytest.fail('allocated')) == wid
         with pytest.raises(ValueError, match='different identity'):
@@ -79,8 +102,9 @@ def test_new_registration_compares_registry_once(store, tmp_path, monkeypatch):
     for index in range(5):
         store.ensure(f'workspace_{index:012x}', str(tmp_path / f'old-{index}'))
     calls = []
-    key = module.location_key
-    monkeypatch.setattr(module, 'location_key', lambda path: (calls.append(path), key(path))[1])
+    key = module.DirectoryComparison.location_key
+    monkeypatch.setattr(module.DirectoryComparison, 'location_key',
+                        lambda self, path: (calls.append(path), key(self, path))[1])
     store.for_path(str(tmp_path), new_id=lambda: 'workspace_aaaaaaaaaaaa')
     assert calls == [tmp_path]
 
@@ -88,15 +112,15 @@ def test_new_registration_compares_registry_once(store, tmp_path, monkeypatch):
 def test_miss_rechecks_concurrent_registration_under_lock(store, tmp_path, monkeypatch):
     """只读 miss 后他方登记必须由锁内读取发现，不得另建身份。"""
     wid = 'workspace_123456789abc'
-    lock = store.cleanup.lock
+    lock = store.cleanup.lock_registration_paths
     entered = False
-    def concurrent_registration(connection):
+    def concurrent_registration(connection, paths):
         nonlocal entered
         if not entered:
             entered = True
             store.ensure(wid, str(tmp_path))
-        lock(connection)
-    monkeypatch.setattr(store.cleanup, 'lock', concurrent_registration)
+        return lock(connection, paths)
+    monkeypatch.setattr(store.cleanup, 'lock_registration_paths', concurrent_registration)
     assert store.for_path(str(tmp_path), new_id=lambda: pytest.fail('stale miss allocated')) == wid
 
 
@@ -116,12 +140,12 @@ def test_observed_identity_is_not_a_reservation_and_move_is_fresh(store, tmp_pat
 
 def test_alias_and_deletion_record_identity_checks_remain_locked(store, tmp_path, monkeypatch):
     """精确 miss 仍按 native-case 判定别名，墓碑 ID 不可复活。"""
-    from management_portal.resources.workspace import store as module
+    from management_common.directory import paths
     upper, lower = tmp_path / 'Upper', tmp_path / 'upper'
     upper.mkdir()
     lower.mkdir()
     wid = store.for_path(str(upper), new_id=lambda: 'workspace_123456789abc')
-    monkeypatch.setattr(module, 'location_key', lambda p: tuple(part.casefold() for part in p.parts))
+    monkeypatch.setattr(paths, '_directory_case_sensitive', lambda parent: parent != tmp_path)
     assert store.for_path(str(lower), new_id=lambda: pytest.fail('alias allocated')) == wid
     with pytest.raises(ValueError, match='different identity'):
         store.for_path(str(lower), new_id=lambda: '', preferred_id='workspace_aaaaaaaaaaaa')

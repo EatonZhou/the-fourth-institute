@@ -361,6 +361,9 @@ class DirectoryComparison:
             self._policies[parent] = _directory_case_sensitive(parent)
         return self._policies[parent]
 
+    def location_key(self, path: Path) -> tuple[str, ...]:
+        return _location_key(path, self._case_sensitive)
+
     def contains(self, root: Path, path: Path) -> bool:
         return _contains(root, path, self._case_sensitive)
 
@@ -384,6 +387,44 @@ class DirectoryComparison:
 
     def overlaps(self, left: Path, right: Path) -> bool:
         return self.contains(left, right) or self.contains(right, left)
+
+
+def stored_location_filter(roots, instance, comparison):
+    """Conservative stored-location candidates; native membership is final.
+
+    Stored area paths and historical absolute paths can name the same tree.
+    Prefixes stop at the first uncertain native case rule. Windows historical
+    separator/drive spellings need the full fallback; no SQL case folding is
+    used as a substitute for DirectoryComparison's filesystem evidence.
+    """
+    if os.name == 'nt':
+        return 'TRUE', ()
+    # runtime: and cache: have the same relative syntax as areas. Treating
+    # them as unknown forced every cleanup to lock *all* such artifacts.
+    scopes = {area: instance.area(area) for area in AREAS}
+    scopes.update({name: instance.directory(name) for name in FIXED_ARTIFACT_SCOPES})
+    exact = set()
+    for root in roots:
+        prefix = comparison.case_sensitive_prefix(root)
+        exact.add(prefix.as_posix())
+        for area, area_root in scopes.items():
+            if area_root.is_relative_to(prefix):
+                exact.add(area + ':')
+            elif prefix.is_relative_to(area_root):
+                exact.add(area + ':' + prefix.relative_to(area_root).as_posix())
+    exact = sorted(exact)
+    children = [value if value.endswith(('/', ':')) else value + '/' for value in exact]
+    # Old absolute spellings may normalize dots, separators or '~'. Keep them
+    # in the candidate set, together with malformed locations whose existing
+    # parser must still reject them. Canonical declarations use the prefixes.
+    legacy = r'//|(^|/|:)\.{1,2}(/|$)|/$|^~|:/'
+    return (
+        '(location=ANY(%s::text[]) OR EXISTS '
+        '(SELECT 1 FROM unnest(%s::text[]) AS p(prefix) WHERE starts_with(location,p.prefix)) '
+        'OR location ~ %s OR (NOT starts_with(location,\'/\') '
+        'AND NOT split_part(location,\':\',1)=ANY(%s::text[])))',
+        (exact, children, legacy, list(scopes)),
+    )
 
 
 def _contains(root, path, case_sensitive):

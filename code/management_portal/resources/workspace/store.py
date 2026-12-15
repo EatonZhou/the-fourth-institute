@@ -17,9 +17,9 @@ from management_common.portal.database import portal_database, _database_schema,
 from management_common.resource.identity import get_resource_type_registry
 from management_common.database.time import decode_times
 from management_common.instance.locations import located_path, stored_location
-from management_common.instance.manifest import AREAS
+from management_common.instance.manifest import AREAS, current_instance
 from management_common.directory.cleanup_store import get_directory_cleanup_store
-from management_common.directory.paths import lexical_path, location_key
+from management_common.directory.paths import DirectoryComparison, lexical_path, stored_location_filter
 
 from ..errors import ResourceVersionConflict
 
@@ -71,14 +71,14 @@ def registrant_fields(actor: object) -> tuple[str, str]:
     return creator, owner if owner != creator else ""
 
 
-def refresh_directory_dependency(connection, workspace_id):
+def refresh_directory_dependency(connection, workspace_id, *, registration_paths=None):
     from management_common.directory import dependencies as deps
     if not deps.installed(connection):
         return
     table = '"' + _database_schema('workspace') + '".workspaces'
     row = connection.execute(f'SELECT path,owner_id FROM {table} WHERE workspace_id=%s', (workspace_id,)).fetchone()
     entries = [] if row is None else [('', row['owner_id'], located_path(row['path']), 'owned')]
-    deps.replace(connection, 'workspace', workspace_id, entries)
+    deps.replace(connection, 'workspace', workspace_id, entries, registration_paths=registration_paths)
 
 
 def initialize_directory_owner(connection):
@@ -222,13 +222,14 @@ class WorkspaceStore:
         return write(connection) if connection is not None else self.database.write(write)
 
     def _insert(self, connection, workspace_id, absolute, stored, *, title="", owner_id=None,
-                operation_id=None, child_of_operation=False, registrant=""):
+                operation_id=None, child_of_operation=False, registrant="", registration_paths=None):
+        """Insert after the caller's locked identity and location decision."""
         from ..deleted_identity_boundary import require_live_identity
         require_live_identity(connection, workspace_id)
-        """Insert after the caller's locked identity and location decision."""
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
-        self.cleanup.assert_available(absolute, connection=connection, operation_id=operation_id)
+        self.cleanup.assert_available(absolute, connection=connection, operation_id=operation_id,
+                                      registration_paths=registration_paths)
         timestamp = now()
         connection.execute(f"INSERT INTO {self.table} "
                            "(workspace_id,path,title,owner_id,operation_id,created_at,updated_at) "
@@ -237,7 +238,7 @@ class WorkspaceStore:
                             owner_id or workspace_id, None if child_of_operation else operation_id, timestamp, timestamp))
         # The real actor that asked for this registration; Portal's own registrations pass none.
         registered = self._record_registrant(connection, workspace_id, registrant)
-        self.refresh_directory_dependency(workspace_id, connection=connection)
+        refresh_directory_dependency(connection, workspace_id, registration_paths=registration_paths)
         if registered:
             # The Workspace and its registrant's @admin enter the permission
             # instance with the registration (relation rule "Workspace 登记人").
@@ -250,13 +251,19 @@ class WorkspaceStore:
         # Equal native keys must also agree after folding every component.
         # Reject unrelated paths without probing their parent directories.
         # Only the native comparison can establish equality.
-        key = location_key(Path(absolute))
+        comparison = DirectoryComparison()
+        target = Path(absolute)
+        key = comparison.location_key(target)
         folded = tuple(part.casefold() for part in key)
-        for row in connection.execute(f'SELECT workspace_id,path FROM {self.table}').fetchall():
+        predicate, params = stored_location_filter([target], current_instance(), comparison)
+        rows = connection.execute(f'SELECT workspace_id,location AS path FROM '
+                                  f'(SELECT workspace_id,path AS location FROM {self.table}) w '
+                                  f'WHERE {predicate}', params).fetchall()
+        for row in rows:
             if row['workspace_id'] == exclude:
                 continue
             candidate = lexical_path(located_path(row['path']))
-            if tuple(part.casefold() for part in candidate.parts) == folded and location_key(candidate) == key:
+            if tuple(part.casefold() for part in candidate.parts) == folded and comparison.location_key(candidate) == key:
                 return row
         return None
 
@@ -368,9 +375,16 @@ class WorkspaceStore:
         if row:
             return identity(row)
 
+        # Only a standalone registration knows its whole write set up front.
+        # Keep the exclusive gate for an enclosing owner that may move/retire.
+        standalone = self.database._current_connection() is None
+
         def write(conn):
-            self.cleanup.lock(conn)
-            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (self.table + stored,))
+            locks = None
+            if standalone:
+                locks = self.cleanup.lock_registration_paths(conn, [absolute])
+            else:
+                self.cleanup.lock(conn)
             row = self._location(conn, absolute)
             if row:
                 return identity(row)
@@ -378,18 +392,23 @@ class WorkspaceStore:
                 raise ValueError('Workspace registration requires an existing directory')
             workspace_id = preferred_id or new_id()
             get_resource_type_registry().validate(workspace_id, "workspace")
+            # Distinct paths can now reach a supplied identity concurrently.
+            # Order the missing-row check as well as the insert for that ID.
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                         (self.table + ':identity:' + workspace_id,))
             # The location decision above already covered all live identities.
             # Check whether the supplied ID already points to another location.
             existing = conn.execute(f"SELECT path FROM {self.table} "
                                     "WHERE workspace_id=%s FOR UPDATE", (workspace_id,)).fetchone()
             if existing:
                 raise ValueError("Workspace path differs from its registered location")
-            self._insert(conn, workspace_id, absolute, stored, registrant=registrant)
+            self._insert(conn, workspace_id, absolute, stored, registrant=registrant, registration_paths=locks)
             return workspace_id
         return self.database.write(write)
 
     def mark_deleted(self, workspace_id, *, deleted_at, deleted_by, connection):
         from management_common.directory.dependencies import prepare_write
+        self.cleanup.lock(connection)
         prepare_write(connection)
         from ..directory.deletion_receipts import record_removal
         row=connection.execute(f"DELETE FROM {self.table} WHERE workspace_id=%s RETURNING owner_id,title",

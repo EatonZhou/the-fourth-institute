@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import os
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from weakref import WeakValueDictionary
 
 
 _IDLE_LIMIT = 2
@@ -14,6 +15,7 @@ class SessionCache:
     def __init__(self):
         self.lock = threading.Lock()
         self.idle = {}
+        self.tasks = WeakValueDictionary()
         self.generation = object()
 
     def _expire(self, dsn, bucket):
@@ -82,6 +84,72 @@ def clear_idle_sessions():
     _cache.clear()
 
 
+class _TaskSession:
+    """Only quick try/unlock statements share this session, never task work."""
+
+    def __init__(self, owner, application_name):
+        self.stack = ExitStack()
+        self.connection = self.stack.enter_context(owner.connection(application_name))
+        self.keys = set()
+        self.retired = False
+
+    def execute(self, sql, key):
+        try:
+            return self.connection.execute(sql, (key,)).fetchone()[0]
+        except BaseException:
+            # The server might have taken the lock. Quarantine the session
+            # until its other owners finish, then disconnect instead of caching.
+            self.retired = True
+            raise
+
+    def drain(self):
+        if not self.keys:
+            if self.retired:
+                self.connection.close()
+            self.stack.close()
+
+
+class _TaskLocks:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.session = None
+        self.held = set()
+
+    def acquire(self, owner, application_name, key):
+        with self.lock:
+            # PostgreSQL would let the same session take its own lock twice.
+            if key in self.held:
+                return None
+            session = self.session
+            if session is None or session.retired:
+                self.session = session = _TaskSession(owner, application_name)
+            try:
+                if session.execute("SELECT pg_try_advisory_lock(%s)", key):
+                    session.keys.add(key)
+                    self.held.add(key)
+                    return session
+            finally:
+                self._drain(session)
+            return None
+
+    def _drain(self, session):
+        if not session.keys:
+            if self.session is session:
+                self.session = None
+            session.drain()
+
+    def release(self, session, key):
+        with self.lock:
+            try:
+                if not session.execute("SELECT pg_advisory_unlock(%s)", key):
+                    session.retired = True
+                    raise RuntimeError("PostgreSQL task lock ownership lost")
+            finally:
+                session.keys.remove(key)
+                self.held.remove(key)
+                self._drain(session)
+
+
 class AdvisorySessions:
     def __init__(self, dsn):
         self.dsn = dsn
@@ -89,6 +157,20 @@ class AdvisorySessions:
 
     def close(self):
         _cache.retire(self)
+
+    @contextmanager
+    def try_task_lock(self, key, application_name):
+        cache = _cache
+        with cache.lock:
+            group = cache.tasks.get(self.dsn)
+            if group is None:
+                cache.tasks[self.dsn] = group = _TaskLocks()
+        session = group.acquire(self, application_name, key)
+        try:
+            yield session is not None
+        finally:
+            if session is not None and cache is _cache:
+                group.release(session, key)
 
     @contextmanager
     def connection(self, application_name):
