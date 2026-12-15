@@ -252,7 +252,9 @@ def test_direct_resident_sender_grants_held_rights_and_rejects_deleted_or_unheld
     assert len(receipts) == 1 and receipts[0]["issuer"] == sender and receipts[0]["evidence"] is None
 
     # A deleted Resident sender can no longer issue.
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     with active.repository.state_store.database.transaction() as connection:
+        get_directory_cleanup_store().lock(connection)
         assert connection.execute("DELETE FROM residents WHERE resident_id=%s", (sender,)).rowcount == 1
     with pytest.raises(PermissionError, match="active Resident sender"):
         conversation.request_permission(inv)
