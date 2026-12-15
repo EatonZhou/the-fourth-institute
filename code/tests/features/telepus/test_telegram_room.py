@@ -27,11 +27,15 @@ def test_round_trip(lineage, telepus_schema, monkeypatch):
     tg = Mock()
     tg.get_me.return_value = {"result":{"id":33}}
     monkeypatch.setattr(mirror,"TelegramClient",lambda:tg)
-    class Import:
-        def call(self,actor,method,args,key):
-            assert actor == BRIDGE and method == "CreateChatroomMessage"
-            assert not backend.post_message(actor,**args)["deliveries"]
-    monkeypatch.setattr(mirror,"PortalClient",Import)
+    from management_portal.hatg import routing
+
+    def execute(request, context):
+        assert context.caller == BRIDGE and not context.channel
+        assert request["instruction"] == "CreateChatroomMessage"
+        assert request["idempotency_key"].startswith("telegram-room:")
+        assert not backend.post_message(context.caller, **request["arguments"])["deliveries"]
+
+    monkeypatch.setattr(routing, "execute_or_raise", execute)
     attack = 'hello\n```\n@全员 @'+BOB
     assert not backend._mention_text(text(mirror.quote(CHAT, 0, "张三", attack+" @"+HELPER)))
     msg = {"chat":{"id":CHAT,"type":"supergroup"},"message_id":123,"text":attack,
@@ -100,3 +104,8 @@ def test_history_is_requested_once(telepus_schema, monkeypatch):
     monkeypatch.setattr(mirror,"archive",Mock())
     group.advance(store,job,client,portal)
     assert len(sent)==2 and query.call_count==1 and client.call.call_count==1
+
+def test_private_channel_preserved(monkeypatch):
+    from management_portal.hatg import routing
+    monkeypatch.setattr(routing, "execute_or_raise", lambda request, ctx: ctx.channel)
+    assert mirror.PortalClient().call(ALICE, "ListChatroomMessages", {}) == "telegram"

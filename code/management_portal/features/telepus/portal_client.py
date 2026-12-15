@@ -91,10 +91,13 @@ class PortalClient:
     # -- transport ---------------------------------------------------------
 
     def call(self, actor: str, instruction: str, arguments: dict[str, Any], *, key: str = "") -> Any:
+        from management_common.principal.principal_core import actor_principal
         from management_portal.hatg import isa_client
 
         try:
-            return isa_client.call(actor, instruction, arguments, entry="web", key=key, channel=self.channel)
+            # Only bound human calls carry channel metadata. Public bridges act as Residents.
+            channel = "" if actor_principal(actor).kind == "resident" else self.channel
+            return isa_client.call(actor, instruction, arguments, entry="web", key=key, channel=channel)
         except Exception as exc:
             _tag(exc, instruction)
             raise
