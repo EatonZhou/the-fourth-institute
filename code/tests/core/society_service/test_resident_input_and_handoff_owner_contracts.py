@@ -209,7 +209,7 @@ def test_queued_input_commit_failure_retries_durable_job_without_duplicate(input
     payload = queued_input_payload(input_team)
     message_id = payload["message"]["message_id"]
     repository = resident_conversation_stream.get_repository()
-    original_accept = repository.accept_user_message
+    original_accept = resident_execution_work.admit
     record = resident_record_domain.find_resident(resident_id)
     before_job = resident_execution_work.read(record)
     before_events = repository.events_after(resident_id, 0)
@@ -219,14 +219,14 @@ def test_queued_input_commit_failure_retries_durable_job_without_duplicate(input
         original_accept(*args, **kwargs)
         raise OSError("isolated Conversation commit failure")
 
-    monkeypatch.setattr(repository, "accept_user_message", unavailable_accept)
+    monkeypatch.setattr(resident_execution_work, "admit", unavailable_accept)
     with pytest.raises(OSError, match="isolated Conversation commit failure"):
         resident_protocol.deliver_resident_input(payload, ACTOR)
     with pytest.raises(KeyError):
         resident_protocol.get_resident_message(resident_id, ACTOR, message_id)
     assert resident_execution_work.read(record) == before_job
     assert repository.events_after(resident_id, 0) == before_events
-    monkeypatch.setattr(repository, "accept_user_message", original_accept)
+    monkeypatch.setattr(resident_execution_work, "admit", original_accept)
     receipt = resident_protocol.deliver_resident_input(payload, ACTOR)
     stored = resident_protocol.get_resident_message(resident_id, ACTOR, message_id)
     assert receipt["accepted"] and receipt["message_id"] == message_id
