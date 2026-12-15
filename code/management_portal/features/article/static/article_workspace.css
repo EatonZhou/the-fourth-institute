@@ -1910,6 +1910,17 @@ body.articleOutlineResizing { cursor: row-resize; user-select: none; }
   background: var(--panel);
 }
 .articlePdfZoomControls[hidden] { display: none; }
+.articlePdfTranslationSetting {
+  flex: 0 0 auto;
+  gap: 5px;
+  padding: 4px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.articlePdfTranslationSetting[hidden] { display: none; }
+.articlePdfTranslationSetting:has(:checked) { color: var(--accent); }
 .articlePdfZoomButton,
 .articlePdfZoomFit {
   flex: 0 0 auto;
@@ -2032,13 +2043,16 @@ body.articleOutlineResizing { cursor: row-resize; user-select: none; }
   padding: 14px 10px 32px;
 }
 
-@container (max-width: 560px) {
+@container (max-width: 730px) {
+  .articleCompileBar .articleSyncHint { display: none; }
+}
+
+@container (max-width: 615px) {
   .articleCompileBar {
     flex: 0 0 auto;
     flex-wrap: wrap;
   }
 
-  .articleCompileBar .articleSyncHint,
   .articleCompileBar .articleBuildSummary {
     display: none;
   }

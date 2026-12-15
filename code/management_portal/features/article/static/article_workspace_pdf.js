@@ -86,6 +86,9 @@
     let articlePdfPending = null;
     let articlePdfCompilation = null;
     const panel = $("articlePdfTranslation");
+    const translationToggle = $("articlePdfTranslationToggle");
+    const translationPreference = "article-pdf-translation";
+    let translationUser = "";
     let translation = null;
     let selectionTimer = 0, selecting = false;
     function clearTranslation() {
@@ -95,7 +98,22 @@
       previous?.unmount?.();
       panel.hidden = true;
     }
+    function syncTranslationUser(identity) {
+      const user = identity?.principal?.id || "";
+      if (user === translationUser) return;
+      clearTranslation();
+      translationUser = user;
+      translationToggle.disabled = !user;
+      translationToggle.checked = Boolean(user) && window.PortalState.read(translationPreference, user).enabled === true;
+    }
+    syncTranslationUser(window.PortalIdentity?.peek?.());
+    listen(window, "portal:identity-changed", event => syncTranslationUser(event.detail?.identity));
+    listen(translationToggle, "change", () => {
+      if (!translationToggle.checked) clearTranslation();
+      window.PortalState.write(translationPreference, translationUser, { enabled: translationToggle.checked });
+    });
     async function translateRange() {
+      if (!translationToggle.checked || !translationUser) return;
       const pdf = $("articlePdfDocument");
       const range = window.getSelection();
       if (destroyed || articlePdfPending || getContext().view !== "pdf" || getContext().buildLoading ||
@@ -116,10 +134,9 @@
           import("/static/paper_fullscreen_reader.js"), window.PortalIdentity.load(),
         ]);
         if (!isCurrent()) return;
-        current.principal = identity.principal?.id;
-        if (!current.principal) throw new Error(window.PortalI18n.t("需要登录"));
+        if (identity.principal?.id !== translationUser) return clearTranslation();
         current.unmount = reader.mountSelectionTranslation(body, {
-          isCurrent, principal: current.principal,
+          isCurrent, principal: translationUser,
           selection: {text, document: {article_id: pdf.dataset.articleId, pdf_version: pdf.dataset.pdfVersion}},
         });
       } catch (error) {
@@ -127,9 +144,6 @@
       }
     }
     listen(panel.querySelector("button"), "click", clearTranslation);
-    listen(window, "portal:identity-changed", event => {
-      if (translation?.principal && event.detail?.identity?.principal?.id !== translation.principal) clearTranslation();
-    });
     listen($("articlePdfView"), "pointerdown", () => {
       selecting = true;
       clearTranslation();
@@ -143,7 +157,7 @@
     listen(document, "selectionchange", () => {
       window.clearTimeout(selectionTimer);
       // Native selection handles and keyboard selections may change without a pointerup.
-      if (!selecting && $("articlePdfDocument")?.contains(window.getSelection()?.focusNode)) {
+      if (translationToggle.checked && !selecting && $("articlePdfDocument")?.contains(window.getSelection()?.focusNode)) {
         if (window.getSelection().isCollapsed) clearTranslation();
         else selectionTimer = window.setTimeout(translateRange, 220);
       }
@@ -222,6 +236,7 @@
       const controls = $("articlePdfZoomControls");
       if (!controls) return;
       controls.hidden = getContext().view !== "pdf" || !available;
+      translationToggle.closest("label").hidden = controls.hidden;
       $("articlePdfZoomValue").textContent = `${Math.round(view.pdfZoom * 100)}%`;
       $("articlePdfZoomOut").disabled = view.pdfZoom <= 0.6;
       $("articlePdfZoomIn").disabled = view.pdfZoom >= 2.4;

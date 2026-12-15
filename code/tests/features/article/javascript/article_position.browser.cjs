@@ -425,6 +425,20 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
         node.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
       }, length);
     };
+    const toggle = full.getByRole('switch', {name:'选区翻译'});
+    const toggleLabel = full.locator('label').filter({has: toggle});
+    const translationPanel = full.locator('#articlePdfTranslation');
+    await toggleLabel.waitFor({timeout:5000});
+    assert.equal(await toggle.isChecked(), false);
+    await selectText(3);
+    await full.waitForTimeout(300);
+    assert.equal(await translationPanel.isVisible(), false);
+    assert.equal(requests.length, 0);
+    await toggleLabel.click({timeout:5000});
+    assert.equal(await toggle.isChecked(), true);
+    await full.reload();
+    await full.locator('#articlePdfDocument .articlePdfText span').first().waitFor({timeout:10000});
+    assert.equal(await toggle.isChecked(), true, 'opt-in survives a reload');
     await Promise.all([full.waitForRequest(req => req.url().endsWith('/api/tools/execute') &&
       req.postDataJSON().arguments?.request?.text === 'Pa'), selectText(2)]);
     // Dragging inside the existing selection would move it instead of selecting a new word.
@@ -455,7 +469,6 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     await full.keyboard.press('ControlOrMeta+v');
     assert.equal(await full.locator('#paste-check').inputValue(), 'Page');
     await full.locator('#paste-check').evaluate(input => input.remove());
-    const translationPanel = full.locator('#articlePdfTranslation');
     const original = translationPanel.locator('.paperTranslationSource');
     assert.equal(await original.evaluate(node => node.open), false);
     await original.locator('summary').click();
@@ -473,6 +486,20 @@ const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/ar
     assert.ok(copy.rect.right <= retry.rect.left && Math.abs(retry.rect.right - retry.rowRight) < 1);
     assert.deepEqual(requests.map(r => [r.text, r.target_language, r.document]), ['Pa','Page'].map(text =>
       [text, 'zh-CN', {article_id:'article_000000000001', pdf_version:'full-initial'}]));
+    await toggleLabel.click();
+    assert.equal(await translationPanel.isVisible(), false);
+    await selectText(3);
+    await full.waitForTimeout(300);
+    assert.equal(requests.length, 2, 'switching off prevents further translation requests');
+    await toggleLabel.click();
+    await full.evaluate(() => {
+      const changeAccount = identity => window.dispatchEvent(new CustomEvent('portal:identity-changed', {detail:{identity}}));
+      const current = PortalIdentity.peek();
+      changeAccount({principal:{id:'another-reader'}});
+      if (document.getElementById('articlePdfTranslationToggle').checked) throw Error('translation setting leaked across accounts');
+      changeAccount(current);
+    });
+    assert.equal(await toggle.isChecked(), true);
     await full.locator('#articlePdfDocument .articlePdfText').first().evaluate(layer => {
       const spans = [...layer.querySelectorAll('span')];
       const first = spans[0].firstChild;
