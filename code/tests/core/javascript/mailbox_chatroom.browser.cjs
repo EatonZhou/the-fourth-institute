@@ -28,6 +28,9 @@ items.push({key:'resident:one',kind:'resident',title:'普通Agent',url:'/lineage
 window.PortalIdentity={username:()=>actor,userId:async()=>actor,load:async()=>({username:actor})};
 window.PortalResponsive={isMobile:()=>innerWidth<=640};
 window.PortalEvents={isConnected:()=>false,connect(){}};
+window.PortalResidentService={loadStates:async ids=>({states:ids.map(resident_id=>({
+ resident_id,state:{work_state:'idle'},viewer_state:{unread:false},cursor:1
+}))})};
 window.PortalResidentDiscoveryService={createClient:()=>({resolveNavigationTarget:async()=>({})})};
 window.PortalNav={personalAssistantTarget:async()=>null,loadChatWorkspace:async()=>{if(window.blockAssets)await new Promise(r=>window.releaseAssets=r);}};
 
@@ -37,6 +40,11 @@ window.PortalInstructionClient={execute:async(name,args)=>{
  calls.push({name,args});
  if(name==='GetConversationIndexPage')return {entries:structuredClone(items),ready:true,content_signature:JSON.stringify(items),unread_count:30};
  if(name==='SearchResources')return {items:[]};
+ if(name==='UpdateMailboxItem'){
+   const item=items.find(row=>row.key===args.key);
+   Object.assign(item,{unread:args.unread,read_revision:(item.read_revision||0)+1});
+   return {item:structuredClone(item)};
+ }
  if(name==='ListChatroomInputHistory')return {messages:[]};
  if(name==='GetChatroom'){if(denied)throw Error('没有访问这个聊天室的权限');return {chatroom:fixtureRoom()};}
  if(name==='ListChatroomMessages'){if(blocked)await new Promise(r=>window.releaseRoom=r);if(denied)throw Error('forbidden');return {messages:structuredClone(messages),next_cursor:''};}
@@ -74,6 +82,26 @@ let browser;
  // Mouse clicks do not pin the ordinary list; entering a room must preserve this mode.
  await trigger.click();await page.mouse.move(20,100);
  await page.waitForFunction(()=>document.querySelector('.portalAgentInbox').dataset.expanded==='false');
+ await trigger.hover();
+ const card=page.locator('[data-agent-conversation-key="chatroom:0"]');
+ const readChanges=()=>page.evaluate(()=>calls.filter(c=>c.name==='UpdateMailboxItem').map(c=>c.args));
+ assert.equal(await card.evaluate(node=>node.offsetWidth===node.parentElement.clientWidth),true,'card spans the row');
+ await card.click({button:'right'});
+ const menu=page.getByRole('menu',{name:'对话操作'});
+ await menu.waitFor({timeout:3000});
+ assert.equal(await page.evaluate(()=>PortalConversationStore.snapshot().error),'');
+ assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['置顶','消息免打扰','标为已读']);
+ if(process.env.MAILBOX_MENU_SCREENSHOT) await page.screenshot({path:process.env.MAILBOX_MENU_SCREENSHOT});
+ await menu.getByText('标为已读').click();
+ await trigger.hover();
+ await card.dblclick();
+ await page.waitForTimeout(360);
+ assert.deepEqual(await readChanges(),[{key:'chatroom:0',unread:false},{key:'chatroom:0',unread:true}]);
+ assert.equal(await back.isVisible(),false,'double click did not open the conversation');
+ await card.dblclick();
+ await card.press('Shift+F10');
+ await menu.getByText('标为未读').click({timeout:3000});
+ assert.deepEqual((await readChanges()).slice(2),[{key:'chatroom:0',unread:false},{key:'chatroom:0',unread:true}]);
  await trigger.hover();
  await page.locator('[data-agent-conversation-key="chatroom:12"]').scrollIntoViewIfNeeded();
  const position=await list.evaluate(e=>e.scrollTop);

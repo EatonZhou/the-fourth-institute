@@ -145,11 +145,11 @@ async function checkNotification() {
     const click = name => w.document.querySelector('[data-agent-' + name + ']').click();
     for (const row of residents) {
       const button = w.document.querySelector('[data-agent-conversation-key="' + row.key + '"]');
-      button.dispatchEvent(new w.MouseEvent('click', { bubbles: true, detail: 1 }));
-      button.dispatchEvent(new w.MouseEvent('click', { bubbles: true, detail: 2 }));
-      assert.equal(opened.at(-1), row.url, 'handoff must be synchronous and follow the click order');
+      button.click();
+      assert.equal(opened.at(-1), row.url, 'keyboard activation hands off immediately in order');
     }
-    w.document.querySelector('[data-agent-conversation-key="' + entry.key + '"]').click();
+    const notification = w.document.querySelector('[data-agent-conversation-key="' + entry.key + '"]');
+    notification.click();
     await tick();
     assert.equal(w.document.querySelector('[data-agent-notification-message]').textContent, 'See details');
     assert.equal(store.snapshot().unreadCount, 0);

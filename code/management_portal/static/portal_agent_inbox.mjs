@@ -18,6 +18,7 @@ export default (function () {
     assistant: null,
     longPress: null,
     longPressedButton: null,
+    pendingOpen: null,
     verticalRatio: null,
     dockSide: "right",
     dragging: false,
@@ -596,13 +597,11 @@ export default (function () {
       : Number.isSafeInteger(unreadCount) && unreadCount > 0
         ? window.PortalI18n.html`<span class="portalAgentInboxUnreadCount${routed.muted ? " is-muted" : ""}" aria-label="${unreadCount} 条未读消息" title="${unreadCount} 条未读消息">${unreadCount > 99 ? "99+" : unreadCount}</span>`
         : window.PortalI18n.html`<span class="portalAgentInboxUnreadDot${routed.muted ? " is-muted" : ""}" aria-label="未读"></span>`;
-    const mark = routed.unread ? window.PortalI18n.t("标为已读") : window.PortalI18n.t("标为未读");
     return window.PortalI18n.html`<div class="portalAgentInboxRow" data-agent-inbox-row="${esc(routed.key)}"><button class="portalAgentInboxItem${attention ? " unread" : ""}${issueClass}" type="button" data-agent-conversation-key="${esc(routed?.key || "")}" data-entry-type="${entryType}" data-status="${esc(status)}" title="${esc(title)}">
       <span class="portalAgentInboxItemIcon" data-portal-icon="${entryIcon(routed)}" aria-hidden="true"></span>
       <span class="portalAgentInboxItemBody"><span class="portalAgentInboxItemTitle"><strong>${esc(title)}</strong>${pinMarkup}</span><small><span>${esc(subtitle || source)}</span>${!residentConversation && subtitle && subtitle !== source ? window.PortalI18n.html`<span>${esc(source)}</span>` : ""}<time datetime="${esc(updatedAt)}" data-agent-conversation-time>${esc(relativeTime(updatedAt))}</time></small></span>
       <span class="portalAgentInboxItemState"><span class="portalAgentInboxItemMeta"><span class="portalAgentInboxItemType">${entryType === "notification" ? window.PortalI18n.t("通知") : window.PortalI18n.t("对话")}</span>${routed.muted ? window.PortalI18n.markup('<span class="chatroomMutedMark" data-portal-icon="bell-off" title="消息免打扰" aria-label="消息免打扰"></span>') : ""}${intakeMarkup}</span><span class="portalAgentInboxItemIndicators">${statusMarkup(routed)}${unreadMarkup}${mentions ? window.PortalI18n.html`<span class="chatroomMentionBadge" title="定位第一条未读 @ 消息">@我 ${mentions}</span>` : ""}</span></span>
-    </button><button type="button" class="portalAgentInboxRead" data-agent-toggle-read="${esc(routed.key)}"
-      title="${esc(mark)}" aria-label="${esc(mark)} · ${esc(title)}" data-portal-icon="${routed.unread ? "check" : "mail"}"></button></div>`;
+    </button></div>`;
   }
 
   function renderList() {
@@ -610,7 +609,7 @@ export default (function () {
     updateChrome();
     // Keep the pressed card and its position stable until activation resolves.
     // Store notifications can arrive between pointer/key down and the click.
-    if (state.pressedPointerId !== null || state.pressedKey !== null) return;
+    if (state.pressedPointerId !== null || state.pressedKey !== null || state.pendingOpen) return;
     const list = root.querySelector("[data-agent-conversation-list]");
     const snapshot = state.snapshot;
     const entries = snapshot.entries;
@@ -625,12 +624,11 @@ export default (function () {
           template.innerHTML = markup;
           const row = template.content.firstElementChild;
           if (record) {
-            // Preserve both keyboard targets, even when a mark changes the sort order.
-            Array.from(row.children).forEach((next, i) => {
-              const previous = record.row.children[i];
-              for (const { name, value } of next.attributes) previous.setAttribute(name, value);
-              previous.replaceChildren(...next.childNodes);
-            });
+            // Keep focus on the same card when its state or sort order changes.
+            const previous = record.row.firstElementChild;
+            const next = row.firstElementChild;
+            for (const { name, value } of next.attributes) previous.setAttribute(name, value);
+            previous.replaceChildren(...next.childNodes);
           } else {
             record = { row };
           }
@@ -801,11 +799,36 @@ export default (function () {
     }
   }
 
-  function toggleEntryRead(key) {
-    const entry = store()?.entry?.(key);
+  function cancelPendingOpen() {
+    if (!state.pendingOpen) return;
+    window.clearTimeout(state.pendingOpen.timer);
+    state.pendingOpen = null;
+    renderList();
+  }
+
+  function handleEntryClick(event, button) {
+    const key = button.dataset.agentConversationKey;
     const shown = state.renderedEntries.get(key);
-    if (!shown || !entry || entry.read_revision !== shown.readRevision || Boolean(entry.unread) !== shown.unread) return;
-    store()?.setReadState?.(entry, !shown.unread)?.catch?.(() => {
+    if (!shown) return;
+    cancelPendingOpen();
+    const open = () => {
+      const entry = store()?.entry?.(key);
+      if (entry) void activateEntry(entry);
+    };
+    // Keyboard activation and touch taps have no competing mouse double click.
+    if (!event.detail || event.pointerType === "touch" || event.sourceCapabilities?.firesTouchEvents) return open();
+    const timer = window.setTimeout(() => {
+      state.pendingOpen = null;
+      open();
+      renderList();
+    }, 260);
+    state.pendingOpen = { key, timer, readRevision: shown.readRevision, unread: shown.unread };
+  }
+
+  function toggleEntryRead({ key, readRevision, unread }) {
+    const entry = store()?.entry?.(key);
+    if (!entry || entry.read_revision !== readRevision || Boolean(entry.unread) !== unread) return;
+    store()?.setReadState?.(entry, !unread)?.catch?.(() => {
       window.PortalUI?.toast?.(window.PortalI18n.t("未读状态保存失败，请重试。"), "error");
     });
   }
@@ -827,45 +850,54 @@ export default (function () {
 
   function openConversationMenu(button, point, key = button.dataset.agentConversationKey) {
     const entry = state.snapshot.entries.find(item => item.key === key);
-    if (!entry || isNotification(entry)) return;
+    if (!entry) return;
+    const shown = state.renderedEntries.get(button.dataset.agentConversationKey);
+    const readTarget = shown && { key, readRevision: shown.readRevision, unread: shown.unread };
+    cancelPendingOpen();
     closeConversationMenu();
     const panel = document.createElement("div");
     panel.className = "portalAgentInboxPinMenu";
     panel.hidden = true;
     panel.setAttribute("role", "menu");
-    panel.setAttribute("aria-label", window.PortalI18n.t("对话操作"));
-    const action = document.createElement("button");
-    action.type = "button";
-    action.setAttribute("role", "menuitem");
-    action.dataset.agentInboxPin = "";
-    action.innerHTML = window.PortalI18n.html`<span data-portal-icon="pin" aria-hidden="true"></span><span>${esc(window.PortalI18n.t(entry.pinned ? "取消置顶" : "置顶"))}</span>`;
-    const muteAction = document.createElement("button");
-    muteAction.type = "button";
-    muteAction.setAttribute("role", "menuitem");
-    muteAction.dataset.agentInboxMute = "";
-    muteAction.innerHTML = window.PortalI18n.html`<span data-portal-icon="bell-off" aria-hidden="true"></span><span>${esc(window.PortalI18n.t(entry.muted ? "关闭消息免打扰" : "消息免打扰"))}</span>`;
-    muteAction.title = window.PortalI18n.t(entry.kind === "chatroom"
-      ? "普通消息不计入未读提醒，@ 提及仍提醒；消息保留"
-      : "不计入未读提醒，消息和未读状态仍保留");
-    panel.append(action, muteAction);
+    panel.setAttribute("aria-label", window.PortalI18n.t(isNotification(entry) ? "通知" : "对话操作"));
+    function addAction(attribute, icon, label, run) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.setAttribute("role", "menuitem");
+      item.dataset[attribute] = "";
+      item.innerHTML = window.PortalI18n.html`<span data-portal-icon="${icon}" aria-hidden="true"></span><span>${esc(window.PortalI18n.t(label))}</span>`;
+      item.addEventListener("click", () => {
+        controller.close();
+        run();
+      });
+      panel.append(item);
+      return item;
+    }
+    if (!isNotification(entry)) {
+      addAction("agentInboxPin", "pin", entry.pinned ? "取消置顶" : "置顶", () => {
+        void store().setPinned(entry.key, !entry.pinned).catch(error => {
+          window.PortalUI.toast(error.message || window.PortalI18n.t("置顶失败"), "error");
+        });
+      });
+      const mute = addAction("agentInboxMute", "bell-off", entry.muted ? "关闭消息免打扰" : "消息免打扰", () => {
+        void store().setMuted(entry.key, !entry.muted).catch(error => {
+          window.PortalUI.toast(error.message || window.PortalI18n.t("设置消息免打扰失败"), "error");
+        });
+      });
+      mute.title = window.PortalI18n.t(entry.kind === "chatroom"
+        ? "普通消息不计入未读提醒，@ 提及仍提醒；消息保留"
+        : "不计入未读提醒，消息和未读状态仍保留");
+    }
+    if (readTarget) {
+      addAction("agentToggleRead", readTarget.unread ? "check" : "mail",
+        readTarget.unread ? "标为已读" : "标为未读", () => toggleEntryRead(readTarget));
+    }
     document.body.append(panel);
     const controller = window.PortalOverlay.bindPopover({
-      trigger: button, panel, onOpen: () => action.focus({preventScroll: true}),
+      trigger: button, panel, onOpen: () => panel.firstElementChild.focus({preventScroll: true}),
       onClose: () => updateChrome(),
     });
     conversationMenu = {panel, controller};
-    action.addEventListener("click", () => {
-      controller.close();
-      void store().setPinned(entry.key, !entry.pinned).catch(error => {
-        window.PortalUI.toast(error.message || window.PortalI18n.t("置顶失败"), "error");
-      });
-    }, {signal: state.listenerController.signal});
-    muteAction.addEventListener("click", () => {
-      controller.close();
-      void store().setMuted(entry.key, !entry.muted).catch(error => {
-        window.PortalUI.toast(error.message || window.PortalI18n.t("设置消息免打扰失败"), "error");
-      });
-    }, {signal: state.listenerController.signal});
     controller.open({point});
     updateChrome();
   }
@@ -931,7 +963,7 @@ export default (function () {
         state.pressedPointerId = event.pointerId;
         if (event.pointerType === "touch") {
           const button = event.target.closest("[data-agent-conversation-key]");
-          if (!button || isNotification(store()?.entry?.(button.dataset.agentConversationKey))) return;
+          if (!button) return;
           cancelLongPress();
           const gesture = {x: event.clientX, y: event.clientY, timer: 0};
           gesture.timer = window.setTimeout(() => {
@@ -950,7 +982,7 @@ export default (function () {
     window.addEventListener("pointercancel", cancelLongPress, {signal});
     root.addEventListener("contextmenu", event => {
       const button = event.target.closest("[data-agent-conversation-key]");
-      if (!button || isNotification(store()?.entry?.(button.dataset.agentConversationKey))) return;
+      if (!button) return;
       event.preventDefault();
       openConversationMenu(button, {x: event.clientX, y: event.clientY});
     }, {signal});
@@ -1058,18 +1090,25 @@ export default (function () {
       if (event.target.closest("[data-agent-conversation-clear-unread]")) return clear("unread");
       if (event.target.closest("[data-agent-conversation-clear-all]")) return clear("all");
       if (event.detail > 1) return;
-      const mark = event.target.closest("[data-agent-toggle-read]");
-      if (mark) return toggleEntryRead(mark.dataset.agentToggleRead);
       const button = event.target.closest("[data-agent-conversation-key]");
       if (!button) return;
       if (event.detail && button === state.longPressedButton) {
         state.longPressedButton = null;
         return;
       }
-      const entry = store()?.entry?.(button.dataset.agentConversationKey);
-      if (entry) void activateEntry(entry);
+      handleEntryClick(event, button);
+    }, { signal });
+    root.addEventListener("dblclick", event => {
+      const button = event.target.closest("[data-agent-conversation-key]");
+      const pending = state.pendingOpen;
+      if (!pending || pending.key !== button?.dataset.agentConversationKey) return;
+      event.preventDefault();
+      cancelPendingOpen();
+      toggleEntryRead(pending);
     }, { signal });
     window.addEventListener("portal:identity-changed", () => {
+      cancelPendingOpen();
+      closeConversationMenu();
       returnToMailbox({ focus: false });
       state.touchExpanded = state.hovered = state.focused = false;
       if (assistantUser !== window.PortalIdentity.username()) void refreshAssistant();
@@ -1080,6 +1119,7 @@ export default (function () {
   }
 
   function destroy() {
+    cancelPendingOpen();
     // A remounted Inbox owns a new target read. The old read may still settle,
     // but cannot block the new one or clear its in-flight deduplication.
     resetAssistantRefresh();

@@ -623,28 +623,7 @@ body.portalAgentInboxMounted:has(> .portalAgentInbox[data-dock-side="left"]) {
 }
 
 .portalAgentInboxRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 34px;
-  align-items: center;
   border-bottom: 1px solid color-mix(in srgb, var(--border, #cbd5e1) 62%, transparent);
-}
-
-.portalAgentInboxRead {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: var(--muted, #64748b);
-  background: transparent;
-  cursor: pointer;
-}
-
-.portalAgentInboxRead:is(:hover, :focus-visible) {
-  color: var(--accent, #2563eb);
-  background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent);
 }
 
 .portalAgentInboxItem {
@@ -655,7 +634,7 @@ body.portalAgentInboxMounted:has(> .portalAgentInbox[data-dock-side="left"]) {
   grid-template-columns: 25px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 7px 4px 7px 10px;
+  padding: 7px 10px;
   border: 0;
   border-radius: 0;
   color: inherit;

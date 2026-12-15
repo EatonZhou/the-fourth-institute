@@ -83,7 +83,11 @@ function mailbox(t) {
     request() { const next = deferred(); queuedReads.push(next); now += 1000; return next; },
     save() { const next = deferred(); queuedSaves.push(next); return next; },
     refresh() { get('refresh').click(); },
-    toggleRead() { get('list').querySelector('[data-agent-toggle-read]').click(); },
+    readAction() {
+      const card = get('list').querySelector('[data-agent-conversation-key]');
+      card.dispatchEvent(new window.MouseEvent('contextmenu', {bubbles:true, cancelable:true}));
+      return document.querySelector('[role="menu"] [data-agent-toggle-read]');
+    },
   };
 }
 
@@ -147,7 +151,7 @@ test('failed Mailbox read rolls back optimistic state and can be retried', async
   };
   assertUnread(true);
   const failed = app.save();
-  app.toggleRead();
+  app.readAction().click();
   assertUnread(false); // Promise still pending: optimism must precede the API result.
   assert.deepEqual(app.toasts, []);
   assert.deepEqual(app.saves[0].args, { key, unread: false });
@@ -159,7 +163,7 @@ test('failed Mailbox read rolls back optimistic state and can be retried', async
   assertUnread(true);
   assert.deepEqual(app.toasts, [['未读状态保存失败，请重试。', 'error']]);
   const retry = app.save();
-  app.toggleRead();
+  app.readAction().click();
   assert.equal(app.saves.length, 2);
   assert.deepEqual(app.saves[1].args, { key, unread: false });
   assertUnread(false);
@@ -214,24 +218,32 @@ test('Mailbox shows entries only as far as the loaded Resident pages reach', asy
   await drain();
   assert.deepEqual(keys(), ['resident:resident_aaaaaaaaaaaa', 'lineage-notification:lineage_aaaaaaaaaaaa:n1',
     'resident:resident_bbbbbbbbbbbb', 'resident:resident_cccccccccccc', 'lineage-notification:lineage_aaaaaaaaaaaa:n2']);
+  const notification = app.list().querySelector('[data-entry-type="notification"]');
+  const view = notification.ownerDocument.defaultView;
+  notification.dispatchEvent(new view.KeyboardEvent('keydown', {bubbles: true, shiftKey: true, key: 'F10'}));
+  const actions = view.document.querySelectorAll('[role="menu"] [role="menuitem"]');
+  assert.deepEqual([...actions].map(item => item.textContent.trim()), ['标为未读']);
+  const save = app.save();
+  actions[0].click();
+  assert.deepEqual(app.saves[0].args, { key: keys()[1], unread: true });
+  save.resolve({ item: { key: keys()[1], unread: true, read_revision: 1 } });
+  await drain();
 });
 
-test('an alert arriving while the mark button is held cannot be marked read by the stale gesture', async t => {
+test('an alert arriving while the menu is open cannot be marked read by the stale gesture', async t => {
   const app = mailbox(t);
   const initial = app.request();
   const first = app.inbox.refresh();
   initial.resolve({ ready: true, unread_count: 1, content_signature: 'shown', entries: [unreadEntry] });
   await first;
-  const mark = app.list().querySelector('[data-agent-toggle-read]');
-  const view = mark.ownerDocument.defaultView;
-  mark.dispatchEvent(new view.KeyboardEvent('keydown', {bubbles: true, key: ' '}));
+  const mark = app.readAction();
+  assert.equal(mark.textContent.trim(), '标为已读');
   const next = app.request();
   const refresh = app.inbox.refresh();
   next.resolve({ready:true, unread_count:1, content_signature:'updated',
     entries:[{...unreadEntry, read_revision: 6}]});
   await refresh;
   assert.equal(app.store.entry(key).read_revision, 6);
-  mark.dispatchEvent(new view.KeyboardEvent('keyup', {bubbles: true, key: ' '}));
   app.save();
   mark.click();
   assert.equal(app.saves.length, 0);
