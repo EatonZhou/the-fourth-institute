@@ -188,8 +188,8 @@ def test_page_review_identity_and_planless_video_request(rig):
     assert not calls and not renders
     submitted = media.submit_page_review(ref['address'], None, AUTHOR)
     assert submitted['subject']['digest'] == ref['sha256']
-    with pytest.raises(ValueError):
-        media.page_review(ref['address'], None, AUTHOR)
+    current = media.page_review(ref['address'], None, AUTHOR)
+    assert current and current == media.page_review(**ref, actor=AUTHOR)
     with pytest.raises(ValueError):
         media.submit_page_review(ref['address'], '0' * 64, AUTHOR)
     # The fixed target lookup and author submission identify the same review.

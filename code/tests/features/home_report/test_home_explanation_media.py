@@ -414,7 +414,10 @@ def test_review_family_service_and_instruction_use_actual_actor(tmp_path, monkey
         assert calls[-1][1].caller == actor and calls[-1][1].entry == 'web'
         assert 'temporary_credentials' not in calls[-1][0].arguments
         payload = json.loads(calls[-1][0].arguments['message']['content_parts'][0]['text'])
-        assert payload['subject']['assets'][0]['sha256'] == checksum
+        assert 'assets' not in payload['subject']
+        assert payload['review_id'] == service.identifier(subject)
+        record = service.read(payload['review_id'], actor)
+        assert record['subject']['assets'][0]['sha256'] == checksum
         assert payload['subject']['author'] == actor
 
 
