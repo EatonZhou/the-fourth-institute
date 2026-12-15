@@ -132,7 +132,7 @@ DEFAULT_GUIDE_DIGESTS = {
     },
     "queue": {
         "47e283ab179a178fe20ce89a96b34fd267115fef4be44fedf63a02adc26102dc",
-        "47e283ab179a178fe20ce89a96b34fd267115fef4be44fedf63a02adc26102dc",
+        "a9925a515a17aecfa8f9e842add2c50efa0b57969bf000295eae14304bc73476",
         "88a061698c6738ea30965ac8fb31ff2cb5a16d5dc1a92be214a7e70c7bac011e",
         "9a6e57751b5dc7245040db4e8eb5f4d7b9051b30c34d5b9a0017b0eeef503842",
         "a5f5ea468d115f1bff1fafe897ecc805f4d54d2a2007b53d5a8f294e307aed70",
