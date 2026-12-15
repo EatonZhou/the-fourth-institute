@@ -2012,7 +2012,9 @@ def cancel_resident_execution_for_target(
             raise KeyError("resident not found")
         current = resident_execution_work.read(record)
         # A retry retains the message ID but owns a different execution.
-        if (current.get("user_message_id") != message_id
+        # An unsubmitted context fork has no user message. Match the same
+        # empty identity as the control read, still fencing by execution ID.
+        if (str(current.get("user_message_id") or "") != message_id
                 or current.get("execution_id") != control.get("execution_id")):
             raise ValueError("message is not the active Resident input")
         if not resident_execution_work.is_active(current):
