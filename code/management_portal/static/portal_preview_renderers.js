@@ -12,8 +12,14 @@
   function versionedUrl(url, document) {
     const clean = String(url || "").trim();
     const version = String(document.version || "").trim();
-    if (!clean || !version) return clean;
-    return `${clean}${clean.includes("?") ? "&" : "?"}_preview_version=${encodeURIComponent(version)}`;
+    const refresh = String(document.previewRefreshId || "").trim();
+    if (!clean || (!version && !refresh)) return clean;
+    const hash = clean.indexOf("#");
+    const base = hash < 0 ? clean : clean.slice(0, hash);
+    const query = new URLSearchParams();
+    if (version) query.set("_preview_version", version);
+    if (refresh) query.set("_preview_refresh", refresh);
+    return `${base}${base.includes("?") ? "&" : "?"}${query}${hash < 0 ? "" : clean.slice(hash)}`;
   }
 
   function previewUrl(document, context) {

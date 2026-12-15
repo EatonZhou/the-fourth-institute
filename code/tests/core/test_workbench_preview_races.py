@@ -24,3 +24,9 @@ def test_workspace_and_lineage_preview_initial_line():
     script = Path(__file__).with_name("javascript") / "preview_initial_line.browser.cjs"
     result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_manual_preview_refresh_and_large_view_with_unchanged_mtime():
+    script = Path(__file__).with_name("javascript") / "preview_refresh.browser.cjs"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr

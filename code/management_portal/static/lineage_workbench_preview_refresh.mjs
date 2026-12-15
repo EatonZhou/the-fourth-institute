@@ -33,7 +33,13 @@ export default (() => {
               || previewPayloadMtimeToken(meta) === previewPayloadMtimeToken(payload)) return null;
           }
           const refreshed = await fetchPreviewRefreshPayload(payload);
-          return refreshed ? { payload: refreshed, source: payload, session } : null;
+          if (!refreshed) return null;
+          // A file replacement can preserve mtime or the parent resource's revision.
+          // Share one fresh byte URL between this render and subsequent large views.
+          const next = force
+            ? Object.freeze({ ...refreshed, previewRefreshId: window.PortalUIPrimitives.randomUUID() })
+            : refreshed;
+          return { payload: next, source: payload, session };
         } catch (error) {
           if (isCurrent() && previewState.previewController === session && activePreviewPayload() === payload) {
             session.setReadError(error);
