@@ -1126,7 +1126,8 @@ export default (async () => {
         if (personalWorkspaces?.root !== root) {
           personalWorkspaces?.controller.destroy();
           personalWorkspaces = { root, controller: window.PortalPersonalWorkspaces.mount({
-            root, onOpen: (path, options) => options?.resourceAddress
+            root, restoredPreviewPath: () => activePreviewPayload()?.path,
+            onOpen: (path, options) => options?.resourceAddress
               ? openResourceChipPreview({ ...options, address: options.resourceAddress })
               : loadLocalLinkPreview(path, "", options), onRefresh: workspaceBinding.refresh,
           }) };

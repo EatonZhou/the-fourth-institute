@@ -183,6 +183,10 @@
       .chatroomReaction.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
       .chatroomReactionChoices { display: flex; gap: 2px; }
       .chatroomReactionChoices button { flex: 1; padding: 5px !important; text-align: center !important; }
+      .portalChatroomView .chatroomSource { margin-bottom: 0.5em; line-height: 1.35; overflow-wrap: anywhere; }
+      .portalChatroomView .chatroomSource em { color: var(--muted); font-style: italic; }
+      .portalChatroomView .chatroomSource strong { font-weight: 700; }
+      .portalChatroomView .chatroomSourceBody { white-space: pre-wrap; overflow-wrap: anywhere; }
       .portalChatroomView .chatroomRetracted .messageContent { color: var(--muted); font-style: italic; }
       .chatroomPicker { width: min(520px, 94vw); }
       .chatroomPickerList { display: grid; gap: 4px; max-height: min(52vh, 420px); overflow: auto; margin: 8px 0; }

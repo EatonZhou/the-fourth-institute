@@ -30,12 +30,40 @@ def label(name):
     return re.sub(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", "", name)[:64]
 
 
-def quote(chat, topic, sender, text):
+def quote(chat, topic, sender, text, *, mid=None, speaker="bot"):
     # A fenced block is inert to Chatroom's Markdown @ parser, including @everyone.
     title = f"Telegram {chat} · {topic or 0} · {label(sender)}"
+    if mid is not None:
+        title = f"Telegram/v2 {chat} · {topic or 0} · [{mid}:{speaker}] · {label(sender)}"
     content = title + "\n" + text
     fence = "\x60" * max([3] + [len(m) + 1 for m in re.findall(r"\x60+", content)])
     return fence + "\n" + content + "\n" + fence
+
+
+def external_source(room, author, text):
+    """Only the configured bridge in the designated room may claim this badge."""
+    match = re.fullmatch(r"(\x60{3,})\nTelegram(?P<modern>/v2)? (?P<group>-[0-9]{1,20}) · ([0-9]+) · ([^\n]*)\n(.+)\n\1", text, re.S)
+    if not match:
+        return None
+    from .telegram_support import policy
+    chat = int(match["group"])
+    cfg = policy(chat)
+    if not cfg or author != cfg["bridge"] or binding(chat) != room:
+        return None
+    head = match[5]
+    if match["modern"]:
+        head = re.sub(r"^\[[0-9]+:(?:bot|[a-f0-9]{12})\] · ", "", head)
+    return dict(id=f"telegram:{chat}", name="Telegram 群聊", sender=label(head),
+                topic=match[4], body=match[6])
+
+
+def telegram_text(sender, body):
+    prefix = "Portal · "
+    name = label(sender) or "Portal"
+    return dict(text=f"{prefix}{name}\n\n{body}", entities=json.dumps([
+        dict(type="italic", offset=0, length=len(prefix)),
+        dict(type="bold", offset=len(prefix), length=len(name.encode("utf-16-le")) // 2),
+    ]))
 
 
 def enqueue(connection, chat, room, key, direction, text, **extra):
@@ -46,10 +74,10 @@ def enqueue(connection, chat, room, key, direction, text, **extra):
                            lane=subject + direction, direction=direction, text=text, **extra))
 
 
-def archive(connection, chat, room, mid, topic, sender, text):
+def archive(connection, chat, room, mid, topic, sender, text, *, speaker="bot"):
     if SENSITIVE.search(text) or SENSITIVE.search(sender):
         sender, text = "已脱敏", "［敏感消息已省略］"
-    enqueue(connection, chat, room, mid, "in", quote(chat, topic, sender, text))
+    enqueue(connection, chat, room, mid, "in", quote(chat, topic, sender, text, mid=mid, speaker=speaker))
 
 
 def on_post(connection, room, author, message_id, text):
@@ -61,8 +89,8 @@ def on_post(connection, room, author, message_id, text):
         if binding(chat) == room and policy(chat)["bridge"] != author:
             # Split before enqueue. Each part has an individually fenced receipt.
             for pos in range(0, len(text), 1800):
-                chunk = f"【Portal · {label(author)}】\n" + text[pos:pos + 1800]
-                enqueue(connection, chat, room, [message_id, pos], "out", chunk, source=message_id)
+                enqueue(connection, chat, room, [message_id, pos], "out", source=message_id,
+                        **telegram_text(author, text[pos:pos + 1800]))
             return
 
 
@@ -93,6 +121,7 @@ def run(task_id, payload):
         return TaskRetry(15, "Room transport unavailable")
     try:
         client.call("sendMessage", dict(chat_id=chat, text=payload["text"],
+                    **({"entities": payload["entities"]} if payload.get("entities") else {}),
                     link_preview_options=json.dumps({"is_disabled": True})))
     except Exception:
         return TaskFailure("Telegram send not confirmed")
@@ -105,12 +134,23 @@ def context(call, cfg, payload):
         return []
     page = call("ListChatroomMessages", chatroom_id=room, limit=60)
     prefix = f"Telegram {payload['chat_id']} · {payload['topic'] or 0} · "
+    versioned = prefix.replace("Telegram ", "Telegram/v2 ")
     history = []
     for msg in page["messages"]:
         if msg.get("author_id") != cfg["bridge"] or msg.get("retracted_at"):
             continue
         for part in msg.get("content_parts", []):
             lines = part.get("text", "").splitlines()
-            if len(lines) >= 4 and lines[1].startswith(prefix):
-                history.append("\n".join(lines[1:-1])[:450])
+            if len(lines) >= 4 and lines[1].startswith((prefix, versioned)):
+                modern = lines[1].startswith(versioned)
+                header = lines[1][len(versioned if modern else prefix):]
+                stamp = re.match(r"^\[([0-9]+):(bot|[a-f0-9]{12})\] · ", header)
+                if modern and stamp:
+                    if int(stamp[1]) >= payload.get("message_id", float("inf")):
+                        continue
+                    speaker = "本人" if stamp[2] == payload.get("sender", "")[:12] else "其他成员"
+                    header = ("值守" if stamp[2] == "bot" else speaker) + " · " + header[stamp.end():]
+                else:
+                    header = "未知身份 · " + header
+                history.append((header + "\n" + "\n".join(lines[2:-1]))[:450])
     return history[-10:]

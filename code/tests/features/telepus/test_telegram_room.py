@@ -1,4 +1,5 @@
 """Exercise both data paths without sending to Telegram."""
+import json
 from unittest.mock import Mock
 from management_portal.features.chatroom import backend
 from management_portal.features.telepus import telegram_room as mirror, telegram_support as group
@@ -56,7 +57,16 @@ def test_round_trip(lineage, telepus_schema, monkeypatch):
     history = mirror.context(lambda name,**kw:backend.list_messages(ALICE,**kw),cfg,
                              dict(chat_id=CHAT,room=room,topic=None))
     assert len(history)==1 and "张三" in history[0] and attack in history[0]
-    backend.post_message(BOB,room,text("您好"))
+    page = backend.list_messages(ALICE, room)
+    imported = page["messages"][-1]
+    source = imported["external_source"]
+    assert imported["author_id"] == BRIDGE
+    assert source["sender"] == "张三" and source["body"] == attack
+    assert source["id"] == f"telegram:{CHAT}"
+    assert backend.get_chatroom(ALICE, room)["last_message"]["author_id"] == source["name"]
+    assert not mirror.context(lambda *args, **kw: page, cfg, dict(chat_id=CHAT, room=room, topic=None, message_id=123))
+    backend.post_message(BOB,room,text("您好"),quote={"message_id": imported["message_id"]})
+    assert backend.list_messages(ALICE, room)["messages"][-1]["quote"]["author_id"] == source["name"]
     outgoing, = [r for r in rows() if r['payload']['direction']=='out']
     advance(outgoing['task_id'])
     sent=tg.call.call_args.args[1]
@@ -109,3 +119,38 @@ def test_private_channel_preserved(monkeypatch):
     from management_portal.hatg import routing
     monkeypatch.setattr(routing, "execute_or_raise", lambda request, ctx: ctx.channel)
     assert mirror.PortalClient().call(ALICE, "ListChatroomMessages", {}) == "telegram"
+
+
+def test_bridge_identity_and_entities(monkeypatch):
+    room = "chatroom_123456789abc"
+    configure(monkeypatch, room)
+    old = mirror.quote(CHAT, None, "A", "old")
+    assert mirror.external_source(room, BRIDGE, old)["body"] == "old"
+    assert not mirror.external_source(room, ALICE, old)
+    assert not mirror.external_source("chatroom_000000000000", BRIDGE, old)
+    records = [dict(author_id=BRIDGE, content_parts=text(mirror.quote(
+        CHAT, None, "同名", "测试", mid=idx, speaker=who))) for idx, who in enumerate(
+            ("a" * 12, "b" * 12, "a" * 12), 1)]
+    history = mirror.context(lambda *args, **kw: {"messages": records}, group.policy(CHAT),
+                             dict(chat_id=CHAT, room=room, topic=None, sender="a" * 32, message_id=3))
+    assert [entry.split(" · ")[0] for entry in history] == ["本人", "其他成员"]
+    params = mirror.telegram_text("😀甲", "<b>test</b>")
+    italic, bold = json.loads(params["entities"])
+    assert italic["type"] == "italic" and bold["type"] == "bold"
+    assert bold["offset"] == italic["length"] and bold["length"] == 3
+    assert params["text"].endswith("\n\n<b>test</b>")
+
+
+def test_final_answer_with_provider_artifact():
+    part = dict(type="text", text=json.dumps(dict(kind="answer", answer="安全回答", review=None)))
+    parts = [part, dict(type="artifact_reference", name="provider_response.json")]
+    def call(method, **kwargs):
+        if method == "GetInputState":
+            return dict(input_state=dict(state="completed", work=dict(state="completed"), reply_message_ids=["r"]))
+        return dict(messages=[dict(message_id="r", role="agent", author_id="duty", reply_to_message_id="q",
+                                   content_parts=parts)])
+    assert group_support.observe(call, "duty", "q") == ("安全回答", None)
+    parts.append(part)
+    assert group_support.observe(call, "duty", "q") == (group_support.RETRY, None)
+    parts[-1] = {"type": "tool_call"}
+    assert group_support.observe(call, "duty", "q") == (group_support.RETRY, None)

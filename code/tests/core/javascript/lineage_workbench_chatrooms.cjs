@@ -343,3 +343,29 @@ test('recovering a lost room receipt reuses the write and a failed opening canno
   assert.deepEqual(keys, [keys[0], keys[0]]);
   assert.equal(submit.isConnected, false);
 });
+
+test('external group has its own identity, inert source and body, and no bridge mention', async t => {
+  const page = await startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
+  t.after(page.close);
+  page.window.performance.getEntriesByType = () => [];
+  await page.until(() => page.parts.PortalLineageWorkbenchEditors);
+  await page.parts.PortalLineageWorkbenchEditors.dependencies.waitForInitialLineageReady();
+  const root = page.document.createElement('div');
+  page.document.body.append(root);
+  const view = (await page.importFeatureModule('/static/portal_chatroom_view.js')).namespace.mount({ root, me: 'fixture' });
+  t.after(() => view.destroy());
+  view.room = room('1', { permissions: { can_post: true } });
+  const source = { id: 'telegram:-111', name: 'Telegram 群聊', topic: '0', sender: '甲<img>', body: '@alice\n<b>hi</b>' };
+  const message = { message_id: 'msg_external', ordinal: 1, author_id: 'resident_111111111111', role: 'user',
+    external_source: source, content_parts: [{ type: 'text', text: 'fenced source' }] };
+  view.mergeMessages([message]); view.apply();
+  assert.equal(root.querySelector('.chatroomSource strong').textContent, source.sender);
+  assert.match(root.querySelector('.chatroomSource em').textContent, /Telegram/);
+  assert.equal(root.querySelector('.chatroomSourceBody').textContent, source.body);
+  assert.equal(root.querySelector('.chatroomSource img, .chatroomSourceBody b, .chatroomSourceBody [data-mention-value]'), null);
+  const item = view.workspaceMessage(message);
+  assert.equal(item.author, source.name);
+  await view.messageAction('quote', item);
+  assert.equal(view.controller.draftText(), '');
+  assert.equal(view.controller.quote().author_id, source.name);
+});

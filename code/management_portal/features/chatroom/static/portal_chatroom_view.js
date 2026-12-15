@@ -101,6 +101,15 @@
         renderMessageMenuItems: item => this.messageMenuHtml(item),
         onMessageAction: ({ action, item }) => this.messageAction(action, item),
         messageClass: item => [item?.role === "user" && !sameUser(item.author_id, this.me()) ? "messageIncoming" : "", item?.retracted_at ? "chatroomRetracted" : ""].filter(Boolean).join(" "),
+        renderMessageBody: item => {
+          const source = item.external_source;
+          if (!source || item.retracted_at) return null;
+          const topic = source.topic === "0" ? "" : " · " + source.topic;
+          return '<div data-resource-chip-skip title="' + esc(source.id + topic) + '">'
+            + '<div class="chatroomSource"><small><em>' + esc(source.name + topic) + ' · </em><strong>'
+            + esc(source.sender) + '</strong></small></div><div class="chatroomSourceBody">'
+            + esc(source.body) + '</div></div>';
+        },
         renderMessageFooter: item => this.messageFooterHtml(item),
         renderAfterMessage: (item, index, items, context) => this.callProgressHtml(item, context),
         renderMentions: html => this.renderMentions(html),
@@ -193,8 +202,8 @@
     workspaceMessage(message) {
       const display = message.retracted_at ? { ...message, quote: undefined, content_parts: [{ type: "text", text: window.PortalI18n.t("这条消息已撤回") }] } : message;
       const projected = window.PortalChatWorkspace.residentProtocolMessageToWorkspace(display);
-      const authorId = String(message.author_id || "");
-      const name = this.authorName(authorId);
+      const authorId = String(display.external_source?.id || message.author_id || "");
+      const name = display.external_source?.name || this.authorName(authorId);
       const calls = (Array.isArray(this.room?.active_deliveries) ? this.room.active_deliveries : [])
         .filter(call => call?.trigger_message_id && call.trigger_message_id === message.message_id);
       return { ...display, ...projected, author_id: authorId, author: name, name, ...(calls.length ? { chatroom_calls: calls } : {}) };
@@ -337,8 +346,8 @@
         }
         return this.controller.setQuote({
           message_id: String(item.message_id),
-          author_id: String(item.author_id || "portal"),
-          text: window.PortalChatWorkspace.messageQuoteExcerpt(item),
+          author_id: String(item.external_source?.name || item.author_id || "portal"),
+          text: item.external_source ? (item.external_source.sender + " · " + item.external_source.body).slice(0, 1000) : window.PortalChatWorkspace.messageQuoteExcerpt(item),
         });
       }
       if (action !== "forward" || !messageText(item)) return false;

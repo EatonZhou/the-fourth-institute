@@ -210,6 +210,28 @@ def _viewer_state(room: Mapping[str, Any], user: str) -> dict[str, Any]:
             "read_revision": int((room.get("read_revisions") or {}).get(key) or 0)}
 
 
+def _external_source(room_id, author, text):
+    if not text.startswith("\x60\x60\x60"):
+        return None
+    from management_portal.features.registry import contributions
+    for _, project in contributions("chatroom.external_source"):
+        source = project(room_id, author, text)
+        if source:
+            return source
+
+
+def _last_display(room):
+    last = dict(room.get("last_message") or {})
+    if str(last.get("preview", "")).startswith("\x60\x60\x60"):
+        stored = _agent_data().chat_message(room["chatroom_id"], last["message_id"])
+        if stored and not stored.get("retracted_at"):
+            source = _external_source(room["chatroom_id"], last["author_id"], _message_text(stored))
+            if source:
+                last["author_id"] = source["name"]
+                last["preview"] = " ".join((source["sender"] + " · " + source["body"]).split())[:120]
+    return last
+
+
 def _public_room(room: Mapping[str, Any], actor: str) -> dict[str, Any]:
     member = _is_member(room, actor)
     return {
@@ -220,7 +242,7 @@ def _public_room(room: Mapping[str, Any], actor: str) -> dict[str, Any]:
         "created_by": room.get("created_by") or "",
         "created_at": room.get("created_at") or "",
         "updated_at": room.get("updated_at") or "",
-        "last_message": dict(room.get("last_message") or {}),
+        "last_message": _last_display(room),
         **(_viewer_state(room, actor) if member else {"unread_count": 0}),
         "permissions": {
             "can_post": bool(actor), "can_rename": bool(actor), "can_add_members": bool(actor), "can_leave": member,
@@ -360,6 +382,7 @@ def inbox_entries(actor: object) -> list[dict[str, Any]]:
         if not _is_member(room, viewer) or not last.get("message_id"):
             continue
         chatroom_id = room["chatroom_id"]
+        last = _last_display(room)
         author = str(last.get("author_id") or "")
         preview = str(last.get("preview") or "")
         at = str(last.get("created_at") or room.get("updated_at") or "")
@@ -776,6 +799,15 @@ def _project_messages(chatroom_id, viewer, messages):
                 quote = _message_quote(source)
                 if quote:
                     message["quote"] = quote
+            if source and not source.get("retracted_at") and message.get("quote"):
+                origin = _external_source(chatroom_id, source.get("author_id"), _message_text(source))
+                if origin:
+                    message["quote"] = dict(message["quote"], author_id=origin["name"],
+                                            text=(origin["sender"] + " · " + origin["body"])[:1000])
+        if not message.get("retracted_at"):
+            origin = _external_source(chatroom_id, message.get("author_id"), _message_text(message))
+            if origin:
+                message["external_source"] = origin
         editable = message.get("role") == "user" and same_actor(message.get("author_id"), viewer) and not message.get("retracted_at")
         message["can_edit"] = bool(editable)
         message["can_retract"] = bool(editable)

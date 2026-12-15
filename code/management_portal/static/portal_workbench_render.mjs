@@ -224,6 +224,15 @@ export default (function (global) {
         button.append(label);
         button.addEventListener("click", event => executeCommand(`panel.${descriptor.id}.focus`, event, "mobile-switcher"));
         mobileSwitcher.append(button);
+        if (descriptor.id === shellState.mobileActivePanelId) {
+          requestAnimationFrame(() => {
+            if (button.parentElement !== mobileSwitcher || mobileSwitcher.hidden) return;
+            const bounds = mobileSwitcher.getBoundingClientRect();
+            const tab = button.getBoundingClientRect();
+            if (tab.left < bounds.left || tab.width > bounds.width) mobileSwitcher.scrollLeft += tab.left - bounds.left;
+            else if (tab.right > bounds.right) mobileSwitcher.scrollLeft += tab.right - bounds.right;
+          });
+        }
       });
     }
 

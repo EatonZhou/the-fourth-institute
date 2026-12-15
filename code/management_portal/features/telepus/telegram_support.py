@@ -73,11 +73,13 @@ def accept(store, update_id, message, *, dry_run):
         return ignored
     topic = message.get("message_thread_id") if message.get("is_topic_message") else None
     room = telegram_room.binding(chat)
+    route = route_key(cfg, chat)
+    who = digest(route, user["id"])
     if room and not dry_run:
         sender = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
         with store.transaction() as conn:
             telegram_room.archive(conn.raw, chat, room, message["message_id"], topic,
-                                  sender or user.get("username") or "群成员", text)
+                                  sender or user.get("username") or "群成员", text, speaker=who[:12])
     parent = message.get("reply_to_message") or {}
     reply = (parent.get("from") or {}).get("id") == cfg["bot_id"]
     prefix = "/ask@" + cfg["username"].lower()
@@ -98,8 +100,6 @@ def accept(store, update_id, message, *, dry_run):
         return ignored
     if dry_run:
         return {"update_id": update_id, "status": "support_preview"}
-    route = route_key(cfg, chat)
-    who = digest(route, user["id"])
     conversation = digest(route, topic, who)
     task_id = digest("telegram", cfg["bot_id"], chat, message["message_id"])
     with store.transaction() as conn:
@@ -198,6 +198,8 @@ def advance(store, job, client, portal):
     params = dict(chat_id=chat, text=answer, link_preview_options=json.dumps({"is_disabled": True}),
                   reply_parameters=json.dumps({"message_id": payload["message_id"],
                                                "allow_sending_without_reply": False}))
+    if payload.get("room"):
+        params.update(telegram_room.telegram_text("开源群聊值守", answer))
     if payload["topic"] is not None:
         params["message_thread_id"] = payload["topic"]
     if not mark("dispatch_started"):

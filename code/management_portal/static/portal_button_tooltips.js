@@ -119,6 +119,7 @@
   }
 
   function semanticButtonTooltip(button) {
+    if (button.dataset.portalThemeOption === "auto") return window.PortalI18n.t("跟随系统");
     const fields = [
       ["action", "action"],
       ["selectionAction", "selectionAction"],

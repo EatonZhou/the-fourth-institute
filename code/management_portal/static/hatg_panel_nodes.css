@@ -264,6 +264,10 @@
   font-size: 12px;
   line-height: 1.25;
 }
+/* The event action floats above the right side of the card. A wrapped
+   title can reach that height when the card grows around its center. */
+.hatgNode[data-node-kind="event_source"] > strong { padding-right: 28px; }
+
 .programNodeDetail {
   display: -webkit-box;
   overflow: hidden;
