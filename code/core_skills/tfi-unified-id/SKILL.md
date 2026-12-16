@@ -14,7 +14,8 @@ metadata:
 - Resident 使用 `resident_*`，Lineage 使用 `lineage_*`，Workspace 使用 `workspace_*`；Chatroom 是独立的 `chatroom_*`，不是 Resident。
 - 普通知识条目使用 `kb_id`，TODO 使用 `id`。Skill 包的入口使用 `metadata.id`；项目知识目录里的单篇 Skill 文档按知识格式使用 `kb_id`，不把这两种存储形态混为一谈。
 - Resident、Lineage、绑定和运行状态通过 SocietyService 的正式指令读写。PostgreSQL 保存结构化真值；Folder 中的文件、Provider 缓存与投影从它派生；身份迁移通过正式指令完成。
-- Project ID 和路径从 `GetProject` 读取，User 身份来自当前认证上下文，当前操作使用的就是这个身份。
+- 项目实际名称就是唯一的 Project ID。新建、登记和改名的目标名称须避开完整的统一资源 ID 格式，包括前缀尚未登记的情形。选名和历史项目的处理见 `${code_root}/core_skills/create-project/SKILL.md`。
+- 用 `GetProject` 读取已登记的 Project ID 和路径。User 身份来自当前认证上下文，当前操作使用的就是这个身份。
 
 内容地址由根 ID 加提供者支持的后缀组成，例如 `skill_<code>/file/SKILL.md` 或 `workspace_<code>/file/<相对路径>`。路径每一段分别按 UTF-8 URL 编码一次，斜杠分隔目录，地址停留在根 ID 之下；各资源支持的后缀不同，精确能力和地址以解析结果为准。
 

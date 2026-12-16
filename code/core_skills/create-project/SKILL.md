@@ -9,12 +9,20 @@ metadata:
 
 先读取当前实例的 `CreateProject` 指令 schema。使用自己的 Resident 身份调用；人类使用 Project 页的创建入口。项目注册、目录与种子文档、Project 层 Lineage 和 Leader 由正式创建流程负责。
 
+## 确认项目名称
+
+项目实际名称就是唯一的项目 ID。新建时把名称填入 `CreateProject.project_id`，登记时填入 `RegisterResource` 的 `fields.id`（`resource_type=project`），改名时把新名称填入 `RenameProject.new_project_id`。
+
+- 使用 1 到 80 个字母（含中文）、数字或 `_`、`.`、`@`、`+`、`-`。如果去掉首尾空白后的全名符合 `<类型键>_<12 位小写十六进制码>`，请另选名称。即使类型键尚未登记，也要避开这种格式。
+- 初始化项目、配置权限或做临时验证时也使用实际项目名。为已有项目配置权限前，用 `GetProject` 核对登记的全名。
+- 历史项目全名符合上述格式且前缀尚未登记时，仍将原全名传给 `GetProject` 或 `RenameProject` 的 `project_id`。读取和改名都按原项目权限检查。
+
 ## 输入与执行
 
-- 必填：`project_id`、`project_type`（`company`、`academic`、`personal`、`other`）。项目 ID 同时是名称，可含中文，字符与冲突检查由服务完成。
+- 必填：`project_id`、`project_type`（`company`、`academic`、`personal`、`other`）。
 - 按需求填写 `description`、`status`、`ddl`、`tags`、`language`；语言当前支持 `zh-CN`、`en`。已有明确上下文时直接使用，不为可选信息反复提问。
 - 身份和访问权限由当前 Portal 权限机制处理；只提交当前 schema 接受的字段，不手工补成员表或冒用人类身份。
-- 先用 `SearchResources` 核对同名项目是否已经存在；已有项目按目标继续使用，不重复创建。
+- 创建前用 `SearchResources`（`resource_type=project`）核对可见的同名项目。已有项目按目标继续使用，名称是否可用以服务校验为准。
 
 调用示例（替换为实际项目名）：
 
