@@ -32,10 +32,11 @@
       if (gpu.status === "not_checked") return window.PortalI18n.t("GPU: not checked");
       if (gpu.status === "error") return window.PortalI18n.t("GPU: unavailable");
       const unknown = Number(gpu?.unknown_gpu_count || 0);
+      const unknownText = unknown ? ` · ${unknown} ${window.PortalI18n.t("未知")}` : "";
       if (gpu.stale || gpu.refresh_error) {
-        return window.PortalI18n.text`GPU: stale · ${gpuAvailableCount(gpu)}/${gpuCount(gpu)} available${unknown ? ` · ${unknown} unknown` : ""}`;
+        return window.PortalI18n.text`GPU: stale · ${gpuAvailableCount(gpu)}/${gpuCount(gpu)} available${unknownText}`;
       }
-      return window.PortalI18n.text`GPU: ${gpuAvailableCount(gpu)}/${gpuCount(gpu)} available${unknown ? ` · ${unknown} unknown` : ""}`;
+      return window.PortalI18n.text`GPU: ${gpuAvailableCount(gpu)}/${gpuCount(gpu)} available${unknownText}`;
     }
 
     function gpuResourceHtml(gpu) {
@@ -75,8 +76,10 @@
 
     function gpuStatusLabel(item) {
       const state = String(item?.state || "").trim();
-      if (["empty", "idle", "busy", "unknown"].includes(state)) return state;
-      return "unknown";
+      if (state === "empty") return window.PortalI18n.t("空闲");
+      if (state === "busy") return window.PortalI18n.t("使用中");
+      if (state === "idle") return window.PortalI18n.t("低负载");
+      return window.PortalI18n.t("未知");
     }
 
     function gpuMemoryMeta(item) {
@@ -84,7 +87,6 @@
         return `${item.memory_used_mb}/${item.memory_total_mb} MB`;
       }
       if (item?.unified_memory_used_percent != null) return `unified memory ${item.unified_memory_used_percent}%`;
-      if (item?.memory_util_percent != null) return `memory ${item.memory_util_percent}%`;
       if (item?.memory_supported) return "memory telemetry unknown";
       return "memory total unsupported";
     }
@@ -92,7 +94,8 @@
     function gpuRowHtml(item, stale) {
       const compute = Array.isArray(item.compute_processes) ? item.compute_processes : [];
       const graphics = Array.isArray(item.graphics_processes) ? item.graphics_processes : [];
-      const processes = [...compute, ...graphics].filter(process => Number(process?.used_memory_mb || 0) > 0);
+      const processes = [...compute, ...graphics.filter(process => Number(process?.used_memory_mb || 0) > 0)];
+      const processListKnown = item.compute_processes_known !== false && Array.isArray(item.compute_processes);
       const meta = [
         item.gpu_util_percent != null ? `${item.gpu_util_percent}% util` : "",
         gpuMemoryMeta(item),
@@ -103,10 +106,12 @@
     <div class="agent-status-gpu-row">
       <div class="agent-status-gpu-title">
         <span class="agent-status-gpu-name"><strong>GPU ${esc(item.index ?? "")}</strong>${item.name ? ` ${esc(item.name)}` : ""}</span>
-        <span>${esc(stale ? "unknown" : gpuStatusLabel(item))}</span>
+        <span>${esc(gpuStatusLabel(stale ? null : item))}</span>
       </div>
       <div class="agent-status-gpu-meta">${esc(meta || window.PortalI18n.t("no telemetry"))}</div>
-      ${processes.length ? processes.map(gpuProcessHtml).join("") : window.PortalI18n.html`<div class="agent-status-muted">No process using GPU memory.</div>`}
+      ${processes.map(gpuProcessHtml).join("")}
+      ${!processListKnown ? window.PortalI18n.html`<div class="agent-status-muted">${esc(window.PortalI18n.t("计算进程信息暂不可用"))}</div>`
+        : !processes.length ? window.PortalI18n.html`<div class="agent-status-muted">No process using GPU memory.</div>` : ""}
     </div>`;
     }
 
@@ -125,7 +130,10 @@
     }
 
     function gpuSingleResourceHtml(resource) {
-      const checked = formatDateTime(resource?.updated_at || resource?.generated_at);
+      const checked = window.PortalUI.formatDateTime(resource?.updated_at || resource?.generated_at, {
+        format: {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"},
+        invalidFallback: false,
+      });
       const resourceTitle = `${resource?.display_name || resource?.device_id || window.PortalI18n.t("GPU server")}${resource?.ip ? ` | IP: ${resource.ip}` : ""}`;
       const statusText = resource?.refreshing
         ? window.PortalI18n.t("刷新中…")
@@ -135,7 +143,7 @@
         ? window.PortalI18n.t("（旧快照）")
         : resource?.status === "not_checked"
         ? window.PortalI18n.t("not checked")
-        : `${Number(resource?.available_gpu_count || 0)}/${Number(resource?.gpu_count ?? resource?.expected_gpu_count ?? 0) || 0} available${Number(resource?.unknown_gpu_count || 0) ? ` · ${Number(resource.unknown_gpu_count)} unknown` : ""}`;
+        : `${Number(resource?.available_gpu_count || 0)}/${Number(resource?.gpu_count ?? resource?.expected_gpu_count ?? 0) || 0} ${window.PortalI18n.t("可用")}${Number(resource?.unknown_gpu_count || 0) ? ` · ${Number(resource.unknown_gpu_count)} ${window.PortalI18n.t("未知")}` : ""}`;
       return window.PortalI18n.html`
     <div class="agent-status-gpu-resource-card">
       <div class="agent-status-gpu-head">

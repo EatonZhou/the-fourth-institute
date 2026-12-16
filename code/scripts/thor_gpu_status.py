@@ -66,27 +66,20 @@ def as_float(value):
         return None
 
 
-def memory_used_percent(gpu):
-    used = gpu.get("memory_used_mb")
-    total = gpu.get("memory_total_mb")
-    if used is not None and total:
-        return used / total * 100
-    if gpu.get("unified_memory_used_percent") is not None:
-        return gpu.get("unified_memory_used_percent") or 0
-    return gpu.get("memory_util_percent") or 0
-
-
-def gpu_is_busy(gpu):
-    return (gpu.get("gpu_util_percent") or 0) > BUSY_GPU_UTIL_PERCENT or memory_used_percent(gpu) > BUSY_MEMORY_USED_PERCENT
-
-
 def gpu_state(gpu):
-    util = gpu.get("gpu_util_percent") or 0
-    memory = memory_used_percent(gpu)
+    util = gpu.get("gpu_util_percent")
+    used, total = gpu.get("memory_used_mb"), gpu.get("memory_total_mb")
+    memory = gpu.get("unified_memory_used_percent")
+    if total is not None:
+        memory = used / total * 100 if total > 0 and used is not None and 0 <= used <= total else None
+    if util is None or memory is None or not (0 <= util <= 100 and 0 <= memory <= 100):
+        return "unknown"
+    if gpu["compute_processes"] or util > BUSY_GPU_UTIL_PERCENT or memory > BUSY_MEMORY_USED_PERCENT:
+        return "busy"
+    if not gpu["compute_processes_known"]:
+        return "unknown"
     if util < EMPTY_GPU_UTIL_PERCENT and memory < EMPTY_MEMORY_USED_PERCENT:
         return "empty"
-    if util > BUSY_GPU_UTIL_PERCENT or memory > BUSY_MEMORY_USED_PERCENT:
-        return "busy"
     return "idle"
 
 
@@ -168,11 +161,11 @@ def query_compute_processes():
         "--format=csv,noheader,nounits",
     ])
     if code != 0:
-        return []
+        return None
     processes = []
     for row in parse_csv_lines(stdout):
-        if len(row) < 4:
-            continue
+        if len(row) < 4 or not clean(row[0]):
+            return None
         gpu_uuid, pid, process_name, used_memory = row[:4]
         processes.append({
             "gpu_uuid": clean(gpu_uuid),
@@ -259,7 +252,8 @@ def main():
     try:
         gpus = query_gpus()
         unified_memory = query_unified_memory()
-        compute = query_compute_processes()
+        processes = query_compute_processes()
+        compute = processes or []
         pmon = query_pmon_processes()
     except Exception as exc:
         print(json.dumps({
@@ -295,8 +289,9 @@ def main():
             gpu["graphics_processes"].append(proc)
 
     busy_gpus = []
-    state_counts = {"empty": 0, "idle": 0, "busy": 0}
+    state_counts = {"empty": 0, "idle": 0, "busy": 0, "unknown": 0}
     for gpu in gpus:
+        gpu["compute_processes_known"] = processes is not None
         state = gpu_state(gpu)
         gpu["state"] = state
         gpu_busy = state == "busy"
@@ -313,6 +308,8 @@ def main():
         "gpu_count": len(gpus),
         "busy_gpu_indexes": busy_gpus,
         "empty_gpu_count": state_counts["empty"],
+        "available_gpu_count": state_counts["empty"],
+        "unknown_gpu_count": state_counts["unknown"],
         "idle_gpu_count": state_counts["idle"],
         "busy_gpu_count": state_counts["busy"],
         "gpus": gpus,

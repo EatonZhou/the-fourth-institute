@@ -292,34 +292,33 @@ _GPU_OBSOLETE_STATUS_KEYS = (
 
 
 def _gpu_memory_used_percent(gpu: dict[str, Any]) -> float | None:
-    used_raw = gpu.get("memory_used_mb")
-    total_raw = gpu.get("memory_total_mb")
-    if used_raw is not None and total_raw is not None:
-        used = float(_nonnegative_int(used_raw))
-        total = float(_nonnegative_int(total_raw))
-        if total > 0:
-            return used / total * 100
-    if gpu.get("unified_memory_used_percent") is not None:
-        try:
-            return float(gpu.get("unified_memory_used_percent") or 0)
-        except (TypeError, ValueError, OverflowError):
-            return None
-    if gpu.get("memory_util_percent") is not None:
-        return float(_nonnegative_int(gpu.get("memory_util_percent")))
-    return None
+    # utilization.memory is bandwidth activity, not allocated VRAM.
+    try:
+        if gpu.get("memory_total_mb") is not None:
+            used, total = float(gpu["memory_used_mb"]), float(gpu["memory_total_mb"])
+            return used / total * 100 if total > 0 and 0 <= used <= total else None
+        percent = float(gpu.get("unified_memory_used_percent"))
+        return percent if 0 <= percent <= 100 else None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
 
 
 def _gpu_state(gpu: dict[str, Any]) -> str:
-    if gpu.get("gpu_util_percent") is None:
+    try:
+        util = float(gpu.get("gpu_util_percent"))
+    except (TypeError, ValueError, OverflowError):
         return "unknown"
-    util = float(_nonnegative_int(gpu.get("gpu_util_percent")))
     memory = _gpu_memory_used_percent(gpu)
-    if memory is None:
+    if memory is None or not 0 <= util <= 100:
+        return "unknown"
+    # Compute contexts stay allocated between kernels, even at 0% utilization.
+    if (gpu.get("compute_processes")
+            or util > GPU_BUSY_UTIL_PERCENT or memory > GPU_BUSY_MEMORY_PERCENT):
+        return "busy"
+    if gpu.get("compute_processes_known") is False or not isinstance(gpu.get("compute_processes"), list):
         return "unknown"
     if util < GPU_EMPTY_UTIL_PERCENT and memory < GPU_EMPTY_MEMORY_PERCENT:
         return "empty"
-    if util > GPU_BUSY_UTIL_PERCENT or memory > GPU_BUSY_MEMORY_PERCENT:
-        return "busy"
     return "idle"
 
 
@@ -378,7 +377,6 @@ def _normalize_gpu_observation(
             f"GPU server {server_id} returned {len(gpus)} GPUs; expected {expected}"
         )
     total = expected
-    available = 0
     busy_indexes = []
     state_counts = {"empty": 0, "idle": 0, "busy": 0, "unknown": 0}
     for gpu in gpus:
@@ -387,10 +385,8 @@ def _normalize_gpu_observation(
             state_counts[state] += 1
         if state == "busy":
             busy_indexes.append(gpu.get("index"))
-        elif state in {"empty", "idle"}:
-            available += 1
     out["gpu_count"] = total
-    out["available_gpu_count"] = available
+    out["available_gpu_count"] = state_counts["empty"]
     out["busy_gpu_count"] = state_counts["busy"]
     out["unknown_gpu_count"] = state_counts["unknown"]
     out["empty_gpu_count"] = state_counts["empty"]

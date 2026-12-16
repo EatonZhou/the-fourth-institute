@@ -557,6 +557,7 @@
       return { key: "available", label: window.PortalI18n.t("可用") };
     }
     if (raw === "idle") {
+      if (deviceKind(record) === "gpu") return { key: "online", label: window.PortalI18n.t("低负载") };
       return { key: "available", label: window.PortalI18n.t("空闲") };
     }
     if (["ok", "online", "healthy", "active", "ready"].includes(raw)) {
@@ -653,11 +654,12 @@
 
   function deviceMemoryUtilization(record) {
     const attrs = objectOf(record?.attributes);
-    const direct = percentValue(attrs.memory_util_percent ?? attrs.unified_memory_used_percent);
-    if (direct != null) return direct;
+    // NVIDIA utilization.memory measures activity, not the fraction of VRAM allocated.
     const used = numberValue(attrs.memory_used_mb ?? attrs.unified_memory_used_mb);
     const total = numberValue(attrs.memory_total_mb ?? attrs.unified_memory_total_mb);
-    return used != null && total ? Math.max(0, Math.min(100, used / total * 100)) : null;
+    if (used != null && total > 0) return percentValue(used / total * 100);
+    return percentValue(deviceKind(record) === "gpu"
+      ? attrs.unified_memory_used_percent : attrs.memory_util_percent ?? attrs.unified_memory_used_percent);
   }
 
   function deviceSummary(records) {
@@ -706,7 +708,7 @@
     const total = numberValue(attrs.gpu_count ?? attrs.expected_gpu_count) ?? children.length;
     const busy = numberValue(attrs.busy_gpu_count)
       ?? children.filter(candidate => deviceStatus(candidate).key === "busy").length;
-    const available = numberValue(attrs.available_gpu_count ?? attrs.empty_gpu_count)
+    const available = attrs.stale ? 0 : numberValue(attrs.empty_gpu_count ?? attrs.available_gpu_count)
       ?? children.filter(candidate => deviceStatus(candidate).key === "available").length;
     return {
       total: Math.max(0, total),
@@ -1136,7 +1138,7 @@
         label: window.PortalI18n.t("GPU 利用率"),
         value: Math.round(gpu),
         unit: "%",
-        detail: gpu >= 80 ? "当前负载较高" : gpu > 0 ? "正在运行" : "当前空闲",
+        detail: gpu >= 80 ? "当前负载较高" : kind === "gpu" ? deviceStatus(record).label : gpu > 0 ? "正在运行" : "当前空闲",
         percent: gpu,
         tone: gpu >= 80 ? "busy" : "",
       });
