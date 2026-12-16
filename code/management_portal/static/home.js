@@ -20,6 +20,7 @@ let agentStatusRefresh = null;
 let diskStatusRefresh = null;
 let diskStatusData = null;
 let gpuStatusData = null;
+let gpuStatusRefresh = null;
 let activeAgentStatus = null;
 let activeResidentStateCollection = null;
 let activeResidentStateSignature = "";
@@ -327,22 +328,8 @@ async function loadAgentStatus(force = false) {
   ]);
 }
 
-async function loadGpuStatus({force = true, signal} = {}) {
-  const previous = gpuStatusData || {};
-  gpuStatusData = {...previous, status: "loading"};
-  renderAgentStatus(agentStatusData);
-  try {
-    gpuStatusData = await window.PortalInstructionClient.execute("GetDeviceStatus", force ? {kind: "gpu", refresh: true} : {kind: "gpu"}, {signal});
-    if (!signal?.aborted) renderAgentStatus(agentStatusData);
-  } catch (err) {
-    if (signal?.aborted) { gpuStatusData = previous; return; }
-    const message = err?.message || String(err);
-    const hasPrevious = Array.isArray(previous.servers) && previous.servers.length > 0;
-    gpuStatusData = hasPrevious
-      ? {...previous, stale: true, refresh_error: message}
-      : {...previous, status: "error", error: message, servers: []};
-    renderAgentStatus(agentStatusData);
-  }
+function loadGpuStatus() {
+  return gpuStatusRefresh?.refresh({force: true});
 }
 
 function ensureDiskStatusRefresh() {
@@ -442,14 +429,70 @@ function connectAgentStatus({ context, signal }) {
   };
 }
 
-function connectSystemResources({ context, signal }) {
-  context.currentUserReady.then(() => {
-    if (signal.aborted) return;
-    const stop = window.PortalRefreshCoordinator.watchContent("home_status", () => "gpu",
-      () => loadGpuStatus({force: false, signal}));
-    signal.addEventListener("abort", stop, {once: true});
-    loadGpuStatus({force: false, signal});
+function connectSystemResources({ root, context, signal }) {
+  let ready = false;
+  let active = false;
+  const render = data => {
+    gpuStatusData = data;
+    root.innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${gpuResourceHtml(data)}</div>${gpuDetailsHtml(data)}`;
+  };
+  let expiresAt = 0;
+  const lifetimeMs = data => 1000 * (data?.refresh_after_seconds ?? data?.ttl_seconds ?? 60);
+  const updates = window.PortalRefreshCoordinator.create({
+    ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "gpu"),
+    key: () => `home-gpu-status:${portalUsername || "anonymous"}`,
+    shouldRefresh: () => active,
+    repairInterval: false,
+    fetch: ({force, signal}) => {
+      // A suspended tab may still contain yesterday's free cards while the read is pending.
+      if (gpuStatusData && Date.now() >= expiresAt && !gpuStatusData.refreshing) {
+        render({...gpuStatusData, status: "not_checked", refreshing: true,
+          servers: (gpuStatusData.servers || []).map(server => ({...server, stale: true, refreshing: true}))});
+      }
+      return window.PortalInstructionClient.execute(
+        "GetDeviceStatus", force ? {kind: "gpu", refresh: true} : {kind: "gpu"}, {signal});
+    },
+    apply: data => {
+      expiresAt = Date.now() + lifetimeMs(data);
+      render(data);
+    },
+    // An invalidation can arrive sooner. A lost event must not strand the card.
+    nextDelay: (data, error) => {
+      if (error) return 5000;
+      if (data?.refreshing) return 2000;
+      return Math.max(1000, Math.ceil(lifetimeMs(data)));
+    },
+    onError: (error, info) => {
+      if (info?.source !== "refresh") return;
+      const message = error?.message || String(error);
+      render({...gpuStatusData, status: "error", refreshing: false, stale: true, error: message, refresh_error: message,
+        servers: (gpuStatusData?.servers || []).map(server => ({...server, stale: true, refreshing: false}))});
+    },
   });
+  const suspend = () => {
+    active = false;
+    updates.stop();
+  };
+  const resume = () => {
+    if (active || !ready || signal.aborted || document.hidden || !homeController.isComponentVisible("system-resources")) return;
+    active = true;
+    updates.start();
+    updates.refresh().catch(() => {});
+  };
+  gpuStatusRefresh = updates;
+  const visibilityChanged = () => {
+    if (homeController.isComponentVisible("system-resources")) resume();
+    else suspend();
+  };
+  listen(root, "portal:home-panel-lifecycle", visibilityChanged, signal);
+  listen(document.querySelector('[data-home-component="agent-status"]'),
+    "portal:home-panel-lifecycle", visibilityChanged, signal);
+  listen(document, "visibilitychange", () => document.hidden ? suspend() : resume(), signal);
+  signal.addEventListener("abort", () => {
+    updates.destroy();
+    if (gpuStatusRefresh === updates) gpuStatusRefresh = null;
+  }, {once: true});
+  context.currentUserReady.then(() => { ready = true; resume(); });
 }
 
 let driveStatusRefresh = null;

@@ -341,9 +341,7 @@ def _normalize_gpu_observation(
         out.pop(key, None)
     out.pop("resource_id", None)
     out.update(_gpu_server_public(server))
-    observed_at = str(
-        out.get("updated_at") or out.get("generated_at") or utc_now_iso()
-    ).strip()
+    observed_at = str(out.get("updated_at") or out.get("generated_at") or "").strip()
     gpus = []
     for item in out.get("gpus") if isinstance(out.get("gpus"), list) else []:
         if not isinstance(item, dict):
@@ -440,6 +438,8 @@ def _read_gpu_status_direct(
     payload = json.loads(result.stdout)
     if not isinstance(payload, dict):
         raise ValueError("gpu status returned non-object json")
+    if not (payload.get("updated_at") or payload.get("generated_at")):
+        payload["updated_at"] = utc_now_iso()
     return _summarize_gpu_status(payload, server, records=records)
 
 
@@ -460,6 +460,29 @@ def _gpu_status_placeholder(server: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _gpu_refresh_delay(sample, now):
+    # An unsuccessful attempt has its own retry clock. Never advance the
+    # observation time when serving a cached result or retrying a failed probe.
+    stamp = sample.get("last_attempt_at") or sample.get("updated_at") or sample.get("generated_at")
+    try:
+        observed = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        age = now - observed.timestamp() if observed.tzinfo else -1
+    except (ValueError, OverflowError, OSError):
+        return 0
+    return max(0, GPU_STATUS_CACHE_SECONDS - age) if age >= 0 else 0
+
+
+def _unconfirmed_gpu_status(snapshot):
+    """Retain the last readings for diagnosis without advertising old capacity."""
+    return {
+        **snapshot, "stale": True, "available_gpu_count": 0, "empty_gpu_count": 0,
+        "idle_gpu_count": 0, "busy_gpu_count": 0, "busy_gpu_indexes": [],
+        "unknown_gpu_count": snapshot["gpu_count"],
+        "gpus": [{**item, "state": "unknown", "busy": None, "stale": True}
+                 for item in snapshot.get("gpus", [])],
+    }
+
+
 def _collect_gpu_status(
     server: dict[str, Any],
     *,
@@ -467,30 +490,46 @@ def _collect_gpu_status(
     records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     server_id = str(server.get("device_id") or "").strip()
-    cached_payload = device_identity_backend.cached_gpu_server_status(server_id)
-    snapshot = (_normalize_gpu_observation(cached_payload, server, records=records)
-                if cached_payload is not None else _gpu_status_placeholder(server))
-    if force:
-        _schedule_background_refresh(
-            f"gpu:{server_id}", lambda: _refresh_gpu_status(server, server_id, records, snapshot),
-            on_done=lambda: _notify_home_snapshot("gpu"),
-        )
-        return {**snapshot, "refreshing": True}
-    return snapshot
+    key = f"gpu:{server_id}"
+    cached = device_identity_backend.cached_gpu_server_status(server_id)
+    try:
+        snapshot = (_normalize_gpu_observation(cached, server, records=records)
+                    if cached else _gpu_status_placeholder(server))
+    except (ValueError, TypeError):
+        # A server's registration can change between two observations.
+        snapshot = _gpu_status_placeholder(server)
+    delay = _gpu_refresh_delay(snapshot, _now_ts())
+    refreshing = _refresh_in_progress(key)
+    if force or not delay:
+        published = False
+
+        def collect():
+            nonlocal published
+            _refresh_gpu_status(server, server_id, records, snapshot)
+            published = True
+
+        _schedule_background_refresh(key, collect, on_done=lambda: published and _notify_home_snapshot("gpu"))
+        refreshing = True
+    result = snapshot
+    if not delay or snapshot.get("stale") or snapshot.get("status") == "error":
+        result = _unconfirmed_gpu_status(snapshot)
+    return {**result, "refreshing": refreshing, "refresh_after_seconds": delay}
 
 
 def _refresh_gpu_status(server, server_id, records, previous):
     try:
         payload = _read_gpu_status_direct(server, records=records)
     except Exception as exc:
-        if previous.get("status") != "not_checked":
+        if previous.get("status") == "ok":
             device_identity_backend.store_gpu_server_status(
-                server_id, {**previous, "stale": True, "refresh_error": _safe_error(exc)})
+                server_id, {**previous, "stale": True, "last_attempt_at": utc_now_iso(),
+                            "refresh_error": _safe_error(exc)})
             return
         payload = {
             **_gpu_server_public(server),
             "status": "error",
-            "updated_at": utc_now_iso(),
+            "last_attempt_at": utc_now_iso(),
+            "updated_at": "",
             "ttl_seconds": GPU_STATUS_CACHE_SECONDS,
             "error": _safe_error(exc),
             "gpu_count": _nonnegative_int((server.get("monitor") or {}).get("expected_gpu_count")),
@@ -1227,13 +1266,11 @@ def _aggregate_gpu_devices(servers: list[dict[str, Any]]) -> dict[str, Any]:
     idle = sum(_nonnegative_int(item.get("idle_gpu_count")) for item in servers)
     busy = sum(_nonnegative_int(item.get("busy_gpu_count")) for item in servers)
     unknown = sum(_nonnegative_int(item.get("unknown_gpu_count")) for item in servers)
-    checked = [item for item in servers if str(item.get("status") or "") not in {"not_checked", "loading"}]
-    errors = [item for item in servers if str(item.get("status") or "") == "error"]
-    if checked and not errors:
-        status = "ok"
-    elif checked:
-        status = "partial"
-    elif errors:
+    fresh = [s for s in servers if s.get("status") == "ok" and not s.get("stale")]
+    refreshing = any(s.get("refreshing") for s in servers)
+    if fresh:
+        status = "ok" if len(fresh) == len(servers) else "partial"
+    elif any(s.get("status") == "error" or s.get("refresh_error") for s in servers):
         status = "error"
     else:
         status = "not_checked"
@@ -1246,7 +1283,10 @@ def _aggregate_gpu_devices(servers: list[dict[str, Any]]) -> dict[str, Any]:
                 gpus.append(item)
     return {
         "status": status,
-        "updated_at": utc_now_iso(),
+        "updated_at": max((s.get("updated_at") or "" for s in servers if s.get("gpus")), default=""),
+        "refreshing": refreshing,
+        "refresh_after_seconds": min((s.get("refresh_after_seconds", GPU_STATUS_CACHE_SECONDS)
+                                     for s in servers), default=GPU_STATUS_CACHE_SECONDS),
         "ttl_seconds": GPU_STATUS_CACHE_SECONDS,
         "gpu_count": total,
         "available_gpu_count": available,
@@ -1288,9 +1328,12 @@ def get_gpu_device_status(*, force_refresh: bool = False, device_id: str = "") -
             None,
         )
         if selected_gpu is not None:
-            return {**selected_gpu, "status": selected_gpu.get("state")}
+            return {**selected_gpu, "status": selected_gpu.get("state"),
+                    "refreshing": bool(server_status.get("refreshing")),
+                    "refresh_error": server_status.get("refresh_error", "")}
         return {
             "status": server_status.get("status") or "not_checked",
+            "refreshing": bool(server_status.get("refreshing")),
             "device_id": gpu_device.get("device_id"),
             "device_kind": "gpu",
             "parent_device_id": gpu_device.get("parent_device_id"),

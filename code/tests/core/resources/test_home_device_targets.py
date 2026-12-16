@@ -236,7 +236,7 @@ def test_gpu_refresh_returns_published_status_before_probe_finishes(monkeypatch)
 
     release, published = Event(), Event()
     server = {"device_id": "server"}
-    old = {"status": "ok", "available_gpu_count": 1}
+    old = {"status": "ok", "available_gpu_count": 1, "updated_at": status.utc_now_iso()}
     new = {"status": "ok", "available_gpu_count": 2}
 
     def probe(*args, **kwargs):
@@ -250,8 +250,10 @@ def test_gpu_refresh_returns_published_status_before_probe_finishes(monkeypatch)
     monkeypatch.setattr(status, "_read_gpu_status_direct", probe)
     monkeypatch.setattr(status, "_notify_home_snapshot", lambda kind: published.set())
     try:
-        assert status._collect_gpu_status(server, force=True, records=[]) == {**old, "refreshing": True}
-        assert status._collect_gpu_status(server, records=[]) == old
+        for force in (True, False):
+            current = status._collect_gpu_status(server, force=force, records=[])
+            assert current["refreshing"] and current["available_gpu_count"] == 1
+            assert current["updated_at"] == old["updated_at"]
     finally:
         release.set()
     assert published.wait(1)
@@ -282,3 +284,97 @@ def test_physical_disk_capacity_returns_loading_then_filters_published_host_samp
     assert status.get_physical_disk_capacity(ssd_only=True)["devices"][0]["filesystems"] == [{"medium": "SSD"}]
     assert len(status.get_physical_disk_capacity()["devices"][0]["filesystems"]) == 2
     assert calls == [target]
+
+
+@pytest.mark.parametrize("initial", ["expired", "missing", "no_time", "invalid_time", "changed_device"])
+def test_gpu_read_refreshes_only_due_servers_and_never_advertises_old_idle_cards(monkeypatch, initial):
+    """过期、缺失及设备变化触发单次采集。读数到达前旧卡不计入可用数。"""
+    from threading import Event
+
+    a, b = ("device_" + c * 12 for c in "ab")
+    servers = [{"device_id": sid, "device_kind": "gpu_server", "monitor": {"expected_gpu_count": 1}}
+               for sid in (a, b)]
+    cards = [{"device_id": "device_" + c * 12, "device_kind": "gpu",
+              "parent_device_id": sid, "gpu_index": 0, "gpu_uuid": c}
+             for c, sid in zip("cd", (a, b))]
+    now = "2026-12-16T04:50:00Z"
+    before = "2026-12-16T01:03:18Z"
+    def sample(uuid, when, util):
+        return dict(status="ok", updated_at=when, gpus=[dict(index=0, uuid=uuid, gpu_util_percent=util,
+                                                            memory_total_mb=80000, memory_used_mb=13)])
+    cache = {a: sample("c", before, 0), b: sample("d", now, 0)}
+    if initial == "missing":
+        del cache[a]
+    elif initial == "no_time":
+        del cache[a]["updated_at"]
+    elif initial == "invalid_time":
+        cache[a]["updated_at"] = "bad"
+    elif initial == "changed_device":
+        cache[a] = sample("other-card", now, 0)
+    calls = []
+    release, done = Event(), Event()
+    monkeypatch.setattr(status, "_gpu_devices", lambda: servers + cards)
+    monkeypatch.setattr(status, "GPU_STATUS_CACHE_SECONDS", 60)
+    monkeypatch.setattr(status, "_now_ts", lambda: status.datetime.fromisoformat(now).timestamp() + 12)
+    monkeypatch.setattr(status.device_identity_backend, "cached_gpu_server_status", cache.get)
+    monkeypatch.setattr(status.device_identity_backend, "store_gpu_server_status", cache.__setitem__)
+    monkeypatch.setattr(status, "_notify_home_snapshot", lambda target: done.set())
+    def probe(server, **kw):
+        calls.append(server["device_id"])
+        assert release.wait(5)
+        return sample("c", now, 100)
+    monkeypatch.setattr(status, "_read_gpu_status_direct", probe)
+    try:
+        for _ in range(2):
+            result = status.get_gpu_device_status()
+            assert result["refreshing"] and result["status"] == "partial"
+            assert (result["available_gpu_count"], result["unknown_gpu_count"]) == (1, 1)
+            assert result["servers"][0]["available_gpu_count"] == 0
+        if initial == "no_time":
+            assert not result["servers"][0]["updated_at"]
+        if initial == "expired":
+            single = status.get_gpu_device_status(device_id=cards[0]["device_id"])
+            assert single["status"] == "unknown" and single["stale"]
+            assert single["updated_at"] == before
+    finally:
+        release.set()
+        assert done.wait(3)
+    result = status.get_gpu_device_status()
+    assert (result["busy_gpu_count"], result["available_gpu_count"]) == (1, 1)
+    assert not result["refreshing"] and result["refresh_after_seconds"] == 48
+    assert calls == [a]
+
+
+def test_gpu_probe_error_does_not_forge_freshness_or_loop_on_notification(monkeypatch):
+    """采集失败后保留原始时间，后续普通读取按重试时间恢复。"""
+    from threading import Event
+    server = {"device_id": "device_aaaaaaaaaaaa"}
+    now = [status._now_ts()]
+    old = "2020-07-10T07:30:00Z"
+    cache = {server["device_id"]: dict(status="ok", updated_at=old, gpu_count=1, available_gpu_count=1,
+                                       gpus=[dict(index=0, state="empty")])}
+    monkeypatch.setattr(status, "_now_ts", lambda: now[0])
+    monkeypatch.setattr(status, "GPU_STATUS_CACHE_SECONDS", 60)
+    monkeypatch.setattr(status, "_normalize_gpu_observation", lambda payload, *a, **kw: payload)
+    monkeypatch.setattr(status.device_identity_backend, "cached_gpu_server_status", cache.get)
+    monkeypatch.setattr(status.device_identity_backend, "store_gpu_server_status", cache.__setitem__)
+    calls, done = [], Event()
+    def probe(*args, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("offline")
+        return dict(status="ok", updated_at=status.utc_now_iso(), gpu_count=1, available_gpu_count=0)
+    monkeypatch.setattr(status, "_read_gpu_status_direct", probe)
+    monkeypatch.setattr(status, "_notify_home_snapshot", lambda target: done.set())
+    status._collect_gpu_status(server)
+    assert done.wait(3)
+    now[0] = status.datetime.fromisoformat(cache[server["device_id"]]["last_attempt_at"]).timestamp() + 1
+    failed = status._collect_gpu_status(server)
+    assert failed["updated_at"] == old and failed["refresh_error"] and failed["stale"]
+    assert failed["available_gpu_count"] == 0 and not failed["refreshing"]
+    assert len(calls) == 1
+    done.clear()
+    now[0] += 60
+    assert status._collect_gpu_status(server)["refreshing"]
+    assert done.wait(3)
+    assert not cache[server["device_id"]].get("stale") and len(calls) == 2

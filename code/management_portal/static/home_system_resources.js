@@ -28,6 +28,7 @@
 
     function gpuSummaryText(gpu) {
       if (!gpu || gpu.status === "loading") return window.PortalI18n.t("GPU: loading");
+      if (gpu.refreshing && gpu.status !== "partial" && gpu.status !== "ok") return window.PortalI18n.t("GPU: loading");
       if (gpu.status === "not_checked") return window.PortalI18n.t("GPU: not checked");
       if (gpu.status === "error") return window.PortalI18n.t("GPU: unavailable");
       const unknown = Number(gpu?.unknown_gpu_count || 0);
@@ -88,7 +89,7 @@
       return "memory total unsupported";
     }
 
-    function gpuRowHtml(item) {
+    function gpuRowHtml(item, stale) {
       const compute = Array.isArray(item.compute_processes) ? item.compute_processes : [];
       const graphics = Array.isArray(item.graphics_processes) ? item.graphics_processes : [];
       const processes = [...compute, ...graphics].filter(process => Number(process?.used_memory_mb || 0) > 0);
@@ -102,7 +103,7 @@
     <div class="agent-status-gpu-row">
       <div class="agent-status-gpu-title">
         <span class="agent-status-gpu-name"><strong>GPU ${esc(item.index ?? "")}</strong>${item.name ? ` ${esc(item.name)}` : ""}</span>
-        <span>${esc(gpuStatusLabel(item))}</span>
+        <span>${esc(stale ? "unknown" : gpuStatusLabel(item))}</span>
       </div>
       <div class="agent-status-gpu-meta">${esc(meta || window.PortalI18n.t("no telemetry"))}</div>
       ${processes.length ? processes.map(gpuProcessHtml).join("") : window.PortalI18n.html`<div class="agent-status-muted">No process using GPU memory.</div>`}
@@ -110,23 +111,29 @@
     }
 
     function gpuResourceDetailHtml(resource) {
-      if (!resource || resource.status === "loading") {
+      if (!resource || resource.status === "loading" || (resource.refreshing && !resource.gpus?.length)) {
         return window.PortalI18n.html`<div class="agent-status-gpu-row"><div class="agent-status-muted">GPU status is loading.</div></div>`;
       }
-      if (resource.status === "not_checked") {
+      if (resource.status === "not_checked" && !resource.refreshing) {
         return window.PortalI18n.html`<div class="agent-status-gpu-row"><div class="agent-status-muted">No GPU observation yet. Use Refresh to collect it.</div></div>`;
       }
       if (resource.status === "error") {
         return window.PortalI18n.html`<div class="agent-status-gpu-row"><div class="agent-status-error">Status unavailable: ${esc(resource.error || resource.refresh_error || window.PortalI18n.t("unknown error"))}</div></div>`;
       }
       const gpus = Array.isArray(resource.gpus) ? resource.gpus : [];
-      return gpus.length ? gpus.map(gpuRowHtml).join("") : window.PortalI18n.html`<div class="agent-status-muted">No GPU data.</div>`;
+      return gpus.length ? gpus.map(item => gpuRowHtml(item, resource.stale)).join("") : window.PortalI18n.html`<div class="agent-status-muted">No GPU data.</div>`;
     }
 
     function gpuSingleResourceHtml(resource) {
       const checked = formatDateTime(resource?.updated_at || resource?.generated_at);
       const resourceTitle = `${resource?.display_name || resource?.device_id || window.PortalI18n.t("GPU server")}${resource?.ip ? ` | IP: ${resource.ip}` : ""}`;
-      const statusText = resource?.status === "not_checked"
+      const statusText = resource?.refreshing
+        ? window.PortalI18n.t("刷新中…")
+        : resource?.status === "error"
+        ? window.PortalI18n.t("unavailable")
+        : resource?.stale
+        ? window.PortalI18n.t("（旧快照）")
+        : resource?.status === "not_checked"
         ? window.PortalI18n.t("not checked")
         : `${Number(resource?.available_gpu_count || 0)}/${Number(resource?.gpu_count ?? resource?.expected_gpu_count ?? 0) || 0} available${Number(resource?.unknown_gpu_count || 0) ? ` · ${Number(resource.unknown_gpu_count)} unknown` : ""}`;
       return window.PortalI18n.html`

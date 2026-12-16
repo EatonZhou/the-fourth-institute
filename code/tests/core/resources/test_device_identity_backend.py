@@ -116,7 +116,8 @@ def test_rename_device_preserves_topology_access_and_cached_observation(isolated
         before = _registry()
         server = next(item for item in before if item['device_id'] == SERVER_ID)
         device_identity_backend.store_gpu_server_status(
-            SERVER_ID, agent_status_backend._normalize_gpu_observation(_observation(), server))
+            SERVER_ID, agent_status_backend._normalize_gpu_observation(
+                {**_observation(), "updated_at": agent_status_backend.utc_now_iso()}, server))
         updated = device_identity_backend.update_device(SERVER_ID, {'name': 'RTX PRO 5000'})
         assert updated['name'] == 'RTX PRO 5000'
         for field in ('device_id', 'access_methods', 'monitor', 'network'):

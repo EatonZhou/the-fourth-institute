@@ -129,6 +129,58 @@ async function checkStoredWorkbench(page, errors) {
   await new Promise(r=>server.listen(0,'127.0.0.1',r)); const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1200,height:860},locale:"zh-CN"}); page.setDefaultTimeout(7000); const errors=[]; page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror', e.message);});
+    if (process.argv.includes('--gpu-status')) {
+      const reads = [];
+      let state = 'empty', refreshing = false, holdRead;
+      await page.route('**/api/instructions/execute', async route => {
+        const request = route.request().postDataJSON();
+        if (request.instruction !== 'GetDeviceStatus' || request.arguments?.kind !== 'gpu') {
+          return route.continue();
+        }
+        reads.push(request.arguments);
+        if (holdRead) await holdRead;
+        const available = state === 'empty' ? 1 : 0;
+        const result = {status:'ok', gpu_count:1, available_gpu_count:available,
+          refreshing, refresh_after_seconds:1, servers:[{display_name:'A100', gpu_count:1,
+            updated_at:'2026-12-16T04:50:00Z', status:'ok', refreshing, available_gpu_count:available,
+            gpus:[{index:4, state, name:'A100', gpu_util_percent:available ? 0 : 100}]}]};
+        await route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
+      });
+      await page.goto(`http://127.0.0.1:${server.address().port}/home`);
+      await page.waitForFunction(()=>!!window.PortalHome);
+      const show = () => page.evaluate(() => {
+        PortalWorkbench.get("home").showPanel("agent-status");
+        PortalWorkbench.get("home").focusPanel("agent-status");
+        PortalWorkbench.get("home-agent-status").showPanel("system-resources");
+        PortalWorkbench.get("home-agent-status").focusPanel("system-resources");
+      });
+      await show();
+      const row = page.locator('[data-home-component="system-resources"] .agent-status-gpu-row');
+      await row.filter({hasText:'empty'}).waitFor();
+      assert.equal(reads[0].refresh, undefined);
+      state = 'busy';
+      await row.filter({hasText:'busy'}).waitFor();
+      assert.ok(reads.length >= 2);
+      assert.ok(reads.every(read => !read.refresh));
+      await page.evaluate(() => PortalWorkbench.get("home-agent-status").hidePanel("system-resources"));
+      const count = reads.length;
+      await page.waitForTimeout(1250);
+      assert.equal(reads.length, count);
+      state = 'empty';
+      refreshing = true;
+      let release;
+      holdRead = new Promise(resolve => { release = resolve; });
+      await show();
+      await row.filter({hasText:'unknown'}).waitFor({timeout:5000});
+      release();
+      await row.filter({hasText:'empty'}).waitFor();
+      state = 'busy';
+      refreshing = false;
+      await row.filter({hasText:'busy'}).waitFor();
+      assert.deepEqual(errors, []);
+      console.log('Home GPU expiry, hidden panel, reopen and lost completion event passed');
+      return;
+    }
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.evaluate(()=>{
       window.calls=[]; window.pending=[]; window.rejectSave=false; window.previewReads=0; window.denyPreview=false; window.canEditPreview=true;
