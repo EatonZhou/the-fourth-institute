@@ -52,7 +52,7 @@ module.exports = async function sharedWorkshopToolbox(page) {
   await sameCatalog();
   const folder=process.env.WORKSHOP_SCREENSHOT_DIR || '/tmp/workshop-toolbox-20261125';
   fs.mkdirSync(folder,{recursive:true});
-  for (const theme of ['auto','mist-glass','dark']) for (const width of [1440,600]) {
+  for (const theme of ['auto','liquid-glass','dark']) for (const width of [1440,600]) {
     await page.setViewportSize({width,height:1000});
     await page.evaluate(theme=>{PortalTheme.setMode(theme);
       workshop.fit();},theme);
@@ -67,9 +67,9 @@ module.exports = async function sharedWorkshopToolbox(page) {
   await page.setViewportSize({width:1440,height:1000});
   const media=await page.context().newCDPSession(page);
   await media.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
-  await page.evaluate(()=>PortalTheme.setMode('mist-glass'));
+  await page.evaluate(()=>PortalTheme.setMode('liquid-glass'));
   assert.equal(await page.locator('.workshopLibrary').evaluate(node=>getComputedStyle(node).backdropFilter),'none');
-  await page.screenshot({animations:'disabled',path:path.join(folder,'mist-glass-reduced-transparency.png')});
+  await page.screenshot({animations:'disabled',path:path.join(folder,'liquid-glass-reduced-transparency.png')});
   await media.send('Emulation.setEmulatedMedia',{features:[]}); await media.detach();
   await page.evaluate(()=>{
     PortalTheme.setMode('auto');

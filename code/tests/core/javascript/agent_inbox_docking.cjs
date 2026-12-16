@@ -142,7 +142,7 @@ async function touch(page, cdp, selector, destination) {
 }
 async function dragPerformance(page, context) {
   await page.evaluate(() => {
-    document.documentElement.dataset.portalTheme = "mist-glass";
+    document.documentElement.dataset.portalTheme = "liquid-glass";
     for (let i = 0; i < 40; i++) {
       const el = document.createElement("div");
       el.dataset.portalInboxAvoid = "";
@@ -235,7 +235,7 @@ async function dragPerformance(page, context) {
     touchPage.on('pageerror', e => errors.push(e.message));
     await touchPage.goto(page.url());
     await touchPage.waitForSelector(assistant);
-    await touchPage.evaluate(() => document.documentElement.dataset.portalTheme = 'mist-glass');
+    await touchPage.evaluate(() => document.documentElement.dataset.portalTheme = 'liquid-glass');
     await touch(touchPage, await mobile.newCDPSession(touchPage), mailbox, {x: 14, y: 300});
     assert.equal((await preference(touchPage)).dockSide, 'left');
     assert.equal(await touchPage.locator(rootSelector).getAttribute('data-expanded'), 'false');
@@ -245,7 +245,7 @@ async function dragPerformance(page, context) {
 }
 
 async function glassHover(page) {
-  await page.evaluate(() => { document.documentElement.dataset.portalTheme = "mist-glass"; });
+  await page.evaluate(() => { document.documentElement.dataset.portalTheme = "liquid-glass"; });
   for (const width of [1100, 720]) {
     await page.setViewportSize({ width, height: 900 });
     for (const side of ["right", "left"]) {

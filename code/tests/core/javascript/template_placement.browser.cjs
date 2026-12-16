@@ -96,7 +96,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
     assert.ok(Math.abs(nativePreview.x+nativePreview.width/2-nativeLanded.x-nativeLanded.width/2)<2);
     assert.equal(clean.nodes.length,before.nodes.length);
     await waitVisible('#hatgCanvas > .hatgWorld .hatgNode');await page.screenshot({animations:'disabled',path:path.join(folder,'native-landed-structure.png')});
-    for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
+    for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
       await page.setViewportSize({width,height:1000});
       await page.waitForTimeout(250); // Let the production viewport resize transition finish before setting the test camera.
       await page.evaluate(theme=>{PortalTheme.setMode(theme);state.graphController.setTransform({x:100,y:40,k:.35},{duration:0});},theme);

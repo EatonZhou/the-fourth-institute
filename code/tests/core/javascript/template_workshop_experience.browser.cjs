@@ -67,7 +67,7 @@ module.exports=async function experience(page) {
     await panel.hover();await page.waitForTimeout(200);assert.equal(await panel.isVisible(),true);
     const composer=panel.locator('.composer textarea,.composer [contenteditable="true"]').first();
     await composer.fill('Unsent workshop input');
-    for(const theme of ['auto','mist-glass']) for(const width of [1440,600]) {
+    for(const theme of ['auto','liquid-glass']) for(const width of [1440,600]) {
       await page.setViewportSize({width,height:1000});await page.evaluate(theme=>PortalTheme.setMode(theme),theme);
       await page.waitForTimeout(40);
       const bounds=await panel.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
@@ -77,7 +77,7 @@ module.exports=async function experience(page) {
     const reduced=await page.context().newCDPSession(page);
     await reduced.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
     assert.equal(await panel.evaluate(node=>getComputedStyle(node).backdropFilter),'none');
-    await page.screenshot({animations:'disabled',path:path.join(folder,'assistant-mist-glass-reduced-transparency.png')});
+    await page.screenshot({animations:'disabled',path:path.join(folder,'assistant-liquid-glass-reduced-transparency.png')});
     await reduced.send('Emulation.setEmulatedMedia',{features:[]});await reduced.detach();
     await page.evaluate(()=>PortalTheme.setMode('auto'));
     await page.mouse.move(5,5);await page.waitForTimeout(200);assert.equal(await panel.isVisible(),true);

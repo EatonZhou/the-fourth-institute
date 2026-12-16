@@ -32,7 +32,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.equal(await group.locator('.templateCompatibility').count(),0);
   await familyTile.click();await page.waitForFunction(id=>workshop.template().template_id===id,main);
   const folder='/tmp/workshop-views-evidence';fs.mkdirSync(folder,{recursive:true});
-  for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
+  for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
    await page.setViewportSize({width,height:1000});await page.evaluate(t=>PortalTheme.setMode(t),theme);await page.locator('[data-graph-fit]').click();await page.waitForTimeout(250);await page.screenshot({path:`${folder}/${theme}-${width}.png`});
   }
  }finally{await browser.close();}

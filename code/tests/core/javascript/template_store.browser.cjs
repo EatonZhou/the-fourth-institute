@@ -175,7 +175,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     assert.deepEqual((await dimensions()).dialog,narrow);
     assert.ok(narrow[0]<=390-32);
     await shot('store-fixed-size-mobile');
-    for(const theme of ['auto','mist-glass','dark'])for(const width of [1440,600]){
+    for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){
       await page.setViewportSize({width,height:960});await page.evaluate(theme=>PortalTheme.setMode(theme),theme);
       await shot(`store-v29-${theme}-${width}`);
     }

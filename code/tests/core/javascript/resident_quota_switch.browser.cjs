@@ -141,7 +141,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.equal(await page.getByRole('spinbutton').last().inputValue(), '15');
     // Use the production menu surface: its generic label rule previously stacked each row.
     await page.evaluate(() => document.querySelector('#nodeMenuRuntime').parentElement.classList.add('nodeSettingsSurface'));
-    for (const theme of ['light', 'mist-glass']) {
+    for (const theme of ['light', 'liquid-glass']) {
       await page.evaluate(value => document.documentElement.dataset.portalTheme = value, theme);
       const dimensions = await page.evaluate(() => {
         const control = element => {
