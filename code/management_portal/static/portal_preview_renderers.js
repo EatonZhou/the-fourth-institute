@@ -64,11 +64,48 @@
 
     const main = targetDocument.createElement("main");
     main.className = "portalPreviewLargeView";
-    const preview = targetDocument.importNode(root, true);
-    preview.removeAttribute("id");
-    preview.classList.add("portalPreviewSurface");
-    main.append(preview);
-    targetDocument.body.append(main);
+    const content = targetDocument.createElement("div");
+    const show = node => {
+      const preview = targetDocument.importNode(node, true);
+      preview.removeAttribute("id");
+      preview.classList.add("portalPreviewSurface");
+      content.replaceChildren(preview);
+    };
+    const showText = payload => {
+      if (!payload || !window.PortalPreviewContract.isTextDocument(payload)) {
+        throw new Error(window.PortalI18n.t("当前文件没有可用的预览地址。"));
+      }
+      const node = document.createElement("div");
+      renderText(node, { ...payload, previewRefreshId: window.PortalUIPrimitives.randomUUID() }, {});
+      show(node);
+    };
+    if (options.reload) {
+      const refresh = targetDocument.createElement("button");
+      refresh.className = "portalButton";
+      refresh.textContent = window.PortalI18n.t("刷新");
+      const read = async () => {
+        refresh.disabled = true;
+        content.textContent = window.PortalI18n.t("正在加载文档预览…");
+        try {
+          const payload = await options.reload();
+          if (main.isConnected && !target.closed) showText(payload);
+        } catch (error) {
+          content.textContent = window.PortalI18n.text`预览失败：${error?.message || error}`;
+        } finally {
+          refresh.disabled = false;
+        }
+      };
+      refresh.addEventListener("click", read);
+      main.append(refresh);
+      main.append(content);
+      targetDocument.body.append(main);
+      read();
+    } else {
+      if (options.draft) showText(options.draft);
+      else show(root);
+      main.append(content);
+      targetDocument.body.append(main);
+    }
     target.focus?.();
     return true;
   }
@@ -678,25 +715,43 @@
     },
   });
 
+  function renderText(root, document, context) {
+    const language = ["code", "json", "jsonl"].includes(document.contentKind) ? codeLanguage(document) : "";
+    root.className = document.contentKind === "markdown"
+      ? "previewBox markdownBody"
+      : language
+        ? "previewBox codePreview"
+        : "previewBox";
+    if (language) root.dataset.previewLanguage = language;
+    if (document.contentKind === "markdown" && context.markdownLayout !== "lines") {
+      const html = markdownVisualHtml(document, context);
+      if (!document.previewRefreshId) {
+        root.innerHTML = html;
+      } else {
+        // Figures can change independently of the Markdown. Set both URLs before
+        // inserting the image, so the thumbnail and its zoom view use the same bytes.
+        const template = root.ownerDocument.createElement("template");
+        template.innerHTML = html;
+        for (const image of template.content.querySelectorAll("img[data-portal-preview-image]")) {
+          const src = image.getAttribute("src") || "";
+          if (!/^\/api\/(?:resources\/content|agent-workbench\/link-file-raw)\?/.test(src)) continue;
+          const url = versionedUrl(src, { previewRefreshId: document.previewRefreshId });
+          image.setAttribute("src", url);
+          image.dataset.portalPreviewImage = url;
+        }
+        root.replaceChildren(template.content);
+      }
+    } else {
+      root.innerHTML = lineRowsHtml(document, context);
+    }
+    return enhanceRenderedText(root, document, context);
+  }
+
   register({
     id: "text",
     priority: 50,
     accepts: document => window.PortalPreviewContract.isTextDocument(document),
-    render(root, document, context) {
-      const language = ["code", "json", "jsonl"].includes(document.contentKind) ? codeLanguage(document) : "";
-      root.className = document.contentKind === "markdown"
-        ? "previewBox markdownBody"
-        : language
-          ? "previewBox codePreview"
-          : "previewBox";
-      if (language) root.dataset.previewLanguage = language;
-      if (document.contentKind === "markdown" && context.markdownLayout !== "lines") {
-        root.innerHTML = markdownVisualHtml(document, context);
-      } else {
-        root.innerHTML = lineRowsHtml(document, context);
-      }
-      return enhanceRenderedText(root, document, context);
-    },
+    render: renderText,
   });
 
   register({
