@@ -31,10 +31,12 @@ def attach_reserved_inputs(connection, execution_id, values):
 
 
 def lock_agent_trace(connection, agent_id, *, prefix=""):
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent:' || %s, 0))", (agent_id,))
-    connection.execute(
+    from .agent_data.data_traces import lookup_agent_or_lock_creation
+
+    lookup_agent_or_lock_creation(
+        connection, agent_id,
         f"SELECT s.sequence_key FROM {prefix}agents a JOIN {prefix}sequences s "
-        "ON s.sequence_key=a.trace_sequence_key WHERE a.agent_id=%s FOR UPDATE OF s", (agent_id,),
+        "ON s.sequence_key=a.trace_sequence_key WHERE a.agent_id=%s FOR UPDATE OF s",
     )
 
 

@@ -82,13 +82,26 @@ def _validated_agent_id(agent_id: str, sequence_kind: str, parent_agent_id: str 
     return agent_id
 
 
+def lookup_agent_or_lock_creation(connection: Any, agent_id: str, statement: str) -> Any | None:
+    """Serialize only a missing identity, then recheck under READ COMMITTED.
+
+    An existing Agent has a stable trace. Its writers serialize on the sequence
+    row and may already hold it when they re-enter here. Taking a second,
+    advisory lock then would invert the scheduler's lock order.
+    """
+    row = connection.execute(statement, (agent_id,)).fetchone()
+    if row is not None:
+        return row
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent:' || %s, 0))", (agent_id,))
+    return connection.execute(statement, (agent_id,)).fetchone()
+
+
 def ensure_agent_row(connection: Any, agent_id: str, *, actor_ref: str,
                      sequence_kind: str = "agent_trace", parent_agent_id: str | None = None) -> Any:
     """The Agent's row, created on first use. A subagent trace is created under
     its existing parent; an edge never changes, so parent edges form no cycle."""
     agent_id = _validated_agent_id(agent_id, sequence_kind, parent_agent_id)
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent:' || %s, 0))", (agent_id,))
-    row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
+    row = lookup_agent_or_lock_creation(connection, agent_id, "SELECT * FROM agent_trace_ids WHERE agent_id = %s")
     if row is not None:
         if row["sequence_kind"] != sequence_kind or row["parent_agent_id"] != parent_agent_id:
             raise ValueError("Agent identity refers to different trace purpose or parent")

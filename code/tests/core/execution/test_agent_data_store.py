@@ -21,6 +21,33 @@ from tests.support.agent_data_test_support import patch_store_clock
 
 
 
+def test_concurrent_first_agent_writers_recheck_the_committed_trace():
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from time import monotonic, sleep
+
+    store = AgentDataStore()
+    agent = "resident_first_trace"
+    pids = Queue()
+
+    def concurrent_writer():
+        with store.database.transaction() as other:
+            pids.put(other.execute("SELECT pg_backend_pid()").fetchone()[0])
+            return agent_data_traces.locked_trace(other, agent, "sample_admin")
+
+    with ThreadPoolExecutor(1) as pool:
+        with store.database.transaction() as first:
+            trace = agent_data_traces.locked_trace(first, agent, "sample_admin")
+            writer = pool.submit(concurrent_writer)
+            pid = pids.get(timeout=5)
+            deadline = monotonic() + 5
+            while not first.execute("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))", (pid,)).fetchone()[0]:
+                assert monotonic() < deadline, "second writer did not wait for creation"
+                sleep(0.01)
+        assert writer.result(timeout=5) == trace
+    assert store.trace_sequence_id(agent) == trace
+
+
 def test_ensure_agent_reads_existing_identity_before_opening_write_transaction(monkeypatch):
     """ensure_agent 对已存在的 Agent 只读不开写事务，缺失 Agent 才写入；子轨迹创建时必须带父 Agent，父链接之后不变"""
     store = AgentDataStore()

@@ -343,6 +343,11 @@ def test_reservation_waits_for_trace_before_locking_execution(tmp_path):
             while not chat.execute("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))", (pid,)).fetchone()[0]:
                 assert monotonic() < until, "reservation did not wait on the trace"
                 sleep(0.01)
+            # A writer can already own the sequence (e.g. a provider append)
+            # when it returns to the same trace to publish the final reply.
+            # The waiting reservation must not own another lock it needs.
+            from management_portal.execution.agent_data.data_traces import locked_trace
+            assert locked_trace(chat, RESIDENT, "sample_admin")
             chat.execute("SELECT status FROM executions WHERE execution_id=%s FOR NO KEY UPDATE", (execution_id,))
         future.result(timeout=5)
 
