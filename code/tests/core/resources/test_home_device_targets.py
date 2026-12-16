@@ -381,14 +381,13 @@ def test_gpu_probe_error_does_not_forge_freshness_or_loop_on_notification(monkey
 
 
 @pytest.mark.parametrize("lost_process_list", [False, True])
-def test_gpu_compute_occupancy_and_unavailable_probe_do_not_claim_free_cards(
-        monkeypatch, tmp_path, lost_process_list):
-    """同一采样经过采集脚本、已有缓存、单卡查询和首页汇总，只有确认空卡才可用。"""
+def test_gpu_load_bands_are_independent_of_compute_processes(monkeypatch, tmp_path, lost_process_list):
+    """采集、缓存、单卡及汇总都按遥测分档，进程列表只用于展示。"""
     import json
     import os
     import sys
 
-    # Simulate the observed A100, a paused job, a free card and low load without a compute context.
+    # Simulate the observed A100, a paused job, a free card and a high-utilization card without a compute context.
     smi = tmp_path / "nvidia-smi"
     smi.write_text("""#!/bin/sh
 case "$1" in
@@ -396,7 +395,7 @@ case "$1" in
     echo '0,A100,GPU-a,81920,33022,48898,39,0,40,80,400'
     echo '1,A100,GPU-b,81920,512,81408,0,0,40,80,400'
     echo '2,A100,GPU-c,81920,13,81907,0,0,40,80,400'
-    echo '3,A100,GPU-d,81920,12000,69920,0,0,40,80,400'
+    echo '3,A100,GPU-d,81920,12000,69920,51,0,40,80,400'
     ;;
   --query-compute-apps=*)
     [ "$LOST" = 1 ] && exit 1
@@ -411,24 +410,27 @@ esac
     result = subprocess.run([sys.executable, str(status.GPU_STATUS_SCRIPT), "--local"],
                             env=env, capture_output=True, text=True, check=True, timeout=15)
     payload = json.loads(result.stdout)
-    expected = ["unknown"] * 4 if lost_process_list else ["busy", "busy", "empty", "idle"]
+    expected = ["idle", "empty", "empty", "busy"]
+    assert payload["gpus"][0]["compute_processes_known"] is not lost_process_list
     assert [gpu["state"] for gpu in payload["gpus"]] == expected
-    assert payload["available_gpu_count"] == expected.count("empty")
+    assert payload["available_gpu_count"] == 3
+    assert payload["busy_gpu_indexes"] == [3]
 
     sid = "device_aaaaaaaaaaaa"
     server = {"device_id": sid, "device_kind": "gpu_server", "monitor": {"expected_gpu_count": 4}}
     cards = [{"device_id": "device_" + c * 12, "device_kind": "gpu", "parent_device_id": sid,
               "gpu_index": i, "gpu_uuid": "GPU-" + uuid} for i, (c, uuid) in enumerate(zip("bcde", "abcd"))]
     # A release may encounter cached totals and states written by the previous version.
-    payload["available_gpu_count"] = 4
+    payload["available_gpu_count"] = 0
     for card in payload["gpus"]:
-        card.update(state="empty", busy=False)
+        card.update(state="busy", busy=True)
     monkeypatch.setattr(status, "_gpu_devices", lambda: [server, *cards])
     monkeypatch.setattr(status.device_identity_backend, "cached_gpu_server_status", lambda _: payload)
     group = status.get_gpu_device_status()
     assert [gpu["state"] for gpu in group["gpus"]] == expected
     for summary in (group, group["servers"][0]):
-        assert summary["available_gpu_count"] == summary["empty_gpu_count"] == expected.count("empty")
+        assert summary["available_gpu_count"] == 3
+        assert summary["empty_gpu_count"] == 2 and summary["idle_gpu_count"] == 1
         assert summary["busy_gpu_count"] == expected.count("busy")
         assert summary["unknown_gpu_count"] == expected.count("unknown")
     assert status.get_gpu_device_status(device_id=cards[0]["device_id"])["status"] == expected[0]
@@ -438,6 +440,16 @@ def test_gpu_memory_bandwidth_does_not_prove_memory_is_free():
     sample = dict(gpu_util_percent=0, memory_util_percent=0, memory_total_mb=81920, compute_processes=[])
     assert status._gpu_state(sample) == "unknown"
     assert status._gpu_state(dict(sample, memory_used_mb="N/A")) == "unknown"
-    assert status._gpu_state(dict(sample, memory_used_mb=13, compute_processes=None)) == "unknown"
+    assert status._gpu_state(dict(sample, memory_used_mb=13, compute_processes=None)) == "empty"
     assert status._gpu_state(dict(sample, memory_used_mb=13, gpu_util_percent=None)) == "unknown"
     assert status._gpu_state(dict(sample, memory_total_mb=None, unified_memory_used_percent=1)) == "empty"
+
+
+@pytest.mark.parametrize("util,used,expected", [
+    (4, 4, "empty"), (5, 0, "idle"), (0, 5, "idle"),
+    (50, 50, "idle"), (51, 0, "busy"), (0, 51, "busy"),
+])
+def test_gpu_load_threshold_boundaries(util, used, expected):
+    for processes in ([], [{"pid": 1234}]):
+        assert status._gpu_state(dict(gpu_util_percent=util, memory_used_mb=used, memory_total_mb=100,
+                                      compute_processes=processes)) == expected

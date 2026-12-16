@@ -139,13 +139,13 @@ async function checkStoredWorkbench(page, errors) {
         }
         reads.push(request.arguments);
         if (holdRead) await holdRead;
-        const available = state === 'empty' ? 1 : 0;
+        const available = ['empty','idle'].includes(state) ? 1 : 0;
         const result = {status:'ok', gpu_count:1, available_gpu_count:available,
           refreshing, refresh_after_seconds:1, servers:[{display_name:'A100', gpu_count:1,
             updated_at:'2026-12-16T04:50:00Z', status:'ok', refreshing, available_gpu_count:available,
-            gpus:[{index:4, state, name:'A100', gpu_util_percent:available ? 0 : 39,
+            gpus:[{index:4, state, name:'A100', gpu_util_percent:({empty:0,idle:39,busy:100})[state],
               compute_processes_known: state !== 'unknown',
-              compute_processes: state === 'busy' ? [{pid:1234,used_memory_mb:null}] : []}]}]};
+              compute_processes: ['busy','idle'].includes(state) ? [{pid:1234,used_memory_mb:null}] : []}]}]};
         await route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/home`);
@@ -158,16 +158,18 @@ async function checkStoredWorkbench(page, errors) {
       });
       await show();
       const row = page.locator('[data-home-component="system-resources"] .agent-status-gpu-row');
-      await row.filter({hasText:'空闲'}).waitFor();
+      const label = row.locator('.agent-status-gpu-title span:last-child');
+      await label.filter({hasText:/^empty$/}).waitFor();
       assert.equal(reads[0].refresh, undefined);
       state = 'busy';
-      await row.filter({hasText:'使用中'}).waitFor();
+      await label.filter({hasText:/^busy$/}).waitFor();
       const header = page.locator('[data-home-component="system-resources"] .agent-status-gpu-head');
       assert.match(await header.innerText(), /0\/1 可用.*\d+:\d+:\d+/);
       assert.match(await row.innerText(), /pid 1234/);
       state = 'idle';
-      await row.filter({hasText:'低负载'}).waitFor();
-      assert.match(await header.innerText(), /0\/1 可用/);
+      await label.filter({hasText:/^idle$/}).waitFor();
+      assert.match(await header.innerText(), /1\/1 可用/);
+      assert.match(await row.innerText(), /pid 1234/);
       state = 'unknown';
       await row.filter({hasText:'计算进程信息暂不可用'}).waitFor();
       assert.doesNotMatch(await row.innerText(), /No process|没有进程/);
@@ -182,12 +184,13 @@ async function checkStoredWorkbench(page, errors) {
       let release;
       holdRead = new Promise(resolve => { release = resolve; });
       await show();
-      await row.filter({hasText:'未知'}).waitFor({timeout:5000});
+      await header.filter({hasText:'刷新中'}).waitFor({timeout:5000});
+      assert.equal(await label.innerText(), 'unknown');
       release();
-      await row.filter({hasText:'空闲'}).waitFor();
+      await label.filter({hasText:/^empty$/}).waitFor();
       state = 'busy';
       refreshing = false;
-      await row.filter({hasText:'使用中'}).waitFor();
+      await label.filter({hasText:/^busy$/}).waitFor();
       assert.deepEqual(errors, []);
       console.log('Home GPU expiry, hidden panel, reopen and lost completion event passed');
       return;

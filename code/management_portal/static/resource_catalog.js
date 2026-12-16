@@ -550,6 +550,9 @@
     if (["degraded", "warning", "maintenance"].includes(raw)) {
       return { key: "warning", label: labels[raw] };
     }
+    if (deviceKind(record) === "gpu" && ["busy", "idle", "empty"].includes(raw)) {
+      return { key: raw === "busy" ? "busy" : "available", label: raw };
+    }
     if (raw === "busy" || attrs.busy === true) {
       return { key: "busy", label: window.PortalI18n.t("使用中") };
     }
@@ -557,7 +560,6 @@
       return { key: "available", label: window.PortalI18n.t("可用") };
     }
     if (raw === "idle") {
-      if (deviceKind(record) === "gpu") return { key: "online", label: window.PortalI18n.t("低负载") };
       return { key: "available", label: window.PortalI18n.t("空闲") };
     }
     if (["ok", "online", "healthy", "active", "ready"].includes(raw)) {
@@ -708,8 +710,10 @@
     const total = numberValue(attrs.gpu_count ?? attrs.expected_gpu_count) ?? children.length;
     const busy = numberValue(attrs.busy_gpu_count)
       ?? children.filter(candidate => deviceStatus(candidate).key === "busy").length;
-    const available = attrs.stale ? 0 : numberValue(attrs.empty_gpu_count ?? attrs.available_gpu_count)
-      ?? children.filter(candidate => deviceStatus(candidate).key === "available").length;
+    const empty = numberValue(attrs.empty_gpu_count);
+    const available = attrs.stale ? 0 : numberValue(attrs.available_gpu_count)
+      ?? (empty == null ? children.filter(candidate => deviceStatus(candidate).key === "available").length
+        : empty + (numberValue(attrs.idle_gpu_count) ?? 0));
     return {
       total: Math.max(0, total),
       busy: Math.max(0, busy),

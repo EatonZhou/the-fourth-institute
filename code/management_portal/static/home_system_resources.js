@@ -76,10 +76,7 @@
 
     function gpuStatusLabel(item) {
       const state = String(item?.state || "").trim();
-      if (state === "empty") return window.PortalI18n.t("空闲");
-      if (state === "busy") return window.PortalI18n.t("使用中");
-      if (state === "idle") return window.PortalI18n.t("低负载");
-      return window.PortalI18n.t("未知");
+      return ["empty", "idle", "busy"].includes(state) ? state : "unknown";
     }
 
     function gpuMemoryMeta(item) {

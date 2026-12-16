@@ -22343,10 +22343,6 @@
     "en": "Compute process information unavailable",
     "zh-CN": "计算进程信息暂不可用"
   },
-  "低负载": {
-    "en": "Low load",
-    "zh-CN": "低负载"
-  },
   "使用中": {
     "en": "In use",
     "zh-CN": "使用中"

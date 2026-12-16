@@ -311,14 +311,11 @@ def _gpu_state(gpu: dict[str, Any]) -> str:
     memory = _gpu_memory_used_percent(gpu)
     if memory is None or not 0 <= util <= 100:
         return "unknown"
-    # Compute contexts stay allocated between kernels, even at 0% utilization.
-    if (gpu.get("compute_processes")
-            or util > GPU_BUSY_UTIL_PERCENT or memory > GPU_BUSY_MEMORY_PERCENT):
-        return "busy"
-    if gpu.get("compute_processes_known") is False or not isinstance(gpu.get("compute_processes"), list):
-        return "unknown"
+    # Process presence is separate from the agreed GPU load bands.
     if util < GPU_EMPTY_UTIL_PERCENT and memory < GPU_EMPTY_MEMORY_PERCENT:
         return "empty"
+    if util > GPU_BUSY_UTIL_PERCENT or memory > GPU_BUSY_MEMORY_PERCENT:
+        return "busy"
     return "idle"
 
 
@@ -386,7 +383,7 @@ def _normalize_gpu_observation(
         if state == "busy":
             busy_indexes.append(gpu.get("index"))
     out["gpu_count"] = total
-    out["available_gpu_count"] = state_counts["empty"]
+    out["available_gpu_count"] = state_counts["empty"] + state_counts["idle"]
     out["busy_gpu_count"] = state_counts["busy"]
     out["unknown_gpu_count"] = state_counts["unknown"]
     out["empty_gpu_count"] = state_counts["empty"]

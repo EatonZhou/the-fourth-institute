@@ -74,12 +74,10 @@ def gpu_state(gpu):
         memory = used / total * 100 if total > 0 and used is not None and 0 <= used <= total else None
     if util is None or memory is None or not (0 <= util <= 100 and 0 <= memory <= 100):
         return "unknown"
-    if gpu["compute_processes"] or util > BUSY_GPU_UTIL_PERCENT or memory > BUSY_MEMORY_USED_PERCENT:
-        return "busy"
-    if not gpu["compute_processes_known"]:
-        return "unknown"
     if util < EMPTY_GPU_UTIL_PERCENT and memory < EMPTY_MEMORY_USED_PERCENT:
         return "empty"
+    if util > BUSY_GPU_UTIL_PERCENT or memory > BUSY_MEMORY_USED_PERCENT:
+        return "busy"
     return "idle"
 
 
@@ -308,7 +306,7 @@ def main():
         "gpu_count": len(gpus),
         "busy_gpu_indexes": busy_gpus,
         "empty_gpu_count": state_counts["empty"],
-        "available_gpu_count": state_counts["empty"],
+        "available_gpu_count": state_counts["empty"] + state_counts["idle"],
         "unknown_gpu_count": state_counts["unknown"],
         "idle_gpu_count": state_counts["idle"],
         "busy_gpu_count": state_counts["busy"],
