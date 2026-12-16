@@ -239,9 +239,10 @@ Provider 的流式事件先由 Adapter 翻译为 Portal 的规范事件，再经
 
 这条事件流用于观察进度。需要长期保存的输入、输出、工具和压缩内容，由 AgentData 投影器同时写成规范记录；Adapter 事件不能代替 AgentData。
 
-运行中追加输入和本轮设置更新先由 Scheduler 持久保存。Adapter 通过回调领取，发给 Provider，再报告投递成功或失败。除 Antigravity 外，各 Provider 的持续会话 `turn` 都接通了追加输入；本轮设置更新只有 Codex 支持，其他 Adapter 报告投递失败。
+运行中追加输入和本轮设置更新先由 Scheduler 持久保存。Adapter 通过回调领取，发给 Provider，再报告投递成功或失败。各 Provider 的持续会话 `turn` 按声明的能力接收追加输入。本轮设置更新只有 Codex 支持，其他 Adapter 报告投递失败。
 
 - **Codex** 用 App Server 的 `turn/steer`（[共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)）。
+- **Antigravity** 启用会话控制后，通过账号服务的 `portal/steer` 顺序发送，独立等待各条输入的回执。原生请求的结束与整个轮次的结束可能不同步，详见[Antigravity 的会话与输入交付](antigravity.md#会话与输入交付)。
 - **Claude Code、Kimi Code、DSH、OpenCode** 的一轮是一个阻塞调用。调用期间，`TurnInputPump`（`management_portal/execution/turn_input_pump.py`）每 0.25 秒依次领取 Scheduler 的运行中输入和 Agent Harness 循环治理的提醒，交给 Adapter 的投递函数：Claude Code 是 daemon 的 `turn/steer`（[Claude Code Provider daemon 与 Session 接入](claude-code.md)），DSH 是桥接插件的 `turn/steer`（[DeepSeek Harness Provider 的会话接入](deepseek-harness.md)），Kimi Code 是把输入排成新提示后并入正在运行的提示（[Kimi Code Provider 的 Session 接入](kimi-code.md)）。Provider 在当前一步结束后读到这段输入，这一轮的回答包括对它的回应。
 - **投递失败时不丢输入。** 追加输入只接受文字。图片、用户提问的回答、本轮设置更新、预期轮次不匹配或 Provider 已在收尾时，报告投递失败。追加输入随后按 Resident 规则改为下一轮处理，循环治理提醒记为未发送。Worker 接回原 turn 后可以继续接收受该 Provider 支持的追加输入。
 

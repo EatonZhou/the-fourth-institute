@@ -28,9 +28,13 @@ Provider 按统一能力协议声明 create、turn、compact、release、模型�
 
 ## 会话与输入交付
 
-每次执行启动一个 ACP stdio 进程，结束后回收进程树。Provider session ID 与账号路由构成持久绑定；后续 turn 通过 session/load 恢复同一原生会话，历史由 Google 管理。session/load 发出的历史消息不得重复进入 Portal 当前轮事件流。跨 Provider 迁移复用统一可移植上下文种子，不能复用其他 Provider 的 session ID。
+账号服务通过 ACP stdio 与 Google 运行时通信。每次执行独占一条通往账号服务的连接。Provider session ID 与账号路由构成持久绑定。后续 turn 通过 session/resume 或 session/load 恢复同一原生会话，历史由 Google 管理。session/load 发出的历史消息不得重复进入 Portal 当前轮事件流。跨 Provider 迁移复用统一可移植上下文种子，不能复用其他 Provider 的 session ID。
 
 每次 session/new 或 session/load 都注入当前完整系统规则，并重新安装本次执行的工具端点。当前用户输入只通过一次 session/prompt 提交。提交前记录执行 ID 和交付状态；连接中断后无法确认执行状态时，禁止自动重发，避免重复工具副作用。已完成检查点可复用结果。turn 没有固定总超时；取消通过 session/cancel 交付，清理等待有界，取消后的回答不作为成功结果。
+
+启用会话控制时，Worker 按领取顺序发送运行中追加的输入，在单独的线程按请求 ID 等待回执。等待队列有界，满时暂停领取。写入连接后仍需等到对应的原生回执才能报告投递结果。
+
+账号服务只允许持有当前会话的连接追加输入。Google 运行时收到下一条 session/prompt 时可以结束上一条请求，后台工作流仍会继续。只要还有原生请求执行中，账号服务就允许继续追加。收到取消或最后一个请求结束后关闭入口，在所有追加请求的回执发出后才释放主请求。同步工具仍可能在返回后才处理新输入。
 
 ACP 的 session/load 只恢复原生会话，不能接回另一个进程正在执行的 session/prompt。未完成轮次即使已有 session ID 和 turn ID 也不声明可交接；正常 Worker 滚动换代时由原 Worker 在原资格下继续运行并提交结果；只要此轮仍持有有效租约，就保留旧 Worker，不按普通排空时长截断。资格丢失、租约到期、显式进程退出、Manager 自身退出及整站停止仍受统一的隔离与退出预算约束。已持久化完成回执可由新 Worker 补交，不能因此重发 prompt。prompt 发出后的 stdio 断开与旧 prompt_sent 恢复拒绝统一返回 provider_outcome_unknown，界面说明“模型执行结果不确定，未自动重试”；明确的 ACP 错误响应、用户取消和执行资格错误仍保留各自分类。
 

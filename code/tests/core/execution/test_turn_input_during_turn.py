@@ -389,19 +389,21 @@ def test_antigravity_keeps_session_until_inflight_input_receipt(monkeypatch, tmp
                            portal_only=False, after_tool=False, text_parts=["done"])
 
     def call(method, params, **options):
-        if method == "session/prompt":
-            turn.input_pump.turn_started("t")
-            assert started.wait(3)
-            return {"stopReason": "end_turn"}
-        assert method == "portal/steer"
-        assert options["timeout"] is None and options["cancelled"] == ctx.is_cancelled
-        started.set()
-        assert release.wait(3)
+        assert method == "session/prompt"
+        turn.input_pump.turn_started("t")
+        assert started.wait(3)
         return {"stopReason": "end_turn"}
+
+    def begin_call(method, params, **options):
+        assert method == "portal/steer"
+        assert options["timeout"] is None
+        started.set()
+        return lambda: release.wait(3)
 
     backend = SimpleNamespace(_lock=threading.Lock(), _active={})
     with ThreadPoolExecutor(max_workers=1) as pool:
-        result = pool.submit(AntigravityCliBackend.prompt, backend, SimpleNamespace(call=call), turn, [])
+        client = SimpleNamespace(call=call, begin_call=begin_call)
+        result = pool.submit(AntigravityCliBackend.prompt, backend, client, turn, [])
         try:
             assert started.wait(3)
             with pytest.raises(TimeoutError):
@@ -410,6 +412,37 @@ def test_antigravity_keeps_session_until_inflight_input_receipt(monkeypatch, tmp
             release.set()
         assert result.result(timeout=3)["stopReason"] == "end_turn"
     assert ctx.results == [("control-1", True, "")]
+
+
+def test_delayed_receipt_does_not_block_ordered_steers_or_claim_success_early():
+    """The second input can release the first receipt. Never reorder writes or retry a rejected input."""
+    sent = []
+    third, release = threading.Event(), threading.Event()
+    context = _Context(*(_send_now(str(n)) for n in range(3)))
+
+    def deliver(turn, items, key):
+        sent.append(key)
+        if key == "2":
+            third.set()
+
+        def receipt():
+            assert release.wait(3)
+            if key == "1":
+                raise ConnectionError("rejected")
+            return True, ""
+
+        return receipt
+
+    pump = TurnInputPump(context=context, event_processor=None, deliver=deliver, settle_inflight=True)
+    pump.turn_started("test")
+    with pump:
+        try:
+            assert third.wait(2)
+            assert sent == ["0", "1", "2"]
+            assert context.results == []
+        finally:
+            release.set()
+    assert context.results == [("0", True, ""), ("1", False, "ConnectionError"), ("2", True, "")]
 
 
 def test_the_pump_stops_with_the_turn() -> None:

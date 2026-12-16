@@ -163,6 +163,11 @@ class AcpClient:
         self._send({"jsonrpc": "2.0", "method": method, "params": params})
 
     def call(self, method, params, *, timeout=60, cancelled=None, session_id=""):
+        wait = self.begin_call(method, params, timeout=timeout, cancelled=cancelled, session_id=session_id)
+        return wait()
+
+    def begin_call(self, method, params, *, timeout=60, cancelled=None, session_id=""):
+        """Write in caller order and return a single-use waiter for this request ID."""
         with self._lock:
             if self._failure:
                 raise self._failure
@@ -170,9 +175,17 @@ class AcpClient:
             identifier = self._next
             pending = self._pending[identifier] = queue.Queue()
         deadline = time.monotonic() + timeout if timeout else None
-        cancellation_sent = False
         try:
             self._send({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params})
+        except BaseException:
+            with self._lock:
+                self._pending.pop(identifier, None)
+            raise
+        return lambda: self._wait_reply(identifier, pending, method, deadline, cancelled, session_id)
+
+    def _wait_reply(self, identifier, pending, method, deadline, cancelled, session_id):
+        cancellation_sent = False
+        try:
             while True:
                 if cancelled and cancelled() and not cancellation_sent:
                     cancellation_sent = True

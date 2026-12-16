@@ -15,6 +15,7 @@ reminder as not applied.
 from __future__ import annotations
 
 import logging
+import queue
 import threading
 from typing import Any, Callable
 
@@ -24,8 +25,11 @@ LOGGER = logging.getLogger(__name__)
 POLL_SECONDS = 0.25
 STOP_WAIT_SECONDS = 60.0
 
-# deliver(turn_id, input_items, control_id) -> (taken, error)
-Deliver = Callable[[str, list[dict[str, Any]], str], tuple[bool, str]]
+# A deferred delivery has already written its request, in order, on the pump
+# thread. Only the wait for the corresponding reply can run separately.
+Receipt = tuple[bool, str]
+Delivery = Receipt | Callable[[], Receipt]
+Deliver = Callable[[str, list[dict[str, Any]], str], Delivery]
 
 
 def text_input(items: list[dict[str, Any]], *, image_references: bool = False) -> str:
@@ -66,7 +70,7 @@ class TurnInputPump:
         self._event_processor = event_processor
         self._accepts_question_answers = accepts_question_answers
         self._deliver = deliver
-        self._settle_inflight = settle_inflight
+        self._receipts = queue.Queue(maxsize=8) if settle_inflight else None
         self._poll_seconds = max(0.01, float(poll_seconds))
         self._lock = threading.Lock()
         self._active_turn = ""
@@ -113,9 +117,26 @@ class TurnInputPump:
         if self._thread is not None:
             # ACP acknowledges an overlapping prompt only when it settles.
             # Its cancellable call still owns the session until that receipt.
-            self._thread.join(None if self._settle_inflight and exc_type is None else STOP_WAIT_SECONDS)
+            self._thread.join(None if self._receipts is not None and exc_type is None else STOP_WAIT_SECONDS)
 
     def _run(self) -> None:
+        if self._receipts is None:
+            self._poll()
+            return
+        reader = threading.Thread(target=self._settle, name="turn-input-receipts", daemon=True)
+        reader.start()
+        try:
+            self._poll()
+        finally:
+            self._receipts.put(None)
+            reader.join()
+
+    def _settle(self) -> None:
+        while (entry := self._receipts.get()) is not None:
+            control, external, delivery = entry
+            self._finish(control, external, delivery)
+
+    def _poll(self) -> None:
         failing = False
         while not self._stopped.is_set():
             try:
@@ -136,7 +157,7 @@ class TurnInputPump:
         with self._lock:
             turn_id = self._active_turn
             accepted = set(self._turn_ids)
-        if not turn_id:
+        if not turn_id or (self._receipts is not None and self._receipts.full()):
             return False
         external = True
         control = self._context.next_turn_control()
@@ -145,16 +166,26 @@ class TurnInputPump:
             control = self._event_processor.next_control()
         if not isinstance(control, dict):
             return False
-        taken, error = self._attempt(control, turn_id, accepted)
-        self._record(control, external, taken, error)
+        delivery = self._attempt(control, turn_id, accepted)
+        if self._receipts is None:
+            self._finish(control, external, delivery)
+        else:
+            self._receipts.put((control, external, delivery))
         return True
+
+    def _finish(self, control, external, delivery: Delivery) -> None:
+        try:
+            taken, error = delivery() if callable(delivery) else delivery
+        except Exception as exc:
+            taken, error = False, type(exc).__name__
+        self._record(control, external, bool(taken), "" if taken else str(error or "not_taken"))
 
     def _attempt(
         self,
         control: dict[str, Any],
         turn_id: str,
         accepted: set[str],
-    ) -> tuple[bool, str]:
+    ) -> Delivery:
         if "settings" in control:
             return False, "turn_settings_unsupported"
         action = str(control.get("action") or "steer").strip()
@@ -174,10 +205,9 @@ class TurnInputPump:
                 return False, "active provider turn changed"
         control_id = str(control.get("control_id") or "")
         try:
-            taken, error = self._deliver(turn_id, [dict(item) for item in items], control_id)
+            return self._deliver(turn_id, [dict(item) for item in items], control_id)
         except Exception as exc:  # noqa: BLE001 - an undelivered item runs later
             return False, type(exc).__name__
-        return bool(taken), "" if taken else str(error or "not_taken")
 
     def _record(self, control: dict[str, Any], external: bool, taken: bool, error: str) -> None:
         try:

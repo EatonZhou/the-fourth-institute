@@ -448,11 +448,18 @@ class AntigravityCliBackend:
                     return False, "turn_input_not_text"
                 if turn.portal_only and re.match(r"^/[a-zA-Z][\w-]*(?:\s|$)", value.lstrip()):
                     return False, "native_commands_disabled"
-                # The host forwards this as a native prompt. Its reply can
-                # arrive at turn completion, well after the RPC setup timeout.
-                client.call("portal/steer", {"sessionId": turn.sid, "prompt": prompt_content(value, media)},
-                            timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
-                return True, ""
+                if turn.context.is_cancelled():
+                    return False, "turn_cancelled"
+                # The primary call owns session/cancel. A following prompt
+                # can be what releases this reply, so do not wait inline.
+                wait = client.begin_call("portal/steer", {"sessionId": turn.sid, "prompt": prompt_content(value, media)},
+                                         timeout=None)
+
+                def receipt():
+                    wait()
+                    return True, ""
+
+                return receipt
 
             with ExitStack() as stack:
                 from ..session_features import session_features_enabled
