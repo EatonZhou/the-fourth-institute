@@ -215,7 +215,9 @@ function activeRunboardHtml(active) {
   }
   const visibleResidents = new Set();
   const html = agentStatusRunboard(active, visibleResidents);
-  if (html !== agentStatusRunboardHtml) bindActiveResidentStates([...visibleResidents].sort());
+  if (html !== agentStatusRunboardHtml || (visibleResidents.size && !activeResidentStateCollection)) {
+    bindActiveResidentStates([...visibleResidents].sort());
+  }
   return html;
 }
 
@@ -245,6 +247,7 @@ function renderActiveAgentStatus(active) {
 }
 
 function bindActiveResidentStates(residentIds) {
+  if (residentIds.length && !homeController.isComponentVisible("agent-accounts")) return;
   const signature = JSON.stringify([portalUsername, residentIds]);
   if (signature === activeResidentStateSignature) return;
   activeResidentStateSignature = signature;
@@ -401,13 +404,29 @@ async function connectPulse({signal}) {
   return pulsePanel.loadPortalPulseOnce();
 }
 
-function connectAgentStatus({ context, signal }) {
+function connectAgentStatus({ root, context, signal }) {
   const destroyResidentMenu = bindAgentStatusResidentMenu(signal);
   context.currentUserReady.catch(() => {}).then(() => {
-    if (!signal.aborted) {
-      renderAgentStatus(agentStatusData);
-      loadAgentStatus();
-    }
+    if (signal.aborted) return;
+    let active = false;
+    const syncVisibility = () => {
+      const visible = homeController.isComponentVisible("agent-accounts");
+      if (active === visible || (visible && document.hidden)) return;
+      active = visible;
+      if (visible) {
+        renderAgentStatus(agentStatusData);
+        loadAgentStatus();
+      } else {
+        agentStatusRefresh?.stop();
+        activeAgentStatusRefresh?.stop();
+        bindActiveResidentStates([]);
+      }
+    };
+    listen(root, "portal:home-panel-lifecycle", syncVisibility, signal);
+    listen(document.querySelector('[data-home-component="agent-status"]'),
+      "portal:home-panel-lifecycle", syncVisibility, signal);
+    listen(document, "visibilitychange", syncVisibility, signal);
+    syncVisibility();
   });
   return () => {
     destroyResidentMenu();
@@ -436,11 +455,12 @@ function connectSystemResources({ root, context, signal }) {
     gpuStatusData = data;
     root.innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${gpuResourceHtml(data)}</div>${gpuDetailsHtml(data)}`;
   };
+  let receivedAt = 0;
   let expiresAt = 0;
   let expiryTimer = null;
   let checkedPending = false;
   // Expiry changes only the display. The next external event can request a new sample.
-  const showSnapshot = (data, receivedAt) => {
+  const showSnapshot = data => {
     clearTimeout(expiryTimer);
     const now = Date.now();
     // After the one catch-up read, show the last observation until an event arrives.
@@ -462,7 +482,7 @@ function connectSystemResources({ root, context, signal }) {
       return {...server, stale: true, available_gpu_count: 0, unknown_gpu_count: server.gpu_count};
     });
     if (Number.isFinite(next)) {
-      expiryTimer = setTimeout(() => showSnapshot(data, receivedAt), Math.ceil(next - now));
+      expiryTimer = setTimeout(() => showSnapshot(data), Math.ceil(next - now));
     }
     render({...data, servers, refreshing: waiting, stale: data.stale || unknown > 0,
       available_gpu_count: (data.available_gpu_count || 0) - expired,
@@ -490,9 +510,9 @@ function connectSystemResources({ root, context, signal }) {
         "GetDeviceStatus", force ? {kind: "gpu", refresh: true} : {kind: "gpu"}, {signal});
     },
     apply: data => {
-      const now = Date.now();
-      expiresAt = now + 1000 * (data.refresh_after_seconds ?? data.ttl_seconds ?? 60);
-      showSnapshot(data, now);
+      receivedAt = Date.now();
+      expiresAt = receivedAt + 1000 * (data.refresh_after_seconds ?? data.ttl_seconds ?? 60);
+      showSnapshot(data);
     },
     // A probe already in progress gets one catch-up read if its completion event is lost.
     nextDelay: data => {
@@ -519,10 +539,8 @@ function connectSystemResources({ root, context, signal }) {
     if (active || !ready || signal.aborted || document.hidden || !homeController.isComponentVisible("system-resources")) return;
     active = true;
     checkedPending = false;
-    if (gpuStatusData && Date.now() >= expiresAt) {
-      render({...gpuStatusData, status: "not_checked", refreshing: true,
-        servers: (gpuStatusData.servers || []).map(server => ({...server, stale: true, refreshing: true}))});
-    }
+    // The panel may have been hidden across some, but not all, server deadlines.
+    if (gpuStatusData) showSnapshot(gpuStatusData);
     updates.start();
     updates.refresh().catch(() => {});
   };

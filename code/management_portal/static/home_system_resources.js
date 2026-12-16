@@ -166,7 +166,7 @@
       if (servers.length) {
         return window.PortalI18n.html`
       <div class="agent-status-gpu-card">
-        ${resourceRefreshWarningHtml(gpu, "GPU")}
+        ${gpu.refresh_error ? resourceRefreshWarningHtml(gpu, "GPU") : ""}
         <div class="agent-status-gpu-resource-list">${servers.map(gpuSingleResourceHtml).join("")}</div>
       </div>`;
       }

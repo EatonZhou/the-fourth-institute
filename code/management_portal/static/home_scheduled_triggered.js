@@ -341,7 +341,7 @@
       if (scheduledTriggeredLoadInFlight) {
         if (!force) return scheduledTriggeredLoadInFlight;
         await scheduledTriggeredLoadInFlight;
-        if (signal?.aborted) return;
+        if (signal?.aborted || (quiet && (document.hidden || !currentHomeController().isComponentVisible("scheduled-triggered")))) return;
         return loadScheduledTriggeredStatus(undefined, signal, true, {quiet, afterMutation});
       }
       const previous = scheduledTriggeredStatusData;
@@ -369,29 +369,28 @@
     }
 
     function connectScheduledTriggered({ root, context, signal }) {
-      let ready = false;
+      let active = false;
       const updates = window.PortalRefreshCoordinator.create({
         ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "scheduled"),
-        shouldRefresh: () => ready && !signal.aborted && currentHomeController().isComponentVisible("scheduled-triggered"),
+        shouldRefresh: () => active && !signal.aborted,
         fetch: () => loadScheduledTriggeredStatus(undefined, signal, false, { quiet: true }),
       });
       signal.addEventListener("abort", updates.destroy, { once: true });
-      const suspend = updates.stop;
-      const resume = () => {
-        suspend();
-        if (ready && !signal.aborted && !document.hidden && currentHomeController().isComponentVisible("scheduled-triggered")) {
+      context.currentUserReady.catch(() => {}).then(() => {
+        if (signal.aborted) return;
+        const syncVisibility = () => {
+          const visible = !document.hidden && currentHomeController().isComponentVisible("scheduled-triggered");
+          if (active === visible) return;
+          active = visible;
+          if (!active) return updates.stop();
           updates.start();
           void loadScheduledTriggeredStatus(undefined, signal, true, { quiet: true });
-        }
-      };
-      listen(root, "portal:home-panel-lifecycle", event => {
-        if (event.detail?.phase === "show") resume();
-        else if (["hide", "disconnect", "destroy"].includes(event.detail?.phase)) suspend();
-      }, signal);
-      listen(document, "visibilitychange", () => document.hidden ? suspend() : resume(), signal);
-      context.currentUserReady.catch(() => {}).then(() => {
-        ready = true;
-        resume();
+        };
+        listen(root, "portal:home-panel-lifecycle", syncVisibility, signal);
+        const parent = document.querySelector('[data-home-component="agent-status"]');
+        if (parent) listen(parent, "portal:home-panel-lifecycle", syncVisibility, signal);
+        listen(document, "visibilitychange", syncVisibility, signal);
+        syncVisibility();
       });
       return updates.destroy;
     }

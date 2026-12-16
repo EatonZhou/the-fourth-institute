@@ -129,9 +129,73 @@ async function checkStoredWorkbench(page, errors) {
   await new Promise(r=>server.listen(0,'127.0.0.1',r)); const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1200,height:860},locale:"zh-CN"}); page.setDefaultTimeout(7000); const errors=[]; page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror', e.message);});
+    if (process.argv.includes('--status-visibility')) {
+      let loading = true;
+      const calls = {accounts:0, activity:0, scheduled:0, states:0};
+      await page.addInitScript(() => {
+        window.EventSource = class extends EventTarget { close() {} };
+      });
+      await page.route('**/api/instructions/execute', async route => {
+        const {instruction} = route.request().postDataJSON();
+        if (instruction === 'ListResidentStates') {
+          calls.states++;
+          return route.fulfill({status:503, json:{error:'unavailable'}});
+        }
+        const owner = {GetAgentStatusSummary:'accounts', GetActiveAgentOverview:'activity',
+          GetScheduledTriggerOverview:'scheduled'}[instruction];
+        if (!owner) return route.continue();
+        calls[owner]++;
+        const pending = owner !== 'scheduled' && loading;
+        const result = {status:pending ? 'loading' : 'ok', ready:!pending, refreshing:pending,
+          accounts:[], items:[], loaded:true};
+        if (owner === 'activity' && !loading) {
+          result.running = 1;
+          result.running_runs = [{type:'resident', resident_id:'resident_000000000009',
+            title:'Fixture', lineage_id:'lineage_000000000009'}];
+        }
+        await route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
+      });
+      await page.goto(`http://127.0.0.1:${server.address().port}/home`);
+      await page.waitForFunction(()=>!!window.PortalHome);
+      const toggle = (id, show) => page.evaluate(([id,show]) => {
+        const host = PortalWorkbench.get(id === 'agent-status' ? 'home' : 'home-agent-status');
+        if (show) host.showPanel(id); else host.hidePanel(id);
+      }, [id,show]);
+      const notify = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:change', {
+        detail:{domains:['projection'], projection_changes:{home_status:{accounts:['sample'],scheduled:['schedule']}}}
+      })));
+      await toggle('scheduled-triggered',true);
+      await page.waitForSelector('[data-agent-status-refresh][aria-busy="true"]');
+      await page.waitForTimeout(350);
+      assert.ok(calls.accounts && calls.activity && calls.scheduled);
+      await toggle('agent-accounts',false);
+      const hidden = {...calls};
+      await page.waitForTimeout(2350);
+      assert.equal(calls.accounts,hidden.accounts,'hidden accounts must stop retrying');
+      assert.equal(calls.activity,hidden.activity,'hidden activity must stop retrying');
+      loading = false;
+      await toggle('agent-accounts',true);
+      await page.waitForSelector('[data-agent-status-refresh][aria-busy="false"]');
+      await page.waitForTimeout(300);
+      assert.equal(calls.accounts,hidden.accounts + 1);
+      assert.equal(calls.activity,hidden.activity + 1);
+      await page.evaluate(()=> PortalWorkbench.get('home').showPanel('get-me-aligned'));
+      await toggle('agent-status',false);
+      const collapsed = {...calls};
+      assert.ok(collapsed.states > 0, 'the activity row started its own state read');
+      await notify();
+      await page.waitForTimeout(1350);
+      assert.deepEqual(calls,collapsed,'no summary reads under hidden parent');
+      await toggle('agent-status',true);
+      await page.waitForTimeout(500);
+      for (const key of Object.keys(calls)) assert.equal(calls[key],collapsed[key]+1,`restore ${key} once`);
+      assert.deepEqual(errors,[]);
+      console.log('Account and scheduled panels stop hidden reads and recover on reveal',calls);
+      return;
+    }
     if (process.argv.includes('--gpu-status')) {
       const reads = [];
-      let state = 'empty', refreshing = false, holdRead, holdQuota;
+      let state = 'empty', refreshing = false, mixed = false, holdRead, holdQuota;
       let quotaReads = 0, lifetime = 1;
       const committed = result => ({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
       // Keep the native refresh coordinator. Deliver projection events explicitly.
@@ -161,6 +225,12 @@ async function checkStoredWorkbench(page, errors) {
             gpus:[{index:4, state, name:'A100', gpu_util_percent:({empty:0,idle:39,busy:100})[state],
               compute_processes_known: state !== 'unknown',
               compute_processes: ['busy','idle'].includes(state) ? [{pid:1234,used_memory_mb:null}] : []}]}]};
+        if (mixed) {
+          result.servers.push({display_name:'H100', gpu_count:1, status:'ok', available_gpu_count:1,
+            refresh_after_seconds:60, gpus:[{index:0, state:'idle', name:'H100'}]});
+          result.gpu_count++;
+          result.available_gpu_count++;
+        }
         await route.fulfill(committed(result));
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/home`);
@@ -184,6 +254,8 @@ async function checkStoredWorkbench(page, errors) {
       await change({accounts:['ready'],disk:['ready']});
       await page.waitForTimeout(350);
       assert.equal(reads.length, initial, 'fresh samples, expiry, summary receipts and disk events do not probe');
+      const gpuPanel = page.locator('[data-home-component="system-resources"]');
+      assert.equal(await gpuPanel.locator('.agent-status-error').count(), 0, 'expiry is not a failed refresh');
       const beforeQuota = quotaReads;
       let releaseQuota;
       holdQuota = new Promise(resolve => { releaseQuota = resolve; });
@@ -208,18 +280,25 @@ async function checkStoredWorkbench(page, errors) {
       assert.doesNotMatch(await row.innerText(), /No process|没有进程/);
       assert.ok(reads.length >= 4);
       assert.ok(reads.every(read => !read.refresh));
+      mixed = true;
+      state = 'empty';
+      lifetime = 0.5;
+      await change({gpu:['ready']});
+      await label.nth(1).filter({hasText:/^idle$/}).waitFor();
       await page.evaluate(() => PortalWorkbench.get("home-agent-status").hidePanel("system-resources"));
       const count = reads.length;
       await change({gpu:['ready'],accounts:['accounts']});
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(650);
       assert.equal(reads.length, count);
-      state = 'empty';
+      mixed = false;
+      lifetime = 60;
       refreshing = true;
       let release;
       holdRead = new Promise(resolve => { release = resolve; });
       await show();
       await page.waitForTimeout(150);
-      assert.equal(await label.innerText(), 'unknown');
+      assert.deepEqual(await label.allInnerTexts(), ['unknown','idle'], 'only the expired server is unknown');
+      assert.match(await gpuPanel.locator('.agent-status-resource-line').innerText(), /1\/2 可用/);
       release();
       await label.filter({hasText:/^empty$/}).waitFor();
       const pending = reads.length;
