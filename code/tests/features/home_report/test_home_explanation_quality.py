@@ -42,6 +42,16 @@ def video_review_package(rig):
     return create
 
 
+def assert_desktop_review(calls):
+    message = next(args['message'] for _, name, args, _ in reversed(calls) if name == 'DeliverMessage')
+    review = json.loads(message['content_parts'][0]['text'])
+    assert review['schema'] == 'portal-quality-review/v1'
+    assert review['policy']['independent_review']
+    guidance = review['policy']['guidance']
+    assert '限于桌面浏览器' in guidance
+    assert '窄屏可读性' not in guidance
+
+
 def test_video_review_freezes_declared_dependencies_and_not_private_neighbors(rig, video_review_package):
     resources, reviews, media, calls, renders, put, package, done = rig
     alignment = put('alignment.json', {'cues': [0, 2], 'source': 'synthetic fixture'})
@@ -61,6 +71,7 @@ def test_video_review_freezes_declared_dependencies_and_not_private_neighbors(ri
     media.start(**ref, actor=AUTHOR, quality='high')
     ready = done(ref, 'high')
     assert ready['status'] == 'ready' and ready['review']['status'] == 'submitted'
+    assert_desktop_review(calls)
     record = reviews.read(ready['review']['id'], AUTHOR)
     manifest = json.loads(resources.path(ref['address']).read_bytes())
     plan = json.loads(resources.path(manifest['video_plan']['address']).read_bytes())
@@ -187,6 +198,7 @@ def test_page_review_identity_and_planless_video_request(rig):
     assert reviews.read(reviews.identifier(subject), AUTHOR) is None
     assert not calls and not renders
     submitted = media.submit_page_review(ref['address'], None, AUTHOR)
+    assert_desktop_review(calls)
     assert submitted['subject']['digest'] == ref['sha256']
     current = media.page_review(ref['address'], None, AUTHOR)
     assert current and current == media.page_review(**ref, actor=AUTHOR)
