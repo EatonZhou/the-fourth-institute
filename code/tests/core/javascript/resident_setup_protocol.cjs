@@ -99,6 +99,53 @@ const plain = value => JSON.parse(JSON.stringify(value));
   assert.equal(saves.length, 2); assert.equal(saves[1].model, 'm2');
   assert.equal(changes.length, 2); assert.equal(changes[1].target_account, 'three'); assert.equal(changes[1].model, undefined);
   together.destroy();
+  // A different account on the same backend has its own live model list.
+  const originalCatalog = w.PortalResidentService.runtimeCatalog;
+  const reads = [], switches = [];
+  w.PortalResidentService.runtimeCatalog = options => new Promise((resolve, reject) => {
+    reads.push({options: plain(options), resolve, reject});
+  });
+  const scoped = api.createSessionRestartDialog();
+  scoped.open({...config, accounts: {...config.accounts, codex: [...config.accounts.codex,
+    {id: 'four', account_id: 'codex_four', context_options: contextOptions}]}},
+    async values => {switches.push(plain(values)); return {status: 'completed'};});
+  await flush();
+  const choose = id => select('[data-session-target]', JSON.stringify(['codex', id]));
+  const scopedSubmit = w.document.querySelector('[data-session-restart-submit]');
+  const host = w.document.querySelector('[data-target-editor-host]');
+  const modelList = () => [...host.querySelector('[data-runtime-setting="model"]').options].map(o => o.value);
+  choose('three');
+  assert.deepEqual(reads[0].options, {backend: 'codex', accountId: 'codex_three'});
+  assert.equal(scopedSubmit.disabled, true);
+  assert.equal(w.document.querySelector('[data-runtime-editor="current"]').hidden, true);
+  choose('four');
+  assert.equal(reads[1].options.accountId, 'codex_four');
+  reads[1].resolve({...catalog, models: ['four-only'], default_model: 'four-only'}); await flush();
+  reads[0].resolve(catalog); await flush();
+  assert.deepEqual(modelList(), ['', 'four-only'], 'late reply cannot replace a newer account');
+  choose('three');
+  assert.equal(host.hidden, true);
+  reads[2].reject(new Error('catalog unavailable')); await flush();
+  assert.match(errors.pop(), /catalog unavailable/);
+  assert.equal(scopedSubmit.disabled, true);
+  assert.equal(host.hidden, true);
+  choose('two');
+  assert.equal(w.document.querySelector('[data-runtime-editor="current"]').hidden, false);
+  choose('three');
+  reads[3].resolve({...catalog, models: ['three-default', 'three-only'], default_model: 'three-default',
+    efforts_by_model: {'three-only': ['high']}, runtime_capabilities: {settings: ['model', 'reasoning_effort']}}); await flush();
+  assert.deepEqual(modelList(), ['', 'three-default', 'three-only']);
+  assert.match(host.querySelector('[data-runtime-setting="model"]').selectedOptions[0].textContent, /three-default/);
+  select('[data-target-editor-host] [data-runtime-setting="model"]', 'three-only');
+  select('[data-target-editor-host] [data-runtime-setting="reasoning_effort"]', 'high');
+  scopedSubmit.click(); await flush();
+  assert.equal(saves.length, 2, 'destination settings never reach the source account');
+  assert.equal(switches.length, 1);
+  assert.equal(switches[0].target_account, 'three');
+  assert.equal(switches[0].model, 'three-only');
+  assert.equal(switches[0].reasoning_effort, 'high');
+  scoped.destroy();
+  w.PortalResidentService.runtimeCatalog = originalCatalog;
   const cancellations = [];
   const pending = api.createSessionRestartDialog();
   pending.open({...config, source: {...config.source, account_id: 'codex_two'}}, async values => {changes.push(plain(values)); return {status: 'accepted', restart_id: 'cancel-me'};}, null,

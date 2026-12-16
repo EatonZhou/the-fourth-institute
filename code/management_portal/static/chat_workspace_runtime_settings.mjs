@@ -313,7 +313,7 @@ export default (() => {
         mode.value = currentSettings.collaboration_mode === "plan" ? "plan" : "default";
         syncModelControls();
         if (subagents) {
-          subagents.closest("label").hidden = !providerCatalog?.runtime_capabilities?.harness_capabilities?.includes("subagents");
+          subagents.closest("label").hidden = dialogOptions.switching || !providerCatalog?.runtime_capabilities?.harness_capabilities?.includes("subagents");
           subagents.checked = !!currentSettings.allow_subagents;
         }
         const fields = providerCatalog?.runtime_capabilities?.settings || [];
@@ -563,7 +563,7 @@ export default (() => {
       const choice = contextChoice();
       const status = find("[data-switch-context-status]");
       status.textContent = window.PortalI18n.t(!canSwitch() || initializing() || (!automatic() && !selected()[1]) ? ""
-        : !switching() || (crossProvider() && !targetReady) ? ""
+        : !switching() || !targetReady ? ""
         : choice ? (contextSelectable() ? choice.description || "" : "")
         : "目标账号交接能力暂不可用，请刷新后重试。");
       status.hidden = !status.textContent;
@@ -578,14 +578,14 @@ export default (() => {
       }
       const locked = submitting || tracking;
       const retry = restartView.restart?.status === "confirming";
-      const init = initializing(), switchingAccount = switching(), cross = switchingAccount && crossProvider();
+      const init = initializing(), switchingAccount = switching();
       find('[data-runtime-section="account"]').hidden = (!canSwitch() && !inline) || init;
       find('[data-runtime-section="initialization"]').hidden = !init;
-      editor.element.hidden = cross || (!current.onSave && !current.read_only_settings);
-      find('[data-runtime-section="parameters"]').hidden = !cross && !current.onSave && !current.read_only_settings;
-      find("[data-target-editor-host]").hidden = !cross || !targetReady;
+      editor.element.hidden = switchingAccount || (!current.onSave && !current.read_only_settings);
+      find('[data-runtime-section="parameters"]').hidden = !switchingAccount && !current.onSave && !current.read_only_settings;
+      find("[data-target-editor-host]").hidden = !switchingAccount || !targetReady;
       const catalogNotice = find("[data-target-catalog-status]");
-      catalogNotice.hidden = !cross || targetReady;
+      catalogNotice.hidden = !switchingAccount || targetReady;
       catalogNotice.textContent = window.PortalI18n.t(catalogStatus);
       find("[data-session-policy-field]").hidden = !policyEnabled();
       find("[data-session-account-field]").hidden = automatic();
@@ -602,20 +602,20 @@ export default (() => {
       // Hidden editors can still participate in native form validation.
       // The account's editor only contributes when its controls are active.
       editor.element.disabled = locked || editor.element.hidden || current.read_only_settings;
-      targetEditor.element.disabled = locked || !cross || !targetReady;
+      targetEditor.element.disabled = locked || !switchingAccount || !targetReady;
       const choice = contextChoice();
       memoryMethod.closest("label").hidden = !switchingAccount || !choice || !contextSelectable();
-      memoryMethod.disabled = locked || !choice || (cross && !targetReady);
+      memoryMethod.disabled = locked || !choice || (switchingAccount && !targetReady);
       const contextDescription = find("[data-switch-context-description]");
       contextDescription.textContent = window.PortalI18n.t(switchingAccount && contextSelectable() ? choice?.description || "" : "");
       contextDescription.hidden = !contextDescription.textContent;
-      const changed = !cross && parametersChanged();
+      const changed = !switchingAccount && parametersChanged();
       let label = "保存", disabled = locked || !changed;
       if (retry) { label = "重试同一请求"; disabled = submitting; }
       else if (init) { label = "继续当前初始化"; disabled = locked || !restart; }
       else if (switchingAccount) {
         label = "切换账号";
-        disabled = locked || !choice || !selected()[1] || (cross && !targetReady);
+        disabled = locked || !choice || !selected()[1] || !targetReady;
       }
       const choosingFixedAccount = current.runtime_settings?.account_selection === "auto" && policy.value === "fixed";
       if (!retry && !init && choosingFixedAccount && canSwitch() && !selected()[1]) disabled = true;
@@ -632,12 +632,34 @@ export default (() => {
       renderContext();
     };
     memoryMethod.addEventListener("change", update);
+    // Seed only choices offered by the destination. The editor also lists saved
+    // values absent from its catalog, which would leak source-only models here.
+    const targetSettings = catalog => {
+      if (crossProvider()) return {};
+      const source = {...current.runtime_settings, ...(parametersChanged() ? editor.read() : {})};
+      const model = catalog.models.includes(source.model) ? source.model : "";
+      if (catalog.api_settings) return {
+        model, prompt_context: source.prompt_context,
+        backend_options: {
+          timeout_seconds: Math.min(source.backend_options?.timeout_seconds ?? 360, window.PortalModelApiSettings.timeoutLimit(catalog.api_settings)),
+          max_retries: source.backend_options?.max_retries ?? 0,
+        },
+      };
+      const effective = model || catalog.default_model;
+      const efforts = catalog.efforts_by_model?.[effective] || [];
+      const tiers = catalog.service_tiers_by_model?.[effective] || [];
+      return {
+        model, collaboration_mode: source.collaboration_mode,
+        permission_preset: source.permission_preset,
+        reasoning_effort: efforts.includes(source.reasoning_effort) ? source.reasoning_effort : "",
+        service_tier: tiers.some(row => (row.id || row) === source.service_tier) ? source.service_tier : "",
+      };
+    };
     const loadTarget = async () => {
       const revision = ++catalogRevision;
-      const cross = switching() && crossProvider();
       targetReady = false; targetCatalog = null;
       catalogStatus = "正在读取所选后端的模型…"; update();
-      if (!cross) return;
+      if (!switching()) return;
       const [provider, account] = selected();
       if (provider === "provider_api" && !account) {
         catalogStatus = "请先选择 API 账号，再配置模型。"; update(); return;
@@ -646,9 +668,10 @@ export default (() => {
         const catalog = await restartService.runtimeCatalog({backend: provider,
           ...(!automatic() && account ? {accountId: canonicalAccount(provider, account)} : {})});
         if (revision !== catalogRevision || !element.isConnected) return;
+        if (!catalog?.models?.length) throw new Error(window.PortalI18n.t("没有可用模型"));
         targetCatalog = catalog;
         if (!policyEnabled()) policy.value = "fixed";
-        targetEditor.open({}, {catalog, showApiAccount: false, showAccountSelection: false,
+        targetEditor.open(targetSettings(catalog), {catalog, switching: true, showApiAccount: false, showAccountSelection: false,
           hint: window.PortalI18n.t("请选择目标后端的模型。")});
         targetReady = true; renderContext();
       } catch (error) {
@@ -713,12 +736,26 @@ export default (() => {
         if (retry || initializing() || switching()) {
           if (!restart) return;
           const [provider, account] = initializing() || !switching() ? [current.source?.provider, current.source?.account_id] : selected();
-          const cross = !retry && switching() && crossProvider();
-          const runtime = {...(cross ? targetEditor.read({complete: true}) : {}),
+          const useTarget = !retry && switching();
+          const runtime = {...(useTarget ? targetEditor.read({complete: true}) : {}),
             ...(policyEnabled() ? {account_selection: policy.value} : {})};
-          if (cross && !runtime.model) throw new Error("请选择目标 Provider 的模型。");
-          // Parameters edited together with a same-Provider switch are saved first.
-          const parameters = !retry && !cross && parametersChanged() ? readParameters() : null;
+          if (useTarget && !runtime.model) throw new Error("请选择目标 Provider 的模型。");
+          // Only edits made in the source editor may be saved against that account.
+          const parameters = useTarget && !crossProvider() && parametersChanged() ? readParameters() : null;
+          if (useTarget && !crossProvider() && !targetCatalog.api_settings) {
+            const source = {...current.runtime_settings, ...parameters};
+            if (runtime.model === source.model) {
+              if ((runtime.reasoning_effort || "") === (source.reasoning_effort || "")) {
+                delete runtime.model;
+                delete runtime.reasoning_effort;
+              }
+              if (runtime.service_tier === (source.service_tier || "")) delete runtime.service_tier;
+            }
+            if (runtime.collaboration_mode === (source.collaboration_mode || "default")) delete runtime.collaboration_mode;
+            if (runtime.permission_preset === (source.permission_preset || targetCatalog.runtime_capabilities?.default_permission_preset)) {
+              delete runtime.permission_preset;
+            }
+          }
           const consent = initializing() && creditsConsent.checked && !creditsConsent.disabled
             ? {account_id: canonicalAccount(provider, account), confirmed: true} : null;
           submitting = true; update();

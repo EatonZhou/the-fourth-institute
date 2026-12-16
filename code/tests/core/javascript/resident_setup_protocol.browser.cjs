@@ -30,7 +30,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.evaluate(() => {
       const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'permission_preset'], permission_presets: ['full-access']}};
       window.calls = []; window.saves = [];
-      window.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtimeCatalog: async () => catalog, observeSessionRestart: (_id, callback) => {window.notify = callback; return () => {};}};
+      window.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtimeCatalog: async ({backend, accountId}) => {
+        if (backend !== 'codex' || accountId !== 'codex_three') throw new Error('wrong target account');
+        return {...catalog, models: ['b-default', 'b-only'], default_model: 'b-default'};
+      }, observeSessionRestart: (_id, callback) => {window.notify = callback; return () => {};}};
       window.runtime = PortalChatWorkspaceRuntimeSettings;
       window.dialog = runtime.createSessionRestartDialog();
       window.openDialog = () => dialog.open({resident_id: 'fixture', source: {provider: 'codex', account_id: 'two', has_session: true}, runtime_settings: {model: 'm'}, runtime_catalog: catalog,
@@ -56,6 +59,11 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.equal(await page.evaluate(() => calls.length), 0, 'saving parameters keeps the Session');
     await page.evaluate(() => openDialog());
     await page.locator('[data-session-target]').selectOption(JSON.stringify(['codex', 'three']));
+    const model = page.locator('[data-runtime-editor="target"] [data-runtime-setting="model"]');
+    await model.waitFor({state: 'visible'});
+    assert.deepEqual(await model.locator('option').allTextContents(), ['b-default (default)', 'b-default', 'b-only']);
+    assert.equal(await page.locator('[data-runtime-editor="current"]').isVisible(), false);
+    await model.selectOption('b-only');
     assert.equal(await page.locator('[data-memory-method]').inputValue(), 'preserve');
     for (const width of [1280, 390]) {
       await page.setViewportSize({width, height: 900});
@@ -66,6 +74,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     if (process.env.PORTAL_UI_EVIDENCE) await page.screenshot({path: process.env.PORTAL_UI_EVIDENCE, fullPage: true});
     await page.locator('[data-session-restart-submit]').click();
     const payload = await page.evaluate(() => calls[0]);
+    assert.equal(payload.model, 'b-only');
+    assert.equal(payload.target_account, 'three');
+    assert.equal(await page.evaluate(() => saves.length), 1, 'only the earlier edit was saved to the source');
     for (const key of ['operation', 'context_strategy', 'active_execution_policy', 'resume_failed_input']) {
       assert.equal(Object.hasOwn(payload, key), false, key);
     }
