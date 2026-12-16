@@ -131,9 +131,24 @@ async function checkStoredWorkbench(page, errors) {
     const page = await browser.newPage({viewport:{width:1200,height:860},locale:"zh-CN"}); page.setDefaultTimeout(7000); const errors=[]; page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror', e.message);});
     if (process.argv.includes('--gpu-status')) {
       const reads = [];
-      let state = 'empty', refreshing = false, holdRead;
+      let state = 'empty', refreshing = false, holdRead, holdQuota;
+      let quotaReads = 0, lifetime = 1;
+      const committed = result => ({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
+      // Keep the native refresh coordinator. Deliver projection events explicitly.
+      await page.addInitScript(() => {
+        window.EventSource = class extends EventTarget { close() {} };
+      });
+      const change = (fields, repeat = 1) => page.evaluate(({fields, repeat}) => {
+        const detail = {domains:['projection'], projection_changes:{home_status:fields}};
+        for (let i=0; i<repeat; i++) window.dispatchEvent(new CustomEvent('portal:change', {detail}));
+      }, {fields, repeat});
       await page.route('**/api/instructions/execute', async route => {
         const request = route.request().postDataJSON();
+        if (request.instruction === 'GetAgentStatusSummary') {
+          quotaReads++;
+          if (holdQuota) await holdQuota;
+          return route.fulfill(committed({status:'ok',accounts:[],refresh_retry_after_seconds:600}));
+        }
         if (request.instruction !== 'GetDeviceStatus' || request.arguments?.kind !== 'gpu') {
           return route.continue();
         }
@@ -141,18 +156,19 @@ async function checkStoredWorkbench(page, errors) {
         if (holdRead) await holdRead;
         const available = ['empty','idle'].includes(state) ? 1 : 0;
         const result = {status:'ok', gpu_count:1, available_gpu_count:available,
-          refreshing, refresh_after_seconds:1, servers:[{display_name:'A100', gpu_count:1,
+          refreshing, refresh_after_seconds:lifetime, servers:[{display_name:'A100', gpu_count:1,
             updated_at:'2026-12-16T04:50:00Z', status:'ok', refreshing, available_gpu_count:available,
             gpus:[{index:4, state, name:'A100', gpu_util_percent:({empty:0,idle:39,busy:100})[state],
               compute_processes_known: state !== 'unknown',
               compute_processes: ['busy','idle'].includes(state) ? [{pid:1234,used_memory_mb:null}] : []}]}]};
-        await route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
+        await route.fulfill(committed(result));
       });
       await page.goto(`http://127.0.0.1:${server.address().port}/home`);
       await page.waitForFunction(()=>!!window.PortalHome);
       const show = () => page.evaluate(() => {
         PortalWorkbench.get("home").showPanel("agent-status");
         PortalWorkbench.get("home").focusPanel("agent-status");
+        PortalWorkbench.get("home-agent-status").showPanel("agent-accounts");
         PortalWorkbench.get("home-agent-status").showPanel("system-resources");
         PortalWorkbench.get("home-agent-status").focusPanel("system-resources");
       });
@@ -160,39 +176,65 @@ async function checkStoredWorkbench(page, errors) {
       const row = page.locator('[data-home-component="system-resources"] .agent-status-gpu-row');
       const label = row.locator('.agent-status-gpu-title span:last-child');
       await label.filter({hasText:/^empty$/}).waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("portal:events-open")));
       assert.equal(reads[0].refresh, undefined);
+      const initial = reads.length;
+      await change({accounts:['sample']});
+      await label.filter({hasText:/^unknown$/}).waitFor();
+      await change({accounts:['ready'],disk:['ready']});
+      await page.waitForTimeout(350);
+      assert.equal(reads.length, initial, 'fresh samples, expiry, summary receipts and disk events do not probe');
+      const beforeQuota = quotaReads;
+      let releaseQuota;
+      holdQuota = new Promise(resolve => { releaseQuota = resolve; });
       state = 'busy';
+      lifetime = 60;
+      await change({accounts:['sample']}, 10);
       await label.filter({hasText:/^busy$/}).waitFor();
+      assert.equal(reads.length - initial, 1, 'quota change burst should coalesce');
+      assert.ok(quotaReads > beforeQuota, 'account read must start alongside GPU');
+      releaseQuota();
       const header = page.locator('[data-home-component="system-resources"] .agent-status-gpu-head');
       assert.match(await header.innerText(), /0\/1 可用.*\d+:\d+:\d+/);
       assert.match(await row.innerText(), /pid 1234/);
       state = 'idle';
+      await change({gpu:['ready']});
       await label.filter({hasText:/^idle$/}).waitFor();
       assert.match(await header.innerText(), /1\/1 可用/);
       assert.match(await row.innerText(), /pid 1234/);
       state = 'unknown';
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("portal:events-ready", {detail:{snapshot_required:true}})));
       await row.filter({hasText:'计算进程信息暂不可用'}).waitFor();
       assert.doesNotMatch(await row.innerText(), /No process|没有进程/);
       assert.ok(reads.length >= 4);
       assert.ok(reads.every(read => !read.refresh));
       await page.evaluate(() => PortalWorkbench.get("home-agent-status").hidePanel("system-resources"));
       const count = reads.length;
-      await page.waitForTimeout(1250);
+      await change({gpu:['ready'],accounts:['accounts']});
+      await page.waitForTimeout(300);
       assert.equal(reads.length, count);
       state = 'empty';
       refreshing = true;
       let release;
       holdRead = new Promise(resolve => { release = resolve; });
       await show();
-      await header.filter({hasText:'刷新中'}).waitFor({timeout:5000});
+      await page.waitForTimeout(150);
       assert.equal(await label.innerText(), 'unknown');
       release();
       await label.filter({hasText:/^empty$/}).waitFor();
+      const pending = reads.length;
+      assert.match(await header.innerText(), /刷新中/);
+      await page.waitForTimeout(5500);
+      assert.equal(reads.length, pending + 1, 'one catch-up for a lost completion');
+      assert.doesNotMatch(await header.innerText(), /刷新中/);
+      await page.waitForTimeout(5000);
+      assert.equal(reads.length, pending + 1, 'no repeat poll while still collecting');
       state = 'busy';
       refreshing = false;
+      await change({gpu:['ready']});
       await label.filter({hasText:/^busy$/}).waitFor();
       assert.deepEqual(errors, []);
-      console.log('Home GPU expiry, hidden panel, reopen and lost completion event passed');
+      console.log('GPU event refresh, idle expiry, quota fanout, reconnection and bounded recovery passed');
       return;
     }
     await page.goto(`http://127.0.0.1:${server.address().port}`);

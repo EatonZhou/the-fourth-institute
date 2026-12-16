@@ -13,7 +13,7 @@ def test_home_refresh_does_not_wait_for_accounts_before_other_visible_owners():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_gpu_panel_refreshes_when_visible_even_without_events():
+def test_gpu_panel_uses_quota_events_without_periodic_sampling():
     import os
     import sys
     script = Path(__file__).with_name('javascript') / 'home_dialogue.browser.cjs'

@@ -437,33 +437,74 @@ function connectSystemResources({ root, context, signal }) {
     root.innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${gpuResourceHtml(data)}</div>${gpuDetailsHtml(data)}`;
   };
   let expiresAt = 0;
-  const lifetimeMs = data => 1000 * (data?.refresh_after_seconds ?? data?.ttl_seconds ?? 60);
-  const updates = window.PortalRefreshCoordinator.create({
-    ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "gpu"),
-    key: () => `home-gpu-status:${portalUsername || "anonymous"}`,
-    shouldRefresh: () => active,
-    repairInterval: false,
-    fetch: ({force, signal}) => {
-      // A suspended tab may still contain yesterday's free cards while the read is pending.
-      if (gpuStatusData && Date.now() >= expiresAt && !gpuStatusData.refreshing) {
-        render({...gpuStatusData, status: "not_checked", refreshing: true,
-          servers: (gpuStatusData.servers || []).map(server => ({...server, stale: true, refreshing: true}))});
+  let expiryTimer = null;
+  let checkedPending = false;
+  // Expiry changes only the display. The next external event can request a new sample.
+  const showSnapshot = (data, receivedAt) => {
+    clearTimeout(expiryTimer);
+    const now = Date.now();
+    // After the one catch-up read, show the last observation until an event arrives.
+    const waiting = data.refreshing && !checkedPending;
+    const deadline = item => receivedAt + 1000 * (item.refresh_after_seconds ?? data.refresh_after_seconds ?? data.ttl_seconds ?? 60);
+    let next = Infinity;
+    let expired = 0;
+    let unknown = 0;
+    const servers = (data.servers || []).map(item => {
+      const server = item.refreshing && !waiting ? {...item, refreshing: false} : item;
+      if (server.stale || server.status !== "ok") return server;
+      const due = deadline(server);
+      if (due > now) {
+        next = Math.min(next, due);
+        return server;
       }
+      expired += server.available_gpu_count || 0;
+      unknown += (server.gpu_count || 0) - (server.unknown_gpu_count || 0);
+      return {...server, stale: true, available_gpu_count: 0, unknown_gpu_count: server.gpu_count};
+    });
+    if (Number.isFinite(next)) {
+      expiryTimer = setTimeout(() => showSnapshot(data, receivedAt), Math.ceil(next - now));
+    }
+    render({...data, servers, refreshing: waiting, stale: data.stale || unknown > 0,
+      available_gpu_count: (data.available_gpu_count || 0) - expired,
+      unknown_gpu_count: (data.unknown_gpu_count || 0) + unknown});
+  };
+  const updates = window.PortalRefreshCoordinator.create({
+    key: () => `home-gpu-status:${portalUsername || "anonymous"}`,
+    interval: false,
+    repairInterval: false,
+    shouldRefresh: () => active,
+    subscribe: window.PortalRefreshCoordinator.portalSubscription({
+      domains: ["projection"],
+      refreshOnAttach: false,
+      matches: detail => {
+        const changes = detail.projection_changes?.home_status;
+        if (detail.snapshot_required || changes?.gpu) return true;
+        // Share the quota trigger, not the acknowledgement produced by reading its summary.
+        const fields = changes?.accounts;
+        return fields && Date.now() >= expiresAt && (!fields.length || fields.some(field => field !== "ready"));
+      },
+    }),
+    fetch: ({force, signal}) => {
+      if (force) checkedPending = false;
       return window.PortalInstructionClient.execute(
         "GetDeviceStatus", force ? {kind: "gpu", refresh: true} : {kind: "gpu"}, {signal});
     },
     apply: data => {
-      expiresAt = Date.now() + lifetimeMs(data);
-      render(data);
+      const now = Date.now();
+      expiresAt = now + 1000 * (data.refresh_after_seconds ?? data.ttl_seconds ?? 60);
+      showSnapshot(data, now);
     },
-    // An invalidation can arrive sooner. A lost event must not strand the card.
-    nextDelay: (data, error) => {
-      if (error) return 5000;
-      if (data?.refreshing) return 2000;
-      return Math.max(1000, Math.ceil(lifetimeMs(data)));
+    // A probe already in progress gets one catch-up read if its completion event is lost.
+    nextDelay: data => {
+      if (!data?.refreshing) { checkedPending = false; return null; }
+      if (checkedPending) return null;
+      checkedPending = true;
+      return 5000;
     },
     onError: (error, info) => {
       if (info?.source !== "refresh") return;
+      clearTimeout(expiryTimer);
+      expiresAt = 0;
       const message = error?.message || String(error);
       render({...gpuStatusData, status: "error", refreshing: false, stale: true, error: message, refresh_error: message,
         servers: (gpuStatusData?.servers || []).map(server => ({...server, stale: true, refreshing: false}))});
@@ -471,11 +512,17 @@ function connectSystemResources({ root, context, signal }) {
   });
   const suspend = () => {
     active = false;
+    clearTimeout(expiryTimer);
     updates.stop();
   };
   const resume = () => {
     if (active || !ready || signal.aborted || document.hidden || !homeController.isComponentVisible("system-resources")) return;
     active = true;
+    checkedPending = false;
+    if (gpuStatusData && Date.now() >= expiresAt) {
+      render({...gpuStatusData, status: "not_checked", refreshing: true,
+        servers: (gpuStatusData.servers || []).map(server => ({...server, stale: true, refreshing: true}))});
+    }
     updates.start();
     updates.refresh().catch(() => {});
   };
@@ -489,6 +536,7 @@ function connectSystemResources({ root, context, signal }) {
     "portal:home-panel-lifecycle", visibilityChanged, signal);
   listen(document, "visibilitychange", () => document.hidden ? suspend() : resume(), signal);
   signal.addEventListener("abort", () => {
+    clearTimeout(expiryTimer);
     updates.destroy();
     if (gpuStatusRefresh === updates) gpuStatusRefresh = null;
   }, {once: true});
