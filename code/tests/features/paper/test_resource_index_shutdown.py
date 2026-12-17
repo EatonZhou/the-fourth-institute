@@ -43,12 +43,28 @@ def _slow_tree(tmp_path, monkeypatch):
 
     monkeypatch.setattr(os, "scandir", scandir)
     monkeypatch.setattr(paper_store, "PAPER_STORE", paper_store.PaperStore(root))
+    # Paper packages now come from manifest metadata. Model a long list
+    # whose entries are all pending cleanup and hence produce no results.
+    def directories(library):
+        assert library == root
+        for number in range(250):
+            path = year / str(number)
+            visited.append(str(path))
+            entered.set()
+            time.sleep(0.02)
+            yield path, f"paper_{number:012x}"
+
+    from management_common.directory import cleanup_store
+    cleanup = mock.Mock()
+    cleanup.pending_at.return_value = True
+    monkeypatch.setattr(cleanup_store, "get_directory_cleanup_store", lambda: cleanup)
+    monkeypatch.setattr(paper_store.metadata, "directories", directories)
     return year, entered, visited
 
 
 @pytest.mark.parametrize("scan", ["paper", "review", "paths", "skill"])
 def test_filesystem_scans_stop_even_when_no_file_matches(tmp_path, monkeypatch, scan):
-    """论文、评审、目录树和 Skill 文件扫描在没有匹配文件时也能中途停止"""
+    """论文清单、评审、目录树和 Skill 扫描在没有匹配文件时也能中途停止"""
     year, entered, visited = _slow_tree(tmp_path, monkeypatch)
     stop = threading.Event()
     cancelled = []

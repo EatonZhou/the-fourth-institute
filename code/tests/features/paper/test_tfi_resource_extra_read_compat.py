@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 
-from management_portal.features.paper import collection_jobs as paper_collection_jobs, collector as paper_collector, figure_jobs as paper_figure_jobs, projection as paper_projection, reading_jobs as paper_reading_jobs, store as paper_store, summaries as paper_summaries
+from management_portal.features.paper import collection_jobs as paper_collection_jobs, collector as paper_collector, figure_jobs as paper_figure_jobs, projection as paper_projection, metadata
 from management_portal.resources.git import credentials_backend as credentials
 
 
@@ -52,10 +52,7 @@ def figure_reader(tmp_path, monkeypatch):
     monkeypatch.setattr(paper_figure_jobs, "_paper_store_file", lambda *args: analysis)
     monkeypatch.setattr(paper_figure_jobs, "_safe_file_path", lambda value: pdf)
     monkeypatch.setattr(paper_figure_jobs, "_figure_image_path", lambda *args: image)
-    monkeypatch.setattr(paper_store, "atomic_replace_json", forbid_write)
-    monkeypatch.setattr(paper_summaries, "atomic_replace_json", paper_store.atomic_replace_json)
-    monkeypatch.setattr(paper_figure_jobs, "atomic_replace_json", paper_store.atomic_replace_json)
-    monkeypatch.setattr(paper_reading_jobs, "atomic_replace_json", paper_store.atomic_replace_json)
+    monkeypatch.setattr(metadata, "write", forbid_write)
     usage = {"source": "isolated response fixture"}
 
     def read(payload):

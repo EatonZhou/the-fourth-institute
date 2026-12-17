@@ -237,7 +237,8 @@ def test_resource_read_scope_has_one_normalized_contract_contracts(subtests, iso
         index.get_resource.return_value = {'resource_id': 'alice', 'resource_type': 'user', 'title': 'Alice', 'attributes': {}}
         service = ResourceService(index_provider=index)
         assert service.get('alice', actor='test-actor')['resource_type'] == 'user'
-        index.get_resource.assert_called_once_with('alice', resource_types=frozenset({'project', 'user'}), actor='test-actor')
+        index.get_resource.assert_called_once_with('alice', resource_types=mock.ANY, actor='test-actor')
+        assert sorted(index.get_resource.call_args.kwargs['resource_types']) == ['project', 'user']
         # Project existence belongs to its registry, not a stale index row.
         index.get_resource.return_value = {'resource_id': 'missing-project', 'resource_type': 'project', 'attributes': {}}
         with pytest.raises(KeyError):

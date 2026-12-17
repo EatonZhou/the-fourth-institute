@@ -7,6 +7,7 @@
 """
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -123,31 +124,35 @@ def write_run(runs, name, **fields):
 def test_assets_latest_bounds_retained_records_without_stat_sort(runs, monkeypatch, count, record_property):
     for index in range(count):
         write_run(runs, f"asset-{index}", created_at_ns=index + 1)
-    metrics = {"live": 0, "peak": 0, "loads": 0, "stats": 0}
-    class Tracked(dict):
-        def __init__(self, value):
-            super().__init__(value)
-            metrics["live"] += 1
-            metrics["peak"] = max(metrics["peak"], metrics["live"])
-        def __del__(self):
-            metrics["live"] -= 1
-    load, stat = paper_store._load_json, Path.stat
-    def tracked_load(path, default):
-        metrics["loads"] += 1
-        return Tracked(load(path, default))
+    from management_portal.features.paper import run_records
+
+    database = run_records.state_schema.database()
+    fetched = []
+
+    @contextmanager
+    def observed_read():
+        with database.read() as connection:
+            def execute(*args, **kwargs):
+                cursor = connection.execute(*args, **kwargs)
+                fetched.append(cursor.rowcount)
+                return cursor
+            yield Mock(execute=execute)
+
+    monkeypatch.setattr(run_records, "state_schema", Mock(database=lambda: Mock(read=observed_read)))
+    stats = []
+    stat = Path.stat
+
     def tracked_stat(path, *args, **kwargs):
         if path.parent == runs and path.suffix == ".json":
-            metrics["stats"] += 1
+            stats.append(path)
         return stat(path, *args, **kwargs)
-    monkeypatch.setattr(paper_store, "_load_json", tracked_load)
+
     monkeypatch.setattr(Path, "stat", tracked_stat)
     job = paper_assets._latest_assets_job("paper_000000000001")
-    for key, value in metrics.items():
-        record_property(key, value)
+    record_property("rows_returned", sum(fetched))
     assert job["job_id"] == f"asset-{count-1}"
-    assert metrics["loads"] == 0
-    assert metrics["peak"] <= 4, metrics
-    assert metrics["stats"] == 0, metrics
+    assert fetched == [1]
+    assert not stats
 
 
 def test_assets_keep_creation_order_ties_and_legacy_fallback(runs):
