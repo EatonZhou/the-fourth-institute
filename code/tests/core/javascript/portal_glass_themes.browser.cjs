@@ -60,6 +60,53 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     }
     await choose('liquid-glass');
     assert.match(await toggle.innerText(), /液态玻璃/);
+    // A track may mount after the skin and rebuild its buttons on selection.
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', `
+        <main id="glassControls" style="margin:80px">
+          <div class="portalWorkbenchPageLayout" style="height:240px">
+            <aside class="portalActivityRail">
+              <button class="portalActivityRailView active" aria-pressed="true">A</button>
+              <button class="portalActivityRailView" aria-pressed="false">B</button>
+            </aside>
+            <section class="portalWorkbenchStack">
+              <div class="portalWorkbenchStackBody" style="padding:20px">
+                <div class="portalSegmented"><button aria-pressed="true">左</button><button>右</button></div>
+                <button class="portalButton is-primary">保存</button>
+              </div>
+            </section>
+          </div>
+        </main>`);
+    });
+    const aligned = selector => page.waitForFunction(sel => {
+      const item = document.querySelector(sel), track = item.parentElement;
+      const lens = getComputedStyle(track, '::before');
+      const offset = new DOMMatrix(lens.transform);
+      const a = item.getBoundingClientRect(), b = track.getBoundingClientRect();
+      return lens.content !== 'none' && Number(lens.opacity) > 0.95
+        && Math.abs(offset.e - (a.left - b.left - track.clientLeft)) < 0.5
+        && Math.abs(offset.f - (a.top - b.top - track.clientTop)) < 0.5
+        && Math.abs(parseFloat(lens.width) - a.width) < 0.5;
+    }, selector);
+    const rail = '.portalActivityRailView', segment = '.portalSegmented > button';
+    await aligned(rail + ':first-child');
+    await page.locator(rail).last().hover();
+    await aligned(rail + ':last-child');
+    await page.locator(segment).last().hover();
+    await aligned(segment + ':last-child');
+    await aligned(rail + ':first-child');
+    await page.mouse.move(900, 600);
+    await page.locator('.portalSegmented').evaluate(el => {
+      el.innerHTML = '<button>第一项</button><button aria-pressed="true">第二项</button>';
+    });
+    await aligned(segment + ':last-child');
+    const surface = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage);
+    assert.equal(await surface('.portalActivityRail'), await surface('.portalWorkbenchStack'));
+    assert.match(await surface('#glassControls .is-primary'), /rgb\(0, 122, 255\)/);
+    await page.evaluate(() => PortalTheme.setMode('light'));
+    assert.equal(await page.locator('[data-lg-track]').count(), 0);
+    await page.evaluate(() => PortalTheme.setMode('liquid-glass'));
+    await aligned(segment + ':last-child');
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-portal-theme'), 'liquid-glass');
     await bootstrap();

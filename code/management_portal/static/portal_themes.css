@@ -298,7 +298,9 @@ html:root[data-portal-theme="liquid-glass"] {
   --border-strong: rgba(0, 0, 0, .18);
   --chip: rgba(0, 0, 0, .06);
 
-  /* Minimalist Graphite Accent & Harmonized Accessible Semantic Palette */
+  /* Keep text and small icon actions graphite. Blue identifies the main action. */
+  --lg-blue: #007aff;
+  --lg-blue-ink: #0059bb;
   --accent: #2c2c2e;
   --accent-2: #18181b;
   --on-accent: #ffffff;
@@ -354,10 +356,15 @@ html:root[data-portal-theme="liquid-glass"] {
     0 3px 10px rgba(0, 0, 0, .045);
 
   /* Floating Liquid Glass Bar & Specular Highlight Glass Button Tokens */
-  --lg-surface-bar: linear-gradient(180deg, rgba(255, 255, 255, .58) 0%, rgba(246, 248, 252, .44) 54%, rgba(242, 245, 250, .50) 100%);
+  --lg-surface-bar: linear-gradient(168deg, rgba(255, 255, 255, .66), rgba(242, 246, 252, .54) 56%, rgba(231, 237, 246, .52));
+  --lg-shell-rim:
+    inset 0 0 0 1px var(--lg-frame-border),
+    inset 0 2px 2px var(--lg-specular-top),
+    inset 1px 0 2px var(--lg-rim-inner),
+    inset 0 -2px 3px var(--lg-rim-shade);
   --lg-surface-popover: linear-gradient(168deg, rgba(255, 255, 255, .54) 0%, rgba(244, 247, 252, .42) 100%);
   --lg-surface-menu: rgba(250, 251, 253, .48);
-  --lg-surface-panel-glass: linear-gradient(172deg, rgba(255, 255, 255, .68) 0%, rgba(245, 247, 251, .58) 100%);
+  --lg-surface-panel-glass: var(--lg-surface-bar);
   --lg-surface-dialog: linear-gradient(176deg, rgba(255, 255, 255, .58) 0%, rgba(246, 248, 252, .46) 100%);
   --lg-surface-pill-active:
     radial-gradient(ellipse 76% 48% at 50% 0%, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, .42) 56%, transparent 100%),
@@ -399,9 +406,9 @@ html:root[data-portal-theme="liquid-glass"] {
     inset 0 1px 2px rgba(0, 0, 0, .045),
     inset 0 0 0 1px rgba(255, 255, 255, .86),
     0 1px 0 rgba(255, 255, 255, .92);
-  --lg-blur-bar: blur(10px) saturate(185%);
+  --lg-blur-bar: blur(12px) saturate(180%);
   --lg-blur-popover: blur(9px) saturate(190%);
-  --lg-blur-panel-glass: blur(12px) saturate(180%);
+  --lg-blur-panel-glass: var(--lg-blur-bar);
   --lg-blur-dialog: blur(24px) saturate(155%);
   --portal-detail-footer-background: transparent;
   --theme-button-border: var(--lg-rim-outer);
@@ -414,6 +421,8 @@ html:root[data-portal-theme="liquid-glass"] {
   --lg-ease-spring: cubic-bezier(.22, 1, .36, 1);
   --lg-duration-fast: 160ms;
   --lg-duration-normal: 240ms;
+  --lg-lens-duration: 180ms;
+  --lg-switch-thumb: var(--lg-btn-glass-bg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -548,7 +557,7 @@ html:root[data-portal-theme="liquid-glass"] .portalSiteHeader::before {
   z-index: -1;
   border-radius: var(--lg-radius-pill);
   background: var(--header-bg);
-  box-shadow: var(--liquid-glass-edge), var(--shadow-soft);
+  box-shadow: var(--lg-shell-rim), var(--shadow-soft);
   pointer-events: none;
 }
 
@@ -617,32 +626,34 @@ html:root[data-portal-theme="liquid-glass"] body.portalBoardShell .portalModuleN
 }
 
 html:root[data-portal-theme="liquid-glass"] body.portalBoardShell .portalModuleNav[data-lg-droplet-ready="true"] .portalModuleLink.active > .portalModuleLinkLabel {
-  color: var(--accent-2);
+  color: var(--lg-blue-ink);
 }
 
-html:root[data-portal-theme="liquid-glass"] body.portalBoardShell .portalNavGlassDroplet {
+html:root[data-portal-theme="liquid-glass"] body.portalBoardShell .portalNavGlassDroplet,
+html:root[data-portal-theme="liquid-glass"] .portalDockGlassDroplet,
+html:root[data-portal-theme="liquid-glass"] [data-lg-track]:not(.portalAgentInbox)::before {
   /* Keep all lens paint inside the pill. An exterior shadow is cropped into
      a rectangle at the navigation scrollport's edge, especially in Safari.
      The stationary header supplies the backdrop beneath the moving lens. */
-  clip-path: inset(0 round var(--lg-radius-pill));
+  clip-path: inset(0 round var(--lg-drop-radius, var(--lg-radius-pill)));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   display: block;
   position: absolute;
-  top: var(--lg-drop-y, 5px);
+  top: 0;
   left: 0;
-  z-index: 2;
+  /* The highlights must not wash out the link label. */
+  z-index: 0;
   width: var(--lg-drop-w, 0px);
   height: var(--lg-drop-h, 28px);
-  border-radius: var(--lg-radius-pill);
+  border-radius: var(--lg-drop-radius, var(--lg-radius-pill));
   opacity: var(--lg-drop-opacity, 0);
   transform:
-    translate3d(var(--lg-drop-x, 0px), 0, 0)
+    translate3d(var(--lg-drop-x, 0px), var(--lg-drop-y, 5px), 0)
     scaleX(var(--lg-drop-sx, 1))
     scaleY(var(--lg-drop-sy, 1))
     skewX(var(--lg-drop-skew, 0deg));
   transform-origin: center center;
-  will-change: transform, width, opacity;
   pointer-events: none;
   background:
     radial-gradient(ellipse 68% 42% at var(--lg-drop-light, 50%) 8%, rgba(255, 255, 255, .90) 0%, rgba(255, 255, 255, .20) 58%, transparent 100%),
@@ -652,7 +663,8 @@ html:root[data-portal-theme="liquid-glass"] body.portalBoardShell .portalNavGlas
     inset 0 1.5px 1px rgba(255, 255, 255, 1),
     inset 0 -1.5px 2px rgba(24, 24, 27, .14),
     inset 0 0 0 1px rgba(24, 24, 27, .14);
-  transition: opacity 180ms ease;
+  background-color: rgba(221, 235, 255, .64);
+  transition: opacity var(--lg-lens-duration) ease;
 }
 
 html[data-portal-viewport="mobile"]:root[data-portal-theme="liquid-glass"] body.portalBoardShell .portalModuleLink {
@@ -737,10 +749,7 @@ html:root[data-portal-theme="liquid-glass"] .portalWorkbenchPageLayout > .portal
   background: var(--header-bg);
   /* Rails can sit flush against a clipped workspace. Keep the glass rim
      inside the pill so its shadow cannot become a rectangular backplate. */
-  box-shadow:
-    inset 0 0 0 1px var(--lg-frame-border),
-    inset 0 2px 2px var(--lg-specular-top),
-    inset 0 -2px 3px var(--lg-rim-shade);
+  box-shadow: var(--lg-shell-rim);
   color: var(--nav-text);
 }
 
@@ -976,7 +985,7 @@ html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStack:has(.homeNeste
 }
 
 html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStack:not(:has(.homeNestedWorkbench)) {
-  border: 1px solid var(--lg-frame-border);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--lg-card-bg);
   /* Keep depth inside the rounded rim: viewport clipping squares off outer shadows. */
@@ -992,11 +1001,7 @@ html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStack:not(:has(.home
   z-index: 20;
   border-radius: inherit;
   pointer-events: none;
-  box-shadow:
-    inset 0 2px 2px rgba(255, 255, 255, .96),
-    inset 2px 0 3px rgba(255, 255, 255, .64),
-    inset 0 -3px 5px var(--lg-rim-shade),
-    inset 0 0 0 1px var(--lg-rim-inner);
+  box-shadow: var(--lg-shell-rim);
 }
 
 html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStack :is(
@@ -1107,7 +1112,7 @@ html:root[data-portal-theme="liquid-glass"] .graphNavigationBar {
   border-color: transparent;
   border-radius: var(--lg-radius-pill);
   background: var(--header-bg);
-  box-shadow: var(--liquid-glass-edge), var(--shadow-soft);
+  box-shadow: var(--lg-shell-rim), var(--shadow-soft);
 }
 
 /* User account dropdown internals over translucent glass */
@@ -1426,30 +1431,28 @@ html:root[data-portal-theme="liquid-glass"] .portalButton:active:not(:disabled, 
 }
 
 html:root[data-portal-theme="liquid-glass"] .portalButton:is(.is-primary, [data-variant="primary"]) {
-  --portal-button-border: rgba(0, 0, 0, .38);
+  --portal-button-border: rgba(0, 76, 169, .42);
   --portal-button-color: var(--on-accent);
   background:
-    radial-gradient(ellipse 74% 46% at 50% 0%, rgba(255, 255, 255, .30) 0%, transparent 72%),
-    linear-gradient(180deg, #3e3f45 0%, #232428 54%, #1a1b1f 100%);
+    radial-gradient(ellipse 74% 36% at 50% 0%, rgba(255, 255, 255, .22), transparent 72%),
+    linear-gradient(180deg, var(--lg-blue), #0068db 42%, #005fc9);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, .38),
-    inset 0 -1px 1.5px rgba(0, 0, 0, .35),
-    inset 0 0 0 1px rgba(255, 255, 255, .14),
-    0 2px 6px rgba(0, 0, 0, .20),
-    0 5px 14px rgba(0, 0, 0, .12);
+    inset 0 1px 1px rgba(255, 255, 255, .40),
+    inset 0 -1px 1px rgba(0, 51, 136, .20),
+    0 2px 5px rgba(0, 84, 185, .18),
+    0 4px 12px rgba(0, 100, 216, .10);
 }
 
 html:root[data-portal-theme="liquid-glass"] .portalButton:is(.is-primary, [data-variant="primary"]):hover:not(:disabled, [aria-disabled="true"]) {
-  --portal-button-border: rgba(0, 0, 0, .52);
+  --portal-button-border: rgba(0, 63, 151, .48);
   background:
-    radial-gradient(ellipse 78% 48% at 50% 0%, rgba(255, 255, 255, .36) 0%, transparent 74%),
-    linear-gradient(180deg, #34353a 0%, #1b1c20 54%, #121316 100%);
+    radial-gradient(ellipse 78% 36% at 50% 0%, rgba(255, 255, 255, .26), transparent 74%),
+    linear-gradient(180deg, #0072ef, #005fc9 42%, var(--lg-blue-ink));
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, .44),
-    inset 0 -1px 1.5px rgba(0, 0, 0, .42),
-    inset 0 0 0 1px rgba(255, 255, 255, .18),
-    0 3px 10px rgba(0, 0, 0, .24),
-    0 8px 18px rgba(0, 0, 0, .15);
+    inset 0 1px 1px rgba(255, 255, 255, .46),
+    inset 0 -1px 1px rgba(0, 51, 136, .24),
+    0 3px 8px rgba(0, 84, 185, .22),
+    0 6px 16px rgba(0, 100, 216, .12);
 }
 
 html:root[data-portal-theme="liquid-glass"] .portalButton:is(.is-danger, [data-variant="danger"]) {
@@ -1873,7 +1876,7 @@ html:root[data-portal-theme="liquid-glass"] .portalAgentInbox::before {
   z-index: -1;
   border-radius: inherit;
   background: var(--modal-card-bg);
-  box-shadow: var(--liquid-glass-edge), var(--portal-shadow-popover);
+  box-shadow: var(--lg-shell-rim), var(--portal-shadow-popover);
   pointer-events: none;
 }
 
@@ -1971,11 +1974,15 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
     backdrop-filter: var(--lg-blur-panel-glass);
   }
 
+  /* One material across the site bar, rails and workbench. The highlight
+     follows the pointer on the site bar and rests in the same place elsewhere. */
+  html:root[data-portal-theme="liquid-glass"] .portalSiteHeader::before,
+  html:root[data-portal-theme="liquid-glass"] :is(.portalActivityRail, .portalWorkbenchPageLayout > .portalActivityRail, .graphNavigationBar),
   html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStack:not(:has(.homeNestedWorkbench)) {
     background:
-      radial-gradient(ellipse 66% 6px at 28% 0%, var(--lg-specular-top), transparent),
-      radial-gradient(ellipse 50% 4px at 76% 100%, var(--lg-specular-bottom), transparent),
-      var(--lg-surface-panel-glass);
+      radial-gradient(ellipse 42% 5px at var(--liquid-glass-light, 28%) 0%, var(--lg-specular-top), transparent),
+      radial-gradient(ellipse 38% 4px at 76% 100%, var(--lg-specular-bottom), transparent),
+      var(--lg-surface-bar);
   }
 
   /* A filtered ancestor prevents the overlaid composer from sampling the
@@ -1986,24 +1993,8 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
     backdrop-filter: var(--lg-blur-panel-glass);
   }
 
-  html:root[data-portal-theme="liquid-glass"] .portalSiteHeader::before {
-    background:
-      radial-gradient(ellipse 30% 4px at var(--liquid-glass-light, 28%) 0%, var(--lg-specular-top), transparent),
-      radial-gradient(ellipse 20% 3px at 76% 100%, var(--lg-specular-bottom), transparent),
-      var(--lg-surface-bar);
-    -webkit-backdrop-filter: var(--lg-blur-bar);
-    backdrop-filter: var(--liquid-glass-filter, blur(0px)) var(--lg-blur-bar);
-  }
-
-  html:root[data-portal-theme="liquid-glass"] :is(
-    .portalActivityRail,
-    .portalWorkbenchPageLayout > .portalActivityRail,
-    .graphNavigationBar
-  ) {
-    background:
-      radial-gradient(ellipse 76% 5px at 50% 0%, var(--lg-specular-top), transparent),
-      radial-gradient(ellipse 56% 4px at 50% 100%, var(--lg-specular-bottom), transparent),
-      var(--lg-surface-bar);
+  html:root[data-portal-theme="liquid-glass"] .portalSiteHeader::before,
+  html:root[data-portal-theme="liquid-glass"] :is(.portalActivityRail, .portalWorkbenchPageLayout > .portalActivityRail, .graphNavigationBar) {
     -webkit-backdrop-filter: var(--lg-blur-bar);
     backdrop-filter: var(--liquid-glass-filter, blur(0px)) var(--lg-blur-bar);
   }
@@ -2160,8 +2151,116 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
   }
 }
 
+/* Keep the lens behind the controls, including the tab close buttons.
+   The workbench and activity rail already position their own tracks. */
+html:root[data-portal-theme="liquid-glass"] [data-lg-track]:not(.portalAgentInbox) {
+  isolation: isolate;
+}
+
+html:root[data-portal-theme="liquid-glass"] [data-lg-track]:not(.portalWorkbenchTabs, .portalActivityRail, .portalAgentInbox) {
+  position: relative;
+}
+
+/* An always-visible strip is static by default. Anchor the lens to its own
+   scrollport without moving the floating or collapsed variants. */
+html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStage.show-single-tab-header .portalWorkbenchStack:not(.is-collapsed) > .portalWorkbenchTabs[data-lg-track] {
+  position: relative;
+  inset: auto;
+}
+
+html:root[data-portal-theme="liquid-glass"] .portalDockGlassDroplet,
+html:root[data-portal-theme="liquid-glass"] [data-lg-track]:not(.portalAgentInbox)::before {
+  content: "";
+  z-index: -1;
+}
+
+html:root[data-portal-theme="liquid-glass"] [data-lg-track]:is(.portalDocumentTabs, .portalWorkbenchTabs, .portalMenuRail) {
+  --lg-drop-radius: var(--lg-radius-item);
+}
+
+html:root[data-portal-theme="liquid-glass"] [data-lg-track] > :is(
+  .portalActivityRailView, .portalAgentInboxTrigger, .portalDocumentTab, .portalSecondaryNavItem, .nodeSettingsTab,
+  .portalSectionLink, .agent-status-tab, .portalButton.pulse-tab,
+  .portalSegmented > button, .portalVersionSelector > button
+):is(:enabled, :hover, .is-active, .active, .selected, [aria-current="page"], [aria-selected="true"], [aria-pressed="true"]) {
+  background: transparent;
+  box-shadow: none;
+}
+
+html:root[data-portal-theme="liquid-glass"] [data-lg-track] > :is(
+  .active, .is-active, button.selected, [aria-selected="true"], [aria-expanded="true"], [aria-current="page"], [aria-pressed="true"]
+),
+html:root[data-portal-theme="liquid-glass"] .pulse-tabs[data-lg-track] > .portalButton.pulse-tab:is(.active, [aria-selected="true"]) {
+  color: var(--lg-blue-ink);
+}
+
+html:root[data-portal-theme="liquid-glass"] .portalWorkbenchTabs[data-lg-track] .portalWorkbenchTab.is-active,
+html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStage.show-single-tab-header .portalWorkbenchStack:not(.is-collapsed) > .portalWorkbenchTabs[data-lg-track] .portalWorkbenchTab.is-active {
+  color: var(--lg-blue-ink);
+  box-shadow: none;
+}
+
+html:root[data-portal-theme="liquid-glass"] [data-lg-track] .portalSectionLink::after {
+  content: none;
+}
+
+/* Preserve native range handling and switch travel, including keyboard input. */
+html:root[data-portal-theme="liquid-glass"] input[type="range"] {
+  accent-color: var(--lg-blue);
+}
+
+html:root[data-portal-theme="liquid-glass"] input[type="range"]::-webkit-slider-thumb {
+  border-radius: 50%;
+  box-shadow: inset 0 2px 2px rgba(255, 255, 255, .58), 0 1px 3px rgba(0, 42, 100, .22);
+}
+
+html:root[data-portal-theme="liquid-glass"] input[type="range"]::-moz-range-thumb {
+  border: 1px solid var(--lg-frame-border);
+  background: var(--lg-switch-thumb);
+  box-shadow: inset 0 1px 1px white, 0 1px 3px rgba(0, 42, 100, .22);
+}
+
+html:root[data-portal-theme="liquid-glass"] .residentMenuToggle::before {
+  background:
+    radial-gradient(circle, white 0 5px, transparent 5.5px) 0 0 / 14px 14px no-repeat,
+    #9297a0;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .15);
+  transition: background-position var(--lg-lens-duration) var(--lg-ease-spring);
+}
+
+html:root[data-portal-theme="liquid-glass"] .residentMenuToggle[aria-checked="true"]::before {
+  background-position: 100% 0;
+  background-color: var(--lg-blue);
+}
+
+html:root[data-portal-theme="liquid-glass"] :is(.chatSessionSwitchTrack, .programComponentSwitchTrack, .tpSwitch),
+html:root[data-portal-theme="liquid-glass"] [data-management-view="schemes"] input[role="switch"] {
+  background: #9297a0;
+  border-color: transparent;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .15);
+}
+
+html:root[data-portal-theme="liquid-glass"] .chatSessionSwitch input:checked + .chatSessionSwitchTrack,
+html:root[data-portal-theme="liquid-glass"] .programComponentSwitch [aria-checked="true"] .programComponentSwitchTrack,
+html:root[data-portal-theme="liquid-glass"] [data-management-view="schemes"] input[role="switch"]:checked,
+html:root[data-portal-theme="liquid-glass"] .tpSwitch:checked {
+  background: var(--lg-blue);
+  border-color: var(--lg-blue);
+}
+
+html:root[data-portal-theme="liquid-glass"] :is(.chatSessionSwitchTrack, .programComponentSwitchTrack)::after,
+html:root[data-portal-theme="liquid-glass"] [data-management-view="schemes"] input[role="switch"]::before,
+html:root[data-portal-theme="liquid-glass"] .tpSwitch::before {
+  background: var(--lg-switch-thumb);
+  box-shadow: inset 0 1px 1px white, 0 1px 3px rgba(0, 0, 0, .24);
+  transition: transform var(--lg-lens-duration) var(--lg-ease-spring);
+}
+
 /* Tier 3: Accessibility & reduced transparency / high contrast fallbacks */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  html:root[data-portal-theme="liquid-glass"] {
+    --lg-switch-thumb: Canvas;
+  }
   html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar {
     background: #20252c;
     -webkit-backdrop-filter: none;
@@ -2424,6 +2523,7 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
 }
 
 /* Reduced motion respects PortalMotion and OS preference */
+html[data-portal-motion="reduced"][data-portal-theme="liquid-glass"] { --lg-lens-duration: 0ms; }
 html[data-portal-motion="reduced"][data-portal-theme="liquid-glass"] :is(
   .portalButton,
   .portalModuleLinkLabel,
@@ -2440,10 +2540,11 @@ html[data-portal-motion="reduced"][data-portal-theme="liquid-glass"] :is(
 
 html[data-portal-motion="reduced"][data-portal-theme="liquid-glass"] body.portalBoardShell .portalNavGlassDroplet {
   transition: none;
-  transform: translate3d(var(--lg-drop-x, 0px), 0, 0);
+  transform: translate3d(var(--lg-drop-x, 0px), var(--lg-drop-y, 5px), 0);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html:not([data-portal-motion="full"])[data-portal-theme="liquid-glass"] { --lg-lens-duration: 0ms; }
   html:not([data-portal-motion="full"])[data-portal-theme="liquid-glass"] :is(
     .portalButton,
     .portalModuleLinkLabel,
@@ -2460,7 +2561,7 @@ html[data-portal-motion="reduced"][data-portal-theme="liquid-glass"] body.portal
 
   html:not([data-portal-motion="full"])[data-portal-theme="liquid-glass"] body.portalBoardShell .portalNavGlassDroplet {
     transition: none;
-    transform: translate3d(var(--lg-drop-x, 0px), 0, 0);
+    transform: translate3d(var(--lg-drop-x, 0px), var(--lg-drop-y, 5px), 0);
   }
 }
 

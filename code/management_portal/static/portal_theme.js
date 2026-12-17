@@ -359,25 +359,16 @@
     };
   }
 
-  function attachNavGlassDroplet(header, reduceMotion, signal) {
-    let nav = null;
-    let droplet = null;
-    let navController = null;
-    let resizeObserver = null;
+  function createGlassMotion(droplet, reduceMotion) {
     let raf = 0;
     let lastTime = 0;
 
     let visible = false;
-    let initialized = false;
-    let pointer = null;
-    let keyboardFocus = false;
-    let navDragging = false;
-
     let curX = 0;
     let curY = 5;
     let curW = 0;
     let curH = 28;
-    let vx = 0;
+    let vx = 0, vy = 0;
 
     let targetX = 0;
     let targetY = 5;
@@ -391,24 +382,7 @@
 
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-    const measureLink = link => {
-      if (!nav || !link || !link.isConnected) return null;
-      const label = link.querySelector(":scope > .portalModuleLinkLabel") || link;
-      const navRect = nav.getBoundingClientRect();
-      const rect = label.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return null;
-      const padX = 2;
-      const padY = 1;
-      return {
-        x: rect.left - navRect.left + nav.scrollLeft - padX,
-        y: rect.top - navRect.top + nav.scrollTop - padY,
-        w: rect.width + padX * 2,
-        h: rect.height + padY * 2,
-      };
-    };
-
     const paint = (sx, sy, skew, light) => {
-      if (!droplet) return;
       droplet.style.setProperty("--lg-drop-x", `${curX.toFixed(2)}px`);
       droplet.style.setProperty("--lg-drop-y", `${curY.toFixed(2)}px`);
       droplet.style.setProperty("--lg-drop-w", `${Math.max(0, curW).toFixed(2)}px`);
@@ -430,43 +404,42 @@
 
     const step = now => {
       raf = 0;
-      if (!droplet || !droplet.isConnected) return;
+      if (!droplet.isConnected) return;
       if (isReducedMotion()) {
         curX = targetX;
         curY = targetY;
         curW = targetW;
         curH = targetH;
-        vx = 0;
+        vx = vy = 0;
         paint(1, 1, 0, 50);
         return;
       }
       const dt = lastTime ? clamp((now - lastTime) / 16.667, 0.35, 2.0) : 1;
       lastTime = now;
 
-      const prevX = curX;
+      const prevX = curX, prevY = curY;
       const followRate = 0.30;
       const stepAlpha = 1 - Math.exp(-followRate * dt);
       curX += (targetX - curX) * stepAlpha;
       curW += (targetW - curW) * stepAlpha;
-      curY += (targetY - curY) * Math.min(1, 0.42 * dt);
-      curH += (targetH - curH) * Math.min(1, 0.42 * dt);
+      curY += (targetY - curY) * stepAlpha;
+      curH += (targetH - curH) * stepAlpha;
 
-      const rawVx = (curX - prevX) / dt;
-      vx += (rawVx - vx) * Math.min(1, 0.48 * dt);
-      const speed = Math.min(Math.abs(vx), 40);
-      const stretch = Math.min(0.28, speed * 0.0085);
-      const sx = 1 + stretch;
-      const sy = 1 / Math.sqrt(sx);
-      const skew = clamp(-vx * 0.28, -9, 9);
-      const light = clamp(50 + vx * 1.6, 16, 84);
-
-      paint(sx, sy, skew, light);
+      const damping = Math.min(1, 0.48 * dt);
+      vx += ((curX - prevX) / dt - vx) * damping;
+      vy += ((curY - prevY) / dt - vy) * damping;
+      const vertical = Math.abs(vy) > Math.abs(vx);
+      const speed = vertical ? vy : vx;
+      const stretch = 1 + Math.min(0.28, Math.abs(speed) * 0.0085);
+      const squash = 1 / Math.sqrt(stretch);
+      const skew = vertical ? 0 : clamp(-vx * 0.28, -9, 9);
+      paint(vertical ? squash : stretch, vertical ? stretch : squash, skew, clamp(50 + speed * 1.6, 16, 84));
 
       const settled = Math.abs(targetX - curX) < 0.08
         && Math.abs(targetW - curW) < 0.08
         && Math.abs(targetY - curY) < 0.08
         && Math.abs(targetH - curH) < 0.08
-        && Math.abs(vx) < 0.06;
+        && Math.abs(vx) < 0.06 && Math.abs(vy) < 0.06;
       if (!settled) {
         raf = requestAnimationFrame(step);
       } else {
@@ -474,47 +447,67 @@
         curY = targetY;
         curW = targetW;
         curH = targetH;
-        vx = 0;
+        vx = vy = 0;
         paint(1, 1, 0, 50);
         lastTime = 0;
       }
     };
 
-    const wake = () => {
-      if (isReducedMotion()) {
+    const setTargetBox = (box, immediate) => {
+      if (!box) {
+        if (!visible) return;
+        visible = false;
         stopLoop();
-        curX = targetX;
-        curY = targetY;
-        curW = targetW;
-        curH = targetH;
-        vx = 0;
         paint(1, 1, 0, 50);
         return;
       }
-      if (!raf) raf = requestAnimationFrame(step);
-    };
-
-    const setTargetBox = (box, immediate) => {
-      if (!box) return;
+      const settledTarget = targetX === box.x && targetY === box.y && targetW === box.w && targetH === box.h;
+      if (visible && settledTarget && (!raf || (!immediate && !isReducedMotion()))) return;
       targetX = box.x;
       targetY = box.y;
       targetW = box.w;
       targetH = box.h;
-      if (!initialized || immediate || !visible || isReducedMotion()) {
+      if (!visible || immediate || isReducedMotion()) {
         curX = box.x;
         curY = box.y;
         curW = box.w;
         curH = box.h;
-        vx = 0;
-        initialized = true;
-      }
-      visible = true;
-      if (immediate || isReducedMotion()) {
+        vx = vy = 0;
+        visible = true;
         stopLoop();
         paint(1, 1, 0, 50);
-      } else {
-        wake();
+      } else if (!raf) {
+        raf = requestAnimationFrame(step);
       }
+    };
+
+    return { move: setTargetBox, stop: stopLoop };
+  }
+
+  function attachNavGlassDroplet(header, reduceMotion, signal) {
+    let nav = null;
+    let droplet = null;
+    let navController = null;
+    let resizeObserver = null;
+    let motion = null;
+    let pointer = null;
+    let keyboardFocus = false;
+    let navDragging = false;
+
+    const measureLink = link => {
+      if (!nav || !link || !link.isConnected) return null;
+      const label = link.querySelector(":scope > .portalModuleLinkLabel") || link;
+      const navRect = nav.getBoundingClientRect();
+      const rect = label.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) return null;
+      const padX = 2;
+      const padY = 1;
+      return {
+        x: rect.left - navRect.left + nav.scrollLeft - padX,
+        y: rect.top - navRect.top + nav.scrollTop - padY,
+        w: rect.width + padX * 2,
+        h: rect.height + padY * 2,
+      };
     };
 
     const syncRestingTarget = immediate => {
@@ -528,19 +521,12 @@
       const active = (hovered?.parentElement === nav ? hovered : null)
         || (focused?.parentElement === nav ? focused : null)
         || nav.querySelector(":scope > .portalModuleLink.active");
-      const box = active ? measureLink(active) : null;
-      if (box) {
-        setTargetBox(box, immediate);
-      } else {
-        visible = false;
-        initialized = false;
-        stopLoop();
-        paint(1, 1, 0, 50);
-      }
+      motion.move(active ? measureLink(active) : null, immediate);
     };
 
     const unmountNav = () => {
-      stopLoop();
+      motion?.stop();
+      motion = null;
       navController?.abort();
       navController = null;
       resizeObserver?.disconnect();
@@ -549,8 +535,6 @@
       droplet?.remove();
       droplet = null;
       nav = null;
-      visible = false;
-      initialized = false;
       pointer = null;
       keyboardFocus = false;
       navDragging = false;
@@ -566,6 +550,7 @@
       // Append at the end so portal_nav.js applyItemOrder(root.firstElementChild)
       // stays completely untouched.
       nav.append(droplet);
+      motion = createGlassMotion(droplet, reduceMotion);
       nav.dataset.lgDropletReady = "true";
 
       navController = new AbortController();
@@ -626,7 +611,7 @@
         if (document.hidden) resetInteraction();
       }, passiveOpts);
       nav.addEventListener("scroll", () => {
-        if (visible) syncRestingTarget(true);
+        syncRestingTarget(true);
       }, passiveOpts);
 
       if (window.ResizeObserver) {
@@ -668,8 +653,153 @@
     };
   }
 
+  // Use a pseudo-element for controls whose children are managed, reordered or
+  // counted by their owner. The lens follows the controls without touching them.
+  const glassTracks = [
+    ".portalActivityRail", ".portalWorkbenchTabs", ".portalDocumentTabs", ".portalAgentInbox",
+    ".portalSectionTabs", ".portalSecondaryNav", ".portalMenuRail",
+    ".portalSegmented", ".portalVersionSelector", ".pulse-tabs", ".agent-status-tabs",
+  ].join(", ");
+  const selectedItem = '.active, .is-active, .selected, [aria-selected="true"], [aria-current="page"], [aria-pressed="true"]';
+
+  function mountGlassTrack(track, reduceMotion) {
+    const controller = new AbortController();
+    const options = { signal: controller.signal, passive: true };
+    // The dock uses both pseudo-elements for its backdrop and flyout bridge.
+    const dock = track.matches(".portalAgentInbox");
+    const lens = dock ? document.createElement("span") : track;
+    if (dock) {
+      lens.className = "portalDockGlassDroplet";
+      lens.setAttribute("aria-hidden", "true");
+      track.append(lens);
+    }
+    const motion = createGlassMotion(lens, reduceMotion);
+    let pointer = null;
+    let items = [];
+    const itemAt = node => node instanceof Element
+      && items.find(item => item.contains(node) && !item.matches(':disabled, [aria-disabled="true"]'));
+    const sync = (immediate = false) => {
+      if (controller.signal.aborted || items.length < 2 || !track.isConnected) return;
+      const item = (pointer && itemAt(document.elementFromPoint(pointer.x, pointer.y)))
+        || (document.activeElement?.matches(":focus-visible") && itemAt(document.activeElement))
+        || items.find(node => dock ? node.getAttribute("aria-expanded") === "true"
+          : node.matches(selectedItem) || node.querySelector(":scope > .portalWorkbenchTab.is-active"));
+      const rect = item?.getBoundingClientRect();
+      if (!rect?.width || !rect.height) return motion.move(null, true);
+      const parent = track.getBoundingClientRect();
+      const inset = track.matches(".portalWorkbenchTabs, .portalSectionTabs, .portalDocumentTabs") ? 2 : 0;
+      motion.move({
+        x: rect.left - parent.left - track.clientLeft + track.scrollLeft + inset,
+        y: rect.top - parent.top - track.clientTop + track.scrollTop + inset,
+        w: rect.width - 2 * inset, h: rect.height - 2 * inset,
+      }, immediate);
+    };
+    const resize = window.ResizeObserver && new ResizeObserver(() => sync(true));
+    resize?.observe(track);
+    const refresh = () => {
+      const current = Array.from(track.children).filter(node => node.matches(
+        ".portalActivityRailView, .portalAgentInboxTrigger, .portalWorkbenchTabSlot, .portalDocumentTab, .portalSectionLink,"
+        + " .portalSecondaryNavItem, .nodeSettingsTab, .agent-status-tab, .pulse-tab,"
+        + " :is(.portalSegmented, .portalVersionSelector) > button"
+      ) && !node.hidden);
+      if (items.length !== current.length || current.some((node, i) => node !== items[i])) {
+        items.forEach(node => resize?.unobserve(node));
+        items = current;
+        items.forEach(node => resize?.observe(node));
+        track.toggleAttribute("data-lg-track", items.length >= 2);
+        if (items.length < 2) motion.move(null, true);
+      }
+      sync();
+    };
+    const changes = new MutationObserver(refresh);
+    if (dock) {
+      // Mailbox message updates inside the flyout do not affect the dock.
+      for (const trigger of track.querySelectorAll(":scope > .portalAgentInboxTrigger")) {
+        changes.observe(trigger, { attributes: true, attributeFilter: ["aria-expanded", "hidden"] });
+      }
+    } else {
+      changes.observe(track, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ["class", "aria-selected", "aria-current", "aria-pressed", "hidden", "disabled"] });
+    }
+    const follow = event => {
+      if (event.pointerType === "touch") return;
+      const item = itemAt(event.target);
+      if (dock && !item) return;
+      const sameItem = pointer?.item === item;
+      pointer = { x: event.clientX, y: event.clientY, item };
+      if (!sameItem) sync();
+    };
+    const reset = () => { pointer = null; sync(); };
+    track.addEventListener("pointerover", follow, options);
+    track.addEventListener("pointermove", follow, options);
+    track.addEventListener("dragover", follow, options);
+    track.addEventListener("pointerleave", reset, options);
+    track.addEventListener("pointercancel", reset, options);
+    track.addEventListener("dragend", reset, options);
+    track.addEventListener("dragleave", event => {
+      if (!(event.relatedTarget instanceof Node) || !track.contains(event.relatedTarget)) reset();
+    }, options);
+    track.addEventListener("focusin", reset, options);
+    track.addEventListener("focusout", () => queueMicrotask(() => sync()), options);
+    track.addEventListener("scroll", () => sync(true), options);
+    reduceMotion.addEventListener("change", () => sync(true), options);
+    refresh();
+    return () => {
+      controller.abort();
+      changes.disconnect();
+      resize?.disconnect();
+      motion.stop();
+      delete track.dataset.lgTrack;
+      if (dock) return lens.remove();
+      for (const name of ["x", "y", "w", "h", "sx", "sy", "light", "skew", "opacity"]) {
+        track.style.removeProperty("--lg-drop-" + name);
+      }
+    };
+  }
+
+  const transparencyQuery = "(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)";
+  let disposeTracks = null;
+  function syncGlassTracks(mode) {
+    if (mode !== "liquid-glass") {
+      disposeTracks?.();
+      disposeTracks = null;
+      return;
+    }
+    if (disposeTracks || !window.PortalUIPrimitives?.registerEnhancer) return;
+    const tracks = new Map();
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reducedTransparency = window.matchMedia(transparencyQuery);
+    let unregister;
+    const clear = () => {
+      unregister?.();
+      unregister = null;
+      tracks.forEach(dispose => dispose());
+      tracks.clear();
+    };
+    const update = () => {
+      if (reducedTransparency.matches) return clear();
+      unregister = window.PortalUIPrimitives.registerEnhancer({
+        id: "liquid-glass-tracks", selector: glassTracks,
+        enhance(track) {
+          if (!tracks.has(track)) tracks.set(track, mountGlassTrack(track, reduceMotion));
+        },
+        remove(track) {
+          tracks.get(track)?.();
+          tracks.delete(track);
+        },
+      });
+    };
+    update();
+    reducedTransparency.addEventListener("change", update);
+    disposeTracks = () => {
+      reducedTransparency.removeEventListener("change", update);
+      clear();
+    };
+  }
+
   let disposeGlass = null;
   function syncGlassOptics(mode) {
+    syncGlassTracks(mode);
     if (mode !== "liquid-glass") {
       disposeGlass?.();
       disposeGlass = null;
@@ -715,7 +845,7 @@
     // Chromium bends the live backdrop. Standard blur and reflections also
     // render in engines where the displacement is ignored.
     const svgElement = name => document.createElementNS("http://www.w3.org/2000/svg", name);
-    const reducedTransparency = window.matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)");
+    const reducedTransparency = window.matchMedia(transparencyQuery);
     const disposeRefraction = window.CSS?.supports("backdrop-filter", 'url("#portal-glass-filter")') && window.ResizeObserver
       ? attachGlassRefraction(svgElement, header, reducedTransparency, controller.signal)
       : null;
