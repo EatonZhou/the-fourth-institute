@@ -63,7 +63,7 @@ const rowTop = (view, target) => {
 };
 const viewOf = node => [...views.keys()].find(view => view.contains(node));
 w.Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
-  if (views.has(this)) return box(0, VIEWPORT);
+  if (views.has(this) || this.matches('.chatRoundViewport')) return box(0, VIEWPORT);
   const view = viewOf(this);
   const row = this.closest?.('.messageList > [data-message-key]');
   if (!view || !row) return box(0, 0);
