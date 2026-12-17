@@ -148,7 +148,7 @@ export default (() => {
     });
     const {
       applyResidentSidebarShortcuts, beginResidentSidebarMutation, endResidentSidebarMutation,
-      fetchResidentSidebarSnapshot, residentSidebarRefreshCoordinator, waitForResidentSidebarProjection,
+      residentSidebarRefreshCoordinator, waitForResidentSidebarProjection,
     } = PortalLineageWorkbenchSidebarSnapshot.createSidebarSnapshot({
       currentAgentChatPanel, refreshOpenResidentRegistrationOptions, renderAgentList: (...args) => renderAgentList(...args),
       residentService, state, subscribeResidentSidebar,
@@ -187,7 +187,7 @@ export default (() => {
       lineageSidebarRootByResidentId, projectFilterOptions, normalizedProjectDisplayFilter,
       syncAgentTools, setSearchOpen, setProjectFilter, setProjectDisplayFilter,
       residentSidebarPendingText, isPersonalAmaResident, lineageContainsPersonalAmaLeader,
-      fetchResidentSidebarSnapshot, applyResidentSidebarShortcuts,
+      applyResidentSidebarShortcuts,
       waitForResidentSidebarProjection, beginResidentSidebarMutation, endResidentSidebarMutation,
       renderRegisteredResidentItem, derivedResidentForSidebar, lineageSidebarResidentsForItem,
       knownUsers, renderAgentList,

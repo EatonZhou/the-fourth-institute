@@ -1638,13 +1638,12 @@ def _portable_context_execution(
         return prompt_job
     snapshot = execution_port.delivery_context_snapshot(
         resident_id, message_id=str(job.get("user_message_id") or ""),
-        binding_id=binding_id,
+        binding_id=binding_id, references_only=True,
     )
     if snapshot["segments"]:
         prompt_job["fork_context_input"] = {
             "schema": "tfi.provider-context-seed",
-            "segments": [{"segment_id": item["segment_id"], "provider_turn_id": item.get("provider_turn_id", "")}
-                         for item in snapshot["segments"]],
+            "segments": snapshot["segments"],
             "prompt": prompt_job["actual_sent_prompt"],
         }
     return prompt_job

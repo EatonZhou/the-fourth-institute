@@ -4,13 +4,13 @@ import time
 
 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 
-from .family import facade as family_facade; from .resident import backend as resident_backend, catalog as resident_catalog, input_queue_domain as resident_input_queue_domain
+from .family import facade as family_facade, low_quota
+from .resident import backend as resident_backend, catalog as resident_catalog, input_queue_domain as resident_input_queue_domain
 from .resident import record_domain as resident_record_domain, session_credits as resident_session_credits
-from .family import low_quota
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
 from .resident.intake_reason import should_switch_closed_account
-from .resident.quota_account_routes import _observed_intake, _resident_quota_account_resolver
+from .resident.quota_account_routes import _observed_intake, _resident_quota_account_resolver, observation_deadline
 
 
 def _needs_change(record, target):
@@ -24,81 +24,163 @@ def _needs_change(record, target):
 PAGE_SIZE = 128
 
 
-def _candidate_page(catalog, low, after):
-    # A bound Session takes precedence over the configured account. Ask its
-    # owner for the reverse lookup even when the configured route differs.
-    routes = {(a["provider"], a["backend_route_id"]) for a in low}
-    bound = execution_port.sessions().resident_bindings_on_routes(routes, after=after, limit=PAGE_SIZE) if routes else []
-    providers = [a["provider"] for a in low]
-    route_ids = [a["backend_route_id"] for a in low]
-    with catalog.state_store.database.read() as connection:
-        configured = connection.execute(
-            "SELECT r.resident_id FROM residents r "
-            "WHERE r.registration_state='ready' AND r.resident_id > %s AND ("
-            "(r.execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
-            "(SELECT 1 FROM family_residents m WHERE m.resident_id=r.resident_id AND m.role<>'facade')) OR "
-            "r.intake_transition_id LIKE 'quota:%%' OR (r.intake_open AND EXISTS ("
-            "SELECT 1 FROM unnest(%s::text[],%s::text[]) AS target(provider,route_id) "
-            "WHERE (r.backend=target.provider AND "
-            "(COALESCE(r.backend_route_id,'')='' OR r.backend_route_id=target.route_id)) "
-            "OR (r.backend='provider_api' AND r.backend_route_id=target.provider)))) "
-            "ORDER BY r.resident_id LIMIT %s", (after, providers, route_ids, PAGE_SIZE),
-        ).fetchall()
-    return sorted(set(bound).union(row["resident_id"] for row in configured))[:PAGE_SIZE]
+def _accounts():
+    try:
+        return execution_port.service().accounts()["accounts"]
+    except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError) as error:
+        logging.getLogger(__name__).warning("Account observations unavailable: %s", type(error).__name__)
+        return []
+
+
+def _facts(accounts, now):
+    # Dispatch counts and monitor progress are unrelated to quota transitions.
+    return {a["account_id"]: (
+        _observed_intake(a, now), (a.get("quota_reserve") or {}).get("used_up"),
+        a["provider"], a["backend_route_id"], a.get("quota_reserve"), a.get("status"),
+        a.get("enabled"), a.get("login_state"), a.get("selection_catalog"), a.get("rate_limits"),
+    ) for a in accounts}
+
+
+def _candidate_pages(catalog, facts, previous, after, exclude):
+    # Only a newly applicable Close can affect ordinary open Residents. A
+    # change in a fallback account can also unblock an existing migration.
+    changed = {aid for aid in facts if previous is None or previous.get(aid) != facts[aid]}
+    if previous is not None and not changed and previous.keys() == facts.keys():
+        return
+    low = {(facts[aid][2], facts[aid][3]) for aid in changed
+           if facts[aid][0] == "closed" and
+           (previous is None or previous.get(aid, ())[:4] != facts[aid][:4])}
+    providers = sorted({provider for provider, _ in low})
+    sources = {(facts[aid][2], facts[aid][3]) for aid in changed}
+    source_providers = sorted({provider for provider, _ in sources})
+    ids, bindings = [], {}
+    while True:
+        # Start from live identities, never from historical Provider sessions.
+        # The actual binding may override a different configured route.
+        with catalog.state_store.database.read() as connection:
+            rows = connection.execute(
+                "SELECT r.resident_id, r.backend, r.backend_route_id, "
+                "r.intake_transition_id LIKE 'quota:%%' AS quota_closed, "
+                "r.automatic FROM (SELECT resident_id,backend,backend_route_id,intake_open,intake_transition_id, "
+                "execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
+                "(SELECT 1 FROM family_residents m WHERE m.resident_id=s.resident_id AND m.role<>'facade') AS automatic "
+                "FROM residents s WHERE registration_state='ready' AND resident_id > %s) r WHERE ("
+                "r.intake_transition_id LIKE 'quota:%%' OR "
+                "(r.intake_open AND (r.backend=ANY(%s) OR (r.backend='provider_api' AND r.backend_route_id=ANY(%s)))) OR "
+                "(r.automatic AND (r.backend=ANY(%s) OR (r.backend='provider_api' AND r.backend_route_id=ANY(%s))))) "
+                "ORDER BY r.resident_id LIMIT %s",
+                (after, providers, providers, source_providers, source_providers, PAGE_SIZE),
+            ).fetchall()
+        if not rows:
+            break
+        rows = [dict(row) for row in rows]
+        after = rows[-1]["resident_id"]
+        batch = resident_backend.session_routes_for_bindings(
+            resident_backend.execution_binding_id(row) for row in rows if row["resident_id"] not in exclude)
+        for row in rows:
+            rid = row["resident_id"]
+            if rid in exclude:
+                continue
+            key = resident_backend.execution_binding_id(row)
+            binding = batch.get(key, {})
+            provider = resident_backend.execution_provider(row)
+            route = resident_backend.execution_account_route(row, binding)
+            if not (row["quota_closed"] or not route or (provider, route) in low
+                    or row["automatic"] and (provider, route) in sources):
+                continue
+            ids.append(rid)
+            bindings[key] = binding
+            if len(ids) == PAGE_SIZE:
+                yield ids, bindings
+                ids, bindings = [], {}
+        if len(rows) < PAGE_SIZE:
+            break
+    if ids:
+        yield ids, bindings
 
 
 class QuotaIntakeObserver:
     def watch(self, stop, owns):
-        """Resample after subscription, takeover and relevant committed changes."""
+        """Subscribe before sampling. Rebuild after reconnect or ownership loss."""
         from management_common.portal.database import _database_schema
         from management_common.state.notifications import CHANNEL, subscribe
         from psycopg import OperationalError
         database = resident_catalog.get_catalog().state_store.database
-        watched = {(_database_schema(schema), domain) for schema, domain in (
-            ("execution_accounts", "account_catalog"), ("model_apis", "account_catalog"),
+        catalog = {(_database_schema(schema), "account_catalog") for schema in ("execution_accounts", "model_apis")}
+        observed = {(_database_schema(schema), domain) for schema, domain in (
             ("execution_accounts", "account_status"), ("execution_account_observations", "account_quota"),
-            ("execution_runtime", "account_quota"), ("agent", "chat_route"))}
+            ("execution_runtime", "account_quota"))}
+        route = (_database_schema("agent"), "chat_route")
+        resident = {(database.schema, domain) for domain in ("resident", "resident_session", "input_status")}
         while not stop.is_set():
             try:
                 with subscribe(database.dsn, CHANNEL) as subscription:
-                    pending = True
-                    changed_residents = set()
+                    previous = None
+                    deadline = None
+                    dirty = False
+                    residents, sessions = set(), set()
                     while not stop.is_set():
                         if not owns():
-                            pending = True
-                        elif pending:
-                            changed_residents.clear()
-                            after = reconcile_quota_intake()
-                            while after and owns() and not stop.is_set():
-                                after = reconcile_quota_intake(after)
-                            pending = bool(after)
-                        elif changed_residents:
-                            reconcile_quota_intake(resident_ids=sorted(changed_residents))
-                            changed_residents.clear()
+                            previous = None
+                        elif previous is None or dirty or residents or sessions or (deadline and time.time() >= deadline):
+                            if previous is not None and sessions:
+                                residents.update(execution_port.sessions().resident_ids_for_sessions(sessions))
+                            accounts = _accounts()
+                            now = time.time()
+                            facts = _facts(accounts, now)
+                            deadline = min((t for a in accounts if (t := observation_deadline(a, now))), default=None)
+                            previous = _reconcile(accounts, facts, previous, residents if previous is not None else set(),
+                                                  active=lambda: not stop.is_set() and owns())
+                        dirty = False
+                        residents.clear()
+                        sessions.clear()
                         for event in subscription.notifies(timeout=1, stop_after=1024):
                             parts = event.payload.split(":", 2)
                             if len(parts) != 3:
                                 continue
-                            if tuple(parts[:2]) in watched:
-                                pending = True
-                            elif parts[:2] == [database.schema, "resident"]:
-                                key = parts[2].split(":", 1)[0]
-                                if key == "*":
-                                    pending = True
-                                elif key:
-                                    changed_residents.add(key)
+                            source, key = tuple(parts[:2]), parts[2].split(":", 1)[0]
+                            if source in catalog or (key == "*" and (source in observed or source in resident or source == route)):
+                                previous = None
+                            elif source in observed:
+                                dirty = True
+                            elif source == route and key:
+                                sessions.add(key)
+                            elif source in resident and key:
+                                residents.add(key)
             except (OperationalError, OSError, RuntimeError, ValueError):
                 logging.getLogger(__name__).exception("Quota subscription interrupted")
                 stop.wait(1)
 
 
+def _reconcile(accounts, facts, previous, residents, *, active):
+    catalog = resident_catalog.get_catalog()
+    targets = sorted(residents)
+    for offset in range(0, len(targets), PAGE_SIZE):
+        if not active():
+            return None
+        _apply_page(catalog, accounts, targets[offset:offset + PAGE_SIZE])
+    for ids, bindings in _candidate_pages(catalog, facts, previous, "", residents):
+        if not active():
+            return None
+        _apply_page(catalog, accounts, ids, bindings)
+    return facts
+
+
 def reconcile_quota_intake(after="", *, resident_ids=None):
-    """Reconcile a keyset page from the current quota measurements and bindings."""
-    try:
-        accounts = execution_port.service().accounts()["accounts"]
-    except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError) as error:
-        logging.getLogger(__name__).warning("Account observations unavailable: %s", type(error).__name__)
-        accounts = []
+    """Reconcile one explicit batch or keyset page from committed observations."""
+    catalog = resident_catalog.get_catalog()
+    accounts = _accounts()
+    if resident_ids is None:
+        pages = _candidate_pages(catalog, _facts(accounts, time.time()), None, after, set())
+        ids, bindings = next(pages, ([], {}))
+    else:
+        ids, bindings = resident_ids, None
+    if ids:
+        _apply_page(catalog, accounts, ids, bindings)
+    return ids[-1] if len(ids) == PAGE_SIZE else ""
+
+
+def _apply_page(catalog, accounts, ids, bindings=None):
     by_id = {account["account_id"]: account for account in accounts}
     providers = {account["provider"] for account in accounts}
     resolver = _resident_quota_account_resolver(accounts)
@@ -108,16 +190,14 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
             return resolver(record, binding)
         return ""
 
-    now = time.time()
-    low = [a for a in accounts if _observed_intake(a, now) == "closed"]
-    catalog = resident_catalog.get_catalog()
-    ids = _candidate_page(catalog, low, after) if resident_ids is None else resident_ids
-    # A quota notification can arrive before the display projection invalidates.
-    # Admission decisions use committed settings for the entire page.
-    with catalog.state_store.database.snapshot():
+    database = catalog.state_store.database
+    # Admission decisions use committed settings, not the display projection.
+    with database.snapshot():
         records = catalog.get_identity_records(ids)
-    bindings = resident_backend.session_routes_for_bindings(
-        resident_backend.execution_binding_id(r) for r in records)
+    if bindings is None:
+        bindings = resident_backend.session_routes_for_bindings(
+            resident_backend.execution_binding_id(r) for r in records)
+    notices = []
     with family_facade.membership_projection(r["resident_id"] for r in records):
         for record in records:
             if not resident_catalog.registration_ready(record):
@@ -135,13 +215,10 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
             if released:
                 target = "open"
             if record.get("family"):
-                try:
-                    low_quota.observe(catalog.state_store.database, record, account, accounts, closed=target == "closed")
-                except Exception:
-                    logging.getLogger(__name__).exception("Quota notice failed for %s", record["resident_id"])
+                notices.append((record, account, target == "closed"))
             if str(record.get("intake_transition_id") or "").startswith("quota:rejected:"):
                 from .resident.quota_rejection import wake_on_observation
-                wake_on_observation(catalog.state_store.database, record)
+                wake_on_observation(database, record)
                 continue
             if _needs_change(record, target):
                 if _apply(record, target, account_id, account, resolve, binding, released=released):
@@ -151,7 +228,11 @@ def reconcile_quota_intake(after="", *, resident_ids=None):
                     _migrate_closed(catalog, record, record["execution_settings"], account, accounts)
                 except Exception:
                     logging.getLogger(__name__).exception("Quota close migration deferred for %s", record["resident_id"])
-    return ids[-1] if len(ids) == PAGE_SIZE else ""
+    if notices:
+        try:
+            low_quota.observe(database, notices, accounts)
+        except Exception:
+            logging.getLogger(__name__).exception("Quota notice batch failed")
 
 
 def _migrate_closed(catalog, record, settings, account, accounts):

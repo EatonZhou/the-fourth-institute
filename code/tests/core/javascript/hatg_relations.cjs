@@ -94,7 +94,7 @@ function harness(initial = lineage()) {
     selected: [], seeds: [], modes: [], candidateForks: [], locations: [], commits: [], workspaceReads: [],
     selectionPatched: true, unreadable: new Set(), pendingReads: null};
   const state = h.state = {
-    lineage: plain(initial), lineages: [{lineage_id: LINEAGE}], localVersion: 0,
+    lineage: plain(initial), localVersion: 0,
     handoffMode: false, handoffSourceId: '', handoffTargetId: '', handoffPreset: 'direct',
     editingEdgeId: '', selectedEdgeId: '', selectedNodeId: '', selectedSeedId: '', selectedProgramObjectId: '',
     graphRelationFilter: 'context', graphViewMode: 'context', programMutationInFlight: false,
@@ -115,6 +115,7 @@ function harness(initial = lineage()) {
   });
   let ids = 0;
   h.relations = createHatgModule(window.PortalHatgRelations, 'createRelations', {
+    lineageAllows: id => id === LINEAGE ? h.allows : undefined,
     state, esc, $id: id => window.document.getElementById(id),
     clone: plain, compactText: value => String(value ?? ''), formatBytes: value => `${value} B`, uid: prefix => `${prefix}_${++ids}`,
     nodeById: model.nodeById, displayNodeById: model.displayNodeById, edgeById: model.edgeById,
@@ -263,7 +264,7 @@ test('invalid items and a missing permission are reported before any instruction
   }
   const denied = harness();
   await openNewHandoff(denied);
-  denied.state.lineages[0].allows = {CreateWorkspaceHandoff: false};
+  denied.allows = {CreateWorkspaceHandoff: false};
   await denied.submit();
   assert.deepEqual(denied.toasts.at(-1), ['warning', '你没有在这个 Lineage 中创建 Handoff 的权限。']);
   assert.deepEqual(denied.server.calls, []);

@@ -40,12 +40,12 @@ const { HATG_PANEL_STYLES } = require('./hatg_panel_styles.cjs');
         PortalI18n.apply(language);
         window.calls = [];
         window.userReads = 0;
-        window.PortalLineageCatalogs = { users() { userReads++; throw new Error('Unexpected User directory read'); } };
+        window.PortalLineageCatalogs = { projectCatalog: async () => ({projects: []}), users() { userReads++; throw new Error('Unexpected User directory read'); } };
         const modal = document.getElementById('lineageModal');
         const controller = PortalUI.createDialogController({ modal, openClass: 'portalDialogOpen',
           bodyClass: 'agentLineageModalOpen', onOpen: () => { modal.hidden = false; },
           onClose: () => { modal.hidden = true; } });
-        const state = { projects: [{ id: 'project_fixture', name: 'Fixture project' }], lineages: [], localVersion: 0,
+        const state = { localVersion: 0,
           lineage: { lineage_id: 'lineage_123456789abc', project_id: 'project_fixture', revision: 4,
             title: 'Existing graph', nodes: [{ id: 'resident_123456789abc', title: 'Leader' }],
             leader_resident_id: 'resident_123456789abc', run_as_principal: { kind: 'user', id: 'legacy-user' } } };
@@ -64,7 +64,7 @@ const { HATG_PANEL_STYLES } = require('./hatg_panel_styles.cjs');
           clone: structuredClone, esc: PortalUIPrimitives.escapeHtml,
           openModal: () => controller.open(), closeModal: () => controller.close(),
           setBusy: (button, busy) => { button.disabled = busy; }, toast() {},
-          selectLineage: async () => {}, openNodeModal() {}, updateLineageSummary() {}, renderLineageSurface() {} });
+          selectLineage: async () => {}, openNodeModal() {}, renderLineageSurface() {} });
         const dialogs = owner.createLineageDialogs(dependencies);
         document.getElementById('lineageForm').addEventListener('submit', dialogs.submitLineageForm);
         window.openCreate = () => dialogs.openCreateLineageModal('project_fixture');

@@ -18,6 +18,7 @@ from .content_payload import resolved_media_type
 from .contracts import normalize_resolution
 from .file_references import FILE_REFERENCE_KEYS, file_reference_address, file_reference_for
 from .providers import folder_files
+from .service_index import RESOLVER_RECORD_TYPES
 from . import upload_files
 
 if TYPE_CHECKING:
@@ -278,9 +279,10 @@ def reference(
     if resolved.get("exists") is False:
         raise KeyError(parsed.value)
 
-    if parsed.resource_type in COLLABORATION_TYPES and (not parsed.suffix or parsed.suffix[0] == "file"):
-        # Folder resolution carries the same authorized root as a direct
-        # lookup. Other suffixes may instead describe a nested object.
+    if (not parsed.suffix and parsed.resource_type in RESOLVER_RECORD_TYPES) or (
+        parsed.resource_type in COLLABORATION_TYPES and (not parsed.suffix or parsed.suffix[0] == "file")
+    ):
+        # These resolutions already carry the authorized root returned by get().
         indexed = resolved["record"]
     else:
         try:
@@ -389,16 +391,15 @@ def _reference_text(
 
 def _content_editable(service: "ResourceService", parsed: ResourceAddress, actor: str) -> bool:
     """Whether the actor may save the content: the type takes content updates and the actor may change it."""
-    type_capabilities = service.capabilities(parsed.resource_type)
-    content_editable = bool(type_capabilities.get("content_updatable"))
-    if content_editable:
-        try:
-            service._identity.validate(parsed.root_id, parsed.resource_type)
-            service._mutation_providers.provider_for(parsed.resource_type)
-            service._require_mutation_actor(actor)
-        except (KeyError, PermissionError):
-            content_editable = False
-    return content_editable
+    service._ensure_mutation_providers(parsed.resource_type)
+    if not service._mutation_providers.content_updatable(parsed.resource_type):
+        return False
+    try:
+        service._identity.validate(parsed.root_id, parsed.resource_type)
+        service._require_mutation_actor(actor)
+    except (KeyError, PermissionError):
+        return False
+    return True
 
 
 def _reference_version(

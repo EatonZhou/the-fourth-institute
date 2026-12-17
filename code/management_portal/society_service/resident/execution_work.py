@@ -1002,7 +1002,7 @@ def advance_execution_event_cursor(
     
     execution_id: str,
     sequence: int,
-) -> None:
+) -> Any:
     """Checkpoint consumed events with one forward-only conditional UPDATE.
 
     This changes recovery bookkeeping only: it must not materialize inputs,
@@ -1012,7 +1012,7 @@ def advance_execution_event_cursor(
     next_cursor = max(0, int(sequence or 0))
     if not next_cursor:
         return
-    get_lineage_data_store().advance_resident_execution_cursor(
+    return get_lineage_data_store().advance_resident_execution_cursor(
         resident_lineage.resident_id(record), execution_id, next_cursor,
     )
 

@@ -76,6 +76,21 @@ def _resident_quota_account_resolver(
 
 
 
+def observation_deadline(account, now):
+    """Re-read time-sensitive thresholds and credits even if the feed goes quiet."""
+    quota = account.get("quota_reserve") or {}
+    observed = quota.get("observed_at")
+    if not finite_number(observed) or not quota.get("fresh"):
+        return None
+    age = quota.get("max_age_seconds") or MAX_SAMPLE_AGE_SECONDS
+    deadlines = [observed + age, quota.get("valid_until")]
+    if quota.get("credits_active"):
+        credits = (quota.get("credits") or {}).get("observed_at")
+        if finite_number(credits):
+            deadlines.append(credits + age)
+    return min((value for value in deadlines if finite_number(value) and value > now), default=None)
+
+
 def _observed_intake(account, now):
     if not account:
         return "open"  # No observation can sustain our automatic Close.

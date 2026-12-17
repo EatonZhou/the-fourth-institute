@@ -145,7 +145,7 @@ function dutyDetailsPanel({hydrated = true, displayed = true, delayed = false} =
   const ready = delayed ? new Promise(resolve => {release = resolve;}) : Promise.resolve();
   const state = {lineage: displayed ? {lineage_id: lineageId} : null, detailSeq: 0};
   const context = vm.createContext({
-    state, lineageCatalogHydrated: hydrated,
+    state, panelInitialized: hydrated,
     currentNode: () => null, resumeDisplayedLineage: noop, nodeResidentId: node => node.id,
     revealSelectedGraphNode: async () => {},
     selectProgramObject: async id => {await ready; selections.push(id);},
@@ -182,7 +182,7 @@ test('duty details survive initial loading and ignore a superseded request', asy
   await panel.set({lineageId, programItemId: familyId, functionBlockTab: 'objects'});
   assert.deepEqual(panel.menus, []);
   assert.equal(panel.target().functionBlockTab, 'objects');
-  panel.context.lineageCatalogHydrated = true;
+  panel.context.panelInitialized = true;
   const opened = panel.set(panel.target());
   await panel.set({lineageId, programItemId: ''});
   panel.release();
@@ -240,9 +240,11 @@ test('unavailable Chat removes only its stale URL target and retains the explici
     readLineageUiState: () => saved,
     writeLineageUiState: patch => { saved = {...saved, ...patch}; },
   });
+  const {findWorkbenchFunction} = require('./lineage_workbench_modules.cjs');
+  vm.runInContext(findWorkbenchFunction('clearUnavailableHatgResident').source, context);
   vm.runInContext(owner(source, 'onLineagePanelBinding'), context);
   const workbench = {
-    getState: () => ({hidden: [...layout.hidden]}),getPanel: () => ({target: () => ({resident_id: residentId})})};
+    getPanel: () => ({target: () => ({resident_id: residentId})})};
   context.onLineagePanelBinding({event: 'binding-unavailable', sourcePanelId: 'chat'}, workbench);
   assert.equal(location.searchParams.get('lineage'), lineageId);
   assert.equal(location.searchParams.has('resident'), false);
@@ -297,15 +299,15 @@ test('failed primitive prerequisite reaches the retry boundary and can initializ
     mountTemplates: noop, setSyncStatus: value => statuses.push(value), toast: noop,
     $id: () => null, bindModals: () => { bound++; }, bindActions: noop,
     initHatgGraph: noop, renderLineageSurface: noop, panelHost: {hatgComponentRoot: {}},
-    loadLineagePageData: async () => {}, state: {}, lineageCatalogHydrated: false,
+    state: {}, panelInitialized: false,
   });
   context.PortalLineageProgram = context.window.PortalLineageProgram;
   vm.runInContext(owner(hatgSource, 'init'), context);
   await assert.rejects(context.init(), error => error === failure);
-  assert.equal(context.lineageCatalogHydrated, false);
+  assert.equal(context.panelInitialized, false);
   assert.equal(bound, 0, 'failed prerequisite does not partially bind the surface');
   fail = false;
   await context.init();
-  assert.equal(context.lineageCatalogHydrated, true);
+  assert.equal(context.panelInitialized, true);
   assert.equal(bound, 1);
 });

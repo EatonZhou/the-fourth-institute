@@ -97,13 +97,15 @@ def agent_context_snapshot(agent_id: str, **kwargs: Any) -> dict[str, Any]:
     return _read_agent_context("agent_context_snapshot", agent_id, **kwargs)
 
 
-def delivery_context_snapshot(agent_id: str, *, message_id: str, binding_id: str = "") -> dict[str, Any]:
+def delivery_context_snapshot(
+    agent_id: str, *, message_id: str, binding_id: str = "", references_only: bool = False,
+) -> dict[str, Any]:
     from .resident.conversation_stream import get_repository
 
     # Mailbox acceptance precedes trace placement on first delivery.
     waiting = bool(message_id and get_repository().waiting(agent_id, message_id))
     return _read_agent_context("delivery_context_snapshot", agent_id, message_id=message_id,
-                               binding_id=binding_id, mailbox_pending=waiting)
+                               binding_id=binding_id, mailbox_pending=waiting, references_only=references_only)
 
 
 def prepare_context_preservation(agent_id: str, **kwargs: Any) -> dict[str, Any]:

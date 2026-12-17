@@ -3,8 +3,6 @@
 """
 from __future__ import annotations
 
-from management_portal.features.notice_board.store import NoticeState
-
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,6 +10,7 @@ import pytest
 
 from management_portal.features.notice_board import backend as notice_board_backend
 from management_portal.features.notice_board.backend import NoticeBoardBackend
+from management_portal.features.notice_board.store import database
 
 
 @pytest.fixture(autouse=True)
@@ -204,9 +203,8 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
         assert listed["categories"] == list(notice_board_backend.NOTICE_BOARD_CATEGORIES)
         assert listed["posts"][0]["category_label"] == "需求"
 
-        record = NoticeState("posts").read({})
-        record["posts"][0].pop("category")
-        NoticeState("posts").replace(record)
+        with database().transaction() as conn:
+            conn.execute("UPDATE posts SET category=NULL WHERE post_id=%s", (created["post"]["post_id"],))
         legacy = NoticeBoardBackend().list_posts("reader")["posts"][0]
         assert legacy["category"] == "other"
         assert legacy["category_label"] == "其他"
@@ -243,10 +241,10 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
     with subtests.test(contract='test_notice_board_existing_history_becomes_the_unread_baseline'), isolated_portal_case() as case_path:
         tmp_path = case_path
         post_id = "notice_0123456789abcdef"
-        NoticeState("posts").replace({'schema': notice_board_backend.NOTICE_BOARD_SCHEMA, 'posts': [{'post_id': post_id, 'title': 'Existing post', 'content': 'Existing content', 'author': 'alice', 'created_at': '2026-08-01T10:00:00+08:00', 'updated_at': '2026-08-01T10:00:00+08:00', 'replies': []}]})
-        from management_portal.features.notice_board.store import database
         with database().transaction() as conn:
-            conn.execute('UPDATE posts SET read_baseline=1 WHERE post_id=%s', (post_id,))
+            conn.execute("""INSERT INTO posts(post_id,title,content,author,created_at,updated_at,read_baseline)
+                            VALUES (%s,'Existing post','Existing content','alice',
+                                    '2026-08-01T10:00:00+08:00','2026-08-01T10:00:00+08:00',1)""", (post_id,))
         backend = NoticeBoardBackend()
 
         assert backend.list_posts("bob")["unread_count"] == 0
@@ -332,12 +330,6 @@ def test_stale_posts_fold_while_pinned_and_featured_posts_remain_visible(
     assert listed["featured_count"] == 1
     assert listed["stale_after_days"] == 30
 
-    stored_post = next(
-        post
-        for post in NoticeState("posts").read({})["posts"]
-        if post["post_id"] == featured["post"]["post_id"]
-    )
-    assert stored_post["featured"] is True
     reloaded = NoticeBoardBackend(stale_after_days=30)
     assert reloaded.get_post("reader", featured["post"]["post_id"])["post"][
         "featured"
@@ -459,3 +451,78 @@ def test_post_instructions_compare_the_token_in_the_write_transaction(tmp_path: 
     with pytest.raises(InstructionError) as raised:
         call(notice_board_web_isa.create_reply, current, content="mine too")
     assert raised.value.details["current_version"] == current + 1
+
+
+def test_summary_and_receipt_skip_bodies_and_edit_only_reads_the_target(monkeypatch):
+    """Measure rows returned by Postgres, including reads hidden behind tool dispatch."""
+    from types import SimpleNamespace
+
+    from management_common.postgres.database import PostgresConnection
+    from management_portal.features.notice_board import web_isa
+
+    board = NoticeBoardBackend()
+    monkeypatch.setattr(web_isa, "_board", lambda: board)
+    target = board.create_post("alice", "One", "Keep me", "bug")["post"]["post_id"]
+    board.add_reply("alice", target, "Target reply")
+    other = board.create_post("alice", "Two", "Other")["post"]["post_id"]
+    board.add_reply("alice", other, "Extra reply")
+    with database().transaction() as conn:
+        conn.execute("UPDATE posts SET category=NULL,notification_revision=NULL,mentions=NULL WHERE post_id=%s",
+                     (other,))
+
+    bodies = []
+    execute = PostgresConnection.execute
+
+    def measure(self, *args, **kwargs):
+        result = execute(self, *args, **kwargs)
+        fields = {column.name for column in result.description or ()}
+        if "content" in fields and fields.intersection({"post_id", "reply_id"}):
+            bodies.append(result.rowcount)
+        return result
+
+    monkeypatch.setattr(PostgresConnection, "execute", measure)
+    inv = SimpleNamespace(caller="reader", argument={"post_id": target, "changes": {"title": "New"}}.get,
+                          expected_version_for=lambda _id: 2)
+    summaries = board.list_posts("reader")
+    assert summaries["unread_count"] == 2
+    assert all(row["reply_count"] == 1 and row["notification_revision"] == 2 for row in summaries["posts"])
+    assert web_isa.version_of(inv, target) == 2
+    assert web_isa.mark_post_read(inv) == {"read_revision": 2, "unread_count": 1}
+    assert not bodies
+    edited = web_isa.update_post(inv)["post"]
+    assert (edited["title"], edited["category"], edited["content"]) == ("New", "bug", "Keep me")
+    assert [reply["content"] for reply in edited["replies"]] == ["Target reply"]
+    assert sum(bodies) == 2
+    with database().database.snapshot() as conn:
+        row = conn.execute("SELECT category,notification_revision,mentions FROM posts WHERE post_id=%s",
+                           (other,)).fetchone()
+        assert all(value is None for value in dict(row).values())
+
+
+def test_deleted_reply_leaves_survivors_unchanged_and_append_keeps_floor_order():
+    board = NoticeBoardBackend()
+    post_id = board.create_post("alice", "Title", "Body")["post"]["post_id"]
+    first, second, third = [board.add_reply("bob", post_id, text)["reply"]["reply_id"]
+                            for text in ("one", "two", "three")]
+    board.delete_reply("bob", post_id, second)
+    fourth = board.add_reply("bob", post_id, "four")["reply"]["reply_id"]
+    detail = board.get_post("bob", post_id)["post"]
+    assert detail["notification_revision"] == 5
+    assert [(r["reply_id"], r["floor"]) for r in detail["replies"]] == [(first, 1), (third, 2), (fourth, 3)]
+    with database().database.snapshot() as conn:
+        assert conn.execute("SELECT position FROM replies WHERE reply_id=%s", (third,)).fetchone()["position"] == 2
+
+
+def test_reply_alert_failure_rolls_back_reply_revision_and_read_position(monkeypatch):
+    board = NoticeBoardBackend()
+    post_id = board.create_post("alice", "Title", "Body")["post"]["post_id"]
+
+    def reject(*args):
+        raise RuntimeError("alert unavailable")
+
+    monkeypatch.setattr(board, "_alert_mentions", reject)
+    with pytest.raises(RuntimeError, match="alert unavailable"):
+        board.add_reply("bob", post_id, "@alice")
+    assert board.get_post("bob", post_id)["post"]["replies"] == []
+    assert board.revision("bob", post_id) == 1
+    assert board.unread_count("bob") == 1

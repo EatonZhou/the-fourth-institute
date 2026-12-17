@@ -239,15 +239,16 @@ def test_page_query_is_batched_and_does_not_read_payload_or_other_owner(tmp_path
     assert set(work) == {PRIMARY, *members}
     # Extra reservation batches must not scan all execution Segments again.
     assert sum("appended_provider_input" in sql for sql in statements) == 1, statements
-    assert len(statements) <= 8, statements
+    assert len(statements) == 2, statements
 
 
 def test_execution_append_lookup_skips_unrelated_tool_history(delivered_input):
-    """长执行只按索引定位追加段，保留原来的投递依据。"""
+    """长执行通过执行自身的追加关联读取投递事实，重复回执不增加关联。"""
     from management_portal.execution.input.work_projection import execution_input_work_states_in
 
     store, agent, message, receipt = appended(delivered_input)
     execution = receipt["execution_id"]
+    materialize_delivered_input(store, receipt)
     statements = []
     with store.database.transaction() as connection:
         connection.execute("""
@@ -263,5 +264,12 @@ def test_execution_append_lookup_skips_unrelated_tool_history(delivered_input):
             guard_queries(connection, statements=statements), agent, execution)
         assert result[message]["delivery"] == "delivered"
         lookup = next(sql for sql in statements if "appended_provider_input" in sql)
-        plan = connection.execute("EXPLAIN (COSTS OFF) " + lookup, (agent, execution, agent))
-        assert "segments_appended_execution_idx" in " ".join(str(row[0]) for row in plan)
+        assert "unnest(e.appended_segment_keys)" in lookup
+        keys = connection.execute(
+            "SELECT appended_segment_keys FROM executions WHERE execution_id=%s", (execution,)
+        ).fetchone()[0]
+        from management_portal.execution.transaction_facts import appended_input_sources
+        sources = appended_input_sources(connection, agent, execution)
+        assert [row["segment_id"] for row in sources] == [chat_segment_id(agent, message)]
+        assert not appended_input_sources(connection, "other-agent", execution)
+        assert len(keys) == 1

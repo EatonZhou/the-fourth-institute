@@ -271,3 +271,21 @@ def test_backend_priority_drives_quota_recovery():
     fuller["quota_reserve"]["used_up"] = True
     assert fallback_account(samples, "codex", "one", [], priority=models, model="model") == dict(claude, migration_model="sonnet")
     assert fallback_account(samples, "codex", "one", ["two"], priority=models, model="model") == dict(claude, migration_model="sonnet")
+
+
+def test_migration_checks_only_viable_targets_and_keeps_denied_accounts_out(monkeypatch):
+    from management_portal.execution.accounts import backends
+
+    source, tried, depleted, good = account("source"), account("tried"), account("depleted", 0), account("good")
+    seen = []
+
+    def deny(owner, candidates):
+        seen.append((owner, candidates))
+        return []
+
+    monkeypatch.setattr(backends, "usable", deny)
+    args = [source, tried, depleted]
+    assert not fallback_account(args, "codex", "source", ["tried"], principal="owner", model="model")
+    assert not seen
+    assert not fallback_account([*args, good], "codex", "source", ["tried"], principal="owner", model="model")
+    assert seen == [("owner", [good])]

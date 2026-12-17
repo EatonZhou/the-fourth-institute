@@ -4,7 +4,7 @@ export const PortalHatgRelations = (() => {
   // handed-over items to saving, retrying and removing the relation.
   const DEPENDENCIES = Object.freeze([
     "$id", "clone", "closeModal", "commitLineage", "compactText", "displayEdgeById",
-    "displayNodeById", "edgeById", "esc", "fillWorkspaceSelect", "formatBytes",
+    "displayNodeById", "edgeById", "esc", "fillWorkspaceSelect", "formatBytes", "lineageAllows",
     "loadWorkspaceGraphBindings", "nodeById", "nodeResidentId", "openModal", "programFeature",
     "publishLocation", "RELATION_LABEL", "relationFamily", "renderControls", "renderGraph",
     "renderGraphModeHint", "renderGraphSelection", "renderLineageSurface",
@@ -82,7 +82,7 @@ export const PortalHatgRelations = (() => {
     if (missing.length) throw new Error(`PortalHatgRelations is missing: ${missing.join(", ")}`);
     const {
       $id, clone, closeModal, commitLineage, compactText, displayEdgeById, displayNodeById,
-      edgeById, esc, fillWorkspaceSelect, formatBytes, loadWorkspaceGraphBindings, nodeById,
+      edgeById, esc, fillWorkspaceSelect, formatBytes, lineageAllows, loadWorkspaceGraphBindings, nodeById,
       nodeResidentId, openModal, programFeature, publishLocation, RELATION_LABEL, relationFamily,
       renderControls, renderGraph, renderGraphModeHint, renderGraphSelection,
       renderLineageSurface, renderProgramInspector, renderSeedInspector, seedById, seedTypeLabel,
@@ -415,9 +415,8 @@ export const PortalHatgRelations = (() => {
       const source = nodeById(state.handoffSourceId);
       const target = nodeById(state.handoffTargetId);
       if (!source || !target || !state.lineage) return;
-      // The button asks for its own instruction on the Lineage listing; an unlisted Lineage is left to the server.
-      const listed = (state.lineages || []).find(item => item.lineage_id === state.lineage.lineage_id);
-      if (listed?.allows?.CreateWorkspaceHandoff === false) {
+      // Consult the workbench's current sidebar. The instruction authorizes unlisted targets.
+      if (lineageAllows(state.lineage.lineage_id)?.CreateWorkspaceHandoff === false) {
         return toast(window.PortalI18n.t("你没有在这个 Lineage 中创建 Handoff 的权限。"), "warning", 6200);
       }
       const button = $id("handoffSubmitBtn");

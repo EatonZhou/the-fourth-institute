@@ -1,19 +1,15 @@
 import { PortalHatgPanelState } from "/static/hatg_panel_state.js";
 
 export const PortalHatgPanelLineageLoading = (() => {
-  // Which Lineage the panel shows: reading the Lineage list and the
-  // catalogs its dialogs offer (Residents, Projects, Agent backends),
-  // opening a Lineage with the Resident or program object asked for,
-  // showing no Lineage, and resuming the one already shown.
-
+  // Open the requested graph directly and resume its subscriptions on return.
   const DEPENDENCIES = Object.freeze([
     "$id", "activateLineageEdits", "bindLineageProjectionSubscription", "bindResidentStateCollection",
     "clearGraphNodeSearch", "clearNodeSelection", "commitLineage", "displayProgramComponentById",
     "displayProgramWireById", "functionBlockInstanceById", "lineageEditQueue", "loadHatgViewPreference", "loadWorkspaceGraphBindings",
-    "nodeResidentId", "panelHost", "programFeature", "publishLocation", "renderControls",
-    "renderLineageProjectOptions", "renderLineageSurface", "renderNodeProviderFields", "selectNode",
+    "nodeResidentId", "panelHost", "programFeature", "publishLocation",
+    "renderLineageSurface", "selectNode",
     "selectProgramObject", "setSyncStatus", "setWorkspaceViewLoading", "societyService", "state",
-    "toast", "updateLineageSummary",
+    "toast",
   ]);
 
   function createLineageLoading(dependencies) {
@@ -23,47 +19,22 @@ export const PortalHatgPanelLineageLoading = (() => {
       $id, activateLineageEdits, bindLineageProjectionSubscription, bindResidentStateCollection,
       clearGraphNodeSearch, clearNodeSelection, commitLineage, displayProgramComponentById, displayProgramWireById,
       functionBlockInstanceById, lineageEditQueue, loadHatgViewPreference, loadWorkspaceGraphBindings, nodeResidentId, panelHost,
-      programFeature, publishLocation, renderControls, renderLineageProjectOptions,
-      renderLineageSurface, renderNodeProviderFields, selectNode, selectProgramObject, setSyncStatus,
-      setWorkspaceViewLoading, societyService, state, toast, updateLineageSummary,
+      programFeature, publishLocation,
+      renderLineageSurface, selectNode, selectProgramObject, setSyncStatus,
+      setWorkspaceViewLoading, societyService, state, toast,
     } = dependencies;
 
-    async function loadLineages() {
-      const payload = await societyService.listLineages();
-      state.lineages = Array.isArray(payload?.lineages) ? payload.lineages : [];
-    }
-
-    function loadLineageAuxiliaryCatalogs(options = {}) {
-      const catalogOptions = { force: options.forceCatalogs === true };
-      return Promise.all([
-        window.PortalLineageCatalogs.residents(catalogOptions).catch(() => ({ residents: [] })),
-        window.PortalLineageCatalogs.projectCatalog(catalogOptions).catch(() => ({ projects: [] })),
-        window.PortalLineageCatalogs.agentBackends(catalogOptions).catch(() => null),
-      ]).then(([residents, projects, backendCatalog]) => {
-        const nextResidents = Array.isArray(residents?.residents) ? residents.residents : [];
-        if (residents?.account_selection) {
-          state.accountSelection = residents.account_selection;
-        }
-        state.residents = nextResidents;
-        state.agentBackendCatalog = backendCatalog;
-        window.PortalLineageCatalogs.populateBackends($id("nodeBackendSelect"), backendCatalog);
-        renderNodeProviderFields();
-        state.projects = Array.isArray(projects?.projects) ? projects.projects : [];
-        if (!$id("lineageModal")?.hidden) {
-          renderLineageProjectOptions($id("lineageProjectInput")?.value || "");
-        }
-        if (!$id("subgraphMoveModal")?.hidden) {
-          renderLineageProjectOptions($id("subgraphMoveProject")?.value || "", $id("subgraphMoveProject"));
-        }
-        if (state.lineage) renderControls();
-      });
-    }
-
-    async function loadLineagePageData(options = {}) {
-      void loadLineageAuxiliaryCatalogs(options).catch(error => {
-        console.warn("Lineage auxiliary catalogs failed to load", error);
-      });
-      await loadLineages();
+    async function readGraph(lineageId, sequence) {
+      try {
+        return await societyService.loadLineageProjection(lineageId);
+      } catch (error) {
+        // On a cold start the service may still be coming up. Retry only
+        // the requested graph, never a denied or missing target.
+        if (sequence !== state.detailSeq || state.lineage || (error?.status >= 400 && error.status < 500)) throw error;
+        await panelHost.hatgComponentOptions.waitForServiceReady();
+        if (sequence !== state.detailSeq) throw error;
+        return societyService.loadLineageProjection(lineageId);
+      }
     }
 
     function renderNoLineage(options = {}) {
@@ -141,7 +112,7 @@ export const PortalHatgPanelLineageLoading = (() => {
       setSyncStatus("加载 HATG…", "saving");
       try {
         const [{lineage, references}, personalView] = await Promise.all([
-          societyService.loadLineageProjection(lineageId).catch(error => {
+          readGraph(lineageId, sequence).catch(error => {
             if (sequence === state.detailSeq && Number(error?.status) === 404) {
               panelHost.hatgComponentOptions.emit?.("binding-unavailable");
             }
@@ -215,7 +186,6 @@ export const PortalHatgPanelLineageLoading = (() => {
           )
         );
         publishLocation(lineageId);
-        updateLineageSummary();
         renderLineageSurface();
         references?.then(enriched => {
           const current = state.lineage;
@@ -291,8 +261,7 @@ export const PortalHatgPanelLineageLoading = (() => {
     }
 
     return {
-      loadLineageAuxiliaryCatalogs, loadLineagePageData, loadLineages, renderNoLineage,
-      resumeDisplayedLineage, selectLineage,
+      renderNoLineage, resumeDisplayedLineage, selectLineage,
     };
   }
 

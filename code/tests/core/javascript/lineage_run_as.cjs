@@ -88,20 +88,17 @@ const sources = overrideHatgFunctions(hatgSources(), {
   renderLineageSurface: '() => { if (state.selectedProgramObjectId) renderProgramInspector(); }',
   renderNodeProviderFields: '() => {}',
   renderControls: '() => {}',
-  updateLineageSummary: '() => {}',
   openNodeModal: '() => {}',
   openModal: 'id => { $id(id).hidden = false; }',
   closeModal: 'id => { $id(id).hidden = true; }',
   selectLineage: 'async id => { state.lineage = await societyService.loadLineage(id); }',
 });
 const names = ['openCreateLineageModal', 'openEditLineageModal', 'submitLineageForm',
-  'loadLineageAuxiliaryCatalogs', 'renderProgramInspector', 'syncProgramComponentSwitch',
+  'renderProgramInspector', 'syncProgramComponentSwitch',
   'programEventSourceStatus', 'graphNodeContent', 'activateLineageEdits'];
 const runtime = startHatgRuntime(context, sources, names);
 const api = { state: runtime.state, ...Object.fromEntries(names.map(name => [name, runtime.get(name)])) };
 api.state.lineage = plain(server);
-api.state.projects = [{ project_id: 'project_test' }];
-api.state.lineages = [];
 api.activateLineageEdits(server.lineage_id);
 const submit = () => api.submitLineageForm({ preventDefault() {}, currentTarget: $('lineageForm') });
 
@@ -111,8 +108,7 @@ const submit = () => api.submitLineageForm({ preventDefault() {}, currentTarget:
   await tick();
   assert.equal($('lineageRunAsInput'), null, 'creation has no automatic identity control');
   assert.equal(userCatalogReads, 0);
-  await api.loadLineageAuxiliaryCatalogs();
-  assert.equal(userCatalogReads, 0, 'page startup also has no User catalog dependency');
+  assert.equal($('lineageProjectInput').value, 'project_test', 'the project stays selected after its options arrive');
   $('lineageNameInput').value = 'Created without identity';
   $('lineageFamilizeInput').checked = false;
   await submit();

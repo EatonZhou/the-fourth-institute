@@ -27,7 +27,7 @@ export default (() => {
       pauseWhenHidden: true,
       repairInterval: false,
       shouldRefresh: () => !!state.me,
-      fetch: fetchResidentSidebarSnapshot,
+      fetch: () => residentService.list(),
       apply: applyResidentSidebarSnapshot,
       subscribe: subscribeResidentSidebar,
       onError: () => {},
@@ -67,14 +67,6 @@ export default (() => {
       }
       renderAgentList({ includeFavorites: true });
       return true;
-    }
-
-    async function fetchResidentSidebarSnapshot(options = {}) {
-      return window.PortalLineageCatalogs.residents({
-        values: {},
-        force: options.force === true,
-        load: values => residentService.list(values),
-      });
     }
 
     function applyAccountSelection(data) {
@@ -130,7 +122,7 @@ export default (() => {
     async function waitForResidentSidebarProjection(initialPayload, loadSeq) {
       let payload = initialPayload;
       while (loadSeq === state.loadAllSeq) {
-        applyResidentSidebarSnapshot(payload);
+        if (!payload) return false;
         if (state.residentSidebarReady) return true;
         const retryAfterMs = Math.max(
           250,
@@ -138,7 +130,7 @@ export default (() => {
         );
         await new Promise(resolve => window.setTimeout(resolve, retryAfterMs));
         if (loadSeq !== state.loadAllSeq) return false;
-        payload = await fetchResidentSidebarSnapshot({ force: true });
+        payload = await residentSidebarRefreshCoordinator.refresh({ force: true });
       }
       return false;
     }
@@ -171,7 +163,7 @@ export default (() => {
 
     return {
       applyResidentSidebarShortcuts, beginResidentSidebarMutation, endResidentSidebarMutation,
-      fetchResidentSidebarSnapshot, residentSidebarRefreshCoordinator, waitForResidentSidebarProjection,
+      residentSidebarRefreshCoordinator, waitForResidentSidebarProjection,
     };
   }
 

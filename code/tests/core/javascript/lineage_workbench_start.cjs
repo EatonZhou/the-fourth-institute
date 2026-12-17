@@ -10,13 +10,14 @@ const { startWorkbenchPage } = require('./lineage_workbench_modules.cjs');
 const RECOMMENDER = 'resident_cccccccccccc', MEMBER = 'resident_aaaaaaaaaaaa', LINEAGE = 'lineage_bbbbbbbbbbbb';
 
 test('the lineage page starts with every workbench module part', async t => {
+  let canHandoff = true;
   const page = await startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture', display_name: 'Fixture' },
   }, instructions: {
     GetResidentSidebar: () => ({
       ready: true,
       residents: [{ resident_id: MEMBER, title: 'Fixture Member', lineage_id: LINEAGE, owner: 'fixture' }],
-      lineages: [{ lineage_id: LINEAGE, title: 'Fixture Lineage', owner: 'fixture' }],
+      lineages: [{ lineage_id: LINEAGE, title: 'Fixture Lineage', owner: 'fixture', allows: {CreateWorkspaceHandoff: canHandoff} }],
       principal_hierarchy: { projects: [], user_residents: [] },
     }),
     // The personal shortcuts read carries the Which Resident recommender.
@@ -30,8 +31,22 @@ test('the lineage page starts with every workbench module part', async t => {
   const which = () => page.document.querySelector(`#agentList .whichResidentWrap [data-resident-card="${RECOMMENDER}"]`);
   await page.until(which);
   assert.match(which().textContent, /Which Resident/, 'the Which Resident part renders the recommender card');
-  assert.ok(page.requests.some(request => request.body?.instruction === 'GetResidentSidebar'));
+  const reads = name => page.requests.filter(request => request.body?.instruction === name).length;
+  assert.equal(reads('GetResidentSidebar'), 1);
+  assert.equal(reads('GetResidentRuntimeCatalog'), 0, 'closed creation forms need no model catalog');
   const {window, document} = page;
+  const {lineageAllows} = page.parts.PortalLineageWorkbenchEditors.dependencies;
+  assert.equal(lineageAllows(LINEAGE).CreateWorkspaceHandoff, true);
+  canHandoff = false;
+  for (let i = 0; i < 3; i++) window.dispatchEvent(new window.CustomEvent('portal:change', {
+    detail: {domains: ['projection'], projection_changes: {'resident-sidebar': {snapshot: true}}},
+  }));
+  await page.until(() => lineageAllows(LINEAGE).CreateWorkspaceHandoff === false);
+  assert.equal(reads('GetResidentSidebar'), 2, 'one new read for a burst even inside the former cache TTL');
+  canHandoff = true;
+  window.dispatchEvent(new window.CustomEvent('portal:events-ready', {detail: {snapshot_required: true}}));
+  await page.until(() => lineageAllows(LINEAGE).CreateWorkspaceHandoff === true);
+  assert.equal(reads('GetResidentSidebar'), 3, 'reconnect reconciles current permissions');
   assert.equal(window.PortalWatchboardApplications, undefined);
   assert.equal(window.PortalPersonalWorkspaces, undefined);
   assert.equal(window.PortalCodeEditor, undefined);

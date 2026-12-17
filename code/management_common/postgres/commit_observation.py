@@ -53,9 +53,9 @@ def observe():
 def transaction_exit(raw, boundary):
     """Observe a physical commit, including a lost acknowledgement.
 
-    Read-only transactions do not allocate a PostgreSQL transaction ID.
-    A body exception rolls back; only failures after the body returned can
-    obscure a commit. Never let observation turn a rollback into a commit.
+    Only a physical write-capable boundary needs an xid check. A body
+    exception rolls back. Only failures after the body returned can obscure
+    a commit. Report each outcome to every active observer.
     """
     observers = _active.get()
     if not observers:
@@ -99,21 +99,22 @@ def external_effect_possible():
 
 
 @contextmanager
-def observe_autocommit(raw, statement, *, batch=False):
-    """A SELECT can call a writing function. Inspect its xid before the usual single-statement commit.
+def observe_autocommit(raw, *, batch=False):
+    """Observe a writable single statement, including writes hidden in functions.
 
-    Keep autocommit-only commands and batches on their original execution path.
-    Their boundary cannot exclude a side effect if a later statement fails.
+    The server enforces standalone reads. Scripts and batches retain their
+    native autocommit boundaries and may commit before a later failure.
     """
     observers = _active.get()
     if not observers or not raw.autocommit or raw.info.transaction_status.name != "IDLE":
         yield
         return
-    text = statement if isinstance(statement, str) else statement.as_string(raw)
-    tokens = text.lstrip().split(None, 1)
-    if not batch and tokens and tokens[0].upper() in {"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE"} and ";" not in text:
-        with transaction_exit(raw, raw.transaction()):
+    if not batch:
+        if getattr(raw, "domain_read_only", False) is True:
             yield
+        else:
+            with transaction_exit(raw, raw.transaction()):
+                yield
         return
     try:
         yield

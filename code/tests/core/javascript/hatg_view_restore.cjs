@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const {readHatgModule, createHatgModule} = require('./hatg_modules.cjs');
 
 const noop = () => {};
-function harness(query = '?lineage=lineage_one&resident=resident_one&view=workspace') {
+function harness(query = '?lineage=lineage_one&resident=resident_one&view=workspace', failures = []) {
   const context = vm.createContext({URL, URLSearchParams, location: new URL(`http://portal/lineage${query}`),
     requestAnimationFrame: callback => callback(),
     PortalI18n: {t: value => value, text: (strings, ...values) => String.raw({raw: strings}, ...values)},
@@ -17,7 +17,7 @@ function harness(query = '?lineage=lineage_one&resident=resident_one&view=worksp
   }
   const state = context.PortalHatgPanelState.createState();
   const lineages = {lineage_one: {lineage_id: 'lineage_one', nodes: [{id: 'resident_one'}], program: {components: []}}};
-  const calls = {reads: [], renders: [], toasts: []};
+  const calls = {reads: [], renders: [], toasts: [], graphs: [], waits: 0};
   context.PortalResidentService = {workspaces: async id => {
     calls.reads.push(id);
     return {roots: [{directory_id: 'dir_one'}], entries: []};
@@ -31,13 +31,17 @@ function harness(query = '?lineage=lineage_one&resident=resident_one&view=worksp
     renderLineageSurface, toast,
   });
   const loading = createHatgModule(context.PortalHatgPanelLineageLoading, 'createLineageLoading', {
-    state, $id: () => null, societyService: {loadLineageProjection: async id => ({lineage: lineages[id], references: null})},
+    state, $id: () => null, societyService: {loadLineageProjection: async id => {
+      calls.graphs.push(id);
+      if (failures.length) throw Object.assign(new Error('unavailable'), {status: failures.shift()});
+      return {lineage: lineages[id], references: null};
+    }},
     loadHatgViewPreference: async () => ({expanded_family_facade_ids: []}),
     loadWorkspaceGraphBindings: results.loadWorkspaceGraphBindings,
     setWorkspaceViewLoading: graph.setWorkspaceViewLoading,
     activateLineageEdits: noop, clearGraphNodeSearch: noop, clearNodeSelection: noop,
-    panelHost: {hatgComponentOptions: {}, templateController: {load: async () => {}}, panelActive: false},
-    programFeature: {clearForLineageChange: noop}, publishLocation: noop, updateLineageSummary: noop,
+    panelHost: {hatgComponentOptions: {waitForServiceReady: async () => { calls.waits++; }}, templateController: {load: async () => {}}, panelActive: false},
+    programFeature: {clearForLineageChange: noop}, publishLocation: noop,
     renderLineageSurface, setSyncStatus: noop, nodeResidentId: node => node.id,
     selectNode: async id => { state.selectedNodeId = id; }, toast,
   });
@@ -108,4 +112,14 @@ test('explicit Context selection cancels both the pending Workspace restore and 
   await load;
   assert.equal(h.state.graphViewMode, 'context');
   assert.equal(h.context.location.searchParams.has('view'), false);
+});
+
+test('cold graph retry reads only its target and never retries a denied or absent graph', async () => {
+  for (const status of [503, 403, 404]) {
+    const h = harness('', [status]);
+    await h.loading.selectLineage('lineage_one');
+    assert.equal(h.calls.waits, status === 503 ? 1 : 0);
+    assert.deepEqual(h.calls.graphs, status === 503 ? ['lineage_one', 'lineage_one'] : ['lineage_one']);
+    assert.equal(h.state.lineage?.lineage_id, status === 503 ? 'lineage_one' : undefined);
+  }
 });

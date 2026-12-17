@@ -663,7 +663,6 @@ export default (() => {
           lineageIdForResident(resident) !== lineageId
           && !memberIds.has(String(resident?.resident_id || "").trim())
         ));
-        window.PortalLineageCatalogs.invalidate("residents");
         await refreshResidentSidebarIfDue(true).catch(err => {
           window.PortalUI.toast(err.message || String(err), "error");
         });
@@ -834,7 +833,7 @@ export default (() => {
 
     return Object.freeze({
       residentMemberMenuKey, bindAgentCardControls, residentMemberMenuButton,
-      openNavigationEditor, showResidentEditorOpenMenu, renderAgentFloatingMenu,
+      lineageAllows, openNavigationEditor, showResidentEditorOpenMenu, renderAgentFloatingMenu,
       deleteResidentFromWorkbench, deleteLineageFromConsole, favoriteSelectionForObject,
       handleAgentCardAction, currentAgentFloatingMenuOverlay: () => agentFloatingMenuOverlay,
       currentLineageEditorOpenCommands: () => lineageEditorOpenCommands,

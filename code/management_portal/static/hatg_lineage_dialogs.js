@@ -4,9 +4,9 @@ export const PortalHatgLineageDialogs = (() => {
   // deleting the Lineage.
   const DEPENDENCIES = Object.freeze([
     "$id", "clearCanvasSelection", "clone", "closeModal", "currentHatgComponentOptions",
-    "displayNodeById", "esc", "isFunctionBlockInstance", "loadLineagePageData", "loadLineages",
+    "displayNodeById", "esc", "isFunctionBlockInstance",
     "openModal", "openNodeModal", "renderControls", "renderLineageSurface", "selectLineage",
-    "setBusy", "societyService", "state", "toast", "updateLineageSummary",
+    "setBusy", "societyService", "state", "toast",
   ]);
 
   function createLineageDialogs(dependencies) {
@@ -14,15 +14,13 @@ export const PortalHatgLineageDialogs = (() => {
     if (missing.length) throw new Error(`PortalHatgLineageDialogs is missing: ${missing.join(", ")}`);
     const {
       $id, clearCanvasSelection, clone, closeModal, currentHatgComponentOptions, displayNodeById,
-      esc, isFunctionBlockInstance, loadLineagePageData, loadLineages, openModal, openNodeModal,
+      esc, isFunctionBlockInstance, openModal, openNodeModal,
       renderControls, renderLineageSurface, selectLineage, setBusy, societyService, state, toast,
-      updateLineageSummary,
     } = dependencies;
 
-    function renderLineageProjectOptions(selectedProjectId = "", select = $id("lineageProjectInput")) {
-      if (!select) return;
+    function showProjects(select, selectedProjectId, rows) {
       const selected = String(selectedProjectId || "").trim();
-      const projects = [...(state.projects || [])].sort((left, right) => (
+      const projects = [...rows].sort((left, right) => (
         String(left?.project_id || "").localeCompare(String(right?.project_id || ""), undefined, { sensitivity: "base" })
       ));
       const options = projects.map(project => {
@@ -36,6 +34,17 @@ export const PortalHatgLineageDialogs = (() => {
         window.PortalI18n.html`<option value="" disabled ${selected ? "" : "selected"}>请选择项目</option>`,
         ...options.map(option => window.PortalI18n.html`<option value="${esc(option.value)}" ${option.value === selected ? "selected" : ""}>${esc(option.label)}</option>`),
       ].join("");
+    }
+
+    function loadProjectOptions(selectedProjectId, select = $id("lineageProjectInput")) {
+      if (!select) return;
+      showProjects(select, selectedProjectId, []);
+      const initial = select.firstElementChild;
+      window.PortalLineageCatalogs.projectCatalog().then(({projects}) => {
+        if (select.firstElementChild === initial) showProjects(select, select.value, projects || []);
+      }).catch(error => {
+        if (select.firstElementChild === initial) toast(error.message || String(error), "error");
+      });
     }
 
     let subgraphMoveContext = null;
@@ -118,7 +127,7 @@ export const PortalHatgLineageDialogs = (() => {
       };
       $id("subgraphMoveTarget").replaceChildren(new Option("新建 Lineage", "__new__"));
       $id("subgraphMoveName").value = `${state.lineage.title || "Lineage"} · 选区`;
-      renderLineageProjectOptions("", $id("subgraphMoveProject"));
+      if (!subgraphMoveContext.projectId) loadProjectOptions("", $id("subgraphMoveProject"));
       openModal("subgraphMoveModal");
       await loadSubgraphMoveTargets();
     }
@@ -167,7 +176,6 @@ export const PortalHatgLineageDialogs = (() => {
         // Report committed disconnections before refresh reads can stall or fail.
         // Keep that consequence visible through target navigation until closed.
         toast(detached ? window.PortalI18n.text`子图已迁移，自动断开 ${detached} 条跨边界关系。` : window.PortalI18n.t("子图已迁移。"), "success", detached ? 0 : 7000);
-        await loadLineagePageData({ forceCatalogs: true });
         await selectLineage(result.target_lineage_id);
       } catch (error) {
         $id("subgraphMoveStatus").textContent = committed
@@ -191,7 +199,7 @@ export const PortalHatgLineageDialogs = (() => {
       $id("lineageModalTitle").textContent = window.PortalI18n.t("新建 Lineage");
       $id("lineageNameInput").value = "";
       $id("lineageDescriptionInput").value = "";
-      renderLineageProjectOptions(projectId);
+      loadProjectOptions(projectId);
       $id("lineageProjectHint").textContent = window.PortalI18n.t("Lineage 必须属于一个 Project。");
       $id("lineageLeaderField").hidden = true;
       $id("lineageFamilizeField").hidden = false;
@@ -208,7 +216,7 @@ export const PortalHatgLineageDialogs = (() => {
       $id("lineageModalTitle").textContent = window.PortalI18n.t("Lineage 设置");
       $id("lineageNameInput").value = state.lineage.title || "";
       $id("lineageDescriptionInput").value = state.lineage.description || "";
-      renderLineageProjectOptions(state.lineage.project_id || "");
+      loadProjectOptions(state.lineage.project_id || "");
       $id("lineageProjectHint").textContent = window.PortalI18n.t("Lineage 必须属于一个 Project。修改后会同步资源注册，并把整个 Lineage 目录移到目标项目的 agents/ 下；有任务运行时不能迁移。");
       $id("lineageLeaderField").hidden = false;
       $id("lineageFamilizeField").hidden = true;
@@ -247,10 +255,6 @@ export const PortalHatgLineageDialogs = (() => {
             project_id: projectId,
             familize: $id("lineageFamilizeInput").checked,
           });
-          state.lineages.unshift({
-            lineage_id: lineage.lineage_id, title, description, project_id: projectId,
-            node_count: 0, edge_count: 0, statuses: {},
-          });
           closeModal("lineageModal");
           await selectLineage(lineage.lineage_id);
           toast(window.PortalI18n.t(lineage.family_id ? "Lineage 和 Family 已创建。现在添加第一个成员。" : "Lineage 已创建。现在添加第一个真实 Agent 节点。"), "success", 5000);
@@ -288,7 +292,6 @@ export const PortalHatgLineageDialogs = (() => {
             }
           });
           state.localVersion += 1;
-          updateLineageSummary();
           renderLineageSurface();
           closeModal("lineageModal");
           toast(window.PortalI18n.t("Lineage 设置已保存。"));
@@ -299,7 +302,6 @@ export const PortalHatgLineageDialogs = (() => {
         if (mode === "create" && error.details?.lineage_id) {
           // Creation committed: leave the dialog so retry cannot create a duplicate Lineage.
           closeModal("lineageModal");
-          await loadLineages();
           await selectLineage(error.details.lineage_id);
           void window.PortalNav.openScopeMenu({kind: "lineage", id: error.details.lineage_id, record: state.lineage});
         }
@@ -327,7 +329,7 @@ export const PortalHatgLineageDialogs = (() => {
     }
 
     return Object.freeze({
-      renderLineageProjectOptions, subgraphMoveBusy, renewSubgraphMoveIntent,
+      subgraphMoveBusy, renewSubgraphMoveIntent,
       previewSubgraphMove, loadSubgraphMoveTargets, openSubgraphMove, submitSubgraphMove,
       openCreateLineageModal, openEditLineageModal, submitLineageForm,
       deleteCurrentLineage,

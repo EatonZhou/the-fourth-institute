@@ -280,11 +280,11 @@ def test_closed_steward_quota_notice_waits_for_work(catalog):
             return c.execute(f"SELECT payload FROM {tasks.table()} WHERE kind=%s AND subject=%s",
                              (tasks.LOW_QUOTA, steward)).fetchall()
 
-    observer.low_quota.observe(database, record, account, [account], closed=True)
+    observer.low_quota.observe(database, [(record, account, True)], [account])
     assert not contacts()
     database.write(lambda c: sync_mailbox_queue(c, steward, [{"user_message_id": "waiting"}]))
-    observer.low_quota.observe(database, record, account, [account], closed=True)
-    observer.low_quota.observe(database, record, account, [account], closed=True)
+    observer.low_quota.observe(database, [(record, account, True)], [account])
+    observer.low_quota.observe(database, [(record, account, True)], [account])
     (notice,) = contacts()
     assert notice["payload"]["contact"] is True
 
@@ -348,3 +348,93 @@ def test_facade_registration_recovers_only_observed_quota_closures(catalog, monk
     observer._recover_facade_intake(before)
     observer.reconcile_quota_intake(resident_ids=[rid])
     assert not get(rid)["intake_open"] and wake == [rid]
+
+
+def test_notice_reads_are_batched_for_healthy_and_idle_members(catalog):
+    from contextlib import contextmanager
+
+    database = resident_catalog.get_catalog().state_store.database
+    reads = []
+
+    @contextmanager
+    def read():
+        with database.read() as c:
+            def execute(*args):
+                reads.append(1)
+                return c.execute(*args)
+            yield SimpleNamespace(execute=execute)
+
+    # No transitions or work, so even an entire page needs no write.
+    account = observation()
+    quota = account["quota_reserve"]
+    quota["close_threshold"]["metric"] = "percent"
+    members = [({"resident_id": f"resident_{i:012x}",
+                 "execution_settings": {"auto_switch_on_quota": True},
+                 "family": {"family_id": "fbi_000000000001", "role": "member"}}, account, False)
+               for i in range(128)]
+    quota["remaining"] = 60
+    observer.low_quota.observe(SimpleNamespace(read=read), members, [account])
+    assert len(reads) == 1
+    reads.clear()
+    quota["remaining"] = 1
+    observer.low_quota.observe(SimpleNamespace(read=read), members, [account])
+    assert len(reads) == 3
+    reads.clear()
+    quota["fresh"] = False
+    observer.low_quota.observe(SimpleNamespace(read=read), members, [account])
+    assert not reads
+
+
+def test_subscription_targets_session_then_expires_and_compensates_takeover(catalog, monkeypatch):
+    from contextlib import nullcontext
+    from threading import Event
+    from management_common.portal.database import _database_schema
+    from management_common.state import notifications
+    from tests.support.agent_data_test_support import register_session
+
+    first, second, unrelated = populate(3, routes=[("codex", "one"), ("codex", "two"), ("codex", "two")])
+    owner = resident_catalog.get_catalog()
+    get = owner.get
+    account = observation()
+    now = account["quota_reserve"]["observed_at"]
+    accounts = [account, {**account, "account_id": "codex_two", "backend_route_id": "two", "quota_reserve": {}}]
+    service = SimpleNamespace(accounts=lambda: {"accounts": accounts})
+    monkeypatch.setattr(observer.execution_port, "service", lambda: service)
+    monkeypatch.setattr(observer, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(observer, "wake_execution_binding", lambda rid: None)
+    read = owner.get_identity_records
+    touched = []
+    monkeypatch.setattr(owner, "get_identity_records", lambda ids: touched.extend(ids) or read(ids))
+    stop = Event()
+    owns = True
+
+    def events():
+        nonlocal owns, now
+        assert not get(first)["intake_open"]
+        touched.clear()
+        yield [f"{_database_schema('execution_account_observations')}:account_quota:codex_one"]
+        assert not touched
+        record = get(second)
+        register_session(record, "changed-session", backend_route_id="one")
+        ref = observer.resident_backend.session_record(record)["provider_session_ref"]
+        touched.clear()
+        yield [f"{_database_schema('agent')}:chat_route:{ref}"] * 2
+        assert touched == [second]
+        assert not get(second)["intake_open"] and get(unrelated)["intake_open"]
+        now += 31
+        yield []
+        assert get(first)["intake_open"] and get(second)["intake_open"]
+        owns = False
+        accounts[0] = {**account, "quota_reserve": {**account["quota_reserve"], "observed_at": now}}
+        yield []
+        assert get(first)["intake_open"]
+        owns = True
+        yield []
+        assert not get(first)["intake_open"] and not get(second)["intake_open"]
+        stop.set()
+        yield []
+
+    batches = events()
+    subscription = SimpleNamespace(notifies=lambda **kw: [SimpleNamespace(payload=p) for p in next(batches)])
+    monkeypatch.setattr(notifications, "subscribe", lambda *args: nullcontext(subscription))
+    observer.QuotaIntakeObserver().watch(stop, lambda: owns)

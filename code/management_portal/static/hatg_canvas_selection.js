@@ -259,8 +259,6 @@ export const PortalHatgCanvasSelection = (() => {
           state.sessionUserMessageCounts.delete(nodeResidentId(node));
           state.sessionContextPressures.delete(nodeResidentId(node));
         }
-        const deletedIds = new Set(result.deleted_resident_ids || []);
-        state.residents = state.residents.filter(item => !deletedIds.has(String(item.resident_id || "")));
         if (!programComponentById(state.selectedProgramObjectId)) state.selectedProgramObjectId = "";
       } catch (error) {
         // A transport failure may follow a commit; retain selection until the

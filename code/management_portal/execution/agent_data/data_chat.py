@@ -12,7 +12,7 @@ from management_common.state.notifications import GenerationCache, generations
 from management_common.location_records import located_record
 
 from .data_messages import chat_role
-from .data_segments import read_segments
+from .data_segments import read_segment_contents, read_segments
 from .sequence_storage import member_positions_sql
 from .record_values import in_batches
 from .data_traces import PROVIDER_TURN_SQL, trace_id
@@ -168,7 +168,7 @@ def _shown_member(connection: Any, sequence_id: str, message_id: str) -> Any | N
 
 
 def message_contents(connection: Any, identities: Sequence[str]) -> dict[str, Any]:
-    contents = {item["segment_id"]: item["content"] for item in read_segments(connection, identities, allow_missing=True)}
+    contents = read_segment_contents(connection, identities)
     remaining = [item for item in identities if item not in contents]
     if remaining:
         for row in connection.execute("SELECT operation_id,COALESCE(content,to_jsonb(''::text)) AS content FROM agent_artifacts WHERE kind='notice' AND operation_id=ANY(%s)", (remaining,)).fetchall():
@@ -176,9 +176,7 @@ def message_contents(connection: Any, identities: Sequence[str]) -> dict[str, An
     return contents
 
 
-def _chat_input_contents(
-    connection: Any, metadata: dict[str, Any], contents: dict[str, Any],
-) -> dict[str, Any]:
+def _chat_input_contents(connection: Any, metadata: dict[str, Any]) -> dict[str, Any]:
     """Locate an unwrapped message body inside a recorded Provider input."""
     # Older Harness continuations transformed the Chat member in place.
     # Follow only provider composition edges with the same message identity;
@@ -187,6 +185,7 @@ def _chat_input_contents(
                  if facts.get("author") == "agent_harness"
                  and facts.get("kind") in {"provider_input", "effective_provider_input"}
                  and (facts.get("message") or {}).get("message_id")}
+    body_ids = {sid: sid for sid in metadata}
     if recovered:
         origins = connection.execute("""
             WITH RECURSIVE inputs(target_id, message_id, segment_id) AS (
@@ -203,9 +202,10 @@ def _chat_input_contents(
             WHERE i.segment_id<>i.target_id
               AND coalesce(s.metadata_json->>'kind','') NOT IN ('provider_input','effective_provider_input','appended_provider_input')
             """, (list(recovered), list(recovered.values()))).fetchall()
-        source_contents = message_contents(connection, [row["segment_id"] for row in origins])
         for row in origins:
-            contents[row["target_id"]] = source_contents[row["segment_id"]]
+            body_ids[row["target_id"]] = row["segment_id"]
+    bodies = message_contents(connection, list(dict.fromkeys(body_ids.values())))
+    contents = {sid: bodies[source] for sid, source in body_ids.items()}
     unwrapped = {}
     for segment_id, facts in metadata.items():
         if segment_id in recovered or facts.get("kind") not in {"provider_input", "effective_provider_input", "appended_provider_input"}:
@@ -219,34 +219,31 @@ def _chat_input_contents(
         return contents
     sources = connection.execute("""
         SELECT direct.target_segment_id AS target_id,
-               COALESCE(composed.source_segment_id, direct.source_segment_id) AS source_id
+               original.segment_id AS source_id, original.metadata_json->'message' AS facts
         FROM segment_relation_ids direct
         LEFT JOIN segment_relation_ids composed ON composed.target_segment_id = direct.source_segment_id
             AND direct.operation_type = 'agent_harness.prepare_invocation'
             AND composed.relation_type = 'transformed_from'
             AND composed.operation_type = 'provider_input.compose'
+        JOIN segments original ON original.segment_id = COALESCE(composed.source_segment_id, direct.source_segment_id)
         WHERE direct.target_segment_id = ANY(%s)
           AND direct.relation_type = 'transformed_from'
           AND (direct.operation_type IN ('provider_input.compose', 'provider_input.append')
                OR composed.source_segment_id IS NOT NULL)
         """, (list(unwrapped),)).fetchall()
-    records = {item["segment_id"]: item for item in read_segments(
-        connection, list(dict.fromkeys(source["source_id"] for source in sources)),
-    )}
+    sources = [s for s in sources if (s["facts"] or {}).get("message_id")
+               == metadata[s["target_id"]]["message"].get("message_id")]
+    bodies.update(read_segment_contents(connection, [s["source_id"] for s in sources if s["source_id"] not in bodies]))
     for source in sources:
         target_id = source["target_id"]
-        original = records.get(source["source_id"])
-        if original is None:
-            continue
-        facts = original["metadata"].get("message") or {}
-        if facts.get("message_id") != metadata[target_id]["message"].get("message_id"):
-            continue
+        original = bodies[source["source_id"]]
+        facts = source["facts"] or {}
         # The accepted Segment identifies the current body, including the
         # recorded file substitutions used when it was prepared for tools.
-        body = unwrap_message(content_text(original["content"]))
+        body = unwrap_message(content_text(original))
         candidates = [body]
         if facts.get("parts_encoding") == "inline-v1" and facts.get("file_references"):
-            accepted = project_message(source["source_id"], facts, original["content"])
+            accepted = project_message(source["source_id"], facts, original)
             candidates.insert(0, inline_message_text(accepted["content_parts"], facts["file_references"]))
         bounded = "\n" + unwrapped[target_id] + "\n"
         for candidate in dict.fromkeys(candidates):
@@ -445,10 +442,9 @@ class ChatReads:
             return []
         ambient = self.database._current_connection()
         transactional = ambient is not None and ambient.in_transaction
-        metadata = {str(row["segment_id"]): located_record(row["metadata_json"]) for row in rows}
+        metadata = {row["segment_id"]: row["metadata_json"] or {} for row in rows}
         with self.database.read() as connection:
-            contents = message_contents(connection, [row["segment_id"] for row in rows])
-            contents = _chat_input_contents(connection, metadata, contents)
+            contents = _chat_input_contents(connection, metadata)
             messages = [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
             if transactional:
                 return self.decorate_messages(connection, messages)
@@ -872,12 +868,12 @@ class ChatReads:
             before = None
             while True:
                 rows = chat_rows(
-                    connection, sequence_id, after=floor, before=before, limit=50,
+                    connection, sequence_id, after=floor, before=before, limit=50 if wanted else 1,
                     user_only=wanted == "user",
                 )
-                for message in reversed(self.messages_from_rows(rows)):
-                    if not wanted or message["role"] == wanted:
-                        return message
+                for row in reversed(rows):
+                    if not wanted or row["metadata_json"]["message"]["role"] == wanted:
+                        return self.messages_from_rows([row])[0]
                 if len(rows) < 50:
                     return None
                 before = int(rows[0]["ordinal"])

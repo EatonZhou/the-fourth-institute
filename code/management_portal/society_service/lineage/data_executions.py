@@ -179,12 +179,40 @@ class ResidentExecutions:
             return True
         return self.database.write(write)
 
+    @staticmethod
+    def _input_observation():
+        # A peer can commit a delivery or a native question without sending
+        # this process a transient event. Observe only the durable dependencies.
+        from ..user_pending_question_storage import TABLE
+        return f"""
+            (SELECT jsonb_build_array(e.status,e.started_at,e.finished_at,e.provider_turn_id,e.deliveries)
+             FROM {transaction_facts.input_work_facts()} e
+             WHERE e.execution_id=t.execution_id AND e.agent_id=t.resident_id) AS work,
+            COALESCE(t.progress_json->'send_now_inputs' <> '[]'::jsonb, false) AS pending,
+            EXISTS (SELECT FROM {TABLE} q WHERE q.source_resident_id=t.resident_id
+                    AND q.execution_id=t.execution_id AND q.execution_id<>'') AS questions"""
+
     def advance_resident_execution_cursor(self, resident_id, execution_id, cursor):
-        self.database.write(lambda connection: connection.execute(
-            "UPDATE resident_execution_work SET event_cursor=%s,revision=nextval('resident_execution_revision') "
-            "WHERE resident_id=%s AND execution_id=%s AND event_cursor < %s",
-            (cursor,resident_id,execution_id,cursor),
-        ))
+        # Return the inputs to the observer with the checkpoint it already
+        # writes. Ordinary progress needs no second trip or Conversation lock.
+        return self.database.write(lambda connection: connection.execute(
+            "UPDATE resident_execution_work AS t SET event_cursor=%s,revision=nextval('resident_execution_revision') "
+            "WHERE resident_id=%s AND execution_id=%s AND event_cursor < %s "
+            f"RETURNING {self._input_observation()}",
+            (cursor, resident_id, execution_id, cursor),
+        ).fetchone())
+
+    def observe_execution_inputs(self, resident_id, execution_id):
+        """Initial, quiet, replayed or terminal snapshot without cursor advance."""
+        with self.database.read() as connection:
+            return connection.execute(
+                f"""SELECT {self._input_observation()} FROM (
+                        SELECT resident_id,execution_id,progress_json
+                        FROM (VALUES (%s::text,%s::text)) target(resident_id,execution_id)
+                        LEFT JOIN resident_execution_work USING(resident_id,execution_id)
+                    ) t""",
+                (resident_id, execution_id),
+            ).fetchone()
 
     def queue_target(self, resident_id, message_id):
         """Only fresh inputs behind an active execution may skip the full ownership check."""

@@ -151,6 +151,7 @@ class ProviderDeclaration:
     implicit_account_route: bool = False
     canonical_history_import: str = ""
     display_only_segment_hook: str = ""
+    display_only_segment_types: tuple[str, ...] = ()
     route_image_support: Callable[[str], bool] | None = None
 
     def native_commands(self) -> tuple[str, ...]:
@@ -275,6 +276,7 @@ DEFAULT_DECLARATIONS = {
                       request_receipt_methods=("turn/start", "review/start"),
                       canonical_history_import="validated_codex_history",
                       display_only_segment_hook="management_portal.execution.providers.codex.history.is_display_only_reasoning",
+                      display_only_segment_types=("model",),
                       account_kinds=('subscription_login', 'api_profile'),
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.

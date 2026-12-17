@@ -134,11 +134,20 @@ class PARPermissions:
 
     # -- entry checks -------------------------------------------------------------------
 
-    def _requests(self, scheme: CompiledScheme, name: str, arguments: Mapping[str, Any], *, caller: str = "") -> list[Request]:
-        self.schemes.require_current_declaration(name)
+    def _request_builder(self, scheme: CompiledScheme, name: str, *, caller: str):
+        """Bind one published declaration. Each call still resolves its own arguments and records."""
         from .operation_elements import arguments as operation_arguments
-        arguments = operation_arguments(name, arguments)
-        return requests(scheme, name, arguments, readers=self._readers(), caller=caller)
+
+        self.schemes.require_current_declaration(name)
+        readers = self._readers() if any(slot.via for slot in scheme.slots(name)) else None
+
+        def build(arguments: Mapping[str, Any]) -> list[Request]:
+            return requests(scheme, name, operation_arguments(name, arguments), readers=readers, caller=caller)
+
+        return build
+
+    def _requests(self, scheme: CompiledScheme, name: str, arguments: Mapping[str, Any], *, caller: str = "") -> list[Request]:
+        return self._request_builder(scheme, name, caller=caller)(arguments)
 
     def _readers(self) -> dict[str, Any]:
         """Who reads each record a ``via`` slot names (vocabulary.RECORDS): the code that keeps it."""
@@ -182,10 +191,16 @@ class PARPermissions:
         def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
             errors[:] = [None] * len(arguments)
             per_call.clear()
+            flat.clear()
+            try:
+                make_requests = self._request_builder(scheme, declaration.name, caller=context.caller)
+            except (PermissionError, ValueError, KeyError) as exc:
+                errors[:] = [normalize_error(exc) for _ in arguments]
+                return []
             users = resource_scopes.targets(declaration.name, arguments)
             for index, args in enumerate(arguments):
                 try:
-                    original = self._requests(scheme, declaration.name, args, caller=context.caller)
+                    original = make_requests(args)
                     per_call.append(resource_scopes.requests(declaration.name, args, context.caller, users, original))
                 except Unresolved as exc:
                     errors[index] = InstructionError("instruction.invalid_arguments", str(exc))

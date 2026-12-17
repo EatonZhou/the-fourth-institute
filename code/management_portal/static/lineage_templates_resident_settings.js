@@ -23,6 +23,8 @@ export const LineageTemplatesResidentSettings = (() => {
 
     function renderResidentSettings(root, roles, target, template) {
       const values = {};
+      let backends = [];
+      const fields = [];
       const context = getContext();
       const inheritedProvider = (role, visited = new Set()) => {
         if (!role || visited.has(role.key)) return '';
@@ -48,7 +50,6 @@ export const LineageTemplatesResidentSettings = (() => {
         const renderFields = () => {
           if (!panel.isConnected) return;
           const chosen = values[role.key];
-          const backends = config.residentSettingsOptions?.()?.backends || [];
           const provider = panel.querySelector('[data-setting="provider"]');
           const account = panel.querySelector('[data-setting="account"]');
           const model = panel.querySelector('[data-setting="model"]');
@@ -87,12 +88,12 @@ export const LineageTemplatesResidentSettings = (() => {
           if (event.target.dataset.setting === 'provider') {
             if (event.target.value) chosen.provider = event.target.value;
             else delete chosen.provider;
-            const backend = config.residentSettingsOptions?.()?.backends?.find(row => row.backend === chosen.provider);
+            const backend = backends.find(row => row.backend === chosen.provider);
             chosen.account = backend?.recommended_route || ''; chosen.settings = {};
           }
           if (event.target.dataset.setting === 'account') { chosen.account = event.target.value; chosen.settings = {}; }
           if (['provider', 'account'].includes(event.target.dataset.setting)) {
-            const definition = config.residentSettingsOptions?.()?.backends?.find(item => item.backend === (fork ? inheritedProvider(role) : chosen.provider));
+            const definition = backends.find(item => item.backend === (fork ? inheritedProvider(role) : chosen.provider));
             for (const key of definition?.runtime_settings || []) {
               if (['model', 'reasoning_effort', 'service_tier'].includes(key)) chosen.settings[key] = '';
             }
@@ -104,8 +105,17 @@ export const LineageTemplatesResidentSettings = (() => {
           if (['reasoning_effort', 'service_tier'].includes(event.target.dataset.setting)) chosen.settings[event.target.dataset.setting] = event.target.value;
           renderFields();
         });
+        fields.push(renderFields);
         renderFields();
       });
+      if (fields.length && config.residentSettingsOptions) {
+        config.residentSettingsOptions().then(catalog => {
+          backends = catalog.backends || [];
+          fields.forEach(render => render());
+        }).catch(error => {
+          if (root.isConnected) config.toast?.(error.message || String(error), 'error');
+        });
+      }
       return values;
     }
 

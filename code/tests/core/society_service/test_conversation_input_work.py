@@ -188,11 +188,36 @@ def test_same_status_execution_callbacks_publish_turn_invalidation(delivered_wor
     from management_portal.society_service.resident import execution_engine_domain as engine
     rid, repo, store, main, appended, eid, turn = delivered_work
     monkeypatch.setattr(engine, "_project_resident_execution_snapshot", lambda *_a, **_k: None)
+    repo.state_store.put_resident_execution_record(rid, {
+        "execution_id": eid, "user_message_id": main, "actor": ACTOR,
+    })
+    snapshots = []
+    owner = type(repo.state_store.executions)
+    observe = owner.observe_execution_inputs
+
+    def count_reads(self, resident, execution):
+        snapshots.append(execution)
+        return observe(self, resident, execution)
+
+    monkeypatch.setattr(owner, "observe_execution_inputs", count_reads)
+    publications = []
+    publish = repo.inputs.publish_execution_work
+
+    def capture(owner, execution):
+        publications.append(execution)
+        return publish(owner, execution)
+
+    monkeypatch.setattr(repo.inputs, "publish_execution_work", capture)
     boundary = []
     fresh = "msg_observer_fresh_append"
 
     def wait(_execution, **options):
         assert options["on_snapshot"]({"status": "running"})
+        for seq in range(1, 11):
+            options["on_events"]([{"sequence": seq, "type": "provider_event"}])
+            assert options["on_snapshot"]({"status": "running", "scheduler": {"updated_at": str(seq)}})
+        assert publications == [eid]
+        assert snapshots == [eid]  # the ten cursor advances already returned the relevant facts
         boundary.append(repo.events_after(rid, 0)["cursor"])
         repo.append_message(rid, _message(fresh))
         repo.set_input_state(rid, fresh, "queued")

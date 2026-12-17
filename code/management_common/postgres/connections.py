@@ -23,8 +23,14 @@ def _release_failed_attempt(error):
 class PhysicalConnection(psycopg.Connection):
     # Fresh sessions already have the DSN's defaults. None means that a
     # borrower may have changed session settings and a reset is required.
-    _portal_profile = (False, None)
+    _portal_profile = (False, None, False)
     _portal_local_schema = None
+
+    @property
+    def domain_read_only(self):
+        # PostgreSQL reports this setting to libpq, including changes made
+        # inside functions. Never infer it from a cached profile or SQL text.
+        return self.info.parameter_status("default_transaction_read_only") == "on"
 
     def transaction(self, *args, **kwargs):
         tx = super().transaction(*args, **kwargs)

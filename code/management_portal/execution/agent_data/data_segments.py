@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from copy import deepcopy
 from typing import Any
 
 from management_common.database.time import instant, iso_time
@@ -174,11 +175,16 @@ def insert_segment(
 
 # Context and Chat reads omit the source list, which is needed only for
 # ancestry evidence. Reading segment.* would detoast it for every snapshot.
-_SEGMENT_WITH_PAYLOAD = """
-    SELECT segment.segment_id, segment.segment_type, segment.started_at, segment.finished_at,
-           segment.status, segment.created_by_actor_ref, segment.performed_by_actor_ref,
-           payload.payload_ref AS content_ref, coalesce(segment.type_override,payload.content_type) AS content_type, segment.metadata_json,
-           segment.created_by_agent_id, segment.execution_id, payload.body AS payload_body
+_SEGMENT_FIELDS = """
+    segment.segment_type, segment.started_at, segment.finished_at, segment.status,
+    segment.created_by_actor_ref, segment.performed_by_actor_ref,
+    payload.payload_ref AS content_ref, segment.metadata_json,
+    segment.created_by_agent_id, segment.execution_id,
+"""
+_WITH_PAYLOAD = """
+    SELECT segment.segment_id, {fields} payload.payload_key,
+           coalesce(segment.type_override,payload.content_type) AS content_type,
+           payload.body AS payload_body
     FROM segments AS segment JOIN payloads_read AS payload USING(payload_key)
 """
 
@@ -188,7 +194,7 @@ def read_segment(
     segment_id: str,
 ) -> dict[str, Any]:
     row = connection.execute(
-        _SEGMENT_WITH_PAYLOAD + " WHERE segment.segment_id = %s",
+        _WITH_PAYLOAD.format(fields=_SEGMENT_FIELDS) + " WHERE segment.segment_id = %s",
         (segment_id,),
     ).fetchone()
     if row is None:
@@ -197,6 +203,29 @@ def read_segment(
     return _segment_record(
         row, _decode_content(raw, str(row["content_type"]))
     )
+
+
+def _payload_rows(
+    connection: Any, requested: Sequence[str], *, fields: str = "",
+) -> Iterator[tuple[Any, Any]]:
+    # Distinct occurrences can share bytes but interpret them differently.
+    # Keep mutable JSON independent even when two occurrences share a decode.
+    decoded = {}
+    query = _WITH_PAYLOAD.format(fields=fields) + " WHERE segment.segment_id = ANY(%s)"
+    for chunk in in_batches(requested):
+        for row in connection.execute(query, (chunk,)):
+            key = (row["payload_key"], row["content_type"])
+            if key in decoded:
+                content = deepcopy(decoded[key])
+            else:
+                content = decoded[key] = _decode_content(bytes(row["payload_body"]), row["content_type"])
+            yield row, content
+
+
+def read_segment_contents(connection: Any, segment_ids: Sequence[str]) -> dict[str, Any]:
+    """Only bodies for Chat rows that already carry their own message metadata."""
+    return {row["segment_id"]: content
+            for row, content in _payload_rows(connection, list(dict.fromkeys(segment_ids)))}
 
 
 def read_segments(
@@ -209,20 +238,8 @@ def read_segments(
         for item in segment_ids
         if str(item or "").strip()
     ))
-    if not requested:
-        return []
-    found: dict[str, dict[str, Any]] = {}
-    for chunk in in_batches(requested):
-        placeholders = ",".join("%s" for _ in chunk)
-        for row in connection.execute(
-            _SEGMENT_WITH_PAYLOAD + f" WHERE segment.segment_id IN ({placeholders})",
-            chunk,
-        ).fetchall():
-            raw = bytes(row["payload_body"])
-            found[str(row["segment_id"])] = _segment_record(
-                row,
-                _decode_content(raw, str(row["content_type"])),
-            )
+    found = {row["segment_id"]: _segment_record(row, content)
+             for row, content in _payload_rows(connection, requested, fields=_SEGMENT_FIELDS)}
     missing = next((item for item in requested if item not in found), "")
     if missing and not allow_missing:
         raise KeyError(missing)
@@ -230,11 +247,26 @@ def read_segments(
 
 
 def interactive_tool_facts_in(connection, segment_ids, execution_ids):
-    segments = read_segments(connection, segment_ids, allow_missing=True)
+    """Chat and settlement pass alternating call and result IDs, including missing slots.
+
+    apply_tool_statuses checks the call's author and reads answers from the result.
+    Keep both facts in one query without transferring the original questions.
+    """
+    result_ids = list(dict.fromkeys(sid for sid in segment_ids[1::2] if sid))
+    segments = {}
+    for chunk in in_batches(list(dict.fromkeys(sid for sid in segment_ids if sid))):
+        for row in connection.execute("""
+            SELECT s.segment_id, s.created_by_agent_id, coalesce(s.type_override,p.content_type) AS content_type,
+                   CASE WHEN s.segment_id=ANY(%s) THEN p.body END AS body
+            FROM segments s JOIN payloads_read p USING(payload_key) WHERE s.segment_id=ANY(%s)
+        """, (result_ids, chunk)):
+            facts = {"created_by_agent_id": row["created_by_agent_id"]}
+            if row["body"] is not None:
+                facts["content"] = _decode_content(bytes(row["body"]), row["content_type"])
+            segments[row["segment_id"]] = facts
     executions = connection.execute("""SELECT execution_id,status,provider_turn_id FROM executions
         WHERE execution_id=ANY(%s)""", (list(execution_ids),)).fetchall() if execution_ids else []
-    return ({row["segment_id"]: row for row in segments},
-            {row["execution_id"]: dict(row) for row in executions})
+    return segments, {row["execution_id"]: dict(row) for row in executions}
 
 
 def existing_segment_ids(

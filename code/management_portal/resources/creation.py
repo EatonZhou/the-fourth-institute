@@ -88,14 +88,16 @@ class _CreationWriter:
         self.claimed = True
 
     def check(self, connection=None):
+        if connection is None:
+            # This is a fenced ownership check. Keep the journal row locked
+            # until validation finishes, including when called outside publish.
+            with self.db.transaction() as conn:
+                return self.check(conn)
         assert_creation_authority()
         try:
             self.session.execute('SELECT 1')
         except Exception as error:
             raise RuntimeError('Creation execution ownership lost') from error
-        if connection is None:
-            with self.db.read() as conn:
-                return self.check(conn)
         row = connection.execute(f'SELECT artifacts,aborted FROM {self.table} WHERE operation_id=%s FOR UPDATE',
                                  (self.key,)).fetchone()
         if row and row['aborted'] and not self.cleanup:

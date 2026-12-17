@@ -8,7 +8,7 @@ export const PortalHatgResidentRuntime = (() => {
     "nodeExecutionGate", "nodeIntakeState", "nodeResidentId", "nodeWorkPresentation",
     "renderControls", "renderGraph", "renderGraphRuntimePresentation", "renderLineageSurface",
     "runningLineageNodes", "selectNode", "setBusy", "setNodeRuntimeStatus", "societyService",
-    "state", "toast", "updateLineageSummary",
+    "state", "toast",
   ]);
 
   function runtimeStatusFromResidentProjection(projection, node) {
@@ -26,7 +26,6 @@ export const PortalHatgResidentRuntime = (() => {
       nodeExecutionGate, nodeIntakeState, nodeResidentId, nodeWorkPresentation, renderControls,
       renderGraph, renderGraphRuntimePresentation, renderLineageSurface, runningLineageNodes,
       selectNode, setBusy, setNodeRuntimeStatus, societyService, state, toast,
-      updateLineageSummary,
     } = dependencies;
 
     let indexedLineage, indexedNodes, nodesByResident = new Map();
@@ -89,7 +88,6 @@ export const PortalHatgResidentRuntime = (() => {
       }
       if (!displayChanged) return false;
       if (options.render !== false) {
-        updateLineageSummary();
         renderGraph();
         renderControls();
       }
@@ -152,7 +150,6 @@ export const PortalHatgResidentRuntime = (() => {
         changedResidentIds: update?.changedResidentIds,
       });
       if (runtimeChanged) {
-        updateLineageSummary();
         renderGraphRuntimePresentation(update?.replace === false
           ? (update.changedResidentIds || []).flatMap(id => (nodesByResident.get(id) || []).map(node => node.id)) : null);
         renderControls();

@@ -13,6 +13,7 @@ from datetime import datetime
 
 import pytest
 
+from management_portal.execution.agent_data import data_segments
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
 from management_portal.execution.agent_data.data_store import AgentDataStore, stable_segment_id
 from management_portal.execution.backend_contracts import BackendInvocation
@@ -21,6 +22,86 @@ from management_portal.execution.agent_data.data_input import input_message
 from management_portal.execution.providers.codex.history import response_items_from_segments
 from management_portal.execution.message_projection import project_message
 from management_portal.execution.session.manager import RuntimeSession
+
+
+@pytest.fixture
+def decoded_bodies(monkeypatch):
+    bodies = []
+    decode = data_segments._decode_content
+
+    def observe(raw, content_type):
+        value = decode(raw, content_type)
+        bodies.append(value)
+        return value
+
+    monkeypatch.setattr(data_segments, "_decode_content", observe)
+    return bodies
+
+
+def test_batch_decodes_shared_bytes_once_per_type_without_merging_occurrences(decoded_bodies):
+    store = AgentDataStore()
+    raw = b'{"content":["shared"]}'
+    ids = [store.put_segment(segment_type="model", content=raw, content_type=kind)
+           for kind in ("application/json", "text/plain", "application/json")]
+    with store.database.read() as connection:
+        rows = data_segments.read_segments(connection, [*ids, ids[0], "missing"], allow_missing=True)
+        assert [row["segment_id"] for row in rows] == ids
+        assert len(decoded_bodies) == 2
+        assert rows[1]["content"] == raw.decode()
+        rows[0]["content"]["content"].append("changed")
+        assert rows[2]["content"] == {"content": ["shared"]}
+        with pytest.raises(KeyError, match="missing"):
+            data_segments.read_segments(connection, ["missing"])
+
+
+def test_tool_status_reads_authors_and_only_result_bodies(decoded_bodies):
+    store = AgentDataStore()
+    call, other, result = [
+        store.put_segment(segment_type="tool", content=content, content_type="application/json",
+                          created_by_agent_id="owner")
+        for content in ({"questions": ["a"]}, {"questions": ["b"]}, {"status": "answered"})
+    ]
+    facts, _ = store.interactive_tool_facts([call, None, other, result, other, result], [])
+    assert facts[call]["created_by_agent_id"] == facts[other]["created_by_agent_id"] == "owner"
+    assert facts[result]["content"] == {"status": "answered"}
+    assert decoded_bodies == [{"status": "answered"}]
+
+
+def test_latest_chat_message_loads_only_the_selected_body(decoded_bodies):
+    store = AgentDataStore()
+    agent = "resident_latest"
+    for index, role in enumerate(("user", "agent", "agent")):
+        store.display_chat_message(agent, {"message_id": f"id-{index}", "role": role,
+            "content_parts": [{"type": "text", "text": f"text-{index}"}]})
+    decoded_bodies.clear()
+    assert store.latest_chat_message(agent, role="assistant")["message_id"] == "id-2"
+    assert store.latest_chat_message(agent, role="system") is None
+    assert len(decoded_bodies) == 1
+
+
+def test_prompt_lookup_decodes_only_matching_transcript_items(decoded_bodies):
+    store = AgentDataStore()
+    agent = "resident_prompt_projection"
+    session = store.ensure_provider_session(provider="codex", backend_route_id="zero",
+        backend_session_id="prompt-projection", agent_id=agent, actor_ref="test")
+    store.bind_provider_session("resident:" + agent, session["provider_session_ref"])
+    ids = [store.put_segment(segment_type=kind, content=text, metadata=metadata, created_by_agent_id=agent)
+           for kind, text, metadata in (
+               ("input", "default", {}), ("input", "system", {"source": "system_context"}),
+               ("harness", "user", {"role": "user"}), ("model", "answer", {}),
+               ("tool", "result", {"role": "user"}), ("model", "human", {"role": "human"}),
+               ("compaction", "summary", {}), ("harness", "explicit", {"source": "human_prompt"}),
+           )]
+    store.append_agent_segments(agent, ids, actor_ref="test")
+    store.record_context_received(agent, session["provider_session_ref"], ids, actor_ref="test")
+    query = dict(provider="codex", backend_session_id="prompt-projection")
+    transcript = store.session_transcript(**query)
+    assert len(transcript["items"]) == 7 and len(transcript["resource_events"]) == 1
+    decoded_bodies.clear()
+    prompts = store.provider_user_prompts(**query)
+    assert prompts == [item for item in transcript["items"]
+                       if item["role"] in {"human", "user"} or item["source"] == "human_prompt"]
+    assert sorted(decoded_bodies) == ["default", "explicit", "human", "user"]
 
 
 def test_chat_delivers_captured_item_with_normalized_whitespace():
@@ -277,7 +358,7 @@ def test_uncompacted_fork_image_is_frozen_in_agent_data(tmp_path, harness_prefix
 
 
 @pytest.mark.parametrize('harness_prefix', ['', '<repo-map>current repository</repo-map>\n'])
-def test_fork_seed_and_new_input_remain_distinct_database_context_members(tmp_path, harness_prefix):
+def test_fork_seed_and_new_input_remain_distinct_database_context_members(tmp_path, harness_prefix, decoded_bodies):
     """Fork 继承的压缩上下文与新输入分别进入会话上下文，被压缩的旧片段不在其中"""
     store = AgentDataStore()
     old = store.put_segment(segment_type='model', content='obsolete-original')
@@ -300,6 +381,7 @@ def test_fork_seed_and_new_input_remain_distinct_database_context_members(tmp_pa
     projector.complete(execution_id=request.execution_id, backend_session_id='child-session',
                        backend_route_id='zero', turn_id='child-turn')
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
+    assert 'segment-4-link' not in decoded_bodies
     snapshot = store.provider_context_snapshot(provider='codex', backend_route_id='zero',
                                                backend_session_id='child-session', agent_id='resident_child')
     segments = snapshot['segments']
@@ -629,7 +711,7 @@ def test_pre_turn_compaction_replaces_context_before_new_input_is_bound(
 
 
 def test_initial_fork_compact_projects_inherited_window_then_replacement(
-    tmp_path: Path,
+    tmp_path: Path, decoded_bodies,
 ) -> None:
     """Fork 首轮前压缩时会话记录依次为继承上下文和压缩结果，上下文只含压缩结果"""
     store = AgentDataStore()
@@ -675,6 +757,7 @@ def test_initial_fork_compact_projects_inherited_window_then_replacement(
     )
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
 
+    assert "frozen inherited context" not in decoded_bodies
     transcript = store.session_transcript(
         provider="codex",
         backend_session_id="compacted-child-session",
@@ -749,7 +832,7 @@ def test_changed_group_text_preserves_mailbox_members_without_stale_file_cards()
 
 
 @pytest.mark.parametrize("historical", [False, True])
-def test_continuation_keeps_admitted_chat_body(historical):
+def test_continuation_keeps_admitted_chat_body(historical, decoded_bodies):
     store = AgentDataStore()
     agent_id = "resident_aaaaaaaaaaaa"
     message_id = "msg_" + "e" * 32
@@ -778,6 +861,8 @@ def test_continuation_keeps_admitted_chat_body(historical):
         projector.begin(request, session)
         projector.observe_invocation(request.execution_id, replace(_invocation(request, session), user_prompt=prepared))
         assert store.chat_message(agent_id, message_id)["segment_id"] == original["segment_id"]
+    decoded_bodies.clear()
     shown = store.chat_message(agent_id, message_id)
+    assert len(decoded_bodies) == 1
     assert shown["author_id"] == "CASE-A"
     assert shown["content_parts"] == parts

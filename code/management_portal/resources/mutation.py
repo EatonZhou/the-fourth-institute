@@ -80,8 +80,14 @@ class MutationProviderRegistry(ProviderRegistry):
                     raise ValueError(f"{', '.join(clean_types)}: {operation} handler requires a mutation contract")
                 contract = prepare_mutation_contract(contract)
             contracts[operation + "_contract"] = contract
-        provider = replace_provider(provider, **contracts)
+        provider = replace_provider(provider, **contracts,
+                                    content_updatable=bool(provider.update is not None and provider.content_updatable))
         self._register(clean_types, provider, replace, "resource mutation provider")
+
+    def content_updatable(self, resource_type: str) -> bool:
+        """Inspect the flag without copying registration and update schemas for each reference."""
+        provider = self._entries().get(resource_type)
+        return bool(provider and provider.content_updatable)
 
     def provider_for(self, resource_type: str) -> ResourceMutationProvider:
         provider = self._entries().get(str(resource_type or "").strip())

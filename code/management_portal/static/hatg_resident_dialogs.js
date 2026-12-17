@@ -7,7 +7,7 @@ export const PortalHatgResidentDialogs = (() => {
     "commitLineage", "compactText", "currentHatgComponentOptions", "currentNode",
     "displayedProgram", "displayNodeById", "esc", "familyForFacade", "familyForNewResident",
     "flushLineageLayoutSave", "formatDate", "lineageEdgeReferencesResident",
-    "loadLineagePageData", "loadResults", "nodeById", "nodeIntakeState", "nodeResidentId",
+    "loadResults", "nodeById", "nodeIntakeState", "nodeResidentId",
     "openModal", "programFeature", "removeFamilyInstance", "renderGraph", "renderLineageSurface",
     "revealUnfamilizedMember", "separateGraphObject", "selectLineage", "selectNode", "setBusy", "setNodeRuntimeStatus",
     "setSyncStatus", "societyService", "state", "toast",
@@ -28,31 +28,11 @@ export const PortalHatgResidentDialogs = (() => {
       $id, bindResidentStateCollection, clearNodeSelection, clone, closeModal, commitLineage,
       compactText, currentHatgComponentOptions, currentNode, displayedProgram, displayNodeById,
       esc, familyForFacade, familyForNewResident, flushLineageLayoutSave, formatDate,
-      lineageEdgeReferencesResident, loadLineagePageData, loadResults, nodeById, nodeIntakeState,
+      lineageEdgeReferencesResident, loadResults, nodeById, nodeIntakeState,
       nodeResidentId, openModal, programFeature, removeFamilyInstance, renderGraph,
       renderLineageSurface, revealUnfamilizedMember, separateGraphObject, selectLineage, selectNode, setBusy,
       setNodeRuntimeStatus, setSyncStatus, societyService, state, toast,
     } = dependencies;
-
-    function nodeAccountConfig() {
-      const selection = state.accountSelection
-        && typeof state.accountSelection === "object"
-        ? state.accountSelection
-        : {};
-      const accountIds = [...new Set(
-        (Array.isArray(selection.account_ids) ? selection.account_ids : [])
-          .map(accountId => String(accountId || "").trim().toLowerCase())
-          .filter(Boolean),
-      )];
-      const configuredDefault = String(selection.default_account_id || "").trim().toLowerCase();
-      return {
-        enabled: selection.enabled !== false && accountIds.length > 0,
-        accountIds,
-        defaultAccountId: accountIds.includes(configuredDefault)
-          ? configuredDefault
-          : (accountIds[0] || ""),
-      };
-    }
 
     let nodeCreationChoice = null;
     function renderNodeProviderFields(event) {
@@ -68,7 +48,9 @@ export const PortalHatgResidentDialogs = (() => {
       const requested = changedBackend ? definition.recommended_route ?? null
         : nodeCreationChoice?.backend_route_id ?? (state.nodeRouteChosen ? route.value : undefined);
       if (changedBackend) state.nodeRouteChosen = true;
-      const defaultAccount = definition.account_selection?.enabled ? nodeAccountConfig().defaultAccountId : "";
+      const defaultAccount = definition.account_selection?.enabled
+        ? definition.routes?.find(item => item.backend_route_id === definition.default_route)?.account_id?.toLowerCase()
+        : "";
       const selected = window.PortalLineageCatalogs.populateCreationRoutes(route, definition, requested, defaultAccount, mode);
       const selectedBackend = $id("nodeBackendSelect").value, selectedRoute = route.value;
       const catalog = window.PortalLineageCatalogs.routeRuntimeCatalog(selected, renderNodeProviderFields, error => {
@@ -194,14 +176,13 @@ export const PortalHatgResidentDialogs = (() => {
         // Selecting the new node below draws it.
         commitLineage(response.lineage, { render: false });
         const node = (state.lineage.nodes || []).find(item => item.id === response.resident_id) || { id: response.resident_id, title };
-        const record = { resident_id: response.resident_id, lineage_id: state.lineage.lineage_id, title };
-        state.residents.unshift(record);
+        const lineageId = state.lineage.lineage_id;
         state.selectedNodeId = node.id;
         closeModal("nodeModal");
         await selectNode(node.id, { force: true, notifyParent: false });
         // The server may place the first Resident of a new Lineage outside the current view.
         await new Promise(resolve => window.requestAnimationFrame(resolve));
-        if (state.lineage?.lineage_id === record.lineage_id) state.graphController?.ensureNodeVisible?.(node.id);
+        if (state.lineage?.lineage_id === lineageId) state.graphController?.ensureNodeVisible?.(node.id);
         toast(window.PortalI18n.text`${node.title} 已创建。`);
       } catch (error) {
         if (error.committedMutation?.instruction === "CreateResident") {
@@ -266,7 +247,6 @@ export const PortalHatgResidentDialogs = (() => {
             // open there instead of passing to the source Lineage's Leader.
             window.PortalResidentProjection?.invalidate?.(residentId);
             currentHatgComponentOptions().onLocalTargetChange?.({lineageId: targetLineageId, residentId});
-            await loadLineagePageData({forceCatalogs: true});
             await selectLineage(targetLineageId, {residentId, revealInGraph: true});
             if (state.lineage?.lineage_id !== targetLineageId) return;
             const moved = state.lineage.nodes.find(node => node.id === residentId || nodeResidentId(node) === residentId);
@@ -431,7 +411,6 @@ export const PortalHatgResidentDialogs = (() => {
             defer_refresh: true,
           });
           if (result.refresh) {
-            state.residents = state.residents.filter(item => String(item.resident_id || "") !== nodeResidentId(node));
             if (state.lineage?.lineage_id === lineageId) {
               if (state.selectedNodeId === node.id) clearNodeSelection();
               setSyncStatus("修改已提交，正在更新图…", "saving");
@@ -453,7 +432,6 @@ export const PortalHatgResidentDialogs = (() => {
           if (!result?.lineage || result.lineage.lineage_id !== state.lineage.lineage_id) {
             throw new Error("删除节点的响应缺少 Lineage 状态");
           }
-          state.residents = state.residents.filter(item => String(item.resident_id || "") !== nodeResidentId(node));
           commitLineage(result.lineage, {
             // The deleted node's Chat reports the deletion; no other node is selected for it.
             afterMerge: () => { if (state.selectedNodeId === node.id) clearNodeSelection(); },

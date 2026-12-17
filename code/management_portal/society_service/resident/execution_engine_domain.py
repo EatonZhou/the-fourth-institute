@@ -500,13 +500,13 @@ def _advance_resident_execution_event_cursor(
 
     execution_id: str,
     sequence: int,
-) -> None:
+) -> Any:
     next_cursor = max(0, int(sequence or 0))
     if not next_cursor:
         return
     # One conditional UPDATE: it moves only this Execution's row and only
     # forward, so it needs no Resident state scope.
-    resident_execution_work.advance_execution_event_cursor(
+    return resident_execution_work.advance_execution_event_cursor(
         {"resident_id": resident_id},
 
         execution_id=execution_id,
@@ -650,12 +650,17 @@ def wait_for_resident_execution(
             )
         )
 
+    checkpoint = None
+    published = None
+
     def project_execution_events(events: list[dict[str, Any]]) -> None:
+        nonlocal checkpoint
+        checkpoint = None
         # The checkpoint is forward-only, so one advance to the batch's last
         # sequence records the same progress as one advance per event.
         sequence = max((int(event.get("sequence") or 0) for event in events), default=0)
         try:
-            _advance_resident_execution_event_cursor(
+            checkpoint = _advance_resident_execution_event_cursor(
                 resident_id,
 
                 execution_id,
@@ -665,20 +670,29 @@ def wait_for_resident_execution(
             record_projection_error(error, event_sequence=sequence)
 
     def project_execution_state(snapshot: dict[str, Any]) -> bool:
+        nonlocal checkpoint, published
+        observed, checkpoint = checkpoint, None
         try:
-            # A peer Worker can commit a receipt without this Scheduler seeing
-            # its transient control event. Reconcile durable receipts on state
-            # changes, including the initial snapshot after reconnect.
-            resident_input_queue_domain.reconcile_queued_turn_inputs(resident_id, execution_id)
-            # A control can become delivered, or a Provider turn can change,
-            # while the scheduler remains running. Re-read the exact input
-            # associations; the Conversation owner deduplicates unchanged work.
-            resident_conversation_stream.get_repository().inputs.publish_execution_work(
-                resident_id, execution_id,
-            )
-            from ..user_pending_questions import settle_native
             repository = resident_conversation_stream.get_repository()
-            repository.state_store.database.write(lambda c: settle_native(c, resident_id, execution_id=execution_id))
+            if observed is None:
+                observed = repository.state_store.executions.observe_execution_inputs(resident_id, execution_id)
+            # The key is local to this wait. Never carry it across a reconnect,
+            # an unresolved receipt or a failed publication. A scheduler state
+            # transition also rechecks the authoritative execution under fence.
+            key = (execution_status(snapshot), observed["work"])
+            if observed["pending"] or key != published:
+                settled = True
+                if observed["pending"]:
+                    settled = resident_input_queue_domain.reconcile_queued_turn_inputs(resident_id, execution_id)
+                published = None
+                repository.inputs.publish_execution_work(resident_id, execution_id)
+                if settled:
+                    published = key
+            if observed["questions"]:
+                from ..user_pending_questions import settle_native
+                repository.state_store.database.write(
+                    lambda c: settle_native(c, resident_id, execution_id=execution_id)
+                )
             _project_resident_execution_snapshot(
                 resident_id,
 

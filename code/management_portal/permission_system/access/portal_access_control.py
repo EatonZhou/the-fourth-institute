@@ -170,14 +170,12 @@ class PortalAccessStore:
         return copy.deepcopy(self._current())
 
     def user(self, username: object) -> dict[str, Any]:
-        actor = stripped_text(username)
-        # Copy only this user: a read-access check calls this several times per
-        # record, and copying every user each time dominated large queries.
-        configured = self._current()["users"].get(actor)
-        if configured is not None:
-            user = copy.deepcopy(configured)
-        else:
-            user = _normalize_user(actor, None)
+        return self._user_record(self._current()["users"], stripped_text(username))
+
+    @staticmethod
+    def _user_record(users: Mapping[str, dict[str, Any]], username: str) -> dict[str, Any]:
+        configured = users.get(username)
+        user = copy.deepcopy(configured) if configured is not None else _normalize_user(username, None)
         user["configured"] = configured is not None
         return user
 
@@ -249,7 +247,7 @@ class PortalAccessStore:
         return [project["id"] for project in self.project_catalog()]
 
     def list_users(self, credential_usernames: Iterable[object] = ()) -> list[dict[str, Any]]:
-        configured = self.snapshot()["users"]
+        configured = self._current()["users"]
         names = {
             stripped_text(value)
             for value in credential_usernames
@@ -262,7 +260,7 @@ class PortalAccessStore:
                     (list(names),),
                 )
                 names.difference_update(row["resource_id"] for row in rows)
-        return [self.user(username) for username in sorted(names, key=str.casefold)]
+        return [self._user_record(configured, username) for username in sorted(names, key=str.casefold)]
 
     def _write(self, payload: Mapping[str, Any]) -> None:
         normalized = self._normalize(payload)

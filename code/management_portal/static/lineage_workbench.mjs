@@ -446,7 +446,7 @@ export default (async () => {
       });
 
       const {
-        residentMemberMenuKey, bindAgentCardControls, residentMemberMenuButton, openNavigationEditor,
+        lineageAllows, residentMemberMenuKey, bindAgentCardControls, residentMemberMenuButton, openNavigationEditor,
         showResidentEditorOpenMenu, renderAgentFloatingMenu, deleteResidentFromWorkbench,
         deleteLineageFromConsole, favoriteSelectionForObject, handleAgentCardAction,
         currentAgentFloatingMenuOverlay, currentLineageEditorOpenCommands,
@@ -482,7 +482,7 @@ export default (async () => {
         isLineageLeaderResident, lineageSidebarRoots, lineageSidebarRootByResidentId, projectFilterOptions,
         normalizedProjectDisplayFilter, syncAgentTools, setSearchOpen, setProjectFilter,
         setProjectDisplayFilter, residentSidebarPendingText, isPersonalAmaResident,
-        lineageContainsPersonalAmaLeader, fetchResidentSidebarSnapshot, applyResidentSidebarShortcuts,
+        lineageContainsPersonalAmaLeader, applyResidentSidebarShortcuts,
         waitForResidentSidebarProjection, beginResidentSidebarMutation, endResidentSidebarMutation,
         renderRegisteredResidentItem, derivedResidentForSidebar, lineageSidebarResidentsForItem, knownUsers,
         renderAgentList, syncResidentNavigationSelection, renderFavoriteList,
@@ -521,7 +521,7 @@ export default (async () => {
         bindLineageChatWorkspace, chatTargetForPanel, completeResidentFork, currentAgentPreviewSource,
         currentInitialLineageReadyResolved: () => initialLineageReadyResolved,
         currentLineageWorkbench: () => lineageWorkbench, currentResident, deleteLineageFromConsole,
-        handleLineageChatPanelDetail, currentNavigation, lineageLayoutStore, lineageSidebarRoots, lineageStateController,
+        handleLineageChatPanelDetail, currentNavigation, lineageAllows, lineageLayoutStore, lineageSidebarRoots, lineageStateController,
         openResourceChipPreview, openWorkspaceResource, recommendationConversationView,
         refreshLineageChatView, refreshPreviewIfChanged, registeredLineageIdForResident,
         rememberResidentShortcutSession, renderMarkdown, residentIdForSelection,
@@ -574,9 +574,10 @@ export default (async () => {
 
       function startCatalogs(options) {
         const catalogOptions = { force: options.forceCatalogs === true };
-        // Initial consumers share one catalog request. Explicit refreshes
-        // bypass the short-lived value while retaining in-flight coalescing.
-        const residentRequest = fetchResidentSidebarSnapshot(catalogOptions).then(
+        // Subscribe before the initial read. Events during it schedule one
+        // follow-up and never reapply a cached pre-notification snapshot.
+        residentSidebarRefreshCoordinator.start();
+        const residentRequest = residentSidebarRefreshCoordinator.refresh({ force: true }).then(
           data => ({ data, error: null }),
           error => {
             observeLineageApiFailure(error);
@@ -595,7 +596,6 @@ export default (async () => {
             error => ({ data: null, error }),
           ),
           window.PortalLineageCatalogs.users(catalogOptions).catch(() => []),
-          window.PortalLineageCatalogs.agentBackends(catalogOptions).catch(() => null),
         ];
         return { residentRequest, shortcutRequest, secondaryRequests };
       }
@@ -696,7 +696,6 @@ export default (async () => {
           if (residentResult.error) throw residentResult.error;
           const residentData = residentResult.data;
           if (loadSeq !== state.loadAllSeq) return;
-          residentSidebarRefreshCoordinator.start();
           if (!await waitForResidentSidebarProjection(residentData, loadSeq)) return;
           renderAgentList();
           renderActivityRecentRail();
@@ -718,11 +717,8 @@ export default (async () => {
             }
           }
 
-          const [projectData, personalAmaData, favoriteResult, users, backendCatalog] = await Promise.all(secondaryRequests);
+          const [projectData, personalAmaData, favoriteResult, users] = await Promise.all(secondaryRequests);
           if (loadSeq !== state.loadAllSeq) return;
-          state.agentBackendCatalog = backendCatalog;
-          window.PortalLineageCatalogs.populateBackends($id("residentBackendSelect"), backendCatalog);
-          syncResidentBackendRuntimeFields();
           state.registryProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
           updateProjectOptions();
           applyPersonalAmaAssociation(personalAmaData);
@@ -839,7 +835,6 @@ export default (async () => {
           }
           const message = window.PortalI18n.text`加载失败：${err.message || err}`;
           state.loadAllComplete = true;
-          residentSidebarRefreshCoordinator.start();
           $id("agentList").innerHTML = consoleStateHtml(message, { state: "error" });
           agentChatPanel?.showError?.(message, {
             userName: state.me || "用户",

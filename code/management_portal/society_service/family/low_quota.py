@@ -1,4 +1,5 @@
 """One Steward assessment request per measured low-quota episode."""
+import logging
 import time
 from uuid import uuid4
 
@@ -38,46 +39,90 @@ def preferred_account(settings, account, accounts, *, principal=""):
     )
 
 
-def observe(database, record, account, accounts, *, closed=False):
+def _notice_state(record, account, closed, now):
     settings = record.get("execution_settings") or {}
-    steward = record["family"]["role"] == "steward"
-    automatic = settings.get("auto_switch_on_quota") is True
-    if not automatic and not (steward and closed):
-        return
+    steward_closed = record["family"]["role"] == "steward" and closed
+    if settings.get("auto_switch_on_quota") is not True and not steward_closed:
+        return None
     quota = account.get("quota_reserve") or {}
     observed = quota.get("observed_at")
     remaining = quota.get("remaining")
-    now = time.time()
     if (quota.get("fresh") is not True or quota.get("complete") is not True
             or (quota.get("close_threshold") or {}).get("metric") != "percent"
             or not finite_number(remaining) or not 0 <= remaining <= 100
             or not finite_number(observed)
             or not 0 <= now - observed <= (quota.get("max_age_seconds") or MAX_SAMPLE_AGE_SECONDS)
             or quota.get("valid_until") is not None and now >= quota["valid_until"]):
+        return None
+    return steward_closed or remaining < settings.get("quota_alert_percent", 3)
+
+
+def observe(database, observations, accounts):
+    """Read the page's episodes together. Only transitions require a write."""
+    now = time.time()
+    low, recovered = {}, set()
+    for record, account, closed in observations:
+        state = _notice_state(record, account, closed, now)
+        if state is None:
+            continue
+        key = (record["family"]["family_id"], record["resident_id"], account["account_id"])
+        if state:
+            low[key] = (record, account, closed)
+        else:
+            recovered.add(key)
+    if not low and not recovered:
         return
 
-    threshold = settings.get("quota_alert_percent", 3)
-    rid = record["resident_id"]
-    aid = account["account_id"]
-    family_id = record["family"]["family_id"]
-    key = (family_id, rid, aid)
-    if remaining >= threshold and not (steward and closed):
-        with database.read() as c:
-            row = c.execute("SELECT notice_id FROM family_low_quota_notices WHERE family_id=%s AND resident_id=%s AND account_id=%s", key).fetchone()
-            if not row:
-                return
+    with database.read() as c:
+        rows = c.execute(
+            "SELECT family_id,resident_id,account_id,notice_id FROM family_low_quota_notices "
+            "JOIN unnest(%s::text[],%s::text[],%s::text[]) AS k(family_id,resident_id,account_id) "
+            "USING(family_id,resident_id,account_id)",
+            tuple(map(list, zip(*low, *recovered))),
+        ).fetchall()
+        ended = []
+        for row in rows:
+            key = (row["family_id"], row["resident_id"], row["account_id"])
+            low.pop(key, None)
+            if key in recovered:
+                ended.append((*key, row["notice_id"]))
+        # Check work in bulk before preparing any actual notice.
+        waiting = [rid for _, rid, _ in low]
+        busy = set()
+        if waiting:
+            busy.update(row["resident_id"] for row in c.execute(
+                "SELECT DISTINCT resident_id FROM resident_mailbox WHERE resident_id=ANY(%s) AND place='queue'",
+                (waiting,)).fetchall())
+            turns = execution_storage.read(c, set(waiting) - busy, content=False)
+            busy.update(rid for rid, (_, turn) in turns.items()
+                        if execution_work.is_active(turn) and not turn.get("stop_requested_at"))
+
+    if ended:
+        # A concurrent recovery and new low must not lose the new episode.
         database.write(lambda c: c.execute(
-            "DELETE FROM family_low_quota_notices WHERE family_id=%s AND resident_id=%s AND account_id=%s AND notice_id=%s", (*key, row["notice_id"])))
-        return
+            "DELETE FROM family_low_quota_notices n "
+            "USING unnest(%s::text[],%s::text[],%s::text[],%s::text[]) AS e(f,r,a,id) "
+            "WHERE (n.family_id,n.resident_id,n.account_id,n.notice_id)=(e.f,e.r,e.a,e.id)",
+            tuple(map(list, zip(*ended)))))
+    for key, (record, account, closed) in low.items():
+        if key[1] in busy:
+            try:
+                _begin_episode(database, key, record, account, accounts, closed)
+            except Exception:
+                logging.getLogger(__name__).exception("Quota notice failed for %s", key[1])
+
+
+def _begin_episode(database, key, record, account, accounts, closed):
+    family_id, rid, aid = key
+    settings = record.get("execution_settings") or {}
+    steward = record["family"]["role"] == "steward"
+    automatic = settings.get("auto_switch_on_quota") is True
+    remaining = account["quota_reserve"]["remaining"]
+    threshold = settings.get("quota_alert_percent", 3)
 
     def prepare(c):
-        row = c.execute(
-            "SELECT notice_id FROM family_low_quota_notices "
-            "WHERE family_id=%s AND resident_id=%s AND account_id=%s", key).fetchone()
-        if row:
-            return None
-        if not has_work(c, rid):
-            return None
+        if not _notice_state(record, account, closed, time.time()) or not has_work(c, rid):
+            return
         roles = storage.roles_of(c, family_id)
         if not roles["facade"] or not roles["steward"]:
             return None

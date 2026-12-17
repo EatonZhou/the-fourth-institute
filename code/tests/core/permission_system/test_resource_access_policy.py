@@ -3,15 +3,75 @@
 """
 from __future__ import annotations
 
+from unittest.mock import Mock
 
 import pytest
 
 from management_portal.resources.access import ResourceAccessPolicy
+from tests.support.permission_test_support import permissions
 
 
 LINEAGE_ID = "lineage_111111111111"
 RESIDENT_ID = "resident_222222222222"
 INFORMATION_ID = "information_333333333333"
+
+
+def test_list_users_reads_one_account_revision_and_keeps_live_deletions(monkeypatch):
+    from management_portal.permission_system.access.portal_access_control import PortalAccessStore
+
+    reader, writer = PortalAccessStore(), PortalAccessStore()
+    writer.upsert_user("alice", actor="portal", display_name="Alice")
+    writer.upsert_user("removed", actor="portal")
+    writer.delete_user("removed", actor="portal")
+    names = [f"guest{i:02d}" for i in range(32)] + ["alice", "removed", "guest00"]
+    revision = Mock(wraps=reader.state.revision)
+    monkeypatch.setattr(reader.state, "revision", revision)
+    users = {row["username"]: row for row in reader.list_users(names)}
+    assert "removed" not in users
+    assert users["alice"]["configured"] and not users["guest00"]["configured"]
+    assert revision.call_count == 1
+    users["alice"]["display_name"] = "Changed locally"
+    assert reader.user("alice")["display_name"] == "Alice"
+    writer.upsert_user("alice", actor="portal", status="disabled")
+    assert next(row for row in reader.list_users(names) if row["username"] == "alice")["status"] == "disabled"
+
+
+def test_batch_checks_one_declaration_but_decides_each_target_again(permissions, monkeypatch):
+    from management_portal import permission_system
+
+    permissions.users("reader")
+    permissions.grant("reader", RESIDENT_ID, "@viewer")
+    implementation = permissions.implementation
+    check = Mock(wraps=implementation.schemes.require_current_declaration)
+    monkeypatch.setattr(implementation.schemes, "require_current_declaration", check)
+    arguments = [{"resident_id": RESIDENT_ID}, {"resident_id": LINEAGE_ID}, {}] * 32
+
+    def decisions():
+        return permission_system.allows_calls("reader", "GetResident", arguments)
+
+    assert decisions() == [True, False, False] * 32
+    assert check.call_count == 1
+    check.side_effect = PermissionError("unpublished decision slots")
+    assert decisions() == [False] * len(arguments)
+    check.side_effect = None
+    permissions.deny("reader", RESIDENT_ID, "GetResident")
+    assert decisions() == [False] * len(arguments)
+    assert check.call_count == 3
+
+
+def test_batch_resolves_saved_permission_entries_per_call(permissions):
+    from management_portal import permission_system
+
+    permissions.users("reader", category="intern")
+    managed = permissions.grant("reader", LINEAGE_ID, "@admin")
+    other = permissions.grant("reader", RESIDENT_ID, "@viewer")
+    arguments = [
+        {"entry_ids": [managed.entry_id]},
+        {"entry_ids": [other.entry_id]},
+        {"entry_ids": [managed.entry_id, other.entry_id]},
+        {"entry_ids": ["missing"]},
+    ]
+    assert permission_system.allows_calls("reader", "DeletePermissionEntry", arguments) == [True, False, False, False]
 
 
 def test_actor_checks_need_an_active_user_or_a_resident():

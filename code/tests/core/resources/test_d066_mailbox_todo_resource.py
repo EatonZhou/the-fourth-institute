@@ -231,6 +231,22 @@ def test_real_par_user_admin_grant_and_revoke(monkeypatch):
     assert todos.get("alice", item["resource_id"]) == updated
 
 
+def test_todo_references_use_one_authorized_row_and_recheck_revocation(active_users, monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.resources.runtime import create_local_resource_service
+
+    service = create_local_resource_service()
+    ids = [new(text=f"item {i}")["resource_id"] for i in range(8)]
+    active_users.add((ACTOR, (("@admin", "alice"),)))
+    get = Mock(wraps=todos.get)
+    monkeypatch.setattr(todos, "get", get)
+    rows = service.references([*ids, ids[0]], actor=ACTOR)["items"]
+    assert [row["reference"]["title"] for row in rows] == [f"item {i}" for i in range(8)] + ["item 0"]
+    assert get.call_count == len(ids)
+    active_users.clear()
+    assert service.references(ids, actor=ACTOR)["items"] == [{"status": "denied"}] * len(ids)
+
+
 def test_real_resource_service_create_update_read_delete_and_private_query(active_users):
     from management_portal.resources.runtime import create_local_resource_service
     service = create_local_resource_service()

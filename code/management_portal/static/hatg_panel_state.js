@@ -14,12 +14,7 @@ export const PortalHatgPanelState = (() => {
     const state = {
     features,
     me: "",
-    users: [],
-    projects: [],
-    lineages: [],
     lineage: null,
-    residents: [],
-    accountSelection: null,
     nodeRouteChosen: false,
     selectedNodeId: "",
     targetResidentId: "",

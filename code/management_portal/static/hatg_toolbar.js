@@ -4,8 +4,8 @@ export const PortalHatgToolbar = (() => {
   // are available and visible in the current view and selection; and the canvas
   // space the toolbar takes as it wraps.
   const DEPENDENCIES = Object.freeze([
-    "$id", "activeSeeds", "canvasObjectCanDelete", "currentNode", "displayNodeById",
-    "effectiveNodeStatus", "familyForFacade", "renderAutoLayoutControl", "runningLineageNodes",
+    "$id", "canvasObjectCanDelete", "currentNode", "displayNodeById",
+    "familyForFacade", "renderAutoLayoutControl", "runningLineageNodes",
     "selectedCanvasObjects", "selectedFamilyCandidateIds", "state", "subgraphMoveBusy",
   ]);
 
@@ -13,7 +13,7 @@ export const PortalHatgToolbar = (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHatgToolbar is missing: ${missing.join(", ")}`);
     const {
-      $id, activeSeeds, canvasObjectCanDelete, currentNode, displayNodeById, effectiveNodeStatus,
+      $id, canvasObjectCanDelete, currentNode, displayNodeById,
       familyForFacade, renderAutoLayoutControl, runningLineageNodes, selectedCanvasObjects,
       selectedFamilyCandidateIds, state, subgraphMoveBusy,
     } = dependencies;
@@ -23,36 +23,6 @@ export const PortalHatgToolbar = (() => {
       if (!el) return;
       el.textContent = text;
       el.dataset.state = status;
-    }
-
-    function updateLineageSummary() {
-      if (!state.lineage) return;
-      const summary = state.lineages.find(item => item.lineage_id === state.lineage.lineage_id);
-      const statuses = {};
-      state.lineage.nodes.forEach(node => {
-        const status = effectiveNodeStatus(node);
-        statuses[status] = (statuses[status] || 0) + 1;
-      });
-      const next = {
-        lineage_id: state.lineage.lineage_id,
-        title: state.lineage.title,
-        description: state.lineage.description,
-        leader_resident_id: state.lineage.leader_resident_id,
-        node_count: state.lineage.nodes.length,
-        edge_count: state.lineage.edges.length,
-        active_seed_count: activeSeeds(state.lineage).length,
-        statuses,
-        revision: state.lineage.revision,
-        layout_revision: state.lineage.layout_revision,
-        runtime_revision: state.lineage.runtime_revision,
-        created_at: state.lineage.created_at,
-        updated_at: state.lineage.updated_at,
-        graph_updated_at: state.lineage.graph_updated_at,
-        layout_updated_at: state.lineage.layout_updated_at,
-        runtime_updated_at: state.lineage.runtime_updated_at,
-      };
-      if (summary) Object.assign(summary, next);
-      else state.lineages.unshift(next);
     }
 
     function renderLineageHeader() {
@@ -242,7 +212,7 @@ export const PortalHatgToolbar = (() => {
     }
 
     return Object.freeze({
-      setSyncStatus, updateLineageSummary, renderLineageHeader, renderControls,
+      setSyncStatus, renderLineageHeader, renderControls,
     });
   }
 

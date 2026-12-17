@@ -56,6 +56,31 @@ def test_capabilities_validate_current_installation_after_providers_loaded(
         service.resource_types.units = original_units
 
 
+def test_reference_edit_flags_follow_loaded_provider_without_copying_contracts(monkeypatch):
+    from management_portal.resources import mutation, project_registry, tool_store
+    from management_portal.resources.providers import install_mutation_providers, install_resolvers
+
+    tool = "tool_123456789abc"
+    tags = project_registry.KNOWLEDGE_TAGS_ID
+    get_tool = Mock(return_value={"resource_id": tool, "title": "Example", "version": 1})
+    monkeypatch.setattr(tool_store, "get_tool", get_tool)
+    monkeypatch.setattr(project_registry, "knowledge_tags_configuration", lambda: {"version": "1", "tags": []})
+    index = SimpleNamespace(supports_type=lambda kind: False, get_resource=Mock(side_effect=KeyError))
+    service = ResourceService(index_provider=index, resolver_loader=install_resolvers,
+                              mutation_provider_loader=install_mutation_providers)
+    copies = Mock(wraps=mutation._copy_contracts)
+    monkeypatch.setattr(mutation, "_copy_contracts", copies)
+    rows = service.references([tags, tool], actor="alice")["items"]
+    assert [row["reference"]["capabilities"] for row in rows] == [
+        {"download": True, "edit": True, "save": True},
+        {"download": True, "edit": False, "save": False},
+    ]
+    get_tool.assert_called_once_with(tool)
+    copies.assert_not_called()
+    assert service.capabilities("knowledge_tags")["content_updatable"]
+    assert not service.capabilities("tool")["content_updatable"]
+
+
 def test_batch_capabilities_keep_validation_and_empty_input(isolated_portal_case):
     with isolated_portal_case():
         service = ResourceService(index_provider=SimpleNamespace(supports_type=lambda kind: False))

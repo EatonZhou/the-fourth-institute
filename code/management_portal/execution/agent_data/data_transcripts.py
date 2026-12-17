@@ -7,7 +7,7 @@ from typing import Any
 from management_common.database.time import iso_time
 
 from .data_chat import ChatReads
-from .data_contexts import attach_provider_turns, session_transcript_ids
+from .data_contexts import session_transcript_turns
 from .data_segments import read_segments
 from management_common.canonical_json import canonical_json
 
@@ -19,6 +19,7 @@ def _timeline_segment(
 ) -> dict[str, Any]:
     metadata = dict(segment.get("metadata") or {})
     content = segment.get("content")
+    text = str(content or "")
     source = str(metadata.get("source") or "") or {
         "input": "human_prompt",
         "model": "agent_output",
@@ -34,13 +35,9 @@ def _timeline_segment(
         "source": source,
         "kind": str(metadata.get("kind") or "message"),
         "title": str(metadata.get("title") or ""),
-        "content": (
-            str(content or "")
-            if not isinstance(content, Mapping)
-            else canonical_json(content)
-        ),
-        "content_length": len(str(content or "")),
-        "line_count": str(content or "").count("\n") + 1,
+        "content": canonical_json(content) if isinstance(content, Mapping) else text,
+        "content_length": len(text),
+        "line_count": text.count("\n") + 1,
         "role": str(metadata.get("role") or ""),
         "author": str(
             metadata.get("author") or segment.get("created_by_actor_ref") or ""
@@ -99,6 +96,12 @@ def _sessions_by_backend(
     ).fetchall()
 
 
+def _user_prompts(connection: Any, session_ref: str) -> list[dict[str, Any]]:
+    turns = session_transcript_turns(connection, session_ref, prompts_only=True)
+    return [_timeline_segment(segment, turn_id=turns[segment["segment_id"]])
+            for segment in read_segments(connection, list(turns))]
+
+
 class SessionTranscripts:
     """Reads of what a Provider session was given and answered."""
 
@@ -121,10 +124,8 @@ class SessionTranscripts:
                 return None
             session = sessions[0]
             session_ref = str(session["provider_session_ref"])
-            segments = read_segments(
-                connection, session_transcript_ids(connection, session_ref),
-            )
-            attach_provider_turns(connection, segments)
+            turns = session_transcript_turns(connection, session_ref)
+            segments = read_segments(connection, list(turns))
             return {
                 "provider_session_ref": session_ref,
                 "provider": str(session["provider"]),
@@ -134,7 +135,7 @@ class SessionTranscripts:
                 "items": [
                     _timeline_segment(
                         segment,
-                        turn_id=segment["provider_turn_id"],
+                        turn_id=turns[segment["segment_id"]],
                     )
                     for segment in segments
                     if str(segment.get("segment_type")) != "tool"
@@ -142,7 +143,7 @@ class SessionTranscripts:
                 "resource_events": [
                     _tool_resource(
                         segment,
-                        turn_id=segment["provider_turn_id"],
+                        turn_id=turns[segment["segment_id"]],
                     )
                     for segment in segments
                     if str(segment.get("segment_type")) == "tool"
@@ -156,18 +157,9 @@ class SessionTranscripts:
         provider: str,
         backend_session_id: str,
     ) -> list[dict[str, Any]]:
-        transcript = self.session_transcript(
-            provider=provider,
-            backend_session_id=backend_session_id,
-        )
-        if transcript is None:
-            return []
-        return [
-            item
-            for item in transcript.get("items") or []
-            if str(item.get("role") or "") in {"user", "human"}
-            or str(item.get("source") or "") == "human_prompt"
-        ]
+        with self.database.read() as connection:
+            sessions = _sessions_by_backend(connection, provider, backend_session_id)
+            return _user_prompts(connection, sessions[0]["provider_session_ref"]) if sessions else []
 
     def message_provider_prompts(self, agent_id: str, message_id: str) -> list[dict[str, Any]]:
         """The user prompts of the Provider session whose execution took this message.
@@ -184,12 +176,4 @@ class SessionTranscripts:
         if not source["provider_session_ref"]:
             return []
         with self.database.read() as connection:
-            session = connection.execute(
-                "SELECT provider, backend_session_id FROM provider_sessions WHERE provider_session_ref = %s",
-                (source["provider_session_ref"],),
-            ).fetchone()
-        if session is None:
-            return []
-        return self.provider_user_prompts(
-            provider=str(session["provider"]), backend_session_id=str(session["backend_session_id"]),
-        )
+            return _user_prompts(connection, source["provider_session_ref"])

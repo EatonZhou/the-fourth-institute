@@ -182,11 +182,7 @@ def _capabilities(service: "ResourceService", clean_type: str) -> dict[str, Any]
             and provider and provider.register is not None
         ),
         updatable=bool(provider and provider.update is not None),
-        content_updatable=bool(
-            provider
-            and provider.update is not None
-            and provider.content_updatable
-        ),
+        content_updatable=bool(provider and provider.content_updatable),
         unregisterable=bool(provider and provider.unregister is not None),
     ).as_dict()
     capabilities['contracts'] = {

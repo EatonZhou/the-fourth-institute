@@ -151,7 +151,6 @@ export const PortalHatgPanel = (() => {
     // The Lineage header and toolbar is created after this part.
     renderControls: (...args) => renderControls(...args),
     setSyncStatus: (...args) => setSyncStatus(...args),
-    updateLineageSummary: (...args) => updateLineageSummary(...args),
   });
 
   const {
@@ -317,12 +316,11 @@ export const PortalHatgPanel = (() => {
     // The Lineage header and toolbar is created after this part.
     setSyncStatus: (...args) => setSyncStatus(...args),
     // Lineage loading is created after this part.
-    loadLineagePageData: (...args) => loadLineagePageData(...args),
     selectLineage: (...args) => selectLineage(...args),
   });
 
   const {
-    renderLineageProjectOptions, subgraphMoveBusy, renewSubgraphMoveIntent, previewSubgraphMove,
+    subgraphMoveBusy, renewSubgraphMoveIntent, previewSubgraphMove,
     loadSubgraphMoveTargets, openSubgraphMove, submitSubgraphMove,
     openCreateLineageModal, openEditLineageModal, submitLineageForm, deleteCurrentLineage,
   } = PortalHatgLineageDialogs.createLineageDialogs({
@@ -332,10 +330,7 @@ export const PortalHatgPanel = (() => {
     state, toast,
     // The Lineage header and toolbar is created after this part.
     renderControls: (...args) => renderControls(...args),
-    updateLineageSummary: (...args) => updateLineageSummary(...args),
     // Lineage loading is created after this part.
-    loadLineagePageData: (...args) => loadLineagePageData(...args),
-    loadLineages: (...args) => loadLineages(...args),
     selectLineage: (...args) => selectLineage(...args),
   });
 
@@ -356,9 +351,9 @@ export const PortalHatgPanel = (() => {
   });
 
   const {
-    setSyncStatus, updateLineageSummary, renderLineageHeader, renderControls,
+    setSyncStatus, renderLineageHeader, renderControls,
   } = PortalHatgToolbar.createToolbar({
-    $id, activeSeeds, canvasObjectCanDelete, currentNode, displayNodeById, effectiveNodeStatus,
+    $id, canvasObjectCanDelete, currentNode, displayNodeById,
     familyForFacade, renderAutoLayoutControl, runningLineageNodes, selectedCanvasObjects,
     selectedFamilyCandidateIds, state, subgraphMoveBusy,
   });
@@ -397,6 +392,7 @@ export const PortalHatgPanel = (() => {
     removeHandoffItem, syncHandoffMaterializerFields, syncHandoffSubmitLabel, submitHandoff,
     removeEditingEdge, selectRelationEdge, closeRelationInspector, renderRelationInspector,
   } = PortalHatgRelations.createRelations({
+    lineageAllows: id => panelHost.hatgComponentOptions.lineageAllows?.(id),
     $id, clone, closeModal, commitLineage, compactText, displayEdgeById, displayNodeById,
     edgeById, esc, fillWorkspaceSelect, formatBytes, nodeById, nodeResidentId, openModal,
     programFeature, publishLocation, RELATION_LABEL, relationFamily, renderControls,
@@ -466,26 +462,25 @@ export const PortalHatgPanel = (() => {
     currentPanelActive: () => panelHost.panelActive, effectiveNodeStatus, nodeById, nodeExecutionGate,
     nodeIntakeState, nodeResidentId, nodeWorkPresentation, renderControls, renderGraph,
     renderGraphRuntimePresentation, renderLineageSurface, runningLineageNodes, selectNode,
-    setBusy, setNodeRuntimeStatus, societyService, state, toast, updateLineageSummary,
+    setBusy, setNodeRuntimeStatus, societyService, state, toast,
   });
 
   // The panel's own work is in parts too, created after every part they call:
-  //   hatg_panel_lineage_loading.js  the Lineage list and the dialogs'
-  //     catalogs, opening a Lineage, showing none, resuming the shown one
+  //   hatg_panel_lineage_loading.js  opening a Lineage, showing none, resuming the shown one
   //   hatg_panel_template_shelf.js  the Lineage template shelf on the canvas
   //   hatg_panel_bindings.js  the template's dialogs, buttons and forms, the
   //     component library splitter and the canvas observers
   //   hatg_panel_mount.js  loading the panel template, the first
   //     initialization and the controller the Workbench drives
   const {
-    loadLineagePageData, loadLineages, renderNoLineage, resumeDisplayedLineage, selectLineage,
+    renderNoLineage, resumeDisplayedLineage, selectLineage,
   } = PortalHatgPanelLineageLoading.createLineageLoading({
     $id, activateLineageEdits, bindLineageProjectionSubscription, bindResidentStateCollection,
     clearGraphNodeSearch, clearNodeSelection, commitLineage, displayProgramComponentById, displayProgramWireById,
     functionBlockInstanceById, lineageEditQueue, loadHatgViewPreference, loadWorkspaceGraphBindings, nodeResidentId, panelHost,
-    programFeature, publishLocation, renderControls, renderLineageProjectOptions, renderLineageSurface,
-    renderNodeProviderFields, selectNode, selectProgramObject, setSyncStatus, setWorkspaceViewLoading,
-    societyService, state, toast, updateLineageSummary,
+    programFeature, publishLocation, renderLineageSurface,
+    selectNode, selectProgramObject, setSyncStatus, setWorkspaceViewLoading,
+    societyService, state, toast,
   });
 
   const { mountTemplates } = PortalHatgPanelTemplateShelf.createTemplateShelf({
@@ -499,7 +494,7 @@ export const PortalHatgPanel = (() => {
     batchDeleteCanvasSelection, bindGraphNodeSearch, bindPrimitiveLibrary, cancelGraphInteractionMode,
     cancelHandoffMode, changeGraphRelationFilter, clearCanvasSelection, clone, closeModal,
     closeRelationInspector, commitLineage, configureBranchProvider, deleteAbsorbedSourceNode,
-    deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, keepAbsorbedSourceNode, loadLineages,
+    deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, keepAbsorbedSourceNode,
     loadSubgraphMoveTargets, openBranchModal, openEditLineageModal, openFamilize, openFunctionalize,
     openNodeModal, openSeedDismissModal, openSeedPromoteModal, openSubgraphMove, panelHost,
     positionSeedInspector, previewSubgraphMove, reconcileLineageRuntime, removeEditingEdge,
@@ -508,14 +503,14 @@ export const PortalHatgPanel = (() => {
     stopAllRunningNodes, submitBranch, submitHandoff, submitLeaderRequest, submitLineageForm,
     submitNodeForm, submitSeedDismissal, submitSeedPromotion, submitSubgraphMove,
     syncHandoffMaterializerFields, syncHandoffSubmitLabel, toast, toggleGraphFocusMode,
-    updateBranchAccountHint, updateLineageSummary,
+    updateBranchAccountHint,
   });
 
   const { mountRuntime } = PortalHatgPanelMount.createMount({
     $id, DEFAULT_TEMPLATE_TIMEOUT_MS, activateLineageEdits, bindActions,
     bindLineageProjectionSubscription, bindModals, bindResidentStateCollection, clearGraphNodeSearch,
     commitLineage, controllerFactory, currentNode, destroyGraphNodeSearch, detachedRoots,
-    disconnectGraphObservers, initHatgGraph, loadLineagePageData, mountTemplates, nodeResidentId,
+    disconnectGraphObservers, initHatgGraph, mountTemplates, nodeResidentId,
     openCreateLineageModal, openEditLineageModal, openFunctionBlockMenu, panelHost, publishLocation,
     renderLineageSurface, renderNoLineage, resumeDisplayedLineage, revealSelectedGraphNode,
     selectLineage, selectNode, selectProgramObject, separateGraphObjects, setSyncStatus, state, toast,

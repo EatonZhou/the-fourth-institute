@@ -5,8 +5,6 @@
 
   const DEFAULT_MAX_AGE_MS = 15000;
   const entries = new Map();
-  // The catalogs of the accounts whose Provider lists its models live.
-  const liveCatalogs = new Map();
 
   function normalizeRuntimeCatalog(payload) {
     const data = payload && typeof payload === "object" ? payload : {};
@@ -85,7 +83,9 @@
     let request;
     request = Promise.resolve(loader()).then(payload => {
       const value = clone(payload);
-      entries.set(key, { kind, path: cacheKey, value, loadedAt: Date.now(), promise: null });
+      if (entries.get(key)?.promise === request) {
+        entries.set(key, { kind, path: cacheKey, value, loadedAt: Date.now(), promise: null });
+      }
       return value;
     }).catch(error => {
       if (entries.get(key)?.promise === request) entries.delete(key);
@@ -99,20 +99,6 @@
       promise: request,
     });
     return request.then(clone);
-  }
-
-  function residents(options = {}) {
-    const values = options.values && typeof options.values === "object" ? options.values : {};
-    const cacheKey = JSON.stringify(values);
-    const load = typeof options.load === "function"
-      ? options.load
-      : query => window.PortalResidentService.list(query);
-    return readLoader(
-      "residents",
-      cacheKey,
-      () => load(values),
-      options,
-    );
   }
 
   function users(options = {}) {
@@ -131,13 +117,16 @@
     if (!route || route.models) return route || {};
     const accountId = String(route.account_id || "");
     if (!accountId) return route;
-    if (liveCatalogs.has(accountId)) return { ...liveCatalogs.get(accountId), ...route };
+    const key = catalogKey("agent-runtime", accountId);
+    const entry = entries.get(key);
+    if (entry && !entry.promise && Date.now() - entry.loadedAt <= DEFAULT_MAX_AGE_MS) {
+      return { ...normalizeRuntimeCatalog(entry.value), ...route };
+    }
     runtimeCatalog(accountId)
-      .then(payload => {
-        liveCatalogs.set(accountId, normalizeRuntimeCatalog(payload));
-        if (typeof onLoaded === "function") onLoaded();
+      .then(() => {
+        if (entries.has(key) && key === catalogKey("agent-runtime", accountId)) onLoaded?.();
       })
-      .catch(error => { if (typeof onError === "function") onError(error); });
+      .catch(error => onError?.(error));
     return route;
   }
 
@@ -278,6 +267,8 @@
     }
   }
 
+  window.addEventListener(window.PortalIdentity?.eventName || "portal:identity-changed", () => invalidate());
+
   window.PortalLineageCatalogs = Object.freeze({
     agentBackends,
     populateBackends,
@@ -289,7 +280,6 @@
     invalidate,
     normalizeRuntimeCatalog,
     projectCatalog,
-    residents,
     routeRuntimeCatalog,
     runtimeCatalog,
     users,

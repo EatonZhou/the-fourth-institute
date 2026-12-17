@@ -19,7 +19,7 @@ function harness(lineage = null) {
   window.eval(readHatgModule('hatg_graph_model.js'));
   window.eval(readHatgModule('hatg_toolbar.js'));
   const state = {
-    lineage, lineages: [], selectedNodeId: '', selectedCanvasObjectIds: new Set(), runtimeStatus: new Map(),
+    lineage, selectedNodeId: '', selectedCanvasObjectIds: new Set(), runtimeStatus: new Map(),
     graphViewMode: 'context', handoffMode: false, globalStopInFlight: false,
     programMutationInFlight: false, canvasSelectionDeleteInFlight: false,
   };
@@ -27,8 +27,8 @@ function harness(lineage = null) {
   const fixture = {facades: new Set(), deletable: new Set(), familyCandidates: [], moving: false, autoLayout: 0};
   const toolbar = createHatgModule(window.PortalHatgToolbar, 'createToolbar', {
     state, $id: id => window.document.getElementById(id),
-    activeSeeds: model.activeSeeds, currentNode: model.currentNode, displayNodeById: model.displayNodeById,
-    effectiveNodeStatus: model.effectiveNodeStatus, runningLineageNodes: model.runningLineageNodes,
+    currentNode: model.currentNode, displayNodeById: model.displayNodeById,
+    runningLineageNodes: model.runningLineageNodes,
     familyForFacade: id => (fixture.facades.has(id) ? {facade_id: id} : null),
     selectedCanvasObjects: () => [...state.selectedCanvasObjectIds].map(id => ({id})),
     canvasObjectCanDelete: object => fixture.deletable.has(object.id),
@@ -142,20 +142,8 @@ test('handoff needs two Residents and shows when it is choosing', () => {
   assert.equal(handoff.dataset.portalTooltip, '工作交接：正在选择交接节点；可通过提示栏退出交接模式。');
 });
 
-test("the Lineage list entry follows the shown Lineage's counts and run states", () => {
+test('the toolbar shows the current graph save status', () => {
   const h = harness(lineage());
-  h.state.runtimeStatus.set('resident_lead', 'running');
-  h.toolbar.updateLineageSummary();
-  assert.equal(h.state.lineages.length, 1);
-  const [entry] = h.state.lineages;
-  assert.deepEqual([entry.lineage_id, entry.node_count, entry.edge_count, entry.active_seed_count, entry.revision],
-    ['lineage_one', 2, 0, 0, 4]);
-  assert.deepEqual({...entry.statuses}, {running: 1, done: 1});
-  h.state.runtimeStatus.delete('resident_lead');
-  h.toolbar.updateLineageSummary();
-  assert.equal(h.state.lineages.length, 1, 'the existing entry is updated in place');
-  assert.equal(h.state.lineages[0], entry);
-  assert.deepEqual({...entry.statuses}, {idle: 1, done: 1});
   h.toolbar.setSyncStatus('已保存', 'saved');
   assert.deepEqual([h.button('graphSyncStatus').textContent, h.button('graphSyncStatus').dataset.state], ['已保存', 'saved']);
 });

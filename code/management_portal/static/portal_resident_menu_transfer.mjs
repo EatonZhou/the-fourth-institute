@@ -80,7 +80,6 @@ export default (() => {
           target_lineage_id: destination.lineage_id,
         });
         accepted = true;
-        window.PortalLineageCatalogs?.invalidate();
         if (menuState.nodeTransferContext === context) dialog.close({force: true});
         await changed({
           type: "move", residentId: context.residentId, lineageId: context.lineageId,

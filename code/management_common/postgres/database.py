@@ -209,7 +209,7 @@ class PostgresConnection:
     ) -> Any:
         # prepare=False keeps a statement from being prepared, so PostgreSQL
         # plans it for its actual parameters every time.
-        with observe_autocommit(self.raw, statement):
+        with observe_autocommit(self.raw):
             return self.raw.execute(statement, tuple(parameters or ()), prepare=prepare)
 
     def executemany(
@@ -220,7 +220,7 @@ class PostgresConnection:
         # psycopg exposes executemany() on Cursor, not Connection.  Portal
         # stores use this only for batched mutations and do not consume a
         # result cursor.
-        with observe_autocommit(self.raw, statement, batch=True), self.raw.cursor() as cursor:
+        with observe_autocommit(self.raw, batch=True), self.raw.cursor() as cursor:
             cursor.executemany(
                 statement,
                 parameters,
@@ -229,7 +229,7 @@ class PostgresConnection:
     def executescript(self, script: str) -> None:
         # PostgreSQL accepts a multi-statement simple query when no parameters
         # are present.
-        with observe_autocommit(self.raw, script, batch=True):
+        with observe_autocommit(self.raw, batch=True):
             self.raw.execute(script, prepare=False)
 
     def commit(self) -> None:
@@ -352,7 +352,7 @@ def _release_pool(key, pool, minimum):
     pool.close()
 
 
-def _select_session(connection, schema, domain_settings, row_factory, autocommit):
+def _select_session(connection, profile, row_factory, autocommit):
     # Bind settings outside the caller's transaction: commit/rollback during a
     # checkout must preserve its schema. Raw callers get the DSN's own defaults.
     connection.row_factory = row_factory
@@ -363,23 +363,27 @@ def _select_session(connection, schema, domain_settings, row_factory, autocommit
         connection.read_only = None
     if connection.deferrable is not None:
         connection.deferrable = None
-    profile = (domain_settings, schema)
+    domain_settings, schema, read_only = profile
     previous = connection._portal_profile
-    if previous != profile:
+    if previous != profile or (read_only and not connection.domain_read_only):
         from .connections import DomainCursor
 
         psycopg, _, _ = _postgres_modules()
         connection.cursor_factory = DomainCursor if domain_settings else psycopg.Cursor
         connection.autocommit = True
         statements = []
-        # RESET ALL already restores search_path. A pristine connection
-        # doesn't need a server reset, and changing domains only changes
-        # the schema.
+        # A pristine connection doesn't need a server reset.
         if previous is None or (previous[0] and not domain_settings):
             statements.append("RESET ALL")
         if domain_settings and (previous is None or not previous[0]):
             statements.extend(("SET timezone = 'UTC'", "SET lock_timeout = '30s'",
                                "SET statement_timeout = '360s'", "SET jit = off"))
+        # Autocommit bypasses psycopg's BEGIN characteristics. Bind the
+        # server default with the schema, including on a reused session.
+        if read_only:
+            statements.append("SET default_transaction_read_only = on")
+        elif domain_settings and previous is not None and previous[2]:
+            statements.append("RESET default_transaction_read_only")
         if schema is not None:
             statements.append("SET search_path TO {}")
         elif not statements:
@@ -398,12 +402,13 @@ def _select_session(connection, schema, domain_settings, row_factory, autocommit
 
 
 @contextmanager
-def _repeatable_snapshot(raw):
-    """Send the snapshot characteristics in BEGIN and restore the driver on exit."""
+def _read_only_transaction(raw, *, repeatable=False):
+    """Bind READ ONLY in BEGIN, including on an idle borrowed connection."""
     psycopg, _, _ = _postgres_modules()
     previous = raw.isolation_level, raw.read_only
     try:
-        raw.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+        if repeatable:
+            raw.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         raw.read_only = True
         with raw.transaction():
             yield
@@ -550,7 +555,7 @@ class _PoolOwner:
             return self._pool
 
     @contextmanager
-    def _checkout(self, *, autocommit=False, timeout=None, row_factory, schema, domain_settings):
+    def _checkout(self, *, autocommit=False, timeout=None, row_factory, schema, domain_settings, read_only=False):
         resources = self._checkout_resources
         if resources is None or resources[0] != os.getpid() or resources[1].closed:
             with permit(self._pool_lock, stage="owner_lock"):
@@ -569,8 +574,9 @@ class _PoolOwner:
 
         with permit(limit, stage="domain_limit", timeout=timeout, pool=pool), permit(
                 capacity, stage="process_limit", timeout=remaining(), pool=pool):
-            with pool.checkout((domain_settings, schema), timeout=remaining()) as raw:
-                _select_session(raw, schema, domain_settings, row_factory, autocommit)
+            profile = (domain_settings, schema, read_only)
+            with pool.checkout(profile, timeout=remaining()) as raw:
+                _select_session(raw, profile, row_factory, autocommit)
                 try:
                     yield raw
                 finally:
@@ -616,9 +622,9 @@ class PostgresDatabase(_PoolOwner):
         super().__init__(self.dsn, self.schema, min_size, max_size)
         self._advisory_sessions = AdvisorySessions(self.dsn)
 
-    def _domain_checkout(self, *, autocommit=False):
+    def _domain_checkout(self, *, autocommit=False, read_only=False):
         return self._checkout(schema=self.schema, domain_settings=True,
-                              row_factory=_portal_row_factory, autocommit=autocommit)
+                              row_factory=_portal_row_factory, autocommit=autocommit, read_only=read_only)
 
     def _current_connection(self) -> PostgresConnection | None:
         current = _CURRENT_CONNECTIONS.get()
@@ -651,13 +657,25 @@ class PostgresDatabase(_PoolOwner):
             yield connection
 
     @contextmanager
-    def _connection(self, *, autocommit: bool = False) -> Iterator[PostgresConnection]:
+    def _connection(self, *, autocommit: bool = False, read_only: bool = False) -> Iterator[PostgresConnection]:
         current = self._current_connection()
         if current is not None:
-            yield current
+            # A live transaction owns its mode. Between autocommit statements
+            # a nested writer can borrow the same session and restore it.
+            raw = current.raw
+            if current.in_transaction or not raw.autocommit or read_only == raw.domain_read_only:
+                yield current
+                return
+            previous = (True, self.schema, raw.domain_read_only)
+            _select_session(raw, (True, self.schema, read_only), _portal_row_factory, True)
+            try:
+                yield current
+            finally:
+                if not raw.closed and not current.in_transaction:
+                    _select_session(raw, previous, _portal_row_factory, True)
             return
         with ExitStack() as checkout:
-            raw = checkout.enter_context(self._domain_checkout(autocommit=autocommit))
+            raw = checkout.enter_context(self._domain_checkout(autocommit=autocommit, read_only=read_only))
             with transaction_exit(raw, checkout.pop_all()):
                 with self.using_connection(PostgresConnection(raw)) as connection:
                     yield connection
@@ -675,6 +693,7 @@ class PostgresDatabase(_PoolOwner):
 
     @contextmanager
     def read_current(self) -> Iterator[PostgresConnection]:
+        """Use the current transaction or a write-capable autocommit session."""
         with self._connection(autocommit=True) as connection:
             yield connection
 
@@ -700,7 +719,8 @@ class PostgresDatabase(_PoolOwner):
 
     @contextmanager
     def read(self) -> Iterator[PostgresConnection]:
-        with self._connection(autocommit=True) as connection:
+        """Inherit a transaction, otherwise use server-side read-only autocommit."""
+        with self._connection(autocommit=True, read_only=True) as connection:
             yield connection
 
     @contextmanager
@@ -709,9 +729,8 @@ class PostgresDatabase(_PoolOwner):
         if current is not None and current.in_transaction:
             yield current
             return
-        with self._connection() as connection:
-            with transaction_exit(connection.raw, connection.raw.transaction()):
-                yield connection
+        with self._connection(read_only=True) as connection, _read_only_transaction(connection.raw):
+            yield connection
 
     @contextmanager
     def readonly_snapshot(self) -> Iterator[PostgresConnection]:
@@ -724,8 +743,8 @@ class PostgresDatabase(_PoolOwner):
         # slot is held by a writer. Reuse the regular session configuration.
         owner = _raw_owner(os.getpid(), self.dsn, configuration().society_read_worker, None, None)
         with owner._checkout(
-            schema=self.schema, row_factory=_portal_row_factory, domain_settings=True, autocommit=True,
-        ) as raw, _repeatable_snapshot(raw):
+            schema=self.schema, row_factory=_portal_row_factory, domain_settings=True, autocommit=True, read_only=True,
+        ) as raw, _read_only_transaction(raw, repeatable=True):
             exists = raw.execute(
                 "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=%s",
                 (self.schema,),
@@ -742,7 +761,7 @@ class PostgresDatabase(_PoolOwner):
         if current is not None and current.in_transaction:
             yield current
             return
-        with self._connection() as connection, _repeatable_snapshot(connection.raw):
+        with self._connection(read_only=True) as connection, _read_only_transaction(connection.raw, repeatable=True):
             yield connection
 
     @contextmanager

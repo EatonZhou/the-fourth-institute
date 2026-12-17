@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from .data_output_capture import json_safe, utc_moment
 from .data_projection_state import ExecutionProjection
 from .data_store import AgentDataStore, stable_segment_id
+from ..context.seed import context_seed
 
 
 def persist_provider_compaction(
@@ -195,14 +196,9 @@ class SessionCapture:
             provider_session_ref=projection.provider_session_ref,
         )
         operation = projection.request.operation
-        context_input = projection.request.metadata.get("fork_context_input") or {}
-        if operation == "compact" and context_input:
-            references = context_input["segments"]
-            segments = self.store.fork_context_segments(references)
-            self._mark_context_received(projection, [item["segment_id"] for item in segments])
-        if operation not in {"turn", "generate"}:
+        if operation not in {"turn", "generate", "compact"}:
             return
-        if projection.pending_compactions:
+        if operation != "compact" and projection.pending_compactions:
             pending = list(projection.pending_compactions)
             projection.pending_compactions.clear()
             for content, created_at, options in pending:
@@ -215,33 +211,16 @@ class SessionCapture:
                     kept_execution_id=projection.request.execution_id,
                     **options,
                 )
-        if context_input:
-            # The inherited prefix already belongs to the Agent trace; the
-            # mark puts it in the new session's context, before this turn's
-            # input.  The new user Segment holds only the new input.
-            references = context_input["segments"]
-            segments = self.store.fork_context_segments(references)
-            self._mark_context_received(
-                projection, [item["segment_id"] for item in segments],
+        # The receipt needs only the validated seed identities. The trace
+        # owner checks membership under lock when placing the receipt.
+        references = context_seed(projection.request).get("segments")
+        if references:
+            self.store.record_context_received(
+                projection.agent_id,
+                projection.provider_session_ref,
+                [ref["segment_id"] for ref in references],
+                actor_ref=projection.request.actor,
             )
-
-    def _mark_context_received(
-        self, projection: ExecutionProjection, segment_ids: list[str],
-    ) -> None:
-        """Mark in the trace where the session received a Fork's inherited context.
-
-        The inherited Segments belong to the source's history; this mark is
-        what puts them in the session's transcript, so that a Fork from a
-        later turn of this session inherits them too.  A turn's inherited
-        context comes before its input.
-        """
-
-        self.store.record_context_received(
-            projection.agent_id,
-            projection.provider_session_ref,
-            segment_ids,
-            actor_ref=projection.request.actor,
-        )
 
     def persist_compaction(
         self,

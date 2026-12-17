@@ -6,7 +6,7 @@ export const PortalHatgLineageState = (() => {
     "activeSeeds", "bindResidentStateCollection", "clone", "currentTemplateController",
     "nodeResidentId", "programFeature", "reconcileGraphInteractionState", "renderControls",
     "renderGraphRuntimePresentation", "renderLineageSurface", "renderProgramInspector",
-    "setSyncStatus", "societyService", "state", "toast", "updateLineageSummary",
+    "setSyncStatus", "societyService", "state", "toast",
   ]);
 
   function createLineageEditQueue() {
@@ -141,7 +141,7 @@ export const PortalHatgLineageState = (() => {
       activeSeeds, bindResidentStateCollection, clone, currentTemplateController, nodeResidentId,
       programFeature, reconcileGraphInteractionState, renderControls,
       renderGraphRuntimePresentation, renderLineageSurface, renderProgramInspector,
-      setSyncStatus, societyService, state, toast, updateLineageSummary,
+      setSyncStatus, societyService, state, toast,
     } = dependencies;
 
     const lineageEditQueue = createLineageEditQueue();
@@ -417,11 +417,9 @@ export const PortalHatgLineageState = (() => {
     function renderCommittedLineage(change, scope) {
       if (!scope) return;
       if (scope === "surface" || change.structureChanged) {
-        updateLineageSummary();
         renderLineageSurface();
         return;
       }
-      updateLineageSummary();
       renderGraphRuntimePresentation();
       renderProgramInspector();
       currentTemplateController()?.render();

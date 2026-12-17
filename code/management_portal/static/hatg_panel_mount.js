@@ -23,14 +23,14 @@ export const PortalHatgPanelMount = (() => {
 
   // Mounting the panel: loading the panel template (with its timeout and
   // retry), the first initialization that binds the template and reads
-  // the Lineage catalog, and the controller the Workbench drives.
+  // the signed-in identity, and the controller the Workbench drives.
 
   const DEPENDENCIES = Object.freeze([
     "$id", "DEFAULT_TEMPLATE_TIMEOUT_MS", "activateLineageEdits", "bindActions",
     "bindLineageProjectionSubscription", "bindModals", "bindResidentStateCollection",
     "clearGraphNodeSearch", "commitLineage", "controllerFactory", "currentNode",
     "destroyGraphNodeSearch", "detachedRoots", "disconnectGraphObservers", "initHatgGraph",
-    "loadLineagePageData", "mountTemplates", "nodeResidentId", "openCreateLineageModal",
+    "mountTemplates", "nodeResidentId", "openCreateLineageModal",
     "openEditLineageModal", "openFunctionBlockMenu", "panelHost", "publishLocation",
     "renderLineageSurface", "renderNoLineage", "resumeDisplayedLineage", "revealSelectedGraphNode",
     "selectLineage", "selectNode", "selectProgramObject", "separateGraphObjects", "setSyncStatus",
@@ -44,14 +44,13 @@ export const PortalHatgPanelMount = (() => {
       $id, DEFAULT_TEMPLATE_TIMEOUT_MS, activateLineageEdits, bindActions,
       bindLineageProjectionSubscription, bindModals, bindResidentStateCollection, clearGraphNodeSearch,
       commitLineage, controllerFactory, currentNode, destroyGraphNodeSearch, detachedRoots,
-      disconnectGraphObservers, initHatgGraph, loadLineagePageData, mountTemplates, nodeResidentId,
+      disconnectGraphObservers, initHatgGraph, mountTemplates, nodeResidentId,
       openCreateLineageModal, openEditLineageModal, openFunctionBlockMenu, panelHost, publishLocation,
       renderLineageSurface, renderNoLineage, resumeDisplayedLineage, revealSelectedGraphNode,
       selectLineage, selectNode, selectProgramObject, separateGraphObjects, setSyncStatus, state, toast,
     } = dependencies;
 
-    // The panel's first read of its Lineage catalog has finished (successfully or not).
-    let lineageCatalogHydrated = false;
+    let panelInitialized = false;
 
     async function init() {
       mountTemplates();
@@ -75,22 +74,11 @@ export const PortalHatgPanelMount = (() => {
       try {
         const me = await window.PortalIdentity.load();
         state.me = String(me?.username || "");
-        // HATG needs only SocietyService. Waiting for the host page's whole
-        // first load (Resident sidebar, conversations, catalogs) kept a cold
-        // HATG idle for about a second, and for many seconds under load. Read
-        // now; the service-ready boundary is needed only when that read fails
-        // because the service is still starting or recovering.
-        try {
-          await loadLineagePageData();
-        } catch {
-          await panelHost.hatgComponentOptions.waitForServiceReady();
-          await loadLineagePageData();
-        }
       } catch (error) {
         setSyncStatus("初始化失败", "error");
         toast(window.PortalI18n.text`Lineage 初始化失败：${error.message || error}`, "error", 7000);
       } finally {
-        lineageCatalogHydrated = true;
+        panelInitialized = true;
       }
       window.PortalButtonTooltips?.enhance?.(panelHost.hatgComponentRoot);
     }
@@ -272,7 +260,6 @@ export const PortalHatgPanelMount = (() => {
         },
         applyLineageDeletion(lineageId) {
           const deletedId = String(lineageId || "");
-          state.lineages = state.lineages.filter(item => item.lineage_id !== deletedId);
           if (controller.suspendLineage(deletedId)) publishLocation("");
         },
         async applyLineageMutation(lineage, { separateObjectIds = [] } = {}) {
@@ -307,9 +294,8 @@ export const PortalHatgPanelMount = (() => {
           };
           target = requestedTarget;
           state.targetResidentId = requestedTarget.residentId;
-          // Before the first catalog read the template load applies this target. After it,
-          // an explicit Lineage is opened even when the discoverable list is empty.
-          if (!lineageCatalogHydrated) return target;
+          // The template load applies the latest target once the panel is ready.
+          if (!panelInitialized) return target;
           const selectedTargetNode = currentNode();
           const selectedTargetMatches = (
             String(state.lineage?.lineage_id || "") === requestedTarget.lineageId

@@ -24,12 +24,6 @@ CHAT_READ_INDEX_SQL = {
         "CREATE INDEX segments_chat_idx ON segments(segment_id) "
         f"INCLUDE (segment_type, started_at, finished_at, created_by_actor_ref) WHERE {CHAT_PREDICATE}"
     ),
-    # An execution can have thousands of tool records but few appended inputs.
-    # Keep malformed append evidence visible to the work-state resolver too.
-    "segments_appended_execution_idx": (
-        "CREATE INDEX segments_appended_execution_idx ON segments(execution_id) "
-        "WHERE metadata_json->>'kind'='appended_provider_input'"
-    ),
     # A message by its identity: groups, transformations and repeated finals.
     "segments_message_idx": (
         "CREATE INDEX segments_message_idx ON segments("
@@ -196,6 +190,7 @@ def initialize_agent_data(connection: Any) -> None:
                 ),
                 usage_json JSONB NOT NULL,
                 subscription_native_link JSONB CHECK (jsonb_typeof(subscription_native_link) = 'object'),
+                appended_segment_keys BIGINT[] NOT NULL DEFAULT '{}',
                 execution_submission JSONB,
                 input_accepted JSONB,
                 execution_completion JSONB,

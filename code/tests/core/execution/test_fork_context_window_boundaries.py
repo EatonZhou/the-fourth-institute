@@ -108,7 +108,7 @@ def test_attached_info_does_not_split_recorded_appended_inputs():
         SOURCE, through_message_id="question-1")["segments"]] == first
 
 
-def test_delivery_uses_receipts_and_native_turns_within_the_effective_window():
+def test_delivery_uses_receipts_and_native_turns_within_the_effective_window(monkeypatch):
     store = AgentDataStore()
     session = store.ensure_provider_session(provider="codex", backend_route_id="zero",
         backend_session_id="delivery-window", agent_id=SOURCE, actor_ref="test-actor")
@@ -145,6 +145,13 @@ def test_delivery_uses_receipts_and_native_turns_within_the_effective_window():
     assert ids(binding) == [startup]
     delta = store.delivery_context_snapshot(SOURCE, message_id="", binding_id=binding)["segments"]
     assert [s["content"] for s in delta] == ["developer instructions"]
+    from management_portal.execution.agent_data import data_contexts
+    with monkeypatch.context() as patch:
+        def no_payload(*args):
+            raise AssertionError("only the startup reference is needed")
+        patch.setattr(data_contexts, "read_segments", no_payload)
+        refs = store.delivery_context_snapshot(SOURCE, message_id="", binding_id=binding, references_only=True)
+        assert refs["segments"] == [{"segment_id": startup, "provider_turn_id": delta[0]["provider_turn_id"]}]
     assert store.agent_context_snapshot(SOURCE)["segments"][1]["content"] == media
     assert ids("unknown-binding") == ids()
 

@@ -24,6 +24,10 @@ if TYPE_CHECKING:
     from .service import ResourceService
 
 
+# These roots have a single record supplied by the domain resolver.
+RESOLVER_RECORD_TYPES = frozenset({"mailbox_todo", "tool"})
+
+
 def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
     user_id = kwargs.get("user_id")
     query = ResourceQuery.from_kwargs(kwargs)
@@ -142,8 +146,8 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
     try:
         resource_types = (service._identity.parse(resource_id).resource_type,)
     except ValueError:
-        resource_types = service._identity.id_exception_types
-    if resource_types in (("mailbox_todo",), ("tool",)):
+        resource_types = tuple(service._identity.id_exception_types)
+    if len(resource_types) == 1 and resource_types[0] in RESOLVER_RECORD_TYPES:
         # The registered resolver owns fresh records and domain privacy;
         # resolve also applies enabled-type and generic read authorization.
         return service.resolve(resource_id, actor=actor)["record"]

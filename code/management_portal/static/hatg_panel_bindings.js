@@ -65,7 +65,7 @@ export const PortalHatgPanelBindings = (() => {
     "cancelGraphInteractionMode", "cancelHandoffMode", "changeGraphRelationFilter",
     "clearCanvasSelection", "clone", "closeModal", "closeRelationInspector", "commitLineage",
     "configureBranchProvider", "deleteAbsorbedSourceNode", "deleteCurrentLineage", "focusLineageLeader",
-    "handleFamilyUnfamilized", "keepAbsorbedSourceNode", "loadLineages", "loadSubgraphMoveTargets",
+    "handleFamilyUnfamilized", "keepAbsorbedSourceNode", "loadSubgraphMoveTargets",
     "openBranchModal", "openEditLineageModal", "openFamilize", "openFunctionalize", "openNodeModal",
     "openSeedDismissModal", "openSeedPromoteModal", "openSubgraphMove", "panelHost",
     "positionSeedInspector", "previewSubgraphMove", "reconcileLineageRuntime", "removeEditingEdge",
@@ -74,7 +74,7 @@ export const PortalHatgPanelBindings = (() => {
     "state", "stopAllRunningNodes", "submitBranch", "submitHandoff", "submitLeaderRequest",
     "submitLineageForm", "submitNodeForm", "submitSeedDismissal", "submitSeedPromotion",
     "submitSubgraphMove", "syncHandoffMaterializerFields", "syncHandoffSubmitLabel", "toast",
-    "toggleGraphFocusMode", "updateBranchAccountHint", "updateLineageSummary",
+    "toggleGraphFocusMode", "updateBranchAccountHint",
   ]);
 
   function createBindings(dependencies) {
@@ -85,7 +85,7 @@ export const PortalHatgPanelBindings = (() => {
       batchDeleteCanvasSelection, bindGraphNodeSearch, bindPrimitiveLibrary, cancelGraphInteractionMode,
       cancelHandoffMode, changeGraphRelationFilter, clearCanvasSelection, clone, closeModal,
       closeRelationInspector, commitLineage, configureBranchProvider, deleteAbsorbedSourceNode,
-      deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, keepAbsorbedSourceNode, loadLineages,
+      deleteCurrentLineage, focusLineageLeader, handleFamilyUnfamilized, keepAbsorbedSourceNode,
       loadSubgraphMoveTargets, openBranchModal, openEditLineageModal, openFamilize, openFunctionalize,
       openNodeModal, openSeedDismissModal, openSeedPromoteModal, openSubgraphMove, panelHost,
       positionSeedInspector, previewSubgraphMove, reconcileLineageRuntime, removeEditingEdge,
@@ -94,7 +94,7 @@ export const PortalHatgPanelBindings = (() => {
       stopAllRunningNodes, submitBranch, submitHandoff, submitLeaderRequest, submitLineageForm,
       submitNodeForm, submitSeedDismissal, submitSeedPromotion, submitSubgraphMove,
       syncHandoffMaterializerFields, syncHandoffSubmitLabel, toast, toggleGraphFocusMode,
-      updateBranchAccountHint, updateLineageSummary,
+      updateBranchAccountHint,
     } = dependencies;
 
     let stopNavigationMeasurement = null;
@@ -160,7 +160,6 @@ export const PortalHatgPanelBindings = (() => {
       // One panel-owned listener refreshes and reveals the retained member.
       panelHost.pageStateController.listen("panel", window, "portal:resident-menu-changed", event =>
         handleFamilyUnfamilized(event.detail || {}).catch(error => toast(error.message || error, "error")));
-      $id("refreshLineagesBtn")?.addEventListener("click", () => loadLineages().catch(error => toast(error.message || error, "error")));
       $id("hatgCollapseBtn")?.addEventListener("click", () => {
         panelHost.hatgComponentOptions.onCollapseRequest?.();
       });
@@ -182,7 +181,6 @@ export const PortalHatgPanelBindings = (() => {
         if (detail.type !== "settings") return;
         Object.assign(state.lineage, clone(detail.changes));
         state.localVersion += 1;
-        updateLineageSummary();
         renderLineageSurface();
       });
       $id("lineageForm").addEventListener("submit", submitLineageForm);

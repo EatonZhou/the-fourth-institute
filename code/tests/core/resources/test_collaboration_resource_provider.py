@@ -287,6 +287,9 @@ def test_references_batch_registered_identities_and_recheck_lifecycle(tmp_path, 
         descriptors.put({"resource_id": rid, "title": "Name " + rid, "project_ids": ["Demo"]})
     service = _resource_service(tmp_path, [], descriptors=descriptors)
     expected = [service.reference(rid, actor="alice") for rid in ids]
+    index = service._index()
+    supports_type = Mock(wraps=index.supports_type)
+    monkeypatch.setattr(index, "supports_type", supports_type)
     reads = Mock(wraps=descriptors._registry.get)
     groups = Mock(wraps=descriptors._registry.get_many)
     retired = Mock(wraps=collaboration_registry.deleted_resource_keys)
@@ -297,6 +300,7 @@ def test_references_batch_registered_identities_and_recheck_lifecycle(tmp_path, 
     rows = service.references([*ids, ids[0]], actor="alice")["items"]
     assert [row["reference"] for row in rows] == [*expected, expected[0]]
     assert (reads.call_count, groups.call_count, retired.call_count) == (0, 2, 1)
+    assert supports_type.call_count == 0
     _retire(descriptors, ids[0])
     descriptors.put({"resource_id": ids[1], "title": "Changed"})
     monkeypatch.setattr(service._access, "readable_ids", lambda roots, *, actor: set(roots) - {ids[2]})

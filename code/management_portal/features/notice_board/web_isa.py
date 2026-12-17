@@ -91,14 +91,13 @@ def update_post(inv: Invocation) -> dict[str, Any]:
     unknown = sorted(set(changes) - {"title", "category", "content"})
     if unknown:
         raise invalid("changes 只能包含 title、category、content")
-    current = _board().get_post(inv.caller, inv.argument("post_id")).get("post") or {}
     with _version_conflict(inv):
         result = _board().update_post(
             inv.caller,
             inv.argument("post_id"),
-            str(changes.get("title", current.get("title") or "")),
-            str(changes.get("content", current.get("content") or "")),
-            changes.get("category", current.get("category")),
+            title=str(changes["title"]) if "title" in changes else None,
+            content=str(changes["content"]) if "content" in changes else None,
+            category=changes.get("category"),
             expected_revision=_expected(inv),
         )
     return {"post": result.get("post") or {}}
@@ -141,8 +140,6 @@ def mark_post_read(inv: Invocation) -> dict[str, Any]:
     board = _board()
     post_id = inv.argument("post_id")
     revision = inv.argument("notification_revision")
-    if revision is None:
-        revision = int((board.get_post(inv.caller, post_id).get("post") or {}).get("notification_revision") or 1)
     with _version_conflict(inv):
         result = board.mark_post_read(inv.caller, post_id, revision, expected_revision=_expected(inv))
     return _read_receipt(board, inv.caller, result)
@@ -158,7 +155,7 @@ def set_post_unread(inv: Invocation) -> dict[str, Any]:
 def _read_receipt(board, actor, result):
     return {
         "read_revision": int(result["read_revision"]),
-        "unread_count": int(board.list_posts(actor)["unread_count"]),
+        "unread_count": board.unread_count(actor),
     }
 
 
@@ -181,6 +178,5 @@ def version_of(inv: Invocation, object_id: str) -> Any:
     """A post's version token is its notification revision (decision_898b8911a2ff “对象版本”)."""
 
     if object_id == inv.argument("post_id"):
-        post = _board().get_post(inv.caller, object_id).get("post") or {}
-        return int(post.get("notification_revision") or 0)
+        return _board().revision(inv.caller, object_id)
     return None

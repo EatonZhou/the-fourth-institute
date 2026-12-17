@@ -6,13 +6,12 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from management_common.database.time import iso_time
-from management_common.location_records import located_record
 
 from .data_chat import ChatReads, chat_member
 from .data_executions import ExecutionRecords
-from .data_segments import SegmentRecords, read_segment_members, read_segments
+from .data_segments import SegmentRecords, read_segments
 from .sequence_storage import member_positions_sql
-from .record_values import in_batches, stable_segment_id, utc_now
+from .record_values import stable_segment_id, utc_now
 from .data_traces import PROVIDER_TURN_SQL, agent_trace, insert_trace_member, locked_trace, place_operation, trace_id, trace_rows
 from .operations import put_operation
 from ..context.turns import context_turn_starts, is_context_turn_input
@@ -116,16 +115,33 @@ def _session_window(connection: Any, session_ref: str, agent_id: str) -> tuple[s
     return None
 
 
-def session_transcript_ids(connection: Any, session_ref: str, *, agent_id: str = "") -> list[str]:
+def session_transcript_turns(
+    connection: Any, session_ref: str, *, agent_id: str = "", prompts_only: bool = False,
+) -> dict[str, str]:
+    """Select transcript members in order, before loading any of their bodies."""
     window = _session_window(connection, session_ref, agent_id)
     if not window:
-        return []
+        return {}
     sequence_id, first, last = window
-    return [str(row["segment_id"]) for row in connection.execute(
-        "SELECT s.segment_id FROM sequence_member_keys m JOIN segments s USING(segment_key) "
-        "WHERE m.sequence_key=(SELECT sequence_key_of(%s)) AND m.ordinal BETWEEN %s AND %s ORDER BY m.ordinal",
+    # Timeline inputs default to human_prompt only when no source is recorded.
+    predicate = """
+        AND segment.segment_type <> 'tool'
+        AND (segment.metadata_json->>'role' IN ('user','human')
+             OR segment.metadata_json->>'source' = 'human_prompt'
+             OR (segment.segment_type = 'input' AND coalesce(segment.metadata_json->>'source','') = ''))
+    """ if prompts_only else ""
+    return {row["segment_id"]: row["provider_turn_id"] or "" for row in connection.execute(
+        f"SELECT segment.segment_id, {PROVIDER_TURN_SQL} AS provider_turn_id "
+        "FROM sequence_member_keys m JOIN segments segment USING(segment_key) "
+        "LEFT JOIN executions execution USING(execution_id) "
+        "WHERE m.sequence_key=(SELECT sequence_key_of(%s)) AND m.ordinal BETWEEN %s AND %s "
+        f"{predicate} ORDER BY m.ordinal",
         (sequence_id, first, last),
-    ).fetchall()]
+    )}
+
+
+def session_transcript_ids(connection: Any, session_ref: str, *, agent_id: str = "") -> list[str]:
+    return list(session_transcript_turns(connection, session_ref, agent_id=agent_id))
 
 
 def read_session_context_ids(connection: Any, session_ref: str, *, agent_id: str = "") -> list[str]:
@@ -166,23 +182,9 @@ def mark_context_received(
     return operation_id
 
 
-def attach_provider_turns(connection, segments):
-    identities = [item["segment_id"] for item in segments]
-    turns = {}
-    for chunk in in_batches(identities):
-        turns.update({str(row["segment_id"]): str(row["provider_turn_id"] or "")
-            for row in connection.execute(
-                f"SELECT segment.segment_id, {PROVIDER_TURN_SQL} AS provider_turn_id "
-                "FROM segments segment LEFT JOIN executions execution USING(execution_id) "
-                "WHERE segment.segment_id = ANY(%s)", (chunk,),
-            ).fetchall()})
-    for item in segments:
-        item["provider_turn_id"] = turns[item["segment_id"]]
-
-
 def read_agent_context(
     connection: Any, agent_id: str, *, before_message_id: str = "", through_message_id: str = "",
-    through_turn_id: str = "", provider_session_ref: str = "", respect_latest_reset: bool = False,
+    through_turn_id: str = "", provider_session_ref: str = "", for_delivery: bool = False,
     recent_turns: int = 0, require_round_count: bool = False, binding_id: str = "", references_only: bool = False,
     mailbox_pending: bool = False,
 ) -> dict[str, Any]:
@@ -236,8 +238,7 @@ def read_agent_context(
         while True:
             page = trace_rows(connection, sequence_id, first=next_ordinal, limit=256)
             for row in page:
-                item = {"segment_type": row["segment_type"],
-                        "metadata": located_record(row["metadata_json"])}
+                item = {"segment_type": row["segment_type"], "metadata": row["metadata_json"]}
                 if row["segment_type"] == "compaction" or (
                     is_context_turn_input(item)
                     and (not target_turn or str(row["provider_turn_id"] or "") != target_turn)
@@ -256,10 +257,10 @@ def read_agent_context(
             before = min(before, int(reset["ordinal"])) if before is not None else int(reset["ordinal"])
     if through_turn_id:
         before = _turn_end(connection, sequence_id, through_turn_id, first, before - 1 if before else None) + 1
-    rows = _context_rows(connection, sequence_id, first, before, respect_latest_reset)
+    rows = _context_rows(connection, sequence_id, first, before, for_delivery)
     if recent_turns:
         starts = context_turn_starts([
-            {**row, "metadata": located_record(row["metadata_json"])} for row in rows
+            {**row, "metadata": row["metadata_json"]} for row in rows
         ])
         if require_round_count:
             rows = rows[starts[max(0, len(starts) - recent_turns)]:] if starts else []
@@ -276,10 +277,22 @@ def read_agent_context(
             provider = DECLARATIONS.get(binding["provider"])
             display_only = provider.display_only_segment_predicate() if provider else None
             if display_only:
-                segments = [s for s in _snapshot(connection, rows)["segments"] if not display_only(s)]
-                return {"segments": segments, "empty_context": not segments}
+                if not references_only:
+                    segments = [s for s in _snapshot(connection, rows)["segments"] if not display_only(s)]
+                    return {"segments": segments, "empty_context": not segments}
+                # Preserve Provider filtering without loading unrelated tool,
+                # compaction, or media payloads just to forward their IDs.
+                kinds = provider.display_only_segment_types
+                candidates = [row for row in rows if not kinds or row["segment_type"] in kinds]
+                if candidates:
+                    hidden = {s["segment_id"] for s in _snapshot(connection, candidates)["segments"] if display_only(s)}
+                    rows = [row for row in rows if row["segment_id"] not in hidden]
     if references_only:
-        return {"segments": [{"segment_id": row["segment_id"]} for row in rows], "empty_context": not rows}
+        refs = [{"segment_id": row["segment_id"]} for row in rows]
+        if for_delivery:
+            for ref, row in zip(refs, rows):
+                ref["provider_turn_id"] = str(row["provider_turn_id"] or "")
+        return {"segments": refs, "empty_context": not refs}
     return _snapshot(connection, rows)
 
 
@@ -305,8 +318,10 @@ def _undelivered_rows(connection, sequence_id, agent_id, session_ref, rows):
     # must itself be known to this session.
     carriers = {}
     for row in rows:
-        message = located_record(row["metadata_json"]).get("message") or {}
-        carrier_id = message.get("released_with") if row["segment_type"] == "input" else None
+        if row["segment_type"] != "input":
+            continue
+        message = (row["metadata_json"] or {}).get("message") or {}
+        carrier_id = message.get("released_with")
         if carrier_id:
             if carrier_id not in carriers:
                 carriers[carrier_id] = chat_member(connection, sequence_id, carrier_id)
@@ -406,14 +421,17 @@ class AgentContexts:
                 recent_turns=recent_turns, require_round_count=require_round_count, references_only=references_only,
             )
 
-    def delivery_context_snapshot(self, agent_id: str, *, message_id: str, binding_id: str = "", mailbox_pending: bool = False) -> dict[str, Any]:
+    def delivery_context_snapshot(
+        self, agent_id: str, *, message_id: str, binding_id: str = "",
+        mailbox_pending: bool = False, references_only: bool = False,
+    ) -> dict[str, Any]:
         """Read contextual input predecessors within the current reset window."""
         if message_id:
             self.chat.chat_traces([agent_id])
         with self.database.snapshot() as connection:
             return read_agent_context(
-                connection, agent_id, before_message_id=message_id, respect_latest_reset=True, binding_id=binding_id,
-                mailbox_pending=mailbox_pending,
+                connection, agent_id, before_message_id=message_id, for_delivery=True, binding_id=binding_id,
+                mailbox_pending=mailbox_pending, references_only=references_only,
             )
 
     def source_model(self, segment_ids):
@@ -538,8 +556,8 @@ class AgentContexts:
                 "JOIN segments s USING(segment_id) WHERE m.sequence_id=%s GROUP BY s.segment_type",
                 (trace["sequence_id"],),
             ).fetchall()
-            context = read_agent_context(connection, agent_id)
-            compaction_ids = [item["segment_id"] for item in context["segments"]
+            context_rows = _context_rows(connection, trace["sequence_id"], 1, None)
+            compaction_ids = [item["segment_id"] for item in context_rows
                               if item["segment_type"] == "compaction"]
             compressed_from = [dict(row) for row in connection.execute(
                 "SELECT t.segment_id AS target_segment_id,s.segment_id AS source_segment_id FROM segments t "
@@ -556,9 +574,10 @@ class AgentContexts:
                 if (row["metadata"] or {}).get("kind") != "fork_history_delivery":
                     continue
                 imports.append({"operation_id": row["operation_id"], "content": row["content"]})
-            identities = list(dict.fromkeys(
-                str(ref["segment_id"]) for item in imports for ref in item["content"]["segments"]
-            ))
+            # The current window and several import receipts can all name
+            # the same immutable segments. Only their turn associations vary.
+            identities = [row["segment_id"] for row in context_rows]
+            identities.extend(str(ref["segment_id"]) for item in imports for ref in item["content"]["segments"])
             identities.extend({item["content"]["checkpoint_segment_id"] for item in imports
                                if item["content"].get("checkpoint_segment_id")})
             segments = {item["segment_id"]: item for item in read_segments(connection, identities)}
@@ -571,7 +590,8 @@ class AgentContexts:
                     for ref in item["content"]["segments"]
                 ]
             return {"trace_counts": {row["segment_type"]: int(row["count"]) for row in counts},
-                    "segments": context["segments"], "imports": imports,
+                    "segments": [{**segments[row["segment_id"]], "provider_turn_id": str(row["provider_turn_id"] or "")}
+                                 for row in context_rows], "imports": imports,
                     "compressed_from": compressed_from[:2000],
                     "compressed_from_truncated": len(compressed_from) > 2000,
                     "trace_positions": positions,
@@ -672,15 +692,16 @@ class AgentContexts:
             ).fetchone()
             if row is not None:
                 return str(row["segment_id"])
-            held = session_transcript_ids(connection, session_ref, agent_id=agent_id)
-            return next(
-                (
-                    item["segment_id"] for item in read_segment_members(connection, held)
-                    if item["segment_type"] == "compaction"
-                    and item["metadata"].get("provider_compaction_ref") == reference
-                ),
-                "",
-            )
+            window = _session_window(connection, session_ref, agent_id)
+            if not window:
+                return ""
+            row = connection.execute(
+                "SELECT s.segment_id FROM sequence_member_keys m JOIN segments s USING(segment_key) "
+                "WHERE m.sequence_key=(SELECT sequence_key_of(%s)) AND m.ordinal BETWEEN %s AND %s "
+                "AND s.segment_type='compaction' AND s.metadata_json->>'provider_compaction_ref'=%s "
+                "ORDER BY m.ordinal LIMIT 1", (*window, reference),
+            ).fetchone()
+            return row["segment_id"] if row else ""
 
     def record_context_received(
         self,

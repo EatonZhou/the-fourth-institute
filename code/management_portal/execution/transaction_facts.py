@@ -240,13 +240,28 @@ def admitted_inputs(connection, execution_id):
     ).fetchall()
 
 
+def input_work_facts():
+    """Only facts that can change a live input after reservation.
+
+    Reservations are fixed at submission. Delivery references are append-only
+    and unique per Execution, so their cardinality is a lossless change signal.
+    """
+    schema = _database_schema("agent")
+    return f"""(SELECT execution_id,agent_id,status,started_at,finished_at,provider_turn_id,
+                       cardinality(appended_segment_keys) AS deliveries
+                FROM "{schema}".executions)"""
+
+
 def appended_input_sources(connection, caller, execution_id):
     """Only inputs whose owner recorded confirmed Provider delivery qualify."""
     prefix = '"' + _database_schema("agent") + '".'
     return connection.execute(
-        f"SELECT source.segment_id,source.metadata_json FROM {prefix}segments delivered "
-        f"JOIN {prefix}segment_relation_ids relation ON relation.target_segment_id=delivered.segment_id "
-        f"JOIN {prefix}segments source ON source.segment_id=relation.source_segment_id "
+        f"SELECT source.segment_id,source.metadata_json FROM {prefix}executions e "
+        "CROSS JOIN LATERAL unnest(e.appended_segment_keys) AS a(segment_key) "
+        f"JOIN {prefix}segments delivered ON delivered.segment_key=a.segment_key "
+        "AND delivered.execution_id=e.execution_id "
+        f"JOIN {prefix}segment_relations relation ON relation.target_segment_key=delivered.segment_key "
+        f"JOIN {prefix}segments source ON source.segment_key=relation.source_segment_key "
         "WHERE delivered.execution_id=%s AND delivered.created_by_agent_id=%s "
         "AND delivered.metadata_json->>'kind'='appended_provider_input' "
         "AND relation.operation_type='provider_input.append' "

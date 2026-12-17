@@ -252,6 +252,10 @@ def test_bound_codex_turn_omits_display_only_reasoning_from_the_delivery_receipt
     delta = store.delivery_context_snapshot(rid, message_id='next', binding_id=binding)['segments']
     assert [s['segment_id'] for s in delta] == [ids[-1], text]
     assert response_items_from_segments(delta)[0] == native
+    refs = store.delivery_context_snapshot(rid, message_id='next', binding_id=binding, references_only=True)
+    assert refs['segments'] == [
+        {'segment_id': item['segment_id'], 'provider_turn_id': item['provider_turn_id']} for item in delta
+    ]
     full = store.delivery_context_snapshot(rid, message_id='next')['segments']
     assert [s['segment_id'] for s in full] == [*ids, text]
     store.record_context_received(rid, session['provider_session_ref'], [s['segment_id'] for s in delta], actor_ref='test')

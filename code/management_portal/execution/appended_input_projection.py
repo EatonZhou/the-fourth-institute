@@ -83,6 +83,13 @@ def materialize_delivered_input(
                 ("transformed_from", source_id, segment_id, control.control_id,
                  "provider_input.append", "1", delivered_at, control.actor, canonical_json({})),
             )
+        # The trace lock serializes receipt retries. The association becomes
+        # visible at exactly the same commit as the immutable delivery proof.
+        connection.execute(
+            """UPDATE executions SET appended_segment_keys=array_append(appended_segment_keys,segment_key_of(%s))
+               WHERE execution_id=%s AND NOT (segment_key_of(%s)=ANY(appended_segment_keys))""",
+            (segment_id, control.execution_id, segment_id),
+        )
         # The received form replaces its source occurrence at the same position.
         if ordinal(segment_id) is None:
             if source_ordinal is not None:

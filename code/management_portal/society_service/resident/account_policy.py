@@ -52,11 +52,10 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
         return {}
     positions = {key: index for index, key in enumerate(account_order)}
     eligible = []
-    if principal:
-        from management_portal.execution.accounts.backends import usable
-        # A switch target must be an account whose AI backend the Resident may use; the source stays as it is.
-        accounts = usable(principal, accounts)
+    excluded = {*tried, source["account_id"]}
     for account in accounts:
+        if account["account_id"] in excluded:
+            continue
         quota = account.get("quota_reserve") or {}
         if (not account_available(account) or quota.get("status") != "available"
                 or quota.get("complete") is False or quota.get("fresh") is not True
@@ -71,9 +70,14 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
         if _percent(remaining) and remaining > threshold and not quota.get("used_up"):
             eligible.append(account)
 
+    # A depleted account cannot be a migration target. Resolve permissions
+    # once for the viable targets, before model discovery or ranking.
+    if principal and eligible:
+        from management_portal.execution.accounts.backends import usable
+        eligible = usable(principal, eligible)
+
     def first(group, anchor, selected_model):
-        peers = same_model_candidates(group, anchor, model=selected_model, effort=effort,
-                                      excluded=[*tried, source["account_id"]])
+        peers = same_model_candidates(group, anchor, model=selected_model, effort=effort)
         return min(peers, key=lambda a: (positions.get(a["account_id"], len(positions)), a["account_id"]),
                    default={})
 
@@ -88,7 +92,7 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
         discovered = set()
         for account in eligible:
             catalog = account.get("selection_catalog") or {}
-            if account["account_id"] == source["account_id"] or catalog.get("fresh") is not True:
+            if catalog.get("fresh") is not True:
                 continue
             kind = migration_type(account)["id"]
             # Newly observed paid scopes require explicit billing consent.

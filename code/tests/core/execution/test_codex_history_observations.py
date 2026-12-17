@@ -98,7 +98,7 @@ def test_same_input_preparation_keeps_identity_and_isolated_delivery_skips_histo
     monkeypatch.setattr(domain, '_prepare_resident_prompt', lambda _, j: {**j, 'actual_sent_prompt': j['message']})
     monkeypatch.setattr(domain.resident_backend, 'execution_binding_id', lambda _: 'resident:resident-isolated')
     monkeypatch.setattr(domain.execution_port, 'sessions', lambda: Mock(has_accepted_input=Mock(return_value=False)))
-    snapshot = Mock(return_value={'segments': [{'segment_id': 'retained-tool-observation'}]})
+    snapshot = Mock(return_value={'segments': [{'segment_id': 'retained-tool-observation', 'provider_turn_id': ''}]})
     monkeypatch.setattr(domain.execution_port, 'delivery_context_snapshot', snapshot)
     prepared = domain._portable_context_execution(record, job)
     assert prepared['user_message_id'] == job['user_message_id']
@@ -106,6 +106,6 @@ def test_same_input_preparation_keeps_identity_and_isolated_delivery_skips_histo
     if isolated:
         snapshot.assert_not_called()
     else:
-        snapshot.assert_called_once_with(record['resident_id'], message_id=job['user_message_id'], binding_id='resident:resident-isolated')
+        snapshot.assert_called_once_with(record['resident_id'], message_id=job['user_message_id'], binding_id='resident:resident-isolated', references_only=True)
         assert prepared['fork_context_input']['segments'] == [
             {'segment_id': 'retained-tool-observation', 'provider_turn_id': ''}]

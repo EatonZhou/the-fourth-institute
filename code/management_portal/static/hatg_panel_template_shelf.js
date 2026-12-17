@@ -40,7 +40,7 @@ export const PortalHatgPanelTemplateShelf = (() => {
         resolveTarget: templateCanvasTarget,
         placementView:()=>({root:$id('hatgCanvas'),controller:state.graphController,residents:()=>state.lineage?.nodes || []}),
         onOpenWorkshop: resource => panelHost.hatgComponentOptions.emit('workshop-open', {resource}),
-        residentSettingsOptions: () => state.agentBackendCatalog,
+        residentSettingsOptions: () => window.PortalLineageCatalogs.agentBackends(),
         onChange: renderGraph,
         onPromptDraft: (text, target) => {
           const ids = target.resident_ids || [];

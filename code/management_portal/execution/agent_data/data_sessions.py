@@ -175,19 +175,16 @@ class ProviderSessions:
                 records.update((str(row["binding_id"]), dict(row)) for row in rows)
         return records
 
-    def resident_bindings_on_routes(self, routes, *, after, limit):
-        if not routes:
+    def resident_ids_for_sessions(self, session_refs: Iterable[str]) -> list[str]:
+        """Resolve committed route changes using the binding's unique Session reference."""
+        refs = sorted(set(session_refs))
+        if not refs:
             return []
-        providers, route_ids = zip(*routes)
         with self.database.read() as connection:
             rows = connection.execute(
-                "SELECT b.binding_id FROM provider_sessions s "
-                "JOIN provider_bindings b USING(provider_session_ref) "
-                "JOIN unnest(%s::text[], %s::text[]) AS target(provider, route_id) "
-                "ON (s.provider, s.backend_route_id)=(target.provider, target.route_id) "
-                "WHERE b.binding_id > %s AND b.binding_id ~ '^resident:resident_[0-9a-f]{12}$' "
-                "ORDER BY b.binding_id LIMIT %s",
-                (list(providers), list(route_ids), "resident:" + after, limit),
+                "SELECT binding_id FROM provider_bindings WHERE provider_session_ref = ANY(%s) "
+                "AND binding_id ~ '^resident:resident_[0-9a-f]{12}$'",
+                (refs,),
             ).fetchall()
         return [row["binding_id"].removeprefix("resident:") for row in rows]
 

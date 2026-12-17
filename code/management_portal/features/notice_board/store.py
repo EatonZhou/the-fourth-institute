@@ -4,10 +4,9 @@ from management_common.runtime_configuration import configuration
 from functools import lru_cache
 from management_common.state.registry import ObjectKind, Reading, StateDeclaration, StreamSource, Table
 from management_common.domain_database import DomainDatabase
-from management_common.relational_rows import read_rows as sql_rows, sync_rows as sql_sync
+from psycopg.types.json import Jsonb
 from management_common.database.time import encode_times, decode_times
 
-NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board"
 
 STATE = StateDeclaration(
     owner="notice_board",
@@ -27,15 +26,6 @@ TIME_FIELDS = {
 }
 
 
-def read_rows(c, table):
-    return [decode_times(row, TIME_FIELDS.get(table, ())) for row in sql_rows(c, table)]
-
-
-def sync_rows(c, table, keys, fields, rows, **kwargs):
-    return sql_sync(c, table, keys, fields,
-                    [encode_times(row, TIME_FIELDS.get(table, ())) for row in rows], **kwargs)
-
-POST_FIELDS = ('title','content','category','author','created_at','updated_at','edited_at','notification_revision','mentions','pinned','pinned_at','pinned_by','featured','featured_at','featured_by','read_baseline')
 DDL = """
 CREATE TABLE IF NOT EXISTS posts (post_id TEXT PRIMARY KEY,title TEXT,content TEXT,category TEXT,author TEXT,
  created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,edited_at TIMESTAMPTZ,notification_revision BIGINT,mentions JSONB,pinned BOOLEAN,pinned_at TIMESTAMPTZ,pinned_by TEXT, featured BOOLEAN NOT NULL DEFAULT FALSE, featured_at TIMESTAMPTZ, featured_by TEXT, read_baseline BIGINT NOT NULL DEFAULT 0);
@@ -62,70 +52,118 @@ def install():
         install_mailbox_triggers(conn)
 
 
-def permission_posts_readonly():
-    """Current post authors, without initializing storage or reading content."""
-    with database().database.readonly_snapshot() as c:
-        return [dict(row) for row in c.execute('SELECT post_id,author FROM posts')]
-
-
-def write(c,kind,value):
-    if kind=='posts':
-        posts = value['posts']
-        rows = []
-        for post in posts:
-            row = dict(post)
-            row.pop("replies", None)
-            row["featured"] = bool(post.get("featured"))
-            row["read_baseline"] = int(post.get("read_baseline") or 0)
-            rows.append(row)
-        sync_rows(c, "posts", ("post_id",), POST_FIELDS, rows, json_columns=("mentions",))
-        sync_rows(c,'replies',('reply_id',),('post_id','position','author','content','created_at'),
-                  [{**r,'post_id':p['post_id'],'position':i} for p in posts for i,r in enumerate(p.get('replies',[]))])
-    else:
-        raise ValueError('Unknown notice store')
-
-
 class NoticeState:
-    def __init__(self,kind):
-        self.kind=kind
-
     def transaction(self):
         return database().transaction('notice')
 
-    def read(self,default=None):
-        with database().database.snapshot() as connection:
-            return self.read_snapshot(connection)
+    def read(self, read_only=False):
+        """Permission facts need only the author, even during a full rebuild."""
+        db = database().database
+        with (db.readonly_snapshot() if read_only else db.snapshot()) as conn:
+            return {"posts": [dict(row) for row in conn.execute("SELECT post_id,author FROM posts")]}
 
-    def read_snapshot(self, c):
-        if self.kind=='posts':
-            posts = {r['post_id']: {**r,'replies':[]} for r in read_rows(c,'posts')}
-            for r in sorted(read_rows(c,'replies'),key=lambda r:r['position']):
-                posts[r['post_id']]['replies'].append({k:v for k,v in r.items() if k not in {'post_id','position'}})
-            return {'schema':NOTICE_BOARD_SCHEMA,'posts':list(posts.values())}
-        raise ValueError('Unknown notice store')
 
-    def replace(self,value):
-        with self.transaction() as c:
-            write(c,self.kind,value)
+# A historical post can lack a revision. Count its replies only in that case.
+_REVISION = """GREATEST(1, COALESCE(NULLIF(p.notification_revision, 0),
+                (SELECT count(*) + 1 FROM replies r WHERE r.post_id=p.post_id)))"""
+_POSITION = "COALESCE(s.read_position,p.read_baseline)"
+
+
+def _viewer_join():
+    from management_common.portal.database import _database_schema
+
+    return f"""FROM posts p LEFT JOIN {_database_schema('portal_ui')}.conversation_states s
+               ON s.actor=%s AND s.conversation_key='notice-board:' || p.post_id"""
+
+
+def summaries(conn, actor):
+    from management_common.state.reads import actor_key
+
+    rows = conn.execute(f"""
+        SELECT p.post_id, p.title, p.category, p.author, p.created_at, p.updated_at, p.edited_at,
+               p.notification_revision, p.pinned, p.pinned_at, p.pinned_by,
+               p.featured, p.featured_at, p.featured_by, {_POSITION} AS read_position,
+               (SELECT count(*) FROM replies r WHERE r.post_id=p.post_id) AS reply_count
+        {_viewer_join()}""", (actor_key(actor),))
+    return [decode_times(row, TIME_FIELDS["posts"]) for row in rows]
+
+
+def unread_count(conn, actor):
+    from management_common.state.reads import actor_key
+
+    return conn.execute(f"SELECT count(*) AS n {_viewer_join()} WHERE {_POSITION} < {_REVISION}",
+                        (actor_key(actor),)).fetchone()["n"]
+
 
 def post_revision(conn, post_id):
-    row = conn.execute("SELECT post_id,notification_revision,read_baseline FROM posts WHERE post_id=%s",
-                       (post_id,)).fetchone()
+    row = conn.execute(f"""SELECT post_id, {_REVISION} AS notification_revision, read_baseline
+                           FROM posts p WHERE p.post_id=%s""", (post_id,)).fetchone()
     if row is None:
         raise KeyError("notice board post not found")
     return row
 
 
-def read_positions(conn, actor):
-    from management_common.portal.database import _database_schema
-    from management_common.state.reads import actor_key
+def get_post(conn, post_id):
+    row = conn.execute("""SELECT post_id,title,category,author,created_at,updated_at,edited_at,
+                          notification_revision,pinned,pinned_at,pinned_by,featured,featured_at,
+                          featured_by,content,mentions FROM posts WHERE post_id=%s""", (post_id,)).fetchone()
+    if row is None:
+        raise KeyError("notice board post not found")
+    post = decode_times(row, TIME_FIELDS["posts"])
+    replies = conn.execute("""SELECT reply_id,author,content,created_at FROM replies
+                              WHERE post_id=%s ORDER BY position""", (post_id,))
+    post["replies"] = [decode_times(reply, TIME_FIELDS["replies"]) for reply in replies]
+    return post
 
-    schema = _database_schema("portal_ui")
-    rows = conn.execute(f"""SELECT p.post_id, COALESCE(s.read_position,p.read_baseline) AS position
-                            FROM posts p LEFT JOIN {schema}.conversation_states s
-                            ON s.actor=%s AND s.conversation_key='notice-board:' || p.post_id""",
-                        (actor_key(actor),))
-    return {row["post_id"]: row["position"] for row in rows}
+
+def mention_posts(conn):
+    # Keep the original case folding and mention timestamps. Only legacy posts
+    # without a stored mention map need their body parsed again.
+    rows = conn.execute("""SELECT post_id,title,author,created_at,edited_at,mentions,
+                          CASE WHEN jsonb_typeof(mentions) IS DISTINCT FROM 'object' THEN content END AS content
+                          FROM posts""")
+    posts = {r["post_id"]: dict(decode_times(r, TIME_FIELDS["posts"]), replies=[]) for r in rows}
+    for reply in conn.execute("""SELECT post_id,reply_id,author,created_at,content FROM replies
+                                 WHERE strpos(content, '@') > 0 ORDER BY post_id,position"""):
+        posts[reply["post_id"]]["replies"].append(decode_times(reply, TIME_FIELDS["replies"]))
+    return list(posts.values())
+
+
+def insert_post(conn, post, limit):
+    if conn.execute("SELECT count(*) AS n FROM posts").fetchone()["n"] >= limit:
+        raise ValueError("notice board has reached its post limit")
+    conn.execute("""INSERT INTO posts(post_id,title,content,category,author,created_at,updated_at,
+                    notification_revision,mentions,pinned,pinned_by,featured_by)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,FALSE,'','')""",
+                 (post["post_id"], post["title"], post["content"], post["category"], post["author"],
+                  post["created_at"], post["updated_at"], post["notification_revision"], Jsonb(post["mentions"])))
+
+
+def update_post(conn, post):
+    conn.execute("""UPDATE posts SET title=%s,content=%s,category=%s,edited_at=%s,updated_at=%s,
+                    notification_revision=%s,mentions=%s WHERE post_id=%s""",
+                 (post["title"], post["content"], post["category"], post["edited_at"], post["updated_at"],
+                  post["notification_revision"], Jsonb(post["mentions"]), post["post_id"]))
+
+
+def update_marks(conn, post):
+    row = encode_times(post, ("pinned_at", "featured_at"))
+    conn.execute("""UPDATE posts SET pinned=%s,pinned_at=%s,pinned_by=%s,featured=%s,featured_at=%s,
+                    featured_by=%s WHERE post_id=%s""",
+                 (row["pinned"], row["pinned_at"], row["pinned_by"], row["featured"],
+                  row["featured_at"], row["featured_by"], row["post_id"]))
+
+
+def insert_reply(conn, post_id, reply):
+    # Position orders the surviving rows. Visible floor numbers are assigned on read.
+    conn.execute("""INSERT INTO replies(post_id,position,reply_id,author,content,created_at)
+                    SELECT %s,COALESCE(max(position),-1)+1,%s,%s,%s,%s FROM replies WHERE post_id=%s""",
+                 (post_id, reply["reply_id"], reply["author"], reply["content"], reply["created_at"], post_id))
+
+
+def update_activity(conn, post):
+    conn.execute("UPDATE posts SET updated_at=%s,notification_revision=%s WHERE post_id=%s",
+                 (post["updated_at"] or None, post["notification_revision"], post["post_id"]))
 
 
 def selected_rows(source, selected_ids):

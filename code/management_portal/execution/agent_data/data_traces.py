@@ -285,20 +285,19 @@ def trace_rows(
     connection: Any, sequence_id: str, *, first: int = 1, before: int | None = None,
     newest_first: bool = False, limit: int | None = None,
 ) -> list[dict[str, Any]]:
-    """A trace's members in order, with their Execution's session and turn."""
+    """Window boundaries need input roles, carrier links and native turns only."""
 
     ordering = " DESC" if newest_first else " ASC"
     page = page_sql(newest_first=newest_first)
-    return [decode_times(row, ("started_at", "finished_at")) for row in connection.execute(
-        "SELECT member.ordinal, segment.segment_id, segment.segment_type, segment.started_at, segment.finished_at, "
-        "segment.metadata_json, segment.execution_id, segment.created_by_agent_id, substr(payload.payload_ref,9) AS content_sha256, coalesce(segment.type_override,payload.content_type) AS content_type, "
+    return connection.execute(
+        "SELECT member.ordinal, segment.segment_id, segment.segment_type, "
+        "CASE WHEN segment.segment_type IN ('input','harness') THEN segment.metadata_json END AS metadata_json, "
         f"execution.provider_session_ref AS execution_session, {PROVIDER_TURN_SQL} AS provider_turn_id "
         f"FROM ({page}) member JOIN segments segment USING(segment_key) "
-        "JOIN payloads payload ON payload.payload_key=segment.payload_key "
         "LEFT JOIN executions execution ON execution.execution_id = segment.execution_id "
         "ORDER BY member.ordinal" + ordering,
         (sequence_id, first, before, limit),
-    ).fetchall()]
+    ).fetchall()
 
 
 class AgentTraces:
