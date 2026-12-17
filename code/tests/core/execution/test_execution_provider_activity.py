@@ -46,9 +46,10 @@ def test_provider_activity_is_redacted_before_scheduler_and_trace_persistence(
         service.submit(request)
         claim = worker.claim(wait_seconds=0.1)
 
+        from management_portal.execution import event_projection
         with mock.patch(
-            "management_portal.execution.scheduler.leases.project_activity", return_value=True,
-        ) as append_activity:
+            "management_portal.execution.scheduler.leases.project_events", wraps=event_projection.project_events,
+        ) as project:
             client.request(
                 "scheduler.event",
                 {
@@ -76,7 +77,7 @@ def test_provider_activity_is_redacted_before_scheduler_and_trace_persistence(
                 },
             )
 
-        projected_events = append_activity.call_args.args[1]
+        projected_events = project.call_args.args[0]
         snapshot = service.status(request.execution_id, actor="sample_admin")
         persisted_json = json.dumps(projected_events, sort_keys=True)
         status_json = json.dumps(snapshot["events"], sort_keys=True)
