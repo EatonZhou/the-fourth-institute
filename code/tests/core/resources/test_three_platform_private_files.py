@@ -87,6 +87,30 @@ class PrivateFilesTests(unittest.TestCase):
         with self.assertRaises(private.PrivateFileError):
             private.ensure_private_directory(alias)
 
+    @unittest.skipIf(os.name == "nt", "POSIX descriptor and link count")
+    def test_private_read_revalidates_file_replaced_during_open(self):
+        """并发替换时重新验证新文件，拒绝其他用户可读的替换内容。"""
+        private = self.capability()
+        target = self.root / "catalog"
+        replacement = self.root / "next"
+        original_open = os.open
+
+        def open_then_replace(name, *args, **kwargs):
+            fd = original_open(name, *args, **kwargs)
+            if name == target.name and replacement.exists():
+                os.replace(replacement, target)
+            return fd
+
+        private.atomic_write_private_bytes(target, b"old")
+        private.atomic_write_private_bytes(replacement, b"new")
+        with patch.object(os, "open", open_then_replace):
+            self.assertEqual(private.read_private_bytes(target), b"new")
+        replacement.write_bytes(b"unsafe")
+        replacement.chmod(0o644)
+        with patch.object(os, "open", open_then_replace):
+            with self.assertRaises(private.PrivateFileError):
+                private.read_private_bytes(target)
+
     def test_replace_failure_keeps_old_bytes_and_removes_temporary(self):
         private = self.capability()
         target = self.root / "secret"

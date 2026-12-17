@@ -433,20 +433,28 @@ def _private_stream(path, *, create=False):
         else:
             flags = os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK
             flags |= (os.O_RDWR | os.O_CREAT | os.O_EXCL) if create else os.O_RDONLY
-            try:
-                fd = os.open(path.name, flags, 0o600, dir_fd=parent_fd)
-            except OSError as exc:
-                if exc.errno == errno.ELOOP:
-                    raise PrivateFileError("Private file is a symbolic link") from exc
-                raise
-            with os.fdopen(fd, "w+b" if create else "rb") as stream:
-                info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1:
-                    raise PrivateFileError("Private file type, ownership or permissions are unsafe")
-                assert_private_posix_acl(stream.fileno())
-                if create:
-                    os.fchmod(stream.fileno(), 0o600)
-                yield stream
+            for _ in range(4):
+                try:
+                    fd = os.open(path.name, flags, 0o600, dir_fd=parent_fd)
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        raise PrivateFileError("Private file is a symbolic link") from exc
+                    raise
+                with os.fdopen(fd, "w+b" if create else "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    # An atomic replacement between open and fstat unlinks the old
+                    # inode. Reopen by the same directory descriptor and validate
+                    # the new object before exposing bytes. Never retry creation.
+                    if not create and info.st_nlink == 0:
+                        continue
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                        raise PrivateFileError("Private file type, ownership or permissions are unsafe")
+                    assert_private_posix_acl(stream.fileno())
+                    if create:
+                        os.fchmod(stream.fileno(), 0o600)
+                    yield stream
+                    return
+            raise PrivateFileError("Private file repeatedly replaced while opening")
 
 
 def create_private_file(path):
