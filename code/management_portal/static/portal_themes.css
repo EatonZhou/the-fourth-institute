@@ -466,13 +466,15 @@ html:root[data-portal-theme] body { background: var(--bg) fixed; }
    Use the same composite as the translucent shell on its white canvas. */
 html:root[data-portal-theme="liquid-glass"] {
   --lg-canvas: #fff;
-  --lg-shell-tint: #f9f9f9;
+  --lg-shell-tint: #fdfdfd;
   /* A diagonal defined by opposite corners keeps the same tonal range
      on a tall rail, a wide header and the two workspace panes. */
-  --lg-shell-shade: linear-gradient(to bottom right, transparent 5%, rgb(0 0 0 / .015) 50%, rgb(0 0 0 / .034));
-  --panel: #f5f5f5;
-  --panel-2: #eee;
-  --panel-3: #e5e5e5;
+  --lg-shell-shade: linear-gradient(to bottom right, transparent 5%, rgb(0 0 0 / .007) 50%, rgb(0 0 0 / .018));
+  --panel: #f9f9f9;
+  --panel-2: #f4f4f4;
+  --panel-3: #eee;
+  --lg-card-bg: var(--panel);
+  --nav-surface: var(--panel);
   --muted: rgba(65, 65, 65, .72);
   --accent: #2c2c2c;
   --accent-2: #181818;
