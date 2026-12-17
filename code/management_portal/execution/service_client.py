@@ -19,9 +19,6 @@ from .transport import (
     ExecutionServiceUnavailable,
     ExecutionResponseUnknown,
 )
-from management_portal.execution.activity_path import (
-    execution_activity_path,
-)
 
 
 LOGGER = logging.getLogger(__name__)
@@ -58,18 +55,6 @@ def _terminal_without_result(snapshot: Mapping[str, Any]) -> bool:
 
 
 
-def _execution_activity_signature(execution_id: str) -> tuple[int, int] | None:
-    """Identity and length of an Execution's activity log, or None when absent."""
-    path = execution_activity_path(execution_id)
-    if path is None:
-        return None
-    try:
-        stat = path.stat()
-    except OSError:
-        return None
-    return stat.st_ino, stat.st_size
-
-
 def _pause_before_retry(deadline: float | None) -> None:
     retry_delay = 0.25
     if deadline is not None:
@@ -87,7 +72,6 @@ class _ExecutionObservation:
         self.after_updated_at = ""
         self.snapshot: dict[str, Any] = {}
         self._projected: dict[str, Any] | None = None
-        self._activity_signature: tuple[int, int] | None = None
 
     def wait_params(self, actor: str, wait_seconds: float) -> dict[str, Any]:
         return {
@@ -136,22 +120,14 @@ class _ExecutionObservation:
         on_snapshot: Callable[[dict[str, Any]], bool | None] | None,
     ) -> None:
         projected = {key: value for key, value in snapshot.items() if key != "events"}
-        # A Provider activity (for example "Command started") is appended to
-        # the shared activity log and announced only to the ExecutionService
-        # the Worker reports to; Dev and Release share PostgreSQL, not memory.
-        # A quiet tool changes neither events nor the row, so the growing log
-        # itself is a change worth projecting.
-        activity_signature = _execution_activity_signature(self.execution_id)
         if on_snapshot is None or not (
             events
             or projected != self._projected
-            or activity_signature != self._activity_signature
         ):
             return
         observed = copy.deepcopy(projected)
         if on_snapshot(dict(snapshot)) is not False:
             self._projected = observed
-            self._activity_signature = activity_signature
 
 
 class ExecutionService:

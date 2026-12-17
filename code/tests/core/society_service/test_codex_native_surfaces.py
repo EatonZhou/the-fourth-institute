@@ -20,7 +20,7 @@ from management_portal.execution.providers import codex_capabilities
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
 from management_portal.execution.providers.activity_events import _compact_provider_activity_event
 from management_portal.execution.contracts import ExecutionInputControl, ExecutionRequest, SessionOptions
-from management_portal.execution.event_projection import append_execution_activity, execution_projection_from_path
+from management_portal.execution.event_projection import project_events
 from management_portal.execution.session.manager import RuntimeSession
 from management_portal.society_service import invariant_locks; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, domain as resident_domain, execution_engine_domain as resident_execution_engine_domain, protocol as resident_protocol, record_domain as resident_record_domain
 from tests.support.codex_user_input_test_support import native_client
@@ -308,10 +308,8 @@ def test_turn_artifact_projection_keeps_canonical_snapshot(tmp_path, resident_re
                       execution_id=request.execution_id, event=event)
     compact = _compact_provider_activity_event(event)
     compact["params"]["item"]["artifacts"]["diff"] = "[REDACTED]"
-    activity = tmp_path / "native-artifacts.jsonl"
-    append_execution_activity(activity, [{"type": "provider_event", "sequence": 1,
-                                         "execution_id": request.execution_id, "details": compact}])
-    outputs = execution_projection_from_path(activity)["outputs"]
+    outputs = project_events([{"type": "provider_event", "sequence": 1,
+                                         "execution_id": request.execution_id, "details": compact}])["outputs"]
     assert len(outputs) == 1
     resident_execution_work.write(resident_record, {
         "execution_id": request.execution_id, "actor": request.actor, "submitted_at": "2026-10-14T00:00:00Z"})

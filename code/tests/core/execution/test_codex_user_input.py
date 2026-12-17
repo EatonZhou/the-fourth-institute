@@ -19,7 +19,7 @@ from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.activity_redaction import redact_sensitive_mapping
 from management_portal.execution.providers.activity_events import _compact_provider_activity_event
 from management_portal.execution.contracts import ExecutionInputControl, ExecutionRequest, SessionOptions
-from management_portal.execution.event_projection import append_execution_activity, execution_projection_from_path
+from management_portal.execution.event_projection import project_events
 from tests.support.execution_test_support import execution_outputs_from_events
 from management_portal.execution.session.manager import RuntimeSession
 from management_portal.society_service.resident import access as resident_access, protocol as resident_protocol, conversation_stream as resident_conversation_stream, execution_engine_domain as resident_execution_engine_domain; from management_portal.society_service import execution_client
@@ -128,9 +128,7 @@ def test_native_request_and_result_are_tool_segments_and_display_outputs(tmp_pat
             "author_id": "resident_native", "created_at": segment["finished_at"], "content_parts": [part]})
         # The message is a Segment of its own; its part names the tool Segment.
         assert message["content_parts"][0]["segment_id"] == part["segment_id"] != message["segment_id"]
-    activity = tmp_path / (request.execution_id + ".jsonl")
-    append_execution_activity(activity, projected)
-    replay = execution_projection_from_path(activity)["outputs"]
+    replay = project_events(projected, request.execution_id)["outputs"]
     assert [output["content_parts"] for output in replay] == [output["content_parts"] for output in outputs]
 
 
@@ -199,9 +197,7 @@ def test_native_chat_projects_canonical_segments_from_redacted_activity(
                           "details": compact})
     assert "synthetic-question-value" not in json.dumps(projected)
     assert "synthetic-answer-value" not in json.dumps(projected)
-    activity = tmp_path / (request.execution_id + ".jsonl")
-    append_execution_activity(activity, projected)
-    outputs = execution_projection_from_path(activity)["outputs"]
+    outputs = project_events(projected, request.execution_id)["outputs"]
     assert len(outputs) == 2
     resident_execution_work.write(resident_record, {
         "execution_id": request.execution_id, "actor": request.actor, "submitted_at": "2026-10-14T00:00:00Z"})

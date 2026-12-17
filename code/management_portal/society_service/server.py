@@ -31,7 +31,6 @@ from typing import Any
 from management_portal.notifications import (
     get_notification_publisher,
 )
-from management_portal.execution import event_projection
 from management_portal.society_service.runtime.backend_adapter import (
     build_backend_runtime_ports,
 )
@@ -549,13 +548,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         self.runtime_ports = build_backend_runtime_ports()
 
         def housekeeping() -> None:
-            event_projection.prune_execution_activity(
-                older_than_epoch=(
-                    time.time()
-                    - event_projection.ACTIVITY_TRACE_TTL_SECONDS
-                ),
-                time_budget_seconds=2.0,
-            )
             from management_common.state import changes
             get_lineage_data_store().database.write(changes.prune)
             # Finished Trigger Paths are the durable trace of Lineage runs and are never pruned.

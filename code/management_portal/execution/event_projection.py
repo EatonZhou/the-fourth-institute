@@ -3,25 +3,15 @@
 An Execution's events are Portal's own (the Execution service's start and
 end, the Agent Harness report, a recovery input, a stored activity record)
 or a Provider event, which ``provider_event_projection`` hands to the
-interpreter of its wire form.  The activity log keeps the projected activity
-of each Execution, apart from any page's display limits.
+interpreter of its wire form.
 """
 from __future__ import annotations
 
-import json
-import os
-import re
-import threading
-import time
-from collections import OrderedDict
 from collections.abc import Callable
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Iterable
 
-from management_common.file.lock import lock_stream
 from management_common.message_identity import derived_message_identity
-from .config import execution_state_root
 from .harness.activity_card import harness_activity_card
 from .message_projection import model_message_id
 from .providers.activity_events import _compact_provider_activity_event
@@ -31,8 +21,6 @@ from .runtime_details import EventContext, RuntimeDetails, activity_identity, ma
 
 
 DEFAULT_RUNTIME_DETAIL_LIMIT = 14
-ACTIVITY_TRACE_TTL_SECONDS = 30 * 24 * 60 * 60
-from .activity_path import EXECUTION_ID as _EXECUTION_ID, execution_activity_path
 _RUNNING_STATUSES = frozenset({"running", "in_progress", "inprogress"})
 # The text fields of a stored activity a projection carries over.
 _STORED_TEXT_FIELDS = (
@@ -43,25 +31,6 @@ _STORED_TEXT_FIELDS = (
     "interruption_reason",
     "provider_item_id",
 )
-# The fields of a detail its stored activity keeps.
-_STORED_ACTIVITY_FIELDS = (
-    "id",
-    "kind",
-    "title",
-    "content",
-    "status",
-    "phase",
-    *_STORED_TEXT_FIELDS,
-    "provider_event_type",
-    "questions",
-    "content_parts",
-    "native_plan",
-    "subagent",
-)
-_ACTIVITY_PRUNE_LOCK = threading.Lock()
-_ACTIVITY_PRUNE_SCANS: dict[Path, Any] = {}
-_ACTIVITY_WRITE_LOCK = threading.Lock()
-_ACTIVITY_WRITES: OrderedDict[Path, tuple[tuple[int, int, int, int], int, set[tuple[str, str]]]] = OrderedDict()
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -77,32 +46,6 @@ def _parse_iso(value: str) -> datetime | None:
         return parsed.astimezone(timezone.utc)
     except (TypeError, ValueError):
         return None
-
-
-def _parse_json_object(value: object) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    if not isinstance(value, str) or not value.strip():
-        return {}
-    try:
-        parsed = json.loads(value)
-    except (TypeError, ValueError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
-
-
-def _sequenced(events: Iterable[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
-    """Execution events with their sequence; an event without one takes its position."""
-
-    return [
-        (nonnegative_int(event.get("sequence"), index), event)
-        for index, event in enumerate(events, 1)
-        if isinstance(event, dict)
-    ]
-
-
-def _empty_projection(execution_id: str) -> dict[str, Any]:
-    return {"execution_id": execution_id, "outputs": [], "runtime_details": []}
 
 
 def _stored_activity(event: dict[str, Any], context: EventContext, details: RuntimeDetails) -> None:
@@ -347,297 +290,65 @@ def _messages_and_activity(
     return outputs, activity
 
 
-def execution_projection_from_path(
-    path: Path,
-    *,
-    runtime_limit: int = DEFAULT_RUNTIME_DETAIL_LIMIT,
-    message_limit: int = 0,
-) -> dict[str, Any]:
-    """Project one Execution transcript into independent message/activity lanes.
-
-    Completed Agent messages remain available for the whole Execution and are
-    never evicted by tool or reasoning activity. Runtime details retain only
-    the bounded activity window plus any currently streaming Agent message.
-    """
-
-    execution_id = path.stem if _EXECUTION_ID.fullmatch(path.stem) else ""
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as stream:
-            details = runtime_details_from_objects(
-                (
-                    (line_number, obj)
-                    for line_number, line in enumerate(stream, 1)
-                    if (obj := _parse_json_object(line))
-                ),
-                include_updates=True,
-                execution_id=execution_id,
-                limit=0,
-            )
-    except OSError:
-        return _empty_projection(execution_id)
-
-    outputs, runtime_details = _messages_and_activity(details, execution_id)
-    if message_limit and message_limit > 0:
-        outputs = outputs[-message_limit:]
-    if runtime_limit and runtime_limit > 0:
-        runtime_details = last_runtime_details(runtime_details, runtime_limit)
+def project_events(events: Iterable[dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    """Split completed outputs from display-only details before reducing the window."""
+    objects = ((nonnegative_int(event.get("sequence"), index), event)
+               for index, event in enumerate(events, 1))
+    details = runtime_details_from_objects(
+        objects, include_updates=True, execution_id=execution_id, limit=0,
+    )
+    outputs, activity = _messages_and_activity(details, execution_id)
     return {
         "execution_id": execution_id,
         "outputs": outputs,
-        "runtime_details": runtime_details,
+        "runtime_details": [item for item in activity if not (
+            item.get("kind") in {"update", "reasoning"}
+            and (item.get("status") or "running").lower() in _RUNNING_STATUSES
+        )],
     }
+
+
+def activity_window(previous, incoming, limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
+    """Keep only current cards and the latest details, including pinned running cards."""
+    cards = {}
+    for detail in (*previous, *incoming):
+        identity = str(detail.get("id") or "")
+        if identity.startswith("runtime-update:"):
+            key = (identity, "")
+        else:
+            key = activity_identity({"type": "runtime_activity", "activity": detail,
+                                     "created_at": detail.get("created_at")})
+        if detail.get("kind") == "subagent":
+            cards.pop(key, None)
+        if key not in cards or identity.startswith("runtime-update:"):
+            cards[key] = detail
+    return last_runtime_details(list(cards.values()), limit)
+
+
+def execution_projection_from_execution(execution_id: str, *, runtime_limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
+    from .scheduler.activity import read_activity
+    return read_activity(execution_id, runtime_limit=runtime_limit)
 
 
 class ExecutionActivityProjection:
-    """Incrementally consume the normalized, append-only Execution activity log.
+    """Read through a single snapshot. Only retire the messages actually consumed."""
 
-    One completion waiter owns this reader. A read is acknowledged only after
-    its messages have been committed; failed batches remain available for retry.
-    Recreating a waiter safely replays the durable file through Message identity
-    validation, independently of the Scheduler's transient event window.
-    """
-
-    def __init__(
-        self,
-        execution_id: str,
-        *,
-        runtime_limit: int = DEFAULT_RUNTIME_DETAIL_LIMIT,
-    ) -> None:
+    def __init__(self, execution_id: str, *, runtime_limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
         self.execution_id = execution_id
-        self.path = execution_activity_path(execution_id)
-        self.runtime_limit = max(1, runtime_limit)
-        self._identity: tuple[int, int] | None = None
-        self._offset = 0
-        self._line_number = 0
-        self._runtime_details: list[dict[str, Any]] = []
-        self._pending: dict[str, Any] | None = None
-        self._pending_position: tuple[tuple[int, int], int, int] | None = None
+        self.runtime_limit = runtime_limit
+        self.pending = []
 
-    def read(self) -> dict[str, Any]:
-        if self._pending is not None:
-            return self._pending
-        empty = {
-            "execution_id": self.execution_id,
-            "outputs": [],
-            "runtime_details": self._runtime_details,
-        }
-        if self.path is None:
-            return empty
-        try:
-            with self.path.open("rb") as stream:
-                stat = os.fstat(stream.fileno())
-                identity = (stat.st_dev, stat.st_ino)
-                reset = identity != self._identity or stat.st_size < self._offset
-                offset = 0 if reset else self._offset
-                line_number = 0 if reset else self._line_number
-                stream.seek(offset)
-                objects = []
-                while stream.tell() < stat.st_size:
-                    line = stream.readline(stat.st_size - stream.tell())
-                    if not line.endswith(b"\n"):
-                        # An append in progress is retried from its start.
-                        break
-                    offset = stream.tell()
-                    line_number += 1
-                    obj = _parse_json_object(line.decode("utf-8", errors="replace"))
-                    if obj:
-                        objects.append((line_number, obj))
-        except OSError:
-            return empty
+    def read(self):
+        result = execution_projection_from_execution(self.execution_id, runtime_limit=self.runtime_limit)
+        self.pending = [item["output_id"] for item in result["outputs"]]
+        return result
 
-        details = runtime_details_from_objects(
-            objects, include_updates=True, execution_id=self.execution_id, limit=0,
-        ) if objects else []
-        outputs, activity = _messages_and_activity(details, self.execution_id)
-        runtime = {} if reset else {
-            self._runtime_identity(detail): detail for detail in self._runtime_details
-        }
-        for detail in activity:
-            key = self._runtime_identity(detail)
-            if detail.get("kind") == "subagent":
-                # A subagent's latest activity is the newest one.
-                runtime.pop(key, None)
-            runtime[key] = detail
-        self._pending_position = (identity, offset, line_number)
-        self._pending = {
-            "execution_id": self.execution_id,
-            "outputs": outputs,
-            "runtime_details": last_runtime_details(list(runtime.values()), self.runtime_limit),
-        }
-        return self._pending
-
-    @staticmethod
-    def _runtime_identity(detail: dict[str, Any]) -> tuple[str, str]:
-        identity = str(detail.get("id") or "")
-        return identity, (
-            "" if identity.startswith("runtime-update:")
-            else str(detail.get("created_at") or "")
-        )
-
-    def acknowledge(self) -> None:
-        if self._pending is None or self._pending_position is None:
+    def acknowledge(self, delivered=None):
+        if delivered is not None:
+            committed = {item.get("message_id") for item in delivered}
+            self.pending = [key for key in self.pending if key in committed]
+        if not self.pending:
             return
-        self._identity, self._offset, self._line_number = self._pending_position
-        self._runtime_details = self._pending["runtime_details"]
-        self._pending = None
-        self._pending_position = None
-
-
-def execution_projection_from_execution(
-    execution_id: str,
-    *,
-    runtime_limit: int = DEFAULT_RUNTIME_DETAIL_LIMIT,
-    message_limit: int = 0,
-) -> dict[str, Any]:
-    path = execution_activity_path(execution_id)
-    if path is None:
-        return _empty_projection(str(execution_id or ""))
-    return execution_projection_from_path(
-        path,
-        runtime_limit=runtime_limit,
-        message_limit=message_limit,
-    )
-
-
-def _activity_record(sequence: int, detail: dict[str, Any]) -> dict[str, Any] | None:
-    """The stored record of one detail; ``None`` for an unfinished update."""
-
-    kind = str(detail.get("kind") or "").strip()
-    status = str(detail.get("status") or "").strip().lower()
-    if kind in {"update", "reasoning"} and (not status or status in _RUNNING_STATUSES):
-        return None
-    return {
-        "type": "runtime_activity",
-        "sequence": sequence,
-        "created_at": str(detail.get("created_at") or ""),
-        "activity": {
-            key: detail[key]
-            for key in _STORED_ACTIVITY_FIELDS
-            if detail.get(key) not in (None, "")
-        },
-    }
-
-
-def _written_activity(stream: Any) -> tuple[int, set[tuple[str, str]]]:
-    """The last sequence and the identities of the records an activity log holds."""
-
-    last_sequence = 0
-    identities: set[tuple[str, str]] = set()
-    stream.seek(0)
-    for line in stream:
-        try:
-            existing = json.loads(line)
-        except (TypeError, ValueError, UnicodeDecodeError):
-            continue
-        if isinstance(existing, dict):
-            last_sequence = max(last_sequence, nonnegative_int(existing.get("sequence")))
-        identity = activity_identity(existing)
-        if identity is not None:
-            identities.add(identity)
-    return last_sequence, identities
-
-
-def append_execution_activity(
-    path: Path,
-    events: Iterable[dict[str, Any]],
-) -> int:
-    """Persist semantic activity with retention independent of page display limits."""
-
-    objects = _sequenced(events)
-    if not objects:
-        return 0
-    # Scheduler sequences are stable across repeated delivery. Keep each
-    # record's source sequence so a partial batch can be resumed safely.
-    details = [
-        (number if "sequence" in event else 0, detail)
-        for number, event in objects
-        for detail in runtime_details_from_objects([(number, event)], include_updates=True, limit=0)
-    ]
-    records: list[tuple[int, tuple[str, str] | None, bytes]] = []
-    pending_identities: set[tuple[str, str]] = set()
-    for sequence, detail in details:
-        record = _activity_record(sequence, detail)
-        if record is None:
-            continue
-        identity = activity_identity(record)
-        if identity is not None:
-            if identity in pending_identities:
-                continue
-            pending_identities.add(identity)
-        records.append((
-            sequence, identity,
-            (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"),
-        ))
-    if not records:
-        return 0
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    written = 0
-    with path.open("a+b") as stream:
-        with lock_stream(stream):
-            stat = os.fstat(stream.fileno())
-            signature = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
-            with _ACTIVITY_WRITE_LOCK:
-                cached = _ACTIVITY_WRITES.pop(path, None)
-            if cached is not None and cached[0] == signature:
-                _, last_sequence, existing_identities = cached
-            else:
-                last_sequence, existing_identities = _written_activity(stream)
-            batch_start_sequence = last_sequence
-            for sequence, identity, record in records:
-                if sequence and sequence <= batch_start_sequence:
-                    continue
-                if identity is not None and identity in existing_identities:
-                    continue
-                stream.write(record)
-                written += 1
-                last_sequence = max(last_sequence, sequence)
-                if identity is not None:
-                    existing_identities.add(identity)
-            stream.flush()
-            stat = os.fstat(stream.fileno())
-            with _ACTIVITY_WRITE_LOCK:
-                _ACTIVITY_WRITES[path] = (
-                    (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size),
-                    last_sequence, existing_identities,
-                )
-                while len(_ACTIVITY_WRITES) > 128:
-                    _ACTIVITY_WRITES.popitem(last=False)
-    return written
-
-
-def prune_execution_activity(
-    *,
-    older_than_epoch: float,
-    time_budget_seconds: float = 2.0,
-) -> int:
-    probe = execution_activity_path("execution-" + "0" * 24)
-    if probe is None:
-        raise RuntimeError("execution activity root is unavailable")
-    root = probe.parent
-    removed = 0
-    deadline = time.monotonic() + max(0.01, float(time_budget_seconds))
-    with _ACTIVITY_PRUNE_LOCK:
-        entries = _ACTIVITY_PRUNE_SCANS.get(root)
-        if entries is None:
-            try:
-                entries = os.scandir(root)
-            except FileNotFoundError:
-                return 0
-            _ACTIVITY_PRUNE_SCANS[root] = entries
-        while time.monotonic() < deadline:
-            try:
-                entry = next(entries)
-            except StopIteration:
-                entries.close()
-                _ACTIVITY_PRUNE_SCANS.pop(root, None)
-                break
-            if not re.fullmatch(r"execution-[0-9a-f]{24}\.jsonl", entry.name):
-                continue
-            try:
-                if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < older_than_epoch:
-                    os.unlink(entry.path)
-                    removed += 1
-            except FileNotFoundError:
-                continue
-    return removed
+        from .scheduler.activity import acknowledge_outputs
+        acknowledge_outputs(self.execution_id, self.pending)
+        self.pending = []

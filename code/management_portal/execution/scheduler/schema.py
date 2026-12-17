@@ -33,9 +33,27 @@ def initialize_execution_store(connection: Any) -> None:
         "AND table_name = ANY(%s) LIMIT 1",
         (list(EXECUTION_STORE_TABLES),),
     ).fetchone() is not None:
+        install_activity_tables(connection)
         return
     _create_store(connection)
+    install_activity_tables(connection)
     install_change_triggers(connection)
+
+
+def install_activity_tables(connection: Any) -> None:
+    connection.executescript("""
+        CREATE TABLE IF NOT EXISTS execution_activity (
+            execution_id TEXT PRIMARY KEY REFERENCES executions ON DELETE CASCADE,
+            details JSONB NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS execution_pending_outputs (
+            execution_id TEXT NOT NULL REFERENCES executions ON DELETE CASCADE,
+            output_id TEXT NOT NULL,
+            position BIGINT GENERATED ALWAYS AS IDENTITY,
+            payload JSONB NOT NULL,
+            PRIMARY KEY (execution_id, output_id)
+        );
+    """)
 
 
 def _create_store(connection: Any) -> None:

@@ -105,15 +105,15 @@ def test_automatic_import_compacts_prefix_only_and_archives_scratch(tmp_path):
     backend._latest_compaction.return_value = SimpleNamespace(replacement_history=[checkpoint])
     session = SimpleNamespace(client=client, thread_id="live", route="route", provider_cancelled=lambda: False,
                               request=SimpleNamespace(runtime_options={}, cwd="/tmp"))
-    from management_portal.execution.event_projection import append_execution_activity, execution_projection_from_path
-    path = tmp_path / "activity.jsonl"
+    from management_portal.execution.event_projection import activity_window, project_events
+    cards = []
     updates = []
     def emit(event_type, details):
-        append_execution_activity(path, [{"type": event_type, "details": details, "sequence": len(updates) + 1,
+        view = project_events([{"type": event_type, "details": details, "sequence": len(updates) + 1,
                                          "created_at": f"2026-12-10T01:02:0{len(updates)}Z"}])
-        view = execution_projection_from_path(path)
+        cards[:] = activity_window(cards, view["runtime_details"])
         assert view["outputs"] == []
-        [activity] = view["runtime_details"]
+        [activity] = cards
         updates.append((activity["content"], activity["status"]))
     session.context = SimpleNamespace(emit=emit)
     def user(text):

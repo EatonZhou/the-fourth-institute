@@ -658,7 +658,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_assistant_text_is_previewed_before_the_native_result(self) -> None:
         """正文一收到就出现在运行中，正式结果替换同一条预览。"""
-        from management_portal.execution.event_projection import execution_projection_from_path
+        from management_portal.execution.event_projection import project_events
 
         daemon = daemon_module.ClaudeCodeDaemon()
         session_id = "87b35417-8848-497f-91a9-10e58bfa74b0"
@@ -666,10 +666,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         case = self
 
         def project():
-            with tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / "execution-1234567890abcdef12345678.jsonl"
-                path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
-                return execution_projection_from_path(path)
+            return project_events(events, "execution-1234567890abcdef12345678")
 
         class FakeClient:
             async def query(self, prompt):

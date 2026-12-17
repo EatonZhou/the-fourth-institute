@@ -21,21 +21,21 @@ class NativePlanProjection(unittest.TestCase):
     def test_durable_updates_and_final_card_keep_identity(self):
         """计划逐次更新经过持久化和真实界面，最终记录替换实时卡片且保留原 Diff 与审查入口"""
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'activity.jsonl'
+            from tests.support.execution_activity_incremental_test_support import start_execution, emit_activity
             reader = projection.ExecutionActivityProjection('execution-plan-fixture', runtime_limit=2)
-            reader.path = path
+            start_execution(reader.execution_id)
             collector = TurnArtifacts()
             snapshots = []
             base = {'threadId': 'thread-plan', 'turnId': 'turn-plan'}
             sequence = 0
 
-            def emit(method, params, expected_activities=1):
+            def emit(method, params):
                 nonlocal sequence
                 sequence += 1
                 event = {'type': 'provider_event', 'execution_id': reader.execution_id, 'sequence': sequence,
                          'created_at': f'2026-10-25T00:00:{sequence:02d}.000Z',
                          'details': {'method': method, 'params': params}}
-                self.assertEqual(projection.append_execution_activity(path, [event]), expected_activities)
+                self.assertTrue(emit_activity(event, reader.execution_id))
                 return reader.read()
 
             for status in ['pending', 'inProgress', 'completed']:
@@ -56,17 +56,16 @@ class NativePlanProjection(unittest.TestCase):
             reader.acknowledge()
             collector.observe('turn/diff/updated', {**base, 'diff': '+actual change'})
             final = collector.observe('turn/completed', {**base, 'turn': {'id': 'turn-plan', 'status': 'completed'}})
-            result = emit('item/completed', final, expected_activities=2)
+            result = emit('item/completed', final)
             self.assertFalse(any(r.get('native_plan') and r['status'] == 'running' for r in result['runtime_details']))
             self.assertEqual(result['outputs'][0]['output_id'], active['native_plan']['message_id'])
             self.assertEqual(result['outputs'][0]['content_parts'][0]['diff'], '+actual change')
             final_message = {'id': result['outputs'][0]['output_id'], 'role': 'agent', 'content_parts': result['outputs'][0]['content_parts']}
             reader.acknowledge()
-            result = emit('turn/completed', {**base, 'turn': {'id': 'turn-plan', 'status': 'completed'}}, expected_activities=2)
+            result = emit('turn/completed', {**base, 'turn': {'id': 'turn-plan', 'status': 'completed'}})
             self.assertFalse(any(r.get('native_plan') and r['status'] == 'running' for r in result['runtime_details']))
             reader.acknowledge()
             reopened = projection.ExecutionActivityProjection(reader.execution_id, runtime_limit=2)
-            reopened.path = path
             self.assertFalse(any(r.get('native_plan') and r['status'] == 'running' for r in reopened.read()['runtime_details']))
             wire = []
             for snapshot in snapshots:

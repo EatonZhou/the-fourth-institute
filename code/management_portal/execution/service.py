@@ -50,10 +50,6 @@ from management_portal.notifications import (
     get_notification_publisher,
     notification_subject,
 )
-from management_portal.execution.event_projection import (
-    append_execution_activity,
-    execution_activity_path,
-)
 
 
 TERMINAL_EXECUTION_RETENTION_SECONDS = 24 * 60 * 60
@@ -441,12 +437,8 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         event_type: str,
         activity: dict[str, Any],
     ) -> None:
-        """Append a Worker's activity to the shared log and announce it."""
+        """Announce a committed execution event."""
 
-        activity_path = execution_activity_path(execution_id)
-        if activity_path is None:
-            raise RuntimeError("execution activity binding is invalid")
-        append_execution_activity(activity_path, [activity])
         self.notification_publisher.publish(
             notification_subject("execution", execution_id, scope="activity"),
             {

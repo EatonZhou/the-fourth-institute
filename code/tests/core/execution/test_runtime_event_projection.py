@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from unittest import mock
 
@@ -45,10 +44,8 @@ def test_native_dynamic_tool_activity_reaches_the_runtime_projection(tmp_path):
         ("tool_output", "Tool finished: clock.sleep", "completed"),
         ("tool_output", "Tool finished: clock.sleep", "failed"),
     ]
-    path = tmp_path / "activity.jsonl"
-    assert event_projection.append_execution_activity(path, events) == 3
-    stored = [json.loads(line) for line in path.read_text().splitlines()]
-    assert [row["activity"]["status"] for row in stored] == ["running", "completed", "failed"]
+    stored = event_projection.project_events(events)["runtime_details"]
+    assert [row["status"] for row in stored] == ["running", "completed", "failed"]
 
 
 def test_a_failed_claude_tool_result_is_projected_as_failed() -> None:
@@ -153,9 +150,7 @@ def test_provider_turn_start_reason_survives_activity_storage(tmp_path, subtests
             assert details[0]["status"] == "running"
             assert details[0]["turn_id"] == "turn-next"
             assert details[0]["turn_start_reason"] == reason
-            path = tmp_path / "activity.jsonl"
-            event_projection.append_execution_activity(path, [event])
-            stored = event_projection.runtime_details_from_objects(enumerate([json.loads(line) for line in path.read_text().splitlines()], 1))
+            stored = event_projection.project_events([event])["runtime_details"]
             assert stored[0]["title"] == title
             assert stored[0]["turn_start_reason"] == reason
 
@@ -227,9 +222,7 @@ def test_interruption_reason_survives_activity_storage(tmp_path, subtests, isola
             details = event_projection.runtime_details_from_objects([(1, event)])
             assert details[0]["title"] == title
             assert details[0]["status"] == provider_status
-            path = tmp_path / "activity.jsonl"
-            event_projection.append_execution_activity(path, [event])
-            stored = event_projection.runtime_details_from_objects(enumerate([json.loads(line) for line in path.read_text().splitlines()], 1))
+            stored = event_projection.project_events([event])["runtime_details"]
             assert stored[0]["title"] == title
             if provider_status == "interrupted" and reason:
                 assert stored[0]["interruption_reason"] == reason
@@ -288,12 +281,18 @@ def test_known_execution_provider_event_projects_activity_contracts(subtests, is
         assert details[0]['content'].endswith('我现在会检查现有 Sites 项目。')
 
 
+def _add_cards(cards, events):
+    previous = len(cards)
+    cards[:] = event_projection.activity_window(cards, event_projection.project_events(events)["runtime_details"])
+    return len(cards) - previous
+
+
 def test_command_activity_replay_uses_native_turn_and_item_identity(tmp_path, subtests, isolated_portal_case):
     """命令活动按原生 turn 和 item ID 去重，命令文本相同的不同调用分别保留"""
     for method in ["item/started", "item/progress", "item/completed"]:
         with subtests.test(method=method), isolated_portal_case() as case_path:
             tmp_path = case_path
-            path = tmp_path / f"execution-{'d' * 24}.jsonl"
+            cards = []
             event = _provider_command_event()
             event["execution_id"] = "execution-" + "d" * 24
             event["sequence"] = 10
@@ -301,83 +300,82 @@ def test_command_activity_replay_uses_native_turn_and_item_identity(tmp_path, su
             event["details"]["params"]["turnId"] = "turn-1"
             if method == "item/completed":
                 event["details"]["params"]["item"].update(status="completed", exitCode=0)
-            assert event_projection.append_execution_activity(path, [event]) == 1
+            assert _add_cards(cards, [event]) == 1
 
             replay = json.loads(json.dumps(event))
             replay.update(sequence=100, created_at="2026-07-29T03:01:00Z")
-            assert event_projection.append_execution_activity(path, [replay]) == 0
+            assert _add_cards(cards, [replay]) == 0
 
             other_item = json.loads(json.dumps(replay))
             other_item["sequence"] = 101
             other_item["details"]["params"]["item"]["id"] = "command-2"
-            assert event_projection.append_execution_activity(path, [other_item]) == 1
+            assert _add_cards(cards, [other_item]) == 1
             other_turn = json.loads(json.dumps(replay))
             other_turn["sequence"] = 102
             other_turn["details"]["params"]["turnId"] = "turn-2"
-            assert event_projection.append_execution_activity(path, [other_turn]) == 1
+            assert _add_cards(cards, [other_turn]) == 1
 
-            records = [json.loads(line) for line in path.read_text().splitlines()]
+            records = cards
             assert len(records) == 3, "Equal command text must not collapse distinct native calls"
-            assert len({row["activity"]["id"] for row in records}) == 3
+            assert len({row["id"] for row in records}) == 3
             assert records[0]["created_at"] == event["created_at"]
-            assert records[0]["activity"]["provider_item_id"] == "command-1"
-            assert records[0]["activity"]["turn_id"] == "turn-1"
+            assert records[0]["provider_item_id"] == "command-1"
+            assert records[0]["turn_id"] == "turn-1"
 
 
 def test_native_command_activity_keeps_distinct_terminal_observations_contracts(tmp_path, subtests, isolated_portal_case):
     """同一命令退出码不同的结束事件分别记录，重放的执行事件不重复写入"""
     with subtests.test(contract='test_native_command_activity_keeps_distinct_terminal_observations'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        path = tmp_path / 'activity.jsonl'
+        cards = []
         event = _provider_command_event()
         event['details']['method'] = 'item/completed'
         event['details']['params']['turnId'] = 'turn-1'
         event['details']['params']['item'].update(status='completed', exitCode=0)
-        assert event_projection.append_execution_activity(path, [event]) == 1
+        assert _add_cards(cards, [event]) == 1
         changed = json.loads(json.dumps(event))
         changed['details']['params']['item']['exitCode'] = 1
-        assert event_projection.append_execution_activity(path, [changed]) == 1
-        records = [json.loads(line) for line in path.read_text().splitlines()]
-        assert [row['activity']['status'] for row in records] == ['completed', 'failed']
+        assert _add_cards(cards, [changed]) == 1
+        records = cards
+        assert [row['status'] for row in records] == ['completed', 'failed']
     with subtests.test(contract='test_activity_trace_does_not_append_replayed_execution_events'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        path = tmp_path / f'execution-{'a' * 24}.jsonl'
+        cards = []
         event = {'sequence': 42, 'created_at': '2026-08-10T08:29:34.533Z', 'type': 'provider_event', 'details': {'method': 'error', 'params': {'willRetry': True, 'error': {'message': 'Reconnecting... 2/5'}}}}
-        first_written = event_projection.append_execution_activity(path, [event])
-        replay_written = event_projection.append_execution_activity(path, [event])
-        payloads = [json.loads(line) for line in path.read_text().splitlines()]
+        first_written = _add_cards(cards, [event])
+        replay_written = _add_cards(cards, [event])
+        payloads = cards
         assert first_written == 1
         assert replay_written == 0
         assert len(payloads) == 1
-        assert payloads[0]['activity']['id'] == 'runtime:42:error'
-        assert payloads[0]['activity']['phase'] == 'reconnecting'
+        assert payloads[0]['id'] == 'runtime:42:error'
+        assert payloads[0]['phase'] == 'reconnecting'
     with subtests.test(contract='test_activity_trace_keeps_same_local_id_from_different_timestamps'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        path = tmp_path / f'execution-{'b' * 24}.jsonl'
+        cards = []
         for created_at in ('2026-08-10T08:00:00Z', '2026-08-10T09:00:00Z'):
-            assert event_projection.append_execution_activity(path, [{'created_at': created_at, 'type': 'service_completed', 'details': {}}]) == 1
-        payloads = [json.loads(line) for line in path.read_text().splitlines()]
-        assert [item['activity']['id'] for item in payloads] == ['runtime:1:completed', 'runtime:1:completed']
+            assert _add_cards(cards, [{'created_at': created_at, 'type': 'service_completed', 'details': {}}]) == 1
+        payloads = cards
+        assert [item['id'] for item in payloads] == ['runtime:1:completed', 'runtime:1:completed']
         assert len({item['created_at'] for item in payloads}) == 2
     with subtests.test(contract='test_execution_projection_deduplicates_replayed_activity_rows'), isolated_portal_case() as case_path:
         tmp_path = case_path
         execution_id = 'execution-' + 'c' * 24
-        path = tmp_path / f'{execution_id}.jsonl'
         record = {'type': 'runtime_activity', 'created_at': '2026-08-10T08:29:34.533Z', 'activity': {'id': 'runtime:42:error', 'kind': 'error', 'title': 'Reconnecting', 'content': 'Reconnecting... 2/5', 'status': 'running', 'phase': 'reconnecting'}}
-        path.write_text(''.join((json.dumps(record) + '\n' for _ in range(3))), encoding='utf-8')
-        projection = event_projection.execution_projection_from_path(path, runtime_limit=14)
+        projection = event_projection.project_events([record] * 3, execution_id)
         assert [item['id'] for item in projection['runtime_details']] == ['runtime:42:error']
         assert projection['runtime_details'][0]['phase'] == 'reconnecting'
     with subtests.test(contract='test_execution_projection_gives_idless_provider_messages_stable_line_ids'), isolated_portal_case() as case_path:
         tmp_path = case_path
         execution_id = 'execution-' + '4' * 24
-        path = tmp_path / f'{execution_id}.jsonl'
-        path.write_text('\n'.join([json.dumps({'execution_id': execution_id, 'type': 'provider_event', 'details': {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Claude update one'}}}}), json.dumps({'execution_id': execution_id, 'type': 'provider_event', 'details': {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': 'Claude update two'}}}})]) + '\n', encoding='utf-8')
-        projection = event_projection.execution_projection_from_path(path, runtime_limit=14)
+        events = [{"execution_id": execution_id, "type": "provider_event", "details": {
+            "method": "item/completed", "params": {"item": {"type": "agentMessage", "text": text}}
+        }} for text in ("Claude update one", "Claude update two")]
+        projection = event_projection.project_events(events, execution_id)
         output_ids = [item['output_id'] for item in projection['outputs']]
         assert len(set(output_ids)) == 2
         assert all((output_id.startswith('msg_') for output_id in output_ids))
-        assert output_ids == [item['output_id'] for item in event_projection.execution_projection_from_path(path, runtime_limit=14)['outputs']]
+        assert output_ids == [item['output_id'] for item in event_projection.project_events(events, execution_id)['outputs']]
         assert projection['runtime_details'] == []
 
 
@@ -386,15 +384,15 @@ def test_command_activity_without_complete_native_identity_keeps_legacy_fallback
     for missing in ["item", "turn"]:
         with subtests.test(missing=missing), isolated_portal_case() as case_path:
             tmp_path = case_path
-            path = tmp_path / "activity.jsonl"
+            cards = []
             event = _provider_command_event()
             if missing == "item":
                 event["details"]["params"]["item"].pop("id")
                 event["details"]["params"]["turnId"] = "turn-1"
-            assert event_projection.append_execution_activity(path, [event]) == 1
+            assert _add_cards(cards, [event]) == 1
             replay = json.loads(json.dumps(event))
             replay["created_at"] = "2026-07-29T03:01:00Z"
-            assert event_projection.append_execution_activity(path, [replay]) == 1
+            assert _add_cards(cards, [replay]) == 1
 
 
 def test_agent_harness_applied_metrics_are_visible_without_model_measurement() -> None:
@@ -495,9 +493,7 @@ def test_activity_trace_drops_raw_token_snapshots(
     tmp_path: Path,
 ) -> None:
     """活动记录不保存原始 token 用量快照"""
-    path = tmp_path / f"execution-{'9' * 24}.jsonl"
-    written = event_projection.append_execution_activity(
-        path,
+    snapshot = event_projection.project_events(
         [
             {
                 "created_at": "2026-07-31T08:00:00Z",
@@ -547,72 +543,8 @@ def test_activity_trace_drops_raw_token_snapshots(
         ],
     )
 
-    payloads = [json.loads(line) for line in path.read_text().splitlines()]
-
-    assert written == 1
-    assert [item["type"] for item in payloads] == ["runtime_activity"]
-    assert payloads[0]["activity"]["kind"] == "completed"
-    assert "tokenUsage" not in path.read_text(encoding="utf-8")
-
-
-def test_long_execution_keeps_appending_activity(tmp_path):
-    """旧文件只剩九字节达到原上限时，仍保留新活动并去重。"""
-    path = tmp_path / "activity.jsonl"
-    with path.open("wb") as stream:
-        line = b'{"sequence":1}'.ljust(65535) + b'\n'
-        for _ in range(511):
-            stream.write(line)
-        stream.write(line[:-10] + b'\n')
-    offset = path.stat().st_size
-    assert offset == 32 * 1024 * 1024 - 9
-    events = [dict(type="service_completed", sequence=n, details={}) for n in (2, 3)]
-    assert event_projection.append_execution_activity(path, events) == 2
-    assert event_projection.append_execution_activity(path, events) == 0
-    with path.open("rb") as stream:
-        stream.seek(offset)
-        assert [json.loads(row)["sequence"] for row in stream] == [2, 3]
-
-
-def test_activity_trace_pruning_contracts(monkeypatch, tmp_path, subtests, isolated_portal_case):
-    """过期记录可按时间预算分批清理。"""
-    with subtests.test(contract='test_expired_activity_traces_are_pruned'), isolated_portal_case() as case_path:
-        with monkeypatch.context() as monkeypatch:
-            tmp_path = case_path
-            monkeypatch.setattr(event_projection, 'execution_state_root', lambda: tmp_path)
-            old = event_projection.execution_activity_path('execution-' + '7' * 24)
-            current = event_projection.execution_activity_path('execution-' + '6' * 24)
-            assert old is not None and current is not None
-            old.parent.mkdir(parents=True)
-            old.write_text('old\n', encoding='utf-8')
-            current.write_text('current\n', encoding='utf-8')
-            os.utime(old, (100, 100))
-            os.utime(current, (200, 200))
-            removed = event_projection.prune_execution_activity(older_than_epoch=150)
-            assert removed == 1
-            assert not old.exists()
-            assert current.exists()
-    with subtests.test(contract='test_activity_trace_pruning_can_be_bounded'), isolated_portal_case() as case_path:
-        with monkeypatch.context() as monkeypatch:
-            tmp_path = case_path
-            monkeypatch.setattr(event_projection, 'execution_state_root', lambda: tmp_path)
-            paths = [
-                event_projection.execution_activity_path(f'execution-{index:024x}')
-                for index in range(4)
-            ]
-            assert all(path is not None for path in paths)
-            paths[0].parent.mkdir(parents=True)
-            for path in paths:
-                path.write_text('old\n', encoding='utf-8')
-                os.utime(path, (100, 100))
-            removed = sum(
-                event_projection.prune_execution_activity(
-                    older_than_epoch=150,
-                    time_budget_seconds=0.01,
-                )
-                for _ in range(2)
-            )
-            assert removed == 4
-            assert not any(path.exists() for path in paths)
+    assert [item["kind"] for item in snapshot["runtime_details"]] == ["completed"]
+    assert "tokenUsage" not in json.dumps(snapshot)
 
 
 def test_execution_events_produce_completed_agent_outputs_contracts(subtests, isolated_portal_case):
@@ -642,7 +574,6 @@ def test_execution_projection_keeps_messages_outside_bounded_activity_window(
 ) -> None:
     """执行投影的活动窗口截断后仍保留全部 agent 消息"""
     execution_id = "execution-" + "3" * 24
-    path = tmp_path / f"{execution_id}.jsonl"
     events: list[dict] = []
     for index in range(18):
         events.append({
@@ -678,16 +609,8 @@ def test_execution_projection_keeps_messages_outside_bounded_activity_window(
                 },
             },
         })
-    path.write_text(
-        "".join(json.dumps(event) + "\n" for event in events),
-        encoding="utf-8",
-    )
-
-    projection = event_projection.execution_projection_from_path(
-        path,
-        runtime_limit=14,
-        message_limit=120,
-    )
+    projection = event_projection.project_events(events, execution_id)
+    projection["runtime_details"] = event_projection.activity_window([], projection["runtime_details"])
 
     assert [item["text"] for item in projection["outputs"]] == [
         f"visible update {index}"

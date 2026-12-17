@@ -549,16 +549,7 @@ def test_execution_activity_notification_keeps_request_actor(
         service.submit(request)
         claim = worker.claim(wait_seconds=0.1)
 
-        activity_path = tmp_path / "activity.jsonl"
-        with (
-            mock.patch(
-                "management_portal.execution.service.execution_activity_path",
-                return_value=activity_path,
-            ) as resolve_activity_path,
-            mock.patch(
-                "management_portal.execution.service.append_execution_activity",
-            ) as append_activity,
-        ):
+        with mock.patch.object(server, "project_activity", wraps=server.project_activity) as announce:
             client.request(
                 "scheduler.event",
                 {
@@ -570,12 +561,7 @@ def test_execution_activity_notification_keeps_request_actor(
                 },
             )
 
-            resolve_activity_path.assert_called_once_with(
-                request.execution_id,
-            )
-        projected_path, projected_events = append_activity.call_args.args
-        assert projected_path == activity_path
-        assert len(projected_events) == 1
+        projected_events = [announce.call_args.args[2]]
         assert projected_events[0]["execution_id"] == request.execution_id
         assert projected_events[0]["sequence"] > 0
         assert projected_events[0]["type"] == "provider_output"

@@ -333,12 +333,11 @@ def test_incomplete_question_does_not_publish_a_card_contracts(subtests, isolate
 
 
 def test_questions_survive_durable_execution_activity(tmp_path):
-    """问题卡片从持久化的执行活动文件中恢复"""
-    path = tmp_path / "activity.jsonl"
-    event_projection.append_execution_activity(path, [question_event()])
-    recovered = execution_outputs_from_events([
-        json.loads(line) for line in path.read_text().splitlines()
-    ])
+    """问题卡片从未确认的投递队列中恢复。"""
+    from tests.support.execution_activity_incremental_test_support import EXECUTION_ID, start_execution, emit_activity
+    start_execution()
+    emit_activity(question_event())
+    recovered = event_projection.ExecutionActivityProjection(EXECUTION_ID).read()["outputs"]
     assert recovered[0]["questions"][0]["title"] == "选择测试范围？"
 
 

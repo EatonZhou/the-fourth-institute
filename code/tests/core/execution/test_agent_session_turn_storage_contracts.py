@@ -15,7 +15,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.execution import service as service_module
 from management_portal.execution.contracts import ExecutionInputControl, ExecutionRequest, ExecutionResult, SessionOptions
 
 
@@ -143,8 +142,6 @@ def test_round4_missing_notifications_do_not_hide_committed_status_from_two_read
 def test_round4_concurrent_event_sequences_remain_unique_after_recursive_redaction(isolated_rpc, monkeypatch):
     """并发上报的执行事件序号唯一递增，嵌套字段中的凭据被脱敏"""
     request, owner = active_request(isolated_rpc)
-    monkeypatch.setattr(service_module, 'execution_activity_path', lambda execution_id: isolated_rpc.tmp_path / 'activity.jsonl')
-    monkeypatch.setattr(service_module, 'append_execution_activity', Mock())
 
     def send(index):
         return isolated_rpc.service.client.request('scheduler.event', {

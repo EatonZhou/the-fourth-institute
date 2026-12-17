@@ -42,7 +42,6 @@ def runtime_activity_for_execution(
         else execution_events.execution_projection_from_execution(
             execution_id,
             runtime_limit=execution_events.DEFAULT_RUNTIME_DETAIL_LIMIT,
-            message_limit=0,
         )
     )
     return {
@@ -477,19 +476,17 @@ def _project_resident_execution_snapshot(
         execution_events.execution_projection_from_execution(
             execution_id,
             runtime_limit=execution_events.DEFAULT_RUNTIME_DETAIL_LIMIT,
-            message_limit=0,
         )
     )
-    # The append-only Execution activity stream is the one ordered queue for
-    # visible output. Do not also deliver from scheduler event callbacks.
+    # Commit the observed outputs before retiring them from the outbox.
     if persist_messages:
-        persist_execution_display_messages(
+        delivered = persist_execution_display_messages(
             exact_resident_id,
             execution_id,
             [dict(item) for item in transcript_projection.get("outputs") or [] if isinstance(item, Mapping)],
         )
-    if activity_projection is not None:
-        activity_projection.acknowledge()
+        if activity_projection is not None:
+            activity_projection.acknowledge(delivered)
     # The ownership fence is the committed revision: publish from one read,
     # then re-project if a Job transition committed in between.
     observed_revision = 0

@@ -489,11 +489,9 @@ def test_execution_waiter_uses_incremental_durable_projection(resident_record, m
     resident_id = str(resident_record["resident_id"])
     job_id, execution_id = "incremental-waiter", "execution-" + "a" * 24
     resident_execution_work.write(resident_record, { "actor": "CASE-A", "execution_id": execution_id, "submitted_at": "2026-10-14T00:00:00Z"})
-    path = tmp_path / f"{execution_id}.jsonl"
-    path.write_bytes(_record(1))
-    monkeypatch.setattr(execution_events, "execution_activity_path", lambda _id: path)
-    monkeypatch.setattr(execution_events, "execution_projection_from_execution",
-                        lambda *_args, **_kwargs: pytest.fail("waiter scanned full historical projection"))
+    from tests.support.execution_activity_incremental_test_support import start_execution, emit_activity
+    start_execution(execution_id)
+    emit_activity(_record(1), execution_id)
     batches = []
     persist = resident_execution_engine_domain.persist_execution_display_messages
 
@@ -512,8 +510,7 @@ def test_execution_waiter_uses_incremental_durable_projection(resident_record, m
             kwargs["on_events"]([{"sequence": 1, "type": "started", "details": {}}])
             kwargs["on_snapshot"](snapshot)
             kwargs["on_snapshot"](snapshot)
-            with path.open("ab") as stream:
-                stream.write(_record(2))
+            emit_activity(_record(2), execution_id)
             kwargs["on_snapshot"](snapshot)
             kwargs["on_snapshot"](snapshot)
             return snapshot

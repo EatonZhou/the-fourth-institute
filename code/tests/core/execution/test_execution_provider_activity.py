@@ -47,7 +47,7 @@ def test_provider_activity_is_redacted_before_scheduler_and_trace_persistence(
         claim = worker.claim(wait_seconds=0.1)
 
         with mock.patch(
-            "management_portal.execution.service.append_execution_activity",
+            "management_portal.execution.scheduler.leases.project_activity", return_value=True,
         ) as append_activity:
             client.request(
                 "scheduler.event",
@@ -297,8 +297,6 @@ def test_provider_event_replay_after_service_replacement(tmp_path, monkeypatch, 
     scheduler, server, thread, client, service = _stack(tmp_path)
     worker = SchedulerClient(worker_id="activity-worker", build_id="build",
                              capabilities=["agent_session:codex"], service_client=client)
-    path = tmp_path / "activity.jsonl"
-    monkeypatch.setattr("management_portal.execution.service.execution_activity_path", lambda _: path)
     try:
         worker.register()
         request = ExecutionRequest.new(actor="sample_admin", prompt="activity retry", provider="codex",
@@ -321,7 +319,6 @@ def test_provider_event_replay_after_service_replacement(tmp_path, monkeypatch, 
                 send(1)
         first = scheduler.changes.transient_events(execution_id)[-1]
         scheduler.changes.forget_transient_events([execution_id])
-        event_projection._ACTIVITY_WRITES.pop(path, None)
         send(1)
         send(1)
         send(2)
@@ -329,8 +326,8 @@ def test_provider_event_replay_after_service_replacement(tmp_path, monkeypatch, 
         events = scheduler.changes.transient_events(execution_id)
         assert events[0] == first
         assert len(events) == 2
-        records = [json.loads(line) for line in path.read_text().splitlines()]
-        assert [r["sequence"] for r in records] == [e["sequence"] for e in events]
+        records = event_projection.execution_projection_from_execution(execution_id)["runtime_details"]
+        assert [r["provider_item_id"] for r in records] == ["item-1", "item-2"]
         worker.checkpoint(execution_id, token, {"resumable": True, "provider": "codex"})
         worker.requeue(execution_id, token, "handover")
         new_token = worker.claim(wait_seconds=0.1)["claim_token"]

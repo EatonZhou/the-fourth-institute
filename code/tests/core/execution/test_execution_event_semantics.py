@@ -85,17 +85,14 @@ def test_completed_output_is_independent_of_display_budget_contracts(monkeypatch
 
 
 def test_activity_round_trip_preserves_complete_semantic_output(tmp_path, monkeypatch):
-    """执行活动写入文件再读回时保留完整消息，只在显示时截断，重复事件不再追加"""
+    """投递保留完整正文，只在显示时截断。"""
     text = "完整执行消息\n" * 4000 + "LAST"
     event = completed_event(text)
-    path = tmp_path / (event["execution_id"] + ".jsonl")
     monkeypatch.setattr(presentation, "RUNTIME_MESSAGE_CHARS", 16)
-    assert semantics.append_execution_activity(path, [event]) == 1
-    assert json.loads(path.read_text())["activity"]["content"] == text
-    assert semantics.execution_projection_from_path(path)["outputs"][0]["text"] == text
-    shown = [presentation.runtime_detail(item) for item in semantics.runtime_details_from_objects(enumerate([json.loads(line) for line in path.read_text().splitlines()], 1), include_updates=True)]
+    assert semantics.project_events([event])["outputs"][0]["text"] == text
+    shown = [presentation.runtime_detail(item) for item in
+             semantics.runtime_details_from_objects([(1, event)], include_updates=True)]
     assert shown[0]["content"] != text
-    assert semantics.append_execution_activity(path, [event]) == 0
 
 
 def test_technical_event_owners_do_not_depend_on_presentation_contracts(subtests, isolated_portal_case):
