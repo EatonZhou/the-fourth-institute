@@ -32,9 +32,12 @@ def catalog(source=None):
         _spec('pulse', 'Pulse', None, 'explicit intent; native component mapping is not an installation default', adapter='native_component_switch'),
         _spec('architecture_audit', '架构审计', None, 'explicit intent; native component mapping is not an installation default', adapter='native_component_switch'),
     ]
-    present = {v['id'] for v in values}
+    present = {v['id']: v for v in values}
     for _key, feature in contributions("features.manifest"):
-        if feature.key not in present:
+        if feature.key in present:
+            spec = present[feature.key]
+            spec['code_requires'] = list(dict.fromkeys([*spec['code_requires'], *feature.requires]))
+        else:
             values.append(_spec(feature.key, feature.title, True, 'installed feature manifest', code=feature.requires, adapter='availability'))
     values.extend([_spec('portal_core', 'Portal 基础支持', True, 'mandatory core', adapter='availability', mandatory=True),
                    _spec('test_view', 'Test 界面', True, 'installed view available', code=('test_framework',), runtime=('test_framework',), adapter='availability'),

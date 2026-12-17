@@ -1,5 +1,6 @@
 FEATURE = {
     'key': 'telepus',
+    'requires': ('chatroom',),
     'title': 'Telepus',
     'order': 10,
     'services': {

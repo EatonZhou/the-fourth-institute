@@ -211,6 +211,8 @@ features:
   modules:
   - web.community
 - id: telepus
+  requires:
+  - chatroom
   python_modules:
   - management_portal.features.telepus
   - management_portal.features.telepus.*
@@ -2909,6 +2911,7 @@ modules:
   - management_portal/society_service/script_runs/clients/portal-script/package.json
   - management_portal/society_service/script_runs/clients/portal_script.py
   - management_portal/society_service/script_runs/events.py
+  - management_portal/society_service/script_runs/legacy.py
   - management_portal/society_service/script_runs/runner.py
   - management_portal/society_service/script_runs/service.py
   - management_portal/society_service/script_runs/store.py
@@ -2947,7 +2950,7 @@ modules:
 - id: execution.scheduling
   title: 持久调度、账号与用量
   parent: execution
-  responsibility: 维护请求、调度租约与并发配额，拥有执行账号登记和路线选择，归集账号容量和用量观察，向 Worker 提供可恢复领取。
+  responsibility: 维护请求、调度租约与并发配额，拥有执行账号登记和路线选择，归集账号容量和用量观察，向 Worker 提供可恢复领取。在租约事务中保存当前执行活动和待确认的聊天输出。
   instruction_owners: []
   code_paths:
   - management_portal/execution/accounts/backends.py
@@ -2994,6 +2997,7 @@ modules:
   - management_portal/execution/providers/usage_events.py
   - management_portal/execution/request_timing.py
   - management_portal/execution/requests.py
+  - management_portal/execution/scheduler/activity.py
   - management_portal/execution/scheduler/admission.py
   - management_portal/execution/scheduler/capacity.py
   - management_portal/execution/scheduler/changes.py
@@ -3013,7 +3017,6 @@ modules:
   - management_portal/execution/scheduler/workers.py
   - management_portal/execution/submission_identity.py
   - management_portal/execution/usage/usage_read_model.py
-  - management_portal/execution/usage/usage_snapshot_codec.py
   designs:
   - decision_8ac0b5a6c0e5
   - decision_075f66430606
@@ -3418,6 +3421,7 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/features/paper/declaration.py
+  - management_portal/features/paper/metadata.py
   - management_portal/features/paper/state_schema.py
   - management_portal/features/paper/task_admission.py
   - management_portal/features/wall/cleanup_tasks.py
@@ -4277,9 +4281,12 @@ modules:
   - scripts/migrate_content_directory_shape.py
   - scripts/migrate_creation_workspace_dependencies.py
   - scripts/migrate_permission_snapshot_shape.py
+  - scripts/migrate_paper_metadata.py
   - scripts/migrate_project_tag_vocab.py
   - scripts/migrate_resident_discovery.py
   - scripts/migrate_resource_index_projections.py
+  - scripts/retire_script_run_receipts.py
+  - scripts/retire_agent_status_cache.py
   - scripts/retire_ui_association_locks.py
   - scripts/retire_unregistered_identity_folders.py
   - scripts/install_article_tooling
@@ -4392,6 +4399,7 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/features/test_framework/executor_launch.py
+  - management_portal/features/test_framework/storage.py
   - management_portal/features/test_framework/state_inventory.py
   - management_portal/workbench/development_app/tests/feedback-cancel.browser.mjs
   - tests/core/management_common/test_cleanup_service_boundaries.py
@@ -4563,6 +4571,7 @@ modules:
   - management_portal/features/test_framework/tau_workspace_directory_evidence.js
   - management_portal/features/test_framework/tau_workspace_fixture.py
   - management_portal/features/test_framework/taxonomy.py
+  - management_portal/features/test_framework/tools/migrate_state.py
   - management_portal/features/test_framework/tools/provision_portal_test_profile.py
   - management_portal/features/test_framework/tools/record_tool_rtt.py
   - management_portal/features/test_framework/tools/sync_catalog.py
@@ -7058,6 +7067,7 @@ modules:
   - tests/features/test_framework/test_retention_tree_deletion.py
   - tests/features/test_framework/test_run_records_concurrency.py
   - tests/features/test_framework/test_shared_instance_tau_target.py
+  - tests/features/test_framework/test_state_migration.py
   - tests/features/test_framework/test_tau_account_selection.py
   - tests/features/test_framework/test_tau_admission.py
   - tests/features/test_framework/test_tau_assignment_store_processes.py
@@ -7564,7 +7574,6 @@ modules:
   - management_portal/execution/agent_data_contract.py
   - management_portal/execution/agent_data/compaction_payloads.py
   - management_portal/execution/agent_data/record_values.py
-  - management_portal/execution/activity_path.py
   - management_common/agent_data_schema.py
   - management_common/provider/subagent_runs.py
   - management_common/provider/turn_artifacts.py
@@ -8621,6 +8630,16 @@ protocols:
     类型页面通过各自接口读取业务视图：Paper 仍走 /paper/api/papers/detail（id、sections），其他页面按已声明资源接口读取；不将所有页面描述成直接
     ISA。
   example: 打开 Project 目录：resource_views 使用当前 actor 分页查询正式资源，再投影目录字段；页面状态不能增加资源可见性。
+- id: telepus-deployment
+  title: Telepus 发行与实例渠道配置
+  modules:
+  - delivery
+  - delivery.services
+  - web.community
+  designs:
+  - decision_81e798e52e16
+  description: 发行工具按功能清单收集 Telepus 和聊天室代码。实例安装器读取本站渠道配置，Telepus 根据联系人和群绑定确定需要运行的服务。渠道凭据由各实例管理。
+  example: 实例只配置了 Telegram 群，更新时 Telepus 根据群绑定选择 Telegram 路由和 Portal 刷新服务。
 - id: telepus-personal-assistant
   title: Telepus 多渠道个人助手入口与 Family 对话投影
   modules:
