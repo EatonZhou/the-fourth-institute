@@ -168,14 +168,18 @@ def test_lineage_snapshot_cache_rollbacks_and_other_connection_changes(tmp_path,
         with read_snapshot_scope():
             return store.lineage_snapshot(LINEAGE_ID)
 
+    def displayed_definition():
+        with read_snapshot_scope():
+            return store.lineage_definition(LINEAGE_ID)
+
     first = snapshot()
-    graph = store.lineage_definition(LINEAGE_ID)
+    graph = displayed_definition()
     def unexpected(*args):
         pytest.fail("An unchanged committed graph was hydrated again")
     with monkeypatch.context() as patch:
         patch.setattr(data_definitions, "_read_definition", unexpected)
         patch.setattr(data_definitions.lineage_data_runtime, "runtime_from_connection", unexpected)
-        assert store.lineage_definition(LINEAGE_ID) == graph
+        assert displayed_definition() == graph
         repeated = snapshot()
         assert repeated == first
         repeated[0]["nodes"].clear()
