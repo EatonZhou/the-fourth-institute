@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import pytest
+from tests.support.script_run_process_runtime_test_support import admitted_runner
 
 from management_portal.society_service.script_runs import runtime, service
 from tests.support.instance_test_support import write_instance
@@ -24,7 +25,7 @@ def launch_case(tmp_path, monkeypatch):
     names = {'PORTAL_INSTANCE_ROOT': str(instance)}
     for key, value in names.items():
         monkeypatch.setenv(key, value)
-    configure_runtime(database_url='postgresql://fixture-secret')
+    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-secret')
     monkeypatch.setenv('PORTAL_AGENT_TOKEN', 'fixture-secret')
     monkeypatch.setenv('OPENAI_API_KEY', 'fixture-secret')
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path / 'runs')
@@ -91,12 +92,13 @@ def test_runner_and_payload_read_the_launching_site(launch_case, monkeypatch, tm
                        for arg in command if arg.startswith('--setenv='))
     # Execute the actual runner argv with a clean manager environment. No unit
     # registration or live Portal request is needed for this harmless payload.
-    child = subprocess.run(command[command.index(sys.executable):],
+    command, environment = admitted_runner(command[command.index(sys.executable):], record['script_run_id'], environment)
+    child = subprocess.run(command,
                            cwd=runtime.REPOSITORY, env=environment,
                            capture_output=True, text=True, timeout=20)
     assert child.returncode == 0, child.stderr
     run_dir = runtime.RUN_ROOT / record['script_run_id']
-    result = json.loads((run_dir / 'result.json').read_text())
+    result = service.store.get(record['script_run_id'])
     assert result['status'] == 'succeeded', result
     output = json.loads((run_dir / 'io/output.json').read_text())
     assert output == {'paths': paths, 'private_root': str(Path(names['PORTAL_INSTANCE_ROOT']) / 'runtime/script_run_leases'), 'secret_keys': []}

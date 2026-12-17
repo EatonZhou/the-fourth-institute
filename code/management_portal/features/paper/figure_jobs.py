@@ -17,7 +17,6 @@ from .figure_ownership import FigureAdapter, _figure_update
 from management_portal.features.paper.figures import _figure_public, _figures_dir, _load_figures
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.store import DATA_ROOT, LOCK, WORKSPACE_ROOT, _paper_by_id, _paper_root, _paper_store_file, _read_text_preview, _safe_file_path
-from management_portal.runtime.shared_state import atomic_replace_json
 
 
 PAPER_FIGURE_IMAGE_MAX_BYTES = 25 * 1024 * 1024
@@ -96,14 +95,8 @@ def _run_figure_resident(prompt: str, paper: dict, figure: dict, kind: str, imag
 
     paper_root = _paper_root(paper) or DATA_ROOT
     resident_role = "paper:figure" if kind == "explain" else "paper:figure-generation"
-    runs_dir = paper_root / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
     safe_figure_id = _slugify(str(figure.get("figure_id") or "figure"))
     run_id = f"figure_{_slugify(kind)}_{safe_figure_id}_{secrets.token_hex(4)}"
-    output_path = runs_dir / f"{run_id}.md"
-    events_path = runs_dir / f"{run_id}.events.jsonl"
-    stderr_path = runs_dir / f"{run_id}.stderr.txt"
-
     actor = str(paper.get("created_by") or "portal")
     paper_id = str(paper.get("id") or paper.get("title") or "paper")
     operation = next((item for item in figure.get("generated", []) if item.get("generated_id") == generated_id), {}) if generated_id else figure
@@ -173,19 +166,13 @@ def _run_figure_resident(prompt: str, paper: dict, figure: dict, kind: str, imag
         )
     identity = input_receipt(result["invocation"])
     with paper_job_ownership.fenced_write(paper_job_ownership.current_identity()):
-        atomic_replace_json(events_path, identity, indent=None, sort_keys=False)
-        stderr_path.write_text("", encoding="utf-8")
         content = str(result.get("message") or "").strip()
         if not content:
             raise RuntimeError(f"{resident_role} returned empty output for figure {kind}")
-        output_path.write_text(content, encoding="utf-8")
     usage = {
         **dict(result.get("usage") or {}),
         **identity,
         "kind": kind,
-        "events_path": str(events_path),
-        "stderr_path": str(stderr_path),
-        "output_path": str(output_path),
     }
     return content, usage
 
@@ -360,6 +347,19 @@ def generate_figure_draft(payload: dict, actor: str) -> dict:
             generated.insert(0, item)
         figure["generated"] = [item for index, item in enumerate(generated) if index < 8 or item.get("status") in {"queued", "running"}]
         figure["updated_at"] = _now()
+    # The task may resume after image publication but before the metadata
+    # transaction commits. Keep staging until that transaction succeeds.
+    staging = (item.get("_job_execution") or {}).get("image_staging")
+    if staging and usage.get("output_image_path"):
+        from .state_schema import database
+        candidate = Path(staging)
+        target = Path(usage["output_image_path"])
+        def release_staging():
+            if (candidate.parent == target.parent and candidate.name.startswith("." + _slugify(generated_id) + "-")
+                    and not candidate.is_symlink() and candidate.is_file() and target.is_file()
+                    and candidate.read_bytes() == target.read_bytes()):
+                candidate.unlink(missing_ok=True)
+        database().database.after_commit(release_staging)
     return {"figure": _figure_public(figure, paper_id), "generated": item}
 
 
@@ -771,7 +771,7 @@ User modification request:
 """
     input_images = [image_path, *extra_image_paths]
     content, usage = _run_figure_resident(prompt, paper, figure, "generate-image", images=input_images, generated_id=generated_id)
-    if not output_path.is_file():
+    if output_path.is_symlink() or not output_path.is_file():
         raise RuntimeError(f"paper:figure-generation did not write generated image: {output_path}")
     try:
         with Image.open(output_path) as image:
@@ -791,7 +791,6 @@ User modification request:
     usage = {
         **usage,
         "output_image_path": str(final_path),
-        "generation_output_path": str(output_path),
         "source_image_path": str(image_path),
         "source_generated_id": source_generated_id,
         "extra_image_paths": [str(path) for path in extra_image_paths],

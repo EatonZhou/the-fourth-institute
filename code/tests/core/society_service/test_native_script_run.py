@@ -65,9 +65,8 @@ def test_macos_cancel_signals_detached_runner_group(tmp_path, monkeypatch):
     monkeypatch.setattr(service.process_runtime, "process_alive", lambda pid: pid == 4321)
     def terminate(pid, **kwargs):
         called.append((pid, kwargs))
-        result = service.runtime.RUN_ROOT / "script_run_test" / "result.json"
-        result.parent.mkdir(parents=True, exist_ok=True)
-        result.write_text(json.dumps({"status": "cancelled"}))
+        row.update(status="cancelled")
+    monkeypatch.setattr(service.store, "get", lambda _: row)
     monkeypatch.setattr(service.process_runtime, "terminate_process_tree", terminate)
     assert service.cancel("script_run_test", "user", lineage_id=row["lineage_id"])["status"] == "cancelled"
     assert called == [(4321, {"timeout": 15})]
@@ -112,9 +111,7 @@ def test_macos_cancel_during_launch_waits_for_child_pid(tmp_path, monkeypatch, s
     monkeypatch.setattr(service.process_runtime, "process_alive", lambda pid: pid == 4321)
     def terminate(pid, **kwargs):
         signalled.append((pid, kwargs))
-        result = service.runtime.RUN_ROOT / row["script_run_id"] / "result.json"
-        result.parent.mkdir(parents=True, exist_ok=True)
-        result.write_text(json.dumps({"status": "cancelled"}))
+        service.store.finish(row["script_run_id"], {"status": "cancelled", "finished_at": service.now()})
     monkeypatch.setattr(service.process_runtime, "terminate_process_tree", terminate)
 
     receipt = service.start({"lineage_id": lineage_id, "path": str(script)}, "user")

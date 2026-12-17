@@ -36,7 +36,7 @@ def keyword_for(row, discover_paths):
         raise ValueError(f"Missing authoritative Paper manifest for {rid}")
     if manifest.get("paper_id") != rid or path.resolve(strict=True) != source.resolve(strict=True):
         raise ValueError(f"Index and manifest disagree for {rid}")
-    if store.PAPER_STORE.paper_dir_from_manifest(manifest, path).resolve(strict=True) != path.parent.resolve(strict=True):
+    if store.PAPER_STORE.paper_dir_from_manifest(manifest, path).resolve(strict=True) != path.resolve(strict=True):
         raise ValueError(f"Index and Paper directory disagree for {rid}")
     paper = store.PAPER_STORE.manifest_to_paper(manifest, path)
     for kind in ("analysis", "summary"):

@@ -19,7 +19,8 @@ from management_portal.runtime.shared_state import atomic_replace_json
 from management_common.local_ipc import LocalListener
 from management_common.process import runtime as process_runtime
 
-from . import runtime
+from . import runtime, store
+from psycopg import OperationalError
 from management_common.directory.links import is_directory_link
 
 MAX_LOG = 10 * 1024 * 1024
@@ -172,12 +173,12 @@ def result_fields(io: Path):
     return outputs, sorted(artifacts, key=lambda artifact: artifact['name'])
 
 
-def run(config: dict, run_dir: Path, *, forward=None):
+def run(config: dict, run_dir: Path, *, forward=None, observe=None):
     with tempfile.TemporaryDirectory(prefix="portal-isa-") as socket_dir:
-        return _run(config, run_dir, socket_path=Path(socket_dir) / "isa.sock", forward=forward)
+        return _run(config, run_dir, socket_path=Path(socket_dir) / "isa.sock", forward=forward, observe=observe)
 
 
-def _run(config: dict, run_dir: Path, *, socket_path: Path, forward=None):
+def _run(config: dict, run_dir: Path, *, socket_path: Path, forward, observe):
     started = time.time()
     result = {'status': 'failed', 'exit_code': None, 'outputs': {}, 'artifacts': [], 'error_code': '',
               'stdout_truncated': False, 'stderr_truncated': False}
@@ -195,19 +196,25 @@ def _run(config: dict, run_dir: Path, *, socket_path: Path, forward=None):
     if threading.current_thread() is threading.main_thread():
         previous_handlers = process_runtime.install_shutdown_handlers(cancel)
     failure = None
-    receipt = run_dir / 'payload.json'
-    identity = {'script_run_id': config.get('script_run_id', run_dir.name)}
+    identifier = config.get('script_run_id', run_dir.name)
+
+    def payload(state, **fields):
+        if observe is not None:
+            receipt = {'script_run_id': identifier, 'state': state, **fields}
+            if not observe(identifier, payload=receipt):
+                raise RuntimeError('ScriptRun admission is no longer active')
+
     try:
         command, environment = runtime.command(config, run_dir, socket_path=socket_path)
         if not cancelled.is_set():
             # Do not claim "not started" across the spawn/persist crash window.
-            atomic_json(receipt, {**identity, 'state': 'starting'})
+            payload('starting')
             process = process_runtime.spawn_process(
                 command, env=environment, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=config['cwd'],
                 tree_id=config.get('process_tree_id') or 'portal-script-' + run_dir.name + '-payload',
             )
-            atomic_json(receipt, {**identity, 'state': 'running', 'pid': process.pid})
+            payload('running', pid=process.pid)
             drains = [threading.Thread(target=_capture, daemon=True,
                       args=(stream, run_dir / (name + '.log'), result, name + '_truncated'))
                       for name, stream in [('stdout', process.stdout), ('stderr', process.stderr)]]
@@ -246,7 +253,9 @@ def _run(config: dict, run_dir: Path, *, socket_path: Path, forward=None):
                 drain.join(timeout=15)
                 if drain.is_alive():
                     raise TimeoutError('ScriptRun output pipe did not close after process tree cleanup')
-            atomic_json(receipt, {**identity, 'state': 'stopped'})
+            # The terminal transaction clears process ownership. There is no
+            # intermediate 'stopped' write that could mask a complete result
+            # when the database is briefly unavailable.
         finally:
             relay.shutdown()
             relay.server_close()
@@ -277,20 +286,25 @@ def main():
     private = Path(sys.argv[1])
     config = json.loads(private.read_text(encoding='utf-8'))
     try:
-        # This receipt repairs the launch/PID-persistence window after a Society
-        # restart; it does not authorize signalling an unverified/reused PID.
-        atomic_json(Path(config['run_dir']) / 'runner.json', {
-            'script_run_id': config.get('script_run_id', private.stem),
-            'pid': os.getpid(),
-        })
-        result = run(config, Path(config['run_dir']))
+        identifier = config['script_run_id']
+        if not store.record_process(identifier, pid=os.getpid()):
+            raise RuntimeError('ScriptRun admission is no longer active')
+        result = run(config, Path(config['run_dir']), observe=store.record_process)
     finally:
         # Authentication checks this lease on every call, including while the
         # coordinator is unavailable. Deleting it revokes the per-run token.
         private.unlink(missing_ok=True)
     # A terminal result is observable by the coordinator immediately. Revoke
     # the credential lease before publishing it, including on cancellation.
-    atomic_json(Path(config['run_dir']) / 'result.json', result)
+    deadline = time.monotonic() + RESTART_GRACE_SECONDS
+    while True:
+        try:
+            store.finish(identifier, result)
+            break
+        except OperationalError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
 
 
 if __name__ == '__main__':

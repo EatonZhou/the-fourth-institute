@@ -1,6 +1,7 @@
 """
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -183,16 +184,16 @@ def test_terminal_input_retains_receipt_and_observes_same_failure(env, monkeypat
 
 def test_result_save_failure_uses_cached_output_and_repairs_usage(env, monkeypatch):
     sent, bundle = env
-    original = summaries.atomic_replace_json
-    monkeypatch.setattr(summaries, 'atomic_replace_json', Mock(side_effect=OSError('disk unavailable')))
+    original = metadata.write
+    monkeypatch.setattr(metadata, 'write', Mock(side_effect=OSError('disk unavailable')))
     with pytest.raises(OSError):
         run()
     assert read_job()['summary_input']['phase'] == 'generated'
     assert read_job()['status'] == 'queued'
     assert (bundle / 'summary.md').is_file()
-    monkeypatch.setattr(summaries, 'atomic_replace_json', original)
+    monkeypatch.setattr(metadata, 'write', original)
     run()
-    assert (bundle / 'summary.usage.json').is_file()
+    assert metadata.read('usage', bundle / 'summary.md')
     assert sent.call_count == 1 and read_job()['status'] == 'done'
     projection.resume.assert_not_called()
 

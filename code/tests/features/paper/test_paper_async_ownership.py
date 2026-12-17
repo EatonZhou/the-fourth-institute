@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 import json
 from management_portal.features.paper import job_records
 import multiprocessing
@@ -18,7 +19,7 @@ from tests.support.runtime_configuration_support import bind_child_database, chi
 @pytest.fixture(autouse=True)
 def restore_figure_boundaries(monkeypatch):
     from management_portal.features.paper import store as paper_store, figures as paper_figures
-    for module, name in ((paper_store, "_paper_by_id"), (paper_figures, "_figures_json_path"),
+    for module, name in ((paper_store, "_paper_by_id"),
                          (paper_figures, "_notify_paper_projection")):
         monkeypatch.setattr(module, name, getattr(module, name))
 
@@ -30,7 +31,6 @@ def adapter_for(kind, root):
     from management_portal.features.paper.figure_ownership import FigureAdapter
     paper = {"id": "paper", "created_by": "test", "_store_root": root}
     paper_store._paper_by_id = lambda identity: paper
-    paper_figures._figures_json_path = lambda value: Path(root) / "figures.json"
     paper_figures._notify_paper_projection = lambda *args, **kwargs: None
     adapter = FigureAdapter("paper", "fig", "gen" if kind == "figure_generation" else "")
     return adapter, adapter.identity
@@ -70,8 +70,8 @@ def seed(kind, root):
     else:
         from management_portal.features.paper.task_queue import enqueue
         enqueue("figure", "figure-attempt", {"paper_id": "paper"})
-        (Path(root) / "figures.json").write_text(json.dumps([{"figure_id": "fig", "explanation_status": "queued", "task_id":"figure-attempt",
-            "generated": [{"generated_id": "gen", "status": "queued", "task_id":"figure-attempt"}]}]))
+        metadata.write("figures", root, [{"figure_id": "fig", "explanation_status": "queued", "task_id":"figure-attempt",
+            "generated": [{"generated_id": "gen", "status": "queued", "task_id":"figure-attempt"}]}])
 
 
 @pytest.mark.parametrize("kind", ["exp_jobs", "review_jobs", "figure_explanation", "figure_generation"])
@@ -222,7 +222,7 @@ def test_native_image_only_promotes_from_staging_under_live_fence(expire, isolat
         monkeypatch.setattr(jobs, "_run_figure_resident", native)
         results = []
         def work(identity):
-            figure = paper_figures._load_figures({"id": "paper"})[0]
+            figure = paper_figures._load_figures({"id": "paper", "_store_root": str(root)})[0]
             relative, note, usage = jobs._generate_figure_image({"id": "paper"}, figure, "synthetic", "gen")
             assert owner.attempt_token() in relative
             results.append(relative)
@@ -238,7 +238,7 @@ def test_losing_figure_claim_does_not_rewrite_metadata(isolated_portal_case):
         adapter, identity = adapter_for("figure_explanation", str(root))
         with store.database().transaction() as db:
             assert job_records.claim_now(db, "paper-figure", "figure-attempt", 30)
-        path = root / "figures.json"; content, modified = path.read_bytes(), path.stat().st_mtime_ns
+        content = metadata.read("figures", root)
         with store.database().transaction() as db:
             assert not owner.run(identity, lambda _: pytest.fail("duplicate execution"), adapter=adapter)
-        assert path.read_bytes() == content and path.stat().st_mtime_ns == modified
+        assert metadata.read("figures", root) == content

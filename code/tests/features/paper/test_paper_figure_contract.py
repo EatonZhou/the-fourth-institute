@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.features.paper import metadata
 from tests.support.paper_figure_contract_test_support import write_synthetic_axes_pdf
 import hashlib
 import json
@@ -302,7 +303,7 @@ def test_heading_figure_padding_does_not_cut_through_excluded_prose():
 def explanation(figure_store, monkeypatch):
     paper, path = figure_store
     paper['created_by'] = 'test-actor'
-    image = path.parent / 'figure.png'
+    image = path / 'figure.png'
     Image.new('RGB', (20, 20), 'white').save(image)
     monkeypatch.setattr(paper_figure_jobs, '_figure_image_path', lambda *args: image)
     payload = {'schema': RESULT_SCHEMA, 'paper_id': paper['id'], 'figure_id': 'fig-001',
@@ -316,7 +317,7 @@ def test_explanation_generation_and_formal_save_have_distinct_verified_states(ex
     """图解释的生成与正式保存分别记录状态，保存后附带内容哈希回执"""
     paper, path, payload, generate = explanation
     response = run_figure((paper, path), paper_figure_jobs.run_figure_explain_job, paper['id'], 'fig-001', 'test-actor')
-    stored = json.loads(path.read_text())[0]
+    stored = metadata.read("figures", path)[0]
     assert stored['explanation'] == payload['explanation']
     assert stored['explanation_status'] == 'done'
     assert stored['explanation_generation_status'] == 'generated'
@@ -345,7 +346,7 @@ def test_invalid_or_failed_generation_is_never_saved_as_done(explanation, change
     assert result['explanation_generation_status'] == 'error'
     assert result['explanation_persistence_status'] == 'not_saved'
     assert result['explanation_error']
-    assert not json.loads(path.read_text())[0].get('explanation')
+    assert not metadata.read("figures", path)[0].get('explanation')
 
 
 def test_free_text_is_not_mistaken_for_a_structured_generation_receipt(explanation):
@@ -355,7 +356,7 @@ def test_free_text_is_not_mistaken_for_a_structured_generation_receipt(explanati
     generate.return_value = ('正式产物提交未执行。以下为解读正文，请补充提交协议。', {})
     result = run_figure((paper, path), paper_figure_jobs.run_figure_explain_job, paper['id'], 'fig-001', 'test-actor')['figure']
     assert result['explanation_status'] == 'error'
-    assert not json.loads(path.read_text())[0].get('explanation')
+    assert not metadata.read("figures", path)[0].get('explanation')
 
 
 def test_contract_validation_does_not_filter_phrases_from_valid_content(explanation):
@@ -363,29 +364,27 @@ def test_contract_validation_does_not_filter_phrases_from_valid_content(explanat
     paper, path, payload, _ = explanation
     payload['explanation'] = '## 图在表达什么\n图中文字引用了“正式产物提交未执行”，这是待解释的原文。'
     run_figure((paper, path), paper_figure_jobs.run_figure_explain_job, paper['id'], 'fig-001', 'test-actor')
-    assert json.loads(path.read_text())[0]['explanation'] == payload['explanation']
+    assert metadata.read("figures", path)[0]['explanation'] == payload['explanation']
 
 
 def test_successful_generation_does_not_hide_a_failed_artifact_write(explanation, monkeypatch):
     """图解释生成成功但写入失败时报告保存错误，不留下解释内容"""
     paper, path, _, generate = explanation
-    write = paper_store._write_json
+    write = paper_figures._write_figures
 
     def fail_commit(target, figures):
         if figures[0].get('explanation_persistence_status') == 'saved':
             raise OSError('fixture disk full')
         return write(target, figures)
 
-    monkeypatch.setattr(paper_store, '_write_json', fail_commit)
-    monkeypatch.setattr(paper_figures, '_write_json', paper_store._write_json)
+    monkeypatch.setattr(paper_figures, '_write_figures', fail_commit)
     result = run_figure((paper, path), paper_figure_jobs.run_figure_explain_job, paper['id'], 'fig-001', 'test-actor')['figure']
     assert result['explanation_status'] == 'running'
     assert result['explanation_step'] == 'saving result'
     assert 'disk full' in result['explanation_error']
-    stored = json.loads(path.read_text())[0]
+    stored = metadata.read("figures", path)[0]
     assert not stored.get('explanation') and not stored.get('explanation_commit')
-    monkeypatch.setattr(paper_store, '_write_json', write)
-    monkeypatch.setattr(paper_figures, '_write_json', write)
+    monkeypatch.setattr(paper_figures, '_write_figures', write)
     saved = run_figure((paper, path), paper_figure_jobs.run_figure_explain_job, paper['id'], 'fig-001', 'test-actor')['figure']
     assert saved['explanation_status'] == 'done'
     assert saved['explanation_persistence_status'] == 'saved'
@@ -396,14 +395,14 @@ def test_notification_failure_after_durable_commit_does_not_falsely_report_unsav
     """图解释已持久保存后通知失败，仍报告为已保存"""
     paper, path, payload, _ = explanation
     def notify(*args, **kwargs):
-        if json.loads(path.read_text())[0].get('explanation_persistence_status') == 'saved':
+        if metadata.read("figures", path)[0].get('explanation_persistence_status') == 'saved':
             raise RuntimeError('notification unavailable')
     notification = Mock(side_effect=notify)
     monkeypatch.setattr(paper_figures, '_notify_paper_projection', notification)
     result = run_figure((paper, path), paper_figure_jobs.explain_figure, {'paper_id': paper['id'], 'figure_id': 'fig-001'}, 'test-actor')['figure']
     assert result['explanation_status'] == 'done'
     assert result['explanation_persistence_status'] == 'saved'
-    assert json.loads(path.read_text())[0]['explanation'] == payload['explanation']
+    assert metadata.read("figures", path)[0]['explanation'] == payload['explanation']
     assert notification.call_count > 0
 
 
@@ -412,9 +411,9 @@ def test_an_old_identical_artifact_is_not_a_receipt_for_a_new_unwritten_commit(e
     paper, path, _, _ = explanation
     payload = {'paper_id': paper['id'], 'figure_id': 'fig-001'}
     run_figure((paper, path), paper_figure_jobs.explain_figure, payload, 'test-actor')
-    old = json.loads(path.read_text())[0]
+    old = metadata.read("figures", path)[0]
     queued = {**old, 'explanation_status': 'queued', '_job_execution': {}}
-    path.write_text(json.dumps([queued]))
+    metadata.write("figures", path, [queued])
     def unwritten_attempt():
         # Admission and claim succeed; only the new artifact commit is lost.
         with monkeypatch.context() as patch:
@@ -422,7 +421,7 @@ def test_an_old_identical_artifact_is_not_a_receipt_for_a_new_unwritten_commit(e
             with pytest.raises(RuntimeError, match='persist'):
                 paper_figure_jobs.explain_figure(payload, 'test-actor')
     run_figure((paper, path), unwritten_attempt)
-    stored = json.loads(path.read_text())[0]
+    stored = metadata.read("figures", path)[0]
     assert stored['explanation_commit'] == old['explanation_commit']
     assert stored['explanation'] == old['explanation']
     assert stored['explanation_status'] == 'queued'

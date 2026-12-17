@@ -1,13 +1,11 @@
 from __future__ import annotations
 from management_common.clock import utc_now
 
-import json
 import logging
 import os
 import re
 import threading
 import time
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -16,7 +14,8 @@ from management_common.clock import utc_now_iso_auto as now_iso
 from management_common.directory.retention import enqueue_directory_cleanup
 from management_portal.execution.activity_redaction import redact_sensitive_text
 from management_common.process.observation import process_identity, process_is_alive
-from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
+from psycopg.types.json import Jsonb
+from .storage import deployment, store
 from management_portal.features.test_framework.run_ids import new_test_run_id
 from management_portal.features.test_framework.tau_usage_report import report_counts
 
@@ -79,7 +78,7 @@ def _redact_run_data(value: Any, *, _depth: int = 0) -> Any:
     if isinstance(value, tuple):
         return tuple(_redact_run_data(item, _depth=_depth + 1) for item in value)
     if isinstance(value, str):
-        return redact_sensitive_text(value)
+        return redact_sensitive_text(value.replace("\0", "\ufffd"))
     return value
 
 
@@ -110,31 +109,10 @@ def _team_cleanup_active(record: dict[str, Any]) -> bool:
 class RunRecords:
     """Owns durable Run Result records; it does not know runner commands."""
 
-    def __init__(self, path: Path):
-        self.path = path
-        self.records_root = path.with_suffix("")
-        self._lock = threading.RLock()
-
-    @contextmanager
-    def _locked(self):
-        # Independent web workers and CLI executors update one index and may
-        # update the same Run. Keep each complete read/modify/write serialized.
-        with self._lock, exclusive_file_lock(self.path.with_suffix(".lock")):
-            yield
-
-    def _read_index(self) -> list[dict[str, Any]]:
-        if not self.path.is_file():
-            return []
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError(f"测试运行记录无法读取：{self.path}") from exc
-        if (
-            not isinstance(raw, dict)
-            or not isinstance(raw.get("runs"), list)
-        ):
-            raise RuntimeError(f"测试运行记录结构无效：{self.path}")
-        return [dict(item) for item in raw["runs"] if isinstance(item, dict)]
+    def __init__(self, state_root: Path):
+        self.state_root = state_root
+        self.deployment = deployment(state_root)
+        self.db = store()
 
     @staticmethod
     def _run_id(value: object) -> str:
@@ -143,18 +121,14 @@ class RunRecords:
             raise ValueError("测试运行 ID 无效")
         return run_id
 
-    def _record_path(self, run_id: object) -> Path:
-        return self.records_root / f"{self._run_id(run_id)}.json"
-
-    def _read_record(self, run_id: object) -> dict[str, Any]:
-        path = self._record_path(run_id)
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise RuntimeError(f"测试运行记录无法读取：{path}") from exc
-        if not isinstance(record, dict) or record.get("run_id") != self._run_id(run_id):
-            raise RuntimeError(f"测试运行记录结构无效：{path}")
-        return record
+    def _record(self, connection, run_id, *, lock=False):
+        row = connection.execute(
+            "SELECT record FROM runs WHERE deployment=%s AND run_id=%s" + (" FOR UPDATE" if lock else ""),
+            (self.deployment, run_id),
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"未知测试运行：{run_id}")
+        return row[0]
 
     @staticmethod
     def _index_entry(record: dict[str, Any]) -> dict[str, Any]:
@@ -182,42 +156,26 @@ class RunRecords:
             },
         }
 
-    @staticmethod
-    def _replace_index_entry(index: list[dict[str, Any]], record: dict[str, Any]) -> None:
-        run_id = str(record.get("run_id") or "")
-        for position, item in enumerate(index):
-            if item.get("run_id") == run_id:
-                index[position] = RunRecords._index_entry(record)
-                return
-        raise KeyError(f"未知测试运行：{run_id}")
-
-    @staticmethod
-    def _write_json(path: Path, payload: object) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        atomic_replace_json(path, payload, mode=0o600, indent=None, sort_keys=False)
-
-    def _write_index(self, index: list[dict[str, Any]]) -> None:
-        self._write_json(self.path, {
-            "schema": "tfi.test-run-index",
-            "runs": index,
-        })
-
-    def _write_record(self, record: dict[str, Any]) -> None:
+    def _write(self, connection, record, *, create=False):
+        # The small history projection shares both row and commit with detail.
         clean = _redact_run_data(record)
-        self._write_json(self._record_path(clean.get("run_id")), clean)
+        params = (Jsonb(clean), Jsonb(self._index_entry(clean)), self.deployment, self._run_id(clean["run_id"]))
+        if create:
+            connection.execute("INSERT INTO runs (record, summary, deployment, run_id) VALUES (%s,%s,%s,%s)", params)
+        elif not connection.execute(
+            "UPDATE runs SET record=%s, summary=%s WHERE deployment=%s AND run_id=%s", params
+        ).rowcount:
+            raise KeyError(f"未知测试运行：{clean['run_id']}")
 
     def _mutate(self, run_id: str, mutation) -> dict[str, Any]:
-        with self._locked():
-            index = self._read_index()
-            if not any(item.get("run_id") == run_id for item in index):
-                raise KeyError(f"未知测试运行：{run_id}")
-            record = self._read_record(run_id)
+        with self.db.transaction() as connection:
+            record = self._record(connection, run_id, lock=True)
             mutation(record)
+            if record.get("run_id") != run_id:
+                raise ValueError("不能更换测试运行 ID")
             record["updated_at"] = now_iso()
-            self._write_record(record)
-            self._replace_index_entry(index, record)
-            self._write_index(index)
-            return dict(record)
+            self._write(connection, record)
+            return record
 
     def create(self, plan: dict[str, Any], actor: str) -> dict[str, Any]:
         run_id = new_test_run_id()
@@ -256,68 +214,67 @@ class RunRecords:
             ],
             "report": {},
         }
-        with self._locked():
-            index = self._read_index()
-            index.append(self._index_entry(record))
-            self._write_record(record)
-            self._write_index(index)
+        with self.db.transaction() as connection:
+            self._write(connection, record, create=True)
         return dict(record)
 
     def run_ids(self) -> set[str]:
-        with self._locked():
-            return {str(item.get("run_id") or "") for item in self._read_index()}
+        with self.db.read() as connection:
+            return {row[0] for row in connection.execute(
+                "SELECT run_id FROM runs WHERE deployment=%s", (self.deployment,)
+            )}
+
+    def _active(self, connection, run_ids=None, *, lock=False):
+        query = "SELECT record FROM runs WHERE deployment=%s AND summary->>'status' <> ALL(%s)"
+        params = [self.deployment, list(TERMINAL)]
+        if run_ids is not None:
+            query += " AND run_id = ANY(%s)"
+            params.append(list(run_ids))
+        query += " ORDER BY ordinal"
+        if lock:
+            query += " FOR UPDATE"
+        return (row[0] for row in connection.execute(query, params))
 
     def invocation_holders(self) -> dict[tuple[str, str], str]:
         """Persisted TAU invocations reserve their module across executor restarts."""
-        with self._locked():
-            holders = {}
-            for item in self._read_index():
-                if item.get("status") in TERMINAL:
-                    continue
-                record = self._read_record(item["run_id"])
-                for group in record.get("groups") or []:
-                    if group.get("active_invocation"):
-                        holders[(item["run_id"], group["group_id"])] = group.get("status", "")
-            return holders
+        with self.db.read() as connection:
+            return {(record["run_id"], group["group_id"]): group.get("status", "")
+                    for record in self._active(connection)
+                    for group in record.get("groups") or [] if group.get("active_invocation")}
 
     def get(self, run_id: str) -> dict[str, Any]:
-        with self._locked():
-            if any(item.get("run_id") == run_id for item in self._read_index()):
-                return dict(self._read_record(run_id))
-        raise KeyError(f"未知测试运行：{run_id}")
+        with self.db.read() as connection:
+            return self._record(connection, run_id)
+
+    def _delete(self, connection, run_id, run_root, operation):
+        if run_root is not None:
+            enqueue_directory_cleanup((run_root / self._run_id(run_id)).absolute(), owner_id=run_id,
+                                      operation_id=operation + ":" + run_id, actor="directory-retention",
+                                      connection=connection)
+        connection.execute("DELETE FROM runs WHERE deployment=%s AND run_id=%s", (self.deployment, run_id))
 
     def delete_many(self, run_ids: list[str], *, run_root: Path | None = None) -> list[dict[str, Any]]:
         """Atomically delete terminal Run Result records."""
         normalized = list(dict.fromkeys(str(run_id or "").strip() for run_id in run_ids))
         if not normalized or any(not run_id for run_id in normalized):
             raise ValueError("请选择要删除的测试运行报告")
-        with self._locked():
-            index = self._read_index()
-            known = {str(item.get("run_id") or "") for item in index}
-            missing = [run_id for run_id in normalized if run_id not in known]
-            if missing:
-                raise KeyError(f"未知测试运行：{missing[0]}")
-            records = {run_id: self._read_record(run_id) for run_id in normalized}
+        with self.db.transaction() as connection:
+            records = {row[0]: row[1] for row in connection.execute(
+                "SELECT run_id, record FROM runs WHERE deployment=%s AND run_id = ANY(%s) ORDER BY ordinal FOR UPDATE",
+                (self.deployment, normalized),
+            )}
+            for run_id in normalized:
+                if run_id not in records:
+                    raise KeyError(f"未知测试运行：{run_id}")
             active = [run_id for run_id in normalized if records[run_id].get("status") not in TERMINAL]
             if active:
                 raise ValueError(f"运行尚未结束，不能删除报告：{active[0]}")
             for run_id, record in records.items():
                 if _team_cleanup_active(record):
                     raise ValueError(f"TAU 团队清理正在执行，不能删除报告：{run_id}")
-            deleted = [dict(records[run_id]) for run_id in normalized]
-            deleting = set(normalized)
-            from management_common.directory.cleanup_store import get_directory_cleanup_store
-            queue = get_directory_cleanup_store()
-            with queue.database.transaction() as connection:
-                for run_id in normalized:
-                    paths = [self._record_path(run_id)]
-                    if run_root is not None:
-                        paths.append(run_root / run_id)
-                    for path in paths:
-                        enqueue_directory_cleanup(path.absolute(), owner_id=run_id, operation_id='report-delete:' + run_id,
-                                      actor='directory-retention', connection=connection)
-            self._write_index([item for item in index if item.get("run_id") not in deleting])
-            return deleted
+            for run_id in records:
+                self._delete(connection, run_id, run_root, "report-delete")
+            return [records[run_id] for run_id in normalized]
 
     def update(self, run_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         patch = _redact_run_data(patch)
@@ -355,82 +312,46 @@ class RunRecords:
         return self._mutate(run_id, lambda item: self._apply_cleanup_receipt(item, receipt))
 
     def finish_pending_cleanup(self):
-        """Retry terminal cleanup, then merge receipts with one index commit.
-
-        Records are the truth even when an earlier record-first write crashed
-        before updating the index. Domain cleanup must run outside the file
-        lock: stopping owned work can need that same lock for final progress.
-        """
-        with self._locked():
-            pending = []
-            for entry in self._read_index():
-                item = self._read_record(entry['run_id'])
-                if item.get('status') in TERMINAL and item.get('resource_cleanup', {}).get('status') != 'complete':
-                    pending.append(item['run_id'])
-        receipts = [(run_id, self._cleanup_receipt(run_id)) for run_id in pending]
+        """Run domain cleanup outside transactions. Recheck after concurrent edits or deletion."""
+        with self.db.read() as connection:
+            pending = [row[0] for row in connection.execute(
+                """SELECT run_id FROM runs WHERE deployment=%s AND summary->>'status'=ANY(%s)
+                   AND record#>>'{resource_cleanup,status}' IS DISTINCT FROM 'complete' ORDER BY ordinal""",
+                (self.deployment, list(TERMINAL)),
+            )]
         updated, errors = [], []
-        if not receipts:
-            return {'updated': updated, 'errors': errors}
-        with self._locked():
-            index = self._read_index()
-            positions = {entry['run_id']: position for position, entry in enumerate(index)}
-            index_changed = False
-            for run_id, receipt in receipts:
-                if run_id not in positions:
-                    continue  # A concurrent report deletion owns its cleanup.
-                item = self._read_record(run_id)
+        for run_id in pending:
+            receipt = self._cleanup_receipt(run_id)
+            with self.db.transaction() as connection:
+                try:
+                    item = self._record(connection, run_id, lock=True)
+                except KeyError:
+                    continue
                 if item.get('status') not in TERMINAL or item.get('resource_cleanup', {}).get('status') == 'complete':
                     continue
-                # Still report an unchanged failure: suppressing redundant
-                # persistence must not turn maintenance health green.
                 errors.extend(receipt.get('errors', []))
-                changed = self._apply_cleanup_receipt(item, receipt)
-                if changed:
+                if self._apply_cleanup_receipt(item, receipt):
                     item['updated_at'] = now_iso()
-                    self._write_record(item)
-                summary = self._index_entry(item)
-                stale_index = index[positions[run_id]] != summary
-                if stale_index:
-                    index[positions[run_id]] = summary
-                    index_changed = True
-                if changed or stale_index:
-                    index_changed = True
+                    self._write(connection, item)
                     updated.append(run_id)
-            if index_changed:
-                # Same record-first crash contract as ordinary mutation. A
-                # partial write is recovered from records, never index status.
-                self._write_index(index)
         return {'updated': updated, 'errors': errors}
 
     def expire(self, run_root: Path, *, now=None):
-        """Delete terminal evidence and records seven days after completion.
-
-        Cleanup intent is durable before removing the index entry. A failed file
-        deletion keeps its queue reservation, independently of the Run index.
-        """
-        from management_common.directory.cleanup_store import get_directory_cleanup_store
-        now = now or utc_now()
-        cutoff = now - timedelta(days=7)
-        queue = get_directory_cleanup_store()
+        """Expire terminal reports and enqueue evidence deletion in the same commit."""
+        cutoff = (now or utc_now()) - timedelta(days=7)
         removed = []
-        with self._locked():
-            index = self._read_index()
-            with queue.database.transaction() as connection:
-                for item in index:
-                    if item.get('status') not in TERMINAL or not item.get('finished_at'):
-                        continue
-                    if datetime.fromisoformat(item['finished_at'].replace('Z', '+00:00')) > cutoff:
-                        continue
-                    run_id = self._run_id(item['run_id'])
-                    if _team_cleanup_active(self._read_record(run_id)):
-                        continue
-                    for path in (run_root / run_id, self._record_path(run_id)):
-                        enqueue_directory_cleanup(path.absolute(), owner_id=run_id, operation_id='expire:' + run_id,
-                                      actor='directory-retention', connection=connection)
-                    removed.append(run_id)
-            # This file index cannot share the SQL commit. Keep the durable
-            # deletion intent first so a failed commit never orphans evidence.
-            self._write_index([item for item in index if item['run_id'] not in removed])
+        with self.db.transaction() as connection:
+            for row in connection.execute(
+                """SELECT record FROM runs WHERE deployment=%s AND summary->>'status'=ANY(%s)
+                   AND summary->>'finished_at' <> '' ORDER BY ordinal FOR UPDATE""",
+                (self.deployment, list(TERMINAL)),
+            ):
+                item = row[0]
+                if datetime.fromisoformat(item['finished_at'].replace('Z', '+00:00')) > cutoff:
+                    continue
+                if not _team_cleanup_active(item):
+                    self._delete(connection, item['run_id'], run_root, "expire")
+                    removed.append(item['run_id'])
         return removed
 
     def append_output(self, run_id: str, text: str, *, group_id: str = "") -> dict[str, Any]:
@@ -519,11 +440,8 @@ class RunRecords:
         Campaign continues where it stopped and a cancelling one finishes its
         cancellation; a local run cannot continue and is closed.
         """
-        with self._locked():
-            index = self._read_index()
-            if not any(item.get("run_id") == run_id for item in index):
-                raise KeyError(f"未知测试运行：{run_id}")
-            record = self._read_record(run_id)
+        with self.db.transaction() as connection:
+            record = self._record(connection, run_id, lock=True)
             stamp = now_iso()
             status = record.get("status")
             if status in TERMINAL:
@@ -545,9 +463,7 @@ class RunRecords:
             # Written by framework versions that resumed TAU inside Web.
             record.pop("recovery_pending", None)
             record["updated_at"] = stamp
-            self._write_record(record)
-            self._replace_index_entry(index, record)
-            self._write_index(index)
+            self._write(connection, record)
             return dict(record) if record.get("executor") == identity and record["status"] not in TERMINAL else None
 
     def append_result(self, run_id: str, group_id: str, result: dict[str, Any]) -> dict[str, Any]:
@@ -560,21 +476,19 @@ class RunRecords:
                     break
         return self._mutate(run_id, append)
 
+    def _recent(self, limit, *, summaries):
+        column = "summary" if summaries else "record"
+        with self.db.read() as connection:
+            return [row[0] for row in connection.execute(
+                f"SELECT {column} FROM runs WHERE deployment=%s ORDER BY ordinal DESC LIMIT %s",
+                (self.deployment, None if limit is None else max(1, min(limit, 100))),
+            )]
+
     def recent(self, limit: int | None = None) -> list[dict[str, Any]]:
-        with self._locked():
-            index = self._read_index()
-            selected = index if limit is None else index[-max(1, min(limit, 100)) :]
-            return [dict(self._read_record(item.get("run_id"))) for item in reversed(selected)]
+        return self._recent(limit, summaries=False)
 
     def recent_summaries(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return the fields required by the run-history list.
-
-        Full plans, duplicated group results, reports and output remain owned by
-        the run-detail endpoint and are loaded only when a user opens a run.
-        """
-        with self._locked():
-            index = self._read_index()
-            return [dict(item) for item in reversed(index[-max(1, min(limit, 100)) :])]
+        return self._recent(limit, summaries=True)
 
     @staticmethod
     def _close_interrupted(item: dict[str, Any], stamp: str) -> None:
@@ -604,28 +518,18 @@ class RunRecords:
         return self._scan_recovery(run_ids, close_interrupted=True)[1]
 
     def _scan_recovery(self, run_ids, *, close_interrupted):
-        with self._locked():
-            index = self._read_index()
+        with self.db.transaction() as connection:
             stamp = now_iso()
-            recovered, unowned, changed = 0, [], False
-            for position, entry in enumerate(index):
-                if run_ids is not None and entry.get("run_id") not in run_ids:
+            recovered, unowned = 0, []
+            for item in self._active(connection, run_ids, lock=close_interrupted):
+                if _executor_alive(item):
                     continue
-                item = self._read_record(entry.get("run_id"))
-                if item.get('status') not in TERMINAL and not _executor_alive(item):
-                    if close_interrupted and item.get('status') != 'queued' and not is_tau_run(item):
-                        self._close_interrupted(item, stamp)
-                        recovered += 1
-                        self._write_record(item)
-                    else:
-                        unowned.append(item['run_id'])
-                if close_interrupted:
-                    summary = self._index_entry(item)
-                    if summary != entry:
-                        index[position] = summary
-                        changed = True
-            if changed:
-                self._write_index(index)
+                if close_interrupted and item.get('status') != 'queued' and not is_tau_run(item):
+                    self._close_interrupted(item, stamp)
+                    recovered += 1
+                    self._write(connection, item)
+                else:
+                    unowned.append(item['run_id'])
             return recovered, unowned
 
     def unowned(self, run_ids: set[str] | None = None) -> list[str]:
@@ -662,7 +566,7 @@ class RunCoordinator:
     def _launch_unit(self, run_id: str) -> None:
         from .executor_launch import launch_unit
 
-        launch_unit(run_id, self.records.path.parent, tau=is_tau_run(self.records.get(run_id)))
+        launch_unit(run_id, self.records.state_root, tau=is_tau_run(self.records.get(run_id)))
 
     def start(self, plan: dict[str, Any], actor: str) -> dict[str, Any]:
         if not plan.get("executable") or not plan.get("selected"):
@@ -693,26 +597,23 @@ class RunCoordinator:
         """Remove evidence whose record is gone; active runs are always retained."""
         from management_common.directory.cleanup_store import get_directory_cleanup_store
         queue = get_directory_cleanup_store()
-        candidates = []
-        for root in (self.run_root, self.records.records_root):
-            try:
-                for path in root.iterdir():
-                    name = path.stem if root == self.records.records_root else path.name
-                    if re.fullmatch(r'testrun_[0-9a-f]{16}', name):
-                        candidates.append((name, path))
-            except FileNotFoundError:
-                continue
-        # A concurrent creator may publish the run after the scan. The index
-        # under its writer lock, never the directory snapshot, decides ownership.
-        with self.records._locked():
-            known = {item['run_id'] for item in self.records._read_index()}
-            orphans = [(name, path) for name, path in candidates if name not in known]
-            if not orphans:
-                return []
-            with queue.database.transaction() as connection:
-                for name, path in orphans:
-                    enqueue_directory_cleanup(path.absolute(), owner_id=name, operation_id='orphan:' + name,
-                                              actor='directory-retention', connection=connection)
+        try:
+            candidates = [path for path in self.run_root.iterdir()
+                          if re.fullmatch(r'testrun_[0-9a-f]{16}', path.name)]
+        except FileNotFoundError:
+            return []
+        if not candidates:
+            return []
+        # Records commit before any executor can create its evidence directory.
+        with self.records.db.transaction() as connection:
+            known = {row[0] for row in connection.execute(
+                "SELECT run_id FROM runs WHERE deployment=%s AND run_id=ANY(%s)",
+                (self.records.deployment, [path.name for path in candidates]),
+            )}
+            orphans = [(path.name, path) for path in candidates if path.name not in known]
+            for name, path in orphans:
+                enqueue_directory_cleanup(path.absolute(), owner_id=name, operation_id='orphan:' + name,
+                                          actor='directory-retention', connection=connection)
         removed = [name for name, _ in orphans]
         for name in set(removed):
             queue.advance_owner(name)
@@ -791,12 +692,20 @@ def maintain_run_records(report: dict, *, now=None, test_roots=None) -> None:
             report['errors'].extend(outcome['errors'])
         except Exception as error:
             report['errors'].append(f'{run_id}: {error}')
-    roots = list(test_roots) if test_roots is not None else list((instance_runtime_root() / 'test-framework').glob('*/runs.json'))
-    for index in roots:
+    base = instance_runtime_root() / 'test-framework'
+    if test_roots is None:
+        with store().read() as connection:
+            deployments = {row[0] for row in connection.execute("SELECT DISTINCT deployment FROM runs")}
+        roots = {base / name for name in deployments if re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*', name)}
+        roots.update(path.parent for path in base.glob('*/run-artifacts') if not path.parent.is_symlink())
+    else:
+        roots = test_roots
+    for root in roots:
         try:
-            records = RunRecords(Path(index))
+            root = Path(root)
+            records = RunRecords(root)
             report['errors'].extend(records.finish_pending_cleanup()['errors'])
-            report['tests'].extend(records.expire(Path(index).parent / 'run-artifacts', now=now))
-            RunCoordinator(records, Path(index).parent / 'run-artifacts').remove_orphan_artifacts()
+            report['tests'].extend(records.expire(root / 'run-artifacts', now=now))
+            RunCoordinator(records, root / 'run-artifacts').remove_orphan_artifacts()
         except Exception as error:
             report['errors'].append(f'tests: {error}')

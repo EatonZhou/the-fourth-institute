@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from management_common.tasks import store as task_store
 
-from pathlib import Path
 import secrets
 import sys
 
@@ -15,15 +14,13 @@ from management_common.tasks.store import read_task
 from management_portal.features.paper import state_store as paper_state_store
 from .state_store import collection_job as _paper_collection_job_by_id
 from management_portal.features.paper.records import _now
-from management_portal.features.paper.resident import _extract_json_object
-from management_portal.features.paper.store import LOCK, PAPER_STORE_ROOT, _load_json, _notify_paper_projection
+from management_portal.features.paper.store import LOCK, _notify_paper_projection
 
 # paper_collector.run(job_id, backend=sys.modules[__name__]) also reads these names from this module.
 from management_portal.features.paper.search import resource_index_papers
 from management_portal.features.paper.store import WORKSPACE_ROOT
 
 
-PAPER_COLLECTOR_WORK_ROOT = PAPER_STORE_ROOT / "_work" / "collector"
 
 
 # Legacy or unconfirmed jobs cannot be resumed from a canonical input receipt.
@@ -138,18 +135,6 @@ def _paper_collection_result_items(job: dict | None) -> list[dict]:
     if not job:
         return []
     raw_results = job.get("results") if isinstance(job.get("results"), list) else []
-    if not raw_results:
-        result_path = str(job.get("result_path") or job.get("stdout_path") or "").strip()
-        path = Path(result_path) if result_path else None
-        parsed = {}
-        if path and path.is_file():
-            parsed = _load_json(path, {})
-            if not isinstance(parsed, dict):
-                try:
-                    parsed = _extract_json_object(path.read_text(encoding="utf-8", errors="replace"))
-                except (OSError, ValueError):  # unreadable, or no JSON object in the output
-                    parsed = {}
-        raw_results = parsed.get("registered") if isinstance(parsed.get("registered"), list) else []
     results = []
     seen = set()
     for idx, item in enumerate(raw_results):
@@ -328,9 +313,6 @@ def _public_paper_collection_job(job: dict) -> dict:
         "invocation": input_receipt(invocation) if isinstance(invocation, dict) and invocation else None,
         "summary": str(job.get("summary") or ""),
         "error": str(job.get("error") or ""),
-        "stdout_path": str(job.get("stdout_path") or ""),
-        "stderr_path": str(job.get("stderr_path") or ""),
-        "result_path": str(job.get("result_path") or ""),
     }
 
 

@@ -208,6 +208,7 @@ def _start(arguments, caller, *, idempotency_key='', trigger_path_id=''):
     if current_lifecycle():
         scope = LifecycleStore().scope(current_lifecycle())
         record['identity'] = {**record['identity'], 'resource_lifecycle_id': scope['id'], 'test_run_id': scope['run_id']}
+    record['identity'] = {**(record.get('identity') or {}), 'native_process': {}}
     record, admitted = store.admit(record)
     if admitted != 'created':
         return {**_receipt(record), 'status': 'already_running'} if admitted == 'already_running' else _receipt(record)
@@ -223,17 +224,12 @@ def _start(arguments, caller, *, idempotency_key='', trigger_path_id=''):
                 row.update(status='failed', finished_at=now(), error_code='script.launch_failed', stderr_tail=str(error))
         revoke(record)
         raise
-    # The store has no PID column. Persist the launch receipt with the run's
-    # existing files instead of silently dropping it or changing the schema.
-    # A persistence failure after launch leaves the original admission running;
-    # it cannot report launch failure while the native job continues executing.
-    if pid is not None:
-        atomic_json(runtime.RUN_ROOT / identifier / 'runner.json',
-                    {'script_run_id': identifier, 'pid': pid})
     cancellation_pending = False
     with store.edit(identifier) as row:
         if row['status'] == 'running':
             row['unit'] = launch_record['unit']
+            if pid is not None:
+                row.setdefault('identity', {}).setdefault('native_process', {}).setdefault('pid', pid)
             cancellation_pending = bool(row.get('cancel_requested'))
     if cancellation_pending:
         row = cancel(identifier, caller, lineage_id=lineage_id)
@@ -317,14 +313,13 @@ def _runner_pid(record):
     """Recover the original launch receipt, never launch another runner."""
     if record.get('pid'):
         return record['pid']
-    receipt = runtime.RUN_ROOT / record['script_run_id'] / 'runner.json'
-    if not receipt.is_file():
+    saved = (record.get('identity') or {}).get('native_process', {})
+    if not saved:
         return None
-    saved = json.loads(receipt.read_text(encoding='utf-8'))
     if not isinstance(saved, dict):
         raise RuntimeError('ScriptRun runner receipt is not an object')
     pid = saved.get('pid')
-    if saved.get('script_run_id') != record['script_run_id'] or type(pid) is not int or pid <= 0:
+    if type(pid) is not int or pid <= 0:
         raise RuntimeError('ScriptRun runner receipt identity does not match')
     return pid
 
@@ -363,10 +358,7 @@ def running_state(record):
                 return 'unknown'
             if process_runtime.process_tree_alive(pid):
                 return 'running'
-        path = runtime.RUN_ROOT / identifier / 'payload.json'
-        if not path.is_file():
-            return 'unknown'
-        payload = json.loads(path.read_text(encoding='utf-8'))
+        payload = (record.get('identity') or {}).get('native_process', {}).get('payload')
         if not isinstance(payload, dict) or payload.get('script_run_id') != identifier:
             return 'unknown'
         if payload.get('state') == 'stopped':
@@ -381,7 +373,23 @@ def running_state(record):
         return 'unknown'
 
 
-def _stop_run(record, result_file):
+def collect_previous_runner(record):
+    # Only processes launched before the database cutover lack the marker or were imported.
+    process = (record.get('identity') or {}).get('native_process')
+    if process is None or process.get('previous_runner'):
+        from .legacy import collect
+        return collect(record['script_run_id'])
+    return False
+
+
+def _completed(record):
+    if collect_previous_runner(record):
+        return True
+    current = store.get(record['script_run_id'])
+    return current is not None and current['status'] in TERMINAL
+
+
+def _stop_run(record):
     _check_platform()
     pid = _runner_pid(record)
     if (not record['unit'] and pid is None and sys.platform == 'linux'
@@ -395,7 +403,7 @@ def _stop_run(record, result_file):
     if sys.platform == 'linux':
         stopped = process_runtime.run_process(
             ['systemctl', '--user', 'stop', unit], capture_output=True, text=True, timeout=45)
-        if stopped.returncode and not result_file.is_file():
+        if stopped.returncode and not _completed(record):
             if running_state(record) != 'stopped':
                 raise RuntimeError('脚本单元停止失败：' + stopped.stderr[-2000:])
     elif sys.platform == 'win32':
@@ -405,17 +413,17 @@ def _stop_run(record, result_file):
         process_runtime.terminate_process_tree(pid, timeout=15, tree_id=unit)
         process_runtime.terminate_process_tree(pid, timeout=15, force=True,
                                                tree_id=_payload_tree(record['script_run_id']))
-        if not result_file.is_file() and running_state(record) != 'stopped':
+        if not _completed(record) and running_state(record) != 'stopped':
             raise RuntimeError('ScriptRun stopped without confirmed payload cleanup')
     else:
         if pid is None or not process_runtime.process_alive(pid) or not _mac_runner_matches(pid, record['script_run_id']):
-            if result_file.is_file():
+            if _completed(record):
                 return True
             raise RuntimeError('ScriptRun runner identity could not be verified')
         process_runtime.terminate_process_tree(pid, timeout=15)
         # The payload has its own POSIX session. Only the runner's result,
         # written after verified payload cleanup, proves it is safe to finish.
-        if not result_file.is_file():
+        if not _completed(record):
             raise RuntimeError('ScriptRun stopped without confirmed payload cleanup')
     return True
 
@@ -427,26 +435,18 @@ def cancel(identifier, caller, *, lineage_id):
         _authorize(caller)
         if row['status'] in TERMINAL:
             return public(row)
-        result_file = runtime.RUN_ROOT / identifier / 'result.json'
-        completed = result_file.is_file()
-        if completed:
-            row.update(json.loads(result_file.read_text(encoding='utf-8')))
-        else:
-            row['cancel_requested'] = True
+        row['cancel_requested'] = True
         record = deepcopy(row)
-    if completed:
-        revoke(row)
+    if collect_previous_runner(record):
+        return public(store.get(identifier))
+    if not _stop_run(record):
         return public(row)
-    if not _stop_run(record, result_file):
-        return public(row)
+    if collect_previous_runner(record):
+        return public(store.get(identifier))
     with store.edit(identifier) as row:
         if row['status'] in TERMINAL:
             return public(row)
-        result_file = runtime.RUN_ROOT / identifier / 'result.json'
-        if result_file.is_file():
-            row.update(json.loads(result_file.read_text(encoding='utf-8')))
-        else:
-            row.update(status='cancelled', finished_at=row.get('finished_at') or now(),
-                       duration_seconds=row.get('duration_seconds') or time.time()-datetime.fromisoformat(row['started_at']).timestamp())
+        row.update(status='cancelled', finished_at=row.get('finished_at') or now(),
+                   duration_seconds=row.get('duration_seconds') or time.time()-datetime.fromisoformat(row['started_at']).timestamp())
     revoke(row)
     return public(row)

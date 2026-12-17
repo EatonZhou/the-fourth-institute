@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
-import os
 from pathlib import Path
 import re
 import shutil
@@ -24,7 +21,7 @@ from management_portal.notifications import publish_projection_change
 from management_portal.features.paper.pdf import _extract_pdf_text_file, _has_pdf_header
 from management_portal.features.paper.records import _arxiv_id_from_text, _coerce_timestamp, _is_non_project_tag, _is_project_relation_id, _is_project_tag, _is_url, _merge_paper_relations, _merge_project_tags, _normalize_fingerprint_text, _normalize_list, _normalize_venue, _now, _paper_authors_list, _paper_authors_string, _project_ids_from_paper, _safe_year, _slugify
 from management_portal.resources import get_resource_service
-from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
+from . import metadata
 
 
 LOGGER = logging.getLogger(__name__)
@@ -149,90 +146,50 @@ class PaperStore:
     def __init__(self, root: Path = PAPER_STORE_ROOT) -> None:
         self.root = Path(root)
         self.items_root = self.root / "items"
-        self.index_root = self.root / "_index"
 
     def ensure(self) -> None:
-        for path in (self.items_root, self.index_root, self.root / "_incoming", self.root / "_work"):
+        for path in (self.items_root, self.root / "_incoming", self.root / "_work"):
             path.mkdir(parents=True, exist_ok=True)
 
-    def index_path(self, name: str) -> Path:
-        return self.index_root / name
-
-    def _manifest_candidates(self):
-        if not self.items_root.exists():
-            return
-        for year in self.items_root.iterdir():
-            check_scan_cancelled()
-            if year.is_dir():
-                # The package manifest lives directly under items/year/package.
-                # Attachment and experiment trees can contain their own manifests.
-                with os.scandir(year) as packages:
-                    for package in packages:
-                        check_scan_cancelled()
-                        if package.is_dir(follow_symlinks=False):
-                            manifest = Path(package.path) / "manifest.json"
-                            if not manifest.is_symlink() and manifest.is_file():
-                                yield manifest
-
     def manifest_paths(self) -> list[Path]:
+        """Package directories only. Never discover metadata in attachments."""
         from management_common.directory.cleanup_store import get_directory_cleanup_store
         from ...resources.directory.registrations import is_deleted
-        return sorted(path for path in self._manifest_candidates()
-                      if not get_directory_cleanup_store().pending_at(path)
-                      and not is_deleted(str(self.read_manifest(path).get("paper_id") or "")))
+        result = []
+        for path, identity in metadata.directories(self.root):
+            check_scan_cancelled()
+            if not get_directory_cleanup_store().pending_at(path) and not is_deleted(identity):
+                result.append(path)
+        return result
 
-    def read_manifest(self, path: Path) -> dict:
-        data = _load_json(path, {})
-        return data if isinstance(data, dict) else {}
-
-    def manifest_map(self) -> dict[str, str]:
-        data = _load_json(self.index_path("manifests.json"), {})
-        return (
-            {str(key): str(value) for key, value in data.items()}
-            if isinstance(data, dict)
-            else {}
-        )
+    def read_manifest(self, directory: Path) -> dict:
+        return metadata.lookup(self.root, directory=directory)
 
     def manifest_for_paper_id(self, paper_id: str, *, allow_scan: bool = True, registered_only: bool = False) -> tuple[Path, dict] | None:
         from ...resources.directory.registrations import is_deleted
+        from ...resources.registry_store import get_registry_store
         from management_common.directory.cleanup_store import get_directory_cleanup_store
+        from management_common.instance.locations import located_path
         if is_deleted(paper_id):
             return None
         try:
             target = _validated_paper_id(paper_id)
         except ValueError:
             return None
-        from ...resources.registry_store import get_registry_store
-        from management_common.instance.locations import located_path
         registration = get_registry_store().get('paper', target)
         if registration is not None:
-            path = Path(located_path(registration['directories'][0]['path'])) / 'manifest.json'
-            if get_directory_cleanup_store().pending_at(path) or not path.is_file():
-                return None
+            path = Path(located_path(registration['directories'][0]['path']))
             manifest = self.read_manifest(path)
-            return (path, manifest) if _manifest_matches_paper_address(manifest, target) else None
-        if registered_only:
+        elif registered_only:
             return None
-        relative_manifest = str(self.manifest_map().get(target) or "").strip()
-        if relative_manifest:
-            indexed_manifest_path = self.root / relative_manifest
-            resolved_manifest = indexed_manifest_path.resolve(strict=False)
-            if not any(
-                resolved_manifest.is_relative_to(root.resolve(strict=False))
-                for root in (self.root, self.items_root)
-            ):
-                indexed_manifest_path = Path()
-            if indexed_manifest_path.is_file() and not get_directory_cleanup_store().pending_at(indexed_manifest_path):
-                manifest = self.read_manifest(indexed_manifest_path)
-                if _manifest_matches_paper_address(manifest, target):
-                    return indexed_manifest_path, manifest
-        if not allow_scan:
+        else:
+            manifest = metadata.lookup(self.root, identity=target)
+            if not manifest:
+                return None
+            path = Path(manifest['root'])
+        if not _manifest_matches_paper_address(manifest, target) or get_directory_cleanup_store().pending_at(path):
             return None
-        for indexed_manifest_path in self.manifest_paths():
-            manifest = self.read_manifest(indexed_manifest_path)
-            if _manifest_matches_paper_address(manifest, target):
-                return indexed_manifest_path, manifest
-        return None
+        return path, manifest
 
     def paper_dir_from_manifest(self, manifest: dict, manifest_path: Path | None = None) -> Path:
         from ...resources.registry_store import get_registry_store
@@ -244,7 +201,7 @@ class PaperStore:
         if root:
             return Path(root)
         if manifest_path:
-            return manifest_path.parent
+            return manifest_path
         return self.root
 
     def resolve_manifest_file(self, manifest: dict, key: str, manifest_path: Path | None = None) -> Path | None:
@@ -304,7 +261,6 @@ class PaperStore:
         # _clean_paper stamps the time of a write; a read keeps the manifest's own time.
         paper["updated_at"] = raw["updated_at"]
         paper["_store_root"] = str(paper_dir)
-        paper["_manifest_path"] = str(manifest_path or paper_dir / "manifest.json")
         paper["_files"] = files
         paper["_identifiers"] = manifest.get("identifiers") if isinstance(manifest.get("identifiers"), dict) else {}
         from ...resources.registry_store import get_registry_store
@@ -351,11 +307,6 @@ class PaperStore:
         base = self.items_root / year / f"{key}__{title_slug[:80]}"
         return base.with_name(base.name + '__' + str(paper['id']))
 
-    def fingerprint_map(self) -> dict:
-        path = self.index_path("fingerprints.json")
-        data = _load_json(path, {})
-        return data if isinstance(data, dict) else {}
-
     def fingerprints_for_payload(self, payload: dict) -> list[str]:
         identifiers = payload.get("identifiers") if isinstance(payload.get("identifiers"), dict) else {}
         text = "\n".join(str(payload.get(key) or "") for key in ("title", "pdf_path", "url", "source_url", "doi", "openalex"))
@@ -380,14 +331,12 @@ class PaperStore:
 
     def find_existing_id(self, payload: dict) -> str:
         from ...resources.registry_store import get_registry_store
-        fp_map = self.fingerprint_map()
-        for fp in self.fingerprints_for_payload(payload):
-            paper_id = str(fp_map.get(fp) or "").strip()
-            # An index can observe a published package before the owner commits.
-            # Content matching never turns that interrupted creation into an
-            # already held Paper or takes over an unregistered user package.
-            if paper_id and get_registry_store().get('paper', paper_id) is not None:
-                return paper_id
+        fingerprints = self.fingerprints_for_payload(payload)
+        candidates = metadata.matches(self.root, fingerprints)
+        for fp in fingerprints:
+            for paper_id, keys in candidates:
+                if fp in keys and get_registry_store().get("paper", paper_id) is not None:
+                    return paper_id
         return ""
 
     def manifest_from_paper(self, paper: dict, paper_dir: Path, existing: dict | None = None) -> dict:
@@ -414,8 +363,6 @@ class PaperStore:
             "pdf_text_clean": "text/pdf.clean.txt",
             "reviews_dir": "reviews",
             "notes_dir": "notes",
-            "refs": "refs/references.json",
-            "figures": "figures/figures.json",
             "figures_dir": "figures",
         })
         if (paper_dir / "paper.pdf").is_file():
@@ -460,18 +407,19 @@ class PaperStore:
                         if previous is None:
                             raise KeyError(paper['id'])
                         from management_common.instance.locations import located_path
-                        manifest_path = Path(located_path(previous['directories'][0]['path'])) / 'manifest.json'
+                        manifest_path = Path(located_path(previous['directories'][0]['path']))
                     else:
                         def initialize(index, stage):
-                            for subdir in ('text', 'reviews', 'notes', 'refs', 'figures', 'runs'):
+                            for subdir in ('text', 'reviews', 'notes', 'figures'):
                                 (stage / subdir).mkdir()
                             manifest = self.manifest_from_paper(paper, stage, existing=existing)
                             manifest['root'] = str(creation.paths[0])
-                            _write_json(stage / 'manifest.json', manifest)
+                            metadata.write("preparation", creation.paths[0], manifest)
                         creation.publish(initialize)
                         with directory_writer('paper') as writer, creation.registration(writer.connection):
                             register_owned('paper', paper['id'], creation.paths, connection=writer.connection)
-                        manifest_path = creation.paths[0] / 'manifest.json'
+                            metadata.publish(self.root, creation.paths[0], paper['id'], writer.connection)
+                        manifest_path = creation.paths[0]
                     self.ensure()
                     manifest = self.read_manifest(manifest_path)
                     if not manifest or manifest.get('paper_id') != paper['id']:
@@ -482,10 +430,10 @@ class PaperStore:
         register_owned('paper', paper['id'], [paper_dir], connection=connection, require_existing=True)
         self.ensure()
         paper_dir.mkdir(parents=True, exist_ok=True)
-        for subdir in ("text", "reviews", "notes", "refs", "figures", "runs"):
+        for subdir in ("text", "reviews", "notes", "figures"):
             (paper_dir / subdir).mkdir(parents=True, exist_ok=True)
         manifest = self.manifest_from_paper(paper, paper_dir, existing=existing)
-        _write_json(paper_dir / "manifest.json", manifest)
+        metadata.save_manifest(self.root, paper_dir, manifest, connection=connection, create=not self.read_manifest(paper_dir))
         return manifest
 
     def ingest_file(self, source: str, target: Path, *, retries: int = 3, retry_backoff_s: float = 2.0,
@@ -550,8 +498,7 @@ class PaperStore:
             manifest['relations'] = _merge_paper_relations(manifest.get('relations') or {}, paper)
             manifest['tags'] = _merge_project_tags(manifest.get('tags') or [], paper)
             manifest['source'] = {**(manifest.get('source') or {}), 'updated_at': _now()}
-            _write_json(path, manifest)
-            self.rebuild_fingerprint_index()
+            metadata.save_manifest(self.root, path, manifest, connection=writer.connection)
             return self.manifest_to_paper(manifest, path)
 
     def has_creation_operation(self, payload, actor, operation_id):
@@ -603,16 +550,16 @@ class PaperStore:
                 paper_dir, = creation.paths
                 with directory_writer('paper') as writer, creation.registration(writer.connection):
                     register_owned('paper', paper['id'], [paper_dir], connection=writer.connection)
+                    metadata.publish(self.root, paper_dir, paper['id'], writer.connection)
                     from management_portal import permission_system
                     permission_system.sync_resource({**paper, 'resource_id': paper['id']},
                                                     resource_type='paper', connection=writer.connection)
                     if on_registered:
                         on_registered(writer.connection, paper['id'], actor)
-            manifest = self.read_manifest(paper_dir / 'manifest.json')
+            manifest = self.read_manifest(paper_dir)
             if not manifest or manifest.get('paper_id') != paper['id']:
                 raise ValueError('Registered Paper manifest is missing or has a different identity')
-            self.rebuild_fingerprint_index()
-            return self.manifest_to_paper(manifest, paper_dir / 'manifest.json')
+            return self.manifest_to_paper(manifest, paper_dir)
 
     def _initialize_paper_package(self, paper, payload, paper_dir, target):
         paper = dict(paper)
@@ -635,11 +582,11 @@ class PaperStore:
             paper["pdf_path"] = str(paper_dir / "paper.pdf")
         if (paper_dir / "analysis.md").is_file():
             paper["analysis_path"] = str(paper_dir / "analysis.md")
-        for subdir in ('text', 'reviews', 'notes', 'refs', 'figures', 'runs'):
+        for subdir in ('text', 'reviews', 'notes', 'figures'):
             (paper_dir / subdir).mkdir()
         manifest = self.manifest_from_paper(paper, paper_dir)
         manifest['root'] = str(target)
-        _write_json(paper_dir / 'manifest.json', manifest)
+        metadata.write("preparation", target, manifest)
 
     def update_paper(self, paper_id: str, fields: dict) -> dict | None:
         found = self.manifest_for_paper_id(paper_id)
@@ -655,8 +602,7 @@ class PaperStore:
                 shutil.copy2(analysis, paper_dir / "analysis.md")
                 updated["analysis_path"] = str(paper_dir / "analysis.md")
         manifest = self.write_manifest(updated, paper_dir, existing=manifest)
-        self.rebuild_fingerprint_index()
-        return self.manifest_to_paper(manifest, paper_dir / "manifest.json")
+        return self.manifest_to_paper(manifest, paper_dir)
 
     def replace_project(self, project_id: str, new_project_id: str = "", *, write: bool = True) -> list[str]:
         """Point the papers related to ``project_id`` at ``new_project_id``, or unlink them when it is empty.
@@ -672,7 +618,7 @@ class PaperStore:
         changed: list[str] = []
         if not old or old == new:
             return changed
-        for path in sorted(self._manifest_candidates()):
+        for path in self.manifest_paths():
             manifest = self.read_manifest(path)
             relations = manifest.get("relations") if isinstance(manifest.get("relations"), dict) else {}
             projects = relations.get("projects") if isinstance(relations.get("projects"), list) else []
@@ -686,14 +632,14 @@ class PaperStore:
                         continue
                     item = {**item, "project_id": new}
                 kept.append(item)
-            changed.append(str(manifest.get("paper_id") or path.parent.name))
+            changed.append(str(manifest.get("paper_id") or path.name))
             if write:
                 manifest["relations"] = {**relations, "projects": kept}
                 manifest["source"] = {
                     **(manifest.get("source") if isinstance(manifest.get("source"), dict) else {}),
                     "updated_at": _now(),
                 }
-                _write_json(path, manifest)
+                metadata.save_manifest(self.root, path, manifest)
         return changed
 
     def delete_paper(self, paper_id: str, *, actor: str = '', projection_ids=()) -> dict | None:
@@ -704,9 +650,10 @@ class PaperStore:
         paper_dir = self.paper_dir_from_manifest(manifest, manifest_path)
         from ...resources.directory.registrations import unregister_owned
         from .reader_documents import reader_gate
-        with reader_gate(paper_id):
+        from ...resources.registry_store import get_registry_store
+        with reader_gate(paper_id), get_registry_store().database.transaction() as connection:
             result = unregister_owned('paper', paper_id, actor=actor, projection_ids=projection_ids)
-        self.rebuild_fingerprint_index()
+            metadata.remove(self.root, paper_dir, paper_id, connection)
         return {
             "paper_id": str(manifest.get("paper_id") or paper_id),
             "title": str(manifest.get("title") or ""),
@@ -714,32 +661,10 @@ class PaperStore:
             **result,
         }
 
-    def rebuild_fingerprint_index(self) -> dict[str, str]:
-        self.ensure()
-        fingerprints: dict[str, str] = {}
-        manifests: dict[str, str] = {}
-        for path in self.manifest_paths():
-            manifest = self.read_manifest(path)
-            if not manifest:
-                continue
-            paper_id = str(manifest.get("paper_id") or "").strip()
-            if not paper_id:
-                continue
-            manifests[paper_id] = path.relative_to(self.root).as_posix()
-            for fp in manifest.get("fingerprints") or []:
-                fingerprints[str(fp)] = paper_id
-        _write_json(self.index_path("fingerprints.json"), fingerprints)
-        _write_json(self.index_path("manifests.json"), manifests)
-        return fingerprints
-
     def paper_file(self, paper: dict, key: str) -> Path | None:
         root = str(paper.get("_store_root") or "").strip()
         files = paper.get("_files") if isinstance(paper.get("_files"), dict) else {}
         rel = str(files.get(key) or "").strip()
-        if root and key == "refs" and not rel:
-            rel = "refs/references.json"
-        if root and key == "figures" and not rel:
-            rel = "figures/figures.json"
         if root and key == "figures_dir" and not rel:
             rel = "figures"
         if root and key == "summary" and not rel:
@@ -833,23 +758,6 @@ def _update_paper_run_record(paper_id: str, job: dict) -> None:
         _write_paper_run_record(paper_id, merged)
 
 
-def _ensure_data_root() -> None:
-    DATA_ROOT.mkdir(parents=True, exist_ok=True)
-
-
-def _load_json(path: Path, default):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, type(default)) else default
-    except (OSError, ValueError):  # missing or unreadable file, or not JSON
-        return default
-
-
-def _write_json(path: Path, payload) -> None:
-    _ensure_data_root()
-    atomic_replace_json(path, payload, indent=2, sort_keys=False)
-
-
 def _safe_file_path(raw: str) -> Path | None:
     text = str(raw or "").strip()
     if not text or _is_url(text):
@@ -935,15 +843,13 @@ def _all_papers() -> list[dict]:
 
 
 def _refs_for_paper(paper: dict) -> list[dict]:
-    refs_path = _paper_store_file(paper, "refs")
-    refs = _load_json(refs_path, []) if refs_path else []
+    root = _paper_root(paper)
+    refs = metadata.read("refs", root, []) if root else []
     return [item for item in refs if isinstance(item, dict)] if isinstance(refs, list) else []
 
 
 def _paper_job_store_lock(path: Path):
-    return exclusive_file_lock(
-        path.with_suffix(path.suffix + ".lock")
-    )
+    return metadata.lock("figures", path)
 
 
 def _update_paper_fields(paper_id: str, fields: dict) -> dict:

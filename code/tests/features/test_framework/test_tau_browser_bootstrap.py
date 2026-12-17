@@ -763,6 +763,8 @@ def test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card(tmp_path, 
         assert len({row['wait_id'] for row in rows}) == 1
         samples = [row for row in rows if row['phase'] == 'sample']
         assert samples and all('runtime_candidates' in row for row in samples)
+        snapshots = [(row['scope_count'], row['runtime_candidates']) for row in samples]
+        assert all(left != right for left, right in zip(snapshots, snapshots[1:]))
         assert all(row['elapsed_ms'] >= 0 for row in rows)
 
 

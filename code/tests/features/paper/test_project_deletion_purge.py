@@ -3,6 +3,7 @@
 :module: spec.design-governance
 :design: decision_4aa13bc21e8e
 """
+from management_portal.features.paper import metadata
 from tests.support.directory_task_support import run_directory_tasks
 import json
 from types import SimpleNamespace
@@ -124,10 +125,10 @@ def test_paper_objects_survive_relation_removal(deletion, monkeypatch, tmp_path)
     from management_portal.features.paper import store as paper_store
     manifests = {}
     for name, projects in {'only': ['Example'], 'shared': ['Example', 'Other'], 'other': ['Other']}.items():
-        path = tmp_path / 'papers/items/2026' / name / 'manifest.json'
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({'paper_id': 'paper_' + name, 'relations': {
-            'projects': [{'project_id': item, 'relation': 'relevant'} for item in projects]}}))
+        path = tmp_path / 'papers/items/2026' / name
+        path.mkdir(parents=True)
+        metadata.save_manifest(tmp_path / 'papers', path, {'paper_id': 'paper_' + name, 'relations': {
+            'projects': [{'project_id': item, 'relation': 'relevant'} for item in projects]}}, create=True)
         manifests[name] = path
     papers = paper_store.PaperStore(tmp_path / 'papers')
     project_hooks(monkeypatch, lambda key: [
@@ -136,7 +137,7 @@ def test_paper_objects_survive_relation_removal(deletion, monkeypatch, tmp_path)
     finish_project_cleanup('Example', monkeypatch)
     result = isa.delete_project(inv)
     assert sorted(result['unlinked']['paper']) == ['paper_only', 'paper_shared']
-    assert {name: [item['project_id'] for item in json.loads(path.read_text())['relations']['projects']]
+    assert {name: [item['project_id'] for item in papers.read_manifest(path)['relations']['projects']]
             for name, path in manifests.items()} == {'only': [], 'shared': ['Other'], 'other': ['Other']}
 
 
@@ -165,12 +166,12 @@ def test_delete_project_reads_package_manifests_and_reports_inflight_attempt(tmp
     manifest = {'paper_id': 'paper_aaaaaaaaaaaa', 'relations': {'projects': [
         {'project_id': 'Example'}, {'project_id': 'Keep'}]}}
     original = json.dumps(manifest)
-    for directory in (package, attachment):
-        (directory / 'manifest.json').write_text(original)
+    metadata.save_manifest(papers.root, package, manifest, create=True)
+    (attachment / 'manifest.json').write_text(original)
 
     read_manifest = papers.read_manifest
     def observe(path):
-        assert path == package / 'manifest.json'
+        assert path == package
         receipt = effects.status_for_actor('Example', 'sample_admin')
         assert receipt['effects']['status'] == 'pending' and receipt['effects']['attempts'] == 1
         return read_manifest(path)
@@ -185,7 +186,7 @@ def test_delete_project_reads_package_manifests_and_reports_inflight_attempt(tmp
     assert receipt['deletion_id'] == result['deletion_id']
     assert receipt['effects']['status'] == 'complete', receipt['effects']
     assert receipt['effects']['completed']['relation:paper'] == [manifest['paper_id']]
-    assert read_manifest(package / 'manifest.json')['relations']['projects'] == [{'project_id': 'Keep'}]
+    assert read_manifest(package)['relations']['projects'] == [{'project_id': 'Keep'}]
     assert (attachment / 'manifest.json').read_text() == original
     queue = get_directory_cleanup_store()
     item, = queue.status(owner_id='Example')

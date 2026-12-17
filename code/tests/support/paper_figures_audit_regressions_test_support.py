@@ -1,4 +1,5 @@
 """Shared test fixtures for paper figures audit regressions."""
+from management_portal.features.paper import metadata
 
 import json
 import random
@@ -24,7 +25,7 @@ def extraction(tmp_path, monkeypatch):
     image = extracted / 'fig-001.png'
     with noisy_image() as content:
         content.save(image)
-    path = directory / 'figures.json'
+    path = tmp_path
     prior = {
         'figure_id': 'fig-001', 'paper_id': paper['id'], 'index': 1,
         'label': 'Figure 2', 'caption': 'Figure 2: A measured signal.', 'page': 1,
@@ -37,12 +38,11 @@ def extraction(tmp_path, monkeypatch):
         'generated': [{'generated_id': 'generated-existing', 'request': 'redraw Figure 2'}],
         'created_by': 'original-owner', 'created_at': 1,
     }
-    path.write_text(json.dumps([prior]))
+    metadata.write("figures", path, [prior])
     monkeypatch.setattr(paper_figures, '_paper_by_id', lambda identifier: paper)
     monkeypatch.setattr(paper_figure_jobs, '_paper_by_id', paper_figures._paper_by_id)
     monkeypatch.setattr(paper_figures, '_local_pdf_for_paper', lambda value: source)
     monkeypatch.setattr(paper_figures, '_figures_dir', lambda value: directory)
-    monkeypatch.setattr(paper_figures, '_figures_json_path', lambda value: path)
     monkeypatch.setattr(paper_figures, '_notify_paper_projection', lambda *args, **kwargs: None)
     captions = [{'number': '1', 'page': 1, 'caption': 'Figure 1: A different signal.'},
                 {'number': '2', 'page': 1, 'caption': prior['caption']}]

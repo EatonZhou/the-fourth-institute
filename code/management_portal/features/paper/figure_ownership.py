@@ -1,4 +1,4 @@
-"""Figure entry adapter: one file lock protects claim, metadata and publication."""
+"""Figure entry adapter: one database transaction protects claim, metadata and publication."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -21,7 +21,7 @@ class FigureAdapter:
 
     @contextmanager
     def locked(self):
-        from .figures import _load_figures, _write_figures, _figures_json_path
+        from .figures import _load_figures, _write_figures, _figure_owner, notify_figures
         from .store import LOCK, _paper_by_id, _paper_job_store_lock
         if self.paper_id in _documents.get():
             with paper_state_store.database().read() as connection:
@@ -30,7 +30,7 @@ class FigureAdapter:
         paper = _paper_by_id(self.paper_id)
         if not paper:
             raise KeyError("Paper not found")
-        with LOCK, _paper_job_store_lock(_figures_json_path(paper)):
+        with LOCK, _paper_job_store_lock(_figure_owner(paper)):
             token = _documents.set({**_documents.get(), self.paper_id: _load_figures(paper)})
             original = deepcopy(self.document)
             try:
@@ -39,6 +39,7 @@ class FigureAdapter:
                 if self.document != original:
                     with effect_guard():
                         _write_figures(paper, self.document)
+                        paper_state_store.database().database.after_commit(lambda: notify_figures(paper))
             finally:
                 _documents.reset(token)
 
@@ -83,10 +84,11 @@ def _figure_update(paper: dict):
         with ownership.fenced_write(adapter.identity):
             yield adapter.document
         return
-    path = records._figures_json_path(paper)
+    path = records._figure_owner(paper)
     if path is None:
         raise ValueError("Paper figure artifact location is missing")
     with LOCK, _paper_job_store_lock(path):
         figures = records._load_figures(paper)
         yield figures
         records._write_figures(paper, figures)
+        paper_state_store.database().database.after_commit(lambda: records.notify_figures(paper))

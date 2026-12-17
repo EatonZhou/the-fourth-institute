@@ -2,6 +2,7 @@
 :module: workflow.paper
 """
 from __future__ import annotations
+from management_portal.features.paper import metadata as paper_metadata
 from tests.support.directory_task_support import run_directory_tasks
 
 import json
@@ -126,8 +127,7 @@ def test_registration_draft_extracts_editable_metadata(
     draft_dir = store.root / "_incoming" / "registration-drafts" / upload_id
     draft_dir.mkdir(parents=True)
     (draft_dir / "paper.pdf").write_bytes(b"%PDF-1.7\nfixture")
-    (draft_dir / "draft.json").write_text(
-        json.dumps({
+    paper_metadata.write("draft", draft_dir, {
             "upload_id": upload_id,
             "filename": "fixture.pdf",
             "actor": "alice",
@@ -135,9 +135,7 @@ def test_registration_draft_extracts_editable_metadata(
             "created_at": 1,
             "updated_at": 1,
             "metadata": {},
-        }),
-        encoding="utf-8",
-    )
+        })
     ai_metadata = {
         "title": "Extracted Paper",
         "authors": "A. Author, B. Author",
@@ -194,8 +192,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
             retention = RetentionStore()
             retention.declare(draft_dir, category='unused_upload', owner_id=upload_id)
             (draft_dir / "paper.pdf").write_bytes(b"%PDF-1.7\nfixture paper")
-            (draft_dir / "draft.json").write_text(
-                json.dumps({
+            paper_metadata.write("draft", draft_dir, {
                     "upload_id": upload_id,
                     "filename": "fixture.pdf",
                     "actor": "alice",
@@ -211,9 +208,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
                         "tags": ["architecture"],
                         "doi": "10.1000/uploaded",
                     },
-                }),
-                encoding="utf-8",
-            )
+                })
             with (
                 mock.patch.object(paper_store, "PAPER_STORE", store),
                 mock.patch.object(paper_registration, "PAPER_STORE", paper_store.PAPER_STORE),
@@ -247,7 +242,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
             run_directory_tasks(retention.queue)
             assert not draft_dir.exists()
             manifest_path, manifest = store.manifest_for_paper_id(paper["id"])
-            assert (manifest_path.parent / manifest["files"]["pdf"]).read_bytes().startswith(
+            assert (manifest_path / manifest["files"]["pdf"]).read_bytes().startswith(
                 b"%PDF"
             )
             assert manifest["identifiers"].get("doi", "") == ("10.1000/uploaded" if author_value == "omitted" else "")
@@ -304,8 +299,7 @@ def test_identifier_metadata_is_preserved_while_model_enriches_classification(
     draft_dir = store.root / "_incoming" / "registration-drafts" / upload_id
     draft_dir.mkdir(parents=True)
     (draft_dir / "paper.pdf").write_bytes(b"%PDF-1.7\nfixture")
-    (draft_dir / "draft.json").write_text(
-        json.dumps({
+    paper_metadata.write("draft", draft_dir, {
             "upload_id": upload_id,
             "filename": "fixture.pdf",
             "actor": "alice",
@@ -313,9 +307,7 @@ def test_identifier_metadata_is_preserved_while_model_enriches_classification(
             "created_at": 1,
             "updated_at": 1,
             "metadata": {},
-        }),
-        encoding="utf-8",
-    )
+        })
     base = {
         "title": "Fallback title",
         "authors": "Fallback author",
@@ -451,6 +443,6 @@ def test_a_paper_is_related_only_to_registered_projects(tmp_path, isolated_porta
 
             # A relation written before the check is dropped by the next write.
             manifest["relations"]["projects"].append({"project_id": "ACLinkBoard", "relation": "relevant"})
-            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            paper_metadata.save_manifest(store.root, manifest_path, manifest)
             updated = store.update_paper(paper["id"], {"title": "Journal Paper (revised)"})
         assert updated["project_ids"] == ["AI员工"]

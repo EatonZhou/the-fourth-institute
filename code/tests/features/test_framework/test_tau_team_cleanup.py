@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 import pytest
+from management_portal.features.test_framework.storage import team_cleanup
 
 from management_portal.features.test_framework.records import RunRecords
 from management_portal.features.test_framework.runner_adapters import AdapterResult
@@ -114,7 +115,7 @@ def test_team_cleanup_recovers_exact_request_and_verifies_deletion(tmp_path, sub
             assert len(calls) == (1 if mode == "after_commit" else 2)
             assert all(request == calls[0] for request in calls)
             assert calls[0]["key"] == f"tau-cleanup:{RUN}:{MODULE}:team"
-            assert json.loads((root / "team-cleanup.json").read_text())["status"] == "complete"
+            assert team_cleanup(root)["status"] == "complete"
 
 
 def test_module_finalization_runs_on_all_exits_and_resumes_without_retesting(tmp_path, subtests):
@@ -128,7 +129,7 @@ def test_module_finalization_runs_on_all_exits_and_resumes_without_retesting(tmp
     for mode in ("passed", "failed", "exception", "cancelled", "cleanup_error", "cleanup_exception", "resume", "mixed"):
         with subtests.test(mode=mode):
             root = tmp_path / mode
-            records = RunRecords(root / "runs.json")
+            records = RunRecords(root)
             source = 'tests/features/test_framework/test_tau_team_cleanup.py'
             from management_portal.features.test_framework.catalog import ROOT
             selected = [{"case_id": "test_000000000009", "case_title": "回收流程", "module": MODULE,

@@ -5,7 +5,7 @@ created_by field to manufacture authentication or launch the standalone crawler.
 """
 from __future__ import annotations
 
-from .job_records import OwnershipLost, effect_guard
+from .job_records import OwnershipLost
 from contextlib import contextmanager
 from copy import deepcopy
 import json
@@ -124,14 +124,6 @@ def run(job_id: str, *, backend) -> None:
     if job.get("status") in {"done", "error", "cancelled"}:
         return
     require_job_input(job)
-    work_dir = backend.PAPER_COLLECTOR_WORK_ROOT / job_id
-    from management_common.directory.retention import RetentionStore
-    from management_common.database.time import instant
-    retention = RetentionStore()
-    retention.declare(work_dir, category='background', owner_id=job_id,
-                      created_at=instant(job['created_at']))
-    stdout_path, stderr_path = work_dir / "stdout.json", work_dir / "stderr.log"
-
     def cancelled() -> bool:
         latest = backend._paper_collection_job_by_id(job_id) or {}
         if not latest or latest.get("status") in {"cancelled"}:
@@ -149,7 +141,6 @@ def run(job_id: str, *, backend) -> None:
             backend._set_paper_collection_job(job_id, {"invocation": deepcopy(receipt)})
 
     try:
-        work_dir.mkdir(parents=True, exist_ok=True)
         binding = job.get("invocation") or {}
         if binding and (not binding.get("input_message_id") or binding.get("input_identity_status") == "unconfirmed"):
             raise RuntimeError("Collector input delivery is unconfirmed; inspect the original workflow; no resubmission")
@@ -160,7 +151,7 @@ def run(job_id: str, *, backend) -> None:
             backend._set_paper_collection_job(job_id, {"existing_paper_ids": job["existing_paper_ids"]})
         backend._set_paper_collection_job(job_id, {
             "status": "running", "step": "waiting for Paper Collector Resident", "progress": 30,
-            "stdout_path": str(stdout_path), "stderr_path": str(stderr_path), "error": "",
+            "error": "",
         })
         if binding:
             result = paper_projection.resume(
@@ -178,16 +169,11 @@ def run(job_id: str, *, backend) -> None:
                 metadata={"business_type": "paper_collector", "collector_job_id": job_id,
                           "conversation_index": False},
             )
-        raw = str(result.get("message") or "")
-        with effect_guard():
-            stdout_path.write_text(raw, encoding="utf-8")
         invocation = result.get("invocation") or {}
         if not invocation.get("input_message_id") or not invocation.get("reply_message_ids"):
             raise ValueError("Collector result lacks a confirmed Resident input and linked reply")
         remember(invocation)
-        # Resident results contain all associated progress and final messages.
-        # Keep that full transcript in stdout, but parse only the final verified
-        # agent reply; a progress JSON object must never serve as a commit receipt.
+        # Only the final linked reply can commit a collection.
         replies = result.get("messages") or []
         final_text = "\n".join(
             str(part.get("text") or "") for part in (replies[-1].get("content_parts") or [])
@@ -201,13 +187,11 @@ def run(job_id: str, *, backend) -> None:
         backend._set_paper_collection_job(job_id, {
             "status": "done", "step": "done", "progress": 100, "registered_count": registered,
             "results": results, "summary": str(parsed.get("summary") or ""), "error": "",
-            "result_path": str(stdout_path), "usage": deepcopy(result.get("usage") or {}),
+            "usage": deepcopy(result.get("usage") or {}),
         })
     except OwnershipLost:
         raise
     except Exception as exc:
-        with effect_guard():
-            stderr_path.write_text(str(exc), encoding="utf-8")
         if not cancelled():
             backend._set_paper_collection_job(job_id, {
                 "status": "error", "step": "error", "progress": 100, "error": str(exc)[-2000:],

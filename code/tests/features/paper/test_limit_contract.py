@@ -37,7 +37,7 @@ def test_paper_refresh_count_limits_do_not_treat_zero_as_all(
 
     monkeypatch.setattr(
         paper_ccf,
-        "CCF_REFRESH_REPORT_PATH",
+        "CCF_REFRESH_REPORT_KEY",
         tmp_path / "refresh-report.json",
     )
     monkeypatch.setattr(

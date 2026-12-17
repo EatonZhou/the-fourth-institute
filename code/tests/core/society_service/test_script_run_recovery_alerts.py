@@ -78,7 +78,7 @@ def test_cancelling_collected_unit_is_safe_only_when_stopped(monkeypatch, tmp_pa
     monkeypatch.setattr(service.process_runtime, 'run_process',
                         lambda *a, **k: SimpleNamespace(returncode=5, stderr='unit not loaded'))
     monkeypatch.setattr(jobs, 'job_state', lambda *a: 'stopped')
-    assert service._stop_run({'script_run_id': 'gone', 'unit': 'gone'}, tmp_path/'result.json')
+    assert service._stop_run({'script_run_id': 'gone', 'unit': 'gone'})
 
 
 def test_delayed_failure_cannot_reopen_recovered_episode():

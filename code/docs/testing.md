@@ -6,6 +6,50 @@ instance. The Test capability discovers core tests under `tests/core` and instal
 feature tests under `tests/features`. Explicit Case declarations and identity
 mappings live under `tests/cases`. Browser acceptance uses TAU.
 
+## Run storage and migration
+
+The Test feature owns the PostgreSQL schema `test_framework`. Dev and Release
+share concurrency limits and use separate run histories. Each deployment's
+TAU slots are keyed by test actor and module. An executor uses the selected
+instance database. Sandboxed tests still use disposable databases.
+
+Run state, invocation checkpoints, cleanup receipts and module assignments are
+committed in PostgreSQL. History reads the small summary from the run row.
+Expiry commits report removal and the directory cleanup request together.
+Keep the artifact tree for result streams, screenshots, browser observations
+and referenced evidence. Local browser leases and fixture ownership checks
+protect processes and files outside the database.
+
+Run the read-only preflight from the code root before stopping writers.
+
+```sh
+python3 -m management_portal.features.test_framework.tools.migrate_state check
+```
+
+Drain active Test runs on all deployments, then stop Test Web writers,
+executors and directory maintenance. Keep them stopped through verification
+and cleanup. Use the same instance selection for every step.
+
+```sh
+python3 -m management_portal.features.test_framework.tools.migrate_state apply --offline
+python3 -m management_portal.features.test_framework.tools.migrate_state check
+```
+
+Check that `active` is empty and `missing_before` is zero. The importer checks
+the contents of existing rows and rejects conflicts. While still offline,
+remove verified legacy state and empty locks, then check that
+`legacy_files` is zero before starting the new writers.
+
+```sh
+python3 -m management_portal.features.test_framework.tools.migrate_state cleanup --offline
+python3 -m management_portal.features.test_framework.tools.migrate_state check
+```
+
+If cleanup is interrupted, retry the cleanup command while writers remain
+stopped. Retain the existing instance backup until the new readers have
+verified history and assignments. After cutover, running older writers
+would create a separate history.
+
 ## Local regression
 
 Run from `code/` with the installation's Python environment and test dependencies:

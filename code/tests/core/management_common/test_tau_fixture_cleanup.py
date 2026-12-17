@@ -185,7 +185,8 @@ def test_cleanup_failure_receipt_is_not_complete(tmp_path, monkeypatch):
     monkeypatch.setattr(tau_fixtures, 'cleanup', lambda p: (_ for _ in ()).throw(RuntimeError('fixture remains')))
     with pytest.raises(RuntimeError, match='fixture remains'):
         object.__new__(TauAdapter).cleanup(run_dir=tmp_path, emit=lambda text: None)
-    receipt = json.loads((tmp_path / 'framework-helper-cleanup.json').read_text())
+    from management_portal.features.test_framework.storage import case_state
+    receipt = case_state(tmp_path)['cleanup']
     assert receipt['complete'] is False and receipt['error'] == 'fixture remains'
 
 

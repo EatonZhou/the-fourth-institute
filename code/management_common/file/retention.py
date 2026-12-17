@@ -10,8 +10,7 @@ from ..process.observation import process_identity, process_is_alive
 from ..lifetime_execution_lease import execution_lease
 
 
-CACHE_CAPACITIES = {'status': 32 * 1024**2, 'usage': 256 * 1024**2,
-                    'presentation': 512 * 1024**2, 'devices': 32 * 1024**2,
+CACHE_CAPACITIES = {'presentation': 512 * 1024**2, 'devices': 32 * 1024**2,
                     'article': 2 * 1024**3, 'paper_ccf': 512 * 1024**2,
                     'paper_text': 512 * 1024**2, 'paper_pdf': 2 * 1024**3}
 

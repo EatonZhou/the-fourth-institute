@@ -31,7 +31,7 @@ class Clock:
 
 
 @pytest.fixture
-def observed(monkeypatch, tmp_path):
+def observed(monkeypatch):
     clock = Clock()
     monkeypatch.setattr(usage_read_model, "collection_time", clock.read)
     monkeypatch.setattr(isa, "utc_now", lambda: NOW)
@@ -67,7 +67,7 @@ def observed(monkeypatch, tmp_path):
     account_read = Mock(return_value={"accounts": [{"provider": "codex", "account_id": "codex_one",
                                                     "usage": {"status": "ok", "daily_buckets": []}}]})
     monkeypatch.setattr(home.ExecutionService, "account_usage", account_read)
-    monkeypatch.setattr(home, "STATUS_CACHE_PATH", tmp_path / "status.json")
+    monkeypatch.setattr(home, "_USAGE", home.UsageSnapshots())
     return SimpleNamespace(observation=observation, clock=clock, roots=roots, authority=authority, rows=rows, add=add,
                            calls=calls, account_read=account_read)
 

@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from management_portal.features.paper import metadata
 from management_portal.features.paper.resource_index import PaperManifestAdapter, PaperReviewAdapter
 
 import json
@@ -356,17 +357,17 @@ def test_paper_change_keeps_the_manifest_time_and_the_store_path(tmp_path: Path)
     store, real_items = _symlinked_paper_store(tmp_path)
     package = real_items / "2026" / "example"
     package.mkdir(parents=True)
-    manifest_path = package / "manifest.json"
+    manifest_path = package
 
     def write_manifest(title: str, updated_at: int) -> None:
-        manifest_path.write_text(json.dumps({
+        metadata.save_manifest(store.root, store.items_root / "2026" / "example", {
             "paper_id": PAPER_ONE,
             "paper_key": PAPER_ONE,
             "title": title,
             "source": {"created_at": 100, "updated_at": updated_at},
             "files": {},
             "relations": {},
-        }), encoding="utf-8")
+        }, create=updated_at == 200)
 
     write_manifest("Example", 200)
     adapter = PaperManifestAdapter()
@@ -375,7 +376,7 @@ def test_paper_change_keeps_the_manifest_time_and_the_store_path(tmp_path: Path)
         write_manifest("Example edited", 300)
         changes = adapter.scan_changes([str(manifest_path)], [record], {})
 
-    store_path = store.items_root / "2026" / "example" / "manifest.json"
+    store_path = store.items_root / "2026" / "example"
     assert record["source"]["path"] == str(store_path)
     assert record["attributes"]["updated_at"] == 200
     assert changes is not None

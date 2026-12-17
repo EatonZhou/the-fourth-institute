@@ -29,13 +29,11 @@ def test_framework_state_belongs_to_the_selected_instance_and_deployment(instanc
     """运行记录与并发槽位在所选实例的 runtime 目录下，随部署分开，读取时不创建目录。"""
     expected = instance / 'runtime/test-framework/release'
     assert paths.state_root() == expected
-    assert paths.slot_root() == instance / 'runtime/test-slots'
     assert not (instance / 'runtime').exists()
     other = select_instance(monkeypatch, tmp_path / 'other', dev=True).root
     assert paths.state_root() == other / 'runtime/test-framework/dev'
     configure_runtime(web_deployment='release')
     assert paths.state_root() == other / 'runtime/test-framework/release'
-    assert paths.slot_root() == other / 'runtime/test-slots'
 
 
 def test_executor_database_file_is_the_instance_secret_and_only_a_command_path(instance, tmp_path, monkeypatch):
@@ -104,7 +102,7 @@ def test_local_sandbox_protects_instance_state_and_runs(instance, tmp_path, monk
     original = b'historical-run-artifacts'
     (framework / 'evidence').write_bytes(original)
     runner = local_runs.PytestGroup({}, [], root=tmp_path / 'source')
-    assert runner.protected_roots() == [framework, paths.slot_root()]
+    assert runner.protected_roots() == [framework]
     seen = []
     monkeypatch.setattr(isolation, 'credential_paths', lambda: [])
     monkeypatch.setattr(isolation, 'mask_args', lambda targets: seen.extend(targets) or [])

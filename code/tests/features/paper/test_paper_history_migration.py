@@ -47,9 +47,8 @@ def test_project_missing_keyword_once(monkeypatch, tmp_path):
     from psycopg.types.json import Jsonb
 
     pid = 'paper_111111111111'
-    src = tmp_path / 'items/2026/example/manifest.json'
-    src.parent.mkdir(parents=True)
-    src.write_text('{}')
+    src = tmp_path / 'items/2026/example'
+    src.mkdir(parents=True)
     monkeypatch.setattr(papers.PAPER_STORE, 'items_root', tmp_path / 'items')
     monkeypatch.setattr(papers.PAPER_STORE, 'manifest_to_paper',
                         lambda *_: {'id': pid, 'title': 'Synthesis', 'has_pdf': False,

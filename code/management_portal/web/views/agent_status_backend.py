@@ -15,7 +15,6 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from pathlib import Path
 from management_common.text_values import limited_text as _short_text, stripped_text
 PORTAL_ROOT = Path(__file__).resolve().parents[3]
 from management_common.instance.manifest import load
@@ -31,10 +30,13 @@ from ...execution.service import ExecutionService
 from ...execution.accounts.backends import home_rows
 from ...execution.accounts.resources import home_account_resources
 from ...society_service import get_society_service
-from ...runtime import status_cache_store; from ...execution.usage import token_usage_snapshot_cache, usage_read_model
+from ...runtime.status_cache_store import PublishedSnapshots
+from ...execution.usage import usage_read_model
+from ...execution.usage.token_usage_snapshot_cache import UsageSnapshots
 
 
-STATUS_CACHE_PATH = status_cache_store.default_path()
+_STATUS = PublishedSnapshots()
+_USAGE = UsageSnapshots()
 AUTO_REFRESH_MIN_SECONDS = int(os.getenv("AGENT_STATUS_AUTO_REFRESH_MIN_SECONDS", "1200"))
 AUTO_REFRESH_MAX_SECONDS = int(os.getenv("AGENT_STATUS_AUTO_REFRESH_MAX_SECONDS", "2400"))
 MANUAL_REFRESH_MIN_SECONDS = int(os.getenv("AGENT_STATUS_MANUAL_REFRESH_MIN_SECONDS", "300"))
@@ -54,7 +56,6 @@ DISK_TRIAGE_LARGE_DIR_BYTES = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_LARGE_DIR_
 DISK_TRIAGE_MAX_LARGE_DIRS = int(os.getenv("AGENT_STATUS_DISK_TRIAGE_MAX_LARGE_DIRS", "10"))
 RESIDENT_USAGE_REFRESH_SECONDS = int(os.getenv("AGENT_STATUS_RESIDENT_USAGE_REFRESH_SECONDS", "600"))
 MAX_PROVIDER_ERROR_CHARS = 180
-_CACHE_LOCK = threading.RLock()
 _REFRESHING_KEYS: dict[str, threading.Event] = {}
 _REFRESH_DONE: dict[str, threading.Event] = {}
 _MANUAL_REFRESH_KEYS: dict[str, threading.Event] = {}
@@ -105,18 +106,6 @@ def _now_ts() -> float:
     return time.time()
 
 
-def _read_status_cache() -> dict[str, Any]:
-    try:
-        payload = json.loads(STATUS_CACHE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # no cache yet, or a torn one
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def _write_status_cache(payload: dict[str, Any]) -> None:
-    status_cache_store.write(STATUS_CACHE_PATH, payload)
-
-
 def _jittered_auto_refresh_seconds() -> int:
     lower = max(60, AUTO_REFRESH_MIN_SECONDS)
     upper = max(lower, AUTO_REFRESH_MAX_SECONDS)
@@ -127,11 +116,10 @@ def _jittered_auto_refresh_seconds() -> int:
 
 def _cached_payload_state(key: str) -> tuple[dict[str, Any] | None, bool]:
     now = _now_ts()
-    cache = _read_status_cache()
-    entry = cache.get(key) if isinstance(cache.get(key), dict) else {}
+    entry = _STATUS.read(key)
     payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else None
     next_refresh_at = float(entry.get("next_refresh_at") or 0)
-    return (dict(payload) if payload else None), now >= next_refresh_at
+    return (deepcopy(payload) if payload else None), now >= next_refresh_at
 
 
 def _schedule_background_refresh(key: str, refresh_fn, *, on_done=None, queue_manual=False) -> threading.Event:
@@ -187,17 +175,18 @@ def _store_payload(
     summary_actor: str | None = None,
 ) -> dict[str, Any]:
     now = _now_ts()
-    stored = dict(payload)
+    stored = deepcopy(payload)
     stored["updated_at"] = stored.get("updated_at") or utc_now_iso()
     next_refresh_at = now + (refresh_after_seconds if refresh_after_seconds is not None else _jittered_auto_refresh_seconds())
-    with _CACHE_LOCK, status_cache_store.locked(STATUS_CACHE_PATH):
-        latest = status_cache_store.read(STATUS_CACHE_PATH)
-        entry = latest.get(key) if isinstance(latest.get(key), dict) else {}
-        previous = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+    previous = {}
+
+    def merge(entry):
+        nonlocal previous
+        previous = entry.get("payload") or {}
         if summary_actor is not None and "accounts" not in stored:
-            # Another Web process may have published a newer sample while we waited.
+            # Use the latest published sample even if collection started earlier.
             stored["accounts"] = _stale_accounts(previous.get("accounts") or [])
-        latest[key] = {
+        return {
             "payload": stored,
             "stored_at": now,
             "stored_at_iso": utc_now_iso(),
@@ -205,7 +194,8 @@ def _store_payload(
             "next_refresh_at_iso": datetime.fromtimestamp(next_refresh_at, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "last_forced_at": now if force else float(entry.get("last_forced_at") or 0),
         }
-        _write_status_cache(latest)
+
+    _STATUS.update(key, merge)
     if summary_actor is not None and (force or any(
         previous.get(field) != stored.get(field)
         for field in ("accounts", "refreshing", "accounts_error", "refresh_retry_after_seconds")
@@ -214,7 +204,7 @@ def _store_payload(
         from management_portal.notifications import publish_projection_change
         publish_projection_change("home_status", "accounts", actor=summary_actor, fields=["ready"])
         publish_projection_change("account_quota", "current", actor=summary_actor, fields=["ready"])
-    return stored
+    return deepcopy(stored)
 
 
 def _safe_error(exc: BaseException) -> str:
@@ -1383,7 +1373,7 @@ def _agent_status_summary_cache_key(actor: str) -> str:
 
 
 def _token_usage_cache_key(actor: str) -> str:
-    return f"token_usage:v13:{configuration().deployment}:{actor or 'anonymous'}"
+    return f"token_usage:v13:{configuration().deployment}:{actor}"
 
 
 def _build_token_usage_summary(actor: str) -> dict[str, Any]:
@@ -1491,7 +1481,7 @@ def _incomplete_usage_message(accounts: list[dict[str, Any]]) -> str:
 
 def _refresh_token_usage_summary(actor: str, *, force_refresh: bool) -> dict[str, Any]:
     cache_key = _token_usage_cache_key(actor)
-    entry = token_usage_snapshot_cache.read(STATUS_CACHE_PATH, cache_key)
+    entry = _USAGE.read(cache_key)
     previous = entry.get("payload") or {}
     error = ""
     try:
@@ -1520,18 +1510,18 @@ def _refresh_token_usage_summary(actor: str, *, force_refresh: bool) -> dict[str
         )
     now = _now_ts()
     fresh["updated_at"] = fresh.get("updated_at") or utc_now_iso()
-    token_usage_snapshot_cache.write(STATUS_CACHE_PATH, cache_key, {
+    published = _USAGE.publish(cache_key, {
         "payload": fresh,
         "next_refresh_at": now + (60 if error or fresh.get("status") == "partial" else max(60, RESIDENT_USAGE_REFRESH_SECONDS)),
         "last_forced_at": now if force_refresh else float(entry.get("last_forced_at") or 0),
     })
-    return token_usage_snapshot_cache.read(STATUS_CACHE_PATH, cache_key).get("payload") or fresh
+    return published["payload"]
 
 
 def get_token_usage_summary(actor: str = "", force_refresh: bool = False) -> dict[str, Any]:
     actor = str(actor or "")
     cache_key = _token_usage_cache_key(actor)
-    entry = token_usage_snapshot_cache.read(STATUS_CACHE_PATH, cache_key)
+    entry = _USAGE.read(cache_key)
     payload = entry.get("payload")
     stale = _now_ts() >= float(entry.get("next_refresh_at") or 0)
     retry_after = max(0, MANUAL_REFRESH_MIN_SECONDS - (_now_ts() - float(entry.get("last_forced_at") or 0)))
@@ -1544,7 +1534,7 @@ def get_token_usage_summary(actor: str = "", force_refresh: bool = False) -> dic
         )
     # Read after checking the worker, so a completed refresh never returns the old snapshot as settled.
     refreshing = _refresh_in_progress(cache_key)
-    payload = token_usage_snapshot_cache.read(STATUS_CACHE_PATH, cache_key).get("payload")
+    payload = _USAGE.read(cache_key).get("payload")
     return {
         **(payload or {"status": "loading", "snapshot_version": 0}),
         "actor": actor,

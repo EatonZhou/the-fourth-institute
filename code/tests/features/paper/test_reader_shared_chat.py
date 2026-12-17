@@ -4,6 +4,7 @@
 
 :feature: workbench
 """
+from management_portal.features.paper import metadata
 from tests.support.security_http_support import session_request
 import json
 import pytest
@@ -35,8 +36,8 @@ def test_shared_paper_identity_history_and_context(owners, monkeypatch, tmp_path
         (folder/'summary.md').write_text('Trusted summary excerpt')
         (folder/'analysis.md').write_text('Trusted analysis excerpt')
         (folder/'text.txt').write_text('Entire PDF text is a reference, not inline')
-        (folder/'manifest.json').write_text(json.dumps({'paper_id':pid,'title':'Single paper '+str(i),'authors':['Alice','Bob'],'venue':'Test Venue','year':2026,'abstract':'Trusted bounded material','files':{'pdf':'paper.pdf','analysis':'analysis.md','summary':'summary.md','pdf_text_clean':'text.txt'}}))
-        register_owned('paper',pid,[folder]);records.append(index._record_for_manifest(folder/'manifest.json'))
+        metadata.save_manifest(tmp_path, folder, {'paper_id':pid,'title':'Single paper '+str(i),'authors':['Alice','Bob'],'venue':'Test Venue','year':2026,'abstract':'Trusted bounded material','files':{'pdf':'paper.pdf','analysis':'analysis.md','summary':'summary.md','pdf_text_clean':'text.txt'}}, create=True)
+        register_owned('paper',pid,[folder]);records.append(index._record_for_manifest(folder))
     owners.index_store.publish_snapshot('paper',records,{})
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
     for pid in ('paper_0123456789ab','paper_abcdef012345'):

@@ -6,7 +6,6 @@ from typing import Any
 from management_portal.features.test_framework.service import TestFrameworkService
 from management_portal.features.test_framework.tau import TauConfig
 from management_portal.features.test_framework.registry import RunnerRegistry
-from management_portal.features.test_framework.tau_residents import TauResidentAssignments
 from management_portal.features.test_framework.paths import state_root
 
 
@@ -25,7 +24,6 @@ def service(*, refresh_runtime: bool = False) -> TestFrameworkService:
             _SERVICE = TestFrameworkService(
                 state_root=root,
                 registry=RunnerRegistry(tau_available=not tau_reason, tau_reason=tau_reason),
-                tau_residents=TauResidentAssignments(root / "tau-residents.json"),
             )
         elif refresh_runtime:
             # Dependencies and the test browser login may be provisioned after

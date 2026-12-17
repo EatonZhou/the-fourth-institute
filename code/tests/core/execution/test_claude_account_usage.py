@@ -213,10 +213,10 @@ def test_native_usage_allows_a_slow_cli_and_names_a_timeout(monkeypatch):
     assert not result["quota_refreshing"]
 
 
-def test_home_builds_execution_accounts_inside_summary_refresh(tmp_path, monkeypatch):
+def test_home_builds_execution_accounts_inside_summary_refresh(monkeypatch):
     """首页状态摘要刷新时读取执行账户额度，摘要快照按调用者隔离"""
     from management_portal.web.views import agent_status_backend as status
-    monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status_cache.json")
+    monkeypatch.setattr(status, "_STATUS", status.PublishedSnapshots())
     monkeypatch.setattr(status, "_REFRESHING_KEYS", {})
     monkeypatch.setattr(status, "get_gpu_device_status", lambda **_kwargs: {"status": "ok"})
     monkeypatch.setattr(status, "get_disk_resource_status", lambda **_kwargs: {"status": "ok"})
@@ -244,7 +244,7 @@ def test_home_builds_execution_accounts_inside_summary_refresh(tmp_path, monkeyp
     assert status._cached_payload_state(key)[0]["refreshing"]
 
 
-def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_read_fails(tmp_path, monkeypatch):
+def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_read_fails(monkeypatch):
     """Home 账号摘要每次读取当前读数，只在读取失败时标为过期
 
     每次读取摘要都取 ExecutionService 当前的账号结果，不设时限；读数放多久都不过期；读取失败时保留上次读数并把额度窗口和余额标为过期，下次读取成功后恢复。
@@ -253,7 +253,7 @@ def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_re
     :design: decision_4dea0db1f45a
     """
     from management_portal.web.views import agent_status_backend as status
-    monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status_cache.json")
+    monkeypatch.setattr(status, "_STATUS", status.PublishedSnapshots())
     monkeypatch.setattr(status, "_REFRESHING_KEYS", {})
     monkeypatch.setattr(status, "_REFRESH_DONE", {})
     client = mock.Mock()
@@ -286,17 +286,15 @@ def test_home_summary_reads_current_accounts_and_marks_them_stale_only_when_a_re
     client.accounts.side_effect = None
     assert "stale" not in refresh()["accounts"][0]["rate_limits"][0]
 
-def test_home_summary_reads_published_snapshot_while_other_writers_hold_locks(tmp_path, monkeypatch):
-    import json
+def test_home_summary_reads_published_snapshot_while_other_writers_hold_locks(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from management_portal.web.views import agent_status_backend as status
 
-    path = tmp_path / "status.json"
-    monkeypatch.setattr(status, "STATUS_CACHE_PATH", path)
+    monkeypatch.setattr(status, "_STATUS", status.PublishedSnapshots())
     key = status._agent_status_summary_cache_key("alice")
-    path.write_text(json.dumps({key: {"payload": {"accounts": [{"account_id": "one"}]}}}))
+    status._STATUS.update(key, lambda _: {"payload": {"accounts": [{"account_id": "one"}]}})
     monkeypatch.setattr(status, "_refresh_agent_status_summary", lambda *a, **kw: None)
-    with ThreadPoolExecutor(1) as pool, status._CACHE_LOCK:
+    with ThreadPoolExecutor(1) as pool, status._STATUS._lock:
         snapshot = pool.submit(status.get_agent_status_summary, "alice").result(timeout=1)
         assert snapshot["accounts"] == [{"account_id": "one"}]
         assert pool.submit(status.get_agent_status_summary, "bob").result(timeout=1)["status"] == "loading"

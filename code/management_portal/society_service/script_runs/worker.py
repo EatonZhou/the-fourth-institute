@@ -4,7 +4,6 @@ from management_common.clock import utc_now
 from management_common.tasks import store as task_store
 
 from datetime import datetime, timedelta
-import json
 import sys
 import time
 
@@ -17,12 +16,9 @@ def reconcile(identifier, payload):
     record = store.get(identifier)
     if not record or record["status"] in service.TERMINAL:
         return None
-    result_file = runtime.RUN_ROOT / identifier / "result.json"
     update = None
     age = time.time() - datetime.fromisoformat(record["started_at"]).timestamp()
-    if result_file.is_file():
-        update = json.loads(result_file.read_text(encoding="utf-8"))
-    elif record.get("cancel_requested"):
+    if record.get("cancel_requested"):
         service.cancel(identifier, record["caller_id"], lineage_id=record["lineage_id"])
         return None if store.get(identifier)["status"] in service.TERMINAL else observation_delay()
     elif age > 20:
@@ -32,9 +28,9 @@ def reconcile(identifier, payload):
         if sys.platform == "linux" and age > 90 and not record.get("unit"):
             observed = {**record, "unit": "portal-script-" + identifier}
         state = service.running_state(observed)
-        if result_file.is_file():
-            update = json.loads(result_file.read_text(encoding="utf-8"))
-        elif state == "stopped":
+        if state == "stopped":
+            if service.collect_previous_runner(record):
+                return None
             timeout = record.get("timeout_seconds")
             update = {
                 "status": "timed_out" if timeout is not None and age >= timeout else "lost",
@@ -51,11 +47,7 @@ def reconcile(identifier, payload):
                     task_store.record(c, tasks.RUN, identifier, match=match,
                                       values={"deadline_at": now + timedelta(days=1)}, touch=False)
     if update:
-        with store.edit(identifier) as row:
-            if row and row["status"] == "running":
-                row.update(
-                    json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else update
-                )
+        store.finish(identifier, update)
         return None
     return observation_delay()
 
@@ -64,10 +56,9 @@ def expire_run(identifier, payload, reason):
     if reconcile(identifier, payload) is None:
         return
     row = store.get(identifier)
-    result_file = runtime.RUN_ROOT / identifier / "result.json"
     if row and row.get("timeout_seconds") and service.running_state(row) == "running":
-        if service._stop_run(row, result_file) and (
-            result_file.is_file() or service.running_state(row) == "stopped"
+        if service._stop_run(row) and (
+            service._completed(row) or service.running_state(row) == "stopped"
         ):
             with store.edit(identifier) as saved:
                 if saved and saved["status"] == "running":
@@ -78,8 +69,6 @@ def expire_run(identifier, payload, reason):
                         "duration_seconds": time.time()
                         - datetime.fromisoformat(row["started_at"]).timestamp(),
                     }
-                    if result_file.is_file():
-                        result = json.loads(result_file.read_text(encoding="utf-8"))
                     saved.update(result)
             return
     # An unavailable manager cannot establish death. The scanner retries expiry;

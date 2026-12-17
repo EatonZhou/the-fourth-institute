@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 import copy
 import json
 from unittest import mock
@@ -70,7 +71,7 @@ def test_registered_selection_and_favorites_are_read_only_and_isolated(tmp_path,
         root = tmp_path / paper_id
         root.mkdir()
         roots[paper_id] = str(root)
-        (root / "manifest.json").write_text(json.dumps(manifest(paper_id)), encoding="utf-8")
+        metadata.save_manifest(store.root, root, manifest(paper_id), create=True)
     monkeypatch.setattr(paper_bibtex, "PAPER_STORE", store)
     monkeypatch.setattr('management_common.instance.locations.located_path', lambda path: path)
     monkeypatch.setattr('management_portal.resources.directory.registrations.is_deleted', lambda value: False)
@@ -81,7 +82,6 @@ def test_registered_selection_and_favorites_are_read_only_and_isolated(tmp_path,
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     with mock.patch("management_portal.resources.registry_store.get_registry_store") as registry, \
          mock.patch('management_common.directory.cleanup_store.get_directory_cleanup_store') as cleanup, \
-         mock.patch.object(store, "manifest_map", side_effect=AssertionError("legacy mapping")), \
          mock.patch.object(store, "manifest_paths", side_effect=AssertionError("scan")), \
          mock.patch.object(store, "write_manifest", side_effect=AssertionError("write")):
         registry.return_value.get.side_effect = lambda collection, identifier: (

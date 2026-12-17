@@ -1,6 +1,7 @@
 """
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 import json
 import pytest
 from management_portal.features.paper import provenance as p
@@ -49,10 +50,10 @@ def test_missing_reply_model_uses_original_scheduler_request(monkeypatch):
 def test_agent_authored_header_and_explicit_unknown_override(tmp_path, monkeypatch):
     path = tmp_path / "summary.md"
     path.write_text('---\ngenerated_by: resident_other\nreply_message_id: original\nmodel: obsolete\ngenerated_at: 123\n---\nExisting content')
-    path.with_suffix(".usage.json").write_text(json.dumps({"model": "未记录"}))
+    metadata.write("usage", path, {"model": "未记录"})
     monkeypatch.setattr(p, "_paper_store_file", lambda *a: path)
     artifact = p.read_artifact({}, "summary")
-    usage = artifact[4]
+    usage = artifact[3]
     assert usage["model"] == "未记录"
     assert usage["generation_source"]["resident_id"] == "resident_other"
     assert usage["generation_source"]["reply_message_id"] == "original"
@@ -86,9 +87,8 @@ def test_refresh_preserves_content_and_skips_repeat(tmp_path, monkeypatch, kind)
     path.write_text("Existing artifact; never regenerate me.")
     raw = path.read_bytes()
     usage = {"api_id": "kimi-api", "provider": "kimi", "model": "original", "account_id": "old-account", "total_tokens": 10}
-    sidecar = path.with_suffix(".usage.json")
-    sidecar.write_text(json.dumps(usage))
-    before = sidecar.read_bytes()
+    metadata.write("usage", path, usage)
+    before = p._usage_bytes(path)
     monkeypatch.setattr(p, "_all_papers", lambda: [{"id": "paper_test"}])
     monkeypatch.setattr(p, "_paper_by_id", lambda pid: {"id": pid})
     monkeypatch.setattr(p, "_paper_store_file", lambda *a: path)
@@ -96,4 +96,4 @@ def test_refresh_preserves_content_and_skips_repeat(tmp_path, monkeypatch, kind)
     result = p.refresh({"paper_id": "paper_test", "kind": kind, "apply": True,
         "expected_sha256": p.digest(raw), "expected_usage_sha256": p.digest(before)}, "caller")
     assert result["status"] == "complete" and not result["applied"]
-    assert path.read_bytes() == raw and sidecar.read_bytes() == before
+    assert path.read_bytes() == raw and p._usage_bytes(path) == before

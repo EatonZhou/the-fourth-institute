@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from management_portal.features.paper import metadata as paper_metadata
 import copy
 import hashlib
 import json
@@ -268,7 +269,7 @@ def test_paper_writer_new_manifest_and_legacy_fingerprints(tmp_path, monkeypatch
     root = store.items_root / "2026" / "synthetic"
     manifest = store.write_manifest(paper, root)
     assert manifest["schema"] == "tfi.paper"
-    assert store.read_manifest(root / "manifest.json") == manifest
+    assert store.read_manifest(root) == manifest
     legacy = {**manifest, "schema": "archive.paper.v1"}
     legacy_path = root / "legacy.json"
     legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
@@ -277,10 +278,7 @@ def test_paper_writer_new_manifest_and_legacy_fingerprints(tmp_path, monkeypatch
     new_fingerprints = store.fingerprints_for_payload(manifest)
     assert old_fingerprints == new_fingerprints
     assert "doi:10.0000/synthetic" in old_fingerprints
-    store.index_path("fingerprints.json").write_text(
-        json.dumps({key: paper["id"] for key in old_fingerprints}), encoding="utf-8")
-    monkeypatch.setattr(paper_store, "_write_json", _prw_forbid_write)
-    assert store.read_manifest(legacy_path) == legacy
+    assert not store.read_manifest(legacy_path)
     assert store.find_existing_id(legacy) == store.find_existing_id(manifest) == paper["id"]
     assert _prw_file_state(legacy_path) == before
 
@@ -355,8 +353,9 @@ def test_paper_writer_figure_prompt_commit_and_content_digest(tmp_path, monkeypa
 
     paper = {"id": "paper_0123456789ab", "title": "Synthetic figure paper"}
     figure = {"figure_id": "fig-001"}
-    metadata = tmp_path / "figures.json"
-    metadata.write_text(json.dumps([figure]))
+    metadata = tmp_path
+    paper["_store_root"] = str(tmp_path)
+    paper_metadata.write("figures", metadata, [figure])
     image_path = tmp_path / "synthetic.png"
     image_path.write_bytes(b"fixture bytes; resident boundary is isolated")
     content = "解释正文 with original bytes"
@@ -376,7 +375,6 @@ def test_paper_writer_figure_prompt_commit_and_content_digest(tmp_path, monkeypa
     monkeypatch.setattr(paper_figure_jobs, "_paper_by_id", lambda paper_id: paper)
     monkeypatch.setattr(paper_store, "_paper_by_id", lambda paper_id: paper)
     monkeypatch.setattr(paper_figures, "_paper_by_id", lambda paper_id: paper)
-    monkeypatch.setattr(paper_figures, "_figures_json_path", lambda value: metadata)
     monkeypatch.setattr(paper_figures, "_notify_paper_projection", lambda *args, **kwargs: None)
     original_image = _prw_file_state(image_path)
     queued = paper_figure_jobs.start_figure_explanation(
@@ -393,7 +391,7 @@ def test_paper_writer_figure_prompt_commit_and_content_digest(tmp_path, monkeypa
         assert tasks.finish(conn, attempt)
     with db.read() as conn:
         assert tasks.read_task(conn, "paper-figure", task_id)["state"] == "succeeded"
-    figure = json.loads(metadata.read_text())[0]
+    figure = paper_metadata.read("figures", metadata)[0]
     assert '"schema": "tfi.paper.figure-explanation.result"' in prompts[0]
     assert _prw_file_state(image_path) == original_image
     commit = figure["explanation_commit"]

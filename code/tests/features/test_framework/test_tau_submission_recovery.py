@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from management_portal.features.test_framework.storage import case_state, save_case
 
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service.resident.handoff import ResidentInputTerminated
@@ -50,10 +51,10 @@ def test_cleanup_rechecks_original_input_after_explicit_requeue(tmp_path, monkey
     """旧终态检查点不能允许清理已正式放回队列的同一输入。"""
     from management_portal.hatg import isa_client
     resident_id, message_id = 'resident_0123456789ab', 'msg_original'
-    (tmp_path / 'tau-invocation.json').write_text(json.dumps({
+    save_case(tmp_path, checkpoint={
         'schema': 'tfi.tau-invocation-checkpoint', 'safe_to_cleanup': True,
         'handle': {'resident_id': resident_id, 'message_id': message_id},
-    }))
+    })
     def call(actor, instruction, arguments):
         assert actor == runner_adapters.TAU_ACTOR
         assert instruction == 'GetInputState'
@@ -66,10 +67,10 @@ def test_cleanup_rechecks_original_input_after_explicit_requeue(tmp_path, monkey
 def test_cleanup_retains_resources_if_current_input_cannot_be_read(tmp_path, monkeypatch):
     """正式终态读取失败时保留资源，不沿用旧的safe标志。"""
     from management_portal.hatg import isa_client
-    (tmp_path / 'tau-invocation.json').write_text(json.dumps({
+    save_case(tmp_path, checkpoint={
         'schema': 'tfi.tau-invocation-checkpoint', 'safe_to_cleanup': True,
         'handle': {'resident_id': 'resident_0123456789ab', 'message_id': 'msg_original'},
-    }))
+    })
     def unavailable(*args, **kwargs):
         raise InstructionError('instruction.owner_unavailable', 'temporary restart')
     monkeypatch.setattr(isa_client, 'call', unavailable)
@@ -133,7 +134,7 @@ def test_unresolved_submission_preserves_helpers_and_checkpoint(tmp_path, config
                         lambda _: pytest.fail("unresolved work still owns its browser"))
     with pytest.raises(RuntimeError, match="尚未确认终止"):
         adapter.cleanup(run_dir=tmp_path / "evidence", emit=lambda _: None)
-    state = json.loads((tmp_path / "evidence" / "tau-invocation.json").read_text())
+    state = case_state(tmp_path / "evidence")["checkpoint"]
     assert state["handle"]["request_id"] == PENDING["request_id"]
     assert state["safe_to_cleanup"] is False
 
@@ -266,12 +267,13 @@ def test_proven_unaccepted_request_ends_without_send_or_cancel(tmp_path, config,
     assert adapter.cleanup_ready(run_dir=tmp_path / "evidence") is (kind != "incomplete_rejection")
     if kind == "delivery_rejected":
         proof = outcome.details["conversation"]
+        assert proof == rejection
         assert proof["instruction_id"] == "inst_lin_original"
         assert proof["submission_failure_instruction_id"] == "inst_lin_child"
         assert proof["submission_failure_code"] == "instruction.forbidden"
         assert proof["submission_failure_commit_state"] == "not_committed"
         assert not proof.get("message_id")
-        state = json.loads((tmp_path / "evidence" / "tau-invocation.json").read_text())
+        state = case_state(tmp_path / "evidence")["checkpoint"]
         assert state["handle"] == rejection and state["safe_to_cleanup"]
 
 
@@ -282,7 +284,6 @@ def test_settle_one_rejected_workflow_delivery(tmp_path, monkeypatch, scenario):
     from management_portal.features.test_framework import slots, web
     from management_portal.features.test_framework.service import TestFrameworkService
 
-    monkeypatch.setattr(slots, "slot_root", lambda: tmp_path / "slots")
     service = TestFrameworkService(state_root=tmp_path, launch=lambda _: pytest.fail("no launch"))
     monkeypatch.setattr(web.test_framework_api, "service", lambda: service)
     records = service.records
@@ -302,12 +303,10 @@ def test_settle_one_rejected_workflow_delivery(tmp_path, monkeypatch, scenario):
                          "current_case_id": PLANNED["case_id"], "case_started_at_epoch": 123,
                          "active_invocation": handle})
     records.update_group(run_id, other_id, {"status": "running", "active_invocation": {"request_id": "other"}})
-    path = (tmp_path / "run-artifacts" / run_id / "module-platform.core" / PLANNED["case_id"]
-            / "tau-invocation.json")
-    path.parent.mkdir(parents=True)
+    directory = tmp_path / "run-artifacts" / run_id / "module-platform.core" / PLANNED["case_id"]
+    directory.mkdir(parents=True)
     snap = {**handle, "effect_id": "wrong"} if scenario == "snapshot_drift" else handle
-    path.write_text(json.dumps({"schema": "arbitrary-checkpoint-label",
-                                "safe_to_cleanup": False, "handle": snap}))
+    save_case(directory, checkpoint={"safe_to_cleanup": False, "handle": snap})
     seen = []
 
     def resolve(*, actor, handle):
@@ -358,12 +357,12 @@ def test_settle_one_rejected_workflow_delivery(tmp_path, monkeypatch, scenario):
         # overwrite its terminal state or start the next planned case.
         executor = TauCampaignExecutor(records, tmp_path / "run-artifacts", object())
         assert executor._execute_group_with_slot(run_id, plan["execution"]["groups"][0],
-                                                 plan["selected"], path.parent, "requester") == (
+                                                 plan["selected"], directory, "requester") == (
             "error", "original observation error",
         )
         assert records.get(run_id)["results"] == after["results"]
-    assert json.loads(path.read_text())["handle"] == snap
-    assert not json.loads(path.read_text())["safe_to_cleanup"]
+    assert case_state(directory)["checkpoint"]["handle"] == snap
+    assert not case_state(directory)["checkpoint"]["safe_to_cleanup"]
     if scenario != "proven":
         assert records.get(run_id) == before
 
@@ -374,7 +373,7 @@ def test_campaign_finishes_malformed_report_and_reports_unstarted_cancellation(t
     plan = {"executable": True, "campaign": "tau", "selected": [PLANNED], "execution": {"groups": [{
         "group_id": "module:platform.core", "module_id": "platform.core", "runner": "tau",
         "item_indexes": [0], "continue_on_failure": True}]}}
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     run_id = records.create(plan, "requester")["run_id"]
 
     def invoke(**kwargs):
@@ -419,7 +418,7 @@ def test_pre_submission_lifecycle_rejection_does_not_create_unknown_input(tmp_pa
     assert outcome.status == "unsupported"
     assert "unfinished resource lifecycle" in outcome.details["summary"]
     assert persisted == []
-    checkpoint = json.loads((tmp_path / "evidence" / "tau-invocation.json").read_text())
+    checkpoint = case_state(tmp_path / "evidence")["checkpoint"]
     assert checkpoint["handle"]["submission_state"] == "not_submitted"
     assert adapter.cleanup_ready(run_dir=tmp_path / "evidence")
 
@@ -432,7 +431,7 @@ def test_campaign_preserves_unresolved_work_and_recovers_without_retrigger(tmp_p
             "selected": [PLANNED], "execution": {"mode": "parallel-modules", "groups": [{
                 "group_id": "module:platform.core", "module_id": "platform.core", "runner": "tau",
                 "item_indexes": [0], "continue_on_failure": True}]}}
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     run_id = records.create(plan, "requester")["run_id"]
     sent, cleaned, finalized = [], [], []
 
@@ -565,7 +564,7 @@ def test_campaign_process_exit_recovers_through_real_invocation_resolver(tmp_pat
             "selected": [PLANNED], "execution": {"mode": "parallel-modules", "groups": [{
                 "group_id": "module:platform.core", "module_id": "platform.core", "runner": "tau",
                 "item_indexes": [0], "continue_on_failure": True}]}}
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     run_id = records.create(plan, "requester")["run_id"]
     executor = TauCampaignExecutor(records, tmp_path / "artifacts", adapter)
     with pytest.raises(SystemExit):

@@ -76,6 +76,19 @@ def _record_table(kind):
 
 DDL = "".join(_record_table(kind) for kind in KINDS) + """
 
+CREATE TABLE IF NOT EXISTS manifests (
+    library TEXT NOT NULL, location TEXT UNIQUE NOT NULL, paper_id TEXT NOT NULL,
+    document JSONB NOT NULL CHECK (document->>'paper_id' = paper_id),
+    PRIMARY KEY(library,paper_id)
+);
+CREATE INDEX IF NOT EXISTS manifests_fingerprints ON manifests USING gin ((document->'fingerprints'));
+CREATE TABLE IF NOT EXISTS package_metadata (
+    kind TEXT NOT NULL, location TEXT NOT NULL, document JSONB NOT NULL,
+    PRIMARY KEY(kind,location)
+);
+CREATE TABLE IF NOT EXISTS catalog_cache (
+    location TEXT PRIMARY KEY, document JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS curated_venues (
     dblp_conf_key TEXT PRIMARY KEY,
     position BIGSERIAL NOT NULL,

@@ -273,7 +273,8 @@ def test_orphan_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     monkeypatch.setattr(tau_fixtures, '_release_resource',
                         lambda *args: pytest.fail(f'WALL key reached generic owner: {args}'))
     historical = b'{"complete":false,"error":"old fixture"}\n'
-    (case / 'framework-helper-cleanup.json').write_bytes(historical)
+    from management_portal.features.test_framework.storage import save_case, case_state
+    save_case(case, cleanup=json.loads(historical))
     assert http.retry_tau_team_cleanup(None, None, 'wrong')[0] == 403
     assert finish_run(run)['status'] == 'error'
     with pytest.raises(ValueError, match='orphaned_project_id'):
@@ -292,7 +293,7 @@ def test_orphan_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     code, recovery = http.retry_tau_team_cleanup(None, None, 'scheduler')
     assert code == 200, recovery
     assert http.retry_tau_team_cleanup(None, None, 'scheduler') == (code, recovery)
-    assert (case / 'framework-helper-cleanup.before-recovery.json').read_bytes() == historical
+    assert case_state(case)['original_cleanup'] == json.loads(historical)
     assert records.get(run)['results'][0]['status'] == 'error'
     proof, = recovery['receipt']['fixtures']['wall_unregister_receipts']
     assert proof['authority'] == 'orphan_shared_admin' and proof['actor'] == 'admin'
@@ -302,10 +303,9 @@ def test_orphan_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     assert not content.exists() and not (case / 'wall-registration.json').exists()
     # The original report is immutable. A completed recovery can retrieve
     # the owner's proof even if the report saved no per-WALL attachment.
-    receipt = case / 'framework-helper-cleanup.json'
-    archived = json.loads(receipt.read_bytes())
+    archived = case_state(case)['cleanup']
     archived['fixtures'].pop('wall_unregister_receipts')
-    receipt.write_text(json.dumps(archived))
+    save_case(case, cleanup=archived)
     code, retried = http.retry_tau_team_cleanup(None, None, 'scheduler')
     assert code == 200 and retried['wall_unregister_receipts'] == [proof]
-    assert json.loads(receipt.read_bytes()) == archived
+    assert case_state(case)['cleanup'] == archived

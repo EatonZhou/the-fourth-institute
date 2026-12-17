@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 from tests.support.paper_figures_audit_regressions_test_support import extraction, noisy_image
 import json
 import threading
@@ -40,7 +41,7 @@ def test_paper_root_resolves_symlinked_items_directory(tmp_path):
 def test_failed_extraction_keeps_previous_manifest_and_image(extraction, monkeypatch, stage):
     """插图提取任一阶段失败保留原清单与图片"""
     x = extraction
-    old_json, old_image = x.path.read_bytes(), x.image.read_bytes()
+    old_json, old_image = metadata.read("figures", x.path), x.image.read_bytes()
 
     def fail(*args, **kwargs):
         raise RuntimeError('injected extraction failure')
@@ -54,10 +55,10 @@ def test_failed_extraction_keeps_previous_manifest_and_image(extraction, monkeyp
             return page.copy()
         monkeypatch.setattr(paper_figures, '_crop_figure_above_caption', crop)
     else:
-        monkeypatch.setattr(paper_figures, '_write_json', fail)
+        monkeypatch.setattr(paper_figures, '_write_figures', fail)
     with pytest.raises(RuntimeError, match='injected extraction failure'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    assert x.path.read_bytes() == old_json
+    assert metadata.read("figures", x.path) == old_json
     assert x.image.is_file() and x.image.read_bytes() == old_image
 
 
@@ -75,7 +76,7 @@ def test_new_preceding_figure_does_not_steal_identity_or_attached_artifacts(extr
                   'explanation_usage', 'created_by', 'created_at'):
         assert same[field] == x.prior[field]
     assert same['generated'][0]['generated_id'] == 'generated-existing'
-    for item in json.loads(x.path.read_text()):
+    for item in metadata.read("figures", x.path):
         assert (x.root / item['image_rel_path']).is_file()
 
 
@@ -92,14 +93,14 @@ def test_concurrent_explanation_completion_is_preserved_at_commit(extraction, mo
     """插图提取提交保留并发完成的解释"""
     x = extraction
     def crop(page, caption):
-        current = json.loads(x.path.read_text())
+        current = metadata.read("figures", x.path)
         current[0]['explanation'] = 'Completed while extracting.'
         current[0]['explanation_status'] = 'done'
-        x.path.write_text(json.dumps(current))
+        metadata.write("figures", x.path, current)
         return page.copy()
     monkeypatch.setattr(paper_figures, '_crop_figure_above_caption', crop)
     paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    stored = {f['label']: f for f in json.loads(x.path.read_text())}
+    stored = {f['label']: f for f in metadata.read("figures", x.path)}
     assert stored['Figure 2']['explanation'] == 'Completed while extracting.'
 
 
@@ -127,10 +128,10 @@ def test_pdfimages_failure_is_error_and_preserves_previous_assets(extraction, mo
     monkeypatch.setattr(paper_figure_extraction, '_pdfimages_pages', lambda path: [])
     monkeypatch.setattr(paper_figure_extraction.process_runtime, 'run_process', lambda *a, **kw: SimpleNamespace(
         returncode=1, stdout='', stderr='PDF image extraction failed'))
-    before = x.path.read_bytes(), x.image.read_bytes()
+    before = metadata.read("figures", x.path), x.image.read_bytes()
     with pytest.raises(RuntimeError, match='PDF image extraction failed'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    assert (x.path.read_bytes(), x.image.read_bytes()) == before
+    assert (metadata.read("figures", x.path), x.image.read_bytes()) == before
 
 
 def test_post_commit_notification_error_keeps_published_images(extraction, monkeypatch):
@@ -141,7 +142,7 @@ def test_post_commit_notification_error_keeps_published_images(extraction, monke
     monkeypatch.setattr(paper_figures, '_notify_paper_projection', fail)
     result = paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
     assert result['count'] == 2
-    for item in json.loads(x.path.read_text()):
+    for item in metadata.read("figures", x.path):
         assert (x.root / item['image_rel_path']).is_file()
 
 
@@ -149,12 +150,12 @@ def test_repeated_extract_preserves_ids_and_reclaims_only_obsolete_files(extract
     """重复提取保留图标识且仅回收未被引用的旧文件"""
     x = extraction
     paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    first = json.loads(x.path.read_text())
+    first = metadata.read("figures", x.path)
     attached = x.root / first[0]['image_rel_path']
     first[1]['generated'][0]['image_rel_path'] = str(attached.relative_to(x.root))
-    x.path.write_text(json.dumps(first))
+    metadata.write("figures", x.path, first)
     paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    second = json.loads(x.path.read_text())
+    second = metadata.read("figures", x.path)
     assert [f['figure_id'] for f in first] == [f['figure_id'] for f in second]
     assert attached.is_file()  # now referenced by a generated image
     assert not (x.root / first[1]['image_rel_path']).exists()
@@ -164,14 +165,14 @@ def test_repeated_extract_preserves_ids_and_reclaims_only_obsolete_files(extract
 def test_changed_pdf_cannot_publish_stale_extraction(extraction, monkeypatch):
     """提取过程中 PDF 内容变化会阻止旧结果发布"""
     x = extraction
-    before = x.path.read_bytes(), x.image.read_bytes()
+    before = metadata.read("figures", x.path), x.image.read_bytes()
     def crop(page, caption):
         (x.root / 'paper.pdf').write_bytes(b'%PDF-new-source-different-size')
         return page.copy()
     monkeypatch.setattr(paper_figures, '_crop_figure_above_caption', crop)
     with pytest.raises(RuntimeError, match='PDF changed'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    assert (x.path.read_bytes(), x.image.read_bytes()) == before
+    assert (metadata.read("figures", x.path), x.image.read_bytes()) == before
 
 
 def test_extractions_are_serialized_without_blocking_annotation_commit(extraction, monkeypatch):
@@ -197,7 +198,7 @@ def test_extractions_are_serialized_without_blocking_annotation_commit(extractio
             release.set()
         first.result(timeout=5)
         second.result(timeout=5)
-    stored = {f['label']: f for f in json.loads(x.path.read_text())}
+    stored = {f['label']: f for f in metadata.read("figures", x.path)}
     assert stored['Figure 2']['explanation'] == 'parallel annotation'
     assert len({f['figure_id'] for f in stored.values()}) == 2
 
@@ -206,7 +207,7 @@ def test_ambiguous_old_identity_is_not_guessed(extraction):
     """旧图身份存在歧义时分配新标识且不继承解释"""
     x = extraction
     duplicate = {**x.prior, 'figure_id': 'fig-002', 'explanation': 'different annotation'}
-    x.path.write_text(json.dumps([x.prior, duplicate]))
+    metadata.write("figures", x.path, [x.prior, duplicate])
     item = next(f for f in paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')['figures'] if f['label'] == 'Figure 2')
     assert item['figure_id'] not in {'fig-001', 'fig-002'}
     assert not item['explanation']
@@ -226,10 +227,10 @@ def test_embedded_identity_uses_pixels_when_source_order_changes(extraction, mon
         return SimpleNamespace(returncode=0, stdout='', stderr='')
     monkeypatch.setattr(paper_figure_extraction.process_runtime, 'run_process', images)
     paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    stored = json.loads(x.path.read_text())
+    stored = metadata.read("figures", x.path)
     stored[0]['explanation'] = 'First pixels'; stable_id = stored[0]['figure_id']
     stored[0]['caption'] = 'Manually annotated image'
-    x.path.write_text(json.dumps(stored))
+    metadata.write("figures", x.path, stored)
     seeds.reverse()
     result = paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')['figures']
     assert result[1]['figure_id'] == stable_id and result[1]['explanation'] == 'First pixels'
@@ -281,27 +282,27 @@ def test_empty_extraction_never_recycles_removed_figure_identity(extraction, mon
     assert new['figure_id'] != x.prior['figure_id'] and new['index'] == 1
     with pytest.raises(KeyError, match='figure not found'):
         paper_figure_jobs._set_figure_fields(x.paper['id'], x.prior['figure_id'], {'explanation': 'late old completion'})
-    assert not json.loads(x.path.read_text())[0]['explanation']
+    assert not metadata.read("figures", x.path)[0]['explanation']
 
 
 def test_uncertain_confirmation_keeps_images_after_metadata_commit(extraction, monkeypatch):
     """元数据提交后无法确认结果时保留新旧图片"""
     x = extraction
-    read_text = Path.read_text
+    read_text = metadata.read
     notification_failed = False
     def notify(*args, **kwargs):
         nonlocal notification_failed
         notification_failed = True
         raise RuntimeError('notify after commit failed')
-    def read(path, *args, **kwargs):
+    def read(kind, path, *args, **kwargs):
         if path == x.path and notification_failed:
             raise OSError('commit confirmation unavailable')
-        return read_text(path, *args, **kwargs)
+        return read_text(kind, path, *args, **kwargs)
     monkeypatch.setattr(paper_figures, '_notify_paper_projection', notify)
-    monkeypatch.setattr(Path, 'read_text', read)
+    monkeypatch.setattr(metadata, 'read', read)
     with pytest.raises(OSError, match='commit confirmation unavailable'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    persisted = json.loads(read_text(x.path))
+    persisted = read_text("figures", x.path)
     assert len(persisted) == 2
     assert all((x.root / item['image_rel_path']).is_file() for item in persisted)
     assert x.image.is_file()  # uncertainty also prevents old-generation cleanup
@@ -312,25 +313,27 @@ def test_unreadable_previous_metadata_is_not_overwritten(extraction, monkeypatch
     """旧插图元数据不可读时停止提取且不覆盖"""
     x = extraction
     if failure != 'io':
-        x.path.write_text('broken json' if failure == 'json' else '{}')
-    original = x.path.read_bytes(), x.image.read_bytes()
+        metadata.write("figures", x.path, "broken" if failure == 'json' else {})
+    original = metadata.read("figures", x.path), x.image.read_bytes()
     if failure == 'io':
-        read_text = Path.read_text
-        def read(path, *args, **kwargs):
+        read_text = metadata.read
+        def read(kind, path, *args, **kwargs):
             if path == x.path:
                 raise OSError('old metadata unavailable')
-            return read_text(path, *args, **kwargs)
-        monkeypatch.setattr(Path, 'read_text', read)
+            return read_text(kind, path, *args, **kwargs)
+        monkeypatch.setattr(metadata, 'read', read)
     with pytest.raises((OSError, ValueError)):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    assert (x.path.read_bytes(), x.image.read_bytes()) == original
+    if failure == "io":
+        monkeypatch.setattr(metadata, "read", read_text)
+    assert (metadata.read("figures", x.path), x.image.read_bytes()) == original
 
 
 def test_unreadable_pdfimages_output_does_not_replace_previous_assets(extraction, monkeypatch):
     """pdfimages 输出不可读时保留原清单与图片"""
     x = extraction
     x.captions[:] = []
-    before = x.path.read_bytes(), x.image.read_bytes()
+    before = metadata.read("figures", x.path), x.image.read_bytes()
     monkeypatch.setattr(paper_figure_extraction, '_pdfimages_pages', lambda path: [1])
     def malformed(command, **kwargs):
         prefix = Path(command[-1])
@@ -339,7 +342,7 @@ def test_unreadable_pdfimages_output_does_not_replace_previous_assets(extraction
     monkeypatch.setattr(paper_figure_extraction.process_runtime, 'run_process', malformed)
     with pytest.raises(RuntimeError, match='unreadable image'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    assert (x.path.read_bytes(), x.image.read_bytes()) == before
+    assert (metadata.read("figures", x.path), x.image.read_bytes()) == before
 
 
 def test_pdf_path_replacement_cannot_publish_old_file_extraction(extraction, monkeypatch):
@@ -350,7 +353,7 @@ def test_pdf_path_replacement_cannot_publish_old_file_extraction(extraction, mon
     x.paper['pdf_path'] = str(source)
     replacement = x.root / 'replacement.pdf'
     replacement.write_bytes(b'%PDF-a-different-document')
-    before = x.path.read_bytes(), x.image.read_bytes()
+    before = metadata.read("figures", x.path), x.image.read_bytes()
     def crop(page, caption):
         x.paper['pdf_path'] = str(replacement)
         return page.copy()
@@ -358,4 +361,4 @@ def test_pdf_path_replacement_cannot_publish_old_file_extraction(extraction, mon
     with pytest.raises(RuntimeError, match='PDF changed'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
     assert (source.stat(), source.read_bytes()) == original_pdf
-    assert (x.path.read_bytes(), x.image.read_bytes()) == before
+    assert (metadata.read("figures", x.path), x.image.read_bytes()) == before

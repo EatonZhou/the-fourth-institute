@@ -8,7 +8,7 @@ import yaml
 
 from management_portal.hatg import isa_client; from management_portal import permission_system
 from management_portal.features.paper.store import LOCK, _all_papers, _paper_by_id, _paper_store_file
-from management_portal.runtime.shared_state import atomic_replace_json
+from . import metadata as paper_metadata
 
 FIELDS = ("api_id", "provider", "account_id", "model", "model_evidence",
           "input_tokens", "cached_input_tokens", "output_tokens", "total_tokens")
@@ -36,8 +36,7 @@ def read_artifact(paper, kind):
     header = re.match(r"\A---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)", text)
     metadata = yaml.safe_load(header[1]) if header else {}
     metadata = metadata if isinstance(metadata, dict) else {}
-    usage_path = path.with_suffix(".usage.json")
-    usage_bytes = usage_path.read_bytes() if usage_path.is_file() else b""
+    usage_bytes = _usage_bytes(path)
     usage = json.loads(usage_bytes) if usage_bytes else {}
     if not isinstance(usage, dict):
         raise ValueError("Artifact usage must be an object")
@@ -57,7 +56,7 @@ def read_artifact(paper, kind):
         source["resident_id"] = generated_by
     hints["generation_source"] = source
     hints.setdefault("generated_at", metadata.get("generated_at"))
-    return path, usage_path, raw, usage_bytes, hints, text[header.end():].strip() if header else text.strip()
+    return path, raw, usage_bytes, hints, text[header.end():].strip() if header else text.strip()
 
 
 def local_status(usage):
@@ -160,7 +159,7 @@ def inventory(actor, paper_ids=None):
                 candidates.append({"paper_id": paper["id"], "kind": kind, "error": str(error)})
                 continue
             if artifact:
-                _, _, raw, usage_bytes, usage, _ = artifact
+                _, raw, usage_bytes, usage, _ = artifact
                 candidates.append({"paper_id": paper["id"], "kind": kind,
                     "expected_sha256": digest(raw), "expected_usage_sha256": digest(usage_bytes),
                     "status": local_status(usage), "known": {key: usage.get(key) for key in FIELDS},
@@ -183,14 +182,19 @@ def refresh(payload, actor):
         artifact = read_artifact(paper, kind)
     if not artifact:
         raise ValueError("No existing content")
-    path, usage_path, raw, usage_bytes, usage, body = artifact
+    path, raw, usage_bytes, usage, body = artifact
     if digest(raw) != payload.get("expected_sha256") or digest(usage_bytes) != payload.get("expected_usage_sha256"):
         raise ValueError("Artifact changed; reload before refreshing")
     resolved, status = resolve_usage(usage, body, actor)
     if payload.get("apply") and resolved != usage:
-        with LOCK:
+        with LOCK, paper_metadata.lock("usage", path):
             authorize()
-            if path.read_bytes() != raw or (usage_path.read_bytes() if usage_path.is_file() else b"") != usage_bytes:
+            if path.read_bytes() != raw or _usage_bytes(path) != usage_bytes:
                 raise ValueError("Artifact changed during refresh")
-            atomic_replace_json(usage_path, resolved, indent=2, sort_keys=False)
+            paper_metadata.write("usage", path, resolved)
     return {"status": status, "applied": bool(payload.get("apply") and resolved != usage), "usage": resolved}
+
+
+def _usage_bytes(path):
+    record = paper_metadata.read("usage", path)
+    return json.dumps(record, sort_keys=True, ensure_ascii=False).encode() if record is not None else b""

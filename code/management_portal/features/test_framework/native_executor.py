@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 import threading
 
-from management_common.file.lock import try_lock_descriptor, unlock_descriptor
+from .storage import lock_key, store
 from .executor_launch import (
     executor_command as executor_command, executor_environment as executor_environment,
     launch as launch, run_directory,
@@ -26,8 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_id")
     args = parser.parse_args(argv)
     directory = run_directory(args.state_root, args.run_id)
-    with (directory / "executor.lock").open("a+b") as lock:
-        if not try_lock_descriptor(lock.fileno()):
+    with store().database.try_task_lock(lock_key("executor", args.run_id)) as acquired:
+        if not acquired:
             sys.stdout.buffer.write(b"busy\n"); sys.stdout.flush()
             return 0
         timer = None
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
             from management_portal.features.test_framework.executor import main as execute
             from management_portal.features.test_framework.records import RunRecords, is_tau_run
 
-            record = RunRecords(args.state_root / "runs.json").get(args.run_id)
+            record = RunRecords(args.state_root).get(args.run_id)
             if not is_tau_run(record):
                 # Match Linux RuntimeMaxSec. A dead local executor is closed by
                 # RunRecords recovery; its owned workers observe pipe EOF.
@@ -53,7 +53,6 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             if timer is not None:
                 timer.cancel()
-            unlock_descriptor(lock.fileno())
 
 
 if __name__ == "__main__":

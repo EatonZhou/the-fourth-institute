@@ -1,13 +1,14 @@
 """A paper's reference list: extracting it from the PDF and registering a reference as a paper."""
 
 from __future__ import annotations
+from . import metadata as paper_metadata
 
 from .job_records import effect_guard
 from management_portal.features.paper.detail import get_paper_detail
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.references import _guess_ref_title, _looks_like_bad_ref_title, _looks_like_reference_fragment, _match_registered_paper, _parse_references_from_text, _trim_reference_entry
 from management_portal.features.paper.registration_metadata import _lookup_ref_metadata
-from management_portal.features.paper.store import LOCK, PAPER_STORE, _all_papers, _extract_pdf_text_raw, _local_pdf_for_paper, _paper_by_id, _paper_public, _paper_store_file, _refs_for_paper, _write_json
+from management_portal.features.paper.store import LOCK, PAPER_STORE, _all_papers, _extract_pdf_text_raw, _local_pdf_for_paper, _paper_by_id, _paper_public, _paper_root, _refs_for_paper
 
 
 def _ref_context(ref_id: str, paper_id: str = "") -> tuple[dict, dict, list[dict]]:
@@ -66,11 +67,10 @@ def extract_refs(payload: dict, actor: str) -> dict:
 
 def _write_store_refs(paper_id: str, refs: list[dict]) -> None:
     paper = _paper_by_id(paper_id)
-    refs_path = _paper_store_file(paper or {}, "refs") if paper else None
+    refs_path = _paper_root(paper) if paper else None
     if not refs_path:
         return
-    refs_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_json(refs_path, refs)
+    paper_metadata.write("refs", refs_path, refs)
 
 
 def register_ref(payload: dict, actor: str) -> dict:

@@ -2,6 +2,7 @@
 
 :module: resource.index-search
 """
+from management_portal.features.paper import metadata
 import os
 import json
 import subprocess
@@ -42,11 +43,11 @@ def test_deleted_current_http_ui_and_late_catalog(owners,monkeypatch,tmp_path,la
     repo=Path(__file__).resolve().parents[3]
     bundle=tmp_path/'synthetic-paper';bundle.mkdir();paper_id='paper_0123456789ab'
     (bundle/'paper.pdf').write_bytes((repo/'tests/fixtures/paper-synthetic-means.pdf').read_bytes())
-    (bundle/'manifest.json').write_text(json.dumps({'paper_id':paper_id,'title':'Disposable paper','files':{'pdf':'paper.pdf'}}))
+    metadata.save_manifest(tmp_path, bundle, {'paper_id':paper_id,'title':'Disposable paper','files':{'pdf':'paper.pdf'}}, create=True)
     register_owned('paper',paper_id,[bundle]);store=paper_store.PaperStore(tmp_path)
     monkeypatch.setattr(paper_store,'PAPER_STORE',store);monkeypatch.setattr(paper_resources,'PAPER_STORE',store)
     adapter=PaperManifestAdapter();owners.index.adapter_layer.adapters[adapter.name]=adapter
-    owners.index_store.publish_snapshot('paper',[adapter._record_for_manifest(bundle/'manifest.json')],{})
+    owners.index_store.publish_snapshot('paper',[adapter._record_for_manifest(bundle)],{})
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
     async def root(request):return HTMLResponse('<div id="research"></div><script type="module">import {openReader} from "/static/paper_fullscreen_reader.js";window.openDocument=()=>window.readerHost=openReader({chat:{width:()=>research.paperChatWidth(),mount:host=>research.mountChat(host),addSelection:text=>research.addSelectionToChatDraft(text),answers:()=>research.selectionAnswers()},paper:{id:"paper_0123456789ab",title:"Disposable paper",pdf_url:"/unused.pdf"},principal:'+json.dumps(ACTOR)+',isCurrent:()=>true});window.readerModuleReady=true;</script>')
     app=Starlette(routes=[Route('/',root),Route('/api/instructions/execute',asgi.instruction_execute,methods=['POST']),Route('/{path:path}',asgi.portal_http,methods=['GET','POST'])])

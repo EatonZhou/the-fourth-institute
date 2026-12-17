@@ -3,7 +3,7 @@ from __future__ import annotations
 from management_common.clock import utc_now
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import json
+from .storage import case_state
 import time
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ def tau_adapter(state_root: Path) -> RunnerAdapter:
     from management_portal.features.test_framework.tau import TauConfig
     from management_portal.features.test_framework.tau_residents import TauResidentAssignments
 
-    residents = TauResidentAssignments(state_root / "tau-residents.json")
+    residents = TauResidentAssignments(state_root)
 
     def invoke_resident(**kwargs: Any) -> dict[str, Any]:
         from management_portal.features.test_framework.tau_runtime import invoke_configured_resident
@@ -205,7 +205,7 @@ class TauCampaignExecutor:
             holders = self.records.invocation_holders()
             if (run_id, group_id) in holders:
                 return False
-            # A saved invocation outlives its executor's file locks. Resume it
+            # A saved invocation outlives its executor's session locks. Resume it
             # before sending a fresh case to that Resident or taking capacity
             # needed by a queued resumption in another module.
             return any(owner_group == group_id or status == "queued"
@@ -264,11 +264,7 @@ class TauCampaignExecutor:
     def _case_cleanup(self, run_id: str, group_id: str, result: dict[str, Any]) -> tuple[Path, bool]:
         case_dir = self.run_root / run_id / group_id.replace(":", "-").replace("/", "-") / result["case_id"]
         details = result.get("details") or {}
-        receipt = details.get("framework_cleanup")
-        receipt_path = case_dir / "framework-helper-cleanup.json"
-        # Even if cleanup raised before returning, its journal may have a receipt.
-        if receipt_path.exists():
-            receipt = json.loads(receipt_path.read_text())
+        receipt = case_state(case_dir).get("cleanup") or details.get("framework_cleanup")
         pending = not receipt.get("complete") if isinstance(receipt, dict) else bool(details.get("cleanup_error"))
         return case_dir, pending
 
@@ -321,10 +317,7 @@ class TauCampaignExecutor:
             index = matches[0]
             item = selected[index]
             case_dir = self.run_root / run_id / group_id.replace(":", "-").replace("/", "-") / item["case_id"]
-            try:
-                snapshot = json.loads((case_dir / "tau-invocation.json").read_text())
-            except (OSError, ValueError) as exc:
-                raise ValueError("无法核验原 TAU 调用快照") from exc
+            snapshot = case_state(case_dir).get("checkpoint")
             if not isinstance(snapshot, dict) or not isinstance(snapshot.get("handle"), dict):
                 raise ValueError("原 TAU 调用快照格式不正确")
             saved = snapshot["handle"]
@@ -366,7 +359,6 @@ class TauCampaignExecutor:
 
     def _retry_case_cleanup(self, run_id, group_id, group, case_id):
         from hashlib import sha256
-        from management_common.file.permissions import atomic_write_private_bytes
         from management_common.resource.lifecycle import LifecycleStore
         from .tau_residents import TAU_ACTOR
 
@@ -380,17 +372,11 @@ class TauCampaignExecutor:
         if (not scope or (scope['run_id'], scope['case_id'], scope['actor']) != (run_id, case_id, TAU_ACTOR)
                 or scope['state'] not in {'closing', 'complete'}):
             raise ValueError("用例原生命周期未就绪")
-        receipt = root / 'framework-helper-cleanup.json'
-        if receipt.is_symlink() or not receipt.is_file() or not self.adapter.cleanup_ready(run_dir=root):
+        result = case_state(root).get('cleanup')
+        if not result or not self.adapter.cleanup_ready(run_dir=root):
             raise ValueError("用例原调用或清理回执尚未就绪")
         if pending:
-            original = root / 'framework-helper-cleanup.before-recovery.json'
-            if original.is_symlink():
-                raise ValueError("清理回执不能是符号链接")
-            if not original.exists():
-                atomic_write_private_bytes(original, receipt.read_bytes())
-            self.adapter.cleanup(run_dir=root, emit=lambda _: None)
-        result = json.loads(receipt.read_bytes())
+            result = self.adapter.cleanup(run_dir=root, emit=lambda _: None)
         if result.get('complete') is not True or store.scope(scope_id)['state'] != 'complete' or store.pending(scope_id):
             raise ValueError("原用例夹具仍有待清理项")
         from .tau_fixtures import release_scoped_wall
@@ -570,8 +556,10 @@ class TauCampaignExecutor:
                     "returncode": outcome.returncode,
                     **({"details": details} if details else {}),
                 }
-                self.records.append_result(run_id, group_id, result)
-                self.records.update_group(run_id, group_id, {"active_invocation": {}, "case_started_at_epoch": 0})
+                self.records.apply_progress(
+                    run_id, output={}, results=[(group_id, result)],
+                    groups={group_id: {"active_invocation": {}, "case_started_at_epoch": 0}},
+                )
                 if cleanup_error:
                     # An unfinished resource lifecycle cannot accept the module's
                     # next case, regardless of its continuation policy.

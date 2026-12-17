@@ -1,6 +1,7 @@
 """Adding papers: registration with an uploaded PDF and its metadata draft, and replacing or deleting a paper's PDF."""
 
 from __future__ import annotations
+from . import metadata as paper_metadata
 
 import logging
 from pathlib import Path
@@ -10,14 +11,14 @@ from . import task_admission
 from .job_records import claimed
 from .registration_drafts import (
     _paper_registration_draft, _paper_registration_draft_dir, _paper_registration_draft_pdf,
-    _paper_registration_draft_state_path, _set_paper_registration_draft,
+    _set_paper_registration_draft,
 )
 from management_portal.features.paper.assets import _start_assets_task
 from management_portal.features.paper.detail import get_paper_detail
 from management_portal.features.paper.pdf import _extract_pdf_text_file, _has_pdf_header
 from management_portal.features.paper.records import _is_url, _now
 from management_portal.features.paper.registration_metadata import _ai_paper_registration_metadata, _deterministic_paper_registration_metadata, _heuristic_paper_registration_classification, _identifier_paper_registration_metadata
-from management_portal.features.paper.store import LOCK, PAPER_STORE, _load_json, _paper_store_file, _update_paper_fields, _validate_local_pdf_source, _write_json
+from management_portal.features.paper.store import LOCK, PAPER_STORE, _paper_store_file, _update_paper_fields, _validate_local_pdf_source
 from management_portal.features.paper.summaries import _start_summary_task
 
 LOGGER = logging.getLogger(__name__)
@@ -143,22 +144,19 @@ def create_paper_registration_draft(payload: dict, actor: str) -> dict:
         "error": "",
         "usage": {},
     }
-    from management_portal.runtime.shared_state import exclusive_file_lock
-    with exclusive_file_lock(draft_dir / "admission.lock"):
-        task_admission.enqueue("registration-draft", upload_id, {"actor": actor})
-        _write_json(_paper_registration_draft_state_path(upload_id), draft)
+    with paper_metadata.lock("draft", draft_dir) as connection:
+        task_admission.enqueue("registration-draft", upload_id, {"actor": actor}, connection=connection)
+        paper_metadata.write("draft", draft_dir, draft, connection=connection)
     return _public_paper_registration_draft(
         _paper_registration_draft(upload_id, actor=actor)
     )
 
 
 def run_draft(upload_id, payload):
-    from management_portal.runtime.shared_state import exclusive_file_lock
     directory = _paper_registration_draft_dir(upload_id)
     if not directory.is_dir():
         return
-    with exclusive_file_lock(directory / "admission.lock"):
-        draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
+    draft = paper_metadata.read("draft", _paper_registration_draft_dir(upload_id), {})
     if draft.get("status") == "queued" and draft.get("actor") == payload.get("actor"):
         _run_paper_registration_draft(upload_id)
     elif draft.get("status") in {"queued", "running"}:
@@ -166,7 +164,7 @@ def run_draft(upload_id, payload):
 
 
 def expire_draft(upload_id, payload, reason):
-    draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
+    draft = paper_metadata.read("draft", _paper_registration_draft_dir(upload_id), {})
     if draft.get("status") in {"queued", "running"}:
         _set_paper_registration_draft(upload_id, {"status": "error", "step": "error", "error": str(reason)})
 
@@ -178,7 +176,7 @@ def get_paper_registration_draft(upload_id: str, actor: str) -> dict:
 
 
 def _run_paper_registration_draft(upload_id: str) -> dict:
-    draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
+    draft = paper_metadata.read("draft", _paper_registration_draft_dir(upload_id), {})
     if not draft:
         raise KeyError("paper registration upload not found")
     with claimed("paper-registration-draft", upload_id) as attempt:

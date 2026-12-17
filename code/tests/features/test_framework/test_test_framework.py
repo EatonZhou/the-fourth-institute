@@ -32,6 +32,8 @@ from management_portal.features.test_framework.tau import build_prompt, parse_re
 from management_portal.features.test_framework.dev_target import DevBuildMismatch, DevTargetError, DevTargetVerifier, VerifiedDevTarget
 from management_portal.features.test_framework.runner_adapters import AdapterResult, TauAdapter, _terminate_artifact_helpers
 from management_portal.features.test_framework import slots, web
+from management_portal.features.test_framework.storage import case_state, save_case
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 from management_portal.features.test_framework.executor import LocalRunExecutor, launch_unit
 from management_portal.features.test_framework.local_runs import PytestGroup, plan_groups
 from management_portal.features.test_framework.service import TestFrameworkService as FrameworkService
@@ -275,8 +277,9 @@ def test_pytest_process_removes_its_database_temp_root_contracts(tmp_path, subte
         tmp_path = case_path
         path = tmp_path / 'runs.json'
         path.write_text('{broken', encoding='utf-8')
+        from management_portal.features.test_framework.tools.migrate_state import read_index
         with pytest.raises(RuntimeError, match='无法读取'):
-            RunRecords(path).recent()
+            read_index(path)
         assert path.read_text(encoding='utf-8') == '{broken'
     with subtests.test(contract='test_tau_cleanup_terminates_only_helpers_owned_by_case_directory'), isolated_portal_case() as case_path:
         tmp_path = case_path
@@ -295,14 +298,14 @@ def test_pytest_process_removes_its_database_temp_root_contracts(tmp_path, subte
             )
             assert receipt['complete'] is True
             assert receipt['remaining_pids'] == []
-            assert json.loads((case_dir / 'framework-helper-cleanup.json').read_text(encoding='utf-8'))['complete'] is True
+            assert case_state(case_dir)['cleanup']['complete'] is True
         finally:
             if helper.poll() is None:
                 helper.terminate()
                 helper.wait(timeout=5)
     with subtests.test(contract='test_tau_resident_assignment_is_stable_until_user_rotates_it'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        assignments = TauResidentAssignments(tmp_path / 'tau-residents.json')
+        assignments = TauResidentAssignments(tmp_path)
         first = assignments.assignment('operations.test-workbench')
         assert assignments.assignment('operations.test-workbench') == first
         rotated = assignments.rotate('operations.test-workbench', changed_by='alice', backend_route_id='four')
@@ -310,7 +313,7 @@ def test_pytest_process_removes_its_database_temp_root_contracts(tmp_path, subte
         assert assignments.scopes(first)[1] == assignments.scopes(rotated)[1]
         assert rotated['backend_route_id'] == 'four'
         assignments.record_identity('operations.test-workbench', resident_id='resident-test', lineage_id='lineage-test')
-        assert TauResidentAssignments(assignments.path).assignment('operations.test-workbench')['backend_route_id'] == 'four'
+        assert TauResidentAssignments(tmp_path).assignment('operations.test-workbench')['backend_route_id'] == 'four'
         released = []
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr('management_portal.society_service.resident.handoff.release_resident', lambda **kw: released.append(kw))
@@ -662,7 +665,7 @@ def test_run_coordinator_executes_a_fixed_plan_and_records_result(
     }
     plan["execution"] = {"mode": "batch", "groups": plan_groups(plan["selected"])}
     launched: list[str] = []
-    coordinator = RunCoordinator(RunRecords(tmp_path / "runs.json"), tmp_path / "artifacts", launch=launched.append)
+    coordinator = RunCoordinator(RunRecords(tmp_path), tmp_path / "artifacts", launch=launched.append)
 
     class FixedRunner(PytestGroup):
         def run(self, ctx):
@@ -683,7 +686,7 @@ def test_run_coordinator_executes_a_fixed_plan_and_records_result(
     # Web only queues a local run; the executor process owns its execution.
     assert launched == [created["run_id"]]
     assert coordinator.get(created["run_id"], "alice")["status"] == "queued"
-    executor = LocalRunExecutor(RunRecords(tmp_path / "runs.json"), tmp_path / "artifacts",
+    executor = LocalRunExecutor(RunRecords(tmp_path), tmp_path / "artifacts",
                                 runner_factory=FixedRunner, flush_seconds=0.02)
     assert executor.run(created["run_id"]) == "passed"
     assert executor.run(created["run_id"]) == ""  # a run is claimed once
@@ -812,8 +815,7 @@ def test_run_coordinator_observes_cancellation_persisted_by_another_process(
         }],
     }
     plan["execution"] = {"mode": "batch", "groups": plan_groups(plan["selected"])}
-    records_path = tmp_path / "runs.json"
-    coordinator = RunCoordinator(RunRecords(records_path), tmp_path / "artifacts", launch=lambda _run_id: None)
+    coordinator = RunCoordinator(RunRecords(tmp_path), tmp_path / "artifacts", launch=lambda _run_id: None)
     started = threading.Event()
     cancellation_seen = threading.Event()
 
@@ -831,7 +833,7 @@ def test_run_coordinator_observes_cancellation_persisted_by_another_process(
             return {}
 
     created = coordinator.start(plan, "alice")
-    executor = LocalRunExecutor(RunRecords(records_path), tmp_path / "artifacts",
+    executor = LocalRunExecutor(RunRecords(tmp_path), tmp_path / "artifacts",
                                 runner_factory=WaitingRunner, flush_seconds=0.02)
     outcome: list[str] = []
     thread = threading.Thread(target=lambda: outcome.append(executor.run(created["run_id"])))
@@ -889,7 +891,7 @@ def test_local_run_fail_fast_stops_the_other_groups(tmp_path: Path) -> None:
     plan = {"executable": True, "selected": selected,
             "execution": {"mode": "batch", "groups": plan_groups(selected, continue_on_failure=False)}}
     assert [group["continue_on_failure"] for group in plan["execution"]["groups"]] == [False, False]
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     run_id = records.create(plan, "alice")["run_id"]
 
     class Runner(PytestGroup):
@@ -952,7 +954,7 @@ def test_local_plan_shards_pytest_files(tmp_path: Path) -> None:
 def test_host_slots_bound_concurrency_across_executors(tmp_path: Path, monkeypatch) -> None:
     """主机并发名额限制所有测试执行器的进程数
 
-    名额是文件锁，持有进程退出后自动释放；没有空闲名额时执行器等待或在中止后放弃。
+    名额使用数据库会话锁，持有进程退出后自动释放；没有空闲名额时执行器等待或在中止后放弃。
 
     :importance: P1
     """
@@ -968,9 +970,9 @@ def test_host_slots_bound_concurrency_across_executors(tmp_path: Path, monkeypat
     second.release()
     third.release()
     # A lock held by another process counts until that process exits.
-    holder = subprocess.Popen([sys.executable, "-c", (
+    holder = subprocess.Popen([sys.executable, "-c", BIND_CHILD_DATABASE + (
         "import sys, time; from management_portal.features.test_framework import slots; lease = slots.acquire('live', 1, stop=lambda: False); print('held', flush=True); time.sleep(30)"
-    )], cwd=ROOT, stdout=subprocess.PIPE, text=True, env=os.environ.copy())
+    )], cwd=ROOT, stdout=subprocess.PIPE, text=True, env=child_database_environment())
     try:
         assert holder.stdout.readline().strip() == "held"
         assert slots.acquire("live", 1, stop=lambda: True, poll_seconds=0.01) is None
@@ -1004,9 +1006,9 @@ def test_host_slots_bound_concurrency_across_executors(tmp_path: Path, monkeypat
     select_instance(monkeypatch, tmp_path / "process-global-slots")
     configure_option('PORTAL_TEST_MAX_CONCURRENCY', '1')
     holder = subprocess.Popen(
-        [sys.executable, "-c", (
+        [sys.executable, "-c", BIND_CHILD_DATABASE + (
             "import time; from management_portal.features.test_framework import slots; lease = slots.acquire('browser', 1, stop=lambda: False); print('held', flush=True); time.sleep(30)"
-        )], cwd=ROOT, stdout=subprocess.PIPE, text=True, env=os.environ.copy(),
+        )], cwd=ROOT, stdout=subprocess.PIPE, text=True, env=child_database_environment(),
     )
     try:
         assert holder.stdout.readline().strip() == "held"
@@ -1047,7 +1049,7 @@ def test_tau_campaign_runs_modules_concurrently_and_cases_in_module_order(tmp_pa
         ]},
     }
     launched: list[str] = []
-    coordinator = RunCoordinator(RunRecords(tmp_path / "runs.json"), tmp_path / "artifacts", launch=launched.append)
+    coordinator = RunCoordinator(RunRecords(tmp_path), tmp_path / "artifacts", launch=launched.append)
     barrier = threading.Barrier(2)
     observed = {module: [] for module in modules}
 
@@ -1067,7 +1069,7 @@ def test_tau_campaign_runs_modules_concurrently_and_cases_in_module_order(tmp_pa
     # Web only queues the Campaign; its executor unit drives it against DEV.
     assert launched == [created["run_id"]]
     assert coordinator.get(created["run_id"], "alice")["status"] == "queued"
-    executor = TauCampaignExecutor(RunRecords(tmp_path / "runs.json"), tmp_path / "artifacts", ConcurrentAdapter())
+    executor = TauCampaignExecutor(RunRecords(tmp_path), tmp_path / "artifacts", ConcurrentAdapter())
     assert executor.run(created["run_id"]) == "unsupported"
     assert executor.run(created["run_id"]) == ""  # a Campaign is claimed once
     record = coordinator.get(created["run_id"], "alice")
@@ -1125,7 +1127,7 @@ def test_tau_campaign_bounds_parallel_modules(tmp_path: Path, monkeypatch) -> No
             ],
         },
     }
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     lock = threading.Lock()
     active = 0
     peak = 0
@@ -1263,7 +1265,7 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
     """框架重启后，执行进程已退出的运行被收尾或由新执行器接管，存活进程的运行不受影响"""
     with subtests.test(contract='test_run_records_recover_runs_interrupted_by_framework_restart'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        records = RunRecords(tmp_path / 'runs.json')
+        records = RunRecords(tmp_path)
         created = records.create({'executable': True, 'selected': [{}]}, 'alice')
         records.update(created['run_id'], {'status': 'running', 'current_case_id': 'test_000000000007', 'executor': {**created['executor'], 'pid': 999999999}})
         assert records.recover_interrupted() == 1
@@ -1273,13 +1275,13 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
         assert recovered['finished_at']
         assert recovered['error'] == '测试执行进程在运行完成前退出。'
     with subtests.test(contract='a_local_run_whose_executor_exited_is_closed_when_read'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         coordinator = RunCoordinator(records, case_path / 'artifacts', launch=lambda _run_id: None)
         created = records.create({'executable': True, 'selected': [{}]}, 'alice')
         records.update(created['run_id'], {'status': 'running', 'executor': {**created['executor'], 'pid': 999999999}})
         assert coordinator.get(created['run_id'], 'alice')['status'] == 'error'
     with subtests.test(contract='an_executor_claims_only_a_queued_run'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         identity = {'pid': 4242}
         queued = records.create({'executable': True, 'selected': []}, 'alice')
         claimed = records.claim(queued['run_id'], identity)
@@ -1291,19 +1293,19 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
         assert records.get(cancelled['run_id'])['status'] == 'cancelled'
     with subtests.test(contract='test_run_records_do_not_recover_a_campaign_owned_by_a_live_process'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        records = RunRecords(tmp_path / 'runs.json')
+        records = RunRecords(tmp_path)
         created = records.create({'executable': True, 'selected': [{}]}, 'alice')
         records.update(created['run_id'], {'status': 'running'})
         assert records.recover_interrupted() == 0
         assert records.get(created['run_id'])['status'] == 'running'
     with subtests.test(contract='a_reused_pid_does_not_keep_an_interrupted_run_alive'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         created = records.create({'executable': True, 'selected': [{}]}, 'alice')
         records.update(created['run_id'], {'status': 'running', 'executor': {**created['executor'], 'start_ticks': '-1'}})
         assert records.recover_interrupted() == 1
         assert records.get(created['run_id'])['status'] == 'error'
     with subtests.test(contract='a_pid_namespace_cannot_recover_a_live_host_run'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         local = records.create({'executable': True, 'selected': [{}]}, 'alice')
         campaign = records.create({'executable': True, 'campaign': 'tau', 'selected': [{}]}, 'alice')
         for created in (local, campaign):
@@ -1311,13 +1313,13 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
         child = subprocess.run([
             'bwrap', '--unshare-pid', '--bind', '/', '/', '--proc', '/proc',
             '--', sys.executable, '-c',
-            'import json,sys; from pathlib import Path; from management_portal.features.test_framework.records import RunRecords; records = RunRecords(Path(sys.argv[1])); print(json.dumps({"recovered": records.recover_interrupted(), "unowned": records.unowned(), "claimed": records.claim(sys.argv[2], {"pid": 4242})}))',
-            str(records.path), campaign['run_id'],
-        ], cwd=ROOT, capture_output=True, text=True, timeout=30, check=True)
+            BIND_CHILD_DATABASE + 'import json,sys; from pathlib import Path; from management_portal.features.test_framework.records import RunRecords; records = RunRecords(Path(sys.argv[1])); print(json.dumps({"recovered": records.recover_interrupted(), "unowned": records.unowned(), "claimed": records.claim(sys.argv[2], {"pid": 4242})}))',
+            str(records.state_root), campaign['run_id'],
+        ], cwd=ROOT, env=child_database_environment(), capture_output=True, text=True, timeout=30, check=True)
         assert json.loads(child.stdout) == {'recovered': 0, 'unowned': [], 'claimed': None}
         assert {records.get(created['run_id'])['status'] for created in (local, campaign)} == {'running'}
     with subtests.test(contract='an_executor_takes_over_a_campaign_whose_executor_exited'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         created = records.create({'executable': True, 'campaign': 'tau', 'selected': [{}]}, 'alice')
         dead = {**created['executor'], 'pid': 999999999}
         records.update(created['run_id'], {'status': 'running', 'started_at': now_iso(), 'executor': dead, 'recovery_pending': False})
@@ -1330,13 +1332,13 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
         records.update(created['run_id'], {'status': 'cancelling', 'executor': dead})
         assert records.claim(created['run_id'], identity)['status'] == 'cancelling'
     with subtests.test(contract='a_local_run_whose_executor_exited_is_closed_by_the_next_executor'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         created = records.create({'executable': True, 'selected': [{}]}, 'alice')
         records.update(created['run_id'], {'status': 'running', 'started_at': now_iso(), 'executor': {**created['executor'], 'pid': 999999999}})
         assert records.claim(created['run_id'], {'pid': 4242}) is None
         assert records.get(created['run_id'])['status'] == 'error'
     with subtests.test(contract='web_relaunches_the_executor_of_every_unowned_run'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+        records = RunRecords(case_path)
         dead = {**records.create({'executable': True, 'selected': []}, 'alice')['executor'], 'pid': 999999999}
         campaign, stranded, local, live = (
             records.create({'executable': True, **({'campaign': 'tau'} if index in {0, 3} else {}), 'selected': [{}]}, 'alice')['run_id']
@@ -1359,24 +1361,22 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
             raise RuntimeError('systemd user bus unavailable')
 
         assert RunCoordinator(records, case_path / 'artifacts', launch=unavailable).recover() == []
-    with subtests.test(contract='test_run_records_update_only_the_target_run_file'), isolated_portal_case() as case_path:
-        records = RunRecords(case_path / 'runs.json')
+    with subtests.test(contract='test_run_records_update_only_the_target_run'), isolated_portal_case() as case_path:
+        records = RunRecords(case_path)
         first = records.create({'executable': True, 'selected': []}, 'alice')
         second = records.create({'executable': True, 'selected': []}, 'alice')
-        first_path = records.records_root / f"{first['run_id']}.json"
-        second_path = records.records_root / f"{second['run_id']}.json"
-        second_before = second_path.read_bytes()
+        second_before = records.get(second['run_id'])
         records.append_output(first['run_id'], 'isolated output')
-        assert 'isolated output' in first_path.read_text(encoding='utf-8')
-        assert second_path.read_bytes() == second_before
-        assert 'isolated output' not in records.path.read_text(encoding='utf-8')
+        assert 'isolated output' in records.get(first['run_id'])['output']
+        assert records.get(second['run_id']) == second_before
+        assert 'isolated output' not in json.dumps(records.recent_summaries())
     with subtests.test(contract='test_new_test_run_ids_use_the_canonical_testrun_format'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        record = RunRecords(tmp_path / 'runs.json').create({'executable': True, 'selected': []}, 'alice')
+        record = RunRecords(tmp_path).create({'executable': True, 'selected': []}, 'alice')
         assert re.fullmatch('testrun_[0-9a-f]{16}', record['run_id'])
     with subtests.test(contract='test_run_report_batch_deletion_is_atomic_and_rejects_active_runs'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        records = RunRecords(tmp_path / 'runs.json')
+        records = RunRecords(tmp_path)
         completed = records.create({'executable': True, 'selected': []}, 'alice')
         active = records.create({'executable': True, 'selected': []}, 'alice')
         records.update(completed['run_id'], {'status': 'passed'})
@@ -1386,7 +1386,7 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
         assert records.get(active['run_id'])['status'] == 'queued'
     with subtests.test(contract='test_run_report_deletion_removes_records_and_artifacts'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        records = RunRecords(tmp_path / 'runs.json')
+        records = RunRecords(tmp_path)
         coordinator = RunCoordinator(records, tmp_path / 'artifacts')
         first = records.create({'executable': True, 'selected': []}, 'alice')
         second = records.create({'executable': True, 'selected': []}, 'alice')
@@ -1402,8 +1402,7 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
         assert not (tmp_path / 'artifacts' / first['run_id']).exists()
         assert not (tmp_path / 'artifacts' / second['run_id']).exists()
     with subtests.test(contract='test_run_records_redact_runner_credentials_before_persistence'), isolated_portal_case() as case_path:
-        records_path = case_path / 'runs.json'
-        records = RunRecords(records_path)
+        records = RunRecords(case_path)
         created = records.create({'executable': True, 'selected': []}, 'alice')
         records.append_output(
             created['run_id'],
@@ -1417,9 +1416,7 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
                 'diagnosis': 'portal_session=fixture-standalone-secret',
             },
         })
-        persisted = records_path.read_text(encoding='utf-8') + (
-            records.records_root / f"{created['run_id']}.json"
-        ).read_text(encoding='utf-8')
+        persisted = json.dumps([records.recent_summaries(), records.get(created["run_id"])])
         assert 'fixture-cookie-secret' not in persisted
         assert 'fixture-header-secret' not in persisted
         assert 'fixture-standalone-secret' not in persisted
@@ -1452,7 +1449,7 @@ def test_shared_tau_identity_is_exclusive_without_consuming_test_capacity(tmp_pa
 
 def test_run_history_preserves_records_until_expiry(tmp_path):
     """记录按结束时间到期，数量不截断；进行中和排队的运行不被清除。"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     plan = {"selected": [], "execution": {"groups": []}}
     active = records.create(plan, "alice")["run_id"]
     records.update(active, {"status": "running"})
@@ -1470,7 +1467,7 @@ def test_run_history_preserves_records_until_expiry(tmp_path):
 @pytest.mark.parametrize("first_status", ["reported", "error"])
 def test_tau_cleanup_failure_stops_same_module_but_other_modules_continue(tmp_path, first_status):
     """资源未清理时不向同一模块继续派发，其他模块正常执行并保留原结果。"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     source = 'tests/features/test_framework/test_test_framework.py'
     selected = [
         {"case_id": case_id, "case_title": "清理隔离", "module": module,
@@ -1520,7 +1517,7 @@ def test_tau_cleanup_failure_stops_same_module_but_other_modules_continue(tmp_pa
 
 def test_tau_cleanup_scan_tolerates_concurrent_report_deletion(tmp_path, monkeypatch):
     """清理扫描时旧运行报告被并发删除，不阻塞新的 TAU 运行"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     plan = {"selected": [], "execution": {"groups": []}}
     previous = records.create(plan, "alice")["run_id"]
     records.update(previous, {"status": "reported"})
@@ -1541,7 +1538,7 @@ def test_tau_cleanup_scan_tolerates_concurrent_report_deletion(tmp_path, monkeyp
 @pytest.mark.parametrize("finished_scope", ["run", "module"])
 def test_tau_retries_only_failed_cleanup_of_finished_runs(tmp_path, receipt_source, finished_scope):
     """TAU 只重试已结束运行中未完成的清理，成功一次后不再重试"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     group_id = "module:resident.chat"
     plan = {"selected": [], "execution": {"groups": [{"group_id": group_id}]}}
     previous = records.create(plan, "alice")["run_id"]
@@ -1553,16 +1550,16 @@ def test_tau_retries_only_failed_cleanup_of_finished_runs(tmp_path, receipt_sour
         records.append_result(run_id, group_id, {"case_id": "test_123456789012", "status": "error",
             "details": {"framework_cleanup": {"complete": False}} if receipt_source == "result"
             else {"cleanup_error": "cleanup interrupted"}})
-        if receipt_source == "file":
+        if receipt_source == "checkpoint":
             case_dir = tmp_path / "artifacts" / run_id / "module-resident.chat" / "test_123456789012"
             case_dir.mkdir(parents=True)
-            (case_dir / "framework-helper-cleanup.json").write_text('{"complete":false}')
+            save_case(case_dir, cleanup={"complete":False})
     cleaned = []
     class Adapter:
         def cleanup(self, *, run_dir, emit):
             cleaned.append(run_dir)
             run_dir.mkdir(parents=True, exist_ok=True)
-            (run_dir / "framework-helper-cleanup.json").write_text('{"complete":true}')
+            save_case(run_dir, cleanup={"complete":True})
     executor = TauCampaignExecutor(records, tmp_path / "artifacts", Adapter())
     executor._recover_module_cleanup(current, group_id)
     executor._recover_module_cleanup(current, group_id)
@@ -1616,7 +1613,6 @@ def test_tau_retries_team_cleanup_for_one_terminal_group_without_resuming_campai
                 raise RuntimeError("lifecycle holder still active")
             return {"status": "complete", "teams": {}}
 
-    monkeypatch.setattr(slots, "slot_root", lambda: tmp_path / "slots")
     monkeypatch.setattr(tau_campaign, "tau_adapter", lambda _: Adapter())
     monkeypatch.setattr(web.test_framework_api, "service", lambda: service)
     payload = {"run_id": run_id, "group_id": group_id}
@@ -1634,11 +1630,10 @@ def test_tau_retries_team_cleanup_for_one_terminal_group_without_resuming_campai
         assert http.retry_tau_team_cleanup(None, None, "alice")[0] == 400
     case_dir = tmp_path / "run-artifacts" / run_id / "module-operations.deployment" / case_id
     case_dir.mkdir(parents=True)
-    receipt = case_dir / "framework-helper-cleanup.json"
-    receipt.write_text('{"complete": false}')
+    save_case(case_dir, cleanup={"complete": False})
     assert http.retry_tau_team_cleanup(None, None, "alice")[0] == 400
     assert not calls
-    receipt.write_text('{"complete": true}')
+    save_case(case_dir, cleanup={"complete": True})
 
     code, failed = http.retry_tau_team_cleanup(None, None, "alice")
     assert code == 200 and failed["status"] == "error"
@@ -1678,7 +1673,7 @@ def test_tau_campaign_resumes_the_same_resident_invocation_after_restart(tmp_pat
             "item_indexes": [0], "continue_on_failure": True,
         }]},
     }
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     created = records.create(plan, "alice")
     handle = {
         "case_id": "test_000000000008", "resident_id": "resident-stable",
@@ -1960,7 +1955,7 @@ def test_agent_use_adapter_invokes_resident_and_preserves_reviewable_result(
         }
 
     output = []
-    assignments = TauResidentAssignments(tmp_path / "tau-residents.json")
+    assignments = TauResidentAssignments(tmp_path)
     assignments.rotate("operations.test-workbench", changed_by="alice", backend_route_id="four")
     assignments.configure(["operations.test-workbench"], backend_route_id="five", service_tier="priority", changed_by="alice")
     outcome = TauAdapter(config, invoke, lambda _storage: _verified_dev_target(), assignments=assignments).execute(
@@ -2026,7 +2021,7 @@ def test_agent_use_adapter_invokes_resident_and_preserves_reviewable_result(
             "message": "已完成操作，但遗漏机器可读结论。",
         },
         lambda _storage: _verified_dev_target(),
-        assignments=TauResidentAssignments(tmp_path / "invalid-tau-residents.json"),
+        assignments=TauResidentAssignments(tmp_path / "invalid"),
     ).execute(
         run_id="testrun_0000000000000005",
         planned={
@@ -2462,7 +2457,7 @@ def test_run_cleanup_failure_changes_passed_outcome_to_error(tmp_path):
             'execution': {'mode': 'parallel-modules', 'max_parallel_modules': 1, 'groups': [
                 {'group_id': 'module:module-a', 'module_id': 'module-a', 'runner': 'tau',
                  'item_indexes': [0], 'continue_on_failure': True}]}}
-    records = RunRecords(tmp_path / 'runs.json')
+    records = RunRecords(tmp_path)
     class Adapter:
         def execute(self, **kwargs):
             return AdapterResult(status='passed', details={'summary': 'UI passed'})

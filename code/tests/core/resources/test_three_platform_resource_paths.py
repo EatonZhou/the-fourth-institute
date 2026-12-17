@@ -1,6 +1,7 @@
 'Resource file access keeps its scope on native and alternate path platforms.\n:feature: workbench\n\n:module: resource.service'
 from __future__ import annotations
 
+from management_portal.features.paper import metadata as paper_metadata
 import os
 import ctypes
 import sys
@@ -368,13 +369,15 @@ def test_paper_enrichment_lock_covers_cache_read_and_releases_on_exit(tmp_path, 
     cache = tmp_path / "enrichment.json"
     lock = cache.with_suffix(".lock")
     lock.write_bytes(b"existing lock contents")
-    monkeypatch.setattr(paper_ccf_enrichment, "_ccf_enrichment_cache_path", lambda _: cache)
+    monkeypatch.setattr(paper_ccf_enrichment, "_ccf_enrichment_cache_key", lambda _: cache)
     def read(*args):
-        _assert_held(lock)
+        with paper_metadata.database().read() as db:
+            assert db.execute("""SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory'
+                                AND pid=pg_backend_pid() AND granted)""").fetchone()[0]
         if failure:
             raise OSError("cache failed")
         return {"status": "done"}
-    monkeypatch.setattr(paper_ccf_enrichment, "_load_json", read)
+    monkeypatch.setattr(paper_metadata, "cache_get", read)
     if failure:
         with pytest.raises(OSError, match="cache failed"):
             paper_ccf_enrichment.ccf_paper_enrichment({"paper": {"title": "fixture"}}, actor="fixture")

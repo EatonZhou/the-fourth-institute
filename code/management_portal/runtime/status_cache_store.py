@@ -1,53 +1,35 @@
-"""Shared status cache storage and version retention (not usage history)."""
+"""Bounded snapshots for one Web process. No cache is a source of truth."""
 from __future__ import annotations
-from management_common.portal.paths import path as portal_path
 
-from management_common.file.lock import lock_stream
-from management_common.directory.cleanup_store import DirectoryPendingCleanup
-import json
-import re
-from contextlib import contextmanager
-from pathlib import Path
-
-from .shared_state import atomic_replace_json
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
+from threading import Lock
 
 
-def default_path() -> Path:
-    return portal_path("cache") / "agent_status" / "status_cache.json"
+class PublishedSnapshots:
+    """Readers borrow a complete entry without waiting for a writer.
 
+    Builders run under the publication lock. Only merge already collected
+    data here. Once published, entries and their children are read-only.
+    """
 
-def identity(key: str) -> tuple[str, int]:
-    match = re.fullmatch(r"([^:]+):v(\d+)(:.*)?", key)
-    return (match[1] + (match[3] or ""), int(match[2])) if match else (key, 0)
+    def __init__(self, limit: int = 128):
+        if limit < 1:
+            raise ValueError("Snapshot capacity must be positive")
+        self._limit = limit
+        self._entries = OrderedDict()
+        self._lock = Lock()
 
+    def read(self, key: Hashable) -> dict:
+        return self._entries.get(key, {})
 
-def current_entries(entries: dict) -> dict:
-    return {key: value for key, value in entries.items()
-            if key.startswith("disk_status:") or re.fullmatch(r"agent_status_summary:v11:[^:]+:.*", key)}
-
-
-@contextmanager
-def locked(path: Path):
-    lock = path.with_name(path.name + ".lock")
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a+b") as handle, lock_stream(handle):
-        yield
-
-
-def read(path: Path) -> dict:
-    try:
-        entries = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    if not isinstance(entries, dict):
-        raise ValueError("Invalid status cache")
-    return entries
-
-
-def write(path: Path, entries: dict) -> None:
-    from management_common.file.retention import cache_file
-    try:
-        with cache_file(path, group='status'):
-            atomic_replace_json(path, current_entries(entries), indent=None, sort_keys=False)
-    except DirectoryPendingCleanup:
-        return  # A later refresh may repopulate once eviction is confirmed.
+    def update(self, key: Hashable, merge: Callable[[dict], dict]) -> dict:
+        with self._lock:
+            previous = self.read(key)
+            entry = merge(previous)
+            if entry is not previous:
+                self._entries[key] = entry
+                self._entries.move_to_end(key)
+                if len(self._entries) > self._limit:
+                    self._entries.popitem(last=False)
+            return entry

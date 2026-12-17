@@ -28,10 +28,11 @@ def recovery(monkeypatch, tmp_path):
         identifier = 'run'
         root = tmp_path / identifier
         root.mkdir(exist_ok=True)
-        if runner:
-            (root / 'runner.json').write_text(json.dumps({'script_run_id': identifier, 'pid': 701}))
+        process = {'pid': 701} if runner else {}
         if payload is not None:
-            (root / 'payload.json').write_text(json.dumps({'script_run_id': identifier, **payload}))
+            process['payload'] = {'script_run_id': identifier, **payload}
+        if process:
+            values['identity'] = {'native_process': process}
         row = store.admit({'script_run_id': identifier, 'lineage_id': 'lineage_aaaaaaaaaaaa',
             'caller_id': 'sample_admin', 'started_at': (datetime.now(timezone.utc)-timedelta(seconds=60)).isoformat(),
             'status': 'running', 'notified': False, 'unit': unit, **values})[0]
@@ -101,7 +102,7 @@ def test_confirmed_empty_payload_and_runner_allow_missing_result(recovery, monke
 def test_natural_result_wins_race_with_empty_tree_observation(recovery, monkeypatch):
     row, root = recovery(payload={'state': 'stopped'})
     def stopped(_):
-        (root/'result.json').write_text(json.dumps({'status': 'succeeded', 'finished_at': service.now()}))
+        store.finish('run', {'status': 'succeeded', 'finished_at': service.now()})
         return 'stopped'
     monkeypatch.setattr(service, 'running_state', stopped)
     worker.reconcile('run', {})
@@ -111,7 +112,7 @@ def test_natural_result_wins_race_with_empty_tree_observation(recovery, monkeypa
 def test_restart_honors_persisted_cancellation(recovery, monkeypatch):
     row, _ = recovery(unit='', cancel_requested=True)
     stopped = []
-    monkeypatch.setattr(service, '_stop_run', lambda record, path: stopped.append(record['script_run_id']) or True)
+    monkeypatch.setattr(service, '_stop_run', lambda record: stopped.append(record['script_run_id']) or True)
     worker.reconcile('run', {})
     assert stopped == ['run']
     assert store.get('run')['status'] == 'cancelled'
@@ -200,16 +201,19 @@ def test_failed_spawn_only_finishes_when_rollback_is_known(tmp_path, monkeypatch
     from tests.support.script_run_process_runtime_test_support import script_fixture
     root, config = script_fixture(tmp_path, 'pass')
     error = process_runtime.ProcessCleanupError('unconfirmed') if cleanup_unknown else FileNotFoundError('missing executable')
+    states = []
+    monkeypatch.setattr(store, 'record_process', lambda identifier, payload: states.append(payload['state']) or True)
+    monkeypatch.setattr(runner, 'http_forward', lambda config: lambda _: {})
     def failed(*args, **kwargs):
         raise error
     monkeypatch.setattr(process_runtime, 'spawn_process', failed)
     if cleanup_unknown:
         with pytest.raises(process_runtime.ProcessCleanupError):
-            runner.run(config, root, forward=lambda _: {})
-        assert json.loads((root/'payload.json').read_text())['state'] == 'starting'
+            runner.run(config, root, observe=store.record_process)
+        assert states[-1] == 'starting'
     else:
-        assert runner.run(config, root, forward=lambda _: {})['status'] == 'failed'
-        assert json.loads((root/'payload.json').read_text())['state'] == 'stopped'
+        assert runner.run(config, root, observe=store.record_process)['status'] == 'failed'
+        assert states == ['starting']
 
 
 def test_windows_missing_launch_proof_cannot_finish_or_cancel(recovery, monkeypatch):
@@ -250,4 +254,40 @@ setOutput(await isa('GetPortalStatus'));
     assert result['status'] == 'succeeded', result
     assert result['outputs'] == {'caller_id': 'resident_aaaaaaaaaaaa'}
     assert calls == [{'instruction': 'GetPortalStatus', 'arguments': {}}]
-    assert json.loads((root/'payload.json').read_text())['state'] == 'stopped'
+    assert not (root/'payload.json').exists()
+
+
+def test_pre_cutover_runner_is_drained_once(recovery):
+    row, root = recovery(runner=False)
+    result = root / 'result.json'
+    result.write_text(json.dumps({'status': 'succeeded', 'finished_at': service.now()}))
+    assert worker.reconcile('run', {}) is None
+    assert store.get('run')['status'] == 'succeeded'
+    assert not result.exists()
+
+
+def test_database_runner_ignores_stale_file(recovery):
+    row, root = recovery()
+    (root / 'result.json').write_text('invalid')
+    assert worker.reconcile('run', {}) is None
+    assert store.get('run')['status'] == 'lost'
+
+
+def test_cutover_preserves_active_owner_and_imports_final_result(recovery, tmp_path):
+    from scripts.retire_script_run_receipts import retire
+    identifier = 'script_run_' + 'a' * 24
+    root = tmp_path / identifier
+    root.mkdir()
+    store.admit(dict(script_run_id=identifier, status='running', started_at=service.now(),
+                     lineage_id='lineage_aaaaaaaaaaaa', caller_id='sample_admin', unit='test'))
+    for key, pid in [('runner', 701), ('payload', 702)]:
+        (root / (key + '.json')).write_text(json.dumps(dict(script_run_id=identifier, pid=pid, state='running')))
+    assert retire(apply=True) == {'in_flight': 1, 'files': 2}
+    row = store.get(identifier)
+    assert service._runner_pid(row) == 701
+    assert row['identity']['native_process']['payload']['pid'] == 702
+    assert retire(apply=True) == {}
+    (root / 'result.json').write_text(json.dumps({'status': 'succeeded', 'finished_at': service.now()}))
+    assert service.collect_previous_runner(row)
+    assert store.get(identifier)['status'] == 'succeeded'
+    assert not list(root.glob('*.json'))

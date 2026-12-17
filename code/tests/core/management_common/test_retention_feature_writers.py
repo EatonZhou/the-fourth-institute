@@ -67,22 +67,16 @@ def test_paper_pdf_and_text_cache_writes_are_measured_and_evictable(tmp_path, mo
     assert not text.exists() and not pdf.exists()
 
 
-def test_ccf_result_cache_tracks_reads_and_capacity(tmp_path, monkeypatch):
+def test_ccf_result_cache_never_registers_files(tmp_path, monkeypatch):
     from management_portal.features.paper import ccf_enrichment as ccf
     monkeypatch.setattr(ccf, 'CCF_ENRICHMENT_CACHE_ROOT', tmp_path)
     paper = {'title': 'test paper'}
-    path = ccf._ccf_enrichment_cache_path(paper)
+    path = ccf._ccf_enrichment_cache_key(paper)
     ccf._write_ccf_enrichment_state(path, {'status': 'done', 'summary_zh': 'summary'})
-    first = artifact(path)
-    assert first['bytes'] > 0
+    assert not list(tmp_path.glob("*.json"))
     assert ccf._read_ccf_enrichment(paper)['status'] == 'done'
-    assert artifact(path)['last_access'] >= first['last_access']
-    retention = RetentionStore()
-    assert retention.sweep(cache_capacities={'paper_ccf': 0})['queued'] == 1
+    assert RetentionStore().sweep(cache_capacities={'paper_ccf': 0})['queued'] == 0
     assert ccf._read_ccf_enrichment(paper)['summary_zh'] == 'summary'
-    run_directory_tasks(retention.queue)
-    assert not path.exists()
-    assert ccf._read_ccf_enrichment(paper) is None
 
 
 def test_ccf_interrupted_runtime_requests_require_process_evidence(tmp_path, monkeypatch):

@@ -27,9 +27,9 @@ class TestFrameworkService:
         # only isolates its own cases.
         self.catalog = CatalogRepository(verify_sources=False)
         self.registry = registry or RunnerRegistry()
-        self.tau_residents = tau_residents or TauResidentAssignments(state_root / "tau-residents.json")
+        self.tau_residents = tau_residents or TauResidentAssignments(state_root)
         self.planner = RunPlanner(self.catalog, self.registry)
-        self.records = RunRecords(state_root / "runs.json")
+        self.records = RunRecords(state_root)
         self.runs = RunCoordinator(self.records, state_root / "run-artifacts", launch=launch)
 
     def query(self, request: dict[str, Any] | None = None, *, actor: str = "") -> dict[str, Any]:

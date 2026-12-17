@@ -1,12 +1,12 @@
 """CCF venues: the CCF catalog, DBLP entries per venue and year, and registering a DBLP paper."""
 
 from __future__ import annotations
+from . import metadata as paper_metadata
 
 from datetime import datetime
 import html as html_lib
 import logging
 import os
-from pathlib import Path
 import re
 import time
 
@@ -14,31 +14,19 @@ from psycopg.errors import LockNotAvailable
 
 from management_common.limit_contract import normalize_optional_limit
 from management_portal.features.paper import state_store as paper_state_store
-from management_portal.features.paper.ccf_enrichment import CCF_DBLP_CACHE_ROOT, _http_get_text, _read_ccf_enrichment
+from management_portal.features.paper.ccf_enrichment import _http_get_text, _read_ccf_enrichment
 from management_portal.features.paper.records import _normalize_list, _now, _slugify
 from management_portal.features.paper.registration import register_paper
 from management_portal.features.paper.search import resource_index_papers
-from management_portal.features.paper.store import PAPER_STORE_ROOT, _load_json, _write_json
-from management_common.file.retention import cache_file
-from management_common.directory.cleanup_store import DirectoryPendingCleanup
 
 
-def _read_cache(path, default):
-    return _load_json(path, default)
+_read_cache = paper_metadata.cache_get
+_write_cache = paper_metadata.cache_put
+
+CCF_CATALOG_CACHE_KEY = "catalog:v7"
 
 
-def _write_cache(path, value):
-    try:
-        with cache_file(path, group='paper_ccf'):
-            _write_json(path, value)
-    except DirectoryPendingCleanup:
-        return
-
-
-CCF_CATALOG_CACHE_PATH = PAPER_STORE_ROOT / "_index" / "ccf_catalog_v7.json"
-
-
-CCF_REFRESH_REPORT_PATH = CCF_DBLP_CACHE_ROOT / "refresh-report.json"
+CCF_REFRESH_REPORT_KEY = "report:refresh"
 CCF_CATALOG_URL = os.getenv("PAPER_CCF_CATALOG_URL", "https://ccf.atom.im/")
 
 
@@ -47,11 +35,8 @@ def _strip_html(value: str) -> str:
     return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()
 
 
-def _ccf_cache_fresh(path: Path, max_age_seconds: int = 30 * 24 * 60 * 60) -> bool:
-    try:
-        return path.is_file() and _now() - int(path.stat().st_mtime) < max_age_seconds
-    except OSError:  # removed between the two calls, or unreadable
-        return False
+def _ccf_cache_fresh(path: str, max_age_seconds: int = 30 * 24 * 60 * 60) -> bool:
+    return paper_metadata.cache_get(path, None, max_age=max_age_seconds) is not None
 
 
 def _parse_ccf_catalog_html(html: str) -> list[dict]:
@@ -90,7 +75,7 @@ def _parse_ccf_catalog_html(html: str) -> list[dict]:
 
 
 def _load_ccf_catalog_cache() -> list[dict]:
-    cached = _read_cache(CCF_CATALOG_CACHE_PATH, {})
+    cached = _read_cache(CCF_CATALOG_CACHE_KEY, {})
     venues = cached.get("venues") if isinstance(cached, dict) else []
     return [item for item in venues if isinstance(item, dict)] if isinstance(venues, list) else []
 
@@ -141,8 +126,8 @@ def _merge_curated_venues(venues: list[dict]) -> list[dict]:
 
 
 def _ccf_catalog(force: bool = False, *, allow_network: bool = True) -> list[dict]:
-    if not force and _ccf_cache_fresh(CCF_CATALOG_CACHE_PATH):
-        cached = _read_cache(CCF_CATALOG_CACHE_PATH, {})
+    if not force and _ccf_cache_fresh(CCF_CATALOG_CACHE_KEY):
+        cached = _read_cache(CCF_CATALOG_CACHE_KEY, {})
         venues = cached.get("venues") if isinstance(cached, dict) else []
         if (
             isinstance(venues, list)
@@ -154,8 +139,7 @@ def _ccf_catalog(force: bool = False, *, allow_network: bool = True) -> list[dic
         return _merge_curated_venues(_load_ccf_catalog_cache())
     html = _http_get_text(CCF_CATALOG_URL, timeout=135)
     venues = _parse_ccf_catalog_html(html)
-    CCF_CATALOG_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _write_cache(CCF_CATALOG_CACHE_PATH, {
+    _write_cache(CCF_CATALOG_CACHE_KEY, {
         "schema": "tfi.paper.ccf_catalog",
         "source_url": CCF_CATALOG_URL,
         "source_version": "CCF recommended list v7 / 2026",
@@ -191,9 +175,9 @@ def _ccf_venue_by_key(conf_key: str) -> dict | None:
     return next((item for item in _ccf_catalog(allow_network=False) if str(item.get("dblp_conf_key") or "") == key), None) if key else None
 
 
-def _ccf_cache_path(kind: str, conf_key: str, suffix: str = "") -> Path:
+def _ccf_cache_key(kind: str, conf_key: str, suffix: str = "") -> str:
     tail = f"-{_slugify(suffix)}" if suffix else ""
-    return CCF_DBLP_CACHE_ROOT / _slugify(conf_key) / f"{kind}{tail}.json"
+    return f"dblp:{_slugify(conf_key)}:{kind}{tail}"
 
 
 def _ccf_entry_year(entry: dict | None) -> int:
@@ -231,17 +215,16 @@ def _dblp_entries_for_venue(venue: dict, *, force: bool = False, allow_network: 
     from management_portal.features.paper import dblp_metadata as paper_dblp_metadata
 
     conf_key = str(venue.get("dblp_conf_key") or "").strip()
-    cache_path = _ccf_cache_path("years", conf_key)
-    if not force and cache_path.is_file():
-        cached = _read_cache(cache_path, {})
+    cache_key = _ccf_cache_key("years", conf_key)
+    if not force:
+        cached = _read_cache(cache_key, {})
         years = cached.get("years") if isinstance(cached, dict) else []
         if isinstance(years, list) and years:
             return [item for item in years if isinstance(item, dict)]
     if not allow_network:
         return []
     years = paper_dblp_metadata.catalog_entries(venue)
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_cache(cache_path, {"fetched_at": _now(), "conf_key": conf_key, "section": venue.get("dblp_section") or "conf", "years": years})
+    _write_cache(cache_key, {"fetched_at": _now(), "conf_key": conf_key, "section": venue.get("dblp_section") or "conf", "years": years})
     return years
 
 
@@ -338,11 +321,11 @@ def ccf_papers_cache(params: dict | None = None) -> dict:
         venue = next((item for item in _ccf_catalog(force=True, allow_network=True) if str(item.get("dblp_conf_key") or "") == conf_key), None)
     if not venue:
         raise KeyError("CCF venue not found")
-    cache_path = _ccf_cache_path("papers", conf_key, year_text)
+    cache_key = _ccf_cache_key("papers", conf_key, year_text)
     papers = None
     entry = None
-    if not force and _ccf_cache_fresh(cache_path):
-        cached = _read_cache(cache_path, {})
+    if not force and _ccf_cache_fresh(cache_key):
+        cached = _read_cache(cache_key, {})
         papers = cached.get("papers") if isinstance(cached, dict) else None
         entry = cached.get("entry") if isinstance(cached, dict) and isinstance(cached.get("entry"), dict) else None
     if isinstance(papers, list) and entry is None:
@@ -388,8 +371,7 @@ def ccf_papers_cache(params: dict | None = None) -> dict:
         from management_portal.features.paper import dblp_metadata as paper_dblp_metadata
 
         papers = paper_dblp_metadata.papers_for_entry(venue, entry)
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        _write_cache(cache_path, {"fetched_at": _now(), "venue": venue, "entry": entry, "year": year, "metadata_source": "dblp-sparql", "papers": papers})
+        _write_cache(cache_key, {"fetched_at": _now(), "venue": venue, "entry": entry, "year": year, "metadata_source": "dblp-sparql", "papers": papers})
     return {
         "venue": venue,
         "year": int((entry or {}).get("year") or 0),
@@ -453,11 +435,10 @@ def register_ccf_dblp_paper(payload: dict, actor: str) -> dict:
 
 
 def _write_refresh_report(report: dict) -> None:
-    # Retention may time out on the directory cleanup lock at lease entry or
-    # exit. Replacing the same report is idempotent, even after the file write.
+    # A retry of the same report is an idempotent database upsert.
     for attempt in range(3):
         try:
-            _write_cache(CCF_REFRESH_REPORT_PATH, report)
+            _write_cache(CCF_REFRESH_REPORT_KEY, report)
             return
         except LockNotAvailable:
             if attempt == 2:

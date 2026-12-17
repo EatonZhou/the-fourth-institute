@@ -2,6 +2,7 @@
 :module: workflow.paper
 """
 from __future__ import annotations
+from management_portal.features.paper import metadata
 
 import json
 import tempfile
@@ -29,14 +30,14 @@ class PaperStoreIndexTest(unittest.TestCase):
     def write_record(self, paper_id: str, title: str) -> dict:
         item_root = self.store.items_root / "2026" / paper_id
         item_root.mkdir(parents=True, exist_ok=True)
-        (item_root / "manifest.json").write_text(json.dumps({
+        metadata.save_manifest(self.root, item_root, {
             "paper_id": paper_id,
             "paper_key": paper_id,
             "title": title,
             "source": {"created_at": 1, "updated_at": 1},
             "files": {},
             "relations": {},
-        }), encoding="utf-8")
+        }, create=True)
         return {
             "paper_id": paper_id,
             "paper_key": paper_id,
@@ -53,14 +54,11 @@ class PaperStoreIndexTest(unittest.TestCase):
         self.write_record(PAPER_TWO, "Second")
 
         self.assertEqual([paper["id"] for paper in self.store.all_papers()], [PAPER_ONE, PAPER_TWO])
-        self.store.rebuild_fingerprint_index()
-        self.assertFalse(self.store.index_path("papers.json").exists())
-        self.assertTrue(self.store.index_path("fingerprints.json").is_file())
+        self.assertEqual(list(self.root.rglob("*.json")), [])
 
     def test_manifest_lookup_uses_persistent_manifest_index_before_filesystem_scan(self) -> None:
         """论文清单优先通过持久索引查找且无需扫描文件系统"""
         self.write_record(PAPER_ONE, "First")
-        self.store.rebuild_fingerprint_index()
         with mock.patch.object(
             self.store,
             "manifest_paths",
@@ -89,11 +87,11 @@ class PaperStoreIndexTest(unittest.TestCase):
         (item_root / "text").mkdir()
         for relative_path in record["files"].values():
             (item_root / relative_path).write_text("cached text", encoding="utf-8")
-        (item_root / "manifest.json").write_text(json.dumps(record), encoding="utf-8")
-        for indexed in (True, False, "stale"):
-            index = {PAPER_ONE: f"items/2026/{PAPER_ONE}/manifest.json"} if indexed is True else {}
-            if indexed == "stale":
-                index = {PAPER_ONE: "items/missing/manifest.json"}
+        metadata.save_manifest(self.root, item_root, record)
+        for indexed in (True, False):
+            if not indexed:
+                with metadata.database().transaction() as db:
+                    metadata.remove(self.root, item_root, PAPER_ONE, db)
             for raw in (False, True):
                 with (
                     self.subTest(indexed=indexed, raw=raw),
@@ -103,7 +101,6 @@ class PaperStoreIndexTest(unittest.TestCase):
                     mock.patch("management_portal.resources.registry_store.get_registry_store") as registry,
                     mock.patch('management_portal.resources.directory.registrations.is_deleted', return_value=False),
                     mock.patch('management_common.directory.cleanup_store.get_directory_cleanup_store') as cleanup,
-                    mock.patch.object(self.store, "manifest_map", return_value=index),
                     mock.patch.object(self.store, "manifest_paths", side_effect=AssertionError("full scan")),
                     mock.patch.object(paper_store, "_all_papers", side_effect=AssertionError("all papers")),
                     mock.patch.object(paper_store, "_extract_pdf_text_file", return_value="text") as extract,
@@ -123,7 +120,6 @@ class PaperStoreIndexTest(unittest.TestCase):
     def test_manifest_index_lookup_survives_symlinked_items(self) -> None:
         """条目目录改为符号链接后清单索引仍可定位论文"""
         self.write_record(PAPER_ONE, "First")
-        self.store.rebuild_fingerprint_index()
         self.move_items_to_external_disk()
 
         with mock.patch.object(
@@ -136,32 +132,10 @@ class PaperStoreIndexTest(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result[1]["paper_id"], PAPER_ONE)
 
-    def test_rebuild_manifest_index_keeps_logical_paths_with_symlinked_items(self) -> None:
-        """符号链接条目重建清单索引后保留逻辑相对路径"""
-        self.write_record(PAPER_ONE, "First")
-        self.move_items_to_external_disk()
-
-        self.store.rebuild_fingerprint_index()
-
-        self.assertEqual(
-            self.store.manifest_map()[PAPER_ONE],
-            f"items/2026/{PAPER_ONE}/manifest.json",
-        )
-
-    def test_manifest_index_rejects_symlink_escape_outside_items(self) -> None:
-        """论文清单索引拒绝经符号链接逃逸到条目目录外"""
-        record = self.write_record(PAPER_ONE, "First")
-        external_items = self.move_items_to_external_disk()
-        neighbor = external_items.parent / "manifest.json"
-        neighbor.write_text(json.dumps(record), encoding="utf-8")
-        escaped = self.store.items_root / "escaped.json"
-        escaped.symlink_to(neighbor)
-        self.store.index_path("manifests.json").write_text(
-            json.dumps({PAPER_ONE: "items/escaped.json"}), encoding="utf-8",
-        )
-
-        with mock.patch.object(self.store, "manifest_paths", return_value=[]):
-            self.assertIsNone(self.store.manifest_for_paper_id(PAPER_ONE))
+    def test_ignore_external_manifest_files(self):
+        external = self.move_items_to_external_disk()
+        (external / "manifest.json").write_text(json.dumps({"paper_id": PAPER_ONE}))
+        self.assertIsNone(self.store.manifest_for_paper_id(PAPER_ONE))
 
     def test_symlinked_items_keep_pdf_and_analysis_available(self) -> None:
         """符号链接条目保留 PDF 与分析文件可用性"""
@@ -172,14 +146,14 @@ class PaperStoreIndexTest(unittest.TestCase):
         pdf_path.write_bytes(b"%PDF-1.7\nfixture")
         analysis_path.write_text("# Analysis", encoding="utf-8")
         record["files"] = {"pdf": "paper.pdf", "analysis": "analysis.md"}
-        (item_root / "manifest.json").write_text(json.dumps(record), encoding="utf-8")
+        metadata.save_manifest(self.root, item_root, record)
         self.move_items_to_external_disk()
 
         with (
             mock.patch.object(paper_store, "PAPER_STORE", self.store),
             mock.patch.object(paper_store, "ALLOWED_FILE_ROOTS", [self.root]),
         ):
-            paper = self.store.manifest_to_paper(record, item_root / "manifest.json")
+            paper = self.store.manifest_to_paper(record, item_root)
             public = paper_store._paper_public(paper)
             self.assertTrue(public["has_pdf"])
             self.assertTrue(public["has_analysis"])
@@ -234,7 +208,7 @@ class PaperStoreIndexTest(unittest.TestCase):
     def test_scan_preserves_canonical_paper_id_and_resolves_it(self) -> None:
         """论文标识扫描保留规范标识并可解析到页面"""
         record = self.write_record(PAPER_ONE, "First")
-        manifest_path = Path(record["root"]) / "manifest.json"
+        manifest_path = Path(record["root"])
 
         preview = paper_resources.scan_and_clean_paper_ids(
             paper_root=self.root,
@@ -248,7 +222,7 @@ class PaperStoreIndexTest(unittest.TestCase):
         )
         self.assertEqual(applied["changed_count"], 0)
 
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = self.store.read_manifest(manifest_path)
         self.assertEqual(manifest["paper_id"], PAPER_ONE)
         resolved = paper_resources.resolve_paper_address(
             PAPER_ONE,
@@ -263,11 +237,11 @@ class PaperStoreIndexTest(unittest.TestCase):
         item_root = Path(record["root"])
         pdf = b"%PDF-1.7\nprimary paper bytes"
         (item_root / "paper.pdf").write_bytes(pdf)
-        manifest_path = item_root / "manifest.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_path = item_root
+        manifest = self.store.read_manifest(manifest_path)
         manifest["files"] = {"pdf": "paper.pdf"}
         manifest["root"] = str(item_root)
-        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        metadata.save_manifest(self.root, item_root, manifest)
 
         root = paper_resources.resolve_paper_address(
             PAPER_ONE,
@@ -306,8 +280,9 @@ class PaperStoreLookupCompatibilityTest(unittest.TestCase):
         self.root = Path(temporary.name)
         self.store = paper_store.PaperStore(self.root)
         self.manifest = {"paper_id": PAPER_ONE, "title": "Registered"}
-        self.path = self.root / "manifest.json"
-        self.path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        self.path = self.root
+        self.manifest["root"] = str(self.root)
+        metadata.save_manifest(self.store.root, self.root, self.manifest, create=True)
         self.registry = self.enterContext(mock.patch(
             "management_portal.resources.registry_store.get_registry_store"))
         self.registry.return_value.get.return_value = {"directories": [{"path": "registered-location"}]}
@@ -318,8 +293,6 @@ class PaperStoreLookupCompatibilityTest(unittest.TestCase):
         self.cleanup = self.enterContext(mock.patch(
             'management_common.directory.cleanup_store.get_directory_cleanup_store'))
         self.cleanup.return_value.pending_at.return_value = False
-        self.mapping = self.enterContext(mock.patch.object(
-            self.store, "manifest_map", side_effect=AssertionError("unexpected legacy map read")))
         self.scan = self.enterContext(mock.patch.object(
             self.store, "manifest_paths", side_effect=AssertionError("unexpected directory scan")))
 
@@ -343,28 +316,21 @@ class PaperStoreLookupCompatibilityTest(unittest.TestCase):
         """失效登记不回退旧映射，保持删除和目录清理边界。"""
         for failure in ("missing", "pending", "wrong_id"):
             with self.subTest(failure=failure):
-                self.path.write_text(json.dumps(self.manifest), encoding="utf-8")
                 self.cleanup.return_value.pending_at.return_value = failure == "pending"
-                if failure == "missing":
-                    self.path.unlink()
-                elif failure == "wrong_id":
-                    self.path.write_text(json.dumps({"paper_id": PAPER_TWO}), encoding="utf-8")
+                result = {"missing": {}, "pending": self.manifest, "wrong_id": {"paper_id": PAPER_TWO}}[failure]
+                self.enterContext(mock.patch.object(self.store, "read_manifest", return_value=result))
                 for allow_scan in (True, False):
                     self.assertIsNone(self.store.paper_by_id(PAPER_ONE, allow_scan=allow_scan))
 
-    def test_default_lookup_retains_scan_and_paper_conversion(self) -> None:
-        """默认模式保留旧映射未命中后的扫描及单篇转换语义。"""
+    def test_default_lookup_uses_database_without_scan(self) -> None:
+        """默认模式通过数据库定位单篇论文。"""
         self.registry.return_value.get.return_value = None
-        self.mapping.side_effect = None
-        self.mapping.return_value = {}
-        self.scan.side_effect = None
-        self.scan.return_value = [self.path]
         with mock.patch.object(self.store, "manifest_to_paper", return_value={"id": PAPER_ONE}) as convert:
             self.assertEqual(self.store.paper_by_id(PAPER_ONE), {"id": PAPER_ONE})
             convert.assert_called_once_with(self.manifest, self.path)
-        self.scan.assert_called_once_with()
+        self.scan.assert_not_called()
         self.scan.reset_mock()
-        self.assertIsNone(self.store.paper_by_id(PAPER_ONE, allow_scan=False))
+        self.assertEqual(self.store.paper_by_id(PAPER_ONE, allow_scan=False)["id"], PAPER_ONE)
         self.scan.assert_not_called()
 
 

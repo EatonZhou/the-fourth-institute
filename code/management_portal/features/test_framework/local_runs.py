@@ -364,9 +364,9 @@ class PytestGroup:
     def protected_roots(self) -> list[Path]:
         if self.state_roots is not None:
             return list(self.state_roots)
-        from management_portal.features.test_framework.paths import slot_root, state_root
+        from management_portal.features.test_framework.paths import state_root
 
-        return [state_root(), slot_root()]
+        return [state_root()]
 
     def sandbox(self, group_dir: Path) -> tuple[list[str], list[tuple[Path, Path]]]:
         if sys.platform != "linux" or not shutil.which("bwrap"):

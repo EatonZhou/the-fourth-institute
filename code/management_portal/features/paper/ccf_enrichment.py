@@ -1,24 +1,22 @@
 """Enriching a DBLP entry of a CCF venue: OpenAlex, Semantic Scholar and the paper:ccf Resident."""
 
 from __future__ import annotations
+from . import metadata as paper_metadata
 
 from contextvars import ContextVar
 import hashlib
 import http.client
 import json
 import logging
-from pathlib import Path
 import re
 from urllib.parse import urlencode
 import urllib.request
 
 from . import task_admission
 from .job_records import effect_guard
-from management_common.file.lock import lock_stream
-from management_common.file.retention import cache_file, cache_operation
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.resident import _clean_summary_paragraph, _parse_json_object_from_text, _resident_reply
-from management_portal.features.paper.store import PAPER_STORE_ROOT, _load_json, _notify_paper_projection, _write_json
+from management_portal.features.paper.store import PAPER_STORE_ROOT, _notify_paper_projection
 
 
 _worker_task = ContextVar("paper_ccf_task", default=None)
@@ -48,39 +46,38 @@ def _ccf_paper_identity(paper: dict) -> str:
     return "\n".join(part for part in parts if part).casefold()
 
 
-def _ccf_enrichment_cache_path(paper: dict) -> Path:
+def _ccf_enrichment_cache_key(paper: dict) -> str:
     title = str(paper.get("title") or "paper").strip() or "paper"
     digest = hashlib.sha1(_ccf_paper_identity(paper).encode("utf-8", errors="ignore")).hexdigest()[:14]
-    return CCF_ENRICHMENT_CACHE_ROOT / f"{_slugify(title)[:70]}-{digest}.json"
+    return f"enrichment:{_slugify(title)[:70]}-{digest}"
 
 
-@cache_operation(group='paper_ccf')
 def _write_ccf_enrichment_state(
-    cache_path: Path,
+    cache_key: str,
     payload: dict,
     *,
     actor: object = "",
 ) -> None:
     task_id = _worker_task.get()
     if task_id:
-        with cache_path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
-            current = _load_json(cache_path, {})
+        with paper_metadata.lock("ccf", cache_key):
+            current = paper_metadata.cache_get(cache_key, {})
             if current.get("business_task_id") != task_id or current.get("status") == "error":
                 return
             with effect_guard():
-                _write_json(cache_path, payload)
+                paper_metadata.cache_put(cache_key, payload)
     else:
         with effect_guard():
-            _write_json(cache_path, payload)
+            paper_metadata.cache_put(cache_key, payload)
     _notify_paper_projection(
-        cache_path.stem,
+        str(cache_key).removeprefix("enrichment:"),
         fields=["ccf_enrichment"],
     )
 
 
 def _read_ccf_enrichment(paper: dict) -> dict | None:
-    path = _ccf_enrichment_cache_path(paper)
-    data = _load_json(path, {})
+    path = _ccf_enrichment_cache_key(paper)
+    data = paper_metadata.cache_get(path, {})
     return data if isinstance(data, dict) and data else None
 
 
@@ -301,11 +298,10 @@ Online metadata:
     }
 
 
-@cache_operation(group='paper_ccf')
-def _run_ccf_enrichment_job(cache_path: Path, paper: dict, actor: str = "", *, include_web: bool = False) -> None:
+def _run_ccf_enrichment_job(cache_key: str, paper: dict, actor: str = "", *, include_web: bool = False) -> None:
     try:
-        current = _load_json(cache_path, {})
-        _write_ccf_enrichment_state(cache_path, {
+        current = paper_metadata.cache_get(cache_key, {})
+        _write_ccf_enrichment_state(cache_key, {
             **(current if isinstance(current, dict) else {}),
             "status": "running",
             "updated_at": _now(),
@@ -324,7 +320,7 @@ def _run_ccf_enrichment_job(cache_path: Path, paper: dict, actor: str = "", *, i
             "sources": candidates,
             "usage": usage,
         }
-        current_request = _load_json(cache_path, {})
+        current_request = paper_metadata.cache_get(cache_key, {})
         fast_payload = {
             **(
                 current_request
@@ -338,7 +334,7 @@ def _run_ccf_enrichment_job(cache_path: Path, paper: dict, actor: str = "", *, i
             fast_payload["status"] = "web_pending"
             fast_payload["web_status"] = "pending"
             fast_payload["requested_web"] = True
-        _write_ccf_enrichment_state(cache_path, fast_payload, actor=actor)
+        _write_ccf_enrichment_state(cache_key, fast_payload, actor=actor)
         if not web_requested:
             return
         try:
@@ -355,7 +351,7 @@ def _run_ccf_enrichment_job(cache_path: Path, paper: dict, actor: str = "", *, i
                 "web_confidence": str(web.get("confidence") or "").strip(),
                 "web_usage": web.get("usage") if isinstance(web.get("usage"), dict) else {},
             }
-            _write_ccf_enrichment_state(cache_path, final_payload, actor=actor)
+            _write_ccf_enrichment_state(cache_key, final_payload, actor=actor)
         except Exception as exc:
             error_payload = {
                 **fast_payload,
@@ -365,27 +361,26 @@ def _run_ccf_enrichment_job(cache_path: Path, paper: dict, actor: str = "", *, i
                 "updated_at": _now(),
                 "web_error": str(exc),
             }
-            _write_ccf_enrichment_state(cache_path, error_payload, actor=actor)
+            _write_ccf_enrichment_state(cache_key, error_payload, actor=actor)
     except Exception as exc:
-        current = _load_json(cache_path, {})
+        current = paper_metadata.cache_get(cache_key, {})
         current.update({
             "status": "error",
             "updated_at": _now(),
             "error": str(exc),
             "paper_key": _ccf_paper_identity(paper),
         })
-        _write_ccf_enrichment_state(cache_path, current, actor=actor)
+        _write_ccf_enrichment_state(cache_key, current, actor=actor)
 
 
-@cache_operation(group='paper_ccf')
-def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") -> None:
-    current = _load_json(cache_path, {})
+def _run_ccf_web_enrichment_job(cache_key: str, paper: dict, actor: str = "") -> None:
+    current = paper_metadata.cache_get(cache_key, {})
     if not (
         str(current.get("summary_zh") or "").strip()
         or str(current.get("abstract") or "").strip()
     ):
         _run_ccf_enrichment_job(
-            cache_path,
+            cache_key,
             paper,
             actor,
             include_web=True,
@@ -404,7 +399,7 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
         "actor": actor,
         "paper_key": _ccf_paper_identity(paper),
     }
-    _write_ccf_enrichment_state(cache_path, pending, actor=actor)
+    _write_ccf_enrichment_state(cache_key, pending, actor=actor)
     try:
         web = _generate_ccf_web_investigation(paper, candidates, actor=actor)
         final_payload = {
@@ -433,7 +428,7 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
                 else {}
             ),
         }
-        _write_ccf_enrichment_state(cache_path, final_payload, actor=actor)
+        _write_ccf_enrichment_state(cache_key, final_payload, actor=actor)
     except Exception as exc:
         error_payload = {
             **pending,
@@ -443,14 +438,14 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
             "updated_at": _now(),
             "web_error": str(exc),
         }
-        _write_ccf_enrichment_state(cache_path, error_payload, actor=actor)
+        _write_ccf_enrichment_state(cache_key, error_payload, actor=actor)
 
 
 def run_task(task_id, payload):
     paper = payload["paper"]
-    path = _ccf_enrichment_cache_path(paper)
-    with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
-        cached = _load_json(path, {})
+    path = _ccf_enrichment_cache_key(paper)
+    with paper_metadata.lock("ccf", path):
+        cached = paper_metadata.cache_get(path, {})
         if cached.get("business_task_id") != task_id or cached.get("status") not in {"pending", "running", "web_pending"}:
             return
         if cached.get("started_task_id") == task_id:
@@ -469,16 +464,14 @@ def run_task(task_id, payload):
 
 
 def expire_task(task_id, payload, reason):
-    path = _ccf_enrichment_cache_path(payload["paper"])
-    if not path.is_file():
-        return
-    with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
-        current = _load_json(path, {})
+    path = _ccf_enrichment_cache_key(payload["paper"])
+    with paper_metadata.lock("ccf", path):
+        current = paper_metadata.cache_get(path, {})
         if (current.get("business_task_id") or "") == task_id and current.get("status") in {"pending", "running", "web_pending"}:
             _write_ccf_enrichment_state(path, {**current, "status": "error", "error": str(reason)})
 
 
-def _start_ccf_enrichment_task(cache_path, paper, actor, *, include_web, web_only):
+def _start_ccf_enrichment_task(cache_key, paper, actor, *, include_web, web_only):
     import secrets
     task_id = "ccf-" + secrets.token_hex(12)
     fields = ("dblp_key", "doi", "dblp_url", "ee", "title", "authors", "venue", "booktitle", "year")
@@ -507,7 +500,10 @@ def cleanup_interrupted_requests():
         path = cleanup_path(row['location'])
         if path.parent.resolve(strict=False) != root or path.is_symlink():
             continue
-        request = _load_json(path, {})
+        try:
+            request = json.loads(path.read_text())
+        except (ValueError, OSError):
+            request = {}
         owner = request.get('process_owner') if isinstance(request, dict) else None
         if not isinstance(owner, dict) or not owner:
             report['unresolved'].append(str(path))
@@ -523,11 +519,9 @@ def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
         raise ValueError("paper title required")
     want_web = str(payload.get("web") or "").strip().lower() in {"1", "true", "yes", "on"} if isinstance(payload, dict) else False
     retry = payload.get('retry') is True
-    cache_path = _ccf_enrichment_cache_path(paper)
-    lock_path = cache_path.with_suffix(".lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with cache_file(cache_path, group='paper_ccf'), lock_path.open("a+b") as lock_file, lock_stream(lock_file):
-        cached = _load_json(cache_path, {})
+    cache_key = _ccf_enrichment_cache_key(paper)
+    with paper_metadata.lock("ccf", cache_key):
+        cached = paper_metadata.cache_get(cache_key, {})
         status = str(cached.get("status") or "").strip()
         web_status = str(cached.get("web_status") or "").strip()
         if not want_web and status == "done":
@@ -548,7 +542,7 @@ def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
                 "actor": actor,
                 "paper_key": _ccf_paper_identity(paper),
             }
-            _write_ccf_enrichment_state(cache_path, pending, actor=actor)
+            _write_ccf_enrichment_state(cache_key, pending, actor=actor)
             return pending
         pending = {
             **(cached if isinstance(cached, dict) else {}),
@@ -567,7 +561,7 @@ def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
         }
         try:
             execution = _start_ccf_enrichment_task(
-                cache_path,
+                cache_key,
                 dict(paper),
                 actor,
                 include_web=want_web,
@@ -589,8 +583,8 @@ def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
                     f"{exc}"
                 ),
             }
-            _write_ccf_enrichment_state(cache_path, failed, actor=actor)
+            _write_ccf_enrichment_state(cache_key, failed, actor=actor)
             return failed
         accepted = {**pending, **execution}
-        _write_ccf_enrichment_state(cache_path, accepted, actor=actor)
+        _write_ccf_enrichment_state(cache_key, accepted, actor=actor)
         return accepted

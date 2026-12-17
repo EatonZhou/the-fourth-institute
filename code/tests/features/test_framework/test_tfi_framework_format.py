@@ -14,7 +14,7 @@ import pytest
 from management_portal.features.test_framework.catalog import source_digests, planned_source_changed
 from management_portal.features.test_framework.catalog_source import _explicit_cases, explicit_paths, read_case_ids
 from management_portal.features.test_framework.models import CatalogError, Implementation
-from management_portal.features.test_framework.records import RunRecords
+from management_portal.features.test_framework.tools.migrate_state import read_index
 from tests.support.instance_test_support import select_instance
 
 
@@ -50,7 +50,7 @@ def reader(request, tmp_path):
     if tag == "test-run-index":
         path = tmp_path / "run-index.json"
         document = {"runs": [deepcopy(RUN)]}
-        read = RunRecords(path)._read_index
+        read = lambda: read_index(path)
         expected = [RUN]
     elif tag == "test-case-ids":
         path = tmp_path / "tests/cases/case_ids.json"
@@ -137,17 +137,6 @@ def test_tau_source_classification_uses_repository_owned_location(tmp_path):
     implementation = Implementation.parse(case["implementations"][0], CASE_ID).public()
     with pytest.raises(CatalogError):
         source_digests(CASE_ID, implementation, tmp_path)
-
-
-def test_run_index_writer_still_emits_legacy_format(tmp_path):
-    """测试运行索引写入规范 tfi.test-run-index 标签，读回原运行记录且读取不改写文件。"""
-    path = tmp_path / "index.json"
-    records = RunRecords(path)
-    records._write_index([deepcopy(RUN)])
-    original = path.read_bytes()
-    assert json.loads(original) == {"schema": "tfi.test-run-index", "runs": [RUN]}
-    assert records._read_index() == [RUN]
-    assert path.read_bytes() == original
 
 
 def test_tfi_framework_javascript_deployment_reader():

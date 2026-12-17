@@ -1,21 +1,12 @@
-"""Concurrency budget for local test processes of the instance (Dev and Release).
-
-Each slot is one lock file; a holder keeps an exclusive ``flock`` on it for as
-long as its test process runs. The kernel releases the lock when the holder
-exits, so a crashed executor never leaks a slot.
-"""
+"""Instance-wide Test concurrency. Session leases end with the executor."""
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
 
 from contextlib import ExitStack, contextmanager
-import hashlib
-import os
 import time
-from pathlib import Path
 from typing import Callable
 
-from management_common.file.lock import try_lock_descriptor
-from management_portal.features.test_framework.paths import slot_root
+from .storage import lock_key, store
 
 CAPACITY = {
     # One pytest shard runs one pytest process with its own PostgreSQL.
@@ -41,81 +32,58 @@ def max_concurrency() -> int:
     return value
 
 
-def _open_lock(path: Path) -> int:
-    return os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
-                   | getattr(os, "O_BINARY", 0), 0o600)
+def _try_slot(kind, name):
+    return store().database.try_task_lock(lock_key("slot", kind, str(name)))
 
 
 @contextmanager
 def exclusive(key: str, *, stop: Callable[[], bool], poll_seconds: float = 1.0):
     """Serialize a shared test identity without consuming a global test slot."""
-    root = slot_root()
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    name = hashlib.sha256(key.encode()).hexdigest()
-    descriptor = _open_lock(root / f"exclusive-{name}.lock")
-    try:
-        while True:
-            if try_lock_descriptor(descriptor):
-                break
-            if stop():
-                yield False
+    while True:
+        with _try_slot("exclusive", key) as acquired:
+            if acquired:
+                yield True
                 return
-            time.sleep(poll_seconds)
-        yield True
-    finally:
-        os.close(descriptor)
+        if stop():
+            yield False
+            return
+        time.sleep(poll_seconds)
 
 
 class SlotLease:
-    def __init__(self, kind: str, descriptors: list[int]):
+    def __init__(self, kind: str, count: int, stack: ExitStack):
         self.kind = kind
-        self._descriptors = descriptors
-
-    @property
-    def count(self) -> int:
-        return len(self._descriptors) // 2
+        self.count = count
+        self._stack = stack
 
     def release(self) -> None:
-        descriptors, self._descriptors = self._descriptors, []
-        with ExitStack() as closing:
-            for descriptor in descriptors:
-                closing.callback(os.close, descriptor)
+        self.count = 0
+        self._stack.close()
 
 
 def acquire(kind: str, want: int, *, stop: Callable[[], bool], poll_seconds: float = 1.0) -> SlotLease | None:
-    """Take between one and ``want`` free slots, waiting until one is free; None once ``stop()``."""
+    """Reserve paired global and kind slots. Release the entire set on partial failure."""
     capacity = CAPACITY[kind]
     global_capacity = max_concurrency()
     want = max(1, min(int(want), capacity, global_capacity))
-    root = slot_root()
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
     while True:
-        descriptors: list[int] = []
+        count = 0
         with ExitStack() as pending:
-            for global_index in range(global_capacity):
-                if len(descriptors) // 2 >= want:
+            for index in range(global_capacity):
+                if count == want:
                     break
                 with ExitStack() as pair:
-                    global_descriptor = _open_lock(root / f"global-{global_index}.lock")
-                    pair.callback(os.close, global_descriptor)
-                    if not try_lock_descriptor(global_descriptor):
+                    if not pair.enter_context(_try_slot("global", index)):
                         continue
-                    for kind_index in range(capacity):
-                        with ExitStack() as candidate:
-                            kind_descriptor = _open_lock(root / f"{kind}-{kind_index}.lock")
-                            candidate.callback(os.close, kind_descriptor)
-                            if not try_lock_descriptor(kind_descriptor):
-                                continue
-                            descriptors.extend((global_descriptor, kind_descriptor))
-                            pair.enter_context(candidate.pop_all())
+                    for candidate in range(capacity):
+                        if pair.enter_context(_try_slot(kind, candidate)):
                             pending.enter_context(pair.pop_all())
+                            count += 1
                             break
-            if descriptors:
-                lease = SlotLease(kind, descriptors)
-                # Until this transfer, any failure releases every acquired
-                # pair as well as the candidate currently being examined.
-                pending.pop_all()
-                return lease
+                    else:
+                        break
+            if count:
+                return SlotLease(kind, count, pending.pop_all())
         if stop():
             return None
         time.sleep(poll_seconds)

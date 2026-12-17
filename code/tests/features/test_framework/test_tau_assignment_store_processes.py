@@ -1,81 +1,58 @@
-"""Concurrent Test runs keep every Resident they record in the TAU mapping.
-
-Every Test run executor is its own process and each change rewrites the
-whole module -> Resident mapping file.  Only a thread lock guarded it, so in
-a full TAU run a second run's write could replace the file with a copy read
-before the first run recorded a newly created executor; that module then
-reported its account configuration as never ready and the Resident it had
-created was orphaned.  Two store instances stand in for two processes here.
+"""Concurrent Test processes share a durable slot for each module.
 
 :module: operations.test-workbench
 """
-from __future__ import annotations
-
-import json
-import threading
+import subprocess
+import sys
 
 import pytest
 
+from management_portal.features.test_framework.catalog import ROOT
 from management_portal.features.test_framework.tau_residents import TauResidentAssignments
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 
 
-def test_a_second_process_waits_instead_of_discarding_a_recorded_resident(tmp_path):
-    """并发 Test Run 不会丢失已记录的 TAU 执行器"""
-    path = tmp_path / "tau-residents.json"
-    first, second = TauResidentAssignments(path), TauResidentAssignments(path)
-    first.assignment("module.one")
-    first.assignment("module.two")
-    read_done, release = threading.Event(), threading.Event()
-    original_read = first._read
-
-    def paused_read():
-        payload = original_read()
-        if threading.current_thread().name == "first-run":
-            read_done.set()
-            assert release.wait(5)
-        return payload
-
-    first._read = paused_read
-    recording = threading.Thread(
-        target=first.record_identity, args=("module.one",),
-        kwargs={"resident_id": "resident_aaaaaaaaaaaa", "lineage_id": "lineage_aaaaaaaaaaaa"},
-        name="first-run",
-    )
-    recording.start()
-    assert read_done.wait(5)
-    other = threading.Thread(
-        target=second.record_identity, args=("module.two",),
-        kwargs={"resident_id": "resident_bbbbbbbbbbbb", "lineage_id": "lineage_bbbbbbbbbbbb"},
-    )
-    other.start()
-    other.join(0.5)
-    assert other.is_alive(), "the second process wrote while the first was mid-update"
-    release.set()
-    recording.join(5)
-    other.join(5)
-    reopened = TauResidentAssignments(path)
-    assert reopened.assignment("module.one")["resident_id"] == "resident_aaaaaaaaaaaa"
-    assert reopened.assignment("module.two")["resident_id"] == "resident_bbbbbbbbbbbb"
+def test_concurrent_executors_share_slot_and_keep_all_residents(tmp_path):
+    """各进程为同一模块取得同一个槽位，记录其他模块时不会互相覆盖。"""
+    code = BIND_CHILD_DATABASE + """
+import sys
+from pathlib import Path
+from management_portal.features.test_framework.tau_residents import TauResidentAssignments
+store = TauResidentAssignments(Path(sys.argv[1]))
+print(store.assignment('shared')['slot_id'])
+store.record_identity(sys.argv[2], resident_id='r-' + sys.argv[2], lineage_id='lineage')
+"""
+    children = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path), str(i)],
+                env=child_database_environment(), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True) for i in range(4)]
+    try:
+        slots = []
+        for child in children:
+            output, errors = child.communicate(timeout=30)
+            assert child.returncode == 0, errors
+            slots.append(output.strip())
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+    store = TauResidentAssignments(tmp_path)
+    assert set(slots) == {store.assignment("shared")["slot_id"]}
+    assert {a["resident_id"] for a in store.registered()} == {f"r-{i}" for i in range(4)}
+    assert not (tmp_path / 'tau-residents.json').exists()
 
 
-def test_nested_use_within_one_process_does_not_wait_for_itself(tmp_path):
-    """TAU 映射在同一进程内嵌套使用不会自锁"""
-    store = TauResidentAssignments(tmp_path / "tau-residents.json")
-    with store._locked():
-        assert store.assignment("module.one")["module_id"] == "module.one"
-        store.record_identity("module.one", resident_id="resident_cccccccccccc", lineage_id="lineage_cccccccccccc")
-    assert store.assignment("module.one")["resident_id"] == "resident_cccccccccccc"
+def test_assignment_scopes_rotation_and_stale_receipts(tmp_path, monkeypatch):
+    """跨部署和测试身份隔离，过期创建回执不能覆盖轮换后的槽位。"""
+    from management_portal.features.test_framework import tau_residents
 
-
-@pytest.mark.parametrize("label", [{}, {"schema": "different-format-label"}])
-def test_assignment_uses_existing_slot_independently_of_format_label(tmp_path, label):
-    path = tmp_path / "tau-residents.json"
-    slot = {"module_id": "module.one", "slot_id": "persisted-slot"}
-    contents = json.dumps({**label, "assignments": {"module.one": slot}})
-    path.write_text(contents)
-    store = TauResidentAssignments(path)
-    assert store.assignment("module.one") == slot
-    assert path.read_text() == contents
-    path.write_text(json.dumps({**label, "assignments": []}))
-    with pytest.raises(RuntimeError, match="映射结构无效"):
-        store.assignment("module.one")
+    store = TauResidentAssignments(tmp_path / "dev")
+    first = store.assignment("module")
+    assert first != TauResidentAssignments(tmp_path / "release").assignment("module")
+    with monkeypatch.context() as patch:
+        patch.setattr(tau_residents, "TAU_ACTOR", "second")
+        assert store.assignment("module") != first
+    second = store.rotate("module", changed_by="operator")
+    with pytest.raises(RuntimeError, match="槽位已更换"):
+        store.record_identity("module", resident_id="old", lineage_id="lineage", expected_slot_id=first["slot_id"])
+    assert store.assignment("module") == second

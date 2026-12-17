@@ -1,4 +1,5 @@
 """Shared test fixtures for paper reader fullscreen."""
+from management_portal.features.paper import metadata
 from tests.support.directory_task_support import run_directory_tasks
 
 import json
@@ -75,7 +76,7 @@ window.readerChat={width:()=>320,mount:()=>()=>{},addSelection:()=>{},answers:()
     from management_portal.resources.directory.registrations import register_owned
     second = tmp_path / 'second'; second.mkdir()
     (second / 'paper.pdf').write_bytes((bundle / 'paper.pdf').read_bytes())
-    (second / 'manifest.json').write_text(json.dumps({'paper_id':'paper_abcdef012345','title':'Second','files':{'pdf':'paper.pdf'}}))
+    metadata.save_manifest(tmp_path, second, {'paper_id':'paper_abcdef012345','title':'Second','files':{'pdf':'paper.pdf'}}, create=True)
     register_owned('paper', 'paper_abcdef012345', [second])
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args): pass

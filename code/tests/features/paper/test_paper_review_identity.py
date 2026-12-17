@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.features.paper import metadata
 from management_portal.features.paper.resource_index import PaperManifestAdapter, PaperReviewAdapter
 
 from pathlib import Path
@@ -34,12 +35,11 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
         from management_portal.features.paper import figures as paper_figures
         from tests.support.paper_figure_transactions_test_support import run_figure
         paper = {'id': 'paper_0123456789ab', '_store_root': str(tmp_path), 'created_by': 'alice'}
-        path = tmp_path / 'figures.json'
+        path = tmp_path
         figure = {'figure_id': 'fig-001', 'explanation_status': 'queued'}
-        path.write_text(json.dumps([figure]))
+        metadata.write('figures', path, [figure])
         with (mock.patch('management_portal.features.paper.projection.turn', return_value=execution_result),
               mock.patch.object(paper_store, '_paper_by_id', return_value=paper),
-              mock.patch.object(paper_figures, '_figures_json_path', return_value=path),
               mock.patch.object(paper_figures, '_notify_paper_projection')):
             content, usage = run_figure((paper, path), paper_figure_jobs._run_figure_resident,
                                        'Analyze this figure', paper, figure, 'analysis')
@@ -47,7 +47,7 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
         assert usage['resident_id'] == 'resident_figure01'
         assert usage['input_message_id'] == 'message_figure01'
         assert 'message_id' not in usage
-        assert '"resident_id": "resident_figure01"' in Path(usage['events_path']).read_text(encoding='utf-8')
+        assert 'events_path' not in usage and 'stderr_path' not in usage
     with subtests.test(contract='test_paper_review_adapter_indexes_review_as_one_public_resource'), isolated_portal_case() as case_path:
         tmp_path = case_path
         fixture_store = paper_store.PaperStore(tmp_path / 'papers')
@@ -57,7 +57,7 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
         review = {'review_id': 'review_abcdef012345', 'paper_id': 'paper_0123456789ab', 'title': 'Review', 'summary': 'Summary', 'created_by': 'alice', 'created_at': 123, 'status': 'ai_generated'}
         with mock.patch.object(paper_reviews, '_all_reviews', return_value=[review]), mock.patch.object(paper_reviews, '_review_markdown_path', return_value=source), mock.patch.object(paper_store, 'PAPER_STORE', fixture_store), mock.patch.object(paper_store, '_paper_by_id', return_value={'id': 'paper_0123456789ab', 'title': 'Paper', 'project_ids': ['RoboLab']}):
             records, state = PaperReviewAdapter().scan()
-        assert state == {'review_db_revision': 0, 'review_count': 1, 'live_review_count': 1, 'markdown_review_count': 0, 'resource_errors': []}
+        assert state == {'review_db_revision': 0, 'paper_db_revision': 0, 'review_count': 1, 'live_review_count': 1, 'markdown_review_count': 0, 'resource_errors': []}
         assert len(records) == 1
         assert records[0]['resource_id'] == 'review_abcdef012345'
         assert records[0]['resource_type'] == 'review'
@@ -73,7 +73,7 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
         source.write_text('---\nschema: tfi.paper_review.v1\nreview_id: "review_abcdef012345"\npaper_id: "paper_0123456789ab"\ncreated_by: "alice"\ncreated_at: 123\nstatus: ai_generated\n---\n\n# Persisted Review\n\nPersisted summary.\n\n## Reviewer A\n', encoding='utf-8')
         with mock.patch.object(paper_store, 'PAPER_STORE', fixture_store), mock.patch.object(paper_reviews, '_all_reviews', return_value=[]), mock.patch.object(paper_store, '_paper_by_id', return_value={'id': 'paper_0123456789ab', 'title': 'Paper', 'project_ids': ['RoboLab']}):
             records, state = PaperReviewAdapter().scan()
-        assert state == {'review_db_revision': 0, 'review_count': 1, 'live_review_count': 0, 'markdown_review_count': 1, 'resource_errors': []}
+        assert state == {'review_db_revision': 0, 'paper_db_revision': 0, 'review_count': 1, 'live_review_count': 0, 'markdown_review_count': 1, 'resource_errors': []}
         assert records[0]['resource_id'] == 'review_abcdef012345'
         assert records[0]['title'] == 'Persisted Review'
         assert records[0]['summary'] == 'Persisted summary.'

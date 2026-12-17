@@ -14,6 +14,9 @@ READING_REFERENCES = (
 STATE = StateDeclaration(
     "paper",
     tables=(
+        Table("paper.manifests", "business", "keep"),
+        Table("paper.package_metadata", "business", "keep"),
+        Table("paper.catalog_cache", "cache", "clear"),
         Table("paper.collector_jobs", "runtime", "clear"),
         Table("paper.curated_venues", "business", "keep"),
         Table("paper.deep_read_jobs", "runtime", "clear"),
@@ -27,9 +30,11 @@ STATE = StateDeclaration(
     ),
     references=READING_REFERENCES,
     objects=(ObjectKind("paper-collection", "paper.collector_jobs"),),
-    streams=(Stream("review-projection", "", "review_id"),
+    streams=(Stream("paper-projection", "", "location"),
+             Stream("review-projection", "", "review_id"),
              Stream("review-catalog", "", "paper_id")),
-    stream_sources=(keyed("review-projection", "paper.reviews", "review_id"),
+    stream_sources=(keyed("paper-projection", "paper.manifests", "location"),
+                    keyed("review-projection", "paper.reviews", "review_id"),
                     StreamSource("review-catalog", "paper.reviews", "track_catalog_review")),
     tasks={
         'paper-translation': TaskKind("Web", timedelta(hours=18), active_merge_index="tasks_active_paper_translation"),

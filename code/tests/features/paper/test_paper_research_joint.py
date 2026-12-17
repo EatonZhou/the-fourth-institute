@@ -1,6 +1,7 @@
 """
 :module: resource.index-search
 """
+from management_portal.features.paper import metadata
 from starlette.testclient import TestClient
 from playwright.sync_api import sync_playwright
 from management_portal.web.frontend_assets import catalog
@@ -38,7 +39,7 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     paper_id='paper_0123456789ab'
     repo=Path(__file__).resolve().parents[3]
     (bundle/'paper.pdf').write_bytes((repo/'tests/fixtures/paper-synthetic-means.pdf').read_bytes())
-    (bundle/'manifest.json').write_text(json.dumps({'paper_id':paper_id,'title':'Isolated single paper','files':{'pdf':'paper.pdf'}}))
+    metadata.save_manifest(tmp_path, bundle, {'paper_id':paper_id,'title':'Isolated single paper','files':{'pdf':'paper.pdf'}}, create=True)
     register_owned('paper',paper_id,[bundle])
     store=paper_store.PaperStore(tmp_path)
     monkeypatch.setattr(paper_store,'PAPER_STORE',store)
@@ -46,12 +47,12 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     from management_portal.features.paper.resource_index import PaperManifestAdapter
     paper_index = PaperManifestAdapter()
     owners.index.adapter_layer.adapters[paper_index.name] = paper_index
-    record = paper_index._record_for_manifest(bundle/'manifest.json')
+    record = paper_index._record_for_manifest(bundle)
     second=tmp_path/'paper-two';second.mkdir()
     (second/'paper.pdf').write_bytes((bundle/'paper.pdf').read_bytes())
-    (second/'manifest.json').write_text(json.dumps({'paper_id':'paper_222222222222','title':'Second synthetic paper','files':{'pdf':'paper.pdf'}}))
+    metadata.save_manifest(tmp_path, second, {'paper_id':'paper_222222222222','title':'Second synthetic paper','files':{'pdf':'paper.pdf'}}, create=True)
     register_owned('paper','paper_222222222222',[second])
-    record_two=paper_index._record_for_manifest(second/'manifest.json')
+    record_two=paper_index._record_for_manifest(second)
     owners.index_store.publish_snapshot('paper', [record,record_two], {})
     from management_portal.permission_system.facts import collect_portal_facts
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))

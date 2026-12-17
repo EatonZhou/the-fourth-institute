@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 import json
 
 import pytest
@@ -14,7 +15,7 @@ def test_ccf_challenge_does_not_erase_catalog_cache_or_retry(monkeypatch, tmp_pa
     """DBLP 返回访问验证页时报错且不重试，已有的年份目录缓存保持不变"""
     cache = tmp_path / "years.json"
     original = {"years": [{"year": 2025, "entry_id": "2025"}]}
-    cache.write_text(json.dumps(original))
+    metadata.cache_put(cache, original)
     requests = []
 
     def fetch(query, limit):
@@ -22,14 +23,14 @@ def test_ccf_challenge_does_not_erase_catalog_cache_or_retry(monkeypatch, tmp_pa
         raise paper_dblp_metadata.DblpMetadataError("DBLP 返回了访问验证页面")
 
     monkeypatch.setattr(paper_dblp_metadata, "_query", fetch)
-    monkeypatch.setattr(paper_ccf, "_ccf_cache_path", lambda *args: cache)
+    monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     venue = {"dblp_conf_key": "fixture", "dblp_section": section}
 
     with pytest.raises(RuntimeError, match="DBLP 返回了访问验证页面"):
         paper_ccf._dblp_entries_for_venue(venue, force=True)
 
     assert len(requests) == 1
-    assert json.loads(cache.read_text()) == original
+    assert metadata.cache_get(cache, None) == original
     assert paper_ccf._dblp_entries_for_venue(venue, allow_network=False) == original["years"]
     assert len(requests) == 1
 
@@ -37,7 +38,7 @@ def test_ccf_challenge_does_not_erase_catalog_cache_or_retry(monkeypatch, tmp_pa
 def test_ccf_valid_catalog_still_loads_and_caches(monkeypatch, tmp_path):
     """DBLP 返回正常的会议年份目录时解析出年份和链接并写入缓存"""
     cache = tmp_path / "years.json"
-    monkeypatch.setattr(paper_ccf, "_ccf_cache_path", lambda *args: cache)
+    monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_dblp_metadata, "_query", lambda *args, **kwargs: [{
         "toc": {"value": "https://dblp.org/db/conf/ppopp/ppopp2025"},
         "year": {"value": "2025"}, "count": {"value": "50"},
@@ -47,7 +48,7 @@ def test_ccf_valid_catalog_still_loads_and_caches(monkeypatch, tmp_path):
 
     assert [entry["year"] for entry in entries] == [2025]
     assert entries[0]["html_url"] == "https://dblp.org/db/conf/ppopp/ppopp2025"
-    assert json.loads(cache.read_text())["years"] == entries
+    assert metadata.cache_get(cache, None)["years"] == entries
 
 
 def test_ccf_paper_refresh_keeps_previous_results_on_source_failure(monkeypatch, tmp_path):
@@ -56,9 +57,9 @@ def test_ccf_paper_refresh_keeps_previous_results_on_source_failure(monkeypatch,
     entry = {"entry_id": "2025", "year": 2025, "html_url": "https://dblp.org/db/conf/ppopp/ppopp2025"}
     cache = tmp_path / "papers.json"
     original = {"papers": [{"dblp_key": "conf/ppopp/Existing25", "title": "Existing paper"}], "entry": entry}
-    cache.write_text(json.dumps(original))
+    metadata.cache_put(cache, original)
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
-    monkeypatch.setattr(paper_ccf, "_ccf_cache_path", lambda *args: cache)
+    monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf, "_dblp_entries_for_venue", lambda *args, **kwargs: [entry])
 
     def fail(*args):
@@ -67,7 +68,7 @@ def test_ccf_paper_refresh_keeps_previous_results_on_source_failure(monkeypatch,
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", fail)
     with pytest.raises(paper_dblp_metadata.DblpMetadataError, match="source unavailable"):
         paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025", "refresh": "1"})
-    assert json.loads(cache.read_text()) == original
+    assert metadata.cache_get(cache, None) == original
 
 
 def test_ccf_papers_keep_registered_order_and_serve_cache_without_network(monkeypatch, tmp_path):
@@ -77,7 +78,7 @@ def test_ccf_papers_keep_registered_order_and_serve_cache_without_network(monkey
     cache = tmp_path / "papers.json"
     monkeypatch.setattr(paper_ccf_enrichment, "CCF_ENRICHMENT_CACHE_ROOT", tmp_path / "enrichment")
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
-    monkeypatch.setattr(paper_ccf, "_ccf_cache_path", lambda *args: cache)
+    monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf, "_dblp_entries_for_venue", lambda *args, **kwargs: [entry])
     monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda: [{"id": "paper-existing", "title": "Existing paper"}])
     papers = [{"dblp_key": "conf/ppopp/New25", "title": "New paper", "year": 2025}, {"dblp_key": "conf/ppopp/Existing25", "title": "Existing paper", "year": 2025}]
@@ -100,25 +101,24 @@ def test_ccf_catalog_projects_current_enrichment_without_restarting_work(monkeyp
     untouched = {"dblp_key": "conf/ppopp/Untouched25", "title": "Untouched paper"}
     cache = tmp_path / "papers.json"
     original = {"papers": [{**paper, "enrichment": {"status": "done", "summary": "outdated"}}, untouched], "entry": entry}
-    cache.write_text(json.dumps(original))
+    metadata.cache_put(cache, original)
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
-    monkeypatch.setattr(paper_ccf, "_ccf_cache_path", lambda *args: cache)
+    monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf_enrichment, "CCF_ENRICHMENT_CACHE_ROOT", tmp_path / "enrichment")
     monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda: [])
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", lambda *args: pytest.fail("read must not fetch metadata"))
     monkeypatch.setattr(paper_ccf_enrichment, "_start_ccf_enrichment_task", lambda *args, **kwargs: pytest.fail("read must not submit work"))
-    result_path = paper_ccf_enrichment._ccf_enrichment_cache_path(paper)
-    result_path.parent.mkdir()
+    result_path = paper_ccf_enrichment._ccf_enrichment_cache_key(paper)
     result = {"status": status, "summary": "current output", "message_id": "msg_original"}
-    result_path.write_text(json.dumps(result))
+    metadata.cache_put(result_path, result)
 
     loaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"})
 
     assert loaded["papers"][0]["enrichment"] == result
     assert loaded["papers"][1]["enrichment"] == {}
-    assert json.loads(cache.read_text()) == original
+    assert metadata.cache_get(cache, None) == original
     result["summary"] = "updated through the domain, not a page button"
-    result_path.write_text(json.dumps(result))
+    metadata.cache_put(result_path, result)
     reloaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"})
     assert reloaded["papers"][0]["enrichment"] == result
-    assert json.loads(result_path.read_text()) == result
+    assert metadata.cache_get(result_path, None) == result

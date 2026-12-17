@@ -5,6 +5,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 from tests.support.directory_task_support import run_directory_tasks
 from datetime import timedelta
 from hashlib import sha256
@@ -41,7 +42,7 @@ def drain():
 @pytest.mark.parametrize('stage', ['render', 'metadata'])
 def test_failed_candidate_has_durable_cleanup_retry(extraction, monkeypatch, stage):
     x = extraction
-    old = x.path.read_bytes(), x.image.read_bytes()
+    old = metadata.read("figures", x.path), x.image.read_bytes()
     remove = cleanup.remove_path
 
     def busy(path):
@@ -51,7 +52,7 @@ def test_failed_candidate_has_durable_cleanup_retry(extraction, monkeypatch, sta
         raise RuntimeError('before metadata commit')
 
     monkeypatch.setattr(cleanup, 'remove_path', busy)
-    monkeypatch.setattr(paper_figures, '_render_extracted_figures' if stage == 'render' else '_write_json', fail)
+    monkeypatch.setattr(paper_figures, '_render_extracted_figures' if stage == 'render' else '_write_figures', fail)
     with pytest.raises(RuntimeError, match='before metadata commit'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
     pending = [r for r in cleanup.DirectoryCleanupStore().status() if r['status'] == 'retry']
@@ -60,7 +61,7 @@ def test_failed_candidate_has_durable_cleanup_retry(extraction, monkeypatch, sta
     monkeypatch.setattr(cleanup, 'remove_path', remove)
     assert all(r['status'] == 'completed' for r in drain())
     assert not list((x.directory / 'extracted').glob('run-*'))
-    assert (x.path.read_bytes(), x.image.read_bytes()) == old
+    assert (metadata.read("figures", x.path), x.image.read_bytes()) == old
 
 
 def test_replaced_image_cleanup_retries_without_expiring_research(extraction, monkeypatch):
@@ -117,7 +118,7 @@ def test_discarded_duplicate_in_protected_generation_has_durable_retry(extractio
 @pytest.mark.parametrize('error_type', [OSError, FileNotFoundError, ValueError])
 def test_unknown_commit_remains_registered_and_protected(extraction, monkeypatch, error_type):
     x = extraction
-    read = Path.read_text
+    read = metadata.read
     uncertain = False
 
     def notify(*args, **kwargs):
@@ -125,21 +126,21 @@ def test_unknown_commit_remains_registered_and_protected(extraction, monkeypatch
         uncertain = True
         raise RuntimeError('commit receipt lost')
 
-    def unavailable(path, *args, **kwargs):
+    def unavailable(kind, path, *args, **kwargs):
         if path == x.path and uncertain:
             raise error_type('metadata temporarily unavailable')
-        return read(path, *args, **kwargs)
+        return read(kind, path, *args, **kwargs)
 
     monkeypatch.setattr(paper_figures, '_notify_paper_projection', notify)
-    monkeypatch.setattr(Path, 'read_text', unavailable)
+    monkeypatch.setattr(metadata, 'read', unavailable)
     with pytest.raises(error_type, match='metadata temporarily unavailable'):
         paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
-    persisted = json.loads(read(x.path))
+    persisted = read("figures", x.path)
     assert declarations(), 'uncertain generation must remain recoverable'
     report = paper_figures.recover_figure_artifacts()
     assert report['errors'] and not report['queued']
     assert x.image.exists() and all((x.root / f['image_rel_path']).exists() for f in persisted)
-    monkeypatch.setattr(Path, 'read_text', read)
+    monkeypatch.setattr(metadata, 'read', read)
     report = paper_figures.recover_figure_artifacts()
     drain()
     assert not report['errors'] and report['protected']
@@ -153,7 +154,7 @@ def test_generated_reference_protects_entire_old_generation(extraction):
     sibling = old_path.parent / 'keep-with-generation.txt'
     sibling.write_text('belongs to referenced generation')
     first[1]['generated'] = [{'generated_id': 'kept', 'image_rel_path': first[0]['image_rel_path']}]
-    x.path.write_text(json.dumps(first))
+    metadata.write("figures", x.path, first)
     paper_figures.extract_figures({'paper_id': x.paper['id']}, 'alice')
     report = paper_figures.recover_figure_artifacts()
     drain()
@@ -170,7 +171,8 @@ def test_live_writer_and_killed_process_recovery(extraction, phase):
     key = int.from_bytes(sha256(identity.encode()).digest()[:8], 'big', signed=True)
     ready = x.root / 'writer-ready'
     if phase == 'first_extraction':
-        x.path.unlink()
+        with metadata.database().transaction() as db:
+            db.execute("DELETE FROM package_metadata WHERE location=%s", (metadata.location(x.path),))
     # A separate interpreter holds a real PostgreSQL session lease. SIGKILL
     # deliberately bypasses Python finally/context-manager cleanup.
     script = r"""
@@ -234,5 +236,5 @@ f.extract_figures({'paper_id': paper['id']}, 'alice')
         assert x.image.exists()
     else:
         assert all(path.exists() for path in generations)
-        assert all((x.root / f['image_rel_path']).exists() for f in json.loads(x.path.read_text()))
+        assert all((x.root / f['image_rel_path']).exists() for f in metadata.read("figures", x.path))
         assert not x.image.exists(), 'old-image intent must survive death after metadata commit'

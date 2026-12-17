@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from tests.support.script_run_process_runtime_test_support import admitted_runner
 
 from management_portal.society_service.script_runs import runner, runtime, service, store, worker, events
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
@@ -123,6 +124,7 @@ def test_cancel_reaches_host_process(work, phase):
     script=work/'sleep.py'; script.write_text("import os,time\nfrom pathlib import Path\nPath(os.environ['PORTAL_SCRIPT_ARTIFACTS'],'started').touch()\ntime.sleep(30)")
     root=work/'run';(root/'io/artifacts').mkdir(parents=True);(root/'io/input.json').write_text('{}')
     config={'runtime':'python','path':str(script),'cwd':str(work),'run_dir':str(root),'token':'fake','portal_url':'http://127.0.0.1:1'}
+    config['script_run_id']=root.name
     private=work/'private.json';private.write_text(json.dumps(config))
     if phase == 'running':
         # Start the real runner with this test's interpreter, independently of
@@ -152,7 +154,8 @@ runner.main()
 '''
         command=[sys.executable,'-c',probe,str(private),phase,str(root)]
         ready=root/'ready'
-    process=subprocess.Popen(command)
+    command, env = admitted_runner(command, root.name)
+    process=subprocess.Popen(command, env=env)
     try:
         deadline=time.monotonic()+10
         while not ready.exists() and process.poll() is None and time.monotonic()<deadline: time.sleep(.05)
@@ -160,7 +163,7 @@ runner.main()
         process.terminate()
         (root/'release').touch()
         process.wait(timeout=5)
-        assert json.loads((root/'result.json').read_text())['status']=='cancelled'
+        assert store.get(root.name)['status']=='cancelled'
         assert not private.exists()
         if phase == 'command':
             assert not (root/'io/artifacts/started').exists()
@@ -304,14 +307,19 @@ def test_runner_revokes_lease_before_publishing_terminal_result(work, monkeypatc
         'cwd': str(work), 'run_dir': str(root), 'token': 'test-only',
         'portal_url': 'http://127.0.0.1:1'}))
     monkeypatch.setattr(runner.sys, 'argv', ['runner', str(private)])
-    publish = runner.atomic_json
-    def publish_after_revocation(path, result):
-        if path.name == 'result.json':
-            assert not private.exists(), 'terminal publication must follow credential revocation'
-        publish(path, result)
-    monkeypatch.setattr(runner, 'atomic_json', publish_after_revocation)
+    config = json.loads(private.read_text())
+    config['script_run_id'] = root.name
+    private.write_text(json.dumps(config))
+    store.admit(dict(script_run_id=root.name, status='running', started_at=service.now(),
+                     lineage_id='lineage_aaaaaaaaaaaa', caller_id='sample_admin', unit='test'))
+    publish = store.finish
+    def publish_after_revocation(identifier, result):
+        assert not private.exists(), 'terminal publication must follow credential revocation'
+        publish(identifier, result)
+    monkeypatch.setattr(store, 'finish', publish_after_revocation)
     runner.main()
-    assert json.loads((root / 'result.json').read_text())['status'] == 'succeeded'
+    assert store.get(root.name)['status'] == 'succeeded'
+    assert not list(root.glob('*.json'))
 
 
 def test_linux_unit_launch_preserves_isolation_and_private_configuration(work, monkeypatch):

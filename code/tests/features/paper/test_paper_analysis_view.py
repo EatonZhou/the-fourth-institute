@@ -1,6 +1,7 @@
 """
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 import json
 
 import pytest
@@ -11,7 +12,7 @@ from management_portal.features.paper.analysis_view import analysis_view
 def test_summary_is_v0_without_writing_or_claiming_a_deep_read(tmp_path):
     summary = tmp_path / "summary.md"
     summary.write_text("中文短摘要")
-    summary.with_suffix(".usage.json").write_text(json.dumps({"resident_id": "resident_0123456789ab", "total_tokens": 99}))
+    metadata.write("usage", summary, {"resident_id": "resident_0123456789ab", "total_tokens": 99})
     missing = tmp_path / "analysis.md"
     view = analysis_view("", missing, summary)
     assert view["kind"] == "summary" and view["body"] == "中文短摘要"
@@ -24,7 +25,7 @@ def test_deep_read_keeps_body_and_hides_managed_header(tmp_path, label):
     path = tmp_path / "analysis.md"
     raw = '---\n' + label + 'llm_resident_id: resident_0123456789ab\nllm_model: 未记录\n---\n\n# Analysis\n正文'
     path.write_text(raw)
-    path.with_suffix(".usage.json").write_text(json.dumps({"input_tokens": 10, "output_tokens": 4, "total_tokens": 14}))
+    metadata.write("usage", path, {"input_tokens": 10, "output_tokens": 4, "total_tokens": 14})
     view = analysis_view(raw, path, None)
     assert view["body"] == "# Analysis\n正文" and view["kind"] == "analysis"
     assert view["provenance"]["total_tokens"] == 14

@@ -1,4 +1,5 @@
 """Regression coverage for Paper-owned incremental index sources."""
+from management_portal.features.paper import metadata
 import json
 
 from unittest.mock import Mock
@@ -15,8 +16,7 @@ def test_file_routing_and_package_move(tmp_path, monkeypatch):
     package = papers.items_root / "2026" / "sample"
     review_dir = package / "reviews"
     review_dir.mkdir(parents=True)
-    manifest = package / "manifest.json"
-    manifest.touch()
+    manifest = package
     review = review_dir / f"{REVIEW}.md"
     review.touch()
     paper = resource_index.PaperManifestAdapter()
@@ -27,7 +27,7 @@ def test_file_routing_and_package_move(tmp_path, monkeypatch):
     assert not paper.owns_path(review) and reviews_adapter.owns_path(review)
     for adapter in (paper, reviews_adapter):
         assert not adapter.owns_path(package / "notes" / "draft.md")
-        assert adapter.projection_version == "1"
+        assert adapter.projection_version == "2"
 
     def record(path):
         return {"source": {"path": str(path)}, "resource_id": PAPER}
@@ -35,11 +35,12 @@ def test_file_routing_and_package_move(tmp_path, monkeypatch):
     monkeypatch.setattr(paper, "_record_for_manifest", record)
     moved = package.with_name("moved")
     previous = [record(manifest)]
+    monkeypatch.setattr(papers, "read_manifest", lambda path: {"paper_id": PAPER} if path.is_dir() else {})
     package.rename(moved)
     changes = paper.scan_changes([str(package), str(moved)], previous, {})
-    assert list(changes.upserts) == [record(moved / "manifest.json")]
+    assert list(changes.upserts) == [record(moved)]
     assert not changes.deletes
-    (moved / "manifest.json").unlink()
+    monkeypatch.setattr(papers, "read_manifest", lambda path: {})
     assert paper.scan_changes([str(moved)], changes.upserts, {}).deletes == (PAPER,)
 
 
@@ -93,10 +94,10 @@ def test_restart_preserves_snapshot_and_force_rebuilds(tmp_path, monkeypatch, is
         package = papers.items_root / "2026" / "sample"
         directory = package / "reviews"
         directory.mkdir(parents=True)
-        (package / "manifest.json").write_text(json.dumps({
+        metadata.save_manifest(papers.root, package, {
             "paper_id": PAPER, "paper_key": PAPER, "title": "Sample", "source": {"created_at": 100},
             "files": {}, "relations": {},
-        }))
+        }, create=True)
         (directory / f"{REVIEW}.md").write_text(f"---\nreview_id: {REVIEW}\npaper_id: {PAPER}\n---\n# Review\n")
         monkeypatch.setattr(store, "PAPER_STORE", papers)
         monkeypatch.setattr(resource_index_refresh, "SOURCE_CHANGE_MARGIN_SECONDS", 0)

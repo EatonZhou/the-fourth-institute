@@ -15,7 +15,7 @@ from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.resident import _resident_reply
 from management_portal.features.paper.store import DATA_ROOT, LOCK, PAPER_STORE, _all_papers, _analysis_text, _extract_pdf_text, _local_pdf_for_paper, _notify_paper_projection, _paper_by_id, _paper_public, _paper_store_file, _pdf_text_for_paper, _update_paper_fields
 from management_portal.resources import get_resource_service
-from management_portal.runtime.shared_state import atomic_replace_json
+from . import metadata as paper_metadata
 
 
 ANALYSIS_ROOT = DATA_ROOT / "analysis"
@@ -531,8 +531,7 @@ def _write_analysis_file(paper: dict, content: str, usage: dict) -> Path:
         path = ANALYSIS_ROOT / f"{_slugify(str(paper.get('id') or paper.get('title') or 'paper'))}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_strip_outer_markdown_fence(content).strip() + "\n", encoding="utf-8")
-    usage_path = path.with_suffix(".usage.json")
-    atomic_replace_json(usage_path, usage, indent=2, sort_keys=False)
+    paper_metadata.write("usage", path, usage)
     return path
 
 

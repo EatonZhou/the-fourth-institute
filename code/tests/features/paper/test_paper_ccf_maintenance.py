@@ -3,6 +3,7 @@
 :module: spec.design-governance
 :design: decision_8b510cbd9c58
 """
+from management_portal.features.paper import metadata
 import json
 from management_portal.features.paper import ccf as paper_ccf, chat_context as paper_chat_context, collection_jobs as paper_collection_jobs, dblp_metadata as paper_dblp_metadata, library as paper_library, search as paper_search
 
@@ -14,10 +15,10 @@ def test_refresh_cache_without_registration_database(monkeypatch, tmp_path):
     venue={'dblp_conf_key':'ppopp','dblp_section':'conf','rank':'A'}
     entry={'entry_id':'2025','year':2025}
     cache=tmp_path/'papers.json'
-    monkeypatch.setattr(paper_ccf,'CCF_REFRESH_REPORT_PATH',tmp_path/'refresh.json')
+    monkeypatch.setattr(paper_ccf,'CCF_REFRESH_REPORT_KEY',tmp_path/'refresh.json')
     monkeypatch.setattr(paper_ccf,'_ccf_catalog',lambda **kwargs:[venue])
     monkeypatch.setattr(paper_ccf,'_ccf_venue_by_key',lambda key:venue)
-    monkeypatch.setattr(paper_ccf,'_ccf_cache_path',lambda *args:cache)
+    monkeypatch.setattr(paper_ccf,'_ccf_cache_key',lambda *args:cache)
     monkeypatch.setattr(paper_ccf,'_dblp_entries_for_venue',lambda *args,**kwargs:[entry])
     monkeypatch.setattr(paper_dblp_metadata,'papers_for_entry',lambda *args:[{'title':'Fixture','dblp_key':'fixture/2025'}])
     def no_database():
@@ -30,10 +31,10 @@ def test_refresh_cache_without_registration_database(monkeypatch, tmp_path):
     result=paper_ccf.refresh_ccf_cache()
     assert result['errors']==[]
     assert result['paper_count']==1
-    assert json.loads(cache.read_text())['papers'][0]['title']=='Fixture'
+    assert metadata.cache_get(cache, None)['papers'][0]['title']=='Fixture'
 
 
-def test_progress_report_recovers_after_directory_lock_timeout(monkeypatch, tmp_path):
+def test_progress_report_ignores_directory_lock(monkeypatch, tmp_path):
     import psycopg
     from management_common.directory.cleanup_store import get_directory_cleanup_store
 
@@ -68,16 +69,16 @@ def test_progress_report_recovers_after_directory_lock_timeout(monkeypatch, tmp_
         else:
             write_cache(target, report)
 
-    monkeypatch.setattr(paper_ccf, 'CCF_REFRESH_REPORT_PATH', path)
+    monkeypatch.setattr(paper_ccf, 'CCF_REFRESH_REPORT_KEY', path)
     monkeypatch.setattr(paper_ccf, '_ccf_catalog', lambda **kwargs: [venue])
     monkeypatch.setattr(paper_ccf, '_dblp_entries_for_venue', lambda *a, **kw: [{'year': 2025}])
     monkeypatch.setattr(paper_ccf, 'ccf_papers_cache', papers)
     monkeypatch.setattr(paper_ccf, '_write_cache', contended_write)
     result = paper_ccf.refresh_ccf_cache()
-    assert timeouts == ['55P03']
+    assert not timeouts
     assert fetches == ['2025']
     assert result['finished_at'] and result['paper_count'] == 7 and result['errors'] == []
-    assert json.loads(path.read_text()) == result
+    assert metadata.cache_get(path, None) == result
 
 
 def test_refresh_report_propagates_persistent_lock_timeout(monkeypatch):

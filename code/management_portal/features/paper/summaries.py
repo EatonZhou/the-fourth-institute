@@ -13,7 +13,7 @@ from management_common.file.lock import lock_stream
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.resident import _clean_summary_paragraph
 from management_portal.features.paper.store import _analysis_text, _paper_by_id, _paper_store_file, _pdf_text_for_paper, _update_paper_run_record, _write_paper_run_record, _paper_run_record_by_job_id, _paper_run_records, _paper_run_lock, PAPER_STORE_ROOT
-from management_portal.runtime.shared_state import atomic_replace_json
+from . import metadata as paper_metadata
 from . import summary_input as paper_summary_input, task_admission
 
 
@@ -251,7 +251,7 @@ def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, 
                 "generated_by": actor,
                 "generated_at": _now(),
             }
-            atomic_replace_json(path.with_suffix(".usage.json"), usage_payload, indent=2, sort_keys=False)
+            paper_metadata.write("usage", path, usage_payload)
     return path
 
 

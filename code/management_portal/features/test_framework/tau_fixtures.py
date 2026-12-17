@@ -7,10 +7,12 @@ import json
 import hashlib
 import re
 import uuid
+from psycopg.types.json import Jsonb
 from pathlib import Path
 
 from management_portal.hatg.contracts import InstructionError
-from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
+from management_portal.runtime.shared_state import atomic_replace_json
+from .storage import lock_key, store
 from management_portal.features.test_framework.tau_residents import TAU_ACTOR
 from management_common.owned_path_deletion import remove_path
 from management_common.resource.identity import get_resource_type_registry
@@ -57,22 +59,25 @@ def release_scoped_wall(lifecycle, scope, *, include_released=False, timeout=30)
 
 def _release_resource(resource_id: str, key: str) -> None:
     """Resume an ambiguous release; replace only a definitively failed request."""
-    from management_common.instance.manifest import instance_runtime_root
-    directory = instance_runtime_root() / 'test-resource-cleanup'
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / (hashlib.sha256(key.encode()).hexdigest() + '.json')
-    if key.startswith('test-release:') and _resource_type(resource_id) == 'project':
-        # Case cleanup and Run cleanup may overlap. Once a receipt is pinned,
-        # neither caller may renew the identity deletion under a different key.
-        with exclusive_file_lock(path.with_suffix('.lock')):
-            return _journaled_release(resource_id, key, path)
-    return _journaled_release(resource_id, key, path)
+    # A release spans multiple commits and an external owner call. All cleanup
+    # paths must agree on the original request even if an executor disappears.
+    with store().database.advisory_lock(lock_key("release", key)):
+        _journaled_release(resource_id, key)
 
 
-def _journaled_release(resource_id, key, path):
-    if path.is_symlink():
-        raise ValueError('Resource cleanup journal cannot be a symlink')
-    state = json.loads(path.read_text()) if path.exists() else {}
+def _save_receipt(state):
+    with store().transaction() as connection:
+        connection.execute(
+            """INSERT INTO release_receipts(scope_key, receipt) VALUES (%s,%s)
+               ON CONFLICT (scope_key) DO UPDATE SET receipt=excluded.receipt""",
+            (state["scope_key"], Jsonb(state)),
+        )
+
+
+def _journaled_release(resource_id, key):
+    with store().read() as connection:
+        row = connection.execute("SELECT receipt FROM release_receipts WHERE scope_key=%s", (key,)).fetchone()
+    state = row[0] if row else {}
     if state and (state.get('resource_id') != resource_id or state.get('scope_key') != key):
         raise ValueError('Resource cleanup journal identity changed')
     if state.get('completed'):
@@ -80,7 +85,7 @@ def _journaled_release(resource_id, key, path):
     if state.get('project_deleted_at'):
         _resume_project(resource_id, state)
         state['completed'] = True
-        atomic_replace_json(path, state)
+        _save_receipt(state)
         return
     if state and not state.get('rejected'):
         # An old RPC failure may not have carried a reliable commit_state.
@@ -100,28 +105,28 @@ def _journaled_release(resource_id, key, path):
             state.setdefault('previous_attempts', []).append({
                 'key': state['key'], 'execution': previous,
             })
-            atomic_replace_json(path, state)
+            _save_receipt(state)
     if not state or state.get('rejected'):
         state = {**state, 'resource_id': resource_id, 'scope_key': key,
                  'key': key + ':' + uuid.uuid4().hex}
         state.pop('rejected', None)
-        atomic_replace_json(path, state)
+        _save_receipt(state)
     try:
         pending = _release_resource_once(resource_id, state['key'])
     except InstructionError as error:
         if error.commit_state == 'not_committed' and error.code != 'instruction.in_progress':
             state['rejected'] = error.code
-            atomic_replace_json(path, state)
+            _save_receipt(state)
         raise
     if pending is not None:
         # Pin the committed receipt before any effect can run. Subsequent
         # cleanup passes resume it without submitting another DeleteProject.
         state['project_deleted_at'] = pending['deleted_at']
         state['project_deletion_id'] = pending.get('deletion_id')
-        atomic_replace_json(path, state)
+        _save_receipt(state)
         _resume_project(resource_id, state)
     state['completed'] = True
-    atomic_replace_json(path, state)
+    _save_receipt(state)
 
 
 def _resume_project(project_id, state):

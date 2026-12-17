@@ -3,6 +3,7 @@
 :module: resource.service
 :design: decision_4aa13bc21e8e
 """
+from management_portal.features.paper import metadata
 from contextlib import contextmanager
 
 import pytest
@@ -197,10 +198,10 @@ def test_paper_manifest_initializer_recovers_with_new_store(tmp_path, monkeypatc
         patch.setattr(creation, 'rename_directory_no_replace', interrupted)
         with pytest.raises(RuntimeError, match='published'):
             PaperStore(tmp_path).write_manifest(paper, path, operation_id='manifest')
-    original = (path / 'manifest.json').read_bytes()
+    original = metadata.read('preparation', path)
     result = PaperStore(tmp_path).write_manifest(paper, path, operation_id='manifest')
     assert result['paper_id'] == paper['id']
-    assert (path / 'manifest.json').read_bytes() == original
+    assert result == original and metadata.read('preparation', path) is None
 
 
 def test_resource_service_retry_recovers_and_new_operation_is_independent(experiment_service, monkeypatch):
@@ -359,7 +360,7 @@ def test_process_exit_before_postgres_commit_recovers_from_new_store(tmp_path):
                              str(host_instances.user_home())],
                             env=child_database_environment(), capture_output=True, text=True, timeout=30)
     assert result.returncode == 91, result.stderr
-    path, = (tmp_path / 'papers').rglob('manifest.json')
+    path, = (tmp_path / 'papers/items').glob('*/*')
     inode = path.stat().st_ino
     assert get_registry_store().get('paper', 'paper_abc012345678') is None
     record = PaperStore(tmp_path / 'papers').register(
@@ -388,15 +389,15 @@ def test_public_paper_registration_recovers_even_if_index_saw_uncommitted_packag
         patch.setattr(creation.Creation, 'registration', interrupted)
         with pytest.raises(RuntimeError, match='public registration rollback'):
             paper_registration.register_paper(payload, 'alice', operation_id='public-retry')
-    path, = (tmp_path / 'papers').rglob('manifest.json')
-    identity = store.read_manifest(path)['paper_id']
-    original_bytes = path.read_bytes()
-    store.rebuild_fingerprint_index()
+    path, = (tmp_path / 'papers/items').glob('*/*')
+    pending = metadata.read("preparation", path)
+    identity = pending["paper_id"]
+    assert not store.read_manifest(path)
     assert store.find_existing_id(payload) == ''
     monkeypatch.setattr(paper_registration, 'PAPER_STORE', paper_store.PaperStore(tmp_path / 'papers'))
     result = paper_registration.register_paper(payload, 'alice', operation_id='public-retry')
     assert result['id'] == identity
-    assert path.read_bytes() == original_bytes
+    assert store.read_manifest(path) == pending
     independent = paper_registration.register_paper(payload, 'alice', operation_id='public-independent')
     # A new public registration recognizes an already held paper by title
     # (decision_528bf9985705); failed creations above never enter that index.
@@ -422,8 +423,7 @@ def test_paper_recovers_after_registration_transaction_rollback(tmp_path, monkey
         with pytest.raises(RuntimeError, match='crash before'):
             store.register(payload, '', operation_id='paper-crash')
     assert get_registry_store().get('paper', payload['id']) is None
-    manifests = list((tmp_path / 'papers').rglob('manifest.json'))
-    assert len(manifests) == 1
+    assert not store.manifest_paths()
     recovered = PaperStore(tmp_path / 'papers').register(payload, '', operation_id='paper-crash')
     assert recovered['id'] == payload['id']
     assert get_registry_store().get('paper', payload['id']) is not None

@@ -22,7 +22,7 @@ from management_common.process.observation import process_is_alive
 from management_portal.features.test_framework import native_executor as native
 from management_portal.features.test_framework.records import RunRecords
 from tests.support.instance_test_support import write_instance
-from tests.support.runtime_configuration_support import configured_option
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment, configured_option
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -39,7 +39,7 @@ def until(predicate, timeout=25):
 
 # The fixture only replaces the workload after the real launcher/lock. The
 # actual durable claim and cancellation record are exercised across processes.
-WORKLOAD = "\nimport argparse, os, time\nfrom pathlib import Path\nfrom management_common.process.observation import process_identity\nfrom management_portal.features.test_framework.records import RunRecords\nfrom management_portal.features.test_framework import executor, native_executor\ndef run(argv):\n    root = Path(argv[1]); run_id = argv[2]\n    records = RunRecords(root / 'runs.json')\n    record = records.claim(run_id, process_identity())\n    if record is None: return 0\n    with (root / 'claims.log').open('a') as stream: stream.write(str(os.getpid()) + '\\n')\n    while records.get(run_id)['status'] != 'cancelling': time.sleep(.05)\n    records.update(run_id, {'status':'cancelled', 'finished_at':'fixture-terminal'})\n    return 0\nexecutor.main = run\nraise SystemExit(native_executor.main())\n"
+WORKLOAD = BIND_CHILD_DATABASE + "\nimport argparse, os, time\nfrom pathlib import Path\nfrom management_common.process.observation import process_identity\nfrom management_portal.features.test_framework.records import RunRecords\nfrom management_portal.features.test_framework import executor, native_executor\ndef run(argv):\n    root = Path(argv[1]); run_id = argv[2]\n    records = RunRecords(root)\n    record = records.claim(run_id, process_identity())\n    if record is None: return 0\n    with (root / 'claims.log').open('a') as stream: stream.write(str(os.getpid()) + '\\n')\n    while records.get(run_id)['status'] != 'cancelling': time.sleep(.05)\n    records.update(run_id, {'status':'cancelled', 'finished_at':'fixture-terminal'})\n    return 0\nexecutor.main = run\nraise SystemExit(native_executor.main())\n"
 
 
 class NativeEnvironment(unittest.TestCase):
@@ -75,7 +75,7 @@ class NativeExecutor(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='tau native 空格 ')
         self.root = Path(self.temporary.name)
-        self.records = RunRecords(self.root / 'runs.json')
+        self.records = RunRecords(self.root)
         self.run_id = self.records.create({'campaign':'tau', 'selected':[], 'execution':{'groups':[]}}, 'fixture')['run_id']
         self.workload = self.root / 'workload.py'
         self.workload.write_text(WORKLOAD, encoding='utf-8')
@@ -89,18 +89,17 @@ class NativeExecutor(unittest.TestCase):
                 if process_is_alive(identity): psutil.Process(identity['pid']).kill()
             except psutil.NoSuchProcess: pass
         until(lambda: all(not process_is_alive(i) for i in self.processes))
-        from management_common.file.lock import try_lock_descriptor, unlock_descriptor
+        from management_portal.features.test_framework.storage import store, lock_key
         def unlocked():
-            with (native.run_directory(self.root,self.run_id)/'executor.lock').open('a+b') as stream:
-                if not try_lock_descriptor(stream.fileno()): return False
-                unlock_descriptor(stream.fileno())
-                return True
+            with store().database.try_task_lock(lock_key("executor", self.run_id)) as held:
+                return held
         until(unlocked)
         self.temporary.cleanup()
 
     def launch_fixture(self):
         command = [sys.executable, str(self.workload), '--state-root', str(self.root), self.run_id]
         environment = native.executor_environment(self.root, tau=False)
+        environment.update({k:v for k,v in child_database_environment().items() if k.startswith('TFI_PYTEST_CHILD_')})
         environment['PYTHONPATH'] = str(ROOT)
         with patch.object(native, 'executor_command', return_value=command), \
                 patch.object(native, 'executor_environment', return_value=environment):
@@ -149,12 +148,15 @@ from pathlib import Path
 from unittest.mock import patch
 from management_portal.features.test_framework import native_executor as n
 root=Path({str(self.root)!r})
-env=n.executor_environment(root,tau=False); env['PYTHONPATH']={str(ROOT)!r}
+import os
+env=n.executor_environment(root,tau=False)
+env.update({{k:v for k,v in os.environ.items() if k.startswith('TFI_PYTEST_CHILD_')}})
+env['PYTHONPATH']={str(ROOT)!r}
 with patch.object(n,'executor_command',return_value={[sys.executable,str(self.workload),'--state-root',str(self.root),self.run_id]!r}), patch.object(n,'executor_environment',return_value=env):
     n.launch({self.run_id!r},root,tau=False)
 time.sleep(60)
 '''
-        web = process_runtime.spawn_process([sys.executable,'-c',script], cwd=ROOT,
+        web = process_runtime.spawn_process([sys.executable,'-c',script], cwd=ROOT, env=child_database_environment(),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             identity = self.started()
@@ -171,6 +173,7 @@ time.sleep(60)
                    'from management_portal.features.test_framework import native_executor; native_executor.LOCAL_RUNTIME_SECONDS=1\n'+WORKLOAD,
                    '--state-root', str(self.root), self.run_id]
         environment = native.executor_environment(self.root,tau=False)
+        environment.update({k:v for k,v in child_database_environment().items() if k.startswith('TFI_PYTEST_CHILD_')})
         environment['PYTHONPATH'] = str(ROOT)
         with patch.object(native,'executor_command',return_value=command), \
                 patch.object(native,'executor_environment',return_value=environment):

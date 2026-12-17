@@ -1,91 +1,96 @@
 """:module: execution.persistence"""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 import json
-import multiprocessing
-import tempfile
-import threading
-import unittest
 from pathlib import Path
 from unittest import mock
 
-from management_portal.execution.usage import token_usage_snapshot_cache as snapshots
-from management_portal.runtime import status_cache_store as shared; from management_portal.execution.usage import usage_snapshot_codec as codec
+import pytest
+
+from management_portal.execution.usage.token_usage_snapshot_cache import UsageSnapshots
+from management_portal.runtime.status_cache_store import PublishedSnapshots
+from scripts import retire_agent_status_cache as retire
 
 
+def entry(version, status="ok", **fields):
+    return {"payload": {"status": status, "snapshot_version": version}, **fields}
 
 
-class TokenUsageSnapshotCacheTest(unittest.TestCase):
-    def test_newer_partial_replaces_complete_snapshot_but_late_writers_do_not(self):
-        """版本更新的部分快照取代完整快照，较旧或加载中的写入不覆盖"""
-        # A partial summary (one account's native usage unreadable) is current
-        # data; refusing it froze Home's usage while that account was down.
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "status.json"
-            key = "token_usage:v9:dev:alice"
-            complete = {"payload": {"status": "ok", "snapshot_version": 10, "windows": {"month": {"total_tokens": 37}}}}
-            snapshots.write(source, key, complete)
-            snapshots.write(source, key, {"payload": {"status": "partial", "snapshot_version": 9, "windows": {"month": {"total_tokens": 36}}}})
-            self.assertEqual(snapshots.read(source, key), complete)
-            snapshots.write(source, key, {"payload": {"status": "loading", "snapshot_version": 11}})
-            self.assertEqual(snapshots.read(source, key), complete)
-            partial = {"payload": {"status": "partial", "snapshot_version": 12, "windows": {"month": {"total_tokens": 38}}}}
-            snapshots.write(source, key, partial)
-            self.assertEqual(snapshots.read(source, key), partial)
-
-    def test_entry_isolation_and_warm_reads_do_not_parse_files(self):
-        """用量快照按用户和实例隔离，热读取不再读磁盘文件"""
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "status.json"
-            alice, bob = "token_usage:v9:dev:alice", "token_usage:v9:dev:bob"
-            snapshots.write(source, alice, {"payload": {"snapshot_version": 1}})
-            with mock.patch("management_common.file.retention.cache_file", side_effect=AssertionError("read acquired retention lease")):
-                self.assertEqual(snapshots.read(source, alice)["payload"]["snapshot_version"], 1)
-            with mock.patch.object(Path, "open", side_effect=AssertionError("disk read")):
-                self.assertEqual(snapshots.read(source, alice)["payload"]["snapshot_version"], 1)
-                self.assertEqual(snapshots.read(source, bob), {})
-                self.assertEqual(snapshots.read(source, "token_usage:v9:release:alice"), {})
-            snapshots.write(source, alice, {"payload": {"snapshot_version": 2}})
-            self.assertEqual(snapshots.read(source, alice)["payload"]["snapshot_version"], 2)
-            self.assertFalse(source.exists())
-
-    def test_dictionary_roundtrip_deduplicates_without_aliasing_variants(self):
-        """用量快照编码时去重共享值，解码后各条目互不共享引用且保留类型"""
-        row = {"resident_id": "resident_common", "name": "Shared resident title", "tokens": 123,
-               "enabled": True, "absent": None, "decimal": 1.0, "values": ["list", "dict", [], {}]}
-        entry = {"payload": {"including": [row] * 40, "excluding": [dict(row, tokens=1)] * 40}}
-        encoded = codec.encode("token_usage:v9:dev:alice", entry)
-        restored = codec.decode(json.loads(json.dumps(encoded)))
-        self.assertEqual(entry, restored)
-        self.assertLess(len(json.dumps(encoded)), len(json.dumps(entry)) / 3)
-        self.assertEqual(encoded["nodes"].count("Shared resident title"), 1)
-        restored["payload"]["including"][0]["tokens"] = 0
-        self.assertEqual(restored["payload"]["including"][1]["tokens"], 123)
-        self.assertIs(type(restored["payload"]["excluding"][0]["decimal"]), float)
-        with self.assertRaises(ValueError):
-            codec.decode({"format": codec.FORMAT, "root": 0, "nodes": [["list", 0]]})
-
-    def test_new_contract_replaces_old_but_late_old_writers_cannot_restore_it(self):
-        """新版本快照键取代旧版本，迟到的旧版本写入不能恢复旧条目"""
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "status.json"
-            old, new = "token_usage:v9:dev:alice", "token_usage:v10:dev:alice"
-            snapshots.write(source, old, {"payload": {"snapshot_version": 100}})
-            snapshots.write(source, new, {"payload": {"snapshot_version": 1}})
-            snapshots.write(source, old, {"payload": {"snapshot_version": 200}})
-            self.assertEqual(snapshots.read(source, old), {})
-            self.assertEqual(snapshots.read(source, new)["payload"]["snapshot_version"], 1)
-            self.assertEqual(len(list(source.with_suffix(".usage").glob("*.json"))), 1)
+def test_late_writer_and_failure_cannot_hide_fresh_complete_or_partial_usage():
+    """新版本部分统计可以替代完整统计。迟到的写入不能覆盖已发布的版本。"""
+    cache = UsageSnapshots()
+    key = "token_usage:v13:dev:alice"
+    cache.publish(key, entry(10, last_forced_at=100))
+    for candidate in (entry(9, "partial"), entry(11, "loading")):
+        assert cache.publish(key, candidate)["payload"] == entry(10)["payload"]
+    cache.publish(key, entry(12, "partial"))
+    cache.publish(key, entry(13, "error"))
+    assert cache.read(key)["payload"] == entry(12, "partial")["payload"]
+    assert cache.read(key)["last_forced_at"] == 100
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda v: cache.publish(key, entry(v)), reversed(range(13, 100))))
+    assert cache.read(key)["payload"]["snapshot_version"] == 99
 
 
+def test_usage_isolation_eviction_and_restart_do_not_use_files():
+    """实例、用户、契约分开读取。淘汰或重启后按需重建。"""
+    cache = UsageSnapshots(limit=2)
+    key = "token_usage:v13:dev:alice"
+    with mock.patch.object(Path, "open", side_effect=AssertionError("disk access")):
+        cache.publish(key, entry(1))
+        assert cache.read(key)["payload"]["snapshot_version"] == 1
+        for other in ("token_usage:v13:dev:bob", "token_usage:v13:release:alice", "token_usage:v12:dev:alice"):
+            assert cache.read(other) == {}
+        assert UsageSnapshots().read(key) == {}
+        cache.publish("token_usage:v13:dev:bob", entry(2))
+        cache.publish("token_usage:v13:release:alice", entry(3))
+        assert cache.read(key) == {}
 
 
+def test_published_status_keeps_previous_generation_after_failed_merge():
+    """发布失败不改变当前快照或淘汰顺序。"""
+    status = PublishedSnapshots(limit=2)
+    status.update("one", lambda _: entry(1))
+    status.update("two", lambda _: entry(2))
+    with pytest.raises(RuntimeError):
+        status.update("one", mock.Mock(side_effect=RuntimeError))
+    assert status.read("one") == entry(1)
+    status.update("three", lambda _: entry(3))
+    assert status.read("one") == {}
+    assert status.read("two") == entry(2)
 
-def test_status_cache_write_deletes_obsolete_contracts(tmp_path):
-    """写入状态缓存时清除过时版本和已废弃的缓存条目
 
-    :module: platform.core"""
-    source = tmp_path / 'status.json'
-    entries = {'agent_status_summary:v10:dev': {}, 'agent_status_summary:v9:dev': {},
-               'agent_status_summary:v11:dev:alice': {}, 'provider_balances:v5': {},
-               'resident_usage:v3:alice': {}, 'disk_status:local': {'available': 123}}
-    shared.write(source, entries)
-    assert shared.read(source) == {'agent_status_summary:v11:dev:alice': {}, 'disk_status:local': {'available': 123}}
+def test_retire_only_disposable_snapshots_and_their_registrations(tmp_path, monkeypatch):
+    """只读预检、在线写入保护、未知内容拒绝、清理与重入。"""
+    from management_common.file.lock import lock_stream
+    from management_common.file.retention import cache_file
+
+    monkeypatch.setattr(retire, "portal_path", lambda _: tmp_path)
+    root = tmp_path / "agent_status"
+    usage = root / "status_cache.usage"
+    usage.mkdir(parents=True)
+    status = root / "status_cache.json"
+    with cache_file(status, group="status"):
+        status.write_text('{"disk_status:v3:one":{}}')
+    lock = root / "status_cache.json.lock"
+    lock.touch()
+    sample = usage / (sha256(b"token_usage:dev:alice").hexdigest() + ".json")
+    sample.write_text(json.dumps({"format": "usage-dictionary-v1", "key": "token_usage:v13:dev:alice"}))
+    assert retire.retire() == dict(files=3, bytes=status.stat().st_size + sample.stat().st_size,
+                                    registrations=1, apply=False)
+    with lock.open("r+b") as handle, lock_stream(handle):
+        with pytest.raises(RuntimeError, match="writer"):
+            retire.retire(apply=True)
+    unknown = root / "foreign"
+    unknown.write_text("not a cache")
+    with pytest.raises(ValueError, match="Unexpected"):
+        retire.retire(apply=True)
+    assert status.exists() and unknown.read_text() == "not a cache"
+    unknown.unlink()
+    sample.write_text("{}")
+    with pytest.raises(ValueError, match="Unrecognized"):
+        retire.retire(apply=True)
+    sample.write_text(json.dumps({"format": "usage-dictionary-v1", "key": "token_usage:v13:dev:alice"}))
+    assert retire.retire(apply=True)["files"] == 3
+    assert not root.exists()
+    assert retire.retire(apply=True) == dict(files=0, bytes=0, registrations=0, apply=True)

@@ -15,7 +15,7 @@ from tests.support.instance_test_support import select_instance
 def test_tau_runs_while_local_test_capacity_is_full(tmp_path, monkeypatch):
     select_instance(monkeypatch, tmp_path / 'instance')
     configure_option('PORTAL_TEST_MAX_CONCURRENCY', '1')
-    records = RunRecords(tmp_path / 'runs.json')
+    records = RunRecords(tmp_path)
     group = {'group_id': 'module:example', 'module_id': 'example'}
     rid = records.create({'selected': [], 'execution': {'groups': [group]}}, 'actor')['run_id']
     executor = TauCampaignExecutor(records, tmp_path, object())

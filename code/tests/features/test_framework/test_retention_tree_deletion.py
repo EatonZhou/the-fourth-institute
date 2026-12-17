@@ -227,11 +227,10 @@ def test_release_batch_does_not_reenqueue_invalidated_child(tmp_path):
 def test_orphan_scan_rechecks_ownership_before_cleanup(tmp_path, monkeypatch):
     from management_portal.features.test_framework.records import RunRecords, RunCoordinator
 
-    records = RunRecords(tmp_path / 'records.json')
+    records = RunRecords(tmp_path)
     root = tmp_path / 'artifacts'
-    run_id = records.create({}, 'test')['run_id']
-    index = records._read_index()
-    records._write_index([])
+    run_id = 'testrun_0123456789abcdef'
+    monkeypatch.setattr('management_portal.features.test_framework.records.new_test_run_id', lambda: run_id)
     target = root / run_id
     target.mkdir(parents=True)
     manager = object.__new__(RunCoordinator)
@@ -241,7 +240,7 @@ def test_orphan_scan_rechecks_ownership_before_cleanup(tmp_path, monkeypatch):
     def publish_while_scanning(path):
         yield from scan(path)
         if path == root:
-            records._write_index(index)
+            records.create({}, 'test')
 
     monkeypatch.setattr(type(root), 'iterdir', publish_while_scanning)
     assert manager.remove_orphan_artifacts() == []
@@ -260,7 +259,7 @@ def test_remove_generated_invalidates_nested_artifact(tmp_path):
 @pytest.mark.parametrize('operation', ['expire', 'delete', 'orphan'])
 def test_report_cleanup_invalidates_nested_artifact(tmp_path, operation):
     from management_portal.features.test_framework.records import RunRecords, RunCoordinator
-    records = RunRecords(tmp_path / 'records.json')
+    records = RunRecords(tmp_path)
     run_id = records.create({}, 'test')['run_id']
     records.update(run_id, {'status': 'passed', 'finished_at': '2020-01-01T00:00:00Z'})
     root = tmp_path / 'artifacts'
@@ -271,7 +270,7 @@ def test_report_cleanup_invalidates_nested_artifact(tmp_path, operation):
     elif operation == 'delete':
         records.delete_many([run_id], run_root=root)
     else:
-        records._write_index([])
+        records.delete_many([run_id])
         manager = object.__new__(RunCoordinator)
         manager.records, manager.run_root = records, root
         manager.remove_orphan_artifacts()

@@ -17,18 +17,18 @@ from tests.support.instance_test_support import select_instance
 
 
 def test_run_index_checks_structure_and_leaves_file_untouched(tmp_path):
-    from management_portal.features.test_framework.records import RunRecords
+    from management_portal.features.test_framework.tools.migrate_state import read_index
 
     record = tmp_path / "runs.json"
     for label in ({}, {"schema": "different-format-label"}):
         raw = json.dumps({**label, "runs": [], "digest": "frozen"}).encode()
         record.write_bytes(raw)
-        assert RunRecords(record)._read_index() == []
+        assert read_index(record) == []
         assert record.read_bytes() == raw
     raw = json.dumps({"runs": {}, "digest": "frozen"}).encode()
     record.write_bytes(raw)
     with pytest.raises(RuntimeError, match="结构无效"):
-        RunRecords(record)._read_index()
+        read_index(record)
     assert record.read_bytes() == raw
 
 

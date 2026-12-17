@@ -4,13 +4,11 @@ from management_portal import permission_system
 from management_portal.society_service.resident import catalog as resident_catalog
 
 import json
-import tempfile
 import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from unittest import mock
 
 from management_portal.web.views import agent_status_backend as status_backend, token_usage_charts
@@ -47,9 +45,9 @@ class ActiveAgentStatusTest(unittest.TestCase):
             release_status.wait(5)
             return {"status": "ok"}
 
-        with tempfile.TemporaryDirectory() as directory:
+        with mock.patch.object(status_backend, "_USAGE", status_backend.UsageSnapshots()):
             with (
-                mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(directory) / "cache.json"),
+                mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
                 mock.patch.object(status_backend, "_build_agent_status_summary", side_effect=blocked_status),
                 mock.patch.object(status_backend, "get_society_service") as lineage,
                 mock.patch.object(status_backend.ExecutionService, "account_usage", return_value={"accounts": []}),
@@ -79,9 +77,9 @@ class ActiveAgentStatusTest(unittest.TestCase):
 
     def test_usage_snapshot_version_failure_and_manual_cooldown(self) -> None:
         """用量快照每次刷新版本加一，手动刷新有冷却，刷新失败保留上一版本，各用户分开缓存"""
-        with tempfile.TemporaryDirectory() as directory:
+        with mock.patch.object(status_backend, "_USAGE", status_backend.UsageSnapshots()):
             with (
-                mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(directory) / "cache.json"),
+                mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
                 mock.patch.object(status_backend, "_build_token_usage_summary", return_value={"status": "ok", "windows": {"today": {"total_tokens": 50}}}) as build,
                 mock.patch.object(status_backend, "_now_ts", return_value=2000),
                 mock.patch.object(status_backend, "_schedule_background_refresh") as schedule,
@@ -127,8 +125,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                                      "error_code": "CodexTurnAuthenticationError", "observed_at": 0}],
         }
         with (
-            tempfile.TemporaryDirectory() as directory,
-            mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(directory) / "cache.json"),
+            mock.patch.object(status_backend, "_USAGE", status_backend.UsageSnapshots()),
             mock.patch.object(status_backend, "_now_ts", return_value=2000),
             mock.patch.object(status_backend, "_build_token_usage_summary", return_value=complete) as build,
         ):
@@ -140,7 +137,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             self.assertNotIn("refresh_error", refreshed)
             self.assertEqual(refreshed["warning"], "部分账号的原生用量未更新：codex_zero（stale，CodexTurnAuthenticationError）；其余数据已刷新")
             # The unreadable account is retried sooner than a complete summary.
-            entry = status_backend.token_usage_snapshot_cache.read(status_backend.STATUS_CACHE_PATH, status_backend._token_usage_cache_key("alice"))
+            entry = status_backend._USAGE.read(status_backend._token_usage_cache_key("alice"))
             self.assertEqual(entry["next_refresh_at"], 2060)
             build.return_value = {"status": "ok", "windows": {"month": {"total_tokens": 100}}}
             recovered = status_backend._refresh_token_usage_summary("alice", force_refresh=False)
@@ -159,12 +156,12 @@ class ActiveAgentStatusTest(unittest.TestCase):
         release = threading.Event()
 
         def hold_status_cache():
-            with status_backend._CACHE_LOCK:
+            with status_backend._STATUS._lock:
                 locked.set()
                 release.wait(5)
 
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
-            status_backend, "STATUS_CACHE_PATH", Path(directory) / "status.json",
+        with mock.patch.object(
+            status_backend, "_USAGE", status_backend.UsageSnapshots(),
         ), mock.patch.object(status_backend, "_build_token_usage_summary", return_value={
             "status": "ok", "windows": {"today": {"total_tokens": 321}},
         }):
@@ -173,7 +170,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             thread.start()
             self.assertTrue(locked.wait(1))
             try:
-                with mock.patch.object(status_backend, "_read_status_cache", side_effect=AssertionError("global cache read")):
+                with mock.patch.object(status_backend._STATUS, "read", side_effect=AssertionError("global cache read")):
                     started = time.monotonic()
                     result = status_backend.get_token_usage_summary("alice")
                     self.assertLess(time.monotonic() - started, 0.5)
@@ -192,11 +189,11 @@ class ActiveAgentStatusTest(unittest.TestCase):
             release.wait(5)
             raise RuntimeError("upstream unavailable")
 
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
-            status_backend, "STATUS_CACHE_PATH", Path(directory) / "status.json",
+        with mock.patch.object(
+            status_backend, "_USAGE", status_backend.UsageSnapshots(),
         ), mock.patch.object(status_backend, "_build_token_usage_summary", side_effect=build) as builder:
             key = status_backend._token_usage_cache_key("alice")
-            status_backend.token_usage_snapshot_cache.write(status_backend.STATUS_CACHE_PATH, key, {
+            status_backend._USAGE.publish(key, {
                 "payload": {"snapshot_version": 12, "status": "ok", "windows": {"today": {"total_tokens": 321}}},
             })
             try:
@@ -348,24 +345,22 @@ class ActiveAgentStatusTest(unittest.TestCase):
 
     def test_parallel_status_refreshes_merge_atomic_cache_updates(self) -> None:
         """并行刷新状态缓存时各条更新原子合并，互不丢失"""
-        with tempfile.TemporaryDirectory() as temp_dir:
-            cache_path = Path(temp_dir) / "status_cache.json"
-            with mock.patch.object(status_backend, "STATUS_CACHE_PATH", cache_path):
-                def store(index: int) -> dict:
-                    return status_backend._store_payload(
-                        f"disk_status:fixture{index}",
-                        {"status": "ok", "value": index},
-                        force=False,
-                        refresh_after_seconds=60,
-                    )
+        with mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()):
+            def store(index: int) -> dict:
+                return status_backend._store_payload(
+                    f"disk_status:fixture{index}",
+                    {"status": "ok", "value": index},
+                    force=False,
+                    refresh_after_seconds=60,
+                )
 
-                with ThreadPoolExecutor(max_workers=8) as pool:
-                    results = list(pool.map(store, range(20)))
-
-            persisted = json.loads(cache_path.read_text(encoding="utf-8"))
-
-        self.assertEqual([item["value"] for item in results], list(range(20)))
-        self.assertEqual(set(persisted), {f"disk_status:fixture{index}" for index in range(20)})
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(store, range(20)))
+            for index, result in enumerate(results):
+                result["value"] = -1
+                snapshot, expired = status_backend._cached_payload_state(f"disk_status:fixture{index}")
+                self.assertFalse(expired)
+                self.assertEqual(snapshot["value"], index)
 
     def test_resident_activity_uses_the_shared_batch_projection(self) -> None:
         """读取多个 Resident 的活动时批量读取投影，不逐个查询"""
@@ -438,9 +433,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 "_refresh_disk_status",
             ) as refresh_disk,
             mock.patch.object(
-                status_backend,
-                "_read_status_cache",
-                return_value={},
+                status_backend, "_STATUS", status_backend.PublishedSnapshots(),
             ),
             mock.patch.object(
                 status_backend,
@@ -468,7 +461,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 "_refresh_disk_status",
             ) as refresh_disk,
             mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
-            mock.patch.object(status_backend, "_read_status_cache", return_value={}),
+            mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
             mock.patch.object(
                 status_backend,
                 "_store_payload",
@@ -506,8 +499,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             return {"kind": "large_files", "title": "Large file candidate"}, ""
 
         with (
-            tempfile.TemporaryDirectory() as temporary,
-            mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
+            mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
             mock.patch.object(status_backend, "disk_resources", return_value=[resource]),
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([filesystem], "")) as collect_capacity,
             mock.patch.object(status_backend, "_collect_transfer_targets", side_effect=targets),
@@ -554,8 +546,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         for cached in (False, True):
             with (
                 self.subTest(cached=cached),
-                tempfile.TemporaryDirectory() as temporary,
-                mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
+                mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
                 mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
                 mock.patch.object(status_backend, "_collect_df_rows", return_value=([], "df timed out")),
                 mock.patch.object(status_backend, "_collect_transfer_targets") as targets,
@@ -580,8 +571,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         resource = {"resource_id": "disk_targets", "kind": "ssh", "paths": ["/"]}
         scheduled = []
         with (
-            tempfile.TemporaryDirectory() as temporary,
-            mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
+            mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
             mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([{"mount": "/", "status": "warn"}], "one path unavailable")),
             mock.patch.object(status_backend, "_collect_transfer_targets", return_value=([], "lsblk timed out")),
@@ -622,8 +612,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
             return [], ""
 
         with (
-            tempfile.TemporaryDirectory() as temporary,
-            mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
+            mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
             mock.patch.object(status_backend, "disk_resources", return_value=[slow, fast]),
             mock.patch.object(status_backend, "_collect_df_rows", side_effect=capacity),
             mock.patch.object(status_backend, "_collect_transfer_targets", side_effect=targets),
@@ -651,8 +640,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         resource = {"resource_id": "disk_interrupted", "kind": "local", "paths": ["/"]}
         scheduled = []
         with (
-            tempfile.TemporaryDirectory() as temporary,
-            mock.patch.object(status_backend, "STATUS_CACHE_PATH", Path(temporary) / "status.json"),
+            mock.patch.object(status_backend, "_STATUS", status_backend.PublishedSnapshots()),
             mock.patch.object(status_backend, "_schedule_background_refresh", side_effect=_schedule_in_test(scheduled.append)),
             mock.patch.object(status_backend, "_collect_df_rows", return_value=([{"mount": "/", "status": "ok"}], "")),
             mock.patch.object(status_backend, "_collect_transfer_targets", return_value=([], "")),
@@ -1299,37 +1287,24 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_home_account_publisher_reads_once_and_notifies_on_change_or_force(tmp_path, monkeypatch):
-    """普通和手动采集分别只读一次共享缓存，更新后通知当前用户。"""
-    path = tmp_path / "status.json"
+def test_home_account_publisher_notifies_on_change_or_force(monkeypatch):
+    """普通和手动采集按用户发布，更新后通知当前用户。"""
     key = status_backend._agent_status_summary_cache_key("alice")
     other = status_backend._agent_status_summary_cache_key("bob")
     other_entry = {"payload": {"accounts": [{"account_id": "private"}]}}
-    path.write_text(json.dumps({other: other_entry}))
-    monkeypatch.setattr(status_backend, "STATUS_CACHE_PATH", path)
+    monkeypatch.setattr(status_backend, "_STATUS", status_backend.PublishedSnapshots())
     client = mock.Mock()
     client.accounts.return_value = {"accounts": [{"account_id": "one"}], "refresh_retry_after_seconds": 12}
     monkeypatch.setattr(status_backend, "ExecutionService", lambda: client)
-    read = Path.read_text
-    reads = []
-
-    def count_reads(self, *args, **kwargs):
-        if self == path:
-            reads.append(self)
-        return read(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", count_reads)
+    status_backend._STATUS.update(other, lambda _: other_entry)
     with mock.patch("management_portal.notifications.publish_projection_change") as publish:
         for force, changed in [(False, True), (False, False), (True, False)]:
-            reads.clear()
             publish.reset_mock()
             snapshot = status_backend._refresh_agent_status_summary("alice", force_refresh=force)
-            assert len(reads) == 1
             assert snapshot["accounts"][0]["account_id"] == "one"
             assert snapshot["refresh_retry_after_seconds"] == 12
-            persisted = json.loads(read(path))
-            assert persisted[other] == other_entry
-            assert persisted[key]["payload"] == snapshot
+            assert status_backend._STATUS.read(other) == other_entry
+            assert status_backend._STATUS.read(key)["payload"] == snapshot
             assert publish.call_args_list == ([
                 mock.call("home_status", "accounts", actor="alice", fields=["ready"]),
                 mock.call("account_quota", "current", actor="alice", fields=["ready"]),
@@ -1339,29 +1314,26 @@ def test_home_account_publisher_reads_once_and_notifies_on_change_or_force(tmp_p
     ]
 
 
-def test_home_account_failure_marks_latest_published_reading_stale(tmp_path, monkeypatch):
-    """另一个 Web 在写入锁前更新了读数，失败处理不得用更旧的读数覆盖它。"""
-    path = tmp_path / "status.json"
+def test_home_account_failure_marks_latest_published_reading_stale(monkeypatch):
+    """另一次采集在本次读取失败前更新了读数，失败处理不得用更旧的读数覆盖它。"""
     key = status_backend._agent_status_summary_cache_key("alice")
-    monkeypatch.setattr(status_backend, "STATUS_CACHE_PATH", path)
-    path.write_text(json.dumps({key: {"payload": {"accounts": [{"account_id": "old"}]}}}))
+    monkeypatch.setattr(status_backend, "_STATUS", status_backend.PublishedSnapshots())
+    status_backend._STATUS.update(key, lambda _: {"payload": {"accounts": [{"account_id": "old"}]}})
     latest = {"account_id": "new", "rate_limits": [{"remaining_percent": 75}],
               "balance": {"amount": 3}, "credits": {"amount": 5}}
-    lock = status_backend.status_cache_store.locked
 
-    def publish_before_lock(target):
-        target.write_text(json.dumps({key: {"payload": {"accounts": [latest]}, "last_forced_at": 123}}))
-        return lock(target)
+    def fail_after_publish(**kwargs):
+        status_backend._STATUS.update(key, lambda _: {"payload": {"accounts": [latest]}, "last_forced_at": 123})
+        raise OSError("unavailable")
 
-    monkeypatch.setattr(status_backend.status_cache_store, "locked", publish_before_lock)
     with mock.patch.object(status_backend, "ExecutionService") as service, \
             mock.patch("management_portal.notifications.publish_projection_change"):
-        service.return_value.accounts.side_effect = OSError("unavailable")
+        service.return_value.accounts.side_effect = fail_after_publish
         result = status_backend._refresh_agent_status_summary("alice", force_refresh=False)
     assert result["accounts_error"] == "账号状态暂不可读取"
     assert result["accounts"] == [{"account_id": "new", "rate_limits": [{"remaining_percent": 75, "stale": True}],
                                    "balance": {"amount": 3, "stale": True}, "credits": {"amount": 5, "stale": True}}]
-    entry = json.loads(path.read_text())[key]
+    entry = status_backend._STATUS.read(key)
     assert entry["last_forced_at"] == 123
     assert entry["payload"] == result
 

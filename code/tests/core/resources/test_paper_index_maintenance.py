@@ -25,15 +25,15 @@ def test_index_migration_preserves_rows_and_rolls_back_on_missing_source(tmp_pat
     records, manifests = [], []
     for n in (1, 2):
         rid = f"paper_{n:012d}"
-        path = library.items_root / "2026" / rid / "manifest.json"
-        path.parent.mkdir(parents=True)
-        (path.parent / "analysis.md").write_text("Analyse Straße")
+        path = library.items_root / "2026" / rid
+        path.mkdir(parents=True)
+        (path / "analysis.md").write_text("Analyse Straße")
         document = {"paper_id": rid, "title": rid, "files": {"analysis": "analysis.md"}}
         manifests.append((path, document))
         records.append(resource_record(resource_id=rid, resource_type="paper", title=rid,
                                        path=path, adapter="paper"))
     first, second = manifests
-    first[0].write_text(json.dumps(first[1]))
+    papers.metadata.save_manifest(library.root, *first, create=True)
     index.apply(ChangeSet(adapter="paper", upserts=tuple(records), source_state={
         "projection_code_fingerprint": CORE_FINGERPRINT_SALT, "fingerprint": "old", "keep": 1,
     }))
@@ -55,7 +55,7 @@ def test_index_migration_preserves_rows_and_rolls_back_on_missing_source(tmp_pat
     with pytest.raises(ValueError, match="Missing authoritative"):
         migrate(index.database, apply=True)
     assert snapshot() == (before, status)
-    second[0].write_text(json.dumps(second[1]))
+    papers.metadata.save_manifest(library.root, *second, create=True)
     check = migrate(index.database)
     assert check["paper_rows"] == 2 and check["opaque_checkpoints"] == ["paper"]
     assert snapshot() == (before, status)
@@ -85,7 +85,7 @@ def test_periodic_observation_measures_the_scheduled_paper_check(tmp_path, monke
         rid = f"paper_{n:012x}"
         package = library.items_root / "2026" / rid
         package.mkdir(parents=True)
-        (package / "manifest.json").write_text(json.dumps({"paper_id": rid, "title": rid}))
+        papers.metadata.save_manifest(library.root, package, {"paper_id": rid, "title": rid}, create=True)
     configure_runtime(watch_filesystem=bool(benchmark))
     article = tmp_path / "article"
     (article / "files").mkdir(parents=True)

@@ -74,7 +74,7 @@ def test_cancel_preserves_completed_result_and_run_row_is_unlocked_during_stop(m
     def stop(*args, **kwargs):
         with store.edit('cancel') as row:
             assert row['cancel_requested']
-        (root / 'result.json').write_text(json.dumps({'status': 'succeeded', 'finished_at': service.now()}))
+        store.finish('cancel', {'status': 'succeeded', 'finished_at': service.now()})
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(service.process_runtime, 'run_process', stop)
     assert service.cancel('cancel', 'sample_admin', lineage_id='lineage_aaaaaaaaaaaa')['status'] == 'succeeded'

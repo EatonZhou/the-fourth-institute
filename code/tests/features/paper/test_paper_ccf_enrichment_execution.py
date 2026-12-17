@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.features.paper import metadata
 import json
 import subprocess
 from pathlib import Path
@@ -17,18 +18,18 @@ from management_portal.features.paper import ccf_enrichment as paper_ccf_enrichm
 def test_ccf_terminal_failure_is_observed_until_explicit_retry(tmp_path, monkeypatch, web):
     paper = {'title': 'Failed enrichment', 'dblp_key': 'conf/test/failed'}
     monkeypatch.setattr(paper_ccf_enrichment, 'CCF_ENRICHMENT_CACHE_ROOT', tmp_path)
-    cache = paper_ccf_enrichment._ccf_enrichment_cache_path(paper)
+    cache = paper_ccf_enrichment._ccf_enrichment_cache_key(paper)
     failed = {'status': 'done' if web else 'error', 'web_status': 'error' if web else '',
               'error': 'quota unavailable', 'web_error': 'quota unavailable',
               'summary_zh': 'Existing summary' if web else '', 'started_at': 1, 'updated_at': 2}
-    cache.write_text(json.dumps(failed))
-    original = cache.read_bytes()
+    metadata.cache_put(cache, failed)
+    original = metadata.cache_get(cache, None)
     with mock.patch.object(paper_ccf_enrichment, '_start_ccf_enrichment_task',
                            return_value={'business_task_id': 'one-explicit-retry'}) as start:
         for _ in range(3):
             assert paper_ccf_enrichment.ccf_paper_enrichment({'paper': paper, 'web': web}, 'alice') == failed
         start.assert_not_called()
-        assert cache.read_bytes() == original
+        assert metadata.cache_get(cache, None) == original
         pending = paper_ccf_enrichment.ccf_paper_enrichment({'paper': paper, 'web': web, 'retry': True}, 'alice')
         assert pending['status'] == ('web_pending' if web else 'pending')
         assert pending['business_task_id'] == 'one-explicit-retry'
@@ -98,11 +99,7 @@ def test_ccf_enrichment_uses_portal_business_task_and_shared_result(
         ):
             paper_ccf_enrichment.run_task(task_id, request)
 
-        completed = json.loads(
-            paper_ccf_enrichment._ccf_enrichment_cache_path(paper).read_text(
-                encoding="utf-8"
-            )
-        )
+        completed = metadata.cache_get(paper_ccf_enrichment._ccf_enrichment_cache_key(paper), None)
         assert completed["status"] == "done"
         assert completed["summary_zh"] == "共享且可恢复的论文摘要。"
         assert "execution_id" not in completed

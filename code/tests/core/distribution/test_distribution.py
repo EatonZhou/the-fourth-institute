@@ -38,14 +38,13 @@ def test_selected_repo_and_paper_copy_actual_content(tmp_path):
         resource_file_scope('repo_0123456789ab', record)
     paper = tmp_path / 'paper'
     paper.mkdir()
-    (paper / 'manifest.json').write_text('{"id":"paper_0123456789ab"}')
     (paper / 'paper.pdf').write_bytes(b'%PDF-1.7\n\xff')
-    item = resource_file_scope('paper_0123456789ab', {'resource_type': 'paper', 'source': {'path': str(paper / 'manifest.json')}})
+    item = resource_file_scope('paper_0123456789ab', {'resource_type': 'paper', 'source': {'path': str(paper)}})
     assert item['target'] == 'data/papers/items/selected/paper_0123456789ab'
     target = tmp_path / 'export' / item['target']
     copy_content(item['source'], target, selected=set(), knowledge=True)
     assert (target / 'paper.pdf').read_bytes() == (paper / 'paper.pdf').read_bytes()
-    assert (target / 'manifest.json').is_file()
+    assert not (target / 'manifest.json').exists()
 
 
 def test_configs_snapshots_and_request_identity():

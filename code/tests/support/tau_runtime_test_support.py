@@ -12,7 +12,7 @@ from management_portal.society_service.contracts import DOMAIN_METHODS
 def configured(tmp_path, monkeypatch):
     from management_portal.society_service.resident import handoff as resident_handoff
     monkeypatch.setattr(resident_handoff, "release_resident", mock.Mock())
-    assignments = TauResidentAssignments(tmp_path / "tau-residents.json")
+    assignments = TauResidentAssignments(tmp_path)
     assignments.record_identity("workbench.panels", resident_id="resident_0123456789ab", lineage_id="lineage_0123456789ab")
     original = assignments.assignment("workbench.panels")
     assignment = assignments.configure(["workbench.panels"], backend_route_id="five", service_tier="priority", changed_by="resident_aaaaaaaaaaaa")[0]

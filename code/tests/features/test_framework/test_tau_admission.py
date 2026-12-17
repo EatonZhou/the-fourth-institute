@@ -80,7 +80,7 @@ def test_paused_tau_creates_nothing_and_resume_accepts_under_lock(tmp_path, monk
     """TAU 准入暂停时不创建任何运行记录，恢复后在锁内创建、锁外启动
 
     :design-point:"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     created_under_lock = []
     launched = []
     create = records.create
@@ -107,7 +107,6 @@ def test_paused_tau_creates_nothing_and_resume_accepts_under_lock(tmp_path, monk
     with pytest.raises(StubAdmissionPaused) as failure:
         coordinator.start(plan, "alice")
     assert failure.value.code == "instruction.conflict"
-    assert not records.path.exists()
     assert records.run_ids() == set()
     assert created_under_lock == launched == []
 
@@ -123,7 +122,7 @@ def test_non_tau_acceptance_does_not_consult_freeze(tmp_path, admission):
     :design-point:"""
     admission.paused = True
     launched = []
-    coordinator = RunCoordinator(RunRecords(tmp_path / "runs.json"), tmp_path / "artifacts", launch=launched.append)
+    coordinator = RunCoordinator(RunRecords(tmp_path), tmp_path / "artifacts", launch=launched.append)
     record = coordinator.start({"executable": True, "selected": [{"runner": {"id": "pytest"}}]}, "alice")
     assert launched == [record["run_id"]]
     assert admission.calls == 0
@@ -133,7 +132,7 @@ def test_frozen_admission_does_not_cancel_or_duplicate_recovered_campaign(tmp_pa
     """TAU 准入冻结时，重启恢复的运行继续原调用，不取消也不重复
 
     :design-point:"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     accepted = RunCoordinator(records, tmp_path / "artifacts", launch=lambda _: None).start(tau_plan(), "alice")
     run_id = accepted["run_id"]
     invocation = {
@@ -150,7 +149,7 @@ def test_frozen_admission_does_not_cancel_or_duplicate_recovered_campaign(tmp_pa
     })
     admission.paused = True
     launched = []
-    restarted = RunCoordinator(RunRecords(records.path), tmp_path / "artifacts", launch=launched.append)
+    restarted = RunCoordinator(RunRecords(records.state_root), tmp_path / "artifacts", launch=launched.append)
     assert restarted.recover() == [run_id]
     assert restarted.recover() == []
     assert launched == [run_id]

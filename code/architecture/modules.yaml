@@ -6890,6 +6890,7 @@ modules:
   - tests/features/paper/test_limit_contract.py
   - tests/features/paper/test_native_projection_identity.py
   - tests/features/paper/test_paper_agent_materials.py
+  - tests/features/paper/test_paper_metadata_pg.py
   - tests/features/paper/test_paper_analysis_provenance.py
   - tests/features/paper/test_paper_analysis_view.py
   - tests/features/paper/test_paper_asset_path_boundary.py

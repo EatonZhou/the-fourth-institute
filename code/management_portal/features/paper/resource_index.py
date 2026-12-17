@@ -11,11 +11,11 @@ from management_common.scan_cancellation import check_scan_cancelled, walk_paths
 from management_common.text_values import stripped_text
 from management_portal.features.paper import reviews as paper_reviews, state_store, store as paper_store
 from management_portal.resources.resource_index_adapters import _PathsAdapter, _known_path, _resolved_path, _resolved_root, _watch_tree
-from management_portal.resources.resource_index_records import ChangeSet, RESOURCE_IDENTITY, _path_modified_at, resource_record
+from management_portal.resources.resource_index_records import ChangeSet, RESOURCE_IDENTITY, _path_modified_at, _timestamp_iso, resource_record
 from management_portal.resources.schema import resource_relation
 
 _REVIEW_DB_BASELINE = "paper-review-db:baseline"
-_MANIFEST_FILES = ("manifest.json", "paper.pdf", "analysis.md", "summary.md")
+_MANIFEST_FILES = ("paper.pdf", "analysis.md", "summary.md")
 
 
 def _parts(path: Path) -> tuple[str, ...] | None:
@@ -92,9 +92,27 @@ def _paper_watch_directories() -> list[Path]:
     return sorted(directories, key=str)
 
 
+def _manifest_changes(previous_state):
+    from management_common.instance.locations import located_path
+    from management_common.state import changes
+    after = previous_state.get("paper_db_revision")
+    with state_store.database().database.snapshot() as db:
+        page = changes.page(db, "paper-projection", after=after)
+        paths = []
+        while not page.reset:
+            paths.extend(str(located_path(key)) for key, _, _ in page.items)
+            if page.cursor >= page.head:
+                break
+            page = changes.page(db, "paper-projection", after=page.cursor)
+        if page.reset:
+            paths = [str(paper_store.PAPER_STORE.items_root)]
+        return paths, {"paper_db_revision": page.head}
+
+
 class PaperManifestAdapter(_PathsAdapter):
     name = "paper"
-    projection_version = "1"
+    reconcile_source_changes = staticmethod(_manifest_changes)
+    projection_version = "2"
     incremental_directories = True
 
     def owns_path(self, path):
@@ -129,7 +147,9 @@ class PaperManifestAdapter(_PathsAdapter):
 
     def _record_for_paper(self, paper: dict[str, Any]) -> dict[str, Any]:
         paper_id = stripped_text(paper.get("id"))
-        manifest_path = stripped_text(paper.get("_manifest_path"))
+        manifest_path = stripped_text(paper.get("_store_root"))
+        if manifest_path:
+            manifest_path = str(_paper_store_path(_known_path(manifest_path)))
         attributes = {
             key: value for key, value in paper.items() if key in _PAPER_ATTRIBUTE_FIELDS
         }
@@ -157,7 +177,7 @@ class PaperManifestAdapter(_PathsAdapter):
             summary=paper.get("abstract"),
             adapter=self.name,
             path=manifest_path,
-            modified_at=_path_modified_at(manifest_path, paper.get("updated_at")),
+            modified_at=_timestamp_iso(paper.get("updated_at")),
             facets=["paper"],
             attributes=attributes,
             search_terms=search_terms,
@@ -185,6 +205,7 @@ class PaperManifestAdapter(_PathsAdapter):
         return self._record_for_paper(paper)
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        _, cursor = _manifest_changes({})
         records: list[dict[str, Any]] = []
         resource_errors: list[dict[str, str]] = []
         for manifest_path in paper_store.PAPER_STORE.manifest_paths():
@@ -201,6 +222,7 @@ class PaperManifestAdapter(_PathsAdapter):
                     }
                 )
         return records, {
+            **cursor,
             "manifest_count": len(records),
             "resource_errors": resource_errors,
         }
@@ -222,18 +244,21 @@ class PaperManifestAdapter(_PathsAdapter):
             parts = _parts(path)
             if parts is None:
                 continue
-            if len(parts) <= 2:
-                pattern = "*/" * (2 - len(parts)) + "manifest.json"
-                manifests.update(_subtree_sources(path, previous_by_manifest, pattern))
+            if len(parts) < 2:
+                manifests.update(p for p in previous_by_manifest if p.is_relative_to(path))
+                manifests.update(_known_path(str(p)) for p in paper_store.PAPER_STORE.manifest_paths()
+                                 if _known_path(str(p)).is_relative_to(path))
+            elif len(parts) == 2:
+                manifests.add(path)
             elif len(parts) == 3 and parts[-1] in _MANIFEST_FILES:
-                manifests.add(path.with_name("manifest.json"))
+                manifests.add(path.parent)
 
         upserts: list[dict[str, Any]] = []
         deletes: list[str] = []
         resource_errors: list[dict[str, str]] = []
         for manifest_path in sorted(manifests, key=str):
             previous_record = previous_by_manifest.get(manifest_path)
-            if not manifest_path.is_file():
+            if not paper_store.PAPER_STORE.read_manifest(_paper_store_path(manifest_path)):
                 if previous_record:
                     deletes.append(stripped_text(previous_record.get("resource_id")))
                 continue
@@ -243,7 +268,7 @@ class PaperManifestAdapter(_PathsAdapter):
                     identity = record["resource_id"]
                     owner = owners.get(identity)
                     if owner and owner != manifest_path:
-                        if owner.is_file():
+                        if paper_store.PAPER_STORE.read_manifest(_paper_store_path(owner)):
                             return None
                         deletes.append(identity)
                     owners[identity] = manifest_path
@@ -275,7 +300,7 @@ class PaperManifestAdapter(_PathsAdapter):
 
 class PaperReviewAdapter(_PathsAdapter):
     name = "paper_review"
-    projection_version = "1"
+    projection_version = "2"
     incremental_directories = True
 
     def reconcile_source_changes(self, previous_state):
@@ -287,7 +312,8 @@ class PaperReviewAdapter(_PathsAdapter):
                      if error.get("resource_id") in changed and error.get("path"))
         if reset:
             paths.append(_REVIEW_DB_BASELINE)
-        return paths, {"review_db_revision": revision}
+        packages, cursor = _manifest_changes(previous_state)
+        return paths + packages, {"review_db_revision": revision, **cursor}
 
     resource_types = frozenset({"review"})
     protect_existing_sources = True
@@ -314,7 +340,7 @@ class PaperReviewAdapter(_PathsAdapter):
                 "root": str(_resolved_root(paper_store.PAPER_STORE.items_root)),
                 "max_depth": 3,
                 "only": {"3": ["reviews"]},
-                "files": ["review_*.md", "manifest.json"],
+                "files": ["review_*.md"],
             }],
         }
 
@@ -324,7 +350,7 @@ class PaperReviewAdapter(_PathsAdapter):
         parts = _parts(_resolved_path(path))
         return parts is not None and (
             len(parts) <= 2 or
-            (len(parts) == 3 and parts[-1] in {"reviews", "manifest.json"}) or
+            (len(parts) == 3 and parts[-1] == "reviews") or
             (len(parts) == 4 and parts[-2] == "reviews" and fnmatch.fnmatchcase(parts[-1], "review_*.md"))
         )
 
@@ -464,9 +490,6 @@ class PaperReviewAdapter(_PathsAdapter):
             parts = _parts(path)
             if parts is None:
                 continue
-            if len(parts) == 3 and path.name == "manifest.json":
-                path = path.parent
-                parts = parts[:-1]
             if len(parts) <= 2:
                 pattern = "*/" * (2 - len(parts)) + "reviews/review_*.md"
                 markdown_paths.update(_subtree_sources(path, previous_by_path, pattern))
@@ -561,6 +584,7 @@ class PaperReviewAdapter(_PathsAdapter):
         )
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        _, cursor = _manifest_changes({})
         revision, _, _ = state_store.review_projection_changes(None)
         with paper_store.LOCK:
             live_reviews = [
@@ -640,6 +664,7 @@ class PaperReviewAdapter(_PathsAdapter):
                         }
                     )
         return records, {
+            **cursor,
             "review_db_revision": revision,
             "review_count": len(records),
             "live_review_count": len(live_reviews),

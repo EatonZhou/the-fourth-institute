@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -37,12 +38,12 @@ def test_scanner_reclaim_fences_paper_file_and_inline_execution(isolated_portal_
     from management_common.tasks.attempts import attempt_scope
     from management_portal.features.paper import job_ownership, registration_drafts, task_queue
 
-    path = tmp_path / "draft.json"
-    initial = '{"status":"queued"}'
-    path.write_text(initial)
-    monkeypatch.setattr(registration_drafts, "_paper_registration_draft_state_path", lambda _: path)
+    path = tmp_path
+    initial = {"status":"queued"}
+    monkeypatch.setattr(registration_drafts, "_paper_registration_draft_dir", lambda _: path)
     kind, key = "paper-registration-draft", "original"
     with isolated_portal_case():
+        metadata.write("draft", path, initial)
         task_queue.enqueue("registration-draft", key, {})
         db = state_store.database()
         def claim(owner):
@@ -59,8 +60,8 @@ def test_scanner_reclaim_fences_paper_file_and_inline_execution(isolated_portal_
             tasks.current_attempt()["attempts"] = second["attempts"]
             with pytest.raises(job_ownership.OwnershipLost):
                 registration_drafts._set_paper_registration_draft(key, {"step": "stale"})
-            assert path.read_text() == initial
+            assert metadata.read("draft", path) == initial
         with attempt_scope(second):
             registration_drafts._set_paper_registration_draft(key, {"step": "current"})
-        assert '"current"' in path.read_text()
+        assert metadata.read("draft", path)["step"] == "current"
         assert tasks.current_attempt() is None

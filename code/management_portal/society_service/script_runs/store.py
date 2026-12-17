@@ -141,6 +141,8 @@ def edit(identifier):
             if row.get("cancel_requested") and not before.get("cancel_requested"):
                 task_store.record(c, tasks.RUN, identifier, match=task_store.Match(states=task_store.OPEN_STATES), cancelled_at=task_store.NOW)
             if row["status"] != before["status"] and row["status"] in tasks.TERMINAL:
+                if row.get("identity"):
+                    row["identity"].pop("native_process", None)
                 tasks.record_outcome(c, row)
             assignments = ','.join('"' + k + '"=%s' for k in COLUMNS)
             c.execute(f'UPDATE runs SET {assignments} WHERE script_run_id=%s', (*_values(row), identifier))
@@ -207,3 +209,20 @@ def pending(after="", limit=100):
                 JOIN {tasks.table()} t ON t.kind=%s AND t.task_id=run.script_run_id
                 WHERE t.ended_at IS NULL AND t.task_id>%s
                 ORDER BY t.task_id LIMIT %s""", (tasks.RUN, after, limit))]
+
+def record_process(identifier, **fields):
+    """Serialize the detached runner and launch acknowledgement on the admission."""
+    with edit(identifier) as row:
+        if not row or row["status"] != "running":
+            return False
+        process = row.setdefault("identity", {}).setdefault("native_process", {})
+        process.update(fields)
+        return True
+
+
+def finish(identifier, result):
+    if result["status"] not in tasks.TERMINAL:
+        raise ValueError("Expected a terminal ScriptRun result")
+    with edit(identifier) as row:
+        if row and row["status"] == "running":
+            row.update(result)

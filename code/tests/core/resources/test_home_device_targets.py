@@ -260,7 +260,7 @@ def test_gpu_refresh_returns_published_status_before_probe_finishes(monkeypatch)
     assert stored == [new]
 
 
-def test_physical_disk_capacity_returns_loading_then_filters_published_host_sample(monkeypatch, tmp_path):
+def test_physical_disk_capacity_returns_loading_then_filters_published_host_sample(monkeypatch):
     from threading import Event
     release, published = Event(), Event()
     target = {"resource_id": "nas", "display_name": "NAS", "kind": "ssh"}
@@ -271,7 +271,7 @@ def test_physical_disk_capacity_returns_loading_then_filters_published_host_samp
         assert release.wait(3)
         return {"resource_id": "nas", "status": "ok", "filesystems": [{"medium": "SSD"}, {"medium": "HDD"}]}
 
-    monkeypatch.setattr(status, "STATUS_CACHE_PATH", tmp_path / "status.json")
+    monkeypatch.setattr(status, "_STATUS", status.PublishedSnapshots())
     monkeypatch.setattr(status, "disk_resources", lambda: [target])
     monkeypatch.setattr(status, "_probe_physical_capacity", probe)
     monkeypatch.setattr(status, "_notify_home_snapshot", lambda kind: published.set())

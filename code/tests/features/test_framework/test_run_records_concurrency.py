@@ -1,5 +1,4 @@
 """:module: operations.test-workbench"""
-import json
 import subprocess
 import sys
 
@@ -12,9 +11,9 @@ from management_portal.features.test_framework.records import RunRecords
 def test_separate_processes_preserve_runs_and_shared_results(tmp_path):
     """多个执行进程保留各自运行及同一运行的结果
 
-    并发创建和更新运行记录时，索引和结果均不丢失，文件权限保持私有。
+    并发创建和更新运行记录时，摘要和结果均不丢失，不生成状态文件。
     """
-    path = tmp_path / 'runs.json'
+    path = tmp_path
     records = RunRecords(path)
     shared = records.create({'execution': {'groups': [{'group_id': 'pytest-1'}]}}, 'test-actor')['run_id']
     code = "\nimport sys\nfrom pathlib import Path\nfrom management_portal.features.test_framework.records import RunRecords\nrecords = RunRecords(Path(sys.argv[1]))\nfor i in range(8):\n    marker = f'{sys.argv[3]}:{i}'\n    created = records.create({}, marker)\n    records.update(created['run_id'], {'status': 'passed'})\n    records.append_result(sys.argv[2], 'pytest-1', {'marker': marker})\n"
@@ -39,7 +38,7 @@ def test_separate_processes_preserve_runs_and_shared_results(tmp_path):
     assert len(record['results']) == 32
     assert {r['marker'] for r in record['results']} == expected
     assert record['groups'][0]['results'] == record['results']
-    index = json.loads(path.read_text())['runs']
+    index = records.recent_summaries()
     assert len(index) == 33
     assert all(r['status'] == 'passed' for r in index if r['run_id'] != shared)
-    assert path.stat().st_mode & 0o777 == 0o600
+    assert not (path / "runs.json").exists() and not (path / "runs").exists()

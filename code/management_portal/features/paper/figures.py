@@ -1,10 +1,10 @@
 """A paper's figures: the figure records and extracting them from its PDF."""
 
 from __future__ import annotations
+from . import metadata as paper_metadata
 
 from contextlib import contextmanager
 from hashlib import sha256
-import json
 import logging
 from pathlib import Path
 import re
@@ -20,11 +20,11 @@ from management_common.portal.database import portal_database
 from .job_records import effect_guard
 from management_portal.features.paper.figure_extraction import _crop_figure_above_caption, _extract_embedded_pdf_images, _extract_figure_caption_blocks, _figure_number_sort_key, _figure_pixel_digest, _prepare_figure_caption_blocks, _render_pdf_page_png
 from management_portal.features.paper.records import _now
-from management_portal.features.paper.store import LOCK, _load_json, _local_pdf_for_paper, _notify_paper_projection, _paper_bundle_path, _paper_by_id, _paper_job_store_lock, _paper_root, _paper_store_file, _write_json
+from management_portal.features.paper.store import LOCK, _local_pdf_for_paper, _notify_paper_projection, _paper_bundle_path, _paper_by_id, _paper_job_store_lock, _paper_root, _paper_store_file
 
 
-def _figures_json_path(paper: dict) -> Path | None:
-    return _paper_store_file(paper or {}, "figures")
+def _figure_owner(paper: dict) -> Path | None:
+    return _paper_root(paper)
 
 
 def _figures_dir(paper: dict) -> Path | None:
@@ -64,17 +64,19 @@ def _figure_public(figure: dict, paper_id: str) -> dict:
 
 
 def _load_figures(paper: dict) -> list[dict]:
-    path = _figures_json_path(paper)
-    data = _load_json(path, []) if path else []
+    path = _figure_owner(paper)
+    data = paper_metadata.read("figures", path, []) if path else []
     return data if isinstance(data, list) else []
 
 
 def _write_figures(paper: dict, figures: list[dict]) -> None:
-    path = _figures_json_path(paper)
+    path = _figure_owner(paper)
     if not path:
         raise ValueError("paper has no figure store")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write_json(path, figures)
+    paper_metadata.write("figures", path, figures)
+
+
+def notify_figures(paper):
     _notify_paper_projection(
         paper.get("id"),
         fields=["figures"],
@@ -229,12 +231,11 @@ def _render_extracted_figures(pdf_path: Path, extracted_dir: Path, paper_root: P
 
 
 def _read_figure_extraction_metadata(path: Path, *, missing_ok: bool = False) -> list[dict]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    payload = paper_metadata.read("figures", path)
+    if payload is None:
         if missing_ok:
             return []
-        raise
+        raise FileNotFoundError(path)
     if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
         raise ValueError("Paper figure metadata must be a list of objects")
     return payload
@@ -242,8 +243,7 @@ def _read_figure_extraction_metadata(path: Path, *, missing_ok: bool = False) ->
 
 @contextmanager
 def _figure_writer_lease(paper_id: str, *, blocking: bool = True):
-    """The existing extraction file lock survives a lost database connection."""
-    from management_common.file.lock import lock_stream, try_lock_descriptor, unlock_descriptor
+    """Coordinate extraction across processes and guard against session loss."""
     from management_common.cache_retention_lock import retention_coordination_database
     database = retention_coordination_database()
     identity = database.schema + ":paper-figures:" + paper_id
@@ -265,17 +265,7 @@ def _figure_writer_lease(paper_id: str, *, blocking: bool = True):
                 raise ValueError('Paper figure artifact location is missing')
             if blocking:
                 root.mkdir(parents=True, exist_ok=True)
-            with (root / 'extraction.lock').open('a+') as stream:
-                if blocking:
-                    with lock_stream(stream):
-                        yield True
-                else:
-                    acquired = try_lock_descriptor(stream.fileno())
-                    try:
-                        yield acquired
-                    finally:
-                        if acquired:
-                            unlock_descriptor(stream.fileno())
+            yield True
 
 
 def _figure_artifact_owner(paper_id: str) -> str:
@@ -345,7 +335,7 @@ def _settle_figure_artifacts(store: RetentionStore, paper_id: str) -> dict:
         paper = _paper_by_id(paper_id)
         if not paper:
             raise ValueError("Paper owner unavailable; retain figure artifacts")
-        metadata = _figures_json_path(paper)
+        metadata = _figure_owner(paper)
         root = _paper_root(paper)
         extracted = (_figures_dir(paper) / "extracted").resolve()
         with LOCK, _paper_job_store_lock(metadata):
@@ -415,7 +405,7 @@ def extract_figures(payload: dict, actor: str) -> dict:
     pdf_path = _local_pdf_for_paper(paper)
     figures_dir = _figures_dir(paper)
     paper_root = _paper_root(paper)
-    metadata_path = _figures_json_path(paper)
+    metadata_path = _figure_owner(paper)
     if not figures_dir or not paper_root or not metadata_path:
         raise ValueError("paper has no figure store")
     # Serialize extraction per paper without holding the global metadata lock
@@ -449,18 +439,17 @@ def extract_figures(payload: dict, actor: str) -> dict:
                 existing = _read_figure_extraction_metadata(metadata_path, missing_ok=True)
                 figures = _reconcile_extracted_figures(figures, existing, paper_root)
                 _prepare_figure_commit(retention, paper, generation, existing, outputs)
-                # A write or notification failure can happen after the atomic
-                # metadata switch. Never delete files with an uncertain commit.
-                cleanup_ready = False
-                try:
-                    _write_figures(paper, figures)
-                except Exception as exc:
-                    persisted = _read_figure_extraction_metadata(metadata_path)
-                    cleanup_ready = True
-                    if persisted != figures:
-                        raise
-                    warning = f"Figures persisted; post-write handling reported: {exc}"
-                cleanup_ready = True
+                _write_figures(paper, figures)
+            # Publication is durable before clients or cleanup can observe it.
+            cleanup_ready = False
+            try:
+                notify_figures(paper)
+            except Exception as exc:
+                persisted = _read_figure_extraction_metadata(metadata_path)
+                if persisted != figures:
+                    raise
+                warning = f"Figures persisted; post-write handling reported: {exc}"
+            cleanup_ready = True
         finally:
             if cleanup_ready:
                 cleanup_report = _settle_figure_artifacts(retention, paper_id)

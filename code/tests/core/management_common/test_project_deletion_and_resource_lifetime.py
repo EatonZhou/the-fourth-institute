@@ -1,6 +1,7 @@
 """
 :module: workflow.wall
 """
+from management_portal.features.paper import metadata as paper_metadata
 from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 from contextlib import contextmanager
@@ -208,7 +209,7 @@ def test_figure_delete_cannot_unlink_prefix_sibling(figure_store, tmp_path):
     sibling.mkdir()
     protected = sibling / "keep.png"
     protected.write_bytes(b"fixture-neighbor")
-    metadata.write_text(json.dumps([{"figure_id": "fig-001", "generated": [{"generated_id": "gen-one", "image_rel_path": "../" + sibling.name + "/keep.png"}]}]))
+    paper_metadata.write("figures", metadata, [{"figure_id": "fig-001", "generated": [{"generated_id": "gen-one", "image_rel_path": "../" + sibling.name + "/keep.png"}]}])
     paper_figure_jobs.delete_generated_figure({"paper_id": paper["id"], "figure_id": "fig-001", "generated_id": "gen-one"}, "alice")
     assert protected.read_bytes() == b"fixture-neighbor"
 
@@ -223,9 +224,9 @@ def test_figure_dedupe_stale_metadata_and_scoped_delete(figure_store, monkeypatc
     second = paper_figure_jobs.start_figure_draft(payload, "alice")
     assert first["generated"]["generated_id"] == second["generated"]["generated_id"]
     assert launch.call_count == 1
-    figures = json.loads(metadata.read_text())
+    figures = paper_metadata.read("figures", metadata)
     figures[0]["generated"][0]["updated_at"] = 1
-    metadata.write_text(json.dumps(figures))
+    paper_metadata.write("figures", metadata, figures)
     aged = paper_figure_jobs.start_figure_draft(payload, "alice")
     assert aged["generated"]["generated_id"] == first["generated"]["generated_id"]
     assert launch.call_count == 1
@@ -235,7 +236,7 @@ def test_figure_dedupe_stale_metadata_and_scoped_delete(figure_store, monkeypatc
                                                {"status": "error", "error": "confirmed failure"})
     third = paper_figure_jobs.start_figure_draft(payload, "alice")
     assert third["generated"]["generated_id"] != first["generated"]["generated_id"]
-    figures = json.loads(metadata.read_text())
+    figures = paper_metadata.read("figures", metadata)
     old = next(entry for entry in figures[0]["generated"] if entry["generated_id"] == first["generated"]["generated_id"])
     assert old["status"] == "error" and old["error"] == "confirmed failure"
     assert third["generated"]["source_generated_id"] == "base"
@@ -245,7 +246,7 @@ def test_figure_dedupe_stale_metadata_and_scoped_delete(figure_store, monkeypatc
     paper_figure_jobs._set_figure_generated_item(paper["id"], "fig-001", third["generated"]["generated_id"], {"image_rel_path": image.name})
     paper_figure_jobs.delete_generated_figure({**payload, "generated_id": third["generated"]["generated_id"]}, "alice")
     assert not image.exists()
-    assert next(entry for entry in json.loads(metadata.read_text())[0]["generated"] if entry["generated_id"] == old["generated_id"]) == before_neighbor
+    assert next(entry for entry in paper_metadata.read("figures", metadata)[0]["generated"] if entry["generated_id"] == old["generated_id"]) == before_neighbor
     with pytest.raises(KeyError):
         paper_figure_jobs.delete_generated_figure({**payload, "generated_id": "missing"}, "alice")
 
@@ -253,7 +254,6 @@ def test_figure_dedupe_stale_metadata_and_scoped_delete(figure_store, monkeypatc
 def test_note_creation_persists_markdown_deletion_preserves_neighbors(monkeypatch, tmp_path):
     """论文笔记创建时写入 Markdown 文件，删除一条笔记不影响其他笔记"""
     paper = {"id": "paper_0123456789ab", "title": "fixture"}
-    monkeypatch.setattr(paper_store, "_ensure_data_root", lambda: None)
     monkeypatch.setattr(paper_notes, "_all_papers", lambda: [paper])
     monkeypatch.setattr(paper_notes, "_paper_by_id", lambda *_args: paper)
     monkeypatch.setattr(paper_notes, "_paper_store_file", lambda *_args: tmp_path / "notes")
@@ -325,7 +325,7 @@ def test_deep_read_real_analysis_persistence_and_error_terminal(monkeypatch, tmp
     assert state["status"] == ("done" if mode == "done" else "error")
     if mode == "done":
         assert "Synthetic Analysis" in path.read_text()
-        assert path.with_suffix(".usage.json").exists()
+        assert paper_metadata.read("usage", path) is not None
         assert fields.call_args.args[1]["status"] == "analysis_ready"
     else:
         fields.assert_not_called()
@@ -494,7 +494,6 @@ def test_paper_delete_removes_markdown_and_index_or_restores_index(monkeypatch, 
     target.write_text("target")
     neighbor = directory / (neighbor_id + ".md")
     neighbor.write_text("neighbor")
-    monkeypatch.setattr(paper_store, "_ensure_data_root", lambda: None)
     monkeypatch.setattr(paper_reviews, "_paper_by_id", lambda *_args: {"id": "paper_0123456789ab"})
     monkeypatch.setattr(paper_notes, "_paper_by_id", paper_reviews._paper_by_id)
     monkeypatch.setattr(paper_reviews, "_paper_store_file", lambda *_args: directory)
@@ -527,7 +526,7 @@ def test_figure_extract_real_synthetic_pdf_rebuilds_metadata(figure_store, monke
     monkeypatch.setattr(paper_figures, "_local_pdf_for_paper", lambda *_args: source)
     monkeypatch.setattr(paper_figures, "_figures_dir", lambda *_args: tmp_path / "figures")
     result = paper_figures.extract_figures({"paper_id": paper["id"]}, "fixture")
-    stored = json.loads(metadata.read_text())
+    stored = paper_metadata.read("figures", metadata)
     assert result["count"] == len(stored) == 1
     # A newly extracted figure gets an opaque identity that survives reordering; its position is the index.
     assert re.fullmatch(r"fig-[0-9a-f]{24}", stored[0]["figure_id"]) and stored[0]["index"] == 1

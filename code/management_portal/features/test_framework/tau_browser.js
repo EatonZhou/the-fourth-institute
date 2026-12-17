@@ -398,6 +398,7 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
     const record=(phase,data={})=>fs.appendFileSync(path.join(evidence,'tau-running-activity.jsonl'),
       JSON.stringify({wait_id:waitId,phase,observed_at_ms:Date.now(),elapsed_ms:Date.now()-started,...data})+'\n');
     record('started',{timeout_ms:timeoutMs});
+    let lastSample;
     // Locators resolve again after navigation or a Chat remount. A caller with
     // multiple Chats must identify its own visible panel, including after reload.
     const runtime = scope.locator('[data-message-key="__runtime__"]:visible');
@@ -428,7 +429,12 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
               tool_label:/^(?:Command (?:started|progress)(?:\s|$)|(?:Tool(?: progress)?|MCP):)/.test(e.querySelector('.runtimeDetailKind')?.textContent||''),
               running:/^running(?:\s|$)/.test(e.querySelector('.runtimeDetailMeta')?.textContent||'')}))};
         }));
-        record('sample',{scope_count:typeof scope.count==='function'?await scope.count():1,runtime_candidates:candidates});
+        const sample = {scope_count:typeof scope.count==='function'?await scope.count():1,runtime_candidates:candidates};
+        const signature = JSON.stringify(sample);
+        if (signature !== lastSample) {
+          record('sample', sample);
+          lastSample = signature;
+        }
         if (await runtime.count() > 1) throw new Error("Multiple live Chat cards; pass the target Chat as scope");
         const toolTitle = /^(?:Command (?:started|progress)(?:\s|$)|(?:Tool(?: progress)?|MCP):)/;
         const summary = runtime.locator('summary:visible')

@@ -13,7 +13,7 @@ from management_portal.features.test_framework.tau_residents import TauResidentA
 
 @pytest.mark.parametrize('outcome', ['ready', 'timeout', 'cancelled'])
 def test_tau_recovers_committed_creation_without_changing_slot(tmp_path, monkeypatch, outcome):
-    assignments = TauResidentAssignments(tmp_path / 'assignments.json')
+    assignments = TauResidentAssignments(tmp_path)
     module = 'resource.service'
     identity = {'resident_id': 'resident_aaaaaaaaaaaa', 'lineage_id': 'lineage_bbbbbbbbbbbb'}
     failure = CommittedProjectionError([{'committed_revision': 1, 'projection': 'resident.resource_bundle'}])

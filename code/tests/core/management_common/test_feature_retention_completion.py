@@ -172,7 +172,6 @@ def _hide_historical_collector(job_id):
 @pytest.fixture
 def collection(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, '_notify_paper_projection', lambda *a, **kw: None)
-    monkeypatch.setattr(jobs, 'PAPER_COLLECTOR_WORK_ROOT', tmp_path)
     def create(*, status='running', owner=None, updated_at=100, deleted=False):
         job_id = 'collector-retention'
         job = {'job_id': job_id, 'status': 'cancelled' if deleted else status, 'created_by': 'alice',
@@ -343,7 +342,6 @@ import os, sys
 from pathlib import Path
 from management_common.process import observation; from management_portal.features.paper import collection_jobs as jobs; from management_portal.features.paper import collector as paper_collector; from management_portal.features.paper import projection as paper_projection
 job_id, work_root = sys.argv[1:]
-jobs.PAPER_COLLECTOR_WORK_ROOT = Path(work_root)
 jobs._notify_paper_projection = lambda *a, **k: None
 jobs.resource_index_papers = lambda **k: []
 jobs._set_paper_collection_job(job_id, {'process_owner': observation.process_identity()})
@@ -401,7 +399,7 @@ def test_unknown_remote_writer_is_not_expired(collection):
     assert path.exists()
 
 
-def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(collection, monkeypatch):
+def test_real_collector_deleted_during_turn_finishes_only_after_writer_exits(collection, monkeypatch):
     from management_portal.features.paper import projection as paper_projection
     job, path = collection()
     job = _collector_input(job)
@@ -429,7 +427,7 @@ def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(
         with pytest.raises(RuntimeError, match="after deletion"):
             future.result(timeout=5)
         pool.shutdown()
-    assert (path / 'stderr.log').read_text() == 'fixture turn stopped after deletion'
+    assert not (path / 'stderr.log').exists()
     assert artifact(path)['eligible_at'] is None
     attempt = _claim_collector(job)
     assert attempt['cancel_requested_at'] is not None

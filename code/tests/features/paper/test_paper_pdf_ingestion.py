@@ -66,8 +66,8 @@ def test_remote_failure_keeps_missing_identity_and_error(store, failure, error):
         path, manifest = store.manifest_for_paper_id(paper['id'])
         assert manifest['source']['pdf_url'] == payload['pdf_path']
         assert manifest['source']['pdf_download_error'] == 'download failed after 3 attempts: ' + error
-        assert not (path.parent / 'paper.pdf').exists()
-        assert not (path.parent / 'paper.pdf.download').exists()
+        assert not (path / 'paper.pdf').exists()
+        assert not (path / 'paper.pdf.download').exists()
         assert download.call_count == 3
         row, = intents()
         assert row['completed'] and row['actor'] == 'alice'
@@ -87,8 +87,8 @@ def test_pdf_and_plain_analysis_remain_accepted(store, tmp_path, remote):
         paper = store.register({'title': 'Valid PDF', 'pdf_path': 'https://example.test/file' if remote else str(source),
                                 'analysis_path': str(analysis)}, 'alice')
     path, _ = store.manifest_for_paper_id(paper['id'])
-    assert (path.parent / 'paper.pdf').read_bytes() == data
-    assert (path.parent / 'analysis.md').read_bytes() == analysis.read_bytes()
+    assert (path / 'paper.pdf').read_bytes() == data
+    assert (path / 'analysis.md').read_bytes() == analysis.read_bytes()
     assert paper['created_by'] == 'alice'
 
 

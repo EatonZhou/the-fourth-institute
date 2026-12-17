@@ -86,7 +86,8 @@ class PlatformContracts(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'metadata unavailable'):
                 adapter.cleanup(run_dir=directory, emit=lambda _: None)
             cleanup.assert_not_called()
-            receipt = json.loads((directory / 'framework-helper-cleanup.json').read_text())
+            from management_portal.features.test_framework.storage import case_state
+            receipt = case_state(directory)['cleanup']
             self.assertFalse(receipt['complete'])
             self.assertIn('metadata unavailable', receipt['error'])
 

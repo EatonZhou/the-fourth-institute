@@ -4,6 +4,7 @@
 
 :feature: workbench
 """
+from management_portal.features.paper import metadata
 from tests.support.paper_figure_transactions_test_support import figure_store, run_figure
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -40,11 +41,11 @@ def test_concurrent_figure_updates_preserve_each_completion(figure_store, monkey
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(update, range(16)))
-    result = json.loads(path.read_text())[0]
+    result = metadata.read("figures", path)[0]
     for index in range(16):
         target = result["generated"][0] if index % 2 else result
         assert target[f"field{index}"] == index
-    assert list(path.parent.glob("*.tmp")) == []
+    assert list(path.glob("*.tmp")) == []
 
 
 def test_figure_failure_is_not_published_as_ai_success(figure_store):
@@ -54,7 +55,7 @@ def test_figure_failure_is_not_published_as_ai_success(figure_store):
         result = run_figure(figure_store, paper_figure_jobs.run_figure_explain_job, paper["id"], "fig-001", "alice")
     assert result["figure"]["explanation_status"] == "error"
     assert result["figure"]["explanation_error"] == "provider unavailable"
-    assert not json.loads(path.read_text())[0].get("explanation")
+    assert not metadata.read("figures", path)[0].get("explanation")
 
 
 def test_fast_figure_completion_is_not_overwritten_by_launcher(figure_store):
@@ -64,7 +65,7 @@ def test_fast_figure_completion_is_not_overwritten_by_launcher(figure_store):
     paper, path = figure_store
     paper_figure_jobs._set_figure_fields(paper["id"], "fig-001", {"explanation_status": "done", "task_id": "one"})
     paper_figure_jobs.expire_task("one", {"paper_id": paper["id"], "figure_id": "fig-001", "generated_id": ""}, "late")
-    assert json.loads(path.read_text())[0]["explanation_status"] == "done"
+    assert metadata.read("figures", path)[0]["explanation_status"] == "done"
 
 
 def test_paper_figure_media_uses_authorized_resident_upload(figure_store):
@@ -73,7 +74,7 @@ def test_paper_figure_media_uses_authorized_resident_upload(figure_store):
     from management_portal.workbench import native
 
     paper, path = figure_store
-    image = path.parent / "figure.png"
+    image = path / "figure.png"
     image.write_bytes(b"test-image")
     uploader = mock.Mock(return_value={"path": "/authorized/image.png", "content_type": "image/png"})
     with mock.patch.object(native, "ensure", return_value={"resident_id": "resident_figure01"}), mock.patch.object(
@@ -130,7 +131,7 @@ def test_figure_persists_input_binding_before_waiting(figure_store):
                 "lineage_id": "lineage_paper01",
                 "status": "assigned",
             })
-        binding = json.loads(path.read_text())[0]["explanation_invocation"]
+        binding = metadata.read("figures", path)[0]["explanation_invocation"]
         assert binding["input_message_id"] == ""
         assert "message_id" not in binding
         assert binding["requested_message_id"] == options["message_id"]
@@ -139,7 +140,7 @@ def test_figure_persists_input_binding_before_waiting(figure_store):
 
     with mock.patch.object(paper_projection.native, "turn", side_effect=invoke), pytest.raises(RuntimeError, match="process interrupted"):
         run_figure(figure_store, paper_figure_jobs._run_figure_resident, "Explain", paper, {"figure_id": "fig-001"}, "explain")
-    assert json.loads(path.read_text())[0]["explanation_invocation"]["resident_id"] == "resident_figure01"
+    assert metadata.read("figures", path)[0]["explanation_invocation"]["resident_id"] == "resident_figure01"
 
 
 @pytest.mark.parametrize("generated_id", ["", "gen-one"])
@@ -149,7 +150,7 @@ def test_figure_resumes_same_input_without_upload_or_submit(figure_store, genera
     from management_portal.workbench import native
 
     paper, path = figure_store
-    figure = json.loads(path.read_text())[0]
+    figure = metadata.read("figures", path)[0]
     operation = figure["generated"][0] if generated_id else figure
     operation["invocation" if generated_id else "explanation_invocation"] = {
         **paper_projection.receipt_from_resident_handle({
@@ -172,7 +173,7 @@ def test_figure_recovery_writes_cancelled_input_as_artifact_error(figure_store):
     from management_portal.society_service.resident import handoff as resident_handoff
 
     paper, path = figure_store
-    path.write_text(json.dumps([{
+    metadata.write("figures", path, [{
         "figure_id": "fig-001",
         "explanation_status": "running",
         "explanation_invocation": {
@@ -183,13 +184,13 @@ def test_figure_recovery_writes_cancelled_input_as_artifact_error(figure_store):
             }),
             "actor": "alice",
         },
-    }]))
+    }])
     def explain(current_paper, figure):
         return paper_figure_jobs._run_figure_resident("unused", current_paper, figure, "explain")
 
     with mock.patch.object(paper_figure_jobs, "_generate_figure_explanation", side_effect=explain), mock.patch.object(resident_handoff, "resume_and_wait", side_effect=resident_handoff.ResidentInputTerminated({"state": "cancelled"})), mock.patch.object(paper_projection, "turn") as submit:
         run_figure(figure_store, paper_figure_jobs.run_figure_explain_job, paper["id"], "fig-001", "alice")
-    result = json.loads(path.read_text())[0]
+    result = metadata.read("figures", path)[0]
     assert result["explanation_status"] == "error"
     assert result["explanation_error"] == "Resident input ended with cancelled"
     submit.assert_not_called()
@@ -199,7 +200,7 @@ def test_synchronous_figure_generation_also_registers_before_invocation(figure_s
     """插图生成只在正式队列认领后执行，并保存输入回执"""
     paper, path = figure_store
     def generate(current_paper, figure, request, generated_id, **options):
-        stored = json.loads(path.read_text())[0]["generated"]
+        stored = metadata.read("figures", path)[0]["generated"]
         assert any(item["generated_id"] == generated_id for item in stored)
         paper_figure_jobs._set_figure_generated_item(
             paper["id"],
@@ -218,7 +219,7 @@ def test_synchronous_figure_generation_also_registers_before_invocation(figure_s
         with pytest.raises(paper_figure_jobs.paper_job_ownership.OwnershipLost):
             paper_figure_jobs.generate_figure_draft(payload, "alice")
         run_figure(figure_store, paper_figure_jobs.generate_figure_draft, payload, "alice", generated_id="gen-one")
-    completed = next(item for item in json.loads(path.read_text())[0]["generated"] if item.get("status") == "done")
+    completed = next(item for item in metadata.read("figures", path)[0]["generated"] if item.get("status") == "done")
     assert completed["invocation"]["input_message_id"] == "msg_current"
 
 

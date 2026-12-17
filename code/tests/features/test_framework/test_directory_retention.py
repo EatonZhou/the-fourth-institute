@@ -63,7 +63,7 @@ def test_background_allocations_keep_run_ownership(tmp_path):
 
 
 def test_completed_records_survive_count_limit(tmp_path):
-    records = RunRecords(tmp_path / 'runs.json')
+    records = RunRecords(tmp_path)
     identifiers = []
     for _ in range(102):
         run_id = records.create({}, 'alice')['run_id']
@@ -192,7 +192,7 @@ def test_cache_capacity_uses_last_access_not_age(tmp_path):
 def test_test_evidence_expires_from_finished_time_and_retry_survives_index(tmp_path, monkeypatch):
     from management_common.directory import cleanup_store as cleanup
     now = datetime.now(timezone.utc)
-    records = RunRecords(tmp_path / 'runs.json')
+    records = RunRecords(tmp_path)
     old = records.create({}, 'alice')['run_id']
     live = records.create({}, 'alice')['run_id']
     records.update(old, {'status': 'passed', 'finished_at': (now-timedelta(days=8)).isoformat()})
@@ -315,17 +315,17 @@ def test_test_report_index_survives_cleanup_transaction_failure(tmp_path, monkey
     from contextlib import contextmanager
     from management_portal.features.test_framework.records import RunRecords
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    records = RunRecords(tmp_path / 'runs.json')
+    records = RunRecords(tmp_path)
     run_id = records.create({}, 'alice')['run_id']
     records.update(run_id, {'status': 'passed', 'finished_at': '2020-01-01T00:00:00Z'})
     queue = get_directory_cleanup_store()
-    transaction = queue.database.transaction
+    transaction = records.db.transaction
     @contextmanager
     def failed_commit(*args, **kwargs):
         with transaction(*args, **kwargs) as connection:
             yield connection
             raise RuntimeError('cleanup commit failed')
-    monkeypatch.setattr(queue.database, 'transaction', failed_commit)
+    monkeypatch.setattr(records.db, 'transaction', failed_commit)
     with pytest.raises(RuntimeError, match='cleanup commit failed'):
         if operation == 'expire':
             records.expire(tmp_path / 'artifacts')
@@ -526,18 +526,23 @@ def test_mechanical_maintenance_leaves_projection_release_to_its_leased_owner(mo
 
 
 def test_cache_eviction_blocks_replacement_until_published_file_is_removed(tmp_path):
-    from management_portal.runtime import status_cache_store
+    from management_common.directory.cleanup_store import DirectoryPendingCleanup
     from management_common.directory.retention import RetentionStore
+    from management_common.file.retention import cache_file
+
     path = tmp_path / 'cache.json'
-    status_cache_store.write(path, {'disk_status:1': {'payload': 'first'}})
+    with cache_file(path, group='article'):
+        path.write_text('first')
     retention = RetentionStore()
-    assert retention.sweep(cache_capacities={'status': 0})['queued'] == 1
-    status_cache_store.write(path, {'disk_status:1': {'payload': 'second'}})
-    assert status_cache_store.read(path) == {'disk_status:1': {'payload': 'first'}}
+    assert retention.sweep(cache_capacities={'article': 0})['queued'] == 1
+    with pytest.raises(DirectoryPendingCleanup), cache_file(path, group='article'):
+        path.write_text('second')
+    assert path.read_text() == 'first'
     run_directory_tasks(retention.queue)
-    assert status_cache_store.read(path) == {}
-    status_cache_store.write(path, {'disk_status:1': {'payload': 'third'}})
-    assert status_cache_store.read(path)['disk_status:1']['payload'] == 'third'
+    assert not path.exists()
+    with cache_file(path, group='article'):
+        path.write_text('third')
+    assert path.read_text() == 'third'
 
 
 def test_active_cache_builder_is_not_evicted_and_does_not_block_other_cleanup(tmp_path):

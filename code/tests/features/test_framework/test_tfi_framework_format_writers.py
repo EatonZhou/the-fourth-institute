@@ -16,6 +16,7 @@ from management_portal.features.test_framework import live_adapter, runner_adapt
 from management_portal.features.test_framework.catalog_source import read_case_ids
 from management_portal.features.test_framework.planner import RunPlanner
 from management_portal.features.test_framework.records import RunCoordinator, RunRecords
+from management_portal.features.test_framework.storage import case_state, save_case
 from management_portal.features.test_framework.tau_residents import TauResidentAssignments
 from management_portal.features.test_framework.tools import sync_catalog
 
@@ -25,17 +26,11 @@ CASE_ID = "test_0123456789ab"
 
 
 def test_tfi_framework_format_writers_run_index_keeps_history(tmp_path):
-    """规范索引读取不回写，新写入保留原运行内容。"""
-    path = tmp_path / "runs.json"
-    rows = [{"run_id": RUN_ID, "status": "failed", "summary": "original failure",
-             "idempotency_key": "original-key", "created_by": "fixture-user"}]
-    path.write_text(json.dumps({"schema": f"tfi.test-run-index", "runs": rows}))
-    original = path.read_bytes()
-    records = RunRecords(path)
-    assert records._read_index() == rows
-    assert path.read_bytes() == original
-    records._write_index(rows)
-    assert json.loads(path.read_bytes()) == {"schema": "tfi.test-run-index", "runs": rows}
+    """读取历史摘要不产生运行索引文件。"""
+    records = RunRecords(tmp_path)
+    record = records.create({}, "fixture-user")
+    assert RunRecords(tmp_path).recent_summaries()[0]["run_id"] == record["run_id"]
+    assert not (tmp_path / "runs.json").exists()
 
 
 def test_tfi_framework_format_writers_deletion_receipt(tmp_path):
@@ -126,34 +121,13 @@ def test_tau_report_uses_observed_deployment(deployments, expected):
 
 
 def test_tfi_framework_format_writers_assignment_preserves_existing_slots(tmp_path):
-    """临时映射读写使用 TFI，现有槽位读取不回写、不换身份。"""
-    path = tmp_path / "tau-residents.json"
-    mapping = TauResidentAssignments(path)
-    assert mapping._read() == {"schema": "tfi.portal-tau-residents", "assignments": {}}
-    assert not path.exists()
-    existing = {"slot_id": "fixed-slot", "resident_id": "resident_0123456789ab", "actor": "test-actor"}
-    path.write_text(json.dumps({"schema": f"tfi.portal-tau-residents",
-                                "assignments": {"operations.test-framework": existing}}))
-    original = path.read_bytes()
-    assert mapping.assignment("operations.test-framework") == existing
-    assert path.read_bytes() == original
-    for invalid in ("archive.portal-tau-residents.v1", "tfi.portal-tau-residents.v2", None):
-        path.write_text(json.dumps({"schema": invalid, "assignments": {"operations.test-framework": existing}}))
-        existing_bytes = path.read_bytes()
-        assert mapping.assignment("operations.test-framework") == existing
-        assert path.read_bytes() == existing_bytes
-    path.write_text(json.dumps({"schema": "tfi.portal-tau-residents", "assignments": []}))
-    invalid_bytes = path.read_bytes()
-    with pytest.raises(RuntimeError, match="结构无效"):
-        mapping.assignment("operations.test-framework")
-    assert path.read_bytes() == invalid_bytes
-    path.write_bytes(original)
-    added = mapping.assignment("operations.test-workbench")
-    written = json.loads(path.read_text())
-    assert written["schema"] == "tfi.portal-tau-residents"
-    assert written["assignments"]["operations.test-framework"] == existing
-    assert written["assignments"]["operations.test-workbench"] == added
-    assert added["actor"] == "test-actor" and added["resident_id"] == ""
+    """新增模块后原槽位保持，读写不产生映射文件。"""
+    mapping = TauResidentAssignments(tmp_path)
+    first = mapping.assignment("operations.test-framework")
+    second = mapping.assignment("operations.test-workbench")
+    assert first["slot_id"] != second["slot_id"]
+    assert TauResidentAssignments(tmp_path).assignment(first["module_id"]) == first
+    assert not (tmp_path / "tau-residents.json").exists()
 
 
 def test_tfi_framework_format_writers_catalog_files(tmp_path, monkeypatch):
@@ -201,9 +175,7 @@ def test_tfi_framework_format_writers_checkpoint(tmp_path, safe, monkeypatch):
     monkeypatch.setattr(runner_adapters, '_confirmed_terminal_input', terminal)
     original = deepcopy(handle)
     case_run.save_checkpoint(handle, safe=safe)
-    path = tmp_path / "tau-invocation.json"
-    assert json.loads(path.read_text()) == {"schema": "tfi.tau-invocation-checkpoint",
-                                           "handle": handle, "safe_to_cleanup": safe}
+    assert case_state(tmp_path)["checkpoint"] == {"handle": handle, "safe_to_cleanup": safe}
     assert runner_adapters.TauAdapter.cleanup_ready(run_dir=tmp_path) is safe
     assert checks == ([(handle['resident_id'], handle['message_id'])] if safe else [])
     # Even a safe checkpoint cannot clean up a requeued/nonterminal input.
@@ -215,29 +187,25 @@ def test_tfi_framework_format_writers_checkpoint(tmp_path, safe, monkeypatch):
 def test_tfi_framework_format_writers_cleanup_receipt(tmp_path, monkeypatch):
     """规范 checkpoint 生成清理回执，不操作真实进程或团队。"""
     from management_portal.features.test_framework import tau_fixtures
-    checkpoint = tmp_path / "tau-invocation.json"
-    checkpoint.write_text(json.dumps({"schema": "descriptive", "safe_to_cleanup": True,
-                                      "handle": {"submission_state": "not_submitted", "resident_id": "original",
-                                                 "request_id": "request-original"}}))
-    before = checkpoint.read_bytes()
+    before = {"safe_to_cleanup": True, "handle": {"submission_state": "not_submitted",
+              "resident_id": "original", "request_id": "request-original"}}
     monkeypatch.setattr(runner_adapters, "_terminate_artifact_helpers", lambda _: [])
     monkeypatch.setattr(runner_adapters, "_artifact_helper_targets", lambda _: set())
     monkeypatch.setattr(tau_fixtures, "cleanup", lambda _: {"complete": True, "fixture_only": True})
     adapter = runner_adapters.TauAdapter.__new__(runner_adapters.TauAdapter)
     for invalid in ({}, {"submission_state": "pending"}, None):
-        checkpoint.write_text(json.dumps({"handle": invalid, "safe_to_cleanup": True}))
-        invalid_bytes = checkpoint.read_bytes()
+        save_case(tmp_path, checkpoint={"handle": invalid, "safe_to_cleanup": True})
         assert not adapter.cleanup_ready(run_dir=tmp_path)
         with pytest.raises(RuntimeError, match="尚未确认终止"):
             adapter.cleanup(run_dir=tmp_path, emit=lambda _: None)
-        assert checkpoint.read_bytes() == invalid_bytes
-        assert not (tmp_path / "framework-helper-cleanup.json").exists()
-    checkpoint.write_bytes(before)
+        assert case_state(tmp_path)["checkpoint"]["handle"] == invalid
+        assert not case_state(tmp_path)["cleanup"]
+    save_case(tmp_path, checkpoint=before)
     receipt = adapter.cleanup(run_dir=tmp_path, emit=lambda _: None)
     assert receipt["schema"] == "tfi.portal-tau-helper-cleanup"
     assert receipt["complete"] and receipt["remaining_pids"] == receipt["terminated_pids"] == []
-    assert json.loads((tmp_path / "framework-helper-cleanup.json").read_text()) == receipt
-    assert checkpoint.read_bytes() == before
+    assert case_state(tmp_path)["cleanup"] == receipt
+    assert case_state(tmp_path)["checkpoint"] == before
 
 
 def test_tfi_framework_format_writers_javascript():

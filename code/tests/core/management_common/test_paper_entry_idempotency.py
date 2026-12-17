@@ -5,6 +5,7 @@
 
 :module: workflow.paper
 """
+from management_portal.features.paper import metadata as paper_metadata
 from tests.support.paper_entry_idempotency_test_support import intents
 from tests.support.runtime_configuration_support import child_database_environment
 import json
@@ -45,28 +46,28 @@ def test_http_retry_after_process_exit_recovers_same_paper(tmp_path, failure, up
         retention.declare(draft, category='unused_upload', owner_id=upload_id)
         draft.mkdir(parents=True)
         (draft / 'paper.pdf').write_bytes(b'%PDF-1.7\npublic retry fixture')
-        (draft / 'draft.json').write_text(json.dumps({'actor': 'alice', 'metadata': {}}))
+        paper_metadata.write('draft', draft, {'actor': 'alice', 'metadata': {}})
         payload['registration_upload_id'] = upload_id
     failed = request(root, payload, 'public-create', failure)
     assert failed['error_type'] == 'RuntimeError'
     intent, = intents()
     assert not intent['completed']
     assert get_registry_store().get('paper', intent['resource_id']) is None
-    manifest, = root.rglob('manifest.json')
-    identity = manifest.parent.stat().st_ino
-    original = manifest.read_bytes()
+    manifest, = (root / 'items').glob('*/*')
+    identity = manifest.stat().st_ino
+    original = paper_metadata.read('preparation', manifest)
 
     recovered = request(root, payload, 'public-create')
     assert recovered['paper']['id'] == intent['resource_id']
-    assert manifest.parent.stat().st_ino == identity
-    assert manifest.read_bytes() == original
+    assert manifest.stat().st_ino == identity
+    assert paper_metadata.lookup(root, directory=manifest) == original
     assert get_registry_store().get('paper', intent['resource_id']) is not None
     assert len(intents()) == 1
     assert intents()[0]['completed']
     assert request(root, payload, 'public-create')['paper']['id'] == intent['resource_id']
     if uploaded_pdf:
         from management_common.directory.paths import cleanup_location
-        assert (manifest.parent / 'paper.pdf').read_bytes() == (draft / 'paper.pdf').read_bytes()
+        assert (manifest / 'paper.pdf').read_bytes() == (draft / 'paper.pdf').read_bytes()
         with retention.database.read() as conn:
             ownership = conn.execute(f'SELECT owner_id, category FROM {retention.table} WHERE location=%s',
                                      (cleanup_location(draft),)).fetchone()

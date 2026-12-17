@@ -1,7 +1,7 @@
 """A readable analysis body and compact generation facts, without model calls."""
+from . import metadata as paper_metadata
 from pathlib import Path
 import hashlib
-import json
 import re
 
 import yaml
@@ -39,14 +39,7 @@ def analysis_view(content: str, path: Path | None, summary_path: Path | None) ->
         if isinstance(parsed, dict) and _has_generation_facts(parsed):
             metadata = parsed
             body = raw[header.end():].lstrip()
-    usage = {}
-    if source_path:
-        sidecar = source_path.with_suffix(".usage.json")
-        if sidecar.is_file():
-            try:
-                usage = json.loads(sidecar.read_text())
-            except (ValueError, OSError):
-                pass
+    usage = paper_metadata.read("usage", source_path, {}) if source_path else {}
     if not isinstance(usage, dict):
         usage = {}
     source = usage.get("generation_source") or {}

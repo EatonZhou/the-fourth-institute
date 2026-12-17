@@ -356,7 +356,7 @@ def test_projection_outbox_uses_society_owner_with_original_actor(projection, mo
 
 def test_rotating_slot_deletes_old_projection_before_overwriting_mapping(tmp_path, projection):
     """轮换 TAU Resident 槽位先删除旧投影，删除失败时保留原映射"""
-    assignments = TauResidentAssignments(tmp_path / 'slots.json')
+    assignments = TauResidentAssignments(tmp_path)
     old = assignments.record_identity('workflow.paper', resident_id=RID, lineage_id=LID)
     projection.blocked = True
     with pytest.raises(RuntimeError, match='busy'):

@@ -210,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-root", required=True, type=Path)
     parser.add_argument("run_id")
     arguments = parser.parse_args(argv)
-    records = RunRecords(arguments.state_root / "runs.json")
+    records = RunRecords(arguments.state_root)
     run_root = arguments.state_root / "run-artifacts"
     try:
         if is_tau_run(records.get(arguments.run_id)):

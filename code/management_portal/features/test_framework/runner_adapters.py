@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from .storage import case_state, save_case, store
+from management_common.postgres.database import atomic_transaction
 import os
 import sys
 import time
@@ -205,7 +207,7 @@ class TauAdapter(RunnerAdapter):
         self.resolve_submission = resolve_submission
         self.read_input_state = read_input_state
         self.assignments = assignments or TauResidentAssignments(
-            config.storage_state.parent / "tau-residents.json"
+            config.storage_state.parent
         )
         if verify_target is None:
             verifier = DevTargetVerifier(registry_path=config.deployment_registry)
@@ -216,12 +218,11 @@ class TauAdapter(RunnerAdapter):
 
     @staticmethod
     def cleanup_ready(*, run_dir: Path) -> bool:
-        path = run_dir / "tau-invocation.json"
-        if not path.exists():
+        checkpoint = case_state(run_dir).get("checkpoint")
+        if checkpoint is None:
             return True
         # A corrupt checkpoint cannot authorize destructive cleanup.
         try:
-            checkpoint = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(checkpoint, dict):
                 return False
             handle = checkpoint.get('handle')
@@ -268,15 +269,8 @@ class TauAdapter(RunnerAdapter):
             "complete": not remaining and not cleanup_error,
             "fixtures": fixtures,
             "error": cleanup_error,
-            "evidence": "framework-helper-cleanup.json",
         }
-        run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        receipt_path = run_dir / receipt["evidence"]
-        receipt_path.write_text(
-            json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        receipt_path.chmod(0o600)
+        save_case(run_dir, cleanup=receipt)
         if terminated:
             emit(f"已回收 {len(terminated)} 个 TAU 辅助进程。\n")
         if remaining:
@@ -291,7 +285,7 @@ class TauAdapter(RunnerAdapter):
         # executor omitted them. Retain them in result storage.
         if run_dir.is_dir():
             root = run_dir.resolve()
-            for name in ("tau-browser-observations.jsonl", "tau-helper-calls.jsonl", "tau-browser-identity.jsonl", "harness-tool-rtt.jsonl", "tau-network-review.json"):
+            for name in ("tau-browser-observations.jsonl", "tau-helper-calls.jsonl", "tau-running-activity.jsonl", "tau-browser-identity.jsonl", "harness-tool-rtt.jsonl", "tau-network-review.json"):
                 candidate = run_dir / name
                 if candidate.is_file() and candidate.resolve().parent == root:
                     evidence = details.setdefault("evidence", [])
@@ -336,7 +330,7 @@ class TauAdapter(RunnerAdapter):
 class _TauCaseRun:
     """One TAU case sent to its Resident, or the resumption of its submission.
 
-    The checkpoint (``tau-invocation.json``) records the submission as it
+    The case checkpoint records the submission as it
     becomes known (``prepared`` before the Resident accepted the input,
     ``submitted`` after), so a later run resumes the same input instead of
     sending the case again; it allows cleanup only once the input is over.
@@ -406,13 +400,9 @@ class _TauCaseRun:
                 time.sleep(1.0)
 
     def save_checkpoint(self, handle: dict[str, Any], *, safe: bool = False) -> None:
-        from management_portal.runtime.shared_state import atomic_replace_json
-
-        self.run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        atomic_replace_json(self.run_dir / "tau-invocation.json", {
-            "schema": "tfi.tau-invocation-checkpoint",
+        save_case(self.run_dir, checkpoint={
             "handle": dict(handle), "safe_to_cleanup": safe,
-        }, mode=0o600)
+        })
 
     def _check_target(self) -> AdapterResult | None:
         """Verify the DEV target before the case; on resume, against the first check's record."""
@@ -535,17 +525,20 @@ class _TauCaseRun:
                 self.save_checkpoint(rejected, safe=True)
                 raise CaseNotSent(str(exc)) from exc
         self.prepared.update(handle)
-        self.save_checkpoint(self.prepared)
-        if self.on_submitted is not None:
-            self.on_submitted({**self.prepared, "target_preflight": asdict(self.target)})
+        self._persist_active(self.prepared)
         if not before_submit:
             LifecycleStore().bind(self.lifecycle_id, handle['resident_id'])
 
+    def _persist_active(self, handle):
+        # Campaign recovery and cleanup must observe the same submission.
+        with atomic_transaction(store().database):
+            if self.on_submitted is not None:
+                self.on_submitted({**handle, "target_preflight": asdict(self.target)})
+            self.save_checkpoint(handle)
+
     def handle_submitted(self, handle: dict[str, str]) -> None:
         self.submitted.update(handle)
-        self.save_checkpoint(self.submitted)
-        if self.on_submitted is not None:
-            self.on_submitted({**handle, "target_preflight": asdict(self.target)})
+        self._persist_active(self.submitted)
         self.adapter.assignments.record_identity(
             self.module,
             resident_id=str(handle.get("resident_id") or ""),
@@ -750,7 +743,7 @@ class _TauCaseRun:
             message = str(exc)
             self.emit(f"TAU 原 Effect 投递失败，Resident 输入未提交：{message}\n")
             return AdapterResult(status="error", details={
-                "summary": message, "issues": [message], "evidence": ["tau-invocation.json"],
+                "summary": message, "issues": [message], "evidence": [],
                 "conversation": exc.handle, **self.target_evidence,
             })
         if self.cancelled():

@@ -1,6 +1,7 @@
 """Contributor-controlled adoption of an existing completed Exp, never generation."""
 import hashlib
 import json
+from . import metadata as paper_metadata
 import re
 
 from ...hatg import isa_client; from . import state_store as store, job_ownership as owner
@@ -114,10 +115,7 @@ def adopt_exp(payload, actor):
         if not payload.get("dry_run", True) and payload.get("expected_job_updated_at") != original.get("updated_at"):
             raise ValueError("Execute requires the original-job CAS from dry-run")
         current_hash = _digest(path.read_bytes()) if path.exists() else ""
-        intent_path = path.with_name(path.name + "." + recovery_id + ".json")
-        if intent_path.is_symlink():
-            raise PermissionError("Linked adoption intent refused")
-        intent = json.loads(intent_path.read_text()) if intent_path.exists() else {}
+        intent = paper_metadata.read(recovery_id, path.parent, {})
         if intent and (intent.get("source") != values or intent.get("expected_target_sha256") != payload["expected_target_sha256"]):
             raise ValueError("Adoption intent source/CAS conflict")
         existing = store.get("exp_jobs", recovery_id)
@@ -151,8 +149,7 @@ def adopt_exp(payload, actor):
         if audit["dry_run"]:
             return audit
         if not intent:
-            from ...runtime.shared_state import atomic_replace_json
-            atomic_replace_json(intent_path, {"source": values, "expected_target_sha256": payload["expected_target_sha256"],
+            paper_metadata.prepare_adoption(path.parent, recovery_id, {"source": values, "expected_target_sha256": payload["expected_target_sha256"],
                 "planned_sha256": planned_sha, "generated_at": generated_at})
         # A separate recovery record preserves the original failure and cannot
         # be launched by the model recovery scanner while this lock is held.

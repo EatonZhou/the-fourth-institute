@@ -178,7 +178,7 @@ class ControlledStatusCollectors:
         self.release = threading.Event()
         self.release.set()
         self.entered = threading.Event()
-        monkeypatch.setattr(backend, "STATUS_CACHE_PATH", owner.root / "status-cache.json")
+        monkeypatch.setattr(backend, "_STATUS", backend.PublishedSnapshots())
         monkeypatch.setattr(backend, "_REFRESHING_KEYS", {})
         monkeypatch.setattr(backend, "_now_ts", lambda: self.clock)
         scheduler = mock.Mock()

@@ -164,7 +164,7 @@ def test_freeze_waits_for_durable_admission_then_rejects_new_work(configuration,
     from management_portal.features.test_framework.records import RunRecords
 
     config.update("tau", {"target_id": A}, "admin", expected_revision=0)
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     started = Event()
 
     def freeze():
@@ -180,7 +180,7 @@ def test_freeze_waits_for_durable_admission_then_rejects_new_work(configuration,
             accepted = records.create({"selected": [], "execution": {"groups": []}}, "admin")
         assert pending.result(timeout=5)["admission_paused"]
     # New instances (including after restart) retain accepted work and the gate.
-    assert RunRecords(tmp_path / "runs.json").get(accepted["run_id"])["run_id"] == accepted["run_id"]
+    assert RunRecords(tmp_path).get(accepted["run_id"])["run_id"] == accepted["run_id"]
     with pytest.raises(config.AdmissionPaused):
         with config.admission_scope("tau"):
             pytest.fail("new work after committed freeze")

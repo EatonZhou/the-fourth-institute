@@ -18,6 +18,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from tests.support.script_run_process_runtime_test_support import admitted_runner
 
 from management_common.process import runtime as process_runtime
 from management_portal.society_service.script_runs import runner, runtime, service, store
@@ -114,18 +115,18 @@ def test_runner_entrypoint_persists_identity_and_revokes_before_cancel_result(tm
                                   token='test-only', portal_url='http://127.0.0.1:1')
     private = tmp_path / (root.name + '.json')
     private.write_text(json.dumps(config))
-    child = process_runtime.spawn_process([sys.executable, '-m', runner.__name__, str(private)],
+    command, env = admitted_runner([sys.executable, '-m', runner.__name__, str(private)], root.name)
+    child = process_runtime.spawn_process(command, env=env,
                                            cwd=runtime.REPOSITORY, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + 10
         while not ready.exists() and child.poll() is None and time.monotonic() < deadline:
             time.sleep(.02)
         assert ready.exists()
-        receipt = json.loads((root / 'runner.json').read_text())
-        assert receipt == {'script_run_id': root.name, 'pid': child.pid}
+        assert service._runner_pid(store.get(root.name)) == child.pid
         child.send_signal(signal.SIGTERM)
         assert child.wait(timeout=8) == 0
-        assert json.loads((root / 'result.json').read_text())['status'] == 'cancelled'
+        assert store.get(root.name)['status'] == 'cancelled'
         assert not private.exists()
     finally:
         process_runtime.terminate_process_tree(child, force=True)
@@ -139,31 +140,31 @@ def test_runner_receipt_precedes_execution_and_terminal_result_follows_revocatio
     private.write_text(json.dumps(config))
     monkeypatch.setattr(runner, 'sys', SimpleNamespace(argv=['runner', str(private)]))
     published = []
-    publish = runner.atomic_json
-    def observe(path, value):
-        if path.name == 'result.json':
-            assert not private.exists(), 'terminal publication must follow credential revocation'
-        else:
-            assert path.name == 'runner.json' and private.exists()
-        published.append(path.name)
-        publish(path, value)
-    def execute(actual, run_dir):
-        receipt = json.loads((run_dir / 'runner.json').read_text())
-        assert receipt == {'script_run_id': root.name, 'pid': os.getpid()}
+    def observe(identifier, **fields):
+        assert private.exists() and identifier == root.name and fields == {'pid': os.getpid()}
+        published.append('runner')
+        return True
+    def finish(identifier, result):
+        assert not private.exists() and result['status'] == 'succeeded'
+        published.append('result')
+    def execute(actual, run_dir, *, observe):
+        assert observe is store.record_process
+        assert published == ['runner']
         assert private.exists() and actual == config
         if cleanup_failed:
             raise TimeoutError('payload cleanup unconfirmed')
         return {'status': 'succeeded'}
-    monkeypatch.setattr(runner, 'atomic_json', observe)
+    monkeypatch.setattr(store, 'record_process', observe)
+    monkeypatch.setattr(store, 'finish', finish)
     monkeypatch.setattr(runner, 'run', execute)
     if cleanup_failed:
         with pytest.raises(TimeoutError, match='payload cleanup unconfirmed'):
             runner.main()
-        assert published == ['runner.json'] and not (root / 'result.json').exists()
+        assert published == ['runner'] and not (root / 'result.json').exists()
     else:
         runner.main()
-        assert published == ['runner.json', 'result.json']
-        assert json.loads((root / 'result.json').read_text())['status'] == 'succeeded'
+        assert published == ['runner', 'result']
+        assert not list(root.glob('*.json'))
     assert not private.exists()
 
 
@@ -180,7 +181,8 @@ def records(tmp_path, monkeypatch):
         root = runtime.RUN_ROOT / identifier
         root.mkdir(parents=True)
         if pid is not None:
-            (root / 'runner.json').write_text(json.dumps({'script_run_id': identifier, 'pid': pid}))
+            store.record_process(identifier, pid=pid)
+            row = store.get(identifier)
         return row, root
     return add
 
@@ -272,7 +274,7 @@ def test_stop_preserves_racing_natural_result_without_holding_record_lock(record
     def stop(*args, **kwargs):
         with store.edit(row['script_run_id']) as current:
             assert current['cancel_requested']
-        (root / 'result.json').write_text(json.dumps({'status': 'succeeded', 'finished_at': service.now()}))
+        store.finish(row['script_run_id'], {'status': 'succeeded', 'finished_at': service.now()})
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(process_runtime, 'run_process', stop)
     monkeypatch.setattr(process_runtime, 'terminate_process_tree', stop)
@@ -281,7 +283,7 @@ def test_stop_preserves_racing_natural_result_without_holding_record_lock(record
 
 def test_mac_restart_uses_original_runner_receipt_and_requires_payload_result(records, monkeypatch):
     row, root = records(pending=True)
-    (root / 'runner.json').write_text(json.dumps({'script_run_id': row['script_run_id'], 'pid': 451}))
+    store.record_process(row['script_run_id'], pid=451)
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='darwin'))
     monkeypatch.setattr(process_runtime, 'process_alive', lambda pid: pid == 451)
     monkeypatch.setattr(service, '_mac_runner_matches', lambda pid, identifier: pid == 451 and identifier == row['script_run_id'])
@@ -293,7 +295,7 @@ def test_mac_restart_uses_original_runner_receipt_and_requires_payload_result(re
     assert store.get(row['script_run_id'])['status'] == 'running'
 
 
-def test_mac_start_persists_pid_outside_database_without_relaunch(tmp_path, monkeypatch, records, script_lineage):
+def test_mac_start_persists_pid_in_database_without_relaunch(tmp_path, monkeypatch, records, script_lineage):
     script = tmp_path / 'test.py'; script.write_text('pass')
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='darwin'))
     launched = []
@@ -313,7 +315,7 @@ def test_mac_start_persists_pid_outside_database_without_relaunch(tmp_path, monk
 
 def test_runner_receipt_mismatch_cannot_signal_another_run(records, monkeypatch):
     row, root = records()
-    (root / 'runner.json').write_text(json.dumps({'script_run_id': 'other', 'pid': 451}))
+    store.record_process(row['script_run_id'], pid='bad')
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='darwin'))
     monkeypatch.setattr(process_runtime, 'terminate_process_tree', lambda *a, **kw: pytest.fail('wrong run signalled'))
     with pytest.raises(RuntimeError, match='receipt identity'):
@@ -335,7 +337,7 @@ def test_mac_reused_pid_cannot_be_cancelled(records, monkeypatch):
 @pytest.mark.parametrize('fail_payload', [True, False])
 def test_windows_cancel_reopens_both_named_jobs_even_when_parent_exited(records, monkeypatch, fail_payload):
     row, root = records(pid=451)
-    (root / 'payload.json').write_text(json.dumps({'script_run_id': row['script_run_id'], 'state': 'running', 'pid': 452}))
+    store.record_process(row['script_run_id'], payload={'script_run_id': row['script_run_id'], 'state': 'running', 'pid': 452})
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(process_runtime, 'process_alive', lambda pid: pytest.fail('PID death is not Job emptiness'))
     monkeypatch.setattr(process_runtime, 'process_tree_alive', lambda *args, **kwargs: False)

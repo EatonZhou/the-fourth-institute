@@ -23,7 +23,7 @@ def campaign(records, module):
 def test_saved_invocation_resumes_before_fresh_campaigns(tmp_path, monkeypatch, same_module):
     """保存了调用的 TAU 运行先于新运行恢复，同模块的新运行等它结束"""
     select_instance(monkeypatch, tmp_path / "slot-instance")
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     original, group = campaign(records, "resident.chat")
     fresh, fresh_group = campaign(records, "resident.chat" if same_module else "paper")
     records.update_group(original, group["group_id"], {
@@ -75,7 +75,7 @@ def test_saved_invocation_resumes_before_fresh_campaigns(tmp_path, monkeypatch, 
 def test_cancelled_saved_invocation_still_reaches_the_withdrawal_path(tmp_path, monkeypatch):
     """已取消但保存了调用的 TAU 运行仍进入撤回调用的流程"""
     select_instance(monkeypatch, tmp_path / "slot-instance")
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     run_id, group = campaign(records, "resident.chat")
     records.update_group(run_id, group["group_id"], {
         "status": "queued", "active_invocation": {"message_id": "original-message"},
@@ -90,7 +90,7 @@ def test_cancelled_saved_invocation_still_reaches_the_withdrawal_path(tmp_path, 
 
 def test_terminal_runs_do_not_reserve_modules(tmp_path):
     """已结束的 TAU 运行不再占用模块"""
-    records = RunRecords(tmp_path / "runs.json")
+    records = RunRecords(tmp_path)
     run_id, group = campaign(records, "resident.chat")
     records.update_group(run_id, group["group_id"], {"active_invocation": {"message_id": "finished"}})
     records.update(run_id, {"status": "failed"})

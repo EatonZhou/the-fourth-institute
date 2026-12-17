@@ -163,7 +163,7 @@ def test_cleanup_error_is_a_tool_issue_without_rewriting_user_process():
 
 def test_running_campaign_summary_counts_completed_reports_before_final_report(tmp_path, monkeypatch):
     from management_portal.features.test_framework import records as module
-    records = module.RunRecords(tmp_path / 'runs.json')
+    records = module.RunRecords(tmp_path)
     run = records.create({'campaign': 'tau', 'selected': [], 'execution': {'groups': []}}, 'sample_admin')
     records.update(run['run_id'], {'status': 'running'})
     result = {'case_id': 'test_aaaaaaaaaaaa', 'status': 'reported', 'details': {

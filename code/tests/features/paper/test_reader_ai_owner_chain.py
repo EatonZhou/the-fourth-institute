@@ -9,6 +9,7 @@ only to launch the browser, whose HTTP requests are bridged to disposable ASGI.
 
 :feature: workbench
 """
+from management_portal.features.paper import metadata
 from tests.support.reader_ai_owner_chain_test_support import bind_paper, seed_legacy
 from tests.support.runtime_configuration_support import configure_socket, configure_option
 from management_common.runtime_configuration import configuration
@@ -57,7 +58,7 @@ def test_reader_legacy_prepare_http_scope_isolation(owners, monkeypatch, tmp_pat
     paper_id='paper_0123456789ab'
     repo=Path(__file__).resolve().parents[3]
     (bundle/'paper.pdf').write_bytes((repo/'tests/fixtures/paper-synthetic-means.pdf').read_bytes())
-    (bundle/'manifest.json').write_text(json.dumps({'paper_id':paper_id,'title':'Isolated single paper','files':{'pdf':'paper.pdf'}}))
+    metadata.save_manifest(tmp_path, bundle, {'paper_id':paper_id,'title':'Isolated single paper','files':{'pdf':'paper.pdf'}}, create=True)
     register_owned('paper',paper_id,[bundle])
     store=paper_store.PaperStore(tmp_path)
     monkeypatch.setattr(paper_store,'PAPER_STORE',store)
@@ -65,7 +66,7 @@ def test_reader_legacy_prepare_http_scope_isolation(owners, monkeypatch, tmp_pat
     from management_portal.features.paper.resource_index import PaperManifestAdapter
     paper_index = PaperManifestAdapter()
     owners.index.adapter_layer.adapters[paper_index.name] = paper_index
-    record = paper_index._record_for_manifest(bundle/'manifest.json')
+    record = paper_index._record_for_manifest(bundle)
     owners.index_store.publish_snapshot('paper', [record], {})
     from management_portal.permission_system.facts import collect_portal_facts
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))

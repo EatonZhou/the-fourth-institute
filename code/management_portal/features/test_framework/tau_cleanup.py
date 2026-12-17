@@ -1,13 +1,12 @@
 """Reclaim ordinary temporary teams owned by one TAU Run/module."""
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any, Callable
 
 from management_portal.hatg.contracts import InstructionError
-from management_portal.runtime.shared_state import atomic_replace_json
+from .storage import team_cleanup, save_team_cleanup
 from management_portal.features.test_framework.tau_residents import TAU_ACTOR
 
 
@@ -74,7 +73,7 @@ class TauTeamCleanup:
                 return None
             raise
 
-    def _cleanup_members(self, state: dict[str, Any], path: Path, marker: str,
+    def _cleanup_members(self, state: dict[str, Any], run_dir: Path, marker: str,
                          lineages: set[str], protected: set[str],
                          emit: Callable[[str], None]) -> list[str]:
         """Only marked sample members of an assigned module team are disposable."""
@@ -86,7 +85,7 @@ class TauTeamCleanup:
             for node in graph.get("nodes", []):
                 if marker in str(node.get("title") or ""):
                     members.setdefault(node["id"], {"lineage_id": lineage_id})
-        atomic_replace_json(path, state)
+        save_team_cleanup(run_dir, state)
         errors = []
         for resident_id, entry in members.items():
             try:
@@ -113,7 +112,7 @@ class TauTeamCleanup:
                     "key": f"tau-cleanup:{state['run_id']}:{state['module_id']}:{resident_id}",
                 })
                 entry["status"] = "deleting"
-                atomic_replace_json(path, state)
+                save_team_cleanup(run_dir, state)
                 entry["receipt"] = self.release_member(lineage_id, resident_id, request["key"])
                 if self._resident(lineage_id, resident_id) is not None:
                     raise RuntimeError("Releasing the member has not removed it")
@@ -123,7 +122,7 @@ class TauTeamCleanup:
                 entry.update(status="error", error=str(exc))
                 errors.append(f"{resident_id}: {exc}")
             finally:
-                atomic_replace_json(path, state)
+                save_team_cleanup(run_dir, state)
         return errors
 
     def run(self, *, run_id: str, module_id: str, run_dir: Path,
@@ -131,16 +130,14 @@ class TauTeamCleanup:
             emit: Callable[[str], None], resident_lineages: set[str] | None = None,
             lineage_fixtures: dict[str, str] | None = None) -> dict[str, Any]:
         marker = team_marker(run_id, module_id)
-        path = run_dir / "team-cleanup.json"
-        state = json.loads(path.read_text()) if path.exists() else {
+        state = team_cleanup(run_dir) or {
             "run_id": run_id, "module_id": module_id, "teams": {},
         }
         if state.get("run_id") != run_id or state.get("module_id") != module_id:
             raise ValueError("TAU cleanup journal belongs to another module/Run")
         teams = state["teams"]
         state["status"] = "running"
-        run_dir.mkdir(parents=True, exist_ok=True)
-        atomic_replace_json(path, state)
+        save_team_cleanup(run_dir, state)
         # Collect every page before deleting: mutation must not shift offsets.
         offset = 0
         while True:
@@ -154,7 +151,7 @@ class TauTeamCleanup:
                 break
             if not rows:
                 raise RuntimeError("Incomplete TAU team discovery")
-        atomic_replace_json(path, state)
+        save_team_cleanup(run_dir, state)
         errors = []
         if lineage_fixtures is not None:
             state["lineage_fixtures"] = dict(lineage_fixtures)
@@ -180,7 +177,7 @@ class TauTeamCleanup:
                     "key": f"tau-cleanup:{run_id}:{module_id}:{lineage_id}",
                 })
                 entry["status"] = "deleting"
-                atomic_replace_json(path, state)
+                save_team_cleanup(run_dir, state)
                 entry["receipt"] = self.instruction("DeleteLineage", request["arguments"], key=request["key"])
                 if self._graph(lineage_id) is not None:
                     raise RuntimeError("DeleteLineage has not removed the team")
@@ -190,10 +187,10 @@ class TauTeamCleanup:
                 entry.update(status="error", error=str(exc))
                 errors.append(f"{lineage_id}: {exc}")
             finally:
-                atomic_replace_json(path, state)
+                save_team_cleanup(run_dir, state)
         errors.extend(self._cleanup_members(
-            state, path, marker, resident_lineages or set(), protected_residents, emit,
+            state, run_dir, marker, resident_lineages or set(), protected_residents, emit,
         ))
         state.update(status="error" if errors else "complete", errors=errors)
-        atomic_replace_json(path, state)
+        save_team_cleanup(run_dir, state)
         return state

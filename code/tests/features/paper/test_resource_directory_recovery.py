@@ -89,7 +89,7 @@ def test_manifest_update_checks_registration_under_one_owner_lock(tmp_path):
     with directory_writer("paper") as writer:
         result = store.write_manifest({**paper, "title": "Updated"}, root, connection=writer.connection)
     assert result["paper_id"] == paper["id"]
-    assert store.read_manifest(root / "manifest.json") == result
+    assert store.read_manifest(root) == result
 
 
 def test_new_paper_creation_cannot_take_registered_identity(tmp_path):
@@ -100,10 +100,10 @@ def test_new_paper_creation_cannot_take_registered_identity(tmp_path):
     resource_id = 'paper_111111111111'
     directories.register_owned('paper', resource_id, [root])
     store.write_manifest({'id': resource_id, 'title': 'Original'}, root)
-    before = (root / 'manifest.json').read_bytes()
+    before = store.read_manifest(root)
     with pytest.raises(FileExistsError, match='already registered'):
         store.register({'id': resource_id, 'title': 'Different title'}, '')
-    assert (root / 'manifest.json').read_bytes() == before
+    assert store.read_manifest(root) == before
     assert get_registry_store().get('paper', resource_id)['directory'] == {'owner_id': resource_id}
 
 

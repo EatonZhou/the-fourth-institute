@@ -56,7 +56,7 @@ def test_local_admission_and_executor_use_one_pinned_git_export(committed_code, 
     features = tmp_path / "features"
     monkeypatch.setattr(run_source, "configuration",
                         lambda: SimpleNamespace(manifest=SimpleNamespace(area=lambda name: features)))
-    records = RunRecords(tmp_path / "state/runs.json")
+    records = RunRecords(tmp_path / "state")
     coordinator = RunCoordinator(records, tmp_path / "artifacts", launch=lambda run_id: None)
     monkeypatch.setattr(coordinator, "remove_orphan_artifacts", lambda: [])
     selected = [{"case_id": "test_111111111111", "implementation": {"id": "impl-1111111111111111"}}]

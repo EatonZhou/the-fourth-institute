@@ -1,6 +1,5 @@
 """Migrate Paper history during a write pause. Run from code with PYTHONPATH=."""
 import argparse
-import json
 import re
 import stat
 from pathlib import Path
@@ -122,12 +121,10 @@ def migrate_jobs(conn):
     figure_tasks = conn.execute(f"""SELECT task_id,payload FROM {tasks}
         WHERE kind='paper-figure' AND ended_at IS NULL""").fetchall()
     for task in figure_tasks:
-        from management_portal.features.paper.figures import _figures_json_path
+        from management_portal.features.paper.figures import _load_figures
         from management_portal.features.paper.store import _paper_by_id
         payload = task['payload']
-        path = _figures_json_path(_paper_by_id(payload['paper_id']) or {})
-        require(path and path.is_file(), 'Missing active figure record: ' + task['task_id'])
-        figures = json.loads(path.read_text(encoding='utf-8'))
+        figures = _load_figures(_paper_by_id(payload['paper_id']) or {})
         entry = next((f for f in figures if f['figure_id'] == payload['figure_id']), None)
         if entry and payload.get('generated_id'):
             entry = next((g for g in entry.get('generated', []) if g['generated_id'] == payload['generated_id']), None)
@@ -151,7 +148,7 @@ def migrate_keywords(conn):
     for row in rows:
         record = located_record(row['record_json'])
         path = Path(record['source']['path']).resolve()
-        require(path.name == 'manifest.json' and path.is_relative_to(papers.PAPER_STORE.items_root.resolve()),
+        require(path.is_dir() and path.is_relative_to(papers.PAPER_STORE.items_root.resolve()),
                 'Unexpected Paper manifest location')
         paper = papers.PAPER_STORE.manifest_to_paper(papers.PAPER_STORE.read_manifest(path), path)
         require(paper['id'] == row['resource_id'], 'Paper manifest identity mismatch')

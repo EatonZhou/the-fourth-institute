@@ -53,9 +53,8 @@ def resource_file_scope(identity, record, locations=None):
     elif kind == "article":
         area, relative = owned_location(identity, record, "articles", locations)
     elif kind == "paper":
-        if not path or Path(path).name != "manifest.json" or not Path(path).is_file():
-            raise ValueError("Selected paper has no available registered manifest")
-        path = str(Path(path).parent)
+        if not path or Path(path).is_symlink() or not Path(path).is_dir():
+            raise ValueError("Selected paper has no available registered package")
         area, relative = "papers", f"items/selected/{identity}"
     elif kind == "skill" and path and Path(path).is_dir():
         area, relative = "skills", identity
