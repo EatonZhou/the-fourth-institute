@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import management_portal  # noqa: F401 - assemble feature task kinds before queuing cleanup
 from management_common.directory.paths import cleanup_location
 from management_common.directory.retention import RetentionStore, automatic_cache_owner
 from management_common.file.lock import try_lock_descriptor
