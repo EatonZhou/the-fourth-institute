@@ -6,7 +6,6 @@ from tests.support.lineage_b3_regressions_test_support import AT, RESIDENT, comp
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import business_fact_views
 """Definition commits and runtime recovery preserve concurrent authority."""
-from contextlib import contextmanager
 from copy import deepcopy
 import json
 from types import SimpleNamespace
@@ -36,28 +35,32 @@ def test_function_block_fields_merge_independently():
 
 
 def test_cancel_preserves_result_written_during_stop(tmp_path, monkeypatch):
-    """取消脚本运行时保留停止期间写出的结果，状态记为 succeeded
+    """取消旧版脚本时，停止期间写出的成功结果由数据库接收并清理结果文件
 
     :module: spec.design-governance"""
     identifier = "script_run_race"
     root = tmp_path / identifier
     root.mkdir()
-    row = {"script_run_id": identifier, "lineage_id": "lineage_aaaaaaaaaaaa", "status": "running", "unit": "test",
-           "started_at": "2026-10-11T00:00:00+00:00"}
-
-    @contextmanager
-    def edit(_identifier):
-        yield row
-
-    monkeypatch.setattr(service.store, "edit", edit)
+    service.store.admit({
+        "script_run_id": identifier, "lineage_id": "lineage_aaaaaaaaaaaa",
+        "status": "running", "unit": "test", "started_at": service.now(),
+        "identity": {"native_process": {"previous_runner": True}},
+    })
     monkeypatch.setattr(service.runtime, "RUN_ROOT", tmp_path)
     monkeypatch.setattr(service, "_authorize", lambda *_: None)
     monkeypatch.setattr(service, "revoke", lambda *_: None)
-    monkeypatch.setattr(service, "public", deepcopy)
-    monkeypatch.setattr(service, "_stop_run", lambda *a, **k: (root / "result.json").write_text(json.dumps({
-        "status": "succeeded", "finished_at": "2026-10-11T00:00:01Z", "duration_seconds": 1,
-    })))
-    assert service.cancel(identifier, "sample_admin", lineage_id="lineage_aaaaaaaaaaaa")["status"] == "succeeded"
+
+    def stop(record):
+        (root / "result.json").write_text(json.dumps({
+            "status": "succeeded", "finished_at": service.now(), "duration_seconds": 1,
+        }))
+        return True
+
+    monkeypatch.setattr(service, "_stop_run", stop)
+    result = service.cancel(identifier, "sample_admin", lineage_id="lineage_aaaaaaaaaaaa")
+    assert result["status"] == "succeeded"
+    assert service.store.get(identifier)["status"] == "succeeded"
+    assert not (root / "result.json").exists()
 
 
 def test_failed_lineage_reconcile_keeps_a_retry_wake():
