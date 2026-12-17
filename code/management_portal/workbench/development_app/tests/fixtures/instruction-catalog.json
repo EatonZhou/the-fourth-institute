@@ -15719,7 +15719,7 @@
             "name": "capacity",
             "type": "object",
             "required": true,
-            "description": "tfi.runtime-capacity；各来源独立返回 ok 或 unavailable"
+            "description": "tfi.runtime-capacity，各来源独立报告状态。database 按用途 by_role 和状态 by_state 分别统计连接，idle_pool 和 idle_read 为两类池的空闲数，locks 按连接统计咨询锁持有和各类锁等待。"
           }
         ],
         "target": ""
