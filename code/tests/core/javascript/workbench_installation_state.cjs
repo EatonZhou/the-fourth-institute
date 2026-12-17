@@ -197,10 +197,11 @@ test('Resident owner quarantines confirmed deletion and 404, not permission or t
 
 test('HATG quarantines only current GetLineage 404, not other reads or stale requests', async () => {
   const hatgSource = source('hatg_panel_lineage_loading.js');
-  const fn = expression(hatgSource, n => n.type === 'FunctionDeclaration' && n.id.name === 'selectLineage');
+  const fn = ['readGraph', 'selectLineage'].map(name =>
+    expression(hatgSource, n => n.type === 'FunctionDeclaration' && n.id.name === name)).join('\n');
   for (const [status, fromPreference, stale] of [[404,false,false],[403,false,false],[500,false,false],[404,true,false],[404,false,true]]) {
     const events = []; const state = {detailSeq:0, graphViewRequestSeq:0, workspaceGraphLoadSeq:0};
-    const ctx = vm.createContext({state, $id: () => null, panelHost: {hatgComponentOptions: {emit:e => events.push(e)}},
+    const ctx = vm.createContext({state, $id: () => null, panelHost: {hatgComponentOptions: {emit:e => events.push(e), waitForServiceReady:async()=>{}}},
       societyService: {loadLineageProjection: async () => {if(stale) state.detailSeq++; if(!fromPreference) throw {status}; return {lineage: {}, references: []}; }},
       loadHatgViewPreference: async () => {if(fromPreference) throw {status}; return {};},
       setWorkspaceViewLoading:noop, activateLineageEdits:noop, setSyncStatus:noop, renderNoLineage:noop, toast:noop,
@@ -211,8 +212,11 @@ test('HATG quarantines only current GetLineage 404, not other reads or stale req
 });
 
 test('404 quarantine also removes page last-selection fallback without erasing drafts or later healthy selection', () => {
-  const names = ['onLineagePanelBinding', 'writeLastSelection'];
-  const functions = names.map(name => expression(name === 'writeLastSelection' ? chatTargetsSource : lineageSource,
+  const functions = [
+    [lineageSource, 'onLineagePanelBinding'],
+    [source('lineage_workbench_selection.mjs'), 'clearUnavailableHatgResident'],
+    [chatTargetsSource, 'writeLastSelection'],
+  ].map(([moduleSource, name]) => expression(moduleSource,
     n => n.type === 'FunctionDeclaration' && n.id.name === name)).join('\n');
   const stale = {kind:'resident', id:'missing', key:'resident:missing'};
   let saved = {lastChatTarget: stale, draft:'never erase'};
@@ -223,11 +227,14 @@ test('404 quarantine also removes page last-selection fallback without erasing d
     isResidentChatSelection: s => s?.kind === 'resident',
     readLineageUiState: () => saved, writeLineageUiState: patch => {saved = {...saved, ...patch};}});
   vm.runInContext(functions, ctx);
-  const wb = {getPanel: () => ({target: () => ({resident_id:'missing'})})};
+  let target = {lineageId:'kept', residentId:'missing'};
+  const wb = {getPanel: () => ({target: () => ({resident_id:'missing'})}),
+    getPanelsByType: type => type === 'hatg' ? [{snapshot:()=>target, restore:value=>{target=value;}}] : []};
   ctx.onLineagePanelBinding({event:'binding-unavailable', sourcePanelId:'chat'}, wb);
   ctx.writeLastSelection();
   assert.equal(saved.lastChatTarget, null);
   assert.equal(saved.draft, 'never erase');
+  assert.deepEqual(plain(target), {lineageId:'kept', residentId:''});
   assert.equal(location.searchParams.get('resident'), null);
   assert.equal(location.searchParams.get('open_chat'), null);
   assert.equal(location.searchParams.get('lineage'), 'kept');
