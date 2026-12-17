@@ -26,7 +26,10 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
         <script src="/static/portal_state.js"></script>
         <script data-portal-first-paint src="/static/portal_theme.js"></script>
         <style>body {font: 13px var(--portal-font); color:var(--text); background:var(--bg); min-height:100vh; margin:0}</style>
-        <body><header></header></body></html>`});
+        <body class="portalBoardShell"><header class="portalSiteHeader"><nav class="portalModuleNav">
+          <a class="portalModuleLink active"><span class="portalModuleLinkLabel">首页</span></a>
+          <a class="portalModuleLink"><span class="portalModuleLinkLabel">工作台</span></a>
+        </nav></header></body></html>`});
     });
     await page.goto('https://theme.fixture.invalid/');
     const bootstrap = async () => {
@@ -103,8 +106,40 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     const surface = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage);
     assert.equal(await surface('.portalActivityRail'), await surface('.portalWorkbenchStack'));
     assert.match(await surface('#glassControls .is-primary'), /rgb\(0, 122, 255\)/);
+    const liquidPanel = await surface('.portalWorkbenchStack');
+    const composerGlass = () => page.evaluate(() => {
+      const root = document.createElement('div');
+      root.className = 'portalChatWorkspaceRoot';
+      root.innerHTML = '<div class="composer"></div>';
+      document.body.append(root);
+      const style = getComputedStyle(root.firstChild, '::before');
+      const material = [style.backgroundColor, style.backdropFilter];
+      root.remove();
+      return material;
+    });
+    const liquidComposer = await composerGlass();
+    assert.match(liquidComposer[1], /blur/);
+    await page.evaluate(() => PortalTheme.setMode('mist-glass'));
+    assert.deepEqual(await composerGlass(), liquidComposer);
+    assert.equal(await surface('.portalWorkbenchStack'), liquidPanel);
+    assert.match(await surface('#glassControls .is-primary'), /rgb\(70, 94, 117\)/);
+    assert.equal(await page.locator('.portalNavGlassDroplet').count(), 1);
+    await page.locator(rail).last().hover();
+    await aligned(rail + ':last-child');
+    await page.locator('.portalModuleLink').last().hover();
+    const hasLight = () => !!document.querySelector('header').style.getPropertyValue('--liquid-glass-light');
+    await page.waitForFunction(hasLight);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.locator('.portalModuleLink').first().hover();
+    assert.equal(await page.evaluate(hasLight), false);
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await page.evaluate(() => PortalTheme.setMode('light'));
     assert.equal(await page.locator('[data-lg-track]').count(), 0);
+    assert.equal(await page.locator('.portalNavGlassDroplet').count(), 0);
+    await page.evaluate(() => PortalTheme.setMode('mist-glass'));
+    await aligned(segment + ':last-child');
+    assert.equal(await page.locator('.portalNavGlassDroplet').count(), 1);
+    await page.waitForFunction(() => document.querySelector('header').style.getPropertyValue('--liquid-glass-filter'));
     await page.evaluate(() => PortalTheme.setMode('liquid-glass'));
     await aligned(segment + ':last-child');
     await page.reload();
@@ -135,12 +170,22 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     const input = page.locator('#scopeSettingsForm input[name=title]');
     const save = page.locator('#scopeSettingsForm button[type=submit]');
     const style = (locator, prop) => locator.evaluate((el, key) => getComputedStyle(el)[key], prop);
+    const dialog = page.locator('.scopeMenuSurface');
+    await page.evaluate(() => PortalTheme.setMode('liquid-glass'));
+    const liquidSurface = await style(dialog, 'backgroundImage');
+    const liquidBlur = await style(dialog, 'backdropFilter');
+    assert.match(liquidBlur, /blur/);
     for (const mode of ['mist-glass','sea-glass','deepsea']) {
       await page.evaluate(id => PortalTheme.setMode(id), mode);
       await input.waitFor();
       await page.mouse.move(900, 600);
       await page.locator('#scopeMenuName').click();
       await page.evaluate(() => document.fonts.ready);
+      await input.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      if (mode === 'mist-glass') {
+        assert.equal(await style(dialog, 'backgroundImage'), liquidSurface);
+        assert.equal(await style(dialog, 'backdropFilter'), liquidBlur);
+      }
       const fill = await style(input, 'backgroundColor');
       assert.notEqual(fill, 'rgb(255, 255, 255)');
       assert.equal(await style(page.locator('#scopeSettingsForm select'), 'backgroundColor'), fill);
@@ -150,6 +195,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       if (process.env.GLASS_PREVIEWS) await page.screenshot({path:path.join(process.env.GLASS_PREVIEWS,mode + '-settings.png')});
       const shadow = await style(input, 'boxShadow');
       await input.focus();
+      await input.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
       assert.notEqual(await style(input, 'boxShadow'), shadow);
       assert.equal(await style(input, 'backgroundColor'), fill);
       await save.hover();

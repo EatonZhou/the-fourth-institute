@@ -759,8 +759,8 @@
 
   const transparencyQuery = "(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)";
   let disposeTracks = null;
-  function syncGlassTracks(mode) {
-    if (mode !== "liquid-glass") {
+  function syncGlassTracks(enabled) {
+    if (!enabled) {
       disposeTracks?.();
       disposeTracks = null;
       return;
@@ -799,8 +799,9 @@
 
   let disposeGlass = null;
   function syncGlassOptics(mode) {
-    syncGlassTracks(mode);
-    if (mode !== "liquid-glass") {
+    const enabled = mode === "liquid-glass" || mode === "mist-glass";
+    syncGlassTracks(enabled);
+    if (!enabled) {
       disposeGlass?.();
       disposeGlass = null;
       return;
