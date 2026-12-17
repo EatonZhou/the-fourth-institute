@@ -76,6 +76,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
               <div class="portalWorkbenchStackBody" style="padding:20px">
                 <div class="portalSegmented"><button aria-pressed="true">左</button><button>右</button></div>
                 <button class="portalButton is-primary">保存</button>
+                <button class="portalButton is-compact is-primary sendIconBtn" aria-label="发送">↑</button>
               </div>
             </section>
           </div>
@@ -105,7 +106,28 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     await aligned(segment + ':last-child');
     const surface = selector => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage);
     assert.equal(await surface('.portalActivityRail'), await surface('.portalWorkbenchStack'));
-    assert.match(await surface('#glassControls .is-primary'), /rgb\(0, 122, 255\)/);
+    assert.match(await surface('#glassControls .is-primary:not(.sendIconBtn)'), /rgb\(0, 122, 255\)/);
+    const tones = await page.evaluate(() => {
+      // A projection paints the root --bg inside its own opaque document.
+      const pixel = document.createElement('canvas').getContext('2d');
+      const rgb = (...layers) => {
+        pixel.clearRect(0, 0, 1, 1);
+        for (const layer of layers) {
+          pixel.fillStyle = layer;
+          pixel.fillRect(0, 0, 1, 1);
+        }
+        return Array.from(pixel.getImageData(0, 0, 1, 1).data);
+      };
+      const panel = getComputedStyle(document.querySelector('.portalWorkbenchStack'));
+      const send = getComputedStyle(document.querySelector('#glassControls .sendIconBtn'));
+      return {
+        projection: rgb(getComputedStyle(document.documentElement).getPropertyValue('--bg')),
+        panel: rgb(getComputedStyle(document.body).backgroundColor, panel.backgroundColor),
+        arrow: rgb(send.color), button: rgb(send.backgroundColor),
+      };
+    });
+    assert.ok(tones.projection.every((value, i) => Math.abs(value - tones.panel[i]) <= 1));
+    assert.ok(tones.arrow[2] > tones.arrow[0] && tones.button[0] > 200 && tones.button[2] > tones.button[0]);
     const liquidPanel = await surface('.portalWorkbenchStack');
     const composerGlass = () => page.evaluate(() => {
       const root = document.createElement('div');
@@ -122,7 +144,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     await page.evaluate(() => PortalTheme.setMode('mist-glass'));
     assert.deepEqual(await composerGlass(), liquidComposer);
     assert.equal(await surface('.portalWorkbenchStack'), liquidPanel);
-    assert.match(await surface('#glassControls .is-primary'), /rgb\(70, 94, 117\)/);
+    assert.match(await surface('#glassControls .is-primary:not(.sendIconBtn)'), /rgb\(70, 94, 117\)/);
     assert.equal(await page.locator('.portalNavGlassDroplet').count(), 1);
     await page.locator(rail).last().hover();
     await aligned(rail + ':last-child');
