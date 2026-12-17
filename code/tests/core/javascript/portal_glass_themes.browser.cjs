@@ -120,14 +120,20 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
       };
       const panel = getComputedStyle(document.querySelector('.portalWorkbenchStack'));
       const send = getComputedStyle(document.querySelector('#glassControls .sendIconBtn'));
+      const selected = document.querySelector('.portalActivityRailView.active');
       return {
         projection: rgb(getComputedStyle(document.documentElement).getPropertyValue('--bg')),
         panel: rgb(getComputedStyle(document.body).backgroundColor, panel.backgroundColor),
+        selection: rgb(getComputedStyle(selected).color),
+        lens: rgb(getComputedStyle(selected.parentElement, '::before').backgroundColor),
         arrow: rgb(send.color), button: rgb(send.backgroundColor),
       };
     });
     assert.ok(tones.projection.every((value, i) => Math.abs(value - tones.panel[i]) <= 1));
-    assert.ok(tones.arrow[2] > tones.arrow[0] && tones.button[0] > 200 && tones.button[2] > tones.button[0]);
+    for (const [name, [r, g, b, a]] of Object.entries(tones)) {
+      assert.ok(a > 0 && Math.max(r, g, b) - Math.min(r, g, b) <= 1, name + ' should be neutral');
+    }
+    assert.ok(tones.arrow[0] < 80 && tones.button[0] > 200);
     const liquidPanel = await surface('.portalWorkbenchStack');
     const composerGlass = () => page.evaluate(() => {
       const root = document.createElement('div');

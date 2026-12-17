@@ -267,8 +267,10 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   --chip: rgba(0, 0, 0, .06);
 
   /* Keep text and small icon actions graphite. Blue identifies the main action. */
-  --lg-blue: #007aff;
-  --lg-blue-ink: #0059bb;
+  --lg-action-fill: linear-gradient(180deg, #007aff, #0068db 42%, #005fc9);
+  --lg-action-hover: linear-gradient(180deg, #0072ef, #005fc9 42%, #0059bb);
+  --lg-control-tint: #555;
+  --lg-lens-tint: rgba(228, 228, 228, .64);
   --accent: #2c2c2e;
   --accent-2: #18181b;
   --on-accent: #ffffff;
@@ -324,30 +326,30 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
     0 3px 10px rgba(0, 0, 0, .045);
 
   /* Floating Liquid Glass Bar & Specular Highlight Glass Button Tokens */
-  --lg-surface-bar: linear-gradient(168deg, rgba(255, 255, 255, .66), rgba(242, 246, 252, .54) 56%, rgba(231, 237, 246, .52));
+  --lg-surface-bar: linear-gradient(168deg, rgba(255, 255, 255, .66), rgba(246, 246, 246, .54) 56%, rgba(237, 237, 237, .52));
   /* A directional wash looks different in a tall rail and a wide header.
      Keep the reflection at the edges and the body of the glass uniform. */
-  --lg-shell-tint: #edf3fb;
+  --lg-shell-tint: #efefef;
   --lg-shell-veil: color-mix(in srgb, var(--lg-shell-tint) 50%, transparent);
   --lg-shell-rim:
     inset 0 0 0 1px var(--lg-frame-border),
     inset 0 2px 2px var(--lg-specular-top),
     inset 1px 0 2px var(--lg-rim-inner),
     inset 0 -2px 3px var(--lg-rim-shade);
-  --lg-surface-popover: linear-gradient(168deg, rgba(255, 255, 255, .54) 0%, rgba(244, 247, 252, .42) 100%);
-  --lg-surface-menu: rgba(250, 251, 253, .48);
+  --lg-surface-popover: linear-gradient(168deg, rgba(255, 255, 255, .54) 0%, rgba(247, 247, 247, .42) 100%);
+  --lg-surface-menu: rgba(251, 251, 251, .48);
   --lg-surface-panel-glass: var(--lg-surface-bar);
-  --lg-surface-dialog: linear-gradient(176deg, rgba(255, 255, 255, .58) 0%, rgba(246, 248, 252, .46) 100%);
+  --lg-surface-dialog: linear-gradient(176deg, rgba(255, 255, 255, .58) 0%, rgba(248, 248, 248, .46) 100%);
   --lg-surface-pill-active:
     radial-gradient(ellipse 76% 48% at 50% 0%, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, .42) 56%, transparent 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, .98) 0%, rgba(245, 246, 249, .90) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, .98) 0%, rgba(246, 246, 246, .90) 100%);
 
   --lg-btn-glass-bg:
     radial-gradient(ellipse 78% 48% at 50% 0%, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, .42) 54%, transparent 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, .96) 0%, rgba(255, 255, 255, .66) 52%, rgba(244, 245, 248, .88) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, .96) 0%, rgba(255, 255, 255, .66) 52%, rgba(245, 245, 245, .88) 100%);
   --lg-btn-glass-hover:
     radial-gradient(ellipse 84% 52% at 50% 0%, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, .56) 58%, transparent 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(252, 252, 254, .82) 52%, rgba(247, 248, 251, .94) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(252, 252, 252, .82) 52%, rgba(248, 248, 248, .94) 100%);
   --lg-btn-glass-shadow:
     inset 0 1.5px 1px rgba(255, 255, 255, 1),
     inset 0 -1.5px 2px rgba(0, 0, 0, .065),
@@ -468,6 +470,12 @@ html:root[data-portal-theme] body { background: var(--bg) fixed; }
    Use the same composite as the translucent shell on its white canvas. */
 html:root[data-portal-theme="liquid-glass"] {
   --lg-canvas: #fff;
+  --panel: #f5f5f5;
+  --panel-2: #eee;
+  --panel-3: #e5e5e5;
+  --muted: rgba(65, 65, 65, .72);
+  --accent: #2c2c2c;
+  --accent-2: #181818;
   --bg: color-mix(in srgb, var(--lg-shell-tint) 50%, var(--lg-canvas));
 }
 
@@ -609,7 +617,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) body.portalBoardShell .portalModuleNav[data-lg-droplet-ready="true"] .portalModuleLink.active > .portalModuleLinkLabel {
-  color: var(--lg-blue-ink);
+  color: var(--accent-2);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) body.portalBoardShell .portalNavGlassDroplet,
@@ -646,7 +654,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
     inset 0 1.5px 1px rgba(255, 255, 255, 1),
     inset 0 -1.5px 2px rgba(24, 24, 27, .14),
     inset 0 0 0 1px rgba(24, 24, 27, .14);
-  background-color: rgba(221, 235, 255, .64);
+  background-color: var(--lg-lens-tint);
   transition: opacity var(--lg-lens-duration) ease;
 }
 
@@ -1418,7 +1426,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   --portal-button-color: var(--on-accent);
   background:
     radial-gradient(ellipse 74% 36% at 50% 0%, rgba(255, 255, 255, .22), transparent 72%),
-    var(--lg-action-fill, linear-gradient(180deg, var(--lg-blue), #0068db 42%, #005fc9));
+    var(--lg-action-fill);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, .40),
     inset 0 -1px 1px rgba(var(--lg-action-shadow, 0, 51, 136), .20),
@@ -1430,7 +1438,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   --portal-button-border: rgba(var(--lg-action-shadow, 0, 63, 151), .48);
   background:
     radial-gradient(ellipse 78% 36% at 50% 0%, rgba(255, 255, 255, .26), transparent 74%),
-    var(--lg-action-hover, linear-gradient(180deg, #0072ef, #005fc9 42%, var(--lg-blue-ink)));
+    var(--lg-action-hover);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, .46),
     inset 0 -1px 1px rgba(var(--lg-action-shadow, 0, 51, 136), .24),
@@ -1815,17 +1823,17 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton.sendIconBtn {
-  --portal-button-color: var(--lg-blue-ink);
-  --portal-button-border: color-mix(in srgb, var(--lg-blue) 22%, transparent);
+  --portal-button-color: var(--accent-2);
+  --portal-button-border: color-mix(in srgb, var(--lg-control-tint) 22%, transparent);
   background: linear-gradient(180deg, rgba(255, 255, 255, .52), transparent 64%),
-    color-mix(in srgb, var(--lg-blue) 13%, white);
-  box-shadow: inset 0 1px 1px white, 0 1px 3px rgba(0, 48, 110, .08);
+    color-mix(in srgb, var(--lg-control-tint) 13%, white);
+  box-shadow: inset 0 1px 1px white, 0 1px 3px rgba(0, 0, 0, .08);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton.sendIconBtn:hover:not(:disabled, [aria-disabled="true"]) {
-  --portal-button-border: color-mix(in srgb, var(--lg-blue) 36%, transparent);
-  background: color-mix(in srgb, var(--lg-blue) 21%, white);
-  box-shadow: inset 0 1px 1px white, 0 2px 5px rgba(0, 48, 110, .12);
+  --portal-button-border: color-mix(in srgb, var(--lg-control-tint) 36%, transparent);
+  background: color-mix(in srgb, var(--lg-control-tint) 21%, white);
+  box-shadow: inset 0 1px 1px white, 0 2px 5px rgba(0, 0, 0, .12);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton.sendIconBtn:is(:disabled, [aria-disabled="true"]) {
@@ -2041,7 +2049,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
     background:
       radial-gradient(ellipse 76% 5px at 50% 0%, var(--lg-specular-top), transparent),
       radial-gradient(ellipse 56% 4px at 50% 100%, var(--lg-specular-bottom), transparent),
-      linear-gradient(180deg, rgba(255, 255, 255, .32) 0%, rgba(246, 248, 252, .20) 54%, rgba(242, 245, 250, .24) 100%);
+      linear-gradient(180deg, rgba(255, 255, 255, .32) 0%, rgba(248, 248, 248, .20) 54%, rgba(245, 245, 245, .24) 100%);
     -webkit-backdrop-filter: blur(4px) saturate(140%);
     backdrop-filter: blur(4px) saturate(140%);
   }
@@ -2049,7 +2057,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   /* Moving a live backdrop repaints the page underneath it. During a gesture
      move a tinted surface, then restore the resting glass on release. */
   html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalAgentInbox:where([data-dragging="true"])::before {
-    background: rgba(250, 251, 253, .94);
+    background: rgba(251, 251, 251, .94);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -2174,12 +2182,12 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   .active, .is-active, button.selected, [aria-selected="true"], [aria-expanded="true"], [aria-current="page"], [aria-pressed="true"]
 ),
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .pulse-tabs[data-lg-track] > .portalButton.pulse-tab:is(.active, [aria-selected="true"]) {
-  color: var(--lg-blue-ink);
+  color: var(--accent-2);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalWorkbenchTabs[data-lg-track] .portalWorkbenchTab.is-active,
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalWorkbenchStage.show-single-tab-header .portalWorkbenchStack:not(.is-collapsed) > .portalWorkbenchTabs[data-lg-track] .portalWorkbenchTab.is-active {
-  color: var(--lg-blue-ink);
+  color: var(--accent-2);
   box-shadow: none;
 }
 
@@ -2189,7 +2197,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
 
 /* Preserve native range handling and switch travel, including keyboard input. */
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) input[type="range"] {
-  accent-color: var(--lg-blue);
+  accent-color: var(--lg-control-tint);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) input[type="range"]::-webkit-slider-thumb {
@@ -2213,7 +2221,7 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .residentMenuToggle[aria-checked="true"]::before {
   background-position: 100% 0;
-  background-color: var(--lg-blue);
+  background-color: var(--lg-control-tint);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) :is(.chatSessionSwitchTrack, .programComponentSwitchTrack, .tpSwitch),
@@ -2227,8 +2235,8 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .programComponentSwitch [aria-checked="true"] .programComponentSwitchTrack,
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) [data-management-view="schemes"] input[role="switch"]:checked,
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .tpSwitch:checked {
-  background: var(--lg-blue);
-  border-color: var(--lg-blue);
+  background: var(--lg-control-tint);
+  border-color: var(--lg-control-tint);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) :is(.chatSessionSwitchTrack, .programComponentSwitchTrack)::after,
@@ -2263,8 +2271,9 @@ html:root[data-portal-theme="mist-glass"] {
   --modal-overlay: rgba(56, 65, 76, .16);
   --shadow: 0 3px 12px #202b3710, 0 18px 54px #202b371c;
   --shadow-hover: 0 5px 18px #202b3714, 0 20px 56px #202b3726;
-  --lg-blue: var(--accent);
-  --lg-blue-ink: var(--accent-2);
+  --lg-control-tint: var(--accent);
+  --lg-lens-tint: rgba(221, 235, 255, .64);
+  --lg-shell-tint: #edf3fb;
   --lg-action-fill: linear-gradient(180deg, #61778c, var(--accent) 46%, #3e566e);
   --lg-action-hover: linear-gradient(180deg, #526a81, #3e566e 46%, var(--accent-2));
   --lg-action-shadow: 38, 59, 80;
