@@ -1086,6 +1086,52 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   box-shadow: none;
 }
 
+/* Only the message scroller passes under the title. The rail, its popovers
+   and the first message keep their original positions below the header. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  html:root[data-portal-theme="liquid-glass"] .portalChatWorkspaceRoot:not(.is-workspace-loading) {
+    --chat-head-overlap: var(--portal-chat-head-height, 0px);
+
+    & > .chatHead::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      /* Keep a white veil even on compositors that accept the filter but skip it. */
+      background: linear-gradient(rgb(255 255 255 / 80%), rgb(255 255 255 / 70%));
+      -webkit-backdrop-filter: blur(6px) saturate(120%);
+      backdrop-filter: blur(6px) saturate(120%);
+    }
+
+    /* Leave room for any pinned messages or project selector above the feed. */
+    &:not(:has(> :is(.workspacePinnedMessages, [data-resource-project-context]):not([hidden])))
+      > .portalWorkspaceBody:has(> .chatRoundViewport) {
+      margin-top: calc(-1 * var(--chat-head-overlap));
+      padding-top: var(--chat-head-overlap);
+
+      & > .chatRoundViewport {
+        overflow: visible;
+      }
+
+      & > .chatRoundViewport > .paneBody {
+        margin-top: calc(-1 * var(--chat-head-overlap));
+        padding-top: calc(12px + var(--chat-head-overlap));
+        scroll-padding-top: var(--chat-head-overlap);
+      }
+
+      & .portalAsyncState.portalWorkspaceEmpty {
+        top: calc(12px + var(--chat-head-overlap));
+      }
+    }
+
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+      --chat-head-overlap: 0px;
+      & > .chatHead::before { content: none; }
+    }
+  }
+}
+
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalWorkbenchTab {
   border-radius: 0;
   color: var(--muted);

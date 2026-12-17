@@ -64,8 +64,15 @@ export default (() => {
     // including its fixed-height variant and the notice above the input.
     const footer = [els.composer, els.composerSplitter, root.querySelector(":scope > .portalChatQuotaNotice")].filter(Boolean);
     let lastOverlap = 0;
-    const footerObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const chromeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
       if (destroyed) return;
+      // The title and actions can wrap independently of the composer.
+      for (const entry of entries) {
+        if (entry.target === els.head) {
+          const height = entry.borderBoxSize?.[0]?.blockSize ?? els.head.offsetHeight;
+          root.style.setProperty("--portal-chat-head-height", `${height}px`);
+        }
+      }
       const overlap = els.composer.offsetHeight ? footer.reduce((sum, element) => {
         if (!element.offsetHeight) return sum;
         const style = getComputedStyle(element);
@@ -76,7 +83,8 @@ export default (() => {
       root.style.setProperty("--portal-composer-overlap", `${overlap}px`);
       followTailAfterResize();
     }) : null;
-    for (const element of footer) footerObserver?.observe(element, {box: "border-box"});
+    if (els.head) chromeObserver?.observe(els.head, {box: "border-box"});
+    for (const element of footer) chromeObserver?.observe(element, {box: "border-box"});
     let bound = false;
     const bindComposerSplitter = () => {
       if (bound || destroyed || !composerResizeEnabled || !els.composerSplitter) return;
@@ -109,7 +117,8 @@ export default (() => {
     const destroyComposerHeight = () => {
       destroyed = true;
       observer?.disconnect();
-      footerObserver?.disconnect();
+      chromeObserver?.disconnect();
+      root.style.removeProperty("--portal-chat-head-height");
       root.style.removeProperty("--portal-composer-overlap");
       unbindSplitter();
       window.removeEventListener("resize", handleWindowResize);

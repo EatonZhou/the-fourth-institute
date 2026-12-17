@@ -32,6 +32,9 @@ export default (() => {
       else window.PortalUI?.toast?.(error?.message || String(error), "error");
     };
 
+    // The scroll box can extend under the frosted title. Navigate relative
+    // to the visible frame shared with the round rail.
+    const readingFrame = () => (els.messages.closest(".chatRoundViewport") || els.messages).getBoundingClientRect();
     // Shows a message of this conversation, loading earlier history until it is there.
     const revealMessage = async (messageId, { alignStart = false } = {}) => {
       const key = String(messageId || "").trim();
@@ -65,7 +68,7 @@ export default (() => {
       if (fold) toggleMessageFold(fold);
       prepareMessageNavigation();
       const box = row.getBoundingClientRect();
-      const view = els.messages.getBoundingClientRect();
+      const view = readingFrame();
       els.messages.scrollTop += box.top - view.top - (alignStart ? 12 : Math.max(12, (view.height - box.height) / 2));
       updateFollow();
       row.classList.remove("messageQuoteTarget");
@@ -93,7 +96,7 @@ export default (() => {
       if (cursor >= 0) target = rows[cursor + direction];
       else if (isFollowing()) target = direction < 0 ? rows.at(-1) : null;
       else {
-        const top = els.messages.getBoundingClientRect().top + 12;
+        const top = readingFrame().top + 12;
         const visibleRows = rows.filter(row => row.getClientRects().length);
         target = direction < 0
           ? visibleRows.filter(row => row.getBoundingClientRect().top < top - 1).at(-1)
