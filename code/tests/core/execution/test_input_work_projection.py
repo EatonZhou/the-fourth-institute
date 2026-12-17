@@ -240,3 +240,28 @@ def test_page_query_is_batched_and_does_not_read_payload_or_other_owner(tmp_path
     # Extra reservation batches must not scan all execution Segments again.
     assert sum("appended_provider_input" in sql for sql in statements) == 1, statements
     assert len(statements) <= 8, statements
+
+
+def test_execution_append_lookup_skips_unrelated_tool_history(delivered_input):
+    """长执行只按索引定位追加段，保留原来的投递依据。"""
+    from management_portal.execution.input.work_projection import execution_input_work_states_in
+
+    store, agent, message, receipt = appended(delivered_input)
+    execution = receipt["execution_id"]
+    statements = []
+    with store.database.transaction() as connection:
+        connection.execute("""
+            INSERT INTO segments(segment_id,segment_type,status,created_by_actor_ref,
+                performed_by_actor_ref,payload_key,metadata_json,created_by_agent_id,execution_id)
+            SELECT 'tool-history-' || n,'tool','completed','test','test',s.payload_key,
+                   '{}'::jsonb,s.created_by_agent_id,s.execution_id
+            FROM (SELECT * FROM segments WHERE execution_id=%s LIMIT 1) s,
+                 generate_series(1,2000) n
+        """, (execution,))
+        connection.execute("ANALYZE segments")
+        result = execution_input_work_states_in(
+            guard_queries(connection, statements=statements), agent, execution)
+        assert result[message]["delivery"] == "delivered"
+        lookup = next(sql for sql in statements if "appended_provider_input" in sql)
+        plan = connection.execute("EXPLAIN (COSTS OFF) " + lookup, (agent, execution, agent))
+        assert "segments_appended_execution_idx" in " ".join(str(row[0]) for row in plan)
