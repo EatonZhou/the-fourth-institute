@@ -238,13 +238,15 @@ def test_antigravity_quota_refreshes_at_reset_or_on_manual_request(requested, ma
         refresh.assert_called_once_with(account, force=manual, passive=False)
 
 
-def test_antigravity_schedules_expired_reset_after_restart_and_consumes_it_once(monkeypatch):
+def test_antigravity_retries_expired_reset_across_restart_until_success(monkeypatch):
     from management_portal.execution.accounts import monitor as module
 
     store = AccountObservationStore()
     assert store.claim('antigravity', 'one', now=1000, interval=600)
-    store.save_success('antigravity', 'one', sample(reset=1200), now=1000)
-    store.append('antigravity', 'one', sample(reset=1200), started_at=999, finished_at=1000)
+    initial = sample(reset=9000)
+    initial['rate_limits'].append(dict(initial['rate_limits'][0], id='5h', resets_at=1200))
+    store.save_success('antigravity', 'one', initial, now=1000)
+    store.append('antigravity', 'one', initial, started_at=999, finished_at=1000)
     account = SimpleNamespace(account_id='one', provider='antigravity', kind='subscription_login',
                               quota_policy='none', quota_enabled=False, billing_account_id='')
     accounts = Mock(adapters={'antigravity': SimpleNamespace()})
@@ -254,15 +256,30 @@ def test_antigravity_schedules_expired_reset_after_restart_and_consumes_it_once(
     start = lambda: AccountMonitor(accounts, Mock(), usage_store=Mock(),
                                    login_state_store=Mock(), observation_store=store)
     monitor = start()
-    assert monitor._samples['one']['rate_limits'] == []
+    assert [w['id'] for w in monitor._samples['one']['rate_limits']] == ['weekly']
     assert not monitor._real_read_due(account, 1599, requested=False)
     assert monitor._real_read_due(account, 1600, requested=False)
     monkeypatch.setattr(module.time, 'time', lambda: 1600)
     accounts.observe.side_effect = TimeoutError()
     monitor.refresh_account(account)
     assert accounts.observe.call_count == 1
-    assert not monitor._real_read_due(account, 2800, requested=False)
-    assert not start()._real_read_due(account, 2800, requested=False)
+    for instance in (monitor, start()):
+        assert not instance._real_read_due(account, 2199, requested=False)
+        assert instance._real_read_due(account, 2200, requested=False)
+    monkeypatch.setattr(module.time, 'time', lambda: 2200)
+    accounts.observe.side_effect = None
+    accounts.observe.return_value = {'status': 'unknown', 'error_code': 'quota_unavailable', 'rate_limits': []}
+    monitor.refresh_account(account)
+    assert not monitor._real_read_due(account, 2799, requested=False)
+    assert monitor._real_read_due(account, 2800, requested=False)
+    monkeypatch.setattr(module.time, 'time', lambda: 2800)
+    updated = sample(reset=4000)
+    updated['rate_limits'][0]['id'] = '5h'
+    accounts.observe.return_value = updated
+    monitor.refresh_account(account)
+    for instance in (monitor, start()):
+        assert not instance._real_read_due(account, 3999, requested=False)
+        assert instance._real_read_due(account, 4000, requested=False)
 
 
 def test_claude_failed_sample_preserves_valid_window_readings(monkeypatch):

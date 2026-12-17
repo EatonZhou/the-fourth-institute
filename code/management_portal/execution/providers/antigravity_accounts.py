@@ -169,7 +169,7 @@ def quota_windows(report, observed_at):
     return windows
 
 
-def _cli_quota_summary(env):
+def _cli_quota_summary(env, *, allow_legacy):
     from management_portal.execution.accounts.observation import login_status
 
     token = Path(env["GEMINI_HOME"]) / "antigravity-acp" / "antigravity-oauth-token"
@@ -181,19 +181,34 @@ def _cli_quota_summary(env):
         (profile / token.name).symlink_to(token.resolve())
         isolated = {**env, "HOME": home, "GEMINI_HOME": str(profile.parent),
                     "XDG_CONFIG_HOME": home + "/.config", "XDG_DATA_HOME": home + "/.local/share"}
-        args = [command(env)[0], "-p", "/usage", "--output-format", "json",
-                "--print-timeout", "20s", "--log-file", "/dev/null"]
+        binary = command(env)[0]
         try:
-            result = login_status(args, env=isolated, cwd=home)
-            if result.returncode:
-                return None
-            groups = json.loads(result.stdout)["command"]["data"]["groups"]
-            return {"groups": [{"displayName": group["name"], "buckets": [
-                {"displayName": bucket["name"], "remainingFraction": bucket.get("remaining_fraction"),
-                 "resetTime": bucket.get("reset_time")} for bucket in (group.get("buckets") or []) if isinstance(bucket, dict) and bucket.get("name")]}
-                for group in groups if isinstance(group, dict) and group.get("name") and isinstance(group.get("buckets"), list)]}
-        except (ValueError, TypeError, KeyError, OSError, subprocess.TimeoutExpired):
+            help_result = login_status([binary, "--help"], env=isolated, cwd=home, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
             return None
+        # Check the local command list before selecting a single quota request.
+        # A positional argument on an older CLI can be interpreted as a prompt.
+        help_text = help_result.stdout + b"\n" + help_result.stderr
+        if re.search(rb"^\s+usage\s+", help_text, re.MULTILINE):
+            args = [binary, "usage", "--json"]
+        elif allow_legacy:
+            args = [binary, "-p", "/usage", "--output-format", "json",
+                    "--print-timeout", "20s", "--log-file", "/dev/null"]
+        else:
+            return None
+        try:
+            result = login_status(args, env=isolated, cwd=home, timeout=25)
+            if result.returncode:
+                raise ValueError("Quota command failed")
+            payload = json.loads(result.stdout)
+            if "command" in payload:
+                payload = payload["command"]["data"]
+            groups = payload["groups"]
+            if not isinstance(groups, list):
+                raise ValueError("Missing quota groups")
+        except (TypeError, KeyError, subprocess.TimeoutExpired) as error:
+            raise ValueError("Invalid quota response") from error
+        return payload
 
 
 def _quota_summary(env, version):
@@ -230,16 +245,19 @@ def _summary_windows(summary, observed_at):
     for group in summary.get("groups") or []:
         if not isinstance(group, dict) or not isinstance(group.get("buckets"), list):
             continue
-        name = group.get("displayName")
+        name = group.get("displayName") or group.get("name")
         for bucket in group.get("buckets") or []:
             if not isinstance(bucket, dict):
                 continue
-            label, fraction = bucket.get("displayName"), bucket.get("remainingFraction")
-            if not name or not label or type(fraction) not in (int, float) or not 0 <= fraction <= 1:
+            label = bucket.get("displayName") or bucket.get("name")
+            fraction = bucket.get("remainingFraction", bucket.get("remaining_fraction"))
+            if not isinstance(name, str) or not name or not isinstance(label, str) or not label:
+                continue
+            if type(fraction) not in (int, float) or not 0 <= fraction <= 1:
                 continue
             windows.append({"id": f"{name}/{label}", "label": f"{name} · {label}", "quota_group": name,
                             "remaining_percent": round(fraction * 100, 6),
-                            "resets_at": reset_epoch_seconds(bucket.get("resetTime")),
+                            "resets_at": reset_epoch_seconds(bucket.get("resetTime", bucket.get("reset_time"))),
                             "reset_time_precision_seconds": 1, "observed_at": observed_at, "stale": False})
     return windows
 
@@ -307,10 +325,11 @@ def observe_account(account_id):
                         check_cancelled()
                         advertised.wait(timeout=.1)
                 check_cancelled()
-                if "usage" not in commands.get(session_id, set()):
-                    summary = _cli_quota_summary(env)
+                has_usage = "usage" in commands.get(session_id, set())
+                summary = _cli_quota_summary(env, allow_legacy=not has_usage)
+                if summary is not None or not has_usage:
                     source = "antigravity.cli/usage"
-                    if not summary or not summary["groups"]:
+                    if summary is None:
                         source = "antigravity.retrieveUserQuotaSummary"
                         summary = _quota_summary(env, handshake.get("agentInfo", {}).get("version", ""))
                     if summary is None:

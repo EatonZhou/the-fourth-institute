@@ -1074,6 +1074,30 @@ def test_quota_replaces_missing_observer_session(agent, monkeypatch):
     assert sum(row["method"] == "session/new" for row in requests(agent)) == 2
 
 
+def test_quota_prefers_native_usage_json_over_formatted_acp(agent, monkeypatch):
+    from management_portal.execution.accounts import observation
+
+    profile = agent / "antigravity-acp"
+    profile.mkdir(exist_ok=True)
+    (profile / "antigravity-oauth-token").touch()
+    summary = {"groups": [{"name": "Gemini Models", "buckets": [
+        {"name": "Weekly Limit Remaining", "remaining_fraction": 0.67},
+        {"name": "Five Hour Limit Remaining", "remaining_fraction": 0,
+         "reset_time": "2026-12-20T09:00:00+08:00"},
+        {"name": "Disabled"}, {"name": "Invalid", "remaining_fraction": 2}]}]}
+    probe = mock.Mock(side_effect=[
+        SimpleNamespace(stdout=b"", stderr=b"  usage   Show account quota usage\n"),
+        SimpleNamespace(returncode=0, stdout=json.dumps(summary))])
+    monkeypatch.setattr(observation, "login_status", probe)
+    sample = accounts.observe_account("antigravity_one")
+    assert probe.call_args.args[0][1:] == ["usage", "--json"]
+    assert sample["status"] == "ok"
+    assert [w["remaining_percent"] for w in sample["rate_limits"]] == [67, 0]
+    assert sample["rate_limits"][1]["id"] == "Gemini Models/Five Hour Limit Remaining"
+    assert sample["rate_limits"][1]["resets_at"] == 1797728400
+    assert all(call["method"] != "session/prompt" for call in requests(agent))
+
+
 def test_quota_summary_uses_reported_buckets_when_usage_is_absent(agent, monkeypatch):
     monkeypatch.setattr(accounts, "environment", lambda _: {"GEMINI_HOME": str(agent), "FAKE_NO_USAGE": "1"})
     summary = {"groups": [{"displayName": "Claude and GPT models", "buckets": [

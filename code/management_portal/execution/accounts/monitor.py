@@ -376,8 +376,9 @@ class AccountMonitor:
             if account.provider == "antigravity":
                 account_id = account.account_id
                 attempted = self._last_read_attempt.get(account_id, float("-inf"))
-                next_reset = min((reset for reset in self._antigravity_resets.get(account_id, ())
-                                  if reset > attempted), default=float("inf"))
+                # Only a successful observation replaces the pending reset points.
+                # A failed attempt delays the next read without consuming the reset.
+                next_reset = min(self._antigravity_resets.get(account_id, ()), default=float("inf"))
                 return max(next_reset, attempted + MIN_READ_INTERVAL_SECONDS)
             good = self._last_good_read.get(account.account_id)
             sample = self._samples.get(account.account_id) or {}
