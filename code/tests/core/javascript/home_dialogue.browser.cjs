@@ -425,7 +425,13 @@ async function checkStoredWorkbench(page, errors) {
     }),0,'resizing an active adapter does not repeat setPresented or reload');
     // Domain reports have no filesystem address. Their reference retains the actual request, focus and sources.
     await page.evaluate(()=>reportSelection({kind:'report',target:{kind:'task',id:'resident_0123456789ab/msg_abcdefabcdef'},focus:'direction-x',label:'任务进展',text:'实际任务状态',sources:[{address:'article_0123456789ab',version:3}]}));
-    await page.locator('.homeDialoguePreview .portalPreviewSelectionToolbar').click();
+    const quote = page.locator('.homeDialoguePreview .homeDialogueQuote');
+    assert.equal(await quote.getAttribute('aria-label'),'引用到输入框');
+    assert.ok(await quote.evaluate(el=>{
+      const tabs=el.parentElement.querySelector('.portalDocumentTabs');
+      return tabs && tabs.getBoundingClientRect().right<=el.getBoundingClientRect().left && getComputedStyle(el).position!=='fixed';
+    }),'the selection action has its own space next to the tabs');
+    await quote.click();
     const reference=await page.evaluate(()=>calls.find(c=>c.reference).reference);
     assert.equal(reference.path,undefined); assert.ok(reference.text.includes('resident_0123456789ab/msg_abcdefabcdef')); assert.ok(reference.text.includes('article_0123456789ab')); assert.deepEqual(reference.source_message_ids,['msg_abcdefabcdef']);
     await homeAction(page,'固定展示');
@@ -440,6 +446,17 @@ async function checkStoredWorkbench(page, errors) {
     assert.ok((await page.locator('.homeDialoguePreview [data-portal-preview-path]').textContent()).includes('0123456789ab'));
     // Existing preview/session editing, failed save, history preservation, then actual save contract.
     await page.evaluate(()=>PortalPreview.request({resourceAddress:'article_0123456789ab'}));
+    const previewDoc=page.locator('.homeDialogueEntry:not([hidden]) .portalFileDocument');
+    await previewDoc.waitFor();
+    assert.ok(!await quote.isVisible(),'no stale report action in a new preview');
+    await previewDoc.evaluate(el=>{
+      const range=document.createRange(); range.selectNodeContents(el);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+    });
+    await quote.waitFor();
+    await page.evaluate(()=>getSelection().removeAllRanges());
+    await quote.waitFor({state:'hidden'});
     await page.getByRole('button',{name:'编辑当前文件的源码',exact:true}).click(); await page.getByRole('textbox',{name:'文件草稿',exact:true}).fill('draft kept');
     await page.evaluate(()=>{window.rejectSave=true;}); await page.getByRole('button',{name:'保存当前文件',exact:true}).click(); await page.getByText('保存冲突',{exact:true}).waitFor();
     await homeAction(page,'返回上一展示');

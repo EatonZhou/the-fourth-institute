@@ -50,7 +50,10 @@
       applyScrollTop();
     }
     let wordWrap = true;
-    const setEditing = value => value ? session.beginEdit() : session.cancelEdit();
+    const setEditing = value => {
+      clearSelection();
+      return value ? session.beginEdit() : session.cancelEdit();
+    };
     const saveFile = () => session.save({save:({payload,draft}) => source.save(payload,draft)});
     const editHistory = command => { if (!editable()) return; editor.focus(); document.execCommand(command); session.updateDraft(editor.value); };
     const retry = button("重试访问", () => { void revalidate(); });
@@ -104,19 +107,39 @@
     }
     session = window.PortalDocumentSession.create({ canEdit: editable, onStateChange: update, onPresent: render });
     editor.addEventListener("input", () => { if (editable()) session.updateDraft(editor.value); });
-    const selection = () => {
-      if (!readable()) return;
+    let selectedText = "";
+    const readSelection = () => {
+      if (!readable()) return "";
+      if (!editor.hidden) return editor.value.slice(editor.selectionStart, editor.selectionEnd);
       const selected = window.getSelection();
-      if (editor.hidden && (!body.contains(selected?.anchorNode) || !body.contains(selected?.focusNode))) return;
-      const text = editor.hidden ? String(selected) : editor.value.slice(editor.selectionStart, editor.selectionEnd);
-      if (text.trim()) onSelection?.({ address, label: session.snapshot().payload?.title || address, text });
+      if (!body.contains(selected?.anchorNode) || !body.contains(selected?.focusNode)) return "";
+      return String(selected);
     };
+    const clearSelection = () => {
+      if (!selectedText) return;
+      selectedText = "";
+      document.removeEventListener("selectionchange", clearStaleSelection);
+      onSelection?.(null);
+    };
+    const clearStaleSelection = () => {
+      if (selectedText && selectedText !== readSelection()) clearSelection();
+    };
+    const selection = () => {
+      if (!onSelection) return;
+      const text = readSelection();
+      if (!text.trim()) return clearSelection();
+      if (selectedText === text) return;
+      selectedText = text;
+      document.addEventListener("selectionchange", clearStaleSelection);
+      onSelection({ address, label: session.snapshot().payload?.title || address, text });
+    };
+    editor.addEventListener("input", clearSelection);
     root.addEventListener("mouseup", selection); root.addEventListener("keyup", selection);
     function invalidate(clear = false) {
       pendingScrollTop = readingScrollTop();
       epoch++; controller?.abort(); authorized = false; checking = false;
       body.querySelectorAll("video,audio").forEach(media => media.pause());
-      onSelection?.(null);
+      clearSelection();
       if (clear) disposeView();
       update();
     }
@@ -232,6 +255,7 @@
         destroyed = true; epoch++; controller?.abort(); externalSignal?.removeEventListener("abort", abort);
         for (const event of events) window.removeEventListener(event, accessChanged);
         window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", visibility);
+        document.removeEventListener("selectionchange", clearStaleSelection);
         root.removeEventListener("mouseup", selection); root.removeEventListener("keyup", selection);
         root.classList.remove("portalFileView"); session.destroy(); disposeView(); root.replaceChildren();
       },

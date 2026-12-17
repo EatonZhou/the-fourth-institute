@@ -266,9 +266,6 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   --border-strong: rgba(0, 0, 0, .18);
   --chip: rgba(0, 0, 0, .06);
 
-  /* Keep text and small icon actions graphite. Blue identifies the main action. */
-  --lg-action-fill: linear-gradient(180deg, #007aff, #0068db 42%, #005fc9);
-  --lg-action-hover: linear-gradient(180deg, #0072ef, #005fc9 42%, #0059bb);
   --lg-control-tint: #555;
   --lg-lens-tint: rgba(228, 228, 228, .64);
   --accent: #2c2c2e;
@@ -329,7 +326,6 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   --lg-surface-bar: linear-gradient(168deg, rgba(255, 255, 255, .66), rgba(246, 246, 246, .54) 56%, rgba(237, 237, 237, .52));
   /* A directional wash looks different in a tall rail and a wide header.
      Keep the reflection at the edges and the body of the glass uniform. */
-  --lg-shell-tint: #efefef;
   --lg-shell-veil: color-mix(in srgb, var(--lg-shell-tint) 50%, transparent);
   --lg-shell-rim:
     inset 0 0 0 1px var(--lg-frame-border),
@@ -470,6 +466,10 @@ html:root[data-portal-theme] body { background: var(--bg) fixed; }
    Use the same composite as the translucent shell on its white canvas. */
 html:root[data-portal-theme="liquid-glass"] {
   --lg-canvas: #fff;
+  --lg-shell-tint: #f9f9f9;
+  /* A diagonal defined by opposite corners keeps the same tonal range
+     on a tall rail, a wide header and the two workspace panes. */
+  --lg-shell-shade: linear-gradient(to bottom right, transparent 5%, rgb(0 0 0 / .015) 50%, rgb(0 0 0 / .034));
   --panel: #f5f5f5;
   --panel-2: #eee;
   --panel-3: #e5e5e5;
@@ -1101,6 +1101,11 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   box-shadow: none;
 }
 
+/* The generic selection popover otherwise inherits white text on white glass. */
+html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalPreviewSelectionToolbar {
+  color: var(--text);
+}
+
 /* Site-wide translucent Liquid Glass dropdowns, popovers & floating menus */
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) :is(
   [data-portal-overlay-layer="popover"],
@@ -1444,6 +1449,12 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   box-shadow: none;
 }
 
+/* Liquid Glass uses the same neutral face for primary and regular actions.
+   Keep the primary foreground legible even when the base button uses white. */
+html:root[data-portal-theme="liquid-glass"] .portalButton:is(.is-primary, [data-variant="primary"]) {
+  --portal-button-color: var(--accent-2);
+}
+
 /* Switches already draw their own track and thumb. */
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton:where(:not([role="switch"])) {
   --portal-button-border: transparent;
@@ -1468,29 +1479,29 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   transform: scale(.98);
 }
 
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton:is(.is-primary, [data-variant="primary"]) {
-  --portal-button-border: rgba(var(--lg-action-shadow, 0, 76, 169), .42);
+html:root[data-portal-theme="mist-glass"] .portalButton:is(.is-primary, [data-variant="primary"]) {
+  --portal-button-border: rgba(var(--lg-action-shadow), .42);
   --portal-button-color: var(--on-accent);
   background:
     radial-gradient(ellipse 74% 36% at 50% 0%, rgba(255, 255, 255, .22), transparent 72%),
     var(--lg-action-fill);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, .40),
-    inset 0 -1px 1px rgba(var(--lg-action-shadow, 0, 51, 136), .20),
-    0 2px 5px rgba(var(--lg-action-shadow, 0, 84, 185), .18),
-    0 4px 12px rgba(var(--lg-action-shadow, 0, 100, 216), .10);
+    inset 0 -1px 1px rgba(var(--lg-action-shadow), .20),
+    0 2px 5px rgba(var(--lg-action-shadow), .18),
+    0 4px 12px rgba(var(--lg-action-shadow), .10);
 }
 
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton:is(.is-primary, [data-variant="primary"]):hover:not(:disabled, [aria-disabled="true"]) {
-  --portal-button-border: rgba(var(--lg-action-shadow, 0, 63, 151), .48);
+html:root[data-portal-theme="mist-glass"] .portalButton:is(.is-primary, [data-variant="primary"]):hover:not(:disabled, [aria-disabled="true"]) {
+  --portal-button-border: rgba(var(--lg-action-shadow), .48);
   background:
     radial-gradient(ellipse 78% 36% at 50% 0%, rgba(255, 255, 255, .26), transparent 74%),
     var(--lg-action-hover);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, .46),
-    inset 0 -1px 1px rgba(var(--lg-action-shadow, 0, 51, 136), .24),
-    0 3px 8px rgba(var(--lg-action-shadow, 0, 84, 185), .22),
-    0 6px 16px rgba(var(--lg-action-shadow, 0, 100, 216), .12);
+    inset 0 -1px 1px rgba(var(--lg-action-shadow), .24),
+    0 3px 8px rgba(var(--lg-action-shadow), .22),
+    0 6px 16px rgba(var(--lg-action-shadow), .12);
 }
 
 html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .portalButton:is(.is-danger, [data-variant="danger"]) {
@@ -1577,11 +1588,14 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
 }
 
 /* Image editing uses a dark surface even when the surrounding page is light. */
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .imageLightboxToolbar {
+html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .imageLightboxToolbar .portalButton:not(.is-primary) {
   --lg-btn-glass-bg: transparent;
   --lg-btn-glass-shadow: none;
   --lg-btn-glass-hover: rgba(255, 255, 255, .13);
   --lg-btn-glass-hover-shadow: none;
+}
+
+html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .imageLightboxToolbar {
   gap: 4px;
   padding: 6px;
   border-radius: 16px;
@@ -1617,8 +1631,12 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
   box-shadow: none;
 }
 
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .imageLightboxToolbar .portalButton.is-primary,
-html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"]) .imageLightboxToolbar .portalButton.is-primary:hover:enabled {
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalButton.is-primary {
+  --portal-button-color: var(--accent-2);
+}
+
+html:root[data-portal-theme="mist-glass"] .imageLightboxToolbar .portalButton.is-primary,
+html:root[data-portal-theme="mist-glass"] .imageLightboxToolbar .portalButton.is-primary:hover:enabled {
   --portal-button-color: #112638;
   background: #c8e8ff;
   border-color: transparent;
@@ -2020,7 +2038,14 @@ html:root:is([data-portal-theme="liquid-glass"], [data-portal-theme="mist-glass"
     background:
       radial-gradient(ellipse 42% 5px at var(--liquid-glass-light, 28%) 0%, var(--lg-specular-top), transparent),
       radial-gradient(ellipse 38% 4px at 76% 100%, var(--lg-specular-bottom), transparent),
+      var(--lg-shell-shade, none),
       var(--lg-shell-veil);
+  }
+
+  /* Projection documents paint their own opaque canvas. Carry the same
+     soft falloff across that canvas on the existing non-interactive rim. */
+  html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStack:has(.projectionFrame:not([hidden], [hidden] *)):not([data-portal-workbench-drop-zone])::after {
+    background: var(--lg-shell-shade);
   }
 
   /* A filtered ancestor prevents the overlaid composer from sampling the

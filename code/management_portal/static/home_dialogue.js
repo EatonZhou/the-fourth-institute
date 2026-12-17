@@ -24,8 +24,13 @@
     function button(parent, title, fn) { const el = node("button", title); el.type = "button"; el.addEventListener("click", fn); parent.append(el); return el; }
     button(tabs, "对话", () => setPane("conversation")); button(tabs, "展示", () => setPane("display"));
     const previewRoot = node("div");
+    const previewId = `home-preview-${window.PortalUIPrimitives.randomUUID()}`;
     const preview = window.PortalWorkspaceSurface.panelPackages.preview.create({
-      root: previewRoot, id: `home-preview-${window.PortalUIPrimitives.randomUUID()}`, explorer: false,
+      root: previewRoot, id: previewId, explorer: false,
+      surface: {tabActions: [{
+        id: `${previewId}-quote`, className: "homeDialogueQuote", hidden: true,
+        label: t("引用到输入框"),
+      }]},
       onPreviewRequest: request => navigate(request.displayIntent || {view:"preview", target:{address:request.resourceAddress || request.path || request.href}}, true, true, {mode:request.mode}),
     });
     previewRoot.classList.add("homeDialoguePreview");
@@ -80,8 +85,12 @@
       onRender: () => {if (documentTabs) refresh();},
       onError: error => {status.dataset.notice="true"; status.hidden=false; status.textContent=error.message;},
     });
-    const selectionToolbar = preview.surface.element("selectionToolbar");
-    selectionToolbar.onclick = () => {
+    // Home also quotes structured report selections with no viewport
+    // rectangle. Keep their action in the tab bar, outside the scrolling tabs.
+    const quote = previewRoot.querySelector(".homeDialogueQuote");
+    quote.textContent = t("引用");
+    quote.onmousedown = event => event.preventDefault();
+    quote.onclick = () => {
       if (!selection || !chat) return;
       const address = selection.address;
       chat.workspace.addReference({title:selection.label || address || "展示引用",
@@ -181,7 +190,7 @@
           ...file.actions,
         },
       });
-      selectionToolbar.hidden = !selection || !chat;
+      quote.hidden = !selection || !chat;
       if (!state.active) status.textContent = "选择资源或在对话中请求展示";
       status.hidden = !!state.active && !status.dataset.notice;
       persist();
