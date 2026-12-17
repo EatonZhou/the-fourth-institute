@@ -50,8 +50,10 @@ def migrate(root, registrations, mode="check"):
     if mode == "apply":
         state_store.install()
     with db.transaction() as conn:
-        if mode == "check":
-            conn.execute("SET TRANSACTION READ ONLY")
+        if mode in {"check", "cleanup"}:
+            # Legacy writers must be stopped. Compare to one committed snapshot
+            # without blocking new database writers during slow disk scans.
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         else:
             conn.execute("LOCK TABLE manifests,package_metadata,catalog_cache IN SHARE ROW EXCLUSIVE MODE")
         installed = bool(conn.execute("SELECT to_regclass('manifests')").fetchone()[0])
