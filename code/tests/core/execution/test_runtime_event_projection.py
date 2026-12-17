@@ -555,15 +555,26 @@ def test_activity_trace_drops_raw_token_snapshots(
     assert "tokenUsage" not in path.read_text(encoding="utf-8")
 
 
-def test_activity_trace_has_a_hard_size_limit_contracts(monkeypatch, tmp_path, subtests, isolated_portal_case):
-    """活动记录文件不超过大小上限，过期记录可按时间预算分批清理"""
-    with subtests.test(contract='test_activity_trace_has_a_hard_size_limit'), isolated_portal_case() as case_path:
-        with monkeypatch.context() as monkeypatch:
-            tmp_path = case_path
-            path = tmp_path / f'execution-{'8' * 24}.jsonl'
-            monkeypatch.setattr(event_projection, 'MAX_ACTIVITY_TRACE_BYTES', 400)
-            event_projection.append_execution_activity(path, [{'created_at': f'2026-07-31T08:00:{index:02d}Z', 'type': 'service_completed', 'details': {}} for index in range(10)])
-            assert path.stat().st_size <= 400
+def test_long_execution_keeps_appending_activity(tmp_path):
+    """旧文件只剩九字节达到原上限时，仍保留新活动并去重。"""
+    path = tmp_path / "activity.jsonl"
+    with path.open("wb") as stream:
+        line = b'{"sequence":1}'.ljust(65535) + b'\n'
+        for _ in range(511):
+            stream.write(line)
+        stream.write(line[:-10] + b'\n')
+    offset = path.stat().st_size
+    assert offset == 32 * 1024 * 1024 - 9
+    events = [dict(type="service_completed", sequence=n, details={}) for n in (2, 3)]
+    assert event_projection.append_execution_activity(path, events) == 2
+    assert event_projection.append_execution_activity(path, events) == 0
+    with path.open("rb") as stream:
+        stream.seek(offset)
+        assert [json.loads(row)["sequence"] for row in stream] == [2, 3]
+
+
+def test_activity_trace_pruning_contracts(monkeypatch, tmp_path, subtests, isolated_portal_case):
+    """过期记录可按时间预算分批清理。"""
     with subtests.test(contract='test_expired_activity_traces_are_pruned'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             tmp_path = case_path

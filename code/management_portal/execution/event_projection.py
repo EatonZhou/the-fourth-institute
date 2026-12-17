@@ -31,7 +31,6 @@ from .runtime_details import EventContext, RuntimeDetails, activity_identity, ma
 
 
 DEFAULT_RUNTIME_DETAIL_LIMIT = 14
-MAX_ACTIVITY_TRACE_BYTES = 32 * 1024 * 1024
 ACTIVITY_TRACE_TTL_SECONDS = 30 * 24 * 60 * 60
 from .activity_path import EXECUTION_ID as _EXECUTION_ID, execution_activity_path
 _RUNNING_STATUSES = frozenset({"running", "in_progress", "inprogress"})
@@ -584,18 +583,13 @@ def append_execution_activity(
                 _, last_sequence, existing_identities = cached
             else:
                 last_sequence, existing_identities = _written_activity(stream)
-            stream.seek(0, 2)
-            size = stream.tell()
             batch_start_sequence = last_sequence
             for sequence, identity, record in records:
                 if sequence and sequence <= batch_start_sequence:
                     continue
                 if identity is not None and identity in existing_identities:
                     continue
-                if size + len(record) > MAX_ACTIVITY_TRACE_BYTES:
-                    break
                 stream.write(record)
-                size += len(record)
                 written += 1
                 last_sequence = max(last_sequence, sequence)
                 if identity is not None:
