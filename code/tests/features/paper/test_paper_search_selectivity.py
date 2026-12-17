@@ -41,9 +41,9 @@ def test_structured_search_avoids_rejected_document_reads(tmp_path, monkeypatch)
     monkeypatch.setattr(paper_search, 'get_resource_service', lambda: store)
     monkeypatch.setattr(paper_store, 'ALLOWED_FILE_ROOTS', (tmp_path,))
     monkeypatch.setattr(paper_library.paper_favorites, 'favorite_ids', lambda actor: [])
-    def forbidden(*a, **k): raise AssertionError('unexpected manifest/map scan')
+    def forbidden(*a, **k): raise AssertionError('unexpected manifest or directory scan')
     monkeypatch.setattr(paper_store.PaperStore, 'manifest_paths', forbidden)
-    monkeypatch.setattr(paper_store.PaperStore, 'manifest_map', forbidden)
+    monkeypatch.setattr(paper_store.metadata, 'directories', forbidden)
     reads = []
     original_preview = paper_search._read_text_preview
     def preview(path, limit):
