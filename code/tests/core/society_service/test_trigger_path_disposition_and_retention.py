@@ -137,6 +137,6 @@ def test_finished_trace_survives_work_cleanup(primitive_store):
     event = {"id": "event_retained", "type": "manual.triggered", "occurred_at": "2026-10-16T02:00:00Z"}
     path = trigger_paths.begin_event(lineage_id, SOURCE, event, cause_kind="instruction", cause_id="inst_retained")
     trigger_paths.event_settled(path, SOURCE, event["id"])
-    with get_lineage_data_store().database.read() as connection:
+    with get_lineage_data_store().database.transaction() as connection:
         assert storage.work_in(connection, path) is None
         assert storage.read(connection, path)["status"] == "completed"

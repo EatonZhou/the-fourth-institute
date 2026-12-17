@@ -31,12 +31,10 @@ def recovery(tmp_path, monkeypatch, request):
                                   activation_key=MESSAGE, input_message_id=MESSAGE, created_at=AT)
     trigger_paths.event_settled(path, SOURCE, event["id"])
     notices, routing_failures = [], []
-    source = {}
-    monkeypatch.setattr(lineage_program_runtime, "read_runtime", lambda _: {"event_sources": {SOURCE: source}})
     monkeypatch.setattr(lineage_failure_notifications, "notify", lambda *a, **kw: notices.append((a, kw)))
     monkeypatch.setattr(family_recovery, "routing_failed", lambda *a, **kw: routing_failures.append((a, kw)))
     monkeypatch.setattr(trigger_paths, "now", lambda: TODAY)
-    return SimpleNamespace(path=path, step=step, notices=notices, source=source, routing_failures=routing_failures)
+    return SimpleNamespace(path=path, step=step, notices=notices, routing_failures=routing_failures)
 
 
 @pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
@@ -60,13 +58,18 @@ def test_input_receipt_settles_without_execution_history(recovery, status):
 
 def test_paused_event_reconciliation_retains_failure_without_notifications(recovery):
     """事件源暂停期间收尾的失败保留在路径上，不发通知也不路由失败事件"""
-    recovery.source.update(paused=True, paused_at="2026-10-11T00:00:00Z")
+    with lineage_program_runtime._runtime_transaction(LINEAGE) as runtime:
+        runtime["event_sources"].setdefault(SOURCE, {"consumed_cursors": []}).update(
+            paused=True, paused_at="2026-10-11T00:00:00Z")
     resident_conversation_stream.get_repository().set_input_state(
         RESIDENT, MESSAGE, "failed", updated_at=FINISHED, error={"message": "old failure"})
     assert trigger_paths.get(LINEAGE, recovery.path)["status"] == "failed"
     assert recovery.notices == recovery.routing_failures == []
-    assert recovery.source["paused"] is True
-    recovery.source["paused"] = False
+    with lineage_program_runtime._runtime_transaction(LINEAGE) as runtime:
+        source = runtime["event_sources"][SOURCE]
+        assert source["paused"] is True
+        source.pop("paused")
+        source.pop("paused_at")
     trigger_paths.event_settled(recovery.path, SOURCE, "event-one")
     assert recovery.notices == recovery.routing_failures == []
 
