@@ -468,7 +468,7 @@
   border-radius: 0 0 9px 9px;
   background: var(--panel);
   transform: translateX(-50%);
-  clip-path: inset(0 0 calc(100% - 3px) 0);
+  clip-path: inset(0 0 calc(100% - var(--portal-workbench-single-tab-peek, 3px)) 0);
   opacity: var(--portal-workbench-single-tab-opacity);
   box-shadow: var(--portal-workbench-single-tab-shadow);
   transition: opacity 120ms ease, box-shadow 150ms ease;

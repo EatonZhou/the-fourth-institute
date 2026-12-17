@@ -198,6 +198,11 @@ export default (function (global) {
         if (localY <= 16) reveal();
         else if (localY > 34) conceal();
       }, true);
+      // Entering an embedded document ends pointermove in the parent without
+      // leaving the stack. Release the overlay before the frame takes over.
+      stackElement.addEventListener("pointerover", event => {
+        if (event.target instanceof HTMLIFrameElement) conceal();
+      });
       stackElement.addEventListener("pointerleave", conceal);
       tabs.addEventListener("focusin", reveal);
       tabs.addEventListener("focusout", () => requestAnimationFrame(() => {

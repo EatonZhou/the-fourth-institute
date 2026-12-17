@@ -8,7 +8,7 @@ const out=process.env.TAB_POINTER_EVIDENCE;fs.mkdirSync(out,{recursive:true});
 (async()=>{
   const browser=await chromium.launch({headless:true});const observations=[];
   try{
-    for(const width of [1440,1000]){
+    for(const {width,glass} of [{width:1440},{width:1000},{width:1024,glass:true}]){
       const page=await browser.newPage({viewport:{width,height:900}}),errors=[],requests=[];
       page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(r.url()));
       await page.setContent('<!doctype html><body class="portalBoardShell"><header class="portalSiteHeader"><div class="portalNavShell"><div class="portalNavTop"><div class="portalNavMain">Portal</div><div class="portalUser">Fixture</div></div></div></header><main id="root" style="height:800px"></main></body>');
@@ -30,6 +30,16 @@ const out=process.env.TAB_POINTER_EVIDENCE;fs.mkdirSync(out,{recursive:true});
         },true);
       });
       const stack=page.locator('.portalWorkbenchStack').first();
+      if(glass){
+        await page.addScriptTag({path:path.join(STATIC,'portal_theme.js')});
+        await stack.evaluate(el=>{
+          PortalTheme.setMode('liquid-glass');
+          const frame=document.createElement('iframe');
+          frame.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0';
+          el.querySelector('.portalWorkbenchStackBody').append(frame);
+        });
+        await stack.locator('.portalWorkbenchTabs[data-lg-track]').waitFor();
+      }
       const close=page.locator('.portalWorkbenchTabSlot:has([data-portal-workbench-tab="dynamic-chat"]) > .portalWorkbenchTabClose');
       // Read only: capture the center hit without moving focus or revealing tabs.
       const sample=()=>stack.evaluate(el=>{
@@ -52,10 +62,32 @@ const out=process.env.TAB_POINTER_EVIDENCE;fs.mkdirSync(out,{recursive:true});
       fs.writeFileSync(path.join(out,'geometry.json'),JSON.stringify(observations,null,2));
       await page.screenshot({path:path.join(out,`revealed-${width}.png`)});
       assert.equal(revealed.closeHit,true,JSON.stringify(revealed));
+      if(glass){
+        const bar=stack.locator('.portalWorkbenchTabs');
+        const radii=await bar.evaluate(el=>{
+          const style=getComputedStyle(el);
+          return [style.borderTopLeftRadius,style.borderBottomLeftRadius,getComputedStyle(el,'::before').borderRadius].map(parseFloat);
+        });
+        assert.ok(revealed.tabs.top>bounds.y+1 && revealed.tabs.bottom<=bounds.y+29);
+        assert.ok(radii[0]===radii[1] && radii[0]===radii[2]+2 && radii[2]>0,'concentric glass corners');
+        const x=bounds.x+bounds.width/2;
+        await page.mouse.move(x,revealed.tabs.y+12,{steps:16});
+        assert.ok((await sample()).closeHit,'the gap stays traversable over a frame');
+        await page.mouse.move(x,revealed.tabs.bottom+30);
+        assert.ok(!(await sample()).closeHit,'entering the projection retracts the strip');
+        await page.mouse.move(x,bounds.y+2);
+        assert.ok((await sample()).closeHit);
+      }
       // Actual mouse coordinates, no focus, force, DOM click or locator action.
       await page.mouse.click(revealed.close.x+revealed.close.width/2,revealed.close.y+revealed.close.height/2);
       await close.waitFor({state:'detached'});
       assert.equal(await page.locator('[data-portal-workbench-tab="chat"]').count(),1);
+      if(glass){
+        await page.mouse.move(width/2,400);
+        await page.mouse.move(bounds.x+bounds.width/2,bounds.y+2);
+        assert.equal(await stack.locator('.portalWorkbenchTabs').evaluate(el=>getComputedStyle(el).clipPath),'none',
+          'the remaining tab can still be revealed over a frame');
+      }
       observations.at(-1).events=await page.evaluate(()=>pointerLog);
       assert(observations.at(-1).events.some(e=>e.type==='click'&&e.trusted),'real pointer click');
       assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
