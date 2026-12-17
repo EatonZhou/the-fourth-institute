@@ -183,15 +183,18 @@ def test_component_views_read_shared_fire_runtime_once_and_keep_fields(monkeypat
     states = {rid: {'fire_count': index, 'paused': index == 0,
                     'next_scheduled_at': '2026-10-09T14:00:00Z'}
               for index, rid in enumerate(sources)}
-    read_runtime = Mock(return_value={'event_sources': states})
+    read_sources = Mock(side_effect=lambda lineage_id, keys: {key: states[key] for key in keys})
     leader = 'resident_aaaaaaaaaaaa'
     monkeypatch.setattr(lineage_aggregate, 'read_lineage', lambda rid, **kwargs: {
         'lineage_id': rid, 'leader_resident_id': leader, 'nodes': [{'id': leader}]})
     monkeypatch.setattr(component_runtime, '_compiled_program', lambda lineage: {'event_sources': sources, 'loops': {}})
-    monkeypatch.setattr(lineage_program_runtime, 'read_runtime', read_runtime)
+    monkeypatch.setattr(lineage_program_runtime, 'read_event_sources', read_sources)
     selected = 'event_source_000' if single else ''
     result = component_runtime.views(LINEAGE, 'caller', component_id=selected)
-    read_runtime.assert_called_once_with(LINEAGE)
+    read_sources.assert_called_once()
+    lineage_id, requested = read_sources.call_args.args
+    assert lineage_id == LINEAGE
+    assert set(requested) == ({selected} if single else set(sources))
     assert len(result) == (1 if single else 75)
     first = result[0]
     assert (first['component_id'], first['kind'], first['title'], first['event_type']) == (
