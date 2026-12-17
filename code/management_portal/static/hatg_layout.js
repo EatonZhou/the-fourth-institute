@@ -265,19 +265,34 @@ export const PortalHatgLayout = (() => {
     }
 
     function readableAutoLayoutOptions(items = [], density = "comfortable") {
-      const measured = state.graphController?.getNodeSizes?.() || {};
-      // Titles and runtime labels wrap. The layout engine uses uniform cells,
-      // so each cell must accommodate the largest card actually being arranged.
+      const canvas = $id("hatgCanvas");
       const metrics = { ...AUTO_LAYOUT_METRICS.agent };
-      items.forEach(item => {
-        const size = measured[item.id];
-        if (size?.width > 0) metrics.width = Math.max(metrics.width, size.width / 100 * HATG_WORLD_SIZE.width);
-        if (size?.height > 0) metrics.height = Math.max(metrics.height, size.height / 100 * HATG_WORLD_SIZE.height);
-      });
+      const measureCards = () => {
+        const measured = state.graphController?.getNodeSizes?.() || {};
+        for (const item of items) {
+          const size = measured[item.id];
+          if (size?.width > 0) metrics.width = Math.max(metrics.width, size.width / 100 * HATG_WORLD_SIZE.width);
+          if (size?.height > 0) metrics.height = Math.max(metrics.height, size.height / 100 * HATG_WORLD_SIZE.height);
+        }
+      };
+      measureCards();
+      // Fitting the arranged graph can restore labels hidden in overview.
+      // Reserve space for both the current cards and their full operating size.
+      const { semanticZoom, lod } = canvas?.dataset || {};
+      if (semanticZoom && lod && (semanticZoom !== "operate" || lod !== "detail")) {
+        try {
+          canvas.dataset.semanticZoom = "operate";
+          canvas.dataset.lod = "detail";
+          measureCards();
+        } finally {
+          canvas.dataset.semanticZoom = semanticZoom;
+          canvas.dataset.lod = lod;
+        }
+      }
       const compact = density === "compact";
       const horizontalPitch = metrics.width + (compact ? 32 : metrics.columnGap);
       const verticalPitch = metrics.height + (compact ? 12 : metrics.rowGap);
-      const viewport = $id("hatgCanvas")?.getBoundingClientRect();
+      const viewport = canvas?.getBoundingClientRect();
       return {
         horizontalGap: Math.round(horizontalPitch / HATG_WORLD_SIZE.width * 10000) / 100,
         verticalGap: Math.round(verticalPitch / HATG_WORLD_SIZE.height * 10000) / 100,
