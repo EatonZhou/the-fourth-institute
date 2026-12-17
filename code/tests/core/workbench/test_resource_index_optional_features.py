@@ -120,10 +120,10 @@ def test_paper_code_change_rebuilds_unchanged_sources(adapter_name, tmp_path, mo
     package.mkdir(parents=True)
     paper_id = "paper_0123456789ab"
     review_id = "review_0123456789ab"
-    (package / "manifest.json").write_text(json.dumps({
+    paper_store.metadata.save_manifest(papers.root, package, {
         "paper_id": paper_id, "paper_key": paper_id, "title": "Original",
         "source": {"created_at": 100, "updated_at": 200}, "files": {}, "relations": {},
-    }))
+    }, create=True)
     reviews = package / "reviews"
     reviews.mkdir()
     (reviews / (review_id + ".md")).write_text(
@@ -183,13 +183,12 @@ def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kin
     for index in (1, 2):
         package = papers.items_root / "2026" / f"example-{index}"
         package.mkdir(parents=True)
-        manifest = package / "manifest.json"
-        manifests.append(manifest)
+        manifests.append(package)
         paper_id = f"paper_{index:012d}"
-        manifest.write_text(json.dumps({
+        paper_store.metadata.save_manifest(papers.root, package, {
             "paper_id": paper_id, "paper_key": paper_id, "title": f"Paper {index}",
             "source": {"created_at": 100, "updated_at": 200}, "files": {}, "relations": {},
-        }), encoding="utf-8")
+        }, create=True)
     monkeypatch.setattr(paper_store, "PAPER_STORE", papers)
     monkeypatch.setattr(refresh, "SOURCE_CHANGE_MARGIN_SECONDS", 0.0)
     types = (paper_index.PaperManifestAdapter, resource_index_knowledge.ProjectKnowledgeAdapter,
@@ -217,9 +216,9 @@ def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kin
         layer.stop()
 
     if saved_kind == "offline-edit":
-        changed = json.loads(manifests[0].read_text())
+        changed = papers.read_manifest(manifests[0])
         changed["title"] = "Offline revision"
-        manifests[0].write_text(json.dumps(changed))
+        paper_store.metadata.save_manifest(papers.root, manifests[0], changed)
     for index, module in enumerate((knowledge_source, skill_backend)):
         parser = tmp_path / f"parser-{index}.py"
         parser.write_text("# code changed between deployments\n")
