@@ -68,6 +68,10 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     kernel_for = routing.kernel_for
     monkeypatch.setattr(routing, 'kernel_for', lambda owner, **options:
                         web_kernel if owner == 'web' else kernel_for(owner, **options))
+    # Reader endpoints capture their PaperStore when the Web routes are assembled.
+    # Bind them after installing this test’s isolated library, as on startup.
+    from management_portal.web import serve_management_portal as shell
+    monkeypatch.setattr(shell, "_PORTAL_HTTP_ROUTES", shell.RouteDispatcher(shell._portal_route_definitions()))
     app=Starlette(routes=[Route('/',root),Route('/api/tools/execute',asgi.tools_api,methods=['POST']),Route('/api/instructions/execute',asgi.instruction_execute,methods=['POST']),Route('/{path:path}',asgi.portal_http,methods=['GET','POST'])])
     # Browser transport is forwarded verbatim to the real ASGI endpoints in this
     # process. No prepare/instruction response is intercepted or synthesized.
