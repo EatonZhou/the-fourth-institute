@@ -181,15 +181,8 @@ function renderAgentStatus(data) {
   refreshAccountQuotaWindows();
   }
 
-function activeAgentStatusNeedsRetry() {
-  return activeAgentStatus?.ready === false
-    || activeAgentStatus?.refreshing === true
-    || Boolean(activeAgentStatus?.error)
-    || activeAgentStatus?.status === "loading";
-}
-
-function activeAgentStatusNextDelay(_data, error) {
-  if (error || _data?.error) {
+function activeAgentStatusNextDelay(data, error) {
+  if (error || data?.error) {
     const delay = Math.min(
       ACTIVE_AGENT_STATUS_RETRY_BASE_MS * (2 ** activeAgentStatusRetryAttempt),
       ACTIVE_AGENT_STATUS_RETRY_MAX_MS,
@@ -198,10 +191,13 @@ function activeAgentStatusNextDelay(_data, error) {
     return delay;
   }
   activeAgentStatusRetryAttempt = 0;
-  const firstColdRead = !awaitingFirstActivitySnapshot && _data?.ready === false;
-  awaitingFirstActivitySnapshot = _data?.ready === false;
+  const firstColdRead = !awaitingFirstActivitySnapshot && data?.ready === false;
+  awaitingFirstActivitySnapshot = data?.ready === false;
   if (firstColdRead) return 150;
-  return activeAgentStatusNeedsRetry() ? ACTIVE_AGENT_STATUS_LOADING_RETRY_MS : null;
+  // A pending read can leave the displayed snapshot intact. Retry based on
+  // that read, independently of the snapshot currently on screen.
+  return data?.ready === false || data?.refreshing || data?.status === "loading"
+    ? ACTIVE_AGENT_STATUS_LOADING_RETRY_MS : null;
 }
 
 function activeRunboardHtml(active) {
@@ -222,8 +218,11 @@ function activeRunboardHtml(active) {
 }
 
 function renderActiveAgentStatus(active) {
+  // A cold response contains no activity data. Keep the current icons and
+  // their subscriptions until the next snapshot, including a ready empty one.
+  if (active?.status === "loading" && activeAgentStatus?.ready === true) return;
   activeAgentStatus = active || {};
-  if (!agentStatusData || activeAgentStatus.status === "loading") {
+  if (!agentStatusData) {
     renderAgentStatus(agentStatusData);
     return;
   }

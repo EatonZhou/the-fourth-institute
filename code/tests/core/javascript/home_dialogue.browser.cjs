@@ -132,6 +132,8 @@ async function checkStoredWorkbench(page, errors) {
     if (process.argv.includes('--status-visibility')) {
       let loading = true;
       const calls = {accounts:0, activity:0, scheduled:0, states:0};
+      let coldReads = null, publishEmpty;
+      const emptyReady = new Promise(resolve => { publishEmpty = resolve; });
       await page.addInitScript(() => {
         window.EventSource = class extends EventTarget { close() {} };
       });
@@ -145,6 +147,10 @@ async function checkStoredWorkbench(page, errors) {
           GetScheduledTriggerOverview:'scheduled'}[instruction];
         if (!owner) return route.continue();
         calls[owner]++;
+        if (owner === 'activity' && coldReads !== null) {
+          const result = coldReads-- > 0 ? {status:'loading', ready:false, refreshing:true} : await emptyReady;
+          return route.fulfill({json:{schema:'tfi.hatg-instruction-result.v2', status:'committed', result}});
+        }
         const pending = owner !== 'scheduled' && loading;
         const result = {status:pending ? 'loading' : 'ok', ready:!pending, refreshing:pending,
           accounts:[], items:[], loaded:true};
@@ -189,6 +195,23 @@ async function checkStoredWorkbench(page, errors) {
       await toggle('agent-status',true);
       await page.waitForTimeout(500);
       for (const key of Object.keys(calls)) assert.equal(calls[key],collapsed[key]+1,`restore ${key} once`);
+      // A view that is already displaying activity can receive several cold
+      // responses when the server invalidates the overview during a rebuild.
+      const resident = page.locator('[data-agent-status-runboard] [data-agent-status-resident="resident_000000000009"]');
+      await resident.waitFor({state:'attached'});
+      const initialIcon = await resident.elementHandle();
+      coldReads = 2;
+      const nextSnapshot = page.waitForRequest(request =>
+        request.url().endsWith('/api/instructions/execute') && request.method() === 'POST' &&
+        request.postDataJSON().instruction === 'GetActiveAgentOverview' && coldReads === 0);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:change', {
+        detail:{domains:['projection'], projection_changes:{'active-agents':{snapshot:['change']}}}
+      })));
+      await nextSnapshot;
+      assert.equal(await initialIcon.evaluate(icon=>icon.isConnected), true, 'cold reads must keep the existing activity icon');
+      assert.equal(await page.locator('[data-agent-status-runboard] .agent-status-muted').count(), 0);
+      publishEmpty({status:'ok', ready:true, running:0, running_runs:[]});
+      await resident.waitFor({state:'detached'});
       assert.deepEqual(errors,[]);
       console.log('Account and scheduled panels stop hidden reads and recover on reveal',calls);
       return;
