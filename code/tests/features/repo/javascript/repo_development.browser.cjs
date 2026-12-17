@@ -77,7 +77,9 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
         if (!window.allowSend || name !== 'PrepareKnowledgeChat') throw new Error('Unexpected chat preparation');
         return { resident_id: 'resident_fixture' };
       };
+      window.navigationReads = [];
       const readRepo=async (name, {path:file})=>{
+          if (['ListRepoTree', 'SearchRepoFiles', 'GetRepoWorkspace'].includes(name)) navigationReads.push(name);
           if (name === 'ReadRepoFile') { if (!files[file]) throw new Error('Missing file'); return {...files[file]}; }
           if (name === 'ListRepoTree') return {id:'repo_123456789abc',path:'',entries:Object.values(files).map(f=>({name:f.path,path:f.path,kind:'file'}))};
           if (name === 'SearchRepoFiles') return {results:Object.values(files).map(f=>({path:f.path,name:f.path}))};
@@ -102,10 +104,22 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
         capabilities:{git:true,write_files:true,search_files:true},status:{changes:[{path:'main.js',status:' M',worktree:'M'}]}};
       window.options={root:document.getElementById('host'),repoId:overview.id,overview,runInstruction,writeInstruction,readRepo,writeRepo,
         onError:e=>notices.push(e.message||String(e)),renderMarkdown:(content,path)=>MD.render(content,{basePath:path,repoId:overview.id})};
+      options.root.hidden = true;
       window.session=PortalRepoDevelopment.mount(options);
     });
+    assert.deepEqual(await page.evaluate(() => [navigationReads, chatCalls]), [[], []], 'hidden mount waits for presentation');
+    await page.evaluate(() => { options.root.hidden = false; });
+    await page.waitForFunction(() => chatCalls.some(call => call.name === 'GetKnowledgeChat'));
     await page.evaluate(()=>session.openFile('main.js'));
     await page.waitForSelector('.monaco-editor');
+    assert.deepEqual(await page.evaluate(async () => {
+      const panel = id => session.workbench.getPanel(id);
+      await panel('search').restore({query:'main'});
+      await panel('git').restore({scrollTop:42});
+      await session.refresh();
+      return [navigationReads.includes('ListRepoTree'), navigationReads.filter(name => name !== 'ListRepoTree'),
+        panel('git').snapshot().scrollTop, panel('search').snapshot().query];
+    }), [true, [], 42, 'main'], 'inactive navigation tabs restore state without fetching');
     const rail = await page.locator('.repoDevelopmentTools').boundingBox();
     const workbench = await page.locator('.repoDevelopmentWorkbench').boundingBox();
     assert.ok(rail.width <= 60 && rail.x + rail.width <= workbench.x + 1, 'tools form a narrow left activity rail');
@@ -137,6 +151,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
     assert.ok(Math.abs((await sidebar.boundingBox()).width - narrowed.width) < 2, 'restore retains the dragged width');
     assert.equal(await page.evaluate(() => editors[0].hasTextFocus()), true, 'editor focus survives both toggles');
     await page.locator('[data-activity-view="search"]').click();
+    assert.equal(await page.evaluate(() => navigationReads.filter(name => name === 'SearchRepoFiles').length), 1);
     const search = page.locator('.repositorySearchForm input');
     await search.fill('main');
     await page.keyboard.press('Control+b');
@@ -157,8 +172,17 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
     await page.locator('[data-activity-view="files"]').click();
     await page.locator('[data-activity-view="files"]').click();
     assert.equal(await sidebar.isVisible(), false, 'active navigation icon also hides the sidebar');
+    const [before, treeReads] = await page.evaluate(async () => {
+      const count = () => navigationReads.filter(name => name === 'ListRepoTree').length;
+      const initial = count();
+      await session.refresh();
+      await session.refresh();
+      return [initial, count()];
+    });
+    assert.equal(treeReads, before, 'collapsed tree defers refresh');
     await page.locator('[data-activity-view="files"]').click();
     assert.equal(await sidebar.isVisible(), true, 'activity rail restores navigation');
+    assert.equal(await page.evaluate(() => navigationReads.filter(name => name === 'ListRepoTree').length), treeReads + 1);
     if (process.env.REPO_SIDEBAR_EVIDENCE) {
       fs.mkdirSync(process.env.REPO_SIDEBAR_EVIDENCE, {recursive: true});
       await page.screenshot({path: path.join(process.env.REPO_SIDEBAR_EVIDENCE, 'narrow-sidebar.png')});
@@ -251,8 +275,10 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
     await page.evaluate(()=>retained.showDiff('main.js'));
     await page.locator('[data-source-action="use-disk"]').click();
     assert.equal(await page.evaluate(()=>session.hasDirty()),false);
+    assert.equal(await page.evaluate(() => navigationReads.includes('GetRepoWorkspace')), false, 'saving never loads a hidden Git panel');
     await page.locator('[data-activity-view="git"]').click();
     await page.locator('[data-repository-diff="main.js"]').click();
+    assert.equal(await page.evaluate(() => navigationReads.filter(name => name === 'GetRepoWorkspace').length), 1);
     await page.waitForSelector('.portalSourceEditorComparison');
     assert.match(await page.locator('.portalSourceEditorComparison').innerText(),/main.js/);
     await page.locator('[data-source-action="close-diff"]').click();

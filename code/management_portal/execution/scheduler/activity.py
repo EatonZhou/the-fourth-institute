@@ -6,14 +6,13 @@ from typing import Any
 from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
-from ..event_projection import DEFAULT_RUNTIME_DETAIL_LIMIT, activity_window, last_runtime_details, project_events
+from ..runtime_details import DEFAULT_RUNTIME_DETAIL_LIMIT, activity_window, last_runtime_details
 from .rows import compact_json
 
 
-def project_activity(connection: Any, event: dict[str, Any]) -> bool:
+def store_activity(connection: Any, projection: dict[str, Any]) -> bool:
     """The caller holds the execution claim until event and projection commit together."""
-    execution_id = event["execution_id"]
-    projection = project_events([event], execution_id)
+    execution_id = projection["execution_id"]
     changed = False
     for output in projection["outputs"]:
         inserted = connection.execute(

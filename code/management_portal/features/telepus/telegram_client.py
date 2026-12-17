@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import tempfile
@@ -11,8 +12,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-
-from .runtime import setting
+from management_common.clock import utc_now_iso
+from .configuration import SetupError, setting
 from . import configuration as config
 
 
@@ -352,3 +353,26 @@ class TelegramClient:
         if not isinstance(payload, dict) or not payload.get("ok"):
             raise RuntimeError(f"telegram {method} returned non-ok response: {str(payload).replace(self.token, "[redacted]")[:1000]}")
         return payload
+
+
+def verify(value):
+    if not value:
+        raise SetupError('请先保存 Telegram Bot Token')
+    number = config.bot_number(value)
+    client = TelegramClient(value, timeout_seconds=8, upload_interface='')
+    try:
+        bot = client.get_me()['result']
+        if (bot.get('is_bot') is not True or bot.get('id') != number
+                or not re.fullmatch(r'[a-zA-Z0-9_]{5,32}', bot.get('username', ''))):
+            raise SetupError('Bot 身份与凭据不符，请检查 Token')
+        if client.get_webhook_info()['result']['url']:
+            raise SetupError('已有 Webhook，请先在原服务处理。本站未删除 Webhook')
+    except SetupError:
+        raise
+    except Exception as exc:
+        if any(code in str(exc) for code in ('HTTP 401', 'HTTP 404')):
+            raise SetupError('Token 无效，请从 BotFather 重新复制') from None
+        raise SetupError('无法验证 Bot，请检查 Telegram 网络连接后重试') from None
+    return dict(bot_id=number, username=bot['username'], checked=utc_now_iso(),
+                reads_all=bot.get('can_read_all_group_messages') is True,
+                can_join=bot.get('can_join_groups', True))

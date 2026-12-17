@@ -1,5 +1,4 @@
 """Public Telegram questions use the existing poller, never a private chat binding."""
-import hashlib
 import json
 import re
 
@@ -8,33 +7,12 @@ from management_common.tasks.attempts import TaskFailure, TaskRetry, current_att
 from . import group_support as support
 from . import telegram_room
 from . import outbound_tasks as outbound
-from .portal_client import PortalClient, RESIDENT_ID_RE
+from .portal_client import PortalClient
 from .router_store import RouterStore
-from .runtime import setting
+from .group_support import digest, policy, route_key
 from .telegram_client import TelegramClient
 
 KIND = outbound.TELEGRAM_SUPPORT
-
-
-def policy(chat_id):
-    config = setting("telegram_group_support")
-    if (type(chat_id) is not int or chat_id >= 0 or not isinstance(config, dict)
-            or not isinstance(config.get("group_ids"), list)
-            or not any(type(i) is int and i == chat_id for i in config["group_ids"])):
-        return None
-    local = config.get("policies", {}).get(str(chat_id))
-    if local is not None:
-        config = {**config, "resident": "", "settings_revision": "", **local}
-    if (not RESIDENT_ID_RE.fullmatch(str(config.get("bridge", "")))
-            or not re.fullmatch(r"[a-zA-Z0-9_]{5,32}", str(config.get("username", "")))
-            or type(config.get("bot_id")) is not int or config["bot_id"] <= 0):
-        return None
-    if (not RESIDENT_ID_RE.fullmatch(str(config.get("resident", "")))
-            or config["bridge"] == config.get("resident") or not config.get("settings_revision")):
-        if not config.get("chatrooms", {}).get(str(chat_id)):
-            return None
-        return dict(config, resident="", settings_revision="")
-    return config
 
 
 def mention(message, username):
@@ -48,15 +26,6 @@ def mention(message, username):
         if data[start:end].lower() == ("@" + username.lower()).encode("utf-16-le"):
             return (data[:start] + data[end:]).decode("utf-16-le").strip()
     return None
-
-
-def digest(*parts):
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:32]
-
-
-def route_key(cfg, chat):
-    base = digest(cfg["bot_id"], chat, cfg["resident"], cfg["bridge"], cfg["settings_revision"])
-    return digest(base, cfg["binding_key"]) if cfg.get("binding_key") else base
 
 
 def speaker_key(cfg, chat, user_id):
@@ -86,14 +55,14 @@ def accept(store, update_id, message, *, dry_run):
                 ("via_bot", "sender_chat", "forward_origin", "forward_date", "external_reply"))):
         return ignored
     topic = message.get("message_thread_id") if message.get("is_topic_message") else None
-    room = telegram_room.binding(chat)
+    room = telegram_room.binding(chat, cfg)
     route = route_key(cfg, chat)
     who = speaker_key(cfg, chat, user["id"])
     if room and not dry_run:
         sender = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
         with store.transaction() as conn:
             telegram_room.archive(conn.raw, chat, room, message["message_id"], topic,
-                                  sender or user.get("username") or "群成员", text, speaker=who[:12])
+                                  sender or user.get("username") or "群成员", text, cfg=cfg, speaker=who[:12])
     if not cfg["resident"] or (str(chat) in cfg.get("policies", {}) and not room):
         return ignored
     parent = message.get("reply_to_message") or {}
@@ -161,7 +130,7 @@ def advance(store, job, client, portal):
     chat = payload["chat_id"]
     cfg = policy(chat)
     if (not cfg or job["subject"] != route_key(cfg, chat) or job["actor"] != cfg["bridge"]
-            or payload.get("room") != telegram_room.binding(chat)):
+            or payload.get("room") != telegram_room.binding(chat, cfg)):
         return TaskFailure("Support route disabled")
     if cfg.get("authorized"):
         from management_portal import permission_system
@@ -242,6 +211,7 @@ def advance(store, job, client, portal):
                                          for k in ("kind", "version", "environment", "steps", "actual")))
         receipt["input"] = mid
     with store.transaction() as conn:
-        if payload.get("room") and payload["room"] == telegram_room.binding(chat):
-            telegram_room.archive(conn.raw, chat, payload["room"], sent, payload["topic"], cfg.get("name") or "群聊值守", answer)
+        if payload.get("room") and policy(chat) == cfg:
+            telegram_room.archive(conn.raw, chat, payload["room"], sent, payload["topic"],
+                                  cfg.get("name") or "群聊值守", answer, cfg=cfg)
         outbound.transition(conn, job, state="succeeded", result=receipt)

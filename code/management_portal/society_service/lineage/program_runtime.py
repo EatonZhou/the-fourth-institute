@@ -17,7 +17,7 @@ from ..resident.input_constraints import fresh_text_constraints
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from management_common.clock import utc_now_iso
 from . import primitives as lineage_primitives; from .. import program_work_storage
@@ -444,6 +444,23 @@ def read_runtime(lineage_id: str) -> dict[str, Any]:
     with get_lineage_data_store().database.read_current() as connection:
         stored = program_work_storage.read(connection, clean_id)
         return {**empty_runtime(), **stored}
+
+
+def _selected(lineage_id: str, field: str, keys: Iterable[str] | None) -> dict[str, Any]:
+    clean_id = _item_id(lineage_id, field="lineage_id")
+    wanted = None if keys is None else [_item_id(key, field=field) for key in keys]
+    if wanted == []:
+        return {}
+    with get_lineage_data_store().database.read_current() as connection:
+        return program_work_storage.read(connection, clean_id, collection=field, keys=wanted).get(field, {})
+
+
+def read_event_sources(lineage_id: str, keys: Iterable[str]) -> dict[str, Any]:
+    return _selected(lineage_id, "event_sources", keys)
+
+
+def read_event_wires(lineage_id: str, keys: Iterable[str] | None = None) -> dict[str, Any]:
+    return _selected(lineage_id, "event_wires", keys)
 
 
 def _read_object(lineage_id: str, field: str, key: str) -> Any:

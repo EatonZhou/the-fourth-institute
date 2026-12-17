@@ -287,7 +287,7 @@ def prefetch_message_arrivals(
 
     if not sources:
         return {}
-    runtime_sources = lineage_program_runtime.read_runtime(lineage_id).get("event_sources") or {}
+    runtime_sources = lineage_program_runtime.read_event_sources(lineage_id, sources)
     repository = resident_conversation_stream.get_repository()
     result: dict[tuple[str, str], dict[str, Any]] = {}
     watched = [

@@ -9,6 +9,7 @@ import pytest
 
 from management_common.instance.manifest import load
 from management_common.operation.errors import OperationError
+from management_portal.features.telepus import telegram_client
 from management_portal.features.telepus.runtime import TelepusRuntime, COMPONENTS, WEIXIN_COMPONENTS
 from management_common import instance_services, tfi_release_platform_macos as macos
 from management_common.portal_service_control import ServiceControl
@@ -151,7 +152,7 @@ def test_channel_management(native, monkeypatch):
     import json
     runtime, manager, root, directory = native
     bot = Mock()
-    monkeypatch.setattr(setup, 'TelegramClient', lambda *a, **k: bot)
+    monkeypatch.setattr(telegram_client, 'TelegramClient', lambda *a, **k: bot)
     bot.get_webhook_info.return_value = {'result': {'url': ''}}
     def act(action, **fields):
         return setup.manage(load(root), dict(action=action, **fields), 'admin')
@@ -224,7 +225,7 @@ def test_rejected_identity_and_unreachable_group(native, monkeypatch):
     from unittest.mock import Mock
     runtime, manager, root, directory = native
     bot = Mock()
-    monkeypatch.setattr(setup, 'TelegramClient', lambda *a, **k: bot)
+    monkeypatch.setattr(telegram_client, 'TelegramClient', lambda *a, **k: bot)
     monkeypatch.setattr(group_setup, 'TelegramClient', lambda *a, **k: bot)
     secret = '123456:' + 'q' * 32
     instance = load(root)

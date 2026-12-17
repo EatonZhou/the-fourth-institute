@@ -285,6 +285,27 @@ class ReportStore(ReportReader):
                 writer.put(EXPLANATIONS, key, index)
         return self.metadata(record)
 
+    def _verified_asset(self, identifier, record, number, name):
+        expected = record["revisions"][str(number)]["assets"].get(name)
+        if not expected:
+            raise FileNotFoundError('该版本没有此资产')
+        path = self.directory(identifier) / str(number) / name
+        if path.is_symlink() or not path.is_file():
+            raise FileNotFoundError("汇报资产不存在或摘要不符")
+        content = path.read_bytes()
+        if hashlib.sha256(content).hexdigest() != expected:
+            raise FileNotFoundError("汇报资产不存在或摘要不符")
+        return path, content
+
+    def _revision_attachments(self, identifier, record, number, snapshot):
+        # get() authorized this revision. Copy exactly the bytes we verify.
+        # _append_revision rechecks the sources under the writer lock.
+        assets = {}
+        for item in snapshot.get('attachments', []):
+            name = item['filename']
+            assets[name] = self._verified_asset(identifier, record, number, name)[1]
+        return assets
+
     def attach(self, identifier, actor, expected_revision, address):
         """Explicitly import a readable PPT resource into a new report revision."""
         if not isinstance(address,str) or not address or address.startswith('/') or len(address)>2048:
@@ -307,8 +328,7 @@ class ReportStore(ReportReader):
         from management_portal.features.home_report.report import digest
         sha=hashlib.sha256(content).hexdigest()
         name=f'attachment-{len(snapshot.get("attachments",[]))+1}.pptx'
-        assets={item['filename']:self.file(identifier,old_number,item['filename'],actor)[0].read_bytes()
-                for item in snapshot.get('attachments',[])}
+        assets = self._revision_attachments(identifier, record, old_number, snapshot)
         assets[name]=content
         snapshot.setdefault('source_version',snapshot['version'])
         snapshot.setdefault('attachments',[]).append({'address':address,'filename':name,'sha256':sha,'imported_at':now()})
@@ -324,15 +344,14 @@ class ReportStore(ReportReader):
         return self.response(identifier, actor, record['revision'])
 
     def refresh(self, identifier, actor, expected_revision, *, quality_level=None, content=None):
-        record, _, previous = self.get(identifier, actor)
+        record, number, previous = self.get(identifier, actor)
         self.require_template(previous)
         self.authorize(actor, "UpdateResource", identifier)
         level = quality(quality_level if quality_level is not None else previous.get('quality'))
         attachments = None
         authoring_id = content.get('authoring_id') if isinstance(content,dict) else None
         if content is not None:
-            attachments = {item['filename']:self.file(identifier,record['revision'],item['filename'],actor)[0].read_bytes()
-                           for item in previous.get('attachments', [])}
+            attachments = self._revision_attachments(identifier, record, number, previous)
             snapshot = correction(previous, {key:value for key,value in content.items() if key!='authoring_id'})
             snapshot.pop('video_authoring',None)
             snapshot['quality'] = level
@@ -379,12 +398,7 @@ class ReportStore(ReportReader):
         for item in snapshot.get('attachments',[]):
             types[item['filename']]=types['slides.pptx']
         if name in types:
-            path = self.directory(identifier) / str(number) / name
-            expected = record["revisions"][str(number)]["assets"].get(name)
-            if not expected:
-                raise FileNotFoundError('该版本没有此资产')
-            if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-                raise FileNotFoundError("汇报资产不存在或摘要不符")
+            path, _ = self._verified_asset(identifier, record, number, name)
             return path, types[name]
         if name not in FILES:
             raise FileNotFoundError("汇报资产不存在")

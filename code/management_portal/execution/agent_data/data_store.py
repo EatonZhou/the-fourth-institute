@@ -154,8 +154,8 @@ class AgentDataStore:
 
     # Trace edits
 
-    def append_agent_segments(self, agent_id: str, segment_ids: Iterable[str], *, actor_ref: str) -> dict[str, Any]:
-        return self.trace_edits.append_agent_segments(agent_id, segment_ids, actor_ref=actor_ref)
+    def append_agent_segments(self, agent_id: str, segment_ids: Iterable[str], *, actor_ref: str) -> None:
+        self.trace_edits.append_agent_segments(agent_id, segment_ids, actor_ref=actor_ref)
 
     def transform_agent_segments(
         self, agent_id: str, source_ids: Sequence[str], *, segment_id: str,

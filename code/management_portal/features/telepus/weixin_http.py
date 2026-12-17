@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
-from .runtime import setting
+from .configuration import setting
 
 _CHUNK_BYTES = 64 * 1024
 

@@ -84,6 +84,30 @@ def test_notification_nats_connection_preserves_transport_options_contracts(monk
             assert closed == ["listener", "publisher"]
 
 
+def test_listener_disconnect_does_not_report_connected_during_replacement(monkeypatch):
+    """监听断线后重连期间不沿用旧连接的健康状态。"""
+    from unittest.mock import AsyncMock
+
+    listener = bus.NatsNotificationListener(NotificationHub())
+    first = AsyncMock()
+    first.is_connected = False
+    observed = []
+
+    async def reconnect():
+        if not observed:
+            observed.append(listener.health()["connected"])
+            return first
+        observed.append(listener.health()["connected"])
+        listener._stop.set()
+        return AsyncMock()
+
+    monkeypatch.setattr(listener, "_connect", reconnect)
+    asyncio.run(listener._run_async())
+    assert observed == [False, False]
+    assert listener.health()["connected"] is False
+    first.close_transport.assert_awaited_once()
+
+
 def test_publisher_closes_disconnected_client_before_replacement(monkeypatch, caplog):
     """通知发布端替换掉线连接前关闭旧连接，保留待发消息。"""
     from unittest.mock import AsyncMock, Mock

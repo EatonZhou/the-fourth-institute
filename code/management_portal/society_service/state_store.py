@@ -9,7 +9,7 @@ from .database import society_database
 from .family import relay_storage
 from .graph import path_storage as trigger_path_storage; from .family import chat_storage, storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
 from .resident import prepared_input_storage as resident_prepared_input_storage
-from . import blackboard_storage, workspace_dependencies
+from . import workspace_dependencies
 from .graph import graph_storage, duty_storage; from .lineage import metadata_storage as lineage_metadata_storage
 from .graph import delivery_storage as wire_delivery_storage
 from .lineage import release_snapshot as lineage_release_snapshot

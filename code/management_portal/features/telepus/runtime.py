@@ -1,4 +1,4 @@
-"""Telepus settings and instance-owned bridge lifecycle."""
+"""Telepus instance-owned bridge lifecycle."""
 from __future__ import annotations
 
 import subprocess
@@ -6,19 +6,9 @@ import time
 from typing import Any
 
 from management_common.operation.errors import OperationError
-from management_common.instance.manifest import current_instance, load
+from management_common.instance.manifest import load
 from management_common import instance_services
 from . import configuration as config
-
-
-def setting(name: str, default: Any = None) -> Any:
-    if name == 'telegram_group_support':
-        instance = current_instance()
-        state = config.snapshot(instance)
-        if state.get("telegram") is False:
-            return {}
-        return config.groups(instance, state)
-    return current_instance().site_settings().get('deployment', {}).get('telepus', {}).get(name, default)
 
 
 COMPONENTS = ('telepus-portal-refresh', 'telepus-telegram-router', 'telepus-weixin-router')
@@ -85,7 +75,7 @@ class TelepusRuntime:
         instance = load(self.root)
         with config.edit(instance) as state:
             if enabled and state.get('identity'):
-                from .setup import verify
+                from .telegram_client import verify
                 verify(config.token(instance, state))
             return self._change(state, enabled, COMPONENTS, ('telegram', 'weixin'))
 

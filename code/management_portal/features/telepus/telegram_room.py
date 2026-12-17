@@ -4,26 +4,22 @@ import re
 
 from management_common.tasks.attempts import TaskFailure, TaskRetry, current_attempt
 from . import outbound_tasks as outbound
-from .group_support import SENSITIVE
+from .group_support import SENSITIVE, digest, policy, route_key
 from .portal_client import PortalClient
-from .runtime import setting
+from .configuration import setting
 from .telegram_client import TelegramClient
 
 
-def binding(chat):
-    from .telegram_support import policy
-    cfg = policy(chat)
+def binding(chat, cfg):
     rooms = (cfg or {}).get("chatrooms", {})
     if isinstance(rooms, dict):
         room = rooms.get(str(chat))
         if (isinstance(room, str) and re.fullmatch("chatroom_[0-9a-f]{12}", room)
-                and list(rooms.values()).count(room) == 1):
+                and sum(value == room for value in rooms.values()) == 1):
             return room
 
 
-def route(chat, room):
-    from .telegram_support import policy, route_key, digest
-    cfg = policy(chat)
+def route(chat, room, cfg):
     if not cfg:
         return ""
     if cfg.get("binding_key"):
@@ -50,10 +46,9 @@ def external_source(room, author, text):
     match = re.fullmatch(r"(\x60{3,})\nTelegram(?P<modern>/v2)? (?P<group>-[0-9]{1,20}) · ([0-9]+) · ([^\n]*)\n(.+)\n\1", text, re.S)
     if not match:
         return None
-    from .telegram_support import policy
     chat = int(match["group"])
     cfg = policy(chat)
-    if not cfg or author != cfg["bridge"] or binding(chat) != room:
+    if not cfg or author != cfg["bridge"] or binding(chat, cfg) != room:
         return None
     head = match[5]
     if match["modern"]:
@@ -67,8 +62,9 @@ def external_source(room, author, text):
                 topic=match[4], body=match[6])
 
 
-def telegram_text(sender, body):
-    config = setting("telegram_group_support") or {}
+def telegram_text(sender, body, config=None):
+    if config is None:
+        config = setting("telegram_group_support") or {}
     source = config.get("source_label") if isinstance(config, dict) else None
     title = (label(source).strip() if isinstance(source, str) else "") or "Portal"
     prefix = f"{title} · "
@@ -80,43 +76,46 @@ def telegram_text(sender, body):
     ]))
 
 
-def enqueue(connection, chat, room, key, direction, text, **extra):
-    from .telegram_support import digest
-    subject = route(chat, room)
+def enqueue(connection, chat, room, key, direction, text, *, cfg, **extra):
+    subject = route(chat, room, cfg)
     outbound.tasks.enqueue(connection, kind=outbound.ROOM, task_id=digest(subject, direction, key),
                            subject=room, payload=dict(chat=chat, room=room, route=subject,
                            lane=subject + direction, direction=direction, text=text, **extra))
 
 
-def archive(connection, chat, room, mid, topic, sender, text, *, speaker="bot"):
+def archive(connection, chat, room, mid, topic, sender, text, *, cfg, speaker="bot"):
     if SENSITIVE.search(text) or SENSITIVE.search(sender):
         sender, text = "已脱敏", "［敏感消息已省略］"
-    enqueue(connection, chat, room, mid, "in", quote(chat, topic, sender, text, mid=mid, speaker=speaker))
+    enqueue(connection, chat, room, mid, "in", quote(chat, topic, sender, text, mid=mid, speaker=speaker), cfg=cfg)
 
 
 def on_post(connection, room, author, message_id, text):
-    from .telegram_support import policy
     config = setting("telegram_group_support") or {}
     if not isinstance(config, dict) or not text.strip() or SENSITIVE.search(text):
         return
+    rooms = config.get("chatrooms")
+    if not isinstance(rooms, dict):
+        return
     for chat in config.get("group_ids") or []:
-        if binding(chat) == room and policy(chat)["bridge"] != author:
+        if rooms.get(str(chat)) != room:
+            continue
+        cfg = policy(chat, config)
+        if cfg and binding(chat, cfg) == room and cfg["bridge"] != author:
             # Split before enqueue. Each part has an individually fenced receipt.
             for pos in range(0, len(text), 1800):
-                enqueue(connection, chat, room, [message_id, pos], "out", source=message_id,
-                        **telegram_text(author, text[pos:pos + 1800]))
+                enqueue(connection, chat, room, [message_id, pos], "out", source=message_id, cfg=cfg,
+                        **telegram_text(author, text[pos:pos + 1800], config))
             return
 
 
 def run(task_id, payload):
-    from .telegram_support import policy
     job = current_attempt()
     chat, room = payload["chat"], payload["room"]
     if job["progress"].get("sending"):
         return TaskFailure("Telegram receipt uncertain")
-    if binding(chat) != room or payload["route"] != route(chat, room):
-        return TaskFailure("Binding removed")
     cfg = policy(chat)
+    if not cfg or binding(chat, cfg) != room or payload["route"] != route(chat, room, cfg):
+        return TaskFailure("Binding removed")
     if cfg.get("authorized"):
         from management_portal import permission_system
         if not permission_system.allows_elements(cfg["bridge"], [("CreateChatroomMessage", room), ("ListChatroomMessages", room)]):
@@ -127,7 +126,7 @@ def run(task_id, payload):
                 content_parts=[dict(type="text", text=payload["text"])]), key="telegram-room:" + task_id)
             return
         client = TelegramClient()
-        if client.get_me()["result"]["id"] != cfg["bot_id"] or binding(chat) != room:
+        if client.get_me()["result"]["id"] != cfg["bot_id"] or policy(chat) != cfg:
             return TaskFailure("Bot or room changed")
         with outbound.tasks.database().transaction() as conn:
             if not outbound.tasks.record(conn, outbound.ROOM, task_id,
@@ -171,7 +170,7 @@ def _delivered_posts(messages, room, chat, before):
 
 def context(call, cfg, payload, *, before=None):
     """Read the bound room once, in conversation order, for this public topic."""
-    room = binding(payload["chat_id"])
+    room = binding(payload["chat_id"], policy(payload["chat_id"]))
     if not room or room != payload.get("room"):
         return []
     page = call("ListChatroomMessages", chatroom_id=room, limit=60)

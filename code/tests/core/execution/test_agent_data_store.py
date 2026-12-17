@@ -85,6 +85,19 @@ def test_ensure_agent_reads_existing_identity_before_opening_write_transaction(m
     assert store.agent(child_id)["parent_agent_id"] == parent_id
 
 
+def test_trace_append_does_not_recount_history(monkeypatch):
+    """重复追加不计数，显式查询仍返回去重后的完整长度。"""
+    store = AgentDataStore()
+    agent = "resident_append_without_count"
+    segment = store.put_segment(segment_type="model", content="answer", created_by_agent_id=agent)
+    with monkeypatch.context() as patch:
+        patch.setattr(agent_data_traces, "sequence_count", lambda *_: pytest.fail("append scanned the trace"))
+        store.append_agent_segments(agent, [segment, segment], actor_ref="test")
+        store.append_agent_segments(agent, [segment], actor_ref="test")
+    assert store.trace_length(agent) == 1
+    assert store.sequence_segment_ids(store.trace_sequence_id(agent)) == [segment]
+
+
 def test_final_reply_follows_continuation_and_preserves_terminal_notices():
     """最终回复取 final_answer 之后续写的最后一条，失败输入的显示回复保留失败通知"""
     store = AgentDataStore()
@@ -1043,7 +1056,7 @@ def test_distinct_chat_message_ids_never_share_a_segment_contracts(tmp_path, sub
         assert reopened.ensure_agent("resident_missing_optional_index")["agent_id"] == "resident_missing_optional_index"
 
 
-def test_postgres_sequence_append_locks_parent_before_allocating_ordinal():
+def test_postgres_sequence_append_locks_parent_before_allocating_ordinal(monkeypatch):
     """PostgreSQL 追加序列成员时先锁定父序列再分配序号"""
     store = AgentDataStore()
     agent_id = "resident_ordinal"
@@ -1054,13 +1067,12 @@ def test_postgres_sequence_append_locks_parent_before_allocating_ordinal():
     store.append_agent_segments(agent_id, existing, actor_ref="test")
     sequence_id = store.trace_sequence_id(agent_id)
     statements = []
+    write = store.database.write
+    monkeypatch.setattr(store.database, "write", lambda operation: write(
+        lambda connection: operation(guard_queries(connection, statements=statements))
+    ))
+    store.append_agent_segments(agent_id, [existing[-1], new], actor_ref="test")
     with connect(store.database) as connection:
-        additions = agent_data_traces.append_sequence_ids(
-            guard_queries(connection, statements=statements),
-            sequence={"sequence_id": sequence_id},
-            segment_ids=[existing[-1], new],
-            actor_ref="test",
-        )
         members = connection.execute(
             "SELECT ordinal, segment_id FROM sequence_segments WHERE sequence_id=%s ORDER BY ordinal",
             (sequence_id,),
@@ -1071,7 +1083,8 @@ def test_postgres_sequence_append_locks_parent_before_allocating_ordinal():
     allocation_index = next(i for i, sql in enumerate(statements) if "max(ordinal)" in sql)
     insert_index = next(i for i, sql in enumerate(statements) if sql.startswith("insert into sequence_members"))
     assert lock_index < allocation_index < insert_index
-    assert additions == [new]
+    assert sum("from sequences where sequence_id" in sql and sql.endswith("for update")
+               for sql in statements) == 1
     assert [(row["ordinal"], row["segment_id"]) for row in members] == list(enumerate([*existing, new], 1))
 
 

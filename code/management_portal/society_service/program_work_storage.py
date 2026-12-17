@@ -108,11 +108,22 @@ def create_schema(connection: Any) -> None:
         connection.execute(f"CREATE INDEX {name} {definition}")
 
 
-def read(connection: Any, lineage_id: str) -> dict[str, Any]:
+def read(connection: Any, lineage_id: str, *, collection: str = "", keys: list[str] | None = None) -> dict[str, Any]:
+    """Read one snapshot. Restrict projections at the storage boundary."""
     result: dict[str, Any] = {}
+    if keys == []:
+        return result
+    where = "lineage_id=%s"
+    params: list[Any] = [lineage_id]
+    if collection:
+        where += " AND collection=%s"
+        params.append(collection)
+    if keys is not None:
+        where += " AND key=ANY(%s)"
+        params.append(keys)
     rows = connection.execute(
-        "SELECT collection,key,payload FROM lineage_program_work WHERE lineage_id=%s "
-        "ORDER BY collection,position,key,secondary", (lineage_id,),
+        f"SELECT collection,key,payload FROM lineage_program_work WHERE {where} "
+        "ORDER BY collection,position,key,secondary", params,
     ).fetchall()
     for row in rows:
         field, key = row["collection"], row["key"]
@@ -348,10 +359,16 @@ class ProgramWork(MutableMapping):
                     objects.data.pop(key, None)
                 else:
                     objects.data[key] = value
-                if (None if value is None else encode(value)) != self._signatures[(field, key)]:
+                rows = _item_rows(field, key, value)
+                # Map rows already contain the normalized JSON. Wires store
+                # each delivery separately, so retain their aggregate signature.
+                signature = None
+                if value is not None:
+                    signature = rows[(key, "")][1] if field in MAP_FIELDS else encode(value)
+                if signature != self._signatures[(field, key)]:
                     self.changed = True
                 old.update(self._stored[(field, key)])
-                new.update(_item_rows(field, key, value))
+                new.update(rows)
             _write_rows(self._connection, self.lineage_id, field, old, new)
         if self._expired is not None:
             value = self._normalize("expired_deliveries", "", self._expired) if self._expired else []

@@ -54,8 +54,12 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
     await page.evaluate(async () => {
       const noop = () => {};
       const deps = mod => Object.fromEntries(mod.dependencies.map(key => [key, noop]));
-      const file = async () => ({path: 'image.svg', kind: 'image', raw_url: '/image.svg?address=original',
-        download_url: '/image.svg?download=1', entry: {mtime_ns: '123'}});
+      window.metadataReads = 0;
+      const file = async options => {
+        if (options?.metadata) window.metadataReads++;
+        return {path: 'image.svg', kind: 'image', raw_url: '/image.svg?address=original',
+          download_url: '/image.svg?download=1', entry: {mtime_ns: '123'}};
+      };
       const source = PortalAgentPreviewSource.create({apiGet: noop, apiPost: noop, residentService: {file}});
       let current;
       const session = {present(doc) {
@@ -68,6 +72,7 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
       const view = case_rendering.createPreviewRendering({...deps(case_rendering), ...shared,
         $id: id => document.getElementById(id), previewTitleForPayload: doc => doc.path});
       const refresh = case_refresh.createPreviewRefresh({...deps(case_refresh), ...shared, renderPreview: view.renderPreview});
+      window.notifyFile = () => refresh.schedulePreviewRefresh();
       window.reloadDoc = async () => {
         await refresh.refreshPreviewIfChanged({force: true});
         return [current.version, current.downloadUrl];
@@ -78,6 +83,18 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
     const image = page.locator('#previewBox img');
     const readWidth = () => image.evaluate(async img => { await img.decode(); return img.naturalWidth; });
     assert.equal(await readWidth(), 100);
+    const now = Date.now();
+    await page.clock.install({time: now});
+    await page.clock.pauseAt(now + 1000);
+    await page.evaluate(() => notifyFile());
+    for (let i = 0; i < 3; i++) {
+      await page.clock.runFor(40);
+      await page.evaluate(() => notifyFile());
+    }
+    assert.equal(await page.evaluate(() => metadataReads), 1, 'ongoing changes cannot defer the first metadata check');
+    await page.clock.runFor(150);
+    assert.equal(await page.evaluate(() => metadataReads), 2, 'the next burst is coalesced');
+    await page.clock.resume();
     for (width of [140, 170]) {
       assert.deepEqual(await page.evaluate(() => reloadDoc()), ['123', '/image.svg?download=1']);
       assert.equal(await readWidth(), width);

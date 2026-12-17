@@ -10,7 +10,7 @@ import psycopg
 from management_common.postgres.database import pooled_connection
 from management_common.runtime_configuration import configuration
 
-from .runtime import setting
+from .configuration import setting
 
 DEFAULT_SCHEMA = "telepus"
 _SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")

@@ -733,3 +733,35 @@ def test_pending_active_turn_flush_does_not_append_after_stop_requested(
 
     service.append_input.assert_not_called()
     assert resident_execution_work.read(resident_record)["pending_active_turn_inputs"]
+
+def test_turn_settings_replay_keeps_a_concurrently_replaced_control(resident_record):
+    """旧设置的迟到回执不能移除新设置，恢复只投给同一执行。"""
+    from management_portal.society_service.invariant_locks import lock_held
+
+    resident_id = str(resident_record["resident_id"])
+    execution_id = "execution-666666666666666666666666"
+    first = {"control_id": "first", "actor": "CASE-A", "service_tier": "priority"}
+    second = {**first, "control_id": "second", "service_tier": ""}
+    resident_execution_work.write(resident_record, {
+        "execution_id": execution_id, "actor": "CASE-A", "submitted_at": "2026-10-14T00:00:00Z",
+        "pending_active_turn_settings": [first],
+    })
+    calls = []
+
+    def update(selected, *, actor, service_tier, control_id):
+        assert selected == execution_id and not lock_held()
+        calls.append(control_id)
+        if control_id == "first":
+            job = resident_execution_work.read(resident_record)
+            job["pending_active_turn_settings"] = [second]
+            resident_execution_work.write(resident_record, job)
+        return {"status": "pending"}
+
+    service = SimpleNamespace(update_turn_settings=update)
+    publish = resident_input_queue_domain.publish_next_turn_control
+    assert not publish(resident_id, "wrong", service=service)
+    assert publish(resident_id, execution_id, service=service, setting_id="first") == {"status": "pending"}
+    assert resident_execution_work.read(resident_record)["pending_active_turn_settings"] == [second]
+    resident_execution_engine_domain._flush_pending_active_turn_controls(service, resident_id, execution_id)
+    assert calls == ["first", "second"]
+    assert "pending_active_turn_settings" not in resident_execution_work.read(resident_record)

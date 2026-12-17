@@ -768,7 +768,9 @@ class ExecutionWorkerDaemon:
                     and claim.get("worker_state") in {"draining", "offline"}
                 ):
                     self._leave_stopped()
-                elif reason == "worker_not_active":
+                elif reason in {"worker_not_active", "service_closing"}:
+                    # Standby and a closing Scheduler both answer immediately.
+                    # Keep existing claims alive while waiting for activation.
                     self._stopping.wait(1.0)
                 break
             execution = (

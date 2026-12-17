@@ -105,7 +105,8 @@ def test_automatic_import_compacts_prefix_only_and_archives_scratch(tmp_path):
     backend._latest_compaction.return_value = SimpleNamespace(replacement_history=[checkpoint])
     session = SimpleNamespace(client=client, thread_id="live", route="route", provider_cancelled=lambda: False,
                               request=SimpleNamespace(runtime_options={}, cwd="/tmp"))
-    from management_portal.execution.event_projection import activity_window, project_events
+    from management_portal.execution.event_projection import project_events
+    from management_portal.execution.runtime_details import activity_window
     cards = []
     updates = []
     def emit(event_type, details):

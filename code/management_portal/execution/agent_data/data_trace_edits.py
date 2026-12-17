@@ -7,7 +7,7 @@ from typing import Any
 from .data_executions import refresh_final_reply
 from .data_segments import insert_segment, read_segment
 from .record_values import json_document, stable_segment_id, utc_now
-from .data_traces import agent_trace, append_segments, ensure_agent_row, insert_trace_member, locked_trace, place_operation, remove_trace_member, touch_sequence
+from .data_traces import agent_trace, append_locked_sequence_ids, ensure_agent_row, insert_trace_member, lock_sequence, locked_trace, place_operation, remove_trace_member, touch_sequence
 from .operations import next_position, put_operation
 from ..chat import position_index as chat_position_index
 
@@ -29,14 +29,15 @@ class TraceEdits:
     def __init__(self, database: Any) -> None:
         self.database = database
 
-    def append_agent_segments(self, agent_id: str, segment_ids: Iterable[str], *, actor_ref: str) -> dict[str, Any]:
+    def append_agent_segments(self, agent_id: str, segment_ids: Iterable[str], *, actor_ref: str) -> None:
         requested = list(segment_ids)
-        def write(c: Any) -> dict[str, Any]:
+        def write(c: Any) -> None:
             agent = c.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
             if agent is None:
                 agent = ensure_agent_row(c, agent_id, actor_ref=actor_ref)
             sequence_id = agent["trace_sequence_id"]
-            c.execute("SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE", (sequence_id,))
+            if not lock_sequence(c, sequence_id):
+                raise KeyError(sequence_id)
             # A UI snapshot can arrive before the completed provider event.
             # Replace that projection position, never append the text twice.
             notices = c.execute("""
@@ -47,7 +48,7 @@ class TraceEdits:
                 JOIN operation_positions p ON p.operation_id=n.operation_id
                 WHERE s.segment_id=ANY(%s) AND p.sequence_key=(SELECT sequence_key_of(%s)) AND p.source_kind='notice'
                 """, (requested, sequence_id)).fetchall()
-            result = append_segments(c, sequence_id, requested, actor_ref)
+            append_locked_sequence_ids(c, sequence_id, requested, actor_ref)
             for notice in notices:
                 c.execute("""UPDATE segments s SET chat_display=n.chat_display FROM agent_artifacts n
                     WHERE s.segment_id=%s AND n.operation_id=%s
@@ -65,8 +66,7 @@ class TraceEdits:
                 ).fetchall()
                 for row in executions:
                     refresh_final_reply(c, str(row["execution_id"]))
-            return result
-        return self.database.write(write)
+        self.database.write(write)
 
     def transform_agent_segments(
         self, agent_id: str, source_ids: Sequence[str], *, segment_id: str,

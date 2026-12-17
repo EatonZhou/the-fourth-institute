@@ -14,7 +14,7 @@ from .data_executions import refresh_final_reply
 from .data_messages import canonical_chat_message, chat_message_text, message_segment_type
 from .data_segments import insert_segment, read_segment
 from .record_values import canonical_json, chat_segment_id, new_identifier, stable_segment_id, utc_now
-from .data_traces import append_sequence_ids, ensure_agent_trace, locked_trace, place_operation, touch_sequence, trace_id
+from .data_traces import append_locked_sequence_ids, locked_trace, place_operation, touch_sequence, trace_id
 from .operations import next_position
 from .artifacts import put_artifact
 from ..message_projection import message_facts, wrap_message
@@ -99,10 +99,7 @@ def _append_chat_message(
     role = str(canonical["role"])
     actor_ref = str(canonical.get("author_id") or "")
     canonical["created_at"] = str(canonical.get("created_at") or utc_now())
-    sequence = ensure_agent_trace(connection, agent_id, actor_ref=actor_ref)
-    sequence_id = str(sequence["sequence_id"])
-    # Appends of one message serialize on its trace.
-    connection.execute("SELECT 1 FROM sequences WHERE sequence_id = %s FOR UPDATE", (sequence_id,))
+    sequence_id = locked_trace(connection, agent_id, actor_ref)
     existing = current_member(connection, sequence_id, message_id)
     captured = None
     if existing is None and agent_id.startswith("resident_") and role == "agent" and canonical.get("execution_id"):
@@ -158,9 +155,7 @@ def _append_chat_message(
             "SELECT 1 FROM segments WHERE segment_id=%s AND chat_display=%s::jsonb", (segment_id, encoded),
         ).fetchone():
             raise ValueError("Message delivery refers to different facts")
-        append_sequence_ids(
-            connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref,
-        )
+        append_locked_sequence_ids(connection, sequence_id, [segment_id], actor_ref)
         return {**stored, **display}, True
     segment_type = message_segment_type(role)
     fields = {
@@ -188,7 +183,7 @@ def _append_chat_message(
         place_operation(connection, sequence_id, segment_id, next_position(connection, sequence_id), actor_ref, source_kind="notice")
     else:
         insert_segment(connection, segment_id=segment_id, **fields)
-        append_sequence_ids(connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref)
+        append_locked_sequence_ids(connection, sequence_id, [segment_id], actor_ref)
     if project_body:
         return chat_payload(segment_id, fields["metadata"], fields["content"]), True
     return {**canonical, "segment_id": segment_id}, True

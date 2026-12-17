@@ -485,7 +485,7 @@ export default (async () => {
         lineageContainsPersonalAmaLeader, fetchResidentSidebarSnapshot, applyResidentSidebarShortcuts,
         waitForResidentSidebarProjection, beginResidentSidebarMutation, endResidentSidebarMutation,
         renderRegisteredResidentItem, derivedResidentForSidebar, lineageSidebarResidentsForItem, knownUsers,
-        refreshPersonalAssistantShortcut, renderAgentList, syncResidentNavigationSelection, renderFavoriteList,
+        renderAgentList, syncResidentNavigationSelection, renderFavoriteList,
         menuTargetById, isFavoriteAgent, revealResidentSidebarTarget, focusPreferredSidebarTarget,
       } = PortalLineageWorkbenchSidebar.createSidebar({
         $id, activeChatTargetId, activeLineageId, bindAgentCardControls, bindWhichResidentControls,
@@ -549,6 +549,29 @@ export default (async () => {
         }
       }
 
+      let assistantRevision = 0;
+      const assistantRefresh = window.PortalRefreshCoordinator.create({
+        key: () => window.PortalIdentity.username(),
+        interval: false,
+        keepInvalidationDeadline: true,
+        fetch: async () => ({
+          revision: assistantRevision,
+          target: await window.PortalNav.personalAssistantTarget().catch(() => null),
+        }),
+        apply: ({ revision, target }) => {
+          if (revision !== assistantRevision) return;
+          state.personalAssistant = target;
+          renderAgentList({ includeFavorites: true });
+        },
+      });
+      function refreshPersonalAssistantShortcut() {
+        // A reset can revoke access while the shared navigation lookup is
+        // pending. Revalidate after it settles instead of joining that read.
+        assistantRevision++;
+        assistantRefresh.start();
+        assistantRefresh.invalidate();
+      }
+
       function startCatalogs(options) {
         const catalogOptions = { force: options.forceCatalogs === true };
         // Initial consumers share one catalog request. Explicit refreshes
@@ -562,7 +585,7 @@ export default (async () => {
         );
         const shortcutRequest = residentService.shortcuts()
           .catch(() => null);
-        void refreshPersonalAssistantShortcut();
+        refreshPersonalAssistantShortcut();
         const secondaryRequests = [
           window.PortalLineageCatalogs.projectCatalog(catalogOptions).catch(() => ({ projects: [] })),
           window.PortalIdentity.listUIAssociations(PERSONAL_AMA_UI_NAMESPACE)
@@ -1288,13 +1311,24 @@ export default (async () => {
         renderAgentList(); renderFavoriteList();
       });
       lineageStateController.listen("page", window, "portal:change", event => {
-        if (previewChangeMatches(event?.detail || {})) schedulePreviewRefresh();
-        const changed = event.detail?.changed || {};
-        if ((changed.lineage || []).includes(state.personalAssistant?.lineage_id)
-          || (changed.resident || []).includes(state.personalAssistant?.resident_id)) void refreshPersonalAssistantShortcut();
+        const detail = event.detail || {};
+        if (previewChangeMatches(detail)) schedulePreviewRefresh();
+        const assistant = state.personalAssistant;
+        const changed = detail.changed || {};
+        const scopes = detail.resident_changes?.[assistant?.resident_id];
+        // Conversation updates are delivered to Chat. The running indicator
+        // follows active agents independently of the shortcut's title and access.
+        const conversationOnly = Array.isArray(scopes) && scopes.length > 0
+          && scopes.every(scope => scope === "conversation");
+        if (detail.snapshot_required || changed.lineage?.includes(assistant?.lineage_id)
+          || (!conversationOnly && changed.resident?.includes(assistant?.resident_id))) {
+          refreshPersonalAssistantShortcut();
+        }
       });
       lineageStateController.listen("page", window, "portal:events-ready", event => {
-        if (event?.detail?.snapshot_required) schedulePreviewRefresh();
+        if (!event.detail?.snapshot_required) return;
+        schedulePreviewRefresh();
+        refreshPersonalAssistantShortcut();
       });
       lineageStateController.listen("page", document, "visibilitychange", () => {
         if (!document.hidden) window.requestAnimationFrame(() => terminalController?.fit?.());
@@ -1317,6 +1351,7 @@ export default (async () => {
         agentChatPanel = null;
         agentChatWorkspace = null;
         residentSidebarRefreshCoordinator.destroy();
+        assistantRefresh.destroy();
         previewRefreshCoordinator.destroy();
         lineageStateController.destroy();
       });

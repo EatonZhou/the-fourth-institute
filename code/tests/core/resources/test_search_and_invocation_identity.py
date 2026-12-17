@@ -20,6 +20,30 @@ def test_single_search_update_isolated_and_global_id_cannot_change_surface():
     assert jobs.search_by_id('skill', first['search_id'])['query'] == 'one'
 
 
+def test_search_resource_lookup_uses_one_read_across_surfaces(monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.resources import search_identity_backend as backend
+    from management_portal.resources import semantic_search_jobs as jobs, semantic_search_store as store
+
+    target = "search_133456789abc"
+    monkeypatch.setattr(store, "_notify", lambda ids: None)
+    jobs.set_search("skill", target, {"query": "target", "results": [{"title": "item"}]})
+    database = store.database()
+    reads = Mock(wraps=database.read)
+    monkeypatch.setattr(database, "read", reads)
+    record = backend.resolve_search_address(target, actor="alice")["record"]
+    assert (record["surface"], record["query"], record["result_count"]) == ("skill", "target", 1)
+    assert reads.call_count == 1
+    reads.reset_mock()
+    with pytest.raises(KeyError):
+        backend.resolve_search_address("search_333456789abc", actor="alice")
+    assert reads.call_count == 1
+    with store.KNOWLEDGE_SEARCHES.locked():
+        jobs.set_search("skill", target, {"query": "updated"})
+        assert backend.resolve_search_address(target)["record"]["query"] == "updated"
+        assert store.PAPER_SEARCHES.get(target) is None
+
+
 def test_invocation_identity_is_immutable():
     """服务调用记录写入后，创建者等身份字段不能修改"""
     from management_portal.society_service.service_invocation_storage import write

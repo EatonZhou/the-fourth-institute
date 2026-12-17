@@ -22,6 +22,7 @@ export default (() => {
     const previewRefreshCoordinator = window.PortalRefreshCoordinator.create({
       key: () => previewRefreshKey(),
       interval: false,
+      keepInvalidationDeadline: true,
       fetch: async ({ force, isCurrent }) => {
         const payload = activePreviewPayload();
         const session = previewState.previewController;

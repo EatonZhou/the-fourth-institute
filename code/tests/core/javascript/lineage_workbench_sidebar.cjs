@@ -12,6 +12,7 @@ const LINEAGE = 'lineage_aaaaaaaaaaaa', FAMILY = 'family_444444444444';
 
 test('both lists show Which Resident and the assistant facade, follow its title and drop it when unreachable', async t => {
   const assistant = { title: '我的私人助手', available: true, denied: false, resident_id: FACADE };
+  let onSummary;
   let fullReads = 0;
   const summaries = [];
   const page = await startWorkbenchPage({
@@ -41,7 +42,9 @@ test('both lists show Which Resident and the assistant facade, follow its title 
         assert.equal(args.lineage_id, LINEAGE);
         summaries.push([args.node_summary, ...Array.from(args.node_ids || [])]);
         if (assistant.denied) throw Object.assign(new Error('permission denied'), { code: 'permission.denied' });
-        return { lineage: { lineage_id: LINEAGE, title: 'Space', nodes: [{id: FACADE, title: assistant.title}] } };
+        const response = { lineage: { lineage_id: LINEAGE, title: 'Space', nodes: [{id: FACADE, title: assistant.title}] } };
+        onSummary?.();
+        return response;
       },
     },
   });
@@ -64,9 +67,27 @@ test('both lists show Which Resident and the assistant facade, follow its title 
     assert.equal(list.querySelector(`[data-resident-select="${AMA}"]`), null, 'the personal AMA is reached through its facade');
   }
 
+  const change = detail => page.window.dispatchEvent(new page.window.CustomEvent('portal:change', { detail }));
+  const residentChange = scopes => change({changed: {resident: [FACADE]}, resident_changes: {[FACADE]: scopes}});
+  const nodes = lists().map(facade);
+  const before = summaries.length;
+  for (let i = 0; i < 3; i++) {
+    residentChange(['conversation']);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(summaries.length, before, 'Chat activity does not read the assistant binding and Lineage');
+  lists().forEach((list, index) => assert.equal(facade(list), nodes[index], 'keep the mounted sidebar'));
+
+  assistant.title = '新的门面';
+  residentChange(['identity', 'conversation']);
+  await page.until(() => shows(assistant.title));
+  assistant.title = '无范围通知';
+  change({changed: {resident: [FACADE]}});
+  await page.until(() => shows(assistant.title));
+
   // A rename of the facade's Lineage reaches both lists.
   assistant.title = '改名后的个人空间';
-  page.window.dispatchEvent(new page.window.CustomEvent('portal:change', { detail: { changed: { lineage: [LINEAGE] } } }));
+  change({changed: {lineage: [LINEAGE]}});
   await page.until(() => shows(assistant.title));
   assert.equal(fullReads, 0);
   assert.ok(summaries.length);
@@ -74,10 +95,29 @@ test('both lists show Which Resident and the assistant facade, follow its title 
 
   const sidebar = page.parts.PortalLineageWorkbenchSidebar;
   assert.equal(sidebar.dependencies.state.personalAssistant.family_id, FAMILY, 'the facade keeps its Family');
-  const { refreshPersonalAssistantShortcut } = sidebar.exports;
+  // An inaccessible identity is omitted from changed IDs by the event feed.
+  const beforeReset = summaries.length;
+  onSummary = () => {
+    onSummary = null;
+    assistant.denied = true;
+    // A reset arrives while the last authorized summary is still in flight.
+    for (let i = 0; i < 3; i++) change({snapshot_required: true});
+  };
+  residentChange(['identity']);
+  await page.until(() => lists().every(list => !facade(list)));
+  assert.equal(summaries.length - beforeReset, 2, 'one read after all in-flight resets');
+  assistant.denied = false;
+  page.window.dispatchEvent(new page.window.CustomEvent('portal:events-ready', {detail: {snapshot_required: true}}));
+  await page.until(() => shows(assistant.title));
   for (const unreachable of [{ available: false }, { available: true, denied: true }, { denied: false, resident_id: 'resident_invalid' }]) {
+    Object.assign(assistant, {available: true, denied: false, resident_id: FACADE});
+    if (!shows(assistant.title)) {
+      change({snapshot_required: true});
+      await page.until(() => shows(assistant.title));
+    }
     Object.assign(assistant, unreachable);
-    await refreshPersonalAssistantShortcut();
+    change({snapshot_required: true});
+    await page.until(() => lists().every(list => !facade(list)));
     assert.ok(lists().every(list => !facade(list) && list.querySelector('.whichResidentWrap')),
       `the facade leaves both lists: ${JSON.stringify(unreachable)}`);
   }

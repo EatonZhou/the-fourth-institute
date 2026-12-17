@@ -8,7 +8,8 @@ from typing import Any
 from management_common.database.time import instant
 
 from ..contracts import ExecutionRequest, ExecutionResult, execution_timestamp
-from .activity import project_activity
+from ..event_projection import project_events
+from .activity import store_activity
 from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SchedulerChanges
 from .recovery import LeaseRecovery
@@ -160,7 +161,7 @@ class Leases:
                         connection.pending_events.append(event)
                         return {**event, **scope}
             event = self.changes.event(connection, execution_id, event_type, details)
-            changed = project_activity(connection, event)
+            changed = store_activity(connection, project_events([event], event["execution_id"]))
             if provider_event_number:
                 connection.execute(
                     "UPDATE executions SET provider_event=%s, updated_at=CASE WHEN %s THEN %s ELSE updated_at END "

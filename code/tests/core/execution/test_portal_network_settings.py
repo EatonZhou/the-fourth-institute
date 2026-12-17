@@ -241,7 +241,7 @@ def test_management_page_edits_proxy_settings():
 def test_runtime_readers_share_manifest_but_observe_site_edits(network, monkeypatch):
     from management_common.instance import manifest
     from management_common.site.config import read_site_config
-    from management_portal.features.telepus.runtime import setting
+    from management_portal.features.telepus.configuration import setting
 
     root = manifest.current_instance().root
     site = root / "site.json"

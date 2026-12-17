@@ -327,6 +327,51 @@ def test_explicit_ppt_attachment_preserves_bytes_sources_and_old_revision(report
     with pytest.raises(PermissionError): store.file(RID,2,'attachment-1.pptx','alice')
 
 
+def test_revision_reuses_verified_attachment_bytes_and_rechecks_sources_at_commit(reports, monkeypatch):
+    from management_portal import resources
+
+    store, _ = reports
+    create(store)
+    ppt = store.file(RID, 1, 'slides.pptx', 'alice')[0].read_bytes()
+    addresses = [f'workspace_123456789abc/file/{n}.pptx' for n in (1, 2)]
+    checks, reads = [], []
+    original_read, read_bytes = store.read, Path.read_bytes
+
+    class Service:
+        def read_content(self, address, *, actor, max_bytes):
+            assert actor == 'alice' and address in addresses
+            return ppt, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', {}
+
+    def read(name, args):
+        if name == 'ResolveResource' and args.get('address') in addresses:
+            checks.append(args['address'])
+            return {'resource': {'resource_id': 'workspace_123456789abc'}}
+        return original_read(name, args)
+
+    def read_asset(path):
+        if path.parent.name.isdigit() and path.name.startswith('attachment-'):
+            reads.append((path.parent.name, path.name))
+        return read_bytes(path)
+
+    monkeypatch.setattr(resources, 'get_resource_service', Service)
+    monkeypatch.setattr(Path, 'read_bytes', read_asset)
+    store.read = read
+    store.attach(RID, 'alice', 1, addresses[0])
+    store.attach(RID, 'alice', 2, addresses[1])
+    assert reads == [('2', 'attachment-1.pptx')]
+    checks.clear()
+    reads.clear()
+    store.refresh(RID, 'alice', 3, content={'title': '核对附件'})
+    assert checks == addresses * 2
+    assert reads == [('3', 'attachment-1.pptx'), ('3', 'attachment-2.pptx')]
+    asset = store.file(RID, 4, 'attachment-2.pptx', 'alice')[0]
+    assert read_bytes(asset) == ppt
+    asset.write_bytes(b'damaged')
+    with pytest.raises(FileNotFoundError, match='摘要不符'):
+        store.refresh(RID, 'alice', 4, content={'title': '不应写入'})
+    assert store.record(RID)['revision'] == 4
+
+
 @pytest.mark.parametrize('legacy_audio',[False,True],ids=['silent-cache','existing-audio-cache'])
 def test_existing_cache_is_discovered_only_for_same_actor_and_exact_snapshot(reports,legacy_audio,caplog):
     store,state=reports

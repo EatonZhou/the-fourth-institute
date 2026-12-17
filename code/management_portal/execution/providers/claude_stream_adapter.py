@@ -1,13 +1,16 @@
 """Translate Claude SDK stream messages into Portal subagent events and cards."""
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from claude_agent_sdk import (
     AssistantMessage, ServerToolResultBlock, ServerToolUseBlock, TextBlock, ThinkingBlock,
     ToolResultBlock, ToolUseBlock, UserMessage,
 )
 from management_portal.execution.providers import claude_subagent_tasks
+
+if TYPE_CHECKING:
+    from .claude_code_daemon import SessionHandle
 
 
 def _tool_result_failed(block: ToolResultBlock | ServerToolResultBlock) -> bool:

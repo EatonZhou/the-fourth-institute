@@ -54,6 +54,17 @@ def _item_id(value: object, prefix: str) -> str:
     return f"{prefix}_{secrets.token_hex(6)}"
 
 
+def _boolean(value: object, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    normalized = _text(value, 16).lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
 def _bool(value: object, default: bool = False) -> bool:
     if value is None:
         return default

@@ -17,7 +17,7 @@ from .data_segments import existing_segment_ids, read_segments
 from .data_sessions import ProviderSessions
 from .record_values import stable_segment_id, utc_now
 from .data_trace_edits import TraceEdits
-from .data_traces import ensure_agent_trace, agent_trace, append_sequence_ids, touch_sequence, locked_trace, sequence_ids, trace_id
+from .data_traces import ensure_agent_trace, agent_trace, append_locked_sequence_ids, touch_sequence, locked_trace, sequence_ids, trace_id
 from .operations import put_operation
 
 
@@ -73,8 +73,7 @@ class AgentForks:
                 if not existing and connection.execute(
                     "SELECT 1 FROM positioned_operations WHERE sequence_id=%s LIMIT 1", (target_sequence_id,),
                 ).fetchone():
-                    append_sequence_ids(connection, sequence={"sequence_id": target_sequence_id},
-                                        segment_ids=identities, actor_ref=actor_ref)
+                    append_locked_sequence_ids(connection, target_sequence_id, identities, actor_ref)
                 elif not existing and identities:
                     fork_ranges(connection, source_sequence_id, target_sequence_id, identities)
                     position_index.upsert_segments(connection, target_sequence_id, identities)

@@ -80,6 +80,39 @@ def test_resolved_device_exposes_only_its_configured_skill(isolated_portal_case,
         assert "operation_skill" not in resolve(GPU_ID)["record"]
 
 
+def test_gpu_resolution_uses_one_inventory_for_topology_and_inherited_ssh(isolated_portal_case):
+    with isolated_portal_case():
+        _registry()
+        with mock.patch.object(device_identity_backend, "load_device_records",
+                               wraps=device_identity_backend.load_device_records) as load:
+            resolved = device_identity_backend.resolve_device_address(f"{SERVER_ID}/gpu/0")
+        assert resolved["device_id"] == GPU_ID
+        assert resolved["access_methods"]["ssh"]["via_resource_id"] == SERVER_ID
+        assert resolved["access_methods"]["ssh"]["host"] == "gpu-test"
+        load.assert_called_once_with()
+
+
+def test_managed_profile_resolution_uses_current_inventory_and_actor(isolated_portal_case, tmp_path, monkeypatch):
+    with isolated_portal_case():
+        _registry()
+        path = tmp_path / f"{SERVER_ID}.ssh_config"
+        path.touch(mode=0o600)
+        monkeypatch.setattr(device_identity_backend, "DEFAULT_DEVICE_SECRET_ROOT", tmp_path)
+        device_identity_backend.update_device(SERVER_ID, {"access_methods": {"ssh": {
+            "host": "portal-device", "config_path": str(path)}}})
+        access = mock.Mock(return_value=False)
+        monkeypatch.setattr(device_identity_backend, "allows_device_ssh", access)
+        with mock.patch.object(device_identity_backend, "load_device_records",
+                               wraps=device_identity_backend.load_device_records) as load:
+            resolved = device_identity_backend.resolve_device_address(SERVER_ID, actor="alice")
+        assert resolved["access_methods"]["ssh"]["can_open_terminal"] is False
+        access.assert_called_once_with("alice", SERVER_ID)
+        load.assert_called_once_with()
+        path.chmod(0o644)
+        with pytest.raises(PermissionError):
+            device_identity_backend.resolve_device_address(SERVER_ID, actor="alice")
+
+
 def test_registered_ssh_paths_are_shared_by_parent_access_and_gpu_probe(monkeypatch):
     server = {
         'device_id': SERVER_ID,

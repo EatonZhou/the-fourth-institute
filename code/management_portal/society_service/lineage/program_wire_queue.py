@@ -30,7 +30,7 @@ def next_retry_seconds(lineage_id: str) -> int:
     """Seconds until the earliest waiting retry of this Lineage's queued Events; 0 when none waits."""
     now = _utc_now()
     due = [
-        moment for wire in (lineage_program_runtime.read_runtime(lineage_id).get("event_wires") or {}).values()
+        moment for wire in lineage_program_runtime.read_event_wires(lineage_id).values()
         for item in wire.get("pending_events") or [] if not item.get("recovery_blocked")
         for moment in [lineage_recurring_schedule.parse_utc(item.get("retry_at"))]
         if moment is not None and moment > now
@@ -514,12 +514,10 @@ def pending_wire_deliveries(
     wire_id: str,
 ) -> list[dict[str, Any]]:
     wire_id = _item_id(wire_id, field="event wire id")
-    runtime = lineage_program_runtime.read_runtime(lineage_id)
+    wires = lineage_program_runtime.read_event_wires(lineage_id, [wire_id])
     now = _utc_now()
     result: list[dict[str, Any]] = []
-    pending_events = (runtime["event_wires"].get(wire_id) or {}).get(
-        "pending_events", [],
-    )
+    pending_events = wires.get(wire_id, {}).get("pending_events", [])
     for pending in pending_events:
         expires_at = lineage_recurring_schedule.parse_utc(pending.get("expires_at"))
         if expires_at is not None and expires_at <= now and not pending.get("recovery_blocked"):
@@ -613,8 +611,7 @@ def event_wire_runtime_view(
 ) -> dict[str, dict[str, Any]]:
     """Return the small live queue projection used by the HATG edge UI."""
 
-    runtime = lineage_program_runtime.read_runtime(lineage_id)
-    states = runtime.get("event_wires") or {}
+    states = lineage_program_runtime.read_event_wires(lineage_id, wire_configs)
     result: dict[str, dict[str, Any]] = {}
     for raw_wire_id, raw_config in wire_configs.items():
         wire_id = _item_id(raw_wire_id, field="event wire id")

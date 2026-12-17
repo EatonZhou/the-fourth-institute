@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 import re
+from typing import Any
 
 from management_common.file.lock import lock_stream, try_lock_descriptor, unlock_descriptor
 from management_common.file.permissions import atomic_write_private_bytes, read_private_bytes
@@ -106,3 +107,13 @@ def receiver():
             yield
         finally:
             unlock_descriptor(stream.fileno())
+
+
+def setting(name: str, default: Any = None) -> Any:
+    if name == 'telegram_group_support':
+        instance = current_instance()
+        state = snapshot(instance)
+        if state.get("telegram") is False:
+            return {}
+        return groups(instance, state)
+    return current_instance().site_settings().get('deployment', {}).get('telepus', {}).get(name, default)

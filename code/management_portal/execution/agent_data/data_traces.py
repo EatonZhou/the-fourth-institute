@@ -32,9 +32,9 @@ PROVIDER_TURN_SQL = (
 )
 
 
-def sequence_row(connection: Any, sequence_id: str, *, lock: bool = False) -> Any | None:
+def sequence_row(connection: Any, sequence_id: str) -> Any | None:
     return connection.execute(
-        'SELECT * FROM sequences WHERE sequence_id = %s' + (' FOR UPDATE' if lock else ''),
+        'SELECT * FROM sequences WHERE sequence_id = %s',
         (sequence_id,),
     ).fetchone()
 
@@ -122,10 +122,18 @@ def ensure_agent_trace(connection: Any, agent_id: str, *, actor_ref: str) -> Any
     return sequence_row(connection, row["trace_sequence_id"])
 
 
+def lock_sequence(connection: Any, sequence_id: str) -> bool:
+    """Hold the parent row through the edit, before reading or allocating positions."""
+    return connection.execute(
+        "SELECT 1 FROM sequences WHERE sequence_id = %s FOR UPDATE", (sequence_id,),
+    ).fetchone() is not None
+
+
 def locked_trace(connection: Any, agent_id: str, actor_ref: str) -> str:
     trace = ensure_agent_trace(connection, agent_id, actor_ref=actor_ref)
     sequence_id = str(trace["sequence_id"])
-    connection.execute("SELECT 1 FROM sequences WHERE sequence_id = %s FOR UPDATE", (sequence_id,))
+    if not lock_sequence(connection, sequence_id):
+        raise KeyError(sequence_id)
     return sequence_id
 
 
@@ -185,13 +193,10 @@ def place_operation(connection: Any, sequence_id: str, operation_id: str,
     touch_sequence(connection, sequence_id, actor_ref)
 
 
-def append_sequence_ids(
-    connection: Any,
-    *,
-    sequence: Any,
-    segment_ids: Iterable[str],
-    actor_ref: str,
+def append_locked_sequence_ids(
+    connection: Any, sequence_id: str, segment_ids: Iterable[str], actor_ref: str,
 ) -> list[str]:
+    """Append under the sequence row lock, including compound notice replacements."""
     requested = list(dict.fromkeys(
         str(value or "").strip()
         for value in segment_ids
@@ -203,15 +208,6 @@ def append_sequence_ids(
     missing = [item for item in requested if item not in found]
     if missing:
         raise KeyError(missing[0])
-    sequence_id = str(sequence["sequence_id"])
-    # MAX(ordinal) + 1 is safe only while this Sequence's parent row is
-    # locked. Unrelated Sequences still append in parallel.
-    locked = connection.execute(
-        'SELECT sequence_id FROM sequences WHERE sequence_id = %s FOR UPDATE',
-        (sequence_id,),
-    ).fetchone()
-    if locked is None:
-        raise RuntimeError("Sequence disappeared during append")
     selected: set[str] = set()
     for chunk in in_batches(requested):
         placeholders = ",".join("%s" for _ in chunk)
@@ -237,16 +233,6 @@ def append_sequence_ids(
     chat_position_index.upsert_segments(connection, sequence_id, additions)
     touch_sequence(connection, sequence_id, actor_ref)
     return additions
-
-
-def append_segments(connection: Any, sequence_id: str, segment_ids: Iterable[str], actor_ref: str) -> dict[str, Any]:
-    sequence = sequence_row(connection, sequence_id, lock=True)
-    if sequence is None:
-        raise KeyError(sequence_id)
-    additions = append_sequence_ids(connection, sequence=sequence, segment_ids=segment_ids, actor_ref=actor_ref)
-    current = sequence_row(connection, sequence_id)
-    return {"sequence_id": sequence_id, "appended_segment_ids": additions,
-            "segment_count": sequence_count(connection, sequence_id), "updated_at": (iso_time(current["updated_at"]) or "")}
 
 
 def insert_trace_member(connection: Any, sequence_id: str, position: int, segment_id: str,

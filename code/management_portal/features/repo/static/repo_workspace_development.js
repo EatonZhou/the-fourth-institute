@@ -118,12 +118,13 @@
         onPreview: document => Promise.resolve(preview(document)).catch(reportError), onError: reportError,
       } },
       { id: "preview", type: "repository-preview", title: t("预览"), options: shared },
-      { id: "chat", type: "chat", title: t("聊天"), options: chatOptions },
+      { id: "chat", type: "chat", title: t("聊天"), options: chatOptions,
+        onShow: () => { void ensureChat().catch(reportError); } },
     ];
     const { split, stack } = window.PortalWorkbench.model;
     const navigationIds = descriptors.filter(d => ["files", "search", "git"].includes(d.id)).map(d => d.id);
     workbench = window.PortalWorkbench.create({
-      id: `repo-development-${repoId}`, root: host, label: t("Repo 开发工作台"), initialEditors: descriptors,
+      id: `repo-development-${repoId}`, root: host, label: t("Repo 开发工作台"), initialEditors: descriptors, visible: false,
       defaultLayout: split("horizontal", [stack(navigationIds, "files"), stack(["source", "preview"], "source"), stack(["chat"])], [1, 2.8, 1.5]),
       fitViewport: { bottom: 18, minHeight: 360 },
     });
@@ -191,15 +192,15 @@
         }
       },
     });
-    void ensureChat().catch(reportError);
     const visibility = () => {
-      const next = root.isConnected && !root.closest("[hidden]");
+      const next = !document.hidden && root.isConnected && !root.closest("[hidden]");
       if (next === visible) return;
       visible = next; workbench.setVisible(visible);
       if (visible) void refresh();
     };
     const observer = new MutationObserver(visibility);
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    document.addEventListener("visibilitychange", visibility);
     const stopUpdates = window.PortalRefreshCoordinator.watchContent("repo_files", () => repoId, refresh);
     const onAttach = event => {
       if (event.detail?.added_repo_ids?.includes(repoId)) void refresh();
@@ -209,7 +210,7 @@
     window.addEventListener("focus", onFocus);
     return {
       root, workbench, openFile, refresh, hasDirty: () => panel("source")?.hasDirty?.() || false,
-      destroy() { disposed = true; removeSidebarCommand(); observer.disconnect(); stopUpdates(); window.removeEventListener("portal:events-resubscribed", onAttach); window.removeEventListener("focus", onFocus); rail.destroy(); workbench.destroy(); },
+      destroy() { disposed = true; removeSidebarCommand(); observer.disconnect(); stopUpdates(); document.removeEventListener("visibilitychange", visibility); window.removeEventListener("portal:events-resubscribed", onAttach); window.removeEventListener("focus", onFocus); rail.destroy(); workbench.destroy(); },
     };
   }
 

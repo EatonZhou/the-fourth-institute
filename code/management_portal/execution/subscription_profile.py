@@ -1,7 +1,6 @@
 """Whitelisted native subscription facts; never infer a price or plan multiplier."""
 import time
 
-
 from .accounts.subscription_tier import tier_sample
 
 
@@ -17,7 +16,6 @@ def read_profile(account, accounts):
 
 def collect_profiles(accounts, *, store=None):
     """The daily runner owns native tier reads; Home only reads persisted facts."""
-    import time
     from .accounts.observation_store import AccountObservationStore
     from .accounts.observation import ObservationLifetime
     store = store if store is not None else AccountObservationStore()

@@ -36,6 +36,46 @@ def test_edits_are_owned_versioned_and_do_not_repeat_mentions(lineage):
     assert rooms.search_messages(BOB, room, "新正文")["messages"][0]["message_id"] == original["message_id"]
 
 
+def test_page_quotes_and_changes_share_the_current_room_snapshot(lineage, monkeypatch):
+    """同页引用和增量更新共用消息与表情，页外来源仍按当前聊天室查找。"""
+    room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]
+    original = rooms.post_message(ALICE, room, text("版本一"))["message"]
+    quote = {"message_id": original["message_id"]}
+    reply = rooms.post_message(BOB, room, text("收到"), quote=quote)["message"]
+    cursor = rooms.list_messages(BOB, room)["change_cursor"]
+    rooms.react_message(BOB, room, reply["message_id"], "✅", active=True)
+
+    store = rooms._agent_data()
+    lookups, batches = [], []
+    read, ordinal, reactions = store.chat_message, store.chat_message_ordinal, chatroom_store.reactions
+
+    def lookup(room_id, message_id):
+        lookups.append((room_id, message_id))
+        return read(room_id, message_id)
+
+    def position(room_id, message_id):
+        lookups.append((room_id, message_id))
+        return ordinal(room_id, message_id)
+
+    def read_reactions(room_id, ids):
+        batches.append(list(ids))
+        return reactions(room_id, ids)
+
+    monkeypatch.setattr(store, "chat_message", lookup)
+    monkeypatch.setattr(store, "chat_message_ordinal", position)
+    monkeypatch.setattr(chatroom_store, "reactions", read_reactions)
+    page = rooms.list_messages(BOB, room, change_cursor=cursor)
+    assert page["updated_messages"] == [page["messages"][-1]]
+    assert page["updated_messages"][0]["quote"]["text"] == "版本一"
+    assert page["updated_messages"][0]["reactions"][0]["active"]
+    assert lookups == []
+    assert batches == [[message["message_id"] for message in page["messages"]]]
+
+    last = rooms.list_messages(BOB, room, limit=1, change_cursor=cursor)
+    assert last["updated_messages"] == [last["messages"][0]]
+    assert lookups == [(room, original["message_id"])]
+
+
 def test_retraction_hides_body_attachments_quotes_and_reactions(lineage):
     """只有作者能撤回消息，撤回后隐藏正文、附件、引用文字和表情回应"""
     room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]

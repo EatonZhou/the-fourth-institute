@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 from management_common.portal.database import portal_database
-from management_portal.execution.scheduler.activity import project_activity
+from management_portal.execution.event_projection import project_events
+from management_portal.execution.scheduler.activity import store_activity
 
 
 EXECUTION_ID = "execution-" + "a" * 24
@@ -32,6 +33,6 @@ def start_execution(execution_id=EXECUTION_ID):
 
 def emit_activity(event, execution_id=EXECUTION_ID):
     with portal_database(schema="execution_runtime").connect() as connection:
-        changed = project_activity(connection, {**event, "execution_id": execution_id})
+        changed = store_activity(connection, project_events([{**event, "execution_id": execution_id}], execution_id))
         connection.commit()
         return changed

@@ -234,7 +234,8 @@ def notify_failed_path(identity: str) -> None:
     if any((located_record(step["result_json"] or {}).get("disposition") or {}).get("scope") == "trigger_path" for step in steps):
         return  # An administrator closed the whole path (ResolveTriggerPath), earlier failures included.
     if path["root_kind"] == "event":
-        source = lineage_program_runtime.read_runtime(path["lineage_id"])["event_sources"].get(path["root_node_id"], {})
+        sources = lineage_program_runtime.read_event_sources(path["lineage_id"], [path["root_node_id"]])
+        source = sources.get(path["root_node_id"], {})
         if source.get("paused"):
             return  # Reconciliation of a disabled source does not start new alerts.
     if path["root_kind"] == "event" and path["result"].get("dispatch_failed"):

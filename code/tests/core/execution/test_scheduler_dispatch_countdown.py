@@ -5,6 +5,8 @@
 """
 
 import uuid
+from contextlib import nullcontext
+from unittest.mock import Mock
 
 import pytest
 
@@ -75,6 +77,55 @@ def test_idle_expired_and_remaining_countdown_do_not_resample_at_enqueue(paced, 
     assert len(samples) == 3
 
 
+@pytest.mark.parametrize("delay", ["deferred", "dispatch_interval"])
+def test_deadline_crossed_between_admission_and_wait_is_not_lost(paced, monkeypatch, delay):
+    scheduler, clock = paced
+    if delay == "dispatch_interval":
+        scheduler.configure_capacity("codex:zero", 10, 4, 4, actor="admin")
+        submit(scheduler)
+        assert claim(scheduler)["claimed"]
+    target = submit(scheduler)
+    if delay == "deferred":
+        with scheduler.changes.connect() as connection:
+            connection.execute("UPDATE executions SET available_at=to_timestamp(%s) WHERE execution_id=%s",
+                               (1004, target.execution_id))
+            connection.commit()
+
+    attempt = scheduler.claims.claim
+    def cross_deadline(**kwargs):
+        result = attempt(**kwargs)
+        if clock[0] == 1000:
+            assert result == {"claimed": False, "reason": delay}
+            clock[0] = 1004
+        return result
+
+    waits = []
+    monkeypatch.setattr(scheduler.claims, "claim", cross_deadline)
+    monkeypatch.setattr(scheduler.changes, "change_notifications", nullcontext)
+    monkeypatch.setattr(scheduler.changes, "wait_for_change_signal",
+                        lambda kind, seen, timeout: waits.append(timeout))
+    result = scheduler.claim_wait(worker_id="worker-b", capabilities=CAPABILITIES, timeout_seconds=30)
+    assert result["execution"]["execution_id"] == target.execution_id
+    assert sum(waits) <= 0.05
+
+
+def test_idle_wait_reuses_claim_read_and_rechecks_even_with_a_silent_listener(paced, monkeypatch):
+    scheduler, _clock = paced
+    changes = scheduler.changes
+    monkeypatch.setattr(changes, "change_notifications", nullcontext)
+    monkeypatch.setattr(changes, "listening", True)
+    connections = Mock(wraps=changes.connect)
+    monkeypatch.setattr(changes, "connect", connections)
+    def on_wait(kind, seen, timeout):
+        assert 0 < timeout <= 5
+        assert connections.call_count == 1
+        changes.stop_waits()
+
+    monkeypatch.setattr(changes, "wait_for_change_signal", on_wait)
+    result = scheduler.claim_wait(worker_id="worker-b", capabilities=CAPABILITIES, timeout_seconds=30)
+    assert result == {"claimed": False, "reason": "service_closing"}
+
+
 @pytest.mark.parametrize("prior_dispatch", [False, True], ids=["first", "expired"])
 def test_same_account_rechecks_stale_admission_before_dispatch(paced, monkeypatch, prior_dispatch):
     scheduler, clock = paced
@@ -88,6 +139,25 @@ def test_same_account_rechecks_stale_admission_before_dispatch(paced, monkeypatc
     with PausedClaim(scheduler, monkeypatch, "admission", "fair_queue_order") as paused:
         assert claim(scheduler)["claimed"]
     assert paused.result == {"claimed": False, "reason": "dispatch_interval"}
+
+
+def test_successful_claim_records_the_account_it_reserved(paced, monkeypatch):
+    scheduler, _clock = paced
+    submit(scheduler)
+    # A live catalog refresh after the reservation must not redirect the
+    # countdown to a different, unlocked account.
+    reserve = scheduler.capacity.try_dispatch
+    def reserve_then_refresh(connection, key):
+        assert key == "codex:zero"
+        assert reserve(connection, key)
+        monkeypatch.setattr(scheduler.capacity, "capacity_key", lambda request: "codex:one")
+        return True
+
+    monkeypatch.setattr(scheduler.capacity, "try_dispatch", reserve_then_refresh)
+    assert claim(scheduler)["claimed"]
+    with scheduler.changes.connect() as connection:
+        rows = connection.execute("SELECT capacity_key FROM capacity_dispatch_state").fetchall()
+    assert [row["capacity_key"] for row in rows] == ["codex:zero"]
 
 
 def test_account_inflight_lock_skips_without_blocking_other_accounts(paced, monkeypatch):

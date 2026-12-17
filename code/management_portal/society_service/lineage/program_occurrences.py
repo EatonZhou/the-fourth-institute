@@ -471,8 +471,7 @@ def event_source_runtime_view(
 ) -> dict[str, dict[str, Any]]:
     """Return Event Source fire lifecycle independently from graph state."""
 
-    runtime = lineage_program_runtime.read_runtime(lineage_id)
-    states = runtime.get("event_sources") or {}
+    states = lineage_program_runtime.read_event_sources(lineage_id, source_configs)
     result: dict[str, dict[str, Any]] = {}
     for raw_source_id, raw_config in source_configs.items():
         source_id = _item_id(raw_source_id, field="event_source_id")

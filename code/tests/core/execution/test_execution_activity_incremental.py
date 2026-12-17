@@ -29,8 +29,8 @@ def test_activity_is_bounded_and_transactional():
     for index in range(20):
         emit_activity(_record(index, kind="tool"))
     with portal_database(schema="execution_runtime").connect() as connection:
-        from management_portal.execution.scheduler.activity import project_activity
-        project_activity(connection, {**_record(99), "execution_id": EXECUTION_ID})
+        from management_portal.execution.scheduler.activity import store_activity
+        store_activity(connection, projection.project_events([_record(99)], EXECUTION_ID))
         connection.rollback()
         row = connection.execute("SELECT jsonb_array_length(details) AS n FROM execution_activity "
                                  "WHERE execution_id=%s", (EXECUTION_ID,)).fetchone()

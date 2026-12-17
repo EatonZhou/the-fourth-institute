@@ -36,10 +36,41 @@
     };
   }
 
+  // Workbench restores all panels, including inactive tabs. Keep their state
+  // available to snapshots while coalescing invalidations until the next show.
+  function navigationRefresh(view, read, initial = true) {
+    let pending = initial, savedScroll = null, running = null;
+    function applyScroll() {
+      if (savedScroll === null || running || pending || !view.visible() || view.destroyed()) return;
+      view.body.scrollTop = savedScroll;
+      savedScroll = null;
+    }
+    async function refresh() {
+      if (view.destroyed()) return;
+      if (!view.visible()) { pending = true; return; }
+      if (!pending && running) return running;
+      pending = false;
+      const task = read();
+      running = task;
+      try {
+        if (await task === false && running === task) pending = true;
+      } finally {
+        if (running === task) { running = null; applyScroll(); }
+      }
+    }
+    function invalidate() { pending = true; return refresh(); }
+    return {
+      refresh, invalidate,
+      show() { view.show(); if (pending) void refresh(); else applyScroll(); },
+      scrollTop: () => savedScroll ?? view.body.scrollTop,
+      restore(value = {}) { savedScroll = Number(value.scrollTop || 0); return invalidate(); },
+    };
+  }
+
   function createFiles(options) {
     const view = base(options, "files", "文件树");
     const expanded = new Set(), directories = new Map();
-    let loaded = false, refreshing = null, selected = "";
+    let selected = "";
     function render() {
       if (view.destroyed()) return;
       const focus = view.body.contains(document.activeElement) ? document.activeElement.dataset : null;
@@ -95,16 +126,15 @@
         if (data.error) return;
         const children = data.entries.filter(entry =>
           entry.kind === "directory" && expanded.has(entry.path) && !directories.has(entry.path));
+        if (children.length && !view.visible()) return refresh();
         return Promise.all(children.map(entry => load(entry.path)));
       });
     }
-    function refresh() {
-      if (view.destroyed()) return Promise.resolve();
-      if (refreshing) return refreshing;
+    const { refresh, show, scrollTop, restore } = navigationRefresh(view, async () => {
       directories.clear();
-      refreshing = load("").finally(() => { loaded = true; refreshing = null; });
-      return refreshing;
-    }
+      await load("");
+      return directories.get("")?.loaded;
+    });
     view.listen(view.root, "click", event => {
       const action = event.target.closest("[data-repository-action]");
       if (action?.dataset.repositoryAction === "refresh") { void refresh(); return; }
@@ -128,10 +158,14 @@
       } else { selected = path; render(); view.changed(); void view.call(() => options.onOpenFile?.(path)); }
     });
     render();
-    return Object.freeze({ root: view.root, refresh,
-      show() { view.show(); if (!loaded) void refresh(); }, hide: view.hide,
-      snapshot: () => ({ expanded: [...expanded], selected, scrollTop: view.body.scrollTop }),
-      async restore(value = {}) { expanded.clear(); (value.expanded || []).filter(path => typeof path === "string").forEach(path => expanded.add(path)); selected = String(value.selected || ""); await refresh(); if (!view.destroyed()) view.body.scrollTop = Number(value.scrollTop || 0); },
+    return Object.freeze({ root: view.root, refresh, show, hide: view.hide,
+      snapshot: () => ({ expanded: [...expanded], selected, scrollTop: scrollTop() }),
+      restore(value = {}) {
+        expanded.clear();
+        (value.expanded || []).filter(path => typeof path === "string").forEach(path => expanded.add(path));
+        selected = String(value.selected || "");
+        return restore(value);
+      },
       destroy() { directories.clear(); view.destroy(); },
     });
   }
@@ -144,7 +178,7 @@
     const input = form.querySelector("input");
     let revision = 0, timer = 0;
     view.body.innerHTML = `<p class="repositoryPanelHint">${escape(t("按文件名或路径查找仓库文件。"))}</p>`;
-    async function refresh() {
+    async function search() {
       clearTimeout(timer);
       const query = input.value.trim(), token = ++revision;
       if (!query || view.destroyed()) { view.body.replaceChildren(); view.state(); return; }
@@ -154,8 +188,9 @@
         if (view.destroyed() || token !== revision) return;
         view.body.innerHTML = (data.results || []).map(item => `<button type="button" class="repositorySearchResult" data-repository-path="${escape(item.path)}" title="${escape(item.path)}"><strong>${escape(item.name)}</strong><small>${escape(item.directory || "/")}</small></button>`).join("") || `<p class="repositoryPanelHint">${escape(t("没有匹配的文件。"))}</p>`;
         view.state(data.truncated ? t("结果已截断，请缩小搜索范围。") : "");
-      } catch (error) { if (token === revision) view.fail(error); }
+      } catch (error) { if (token === revision) { view.fail(error); return false; } }
     }
+    const { invalidate: refresh, show } = navigationRefresh(view, search, false);
     view.listen(form, "submit", event => { event.preventDefault(); void refresh(); });
     view.listen(input, "input", () => { revision++; clearTimeout(timer); view.changed(); timer = setTimeout(() => { void refresh(); }, 250); });
     view.listen(view.root, "click", event => {
@@ -163,23 +198,22 @@
       const row = event.target.closest("[data-repository-path]");
       if (row) void view.call(() => options.onOpenFile?.(row.dataset.repositoryPath));
     });
-    return Object.freeze({ root: view.root, refresh, show: view.show, hide: view.hide,
+    return Object.freeze({ root: view.root, refresh, show, hide: view.hide,
       snapshot: () => ({ query: input.value }),
-      restore(value = {}) { input.value = String(value.query || ""); return refresh(); },
+      restore(value = {}) { revision++; clearTimeout(timer); input.value = String(value.query || ""); return refresh(); },
       destroy() { revision++; clearTimeout(timer); view.destroy(); },
     });
   }
 
   function createGit(options) {
     const view = base(options, "git", "源代码管理");
-    let loaded = false, revision = 0, diffRevision = 0, refreshing = null;
+    let revision = 0, diffRevision = 0;
     if (options.onOpenChanges) view.root.querySelector("header").insertAdjacentHTML("beforeend", `<button type="button" class="portalButton is-compact" data-repository-action="changes">${escape(t("管理改动"))}</button>`);
     async function read() {
       const token = ++revision; view.state(t("正在读取改动…"));
       try {
         const data = await view.get("GetRepoWorkspace");
         if (view.destroyed() || token !== revision) return;
-        loaded = true;
         if (data.capabilities?.git === false) {
           view.body.innerHTML = `<p class="repositoryPanelHint">${escape(t("此仓库来源不提供 Git 操作。"))}</p>`; view.state(); return;
         }
@@ -187,13 +221,9 @@
         view.state();
         view.body.innerHTML = `<p class="repositoryPanelHint">${escape(data.current_branch || "HEAD")} · ${changes.length} ${escape(t("项改动"))}</p>` + (changes.map(change => `<div class="repositoryChangeRow"><button type="button" class="repositoryChangeDiff" data-repository-diff="${escape(change.path)}" title="${escape(t("查看差异"))}: ${escape(change.path)}"><span class="repositoryChangeCode">${escape(change.code || "M")}</span><span><strong>${escape(change.path.split("/").at(-1))}</strong><small>${escape(change.path)}</small></span></button>${String(change.code || "").includes("D") ? "" : `<button type="button" class="portalButton is-compact is-quiet" data-repository-path="${escape(change.path)}" aria-label="${escape(t("打开文件"))}: ${escape(change.path)}"><span data-portal-icon="code" aria-hidden="true"></span></button>`}</div>`).join("") || `<p class="repositoryPanelHint">${escape(t("没有本地改动。"))}</p>`);
         icons(view.body);
-      } catch (error) { if (token === revision) view.fail(error); }
+      } catch (error) { if (token === revision) { view.fail(error); return false; } }
     }
-    function refresh() {
-      if (view.destroyed()) return Promise.resolve();
-      if (!refreshing) refreshing = read().finally(() => { refreshing = null; });
-      return refreshing;
-    }
+    const { refresh, show, scrollTop, restore } = navigationRefresh(view, read);
     view.listen(view.root, "click", event => {
       const action = event.target.closest("[data-repository-action]")?.dataset.repositoryAction;
       if (action === "refresh") { void refresh(); return; }
@@ -211,10 +241,8 @@
         });
       }
     });
-    return Object.freeze({ root: view.root, refresh,
-      show() { view.show(); if (!loaded) void refresh(); }, hide: view.hide,
-      snapshot: () => ({ scrollTop: view.body.scrollTop }),
-      async restore(value = {}) { await refresh(); if (!view.destroyed()) view.body.scrollTop = Number(value.scrollTop || 0); },
+    return Object.freeze({ root: view.root, refresh, show, hide: view.hide, restore,
+      snapshot: () => ({ scrollTop: scrollTop() }),
       destroy() { revision++; diffRevision++; view.destroy(); },
     });
   }

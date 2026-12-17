@@ -15,7 +15,6 @@ from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.harness.settings import normalize_agent_harness_settings
 from management_portal.society_service.resident.execution_work import bind_execution, execution_status
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, record_domain as resident_record_domain, restart_handoff as resident_restart_handoff, runtime_domain as resident_runtime_domain
-from ..domain_ports import execution_port
 
 RESIDENT_PROJECTION_QUARANTINE_LIMIT = 64
 
@@ -236,126 +235,13 @@ def _flush_pending_active_turn_controls(
     execution_id: str,
 ) -> None:
     while True:
-        with resident_record_domain.state_lock(resident_id):
-            record = resident_record_domain.find_resident(resident_id) or {}
-            if not record:
-                return
-            current = resident_execution_work.read(record)
-            if (
-                str(current.get("execution_id") or "") != execution_id
-                or not resident_execution_work.is_active(current)
-                or str(current.get("stop_requested_at") or "").strip()
-                or str(current.get("execution_terminal_status") or "").strip()
-                in TERMINAL_STATUSES
-            ):
-                return
-            pending = [
-                copy.deepcopy(candidate)
-                for candidate in current.get("pending_active_turn_inputs") or []
-                if isinstance(candidate, dict)
-            ]
-            if not pending:
-                if not current.get("pending_active_turn_settings"):
-                    return
-                break
-            item = pending[0]
-            message_id = str(item.get("message_id") or "").strip()
-            turn_input = item.get("input")
-            if not message_id or not isinstance(turn_input, list) or not turn_input:
-                return
-            expected_execution_id = str(current.get("execution_id") or "")
-        try:
-            delivery = service.append_input(
-                execution_id,
-                actor=str(item.get("actor") or ""),
-                input=[
-                    dict(part)
-                    for part in turn_input
-                    if isinstance(part, dict)
-                ],
-                control_id=str(item.get("control_id") or "")
-                or resident_input_queue_domain.resident_input_control_id(resident_id, message_id),
-                source_segment_id=execution_port.input_source_segment_id(resident_id, message_id),
-            )
-        except Exception as error:
-            print(
-                f"Resident {resident_id} turn input {message_id} not appended to Execution {execution_id};"
-                f" it stays pending: {type(error).__name__}: {error}",
-                file=sys.stderr,
-            )
+        result = resident_input_queue_domain.publish_next_turn_control(resident_id, execution_id, service=service)
+        if not result:
             return
-        if str(delivery.get("status") or "") not in {
-            "delivered",
-            "pending",
-        }:
+        if result["status"] == "failed":
+            print(f"Resident {resident_id} control still pending for Execution {execution_id}: {result['error']}",
+                  file=sys.stderr)
             return
-        with resident_record_domain.state_lock(resident_id):
-            record = resident_record_domain.find_resident(resident_id) or {}
-            current = resident_execution_work.read(record) if record else {}
-            if str(current.get("execution_id") or "") != expected_execution_id or resident_execution_work.submitted_execution_id(current) != execution_id:
-                return
-            remaining = [value for value in current.get("pending_active_turn_inputs") or [] if value != item]
-            if remaining:
-                current["pending_active_turn_inputs"] = remaining
-            else:
-                current.pop("pending_active_turn_inputs", None)
-            current["updated_at"] = resident_domain_common.now_iso()
-            resident_execution_work.write(record, current)
-
-    while True:
-        with resident_record_domain.state_lock(resident_id):
-            record = resident_record_domain.find_resident(resident_id) or {}
-            if not record:
-                return
-            current = resident_execution_work.read(record)
-            if (
-                str(current.get("execution_id") or "") != execution_id
-                or not resident_execution_work.is_active(current)
-                or str(current.get("stop_requested_at") or "").strip()
-                or str(current.get("execution_terminal_status") or "").strip()
-                in TERMINAL_STATUSES
-            ):
-                return
-            pending_settings = [
-                copy.deepcopy(candidate)
-                for candidate in current.get("pending_active_turn_settings") or []
-                if isinstance(candidate, dict)
-            ]
-            if not pending_settings:
-                return
-            item = pending_settings[0]
-            expected_execution_id = str(current.get("execution_id") or "")
-        try:
-            delivery = service.update_turn_settings(
-                execution_id,
-                actor=str(item.get("actor") or ""),
-                service_tier=str(item.get("service_tier") or ""),
-                control_id=str(item.get("control_id") or ""),
-            )
-        except Exception as error:
-            print(
-                f"Resident {resident_id} turn settings not sent to Execution {execution_id};"
-                f" they stay pending: {type(error).__name__}: {error}",
-                file=sys.stderr,
-            )
-            return
-        if str(delivery.get("status") or "") not in {
-            "delivered",
-            "pending",
-        }:
-            return
-        with resident_record_domain.state_lock(resident_id):
-            record = resident_record_domain.find_resident(resident_id) or {}
-            current = resident_execution_work.read(record) if record else {}
-            if str(current.get("execution_id") or "") != expected_execution_id or resident_execution_work.submitted_execution_id(current) != execution_id:
-                return
-            remaining_settings = [value for value in current.get("pending_active_turn_settings") or [] if value != item]
-            if remaining_settings:
-                current["pending_active_turn_settings"] = remaining_settings
-            else:
-                current.pop("pending_active_turn_settings", None)
-            current["updated_at"] = resident_domain_common.now_iso()
-            resident_execution_work.write(record, current)
 
 
 def durable_resident_execution_request(

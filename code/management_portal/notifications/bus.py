@@ -118,19 +118,15 @@ class NotificationHub:
                 self._condition.wait(remaining)
 
 
-class NatsNotificationPublisher:
-    """Best-effort NATS publisher with a bounded, non-blocking caller path."""
+class _NotificationWorker:
+    """One thread and connection lifecycle for each NATS endpoint."""
 
-    def __init__(self, *, component: str = "publisher", queue_size: int = 2048) -> None:
-        self.component = str(component or "publisher")
-        self._queue: queue.Queue[tuple[str, bytes]] = queue.Queue(
-            maxsize=max(32, int(queue_size))
-        )
+    def __init__(self, component: str, thread_name: str) -> None:
+        self.component = component
+        self._thread_name = thread_name
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
-        self._published = 0
-        self._dropped = 0
         self._last_error = ""
         self._connected = False
 
@@ -141,22 +137,52 @@ class NatsNotificationPublisher:
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop.clear()
-            self._thread = threading.Thread(
-                target=self._run,
-                name=f"portal-nats-{self.component}",
-                daemon=True,
-            )
+            self._thread = threading.Thread(target=self._run, name=self._thread_name, daemon=True)
             self._thread.start()
 
     def close(self, timeout: float = 6.0) -> None:
-        self._stop.set()
-        thread = self._thread
-        if thread is not None:
+        with self._lock:
+            self._stop.set()
+            thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=max(0.0, float(timeout)))
         with self._lock:
-            if self._thread is thread and (thread is None or not thread.is_alive()):
-                self._thread = None
-            self._connected = False
+            if self._thread is thread:
+                if thread is None or not thread.is_alive():
+                    self._thread = None
+                self._connected = False
+
+    def _run(self) -> None:
+        try:
+            asyncio.run(self._run_async())
+        finally:
+            with self._lock:
+                self._connected = False
+
+    async def _connect(self):
+        from .nats_client import connect_notifications
+
+        return await connect_notifications(
+            servers=[nats_url()],
+            name=nats_client_name(self.component),
+            connect_timeout=3,
+            allow_reconnect=True,
+            max_reconnect_attempts=-1,
+            reconnect_time_wait=1,
+        )
+
+
+class NatsNotificationPublisher(_NotificationWorker):
+    """Best-effort NATS publisher with a bounded, non-blocking caller path."""
+
+    def __init__(self, *, component: str = "publisher", queue_size: int = 2048) -> None:
+        component = str(component or "publisher")
+        super().__init__(component, f"portal-nats-{component}")
+        self._queue: queue.Queue[tuple[str, bytes]] = queue.Queue(
+            maxsize=max(32, int(queue_size))
+        )
+        self._published = 0
+        self._dropped = 0
 
     def publish(self, subject: str, payload: dict[str, Any] | None = None) -> bool:
         body = json.dumps(
@@ -189,27 +215,17 @@ class NatsNotificationPublisher:
                 "last_error": self._last_error,
             }
 
-    def _run(self) -> None:
-        asyncio.run(self._run_async())
-
     async def _run_async(self) -> None:
         client = None
         while not self._stop.is_set():
             if client is None or not client.is_connected:
                 if client is not None:
+                    with self._lock:
+                        self._connected = False
                     await client.close_transport()
                     client = None
                 try:
-                    from .nats_client import connect_notifications
-
-                    client = await connect_notifications(
-                        servers=[nats_url()],
-                        name=nats_client_name(self.component),
-                        connect_timeout=3,
-                        allow_reconnect=True,
-                        max_reconnect_attempts=-1,
-                        reconnect_time_wait=1,
-                    )
+                    client = await self._connect()
                     with self._lock:
                         self._connected = True
                         self._last_error = ""
@@ -249,31 +265,12 @@ class NatsNotificationPublisher:
                 await client.close_transport()
 
 
-class NatsNotificationListener:
+class NatsNotificationListener(_NotificationWorker):
     def __init__(self, hub: NotificationHub, *, component: str = "portal-gateway", subject: str = "portal.>") -> None:
         self.hub = hub
         self.subject = subject
-        self.component = component
-        self._thread: threading.Thread | None = None
-        self._stop = threading.Event()
-        self._lock = threading.Lock()
-        self._connected = False
+        super().__init__(component, "portal-nats-listener")
         self._received = 0
-        self._last_error = ""
-
-    def start(self) -> None:
-        if not nats_enabled():
-            return
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return
-            self._stop.clear()
-            self._thread = threading.Thread(
-                target=self._run,
-                name="portal-nats-listener",
-                daemon=True,
-            )
-            self._thread.start()
 
     def health(self) -> dict[str, Any]:
         with self._lock:
@@ -286,33 +283,11 @@ class NatsNotificationListener:
                 "cursor": self.hub.sequence,
             }
 
-    def close(self, timeout: float = 6.0) -> None:
-        self._stop.set()
-        thread = self._thread
-        if thread is not None:
-            thread.join(timeout=max(0.0, float(timeout)))
-        with self._lock:
-            if self._thread is thread and (thread is None or not thread.is_alive()):
-                self._thread = None
-            self._connected = False
-
-    def _run(self) -> None:
-        asyncio.run(self._run_async())
-
     async def _run_async(self) -> None:
         while not self._stop.is_set():
             client = None
             try:
-                from .nats_client import connect_notifications
-
-                client = await connect_notifications(
-                    servers=[nats_url()],
-                    name=nats_client_name(self.component),
-                    connect_timeout=3,
-                    allow_reconnect=True,
-                    max_reconnect_attempts=-1,
-                    reconnect_time_wait=1,
-                )
+                client = await self._connect()
 
                 async def receive(message: Any) -> None:
                     try:
@@ -341,6 +316,8 @@ class NatsNotificationListener:
                     self._last_error = f"{exc.__class__.__name__}: {exc}"[:500]
                 await asyncio.sleep(1)
             finally:
+                with self._lock:
+                    self._connected = False
                 if client is not None:
                     await client.close_transport()
 

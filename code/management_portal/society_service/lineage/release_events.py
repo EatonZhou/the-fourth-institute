@@ -21,7 +21,7 @@ def prefetch(lineage_id, plan, *, event=EVENT):
                if source.get('event_type') == event}
     if not sources:
         return {}
-    runtime = lineage_program_runtime.read_runtime(lineage_id).get('event_sources', {})
+    runtime = lineage_program_runtime.read_event_sources(lineage_id, sources)
     baseline = facts.latest_sequence() if timeout else None
     result = {}
     for key, source in sources.items():

@@ -6,7 +6,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
-from .runtime import setting
+from .configuration import setting
 
 STILL_WORKING = "⏳ 仍在处理，回复后会发给你"
 

@@ -17,7 +17,7 @@ from . import outbound_tasks as outbound
 from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore
 from .router_store import now_iso
-from .runtime import setting
+from .configuration import setting
 from .weixin_client import WeixinClient, WeixinError
 from .weixin_format import WeixinPresentation, segment_text, split_text
 from .weixin_http import repeated_stalled_upload

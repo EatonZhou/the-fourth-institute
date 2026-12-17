@@ -81,6 +81,7 @@ class Claims:
         worker_id: str,
         capabilities: list[str],
         lease_seconds: int | None = None,
+        wake_times: list[float] | None = None,
     ) -> dict[str, Any]:
         supported = {
             str(item or "").strip()
@@ -96,9 +97,10 @@ class Claims:
         # window without waiting, then reread the deadline before claiming.
         # The execution row and its session binding are also atomic.
         with self.changes.connect() as connection:
-            now_epoch = time.time()
+            # Take the heartbeat's row lock before checking eligibility. A
+            # rollout may already be changing this Worker to draining.
             worker = connection.execute(
-                '\n                SELECT state\n                FROM execution_workers\n                WHERE worker_id = %s\n                ',
+                "SELECT state FROM execution_workers WHERE worker_id = %s FOR NO KEY UPDATE",
                 (worker_id,),
             ).fetchone()
             if worker is None:
@@ -115,6 +117,7 @@ class Claims:
                 }
             if self.changes.waits_stopped:
                 return {"claimed": False, "reason": "service_closing"}
+            now_epoch = time.time()
             connection.execute(
                 '\n                UPDATE execution_workers\n                SET heartbeat_at = %s, updated_at = %s\n                WHERE worker_id = %s\n                ',
                 (instant(now_epoch), execution_timestamp(), worker_id),
@@ -129,13 +132,8 @@ class Claims:
                 """,
                 (sorted(supported), instant(now_epoch)),
             ).fetchall()
-            deferred_blocked = connection.execute(
-                "\n                SELECT 1\n                FROM executions\n                WHERE status = 'queued'\n                  AND cancel_requested = '0'\n                  AND available_at > %s\n                LIMIT 1\n                ",
-                (instant(now_epoch),),
-            ).fetchone() is not None
             if not candidates:
-                connection.commit()  # Persist the polling worker's heartbeat.
-                return {"claimed": False, "reason": "deferred" if deferred_blocked else "empty"}
+                return self._unclaimed(connection, supported, now_epoch, set(), wake_times)
             eligible_candidates: list[Any] = []
             # A lost Worker's Provider work waiting to be interrupted makes no
             # model call: it passes capacity and dispatch pacing.
@@ -151,8 +149,6 @@ class Claims:
                     blocked.add(reason)
                     continue
                 (interrupt_candidates if interrupt_only else eligible_candidates).append(row)
-            capacity_blocked = "capacity" in blocked
-            dispatch_interval_blocked = "dispatch_interval" in blocked
             fair_candidates = self.admission.fair_queue_order(
                 connection,
                 eligible_candidates,
@@ -163,40 +159,30 @@ class Claims:
             dispatch_blocked_keys: set[str] = set()
             interrupt_ids = {row["execution_id"] for row in interrupt_candidates}
             for option in [*interrupt_candidates, *fair_candidates]:
+                request = requests[option["execution_id"]]
+                # Record dispatch under the key we actually reserved, even
+                # if the account catalog changes before we write the window.
+                capacity_key = self.capacity.capacity_key(request)
                 if option["execution_id"] not in interrupt_ids:
-                    key = self.capacity.capacity_key(requests[option["execution_id"]])
-                    if key in dispatch_blocked_keys or not self.capacity.try_dispatch(connection, key):
-                        dispatch_blocked_keys.add(key)
-                        dispatch_interval_blocked = True
+                    if capacity_key in dispatch_blocked_keys or not self.capacity.try_dispatch(connection, capacity_key):
+                        dispatch_blocked_keys.add(capacity_key)
+                        blocked.add("dispatch_interval")
                         continue
                 if self._claim_candidate(
-                    connection, option, requests[option["execution_id"]],
+                    connection, option, request,
                     worker_id=worker_id, token=token,
                     lease_expires_at=instant(now_epoch + duration), now=now,
                 ):
                     candidate = option
                     break
             if candidate is None:
-                connection.commit()
-                return {
-                    "claimed": False,
-                    "reason": (
-                        "runtime_update" if "runtime_update" in blocked else
-                        "capacity"
-                        if capacity_blocked
-                        else (
-                            "dispatch_interval"
-                            if dispatch_interval_blocked
-                            else (
-                                "deferred"
-                                if deferred_blocked
-                                else "empty"
-                            )
-                        )
-                    ),
-                }
+                if wake_times is not None and "dispatch_interval" in blocked:
+                    wake_times.extend(
+                        state["next_dispatch_at"] for state in admission["dispatch"].values()
+                        if state["next_dispatch_at"] > now_epoch
+                    )
+                return self._unclaimed(connection, supported, now_epoch, blocked, wake_times)
             execution_id = str(candidate["execution_id"])
-            capacity_key = self.capacity.capacity_key(requests[execution_id])
             interrupt_only = execution_id in interrupt_ids
             dispatch_state = (
                 {"interval_seconds": 0, "next_dispatch_at": 0} if interrupt_only
@@ -240,28 +226,25 @@ class Claims:
             "execution": row_payload(row),
         }
 
-    def _next_claim_wake_seconds(self, maximum: float) -> float:
-        now = time.time()
-        bound = maximum if self.changes.listening else min(maximum, SHARED_SCHEDULER_POLL_SECONDS)
-        candidates = [max(0.05, bound)]
-        with self.changes.connect() as connection:
-            dispatch = connection.execute(
-                '\n                SELECT MIN(next_dispatch_at) AS value\n                FROM capacity_dispatch_state\n                WHERE next_dispatch_at > %s\n                ',
-                (instant(now),),
+    @staticmethod
+    def _unclaimed(connection: Any, supported: set[str], now_epoch: float,
+                   blocked: set[str], wake_times: list[float] | None) -> dict[str, Any]:
+        # Use the candidate cutoff, even if the first deferred job has become
+        # due during admission. Only maintenance can requeue an expired lease.
+        reason = next((r for r in ("runtime_update", "capacity", "dispatch_interval") if r in blocked), None)
+        if reason is None or wake_times is not None:
+            row = connection.execute(
+                """SELECT MIN(available_at) AS due FROM executions
+                   WHERE status = 'queued' AND cancel_requested = '0'
+                     AND capability = ANY(%s) AND available_at > %s""",
+                (sorted(supported), instant(now_epoch)),
             ).fetchone()
-            lease = connection.execute(
-                "\n                SELECT MIN(lease_expires_at) AS value\n                FROM executions\n                WHERE status IN ('claimed', 'running')\n                  AND lease_expires_at > %s\n                ",
-                (instant(now),),
-            ).fetchone()
-            deferred = connection.execute(
-                "\n                SELECT MIN(available_at) AS value\n                FROM executions\n                WHERE status = 'queued' AND available_at > %s\n                ",
-                (instant(now),),
-            ).fetchone()
-        for row in (dispatch, lease, deferred):
-            value = (epoch_seconds(row["value"]) or 0) if row is not None else 0
-            if value > now:
-                candidates.append(max(0.05, value - now))
-        return min(candidates)
+            if row["due"] is not None:
+                if wake_times is not None:
+                    wake_times.append(epoch_seconds(row["due"]))
+                reason = reason or "deferred"
+        connection.commit()  # Persist the polling worker's heartbeat.
+        return {"claimed": False, "reason": reason or "empty"}
 
     def claim_wait(
         self,
@@ -275,10 +258,12 @@ class Claims:
         with self.changes.change_notifications():
             while True:
                 seen = self.changes.change_generation("claim")
+                wake_times: list[float] = []
                 result = self.claim(
                     worker_id=worker_id,
                     capabilities=capabilities,
                     lease_seconds=lease_seconds,
+                    wake_times=wake_times,
                 )
                 if result.get("claimed") or result.get("reason") in {
                     "worker_not_active",
@@ -289,6 +274,7 @@ class Claims:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or self.changes.waits_stopped:
                     return result
-                self.changes.wait_for_change_signal(
-                    "claim", seen, self._next_claim_wake_seconds(remaining),
-                )
+                delay = min(remaining, SHARED_SCHEDULER_POLL_SECONDS)
+                if wake_times:
+                    delay = min(delay, max(0.05, min(wake_times) - time.time()))
+                self.changes.wait_for_change_signal("claim", seen, delay)

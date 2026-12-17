@@ -279,11 +279,27 @@ def release_scanner(connection, owner, *, owner_service):
     )
 
 
+def _deadline(expired):
+    return f"t.deadline_at {'<=' if expired else '>'} statement_timestamp()"
+
+
 def _due(expired):
-    deadline = "<=" if expired else ">"
     return f"""t.state IN {ACTIVE}
         AND coalesce(t.lease_until,t.next_attempt_at)<=statement_timestamp()
-        AND t.deadline_at {deadline} statement_timestamp()"""
+        AND {_deadline(expired)}"""
+
+
+def _due_candidates():
+    # Start from the owner's ready range. Keep the deadline and stream checks
+    # outside it: a deadline in the future also matches every sleeping timer.
+    # OFFSET 0 keeps those filters outside. The scalar subquery gives both
+    # probes and claims a single runtime bound on the expression index even
+    # when almost every historical next_attempt_at is in the past.
+    return f"""(SELECT ctid AS version,owner_service,kind,task_id,order_key,created_at,deadline_at,
+                       coalesce(lease_until,next_attempt_at) AS ready_at
+                FROM {task_table()} WHERE owner_service=%s AND state IN {ACTIVE}
+                AND coalesce(lease_until,next_attempt_at)<=(SELECT statement_timestamp())
+                ORDER BY coalesce(lease_until,next_attempt_at) OFFSET 0) t"""
 
 
 def _stream_head():
@@ -350,8 +366,8 @@ def scan_schedule(connection, owner_service, kinds, cancel_handlers, *, run_slot
         EXISTS(SELECT FROM {task_table()} WHERE {_default_cancellations()}) AS cancellations,
         %s AND EXISTS(SELECT FROM {task_table()} t
             WHERE t.owner_service=%s AND {_due(True)} AND {_stream_head()}) AS expired,
-        %s AND EXISTS(SELECT FROM {task_table()} t
-            WHERE t.owner_service=%s AND t.kind=ANY(%s::text[]) AND {_due(False)} AND {_stream_head()}) AS runnable
+        %s AND EXISTS(SELECT FROM {_due_candidates()}
+            WHERE t.kind=ANY(%s::text[]) AND {_deadline(False)} AND {_stream_head()}) AS runnable
         """, (owner_service, owner_service, owner_service, list(cancel_handlers),
               expiry_slots > 0, owner_service, run_slots > 0, owner_service, list(kinds))).fetchone()
     delay, cancellations, expired, runnable = row_values(row)
@@ -373,13 +389,13 @@ def claim(connection, owner, kinds, *, expired, limit, lease_seconds, owner_serv
     # it while ranking. Only the selected attempts need their full payloads.
     rows = connection.execute(
         f"""WITH ranked AS (
-            SELECT t.ctid AS version,t.kind,t.task_id,
+            SELECT t.version,t.kind,t.task_id,
                 row_number() OVER (PARTITION BY t.kind ORDER BY
                     {"t.deadline_at," if expired else ""}
-                    coalesce(t.lease_until,t.next_attempt_at),t.created_at,t.task_id) AS turn,
+                    t.ready_at,t.created_at,t.task_id) AS turn,
                 (t.kind COLLATE "C" <= s.{cursor}) AS wrapped
-            FROM {task_table()} t JOIN {schema()}.scanner s USING(owner_service)
-            WHERE t.owner_service=%s {registered} AND {_due(expired)} AND {_stream_head()}
+            FROM {_due_candidates()} JOIN {schema()}.scanner s USING(owner_service)
+            WHERE {_deadline(expired)} {registered} AND {_stream_head()}
         ), due AS (
             SELECT r.kind,r.task_id,r.turn,r.wrapped FROM ranked r
             JOIN {task_table()} t ON (t.kind,t.task_id,t.ctid)=(r.kind,r.task_id,r.version)

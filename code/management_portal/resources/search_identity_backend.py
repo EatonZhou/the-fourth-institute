@@ -27,9 +27,6 @@ class _DomainJobs:
     def load(self) -> list[dict[str, Any]]:
         return self._jobs.load()
 
-    def get(self, search_id: str) -> dict[str, Any] | None:
-        return self._jobs.get(search_id)
-
     def write(self, jobs: list[dict[str, Any]]) -> None:
         self._jobs.write(jobs)
 
@@ -302,17 +299,10 @@ def resolve_search_address(
         raise ValueError(f"invalid Search address: {address}")
     if separator:
         raise ValueError(f"Search resources do not define nested addresses: {address}")
-    # One search by ID: the table is not read whole to resolve an address.
-    record = next(
-        (
-            _search_record(_job_surface(store_name, job), job)
-            for store_name, source in _search_stores().items()
-            if (job := source.get(root_id)) is not None
-        ),
-        None,
-    )
-    if not record:
+    job = semantic_search_store.resource_job(root_id)
+    if job is None:
         raise KeyError(root_id)
+    record = _search_record(job["surface"], job)
     search_id = stripped_text(record.get("search_id"))
     portal_url = portal_url_for_search(search_id, record)
     return {

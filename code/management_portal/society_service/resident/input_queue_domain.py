@@ -318,7 +318,6 @@ def submit_active_turn_settings(
                 or job.get("execution_terminal_status") in TERMINAL_STATUSES):
             return {"requested": False, "status": "inactive", "resident_id": resident_id}
         execution_id = resident_execution_work.submitted_execution_id(job)
-        expected_execution_id = str(job.get("execution_id") or "")
         item = {"control_id": control_id, "actor": actor_id, "service_tier": str(service_tier or ""),
                 "source": source, "created_at": resident_domain_common.now_iso()}
         job["pending_active_turn_settings"] = [item]
@@ -330,38 +329,68 @@ def submit_active_turn_settings(
         result["pending_execution_binding"] = True
         return result
 
-    invariant_locks.defer_until_state_unlock(lambda: result.update(_publish_pending_turn_setting(
-        resident_id, expected_execution_id, execution_id, control_id)))
+    invariant_locks.defer_until_state_unlock(lambda: result.update(publish_next_turn_control(
+        resident_id, execution_id, setting_id=control_id)))
     return result
 
 
-def _publish_pending_turn_setting(resident_id, expected_execution_id, execution_id, control_id):
+def publish_next_turn_control(resident_id, execution_id, *, service=None, setting_id=""):
+    """Send a specific speed change or resume the next durable control.
+
+    New inputs are owned by send_now_inputs. A restored job can still hold
+    pre-cutover controls. Replay them in order with their original identity.
+    """
     with resident_record_domain.state_lock(resident_id):
         record = resident_record_domain.find_resident(resident_id)
         job = resident_execution_work.read(record) if record else {}
-        if (job.get("execution_id") != expected_execution_id or job.get("stop_requested_at")
-                or resident_execution_work.submitted_execution_id(job) != execution_id):
+        if (not execution_id or resident_execution_work.submitted_execution_id(job) != execution_id
+                or not resident_execution_work.is_active(job) or job.get("stop_requested_at")
+                or job.get("execution_terminal_status") in TERMINAL_STATUSES):
             return {}
-        item = next((value for value in job.get("pending_active_turn_settings", [])
-                     if value["control_id"] == control_id), None)
-    if not item:
-        return {}
+        field = "pending_active_turn_settings"
+        if not setting_id and job.get("pending_active_turn_inputs"):
+            field = "pending_active_turn_inputs"
+        item = next((value for value in job.get(field, ()) if isinstance(value, dict)
+                     and (not setting_id or value.get("control_id") == setting_id)), None)
+        if not item:
+            return {}
+        item = copy.deepcopy(item)
+
+    # Keep the service call outside the state lock. A concurrent save may
+    # have superseded this setting by the time the acknowledgement arrives.
     try:
-        delivery = execution_port.service().update_turn_settings(
-            execution_id, actor=item["actor"], service_tier=item["service_tier"], control_id=control_id)
+        if service is None:
+            service = execution_port.service()
+        control_id = str(item.get("control_id") or "")
+        actor = str(item.get("actor") or "")
+        if field == "pending_active_turn_settings":
+            delivery = service.update_turn_settings(
+                execution_id, actor=actor, service_tier=str(item.get("service_tier") or ""), control_id=control_id)
+        else:
+            message_id = str(item.get("message_id") or "").strip()
+            parts = item.get("input")
+            if not message_id or not isinstance(parts, list) or not parts:
+                return {}
+            delivery = service.append_input(
+                execution_id, actor=actor, input=[dict(part) for part in parts if isinstance(part, dict)],
+                control_id=control_id or resident_input_control_id(resident_id, message_id),
+                source_segment_id=execution_port.input_source_segment_id(resident_id, message_id))
         status = str(delivery.get("status") or "")
         if status not in {"delivered", "pending"}:
-            raise RuntimeError(str(delivery.get("error") or "无法更新当前 Codex turn 的 Speed"))
+            return {"status": "failed", "error": str(delivery.get("error") or "无法提交当前轮控制")}
     except Exception as exc:
         return {"status": "failed", "error": str(exc)}
+
     with resident_record_domain.state_lock(resident_id):
-        current_record = resident_record_domain.find_resident(resident_id)
-        current = resident_execution_work.read(current_record) if current_record else {}
-        if current.get("execution_id") == expected_execution_id and item in current.get("pending_active_turn_settings", []):
-            current["pending_active_turn_settings"].remove(item)
-            if not current["pending_active_turn_settings"]:
-                current.pop("pending_active_turn_settings")
-            resident_execution_work.write(current_record, current)
+        record = resident_record_domain.find_resident(resident_id)
+        current = resident_execution_work.read(record) if record else {}
+        if (resident_execution_work.submitted_execution_id(current) == execution_id
+                and item in current.get(field, ())):
+            current[field].remove(item)
+            if not current[field]:
+                current.pop(field)
+            current["updated_at"] = resident_domain_common.now_iso()
+            resident_execution_work.write(record, current)
     return {"status": status}
 
 

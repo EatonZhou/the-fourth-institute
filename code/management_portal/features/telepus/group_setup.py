@@ -7,10 +7,8 @@ from management_portal import permission_system
 from management_portal.hatg import isa_client
 from . import configuration as config
 from .configuration import SetupError
-from .group_support import clean, safe_snapshot
-from .telegram_client import TelegramClient
-from .telegram_support import digest
-from .setup import verify
+from .group_support import clean, digest, safe_snapshot
+from .telegram_client import TelegramClient, verify
 
 
 def bridge_member(room):

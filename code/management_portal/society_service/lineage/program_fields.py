@@ -32,17 +32,6 @@ def _client_key(item: dict[str, Any]) -> dict[str, str]:
     return {"client_key": client_key}
 
 
-def _boolean(value: object, default: bool = False) -> bool:
-    if isinstance(value, bool):
-        return value
-    normalized = _text(value, 16).lower()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-    return default
-
-
 def _position(value: object, default: float) -> float:
     try:
         number = float(value)

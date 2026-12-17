@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from ..society_ports import society
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from stat import S_ISDIR
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from ..errors import ResourceOperationError
 
@@ -22,16 +24,46 @@ def _root(record):
     return root
 
 
+class _ReferenceRoots(NamedTuple):
+    service: ResourceService
+    actor: str
+    ids: set[str]
+    records: dict[str, dict]
+    hidden: set[str]
+
+
+_reference_roots = ContextVar("workspace_reference_roots", default=None)
+
+
+@contextmanager
+def reference_roots(service, ids, actor):
+    """Share registration and personal-folder reads only among bare Workspace references."""
+    from ..collaboration_registry import descriptor_resource_record
+
+    service.resource_types.require("workspace")
+    records = service._collaboration.workspace_descriptors(ids, project=descriptor_resource_record)
+    allowed = [record for record in records.values() if service._access.can_read(record, actor=actor)]
+    hidden = society().hidden_private_ids(actor, allowed) if allowed else set()
+    token = _reference_roots.set(_ReferenceRoots(service, actor, ids, records, hidden))
+    try:
+        yield
+    finally:
+        _reference_roots.reset(token)
+
+
 def _resolve(service: "ResourceService", address, *, actor="", **_context):
     root_id, separator, _suffix = address.partition("/")
     if separator:
         raise ValueError("Workspace file address requires <workspace-id>/file/<relative-path>")
     from ..collaboration_registry import descriptor_resource_record
 
-    record = descriptor_resource_record(service._collaboration.get(root_id))
+    batch = _reference_roots.get()
+    batched = batch and batch.service is service and batch.actor == actor and root_id in batch.ids
+    record = batch.records[root_id] if batched else descriptor_resource_record(service._collaboration.get(root_id))
     attributes = record.get("attributes") or {}
     service._access.authorize_read(record, actor=actor)
-    if society().hidden_private_ids(actor, [record]):
+    hidden = batch.hidden if batched else society().hidden_private_ids(actor, [record])
+    if root_id in hidden:
         raise PermissionError(f"Workspace access denied: {root_id}")
     # The descriptor is authoritative even while discovery is stale.
     result = {

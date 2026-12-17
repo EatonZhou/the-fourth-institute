@@ -154,7 +154,7 @@ export default (() => {
       residentService, state, subscribeResidentSidebar,
     });
     const {
-      favoriteStar, projectCardHtml, refreshPersonalAssistantShortcut, renderAgentList, renderRegisteredResidentItem,
+      favoriteStar, projectCardHtml, renderAgentList, renderRegisteredResidentItem,
       residentNavigationShortcutsHtml, residentSidebarPendingText, syncResidentNavigationSelection,
       toggleResidentProjectGroup,
     } = PortalLineageWorkbenchSidebarAgentList.createSidebarAgentList({
@@ -190,7 +190,7 @@ export default (() => {
       fetchResidentSidebarSnapshot, applyResidentSidebarShortcuts,
       waitForResidentSidebarProjection, beginResidentSidebarMutation, endResidentSidebarMutation,
       renderRegisteredResidentItem, derivedResidentForSidebar, lineageSidebarResidentsForItem,
-      knownUsers, refreshPersonalAssistantShortcut, renderAgentList,
+      knownUsers, renderAgentList,
       syncResidentNavigationSelection, renderFavoriteList, menuTargetById, isFavoriteAgent,
       revealResidentSidebarTarget, focusPreferredSidebarTarget,
     });

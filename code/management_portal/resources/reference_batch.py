@@ -82,12 +82,15 @@ def resolve(service, addresses, actor):
     roots = set()
     grouped = {}
     lineages = {}
+    workspaces = {}
     for address in unique:
         try:
             parsed = service.parse_address(address)
             roots.add(parsed.root_id)
             if parsed.resource_type == "lineage" and not parsed.suffix:
                 lineages[address] = parsed
+            if parsed.resource_type == "workspace" and not parsed.suffix:
+                workspaces[address] = parsed.root_id
             if parsed.resource_type in KINDS and not parsed.suffix:
                 grouped.setdefault(parsed.resource_type, set()).add(parsed.root_id)
         except ValueError:
@@ -102,6 +105,16 @@ def resolve(service, addresses, actor):
                 logging.getLogger(__name__).warning("resolve failed (%s)", type(error).__name__)
                 # Keep ordinary per-item permission checks if bulk evaluation is unavailable.
             else:
+                workspace_ids = set(workspaces.values())
+                if len(workspace_ids) > 1:
+                    from .providers.workspace import reference_roots
+
+                    # End the scope before resolving any files, even under the same roots.
+                    try:
+                        with reference_roots(service, workspace_ids, actor):
+                            reads.update({a: read(a) for a in workspaces})
+                    except Exception as error:
+                        logging.getLogger(__name__).warning("workspace batch failed (%s)", type(error).__name__)
                 if grouped:
                     from .service_reads import lineage_reference
 
@@ -120,6 +133,6 @@ def resolve(service, addresses, actor):
                                 reads[address] = {"status": "available", "reference": ref}
                             elif rid not in failed:
                                 reads[address] = {"status": "missing"}
-        reads.update({a: read(a) for a in unique if a not in lineages})
+        reads.update({a: read(a) for a in unique if a not in reads})
         return {"items": [reads[a] if isinstance(a, str) and a in reads else {"status": "missing"}
                           for a in addresses]}

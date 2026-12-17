@@ -17,10 +17,12 @@ from .message_projection import model_message_id
 from .providers.activity_events import _compact_provider_activity_event
 from .providers.event_projection import project_provider_event
 from .recovery_messages import RECOVERY_INPUT_EVENT, recovery_input_message
-from .runtime_details import EventContext, RuntimeDetails, activity_identity, mapping, nonnegative_int
+from .runtime_details import (
+    DEFAULT_RUNTIME_DETAIL_LIMIT, EventContext, RuntimeDetails, activity_identity,
+    last_runtime_details, mapping, nonnegative_int,
+)
 
 
-DEFAULT_RUNTIME_DETAIL_LIMIT = 14
 _RUNNING_STATUSES = frozenset({"running", "in_progress", "inprogress"})
 # The text fields of a stored activity a projection carries over.
 _STORED_TEXT_FIELDS = (
@@ -208,23 +210,6 @@ def runtime_details_from_objects(
     return last_runtime_details(shown, limit) if limit and limit > 0 else shown
 
 
-def _keeps_place(detail: dict[str, Any]) -> bool:
-    """A running subagent or native plan stays in view outside the recent window."""
-
-    if detail.get("kind") == "subagent":
-        return detail.get("status") == "running"
-    return (
-        detail.get("kind") == "plan" and detail.get("status") == "running"
-        and isinstance(detail.get("native_plan"), dict)
-    )
-
-
-def last_runtime_details(details: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
-    """Keep running cards in view even when tool activity fills the recent window."""
-
-    return [detail for detail in details[:-limit] if _keeps_place(detail)] + details[-limit:]
-
-
 def _execution_output(detail: dict[str, Any], *, execution_id: str = "") -> dict[str, Any] | None:
     """The message a runtime detail carries; ``None`` for activity."""
 
@@ -306,23 +291,6 @@ def project_events(events: Iterable[dict[str, Any]], execution_id: str = "") -> 
             and (item.get("status") or "running").lower() in _RUNNING_STATUSES
         )],
     }
-
-
-def activity_window(previous, incoming, limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
-    """Keep only current cards and the latest details, including pinned running cards."""
-    cards = {}
-    for detail in (*previous, *incoming):
-        identity = str(detail.get("id") or "")
-        if identity.startswith("runtime-update:"):
-            key = (identity, "")
-        else:
-            key = activity_identity({"type": "runtime_activity", "activity": detail,
-                                     "created_at": detail.get("created_at")})
-        if detail.get("kind") == "subagent":
-            cards.pop(key, None)
-        if key not in cards or identity.startswith("runtime-update:"):
-            cards[key] = detail
-    return last_runtime_details(list(cards.values()), limit)
 
 
 def execution_projection_from_execution(execution_id: str, *, runtime_limit=DEFAULT_RUNTIME_DETAIL_LIMIT):

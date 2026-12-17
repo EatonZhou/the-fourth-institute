@@ -10,9 +10,9 @@ from typing import Any, Callable, NamedTuple
 from management_common.limit_contract import normalize_optional_limit
 from .. import blackboard_storage; from . import primitives as lineage_primitives
 from .program_arguments import normalize_invoke_profiles
-from .program_fields import _boolean, _client_key, _reject_unknown_fields
+from .program_fields import _client_key, _reject_unknown_fields
 from .program_vocabulary import DEFAULT_EVENT_QUEUE_LIMIT, DEFAULT_EVENT_UNAVAILABLE_POLICY, EFFECT_FAILURE_EVENT_TYPE, EFFECT_OUTCOME_EVENT_TYPE, EVENT_UNAVAILABLE_POLICIES, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_QUEUE_LIMIT, MAX_TITLE_CHARS, PROGRAM_WIRE_KINDS, _CLIENT_KEY_RE, _HANDOFF_ID_RE, _RESIDENT_ID_RE, _WIRE_ID_RE, authoring_component_config
-from .values import _integer, _text
+from .values import _boolean, _integer, _text
 
 
 _INVOKE_TARGET_KINDS = {"effect", "seed"}

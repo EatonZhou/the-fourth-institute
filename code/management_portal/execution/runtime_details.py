@@ -277,3 +277,40 @@ class RuntimeDetails:
 
     def rows(self) -> list[dict[str, Any]]:
         return [detail for detail in self._rows if detail is not None]
+
+
+DEFAULT_RUNTIME_DETAIL_LIMIT = 14
+
+
+def _keeps_place(detail: dict[str, Any]) -> bool:
+    """A running subagent or native plan stays in view outside the recent window."""
+
+    if detail.get("kind") == "subagent":
+        return detail.get("status") == "running"
+    return (
+        detail.get("kind") == "plan" and detail.get("status") == "running"
+        and isinstance(detail.get("native_plan"), dict)
+    )
+
+
+def last_runtime_details(details: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Keep running cards in view even when tool activity fills the recent window."""
+
+    return [detail for detail in details[:-limit] if _keeps_place(detail)] + details[-limit:]
+
+
+def activity_window(previous, incoming, limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
+    """Keep only current cards and the latest details, including pinned running cards."""
+    cards = {}
+    for detail in (*previous, *incoming):
+        identity = str(detail.get("id") or "")
+        if identity.startswith("runtime-update:"):
+            key = (identity, "")
+        else:
+            key = activity_identity({"type": "runtime_activity", "activity": detail,
+                                     "created_at": detail.get("created_at")})
+        if detail.get("kind") == "subagent":
+            cards.pop(key, None)
+        if key not in cards or identity.startswith("runtime-update:"):
+            cards[key] = detail
+    return last_runtime_details(list(cards.values()), limit)

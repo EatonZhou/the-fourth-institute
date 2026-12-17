@@ -16,7 +16,7 @@ BRIDGE = "resident_222222222222"
 def configure(monkeypatch, room):
     cfg = dict(username='demo_bot', bot_id=33, bridge=BRIDGE, resident="resident_111111111111",
                settings_revision='v', group_ids=[CHAT], chatrooms={str(CHAT):room})
-    for module in (group, mirror):
+    for module in (group_support, mirror):
         monkeypatch.setattr(module, "setting", lambda key: cfg)
     return cfg
 
@@ -246,9 +246,9 @@ def test_site_sync_and_two_local_duties(lineage, telepus_schema, monkeypatch, tm
         group_setup.configure(instance, state, dict(action='bind', chat=chat, room=room, title='公开群',
                               public=True, bridge=BRIDGE, **fields), ALICE)
     bind(CHAT, first)
-    before = mirror.route(CHAT, first)
+    before = mirror.route(CHAT, first, group.policy(CHAT))
     bind(CHAT, first)
-    assert before == mirror.route(CHAT, first)
+    assert before == mirror.route(CHAT, first, group.policy(CHAT))
     assert BRIDGE in next(r for r in backend.resource_records() if r['resource_id'] == first)['members']
     assert BRIDGE not in backend.get_chatroom(ALICE, first)['members']
     with pytest.raises(configuration.SetupError):
@@ -270,6 +270,25 @@ def test_site_sync_and_two_local_duties(lineage, telepus_schema, monkeypatch, tm
         assert sum(row['kind'] == out.ROOM for row in rows) == 5
         assert len({row['subject'] for row in rows if row['kind'] == group.KIND}) == 2
     group_setup.configure(instance, state, dict(action='unbind', chat=CHAT), ALICE)
-    assert not group.policy(CHAT) and mirror.binding(-55) == second
+    assert not group.policy(CHAT) and mirror.binding(-55, group.policy(-55)) == second
     assert not group_setup.bridge_member(first)
     assert group_setup.bridge_member(second) == [BRIDGE]
+
+
+def test_post_uses_one_snapshot_for_all_groups_and_parts(monkeypatch):
+    room = "chatroom_1234567890ab"
+    cfg = configure(monkeypatch, room)
+    cfg["group_ids"] = [-n for n in range(1, 201)] + [CHAT]
+    read = Mock(return_value=cfg)
+    for module in (group_support, mirror):
+        monkeypatch.setattr(module, "setting", read)
+    enqueue = Mock()
+    monkeypatch.setattr(out.tasks, "enqueue", enqueue)
+    mirror.on_post(None, room, "alice", "post", "x" * 4000)
+    read.assert_called_once_with("telegram_group_support")
+    assert enqueue.call_count == 3
+    assert {c.kwargs["payload"]["chat"] for c in enqueue.call_args_list} == {CHAT}
+    assert len({c.kwargs["payload"]["route"] for c in enqueue.call_args_list}) == 1
+    cfg["chatrooms"]["-1"] = room
+    mirror.on_post(None, room, "alice", "duplicate", "blocked")
+    assert enqueue.call_count == 3

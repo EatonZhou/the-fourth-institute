@@ -232,11 +232,9 @@ class CollaborationDescriptorStore:
         clean_id = stripped_text(resource_id)
         resource_type = self._resource_type(clean_id)
         if resource_type == "workspace":
-            from .workspace.store import get_workspace_store
-            stored = get_workspace_store().descriptors([clean_id]).get(clean_id)
-        else:
-            stored = self._registry.get(resource_type, clean_id)
-        if stored is None or (resource_type != "workspace" and self._retired_ids([clean_id])):
+            return self.workspace_descriptors([clean_id])[clean_id]
+        stored = self._registry.get(resource_type, clean_id)
+        if stored is None or self._retired_ids([clean_id]):
             raise KeyError(resource_id)
         return self.normalize(stored, expected_id=clean_id)
 
@@ -324,20 +322,23 @@ class CollaborationDescriptorStore:
             projected.pop(rid)
         return projected
 
-    def workspace_attributes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
-        """Attributes of currently registered Workspaces."""
+    def workspace_descriptors(self, ids: Iterable[str], *, project=None) -> dict[str, dict[str, Any]]:
+        """Validate current registrations and project each row without a second batch copy."""
         from .workspace.store import get_workspace_store
 
         mark = time.perf_counter()
         documents = get_workspace_store().descriptors(ids)
         mark = timing.lap("descriptor_workspace_fetch", mark)
         identities = {}
-        attributes = {
-            rid: descriptor_attributes(self.normalize(doc, expected_id=rid, _identities=identities))
-            for rid, doc in documents.items()
-        }
+        descriptors = {}
+        for rid, doc in documents.items():
+            descriptor = self.normalize(doc, expected_id=rid, _identities=identities)
+            descriptors[rid] = project(descriptor) if project is not None else descriptor
         timing.lap("descriptor_workspace_normalize", mark)
-        return attributes
+        return descriptors
+
+    def workspace_attributes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        return self.workspace_descriptors(ids, project=descriptor_attributes)
 
     def put_with_change(
         self,

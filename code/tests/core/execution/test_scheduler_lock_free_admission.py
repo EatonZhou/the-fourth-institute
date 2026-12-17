@@ -11,6 +11,7 @@ never runs two executions.
 """
 
 from tests.support.scheduler_lock_free_admission_test_support import CAPABILITIES, PausedClaim, claim_within
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 
@@ -121,6 +122,30 @@ def test_an_execution_is_claimed_once_when_claims_race(scheduler, monkeypatch):
     assert paused.result["execution"]["execution_id"] == execution_id
     assert result == {"claimed": False, "reason": "empty"}
     assert scheduler.snapshot(execution_id)["scheduler"]["attempts"] == 1
+
+
+def test_draining_committed_while_claim_waits_for_worker_row_fences_claim(scheduler):
+    execution_id = submit(scheduler, service_type="chat_completion")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with scheduler.changes.connect() as retiring:
+            retiring.execute("UPDATE execution_workers SET state='draining' WHERE worker_id='worker-a'")
+            pending = pool.submit(scheduler.claim, worker_id="worker-a", capabilities=CAPABILITIES)
+            # Release the state transition only once the claim is actually
+            # waiting on this transaction, independent of thread timing.
+            deadline = time.monotonic() + 5
+            while not retiring.execute(
+                "SELECT 1 FROM pg_locks WHERE NOT granted "
+                "AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) LIMIT 1"
+            ).fetchone():
+                assert not pending.done() and time.monotonic() < deadline
+                time.sleep(0.01)
+            retiring.commit()
+        assert pending.result(timeout=5) == {
+            "claimed": False, "reason": "worker_not_active", "worker_state": "draining",
+        }
+    replacement = scheduler.claim(worker_id="worker-b", capabilities=CAPABILITIES)
+    assert replacement["execution"]["execution_id"] == execution_id
+    assert replacement["execution"]["attempts"] == 1
 
 
 def test_claims_leave_expired_leases_to_maintenance(scheduler, monkeypatch):

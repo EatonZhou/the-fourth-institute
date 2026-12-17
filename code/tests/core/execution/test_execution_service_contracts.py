@@ -334,14 +334,16 @@ def test_execution_service_query_contracts_preserve_wire_payloads_contracts(subt
             daemon.worker.claim.return_value = claim
             return daemon
 
-        standby = daemon_claiming(
-            {"claimed": False, "reason": "worker_not_active", "worker_state": "standby"}
-        )
-        with mock.patch.object(standby._stopping, "wait") as waited:
-            assert standby._fill_slots() is False
-        waited.assert_called_once_with(1.0)
-        assert not standby._stopping.is_set()
-        assert standby._stopped is False
+        for claim in (
+            {"claimed": False, "reason": "worker_not_active", "worker_state": "standby"},
+            {"claimed": False, "reason": "service_closing"},
+        ):
+            waiting = daemon_claiming(claim)
+            with mock.patch.object(waiting._stopping, "wait") as waited:
+                assert waiting._fill_slots() is False
+            waited.assert_called_once_with(1.0)
+            assert not waiting._stopping.is_set()
+            assert waiting._stopped is False
 
         # Stopped by another generation, or already removed from the
         # registry: hand over and exit instead of asking again forever.

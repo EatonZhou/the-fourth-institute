@@ -1,47 +1,24 @@
 """Site-only operations. No ISA request, audit value or response carries a bot token."""
-import re
+from collections import Counter
 from copy import deepcopy
 
 from management_common import instance_services
-from management_common.clock import utc_now_iso
 from . import configuration as config
 from .configuration import SetupError
 from .runtime import TelepusRuntime, COMPONENTS
-from .telegram_client import TelegramClient
-
-
-def verify(value):
-    if not value:
-        raise SetupError('请先保存 Telegram Bot Token')
-    number = config.bot_number(value)
-    client = TelegramClient(value, timeout_seconds=8, upload_interface='')
-    try:
-        bot = client.get_me()['result']
-        if (bot.get('is_bot') is not True or bot.get('id') != number
-                or not re.fullmatch(r'[a-zA-Z0-9_]{5,32}', bot.get('username', ''))):
-            raise SetupError('Bot 身份与凭据不符，请检查 Token')
-        if client.get_webhook_info()['result']['url']:
-            raise SetupError('已有 Webhook，请先在原服务处理。本站未删除 Webhook')
-    except SetupError:
-        raise
-    except Exception as exc:
-        if any(code in str(exc) for code in ('HTTP 401', 'HTTP 404')):
-            raise SetupError('Token 无效，请从 BotFather 重新复制') from None
-        raise SetupError('无法验证 Bot，请检查 Telegram 网络连接后重试') from None
-    return dict(bot_id=number, username=bot['username'], checked=utc_now_iso(),
-                reads_all=bot.get('can_read_all_group_messages') is True,
-                can_join=bot.get('can_join_groups', True))
+from .telegram_client import verify
 
 
 def group_views(group):
     rooms = group.get('chatrooms') or {}
+    occurrences = Counter(room for room in rooms.values() if isinstance(room, str))
     items = []
     for chat in group.get('group_ids') or []:
         key = str(chat)
         local = group.get('policies', {}).get(key, group)
         room = rooms.get(key, '')
         issue = ''
-        if room and list(rooms.values()).count(room) != 1:
+        if room and (not isinstance(room, str) or occurrences[room] != 1):
             issue = '房间重复绑定，请解除冲突'
         elif not local.get('bridge'):
             issue = '缺少桥接成员'

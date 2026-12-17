@@ -9,7 +9,7 @@ import json
 from management_common.actor_identity import canonical_actor_id
 from management_portal.society_service.shared import agent_context_selection
 from management_portal.execution.providers.catalog import initial_instructions_transport_for
-from . import backend as resident_backend, store as resident_store
+from . import store as resident_store
 from . import backend as resident_backend, domain_common as resident_domain_common, input_scope as resident_input_scope, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
 
 MAX_RUNTIME_CONTEXT_CHARS = 120_000

@@ -58,17 +58,53 @@ def execution_input_work_states_in(connection: Any, agent_id: str, execution_id:
     # The caller may be using Society's search path. Never change it or
     # borrow a second connection while the conversation is fenced.
     owner = f'"{_database_schema("agent")}".'
+    message_ids, appends = _execution_candidates(connection, agent_id, owner, execution_id)
+    return _read_work_in(connection, agent_id, message_ids, execution_id=execution_id, owner=owner, appends=appends)
+
+
+def _segment_evidence(connection, agent_id, owner, identity, source, parameters):
+    """Resolve the same delivery proof from either execution or Chat candidates."""
+    return connection.execute(
+        f"SELECT {identity} AS message_id,segment.segment_id,segment.segment_type,"
+        "segment.metadata_json,segment.execution_id,segment.created_by_agent_id,"
+        "e.status,e.provider_turn_id,e.agent_id AS execution_agent_id,"
+        "e.created_at,e.started_at,e.finished_at,segment.finished_at AS delivered_at,"
+        f"(SELECT COUNT(*) FROM {owner}segment_relation_ids relation "
+        f"JOIN {owner}segments source ON source.segment_id=relation.source_segment_id "
+        "WHERE relation.target_segment_id=segment.segment_id "
+        "AND relation.relation_type='transformed_from' "
+        "AND relation.operation_type='provider_input.append' "
+        "AND relation.operation_id=segment.metadata_json->>'control_id' "
+        "AND source.created_by_agent_id=%s AND source.segment_type='input' "
+        f"AND source.metadata_json#>>'{{message,message_id}}'={identity}) AS sources "
+        + source,
+        (agent_id, *parameters),
+    ).fetchall()
+
+
+def _execution_candidates(connection, agent_id, owner, execution_id):
+    # Only one pass through the execution's Segments, irrespective of the
+    # number of reservation batches. Include bad evidence for a reserved ID
+    # so a malformed append cannot fall through to an unrelated reservation.
     rows = connection.execute(
         f"SELECT i.message_id FROM {owner}execution_inputs i JOIN {owner}executions e USING(execution_id) "
-        "WHERE i.execution_id=%s AND e.agent_id=%s "
-        "UNION SELECT s.metadata_json#>>'{message,message_id}' AS message_id "
-        f"FROM {owner}segments s JOIN {owner}executions e USING(execution_id) "
-        "WHERE s.execution_id=%s AND e.agent_id=%s AND s.created_by_agent_id=%s "
-        "AND s.metadata_json->>'kind'='appended_provider_input'",
-        (execution_id, agent_id, execution_id, agent_id, agent_id),
+        "WHERE i.execution_id=%s AND e.agent_id=%s",
+        (execution_id, agent_id),
     ).fetchall()
-    return _read_work_in(connection, agent_id, [row["message_id"] for row in rows],
-                         execution_id=execution_id, owner=owner)
+    wanted = [row["message_id"] for row in rows]
+    appends = {}
+    for row in _segment_evidence(
+        connection, agent_id, owner, "segment.metadata_json#>>'{message,message_id}'",
+        f"FROM {owner}segments segment JOIN {owner}executions e USING(execution_id) "
+        "WHERE segment.execution_id=%s AND e.agent_id=%s "
+        "AND segment.metadata_json->>'kind'='appended_provider_input'",
+        (execution_id, agent_id),
+    ):
+        key = row["message_id"]
+        if row["created_by_agent_id"] == agent_id:
+            wanted.append(key)
+        appends.setdefault(key, []).append(row)
+    return wanted, appends
 
 
 def input_work_states(store: Any, agent_id: str, message_ids: Sequence[str]) -> dict[str, dict[str, str]]:
@@ -88,49 +124,27 @@ def input_work_states(store: Any, agent_id: str, message_ids: Sequence[str]) -> 
 
 def _read_work_in(
     connection: Any, agent_id: str, message_ids: Sequence[str], *,
-    execution_id: str = "", owner: str = "", trace: str = "",
+    execution_id: str = "", owner: str = "", trace: str = "", appends: dict | None = None,
 ) -> dict[str, dict[str, str]]:
     wanted = list(dict.fromkeys(str(value) for value in message_ids if value))
     result = {message_id: _unknown() for message_id in wanted}
     if not wanted:
         return result
     for chunk in in_batches(wanted):
-        # Keep a malformed append visible to the resolver: it must not fall
-        # through to an unrelated reservation just because evidence is bad.
-        if execution_id:
-            segment_source = (
-                f"JOIN {owner}segments segment ON segment.execution_id=%s "
-                "AND segment.metadata_json#>>'{message,message_id}'=requested.message_id "
-                "AND segment.metadata_json->>'kind'='appended_provider_input' "
-            )
-            source_parameters = (execution_id,)
+        if appends is not None:
+            segments = [row for key in chunk for row in appends.get(key, ())]
         else:
-            segment_source = (
+            segments = _segment_evidence(
+                connection, agent_id, owner, "requested.message_id",
+                "FROM unnest(%s::text[]) requested(message_id) "
                 "JOIN LATERAL (SELECT position.source_id FROM chat_positions position "
                 "WHERE position.sequence_id=%s AND position.message_id=requested.message_id "
                 "AND position.source_kind='segment' "
                 f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1) position ON true "
                 f"JOIN {owner}segments segment ON segment.segment_id=position.source_id "
+                f"LEFT JOIN {owner}executions e ON e.execution_id=segment.execution_id",
+                (list(chunk), trace),
             )
-            source_parameters = (trace,)
-        segments = connection.execute(
-            "SELECT requested.message_id,segment.segment_id,segment.segment_type,"
-            "segment.metadata_json,segment.execution_id,segment.created_by_agent_id,"
-            "e.status,e.provider_turn_id,e.agent_id AS execution_agent_id,"
-            "e.created_at,e.started_at,e.finished_at,segment.finished_at AS delivered_at,"
-            f"(SELECT COUNT(*) FROM {owner}segment_relation_ids relation "
-            f"JOIN {owner}segments source ON source.segment_id=relation.source_segment_id "
-            "WHERE relation.target_segment_id=segment.segment_id "
-            "AND relation.relation_type='transformed_from' "
-            "AND relation.operation_type='provider_input.append' "
-            "AND relation.operation_id=segment.metadata_json->>'control_id' "
-            "AND source.created_by_agent_id=%s AND source.segment_type='input' "
-            "AND source.metadata_json#>>'{message,message_id}'=requested.message_id) AS sources "
-            "FROM unnest(%s::text[]) requested(message_id) "
-            + segment_source +
-            f"LEFT JOIN {owner}executions e ON e.execution_id=segment.execution_id",
-            (agent_id, list(chunk), *source_parameters),
-        ).fetchall()
         reservations = connection.execute(
             "SELECT DISTINCT ON (i.message_id) i.message_id,e.execution_id,e.status,e.provider_turn_id,"
             "e.created_at,e.started_at,e.finished_at "

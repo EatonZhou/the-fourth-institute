@@ -95,7 +95,7 @@ def resolve_path(lineage_id: str, trigger_path_id: str, actor: str, *, note: str
         raise InstructionError("instruction.conflict", "Resident 仍在处理流程中的输入，请等它结束或先取消这条输入")
     # An Effect's own queued occurrence is released with its disposition.
     owned = {(str(record.get("source_wire_id") or ""), str(record.get("event_id") or "")) for record in effects.values()}
-    queued = sorted({wire_id for wire_id, wire in lineage_program_runtime.read_runtime(lineage_id)["event_wires"].items()
+    queued = sorted({wire_id for wire_id, wire in lineage_program_runtime.read_event_wires(lineage_id).items()
                      for item in wire.get("pending_events") or []
                      if ((item.get("event") or {}).get("payload") or {}).get("trigger_path_id") == trigger_path_id
                      and (wire_id, str((item.get("event") or {}).get("id") or "")) not in owned})

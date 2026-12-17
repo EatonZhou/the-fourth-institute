@@ -581,8 +581,11 @@ def effective_ssh_access(
     *,
     secret_root: str | Path | None = None,
 ) -> dict[str, Any]:
-    records = load_device_records()
-    by_id = {item["device_id"]: item for item in records}
+    by_id = {item["device_id"]: item for item in load_device_records()}
+    return _ssh_access_from_inventory(device_id, by_id, secret_root=secret_root)
+
+
+def _ssh_access_from_inventory(device_id, by_id, *, secret_root=None):
     current = by_id.get(stripped_text(device_id))
     if current is None:
         raise KeyError(device_id)
@@ -606,6 +609,10 @@ def effective_ssh_access(
 
 def managed_ssh_profile(device_id: str) -> Path | None:
     """Only instance-owned per-device profiles can delegate a remote shell."""
+    return _managed_ssh_profile(device_id, None)
+
+
+def _managed_ssh_profile(device_id: str, ssh: dict[str, Any] | None) -> Path | None:
     _RESOURCE_SERVICE.validate_id(device_id, "device")
     path = DEFAULT_DEVICE_SECRET_ROOT / f"{device_id}.ssh_config"
     try:
@@ -614,7 +621,8 @@ def managed_ssh_profile(device_id: str) -> Path | None:
         return None
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
         raise PermissionError("Device SSH profile must be a private, backend-owned regular file")
-    ssh = effective_ssh_access(device_id)
+    if ssh is None:
+        ssh = effective_ssh_access(device_id)
     if ssh["via_resource_id"] == device_id and ssh.get("config_path") == str(path) and ssh.get("host") == "portal-device":
         return path
     return None
@@ -922,11 +930,9 @@ def resolve_device_address(
     observations = load_device_observations(status_path)
     target_id = target["device_id"]
     try:
-        ssh = effective_ssh_access(
-            target_id,
-        )
-        access_methods = {"ssh": copy.deepcopy(ssh)}
-        if actor and managed_ssh_profile(target_id):
+        # Resolve parent access against the inventory that selected the GPU.
+        access_methods = {"ssh": _ssh_access_from_inventory(target_id, by_id)}
+        if actor and _managed_ssh_profile(target_id, access_methods["ssh"]):
             access_methods["ssh"]["can_open_terminal"] = allows_device_ssh(actor, target_id)
     except ValueError:
         access_methods = {}

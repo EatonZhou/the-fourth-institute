@@ -44,7 +44,7 @@ def materialize_delivered_input(
             raise ValueError("Appended input receipt does not match its Provider execution")
         agent_id = str(execution["agent_id"])
         trace_id = agent_data_traces.trace_id(connection, agent_id)
-        if not trace_id or agent_data_traces.sequence_row(connection, trace_id, lock=True) is None:
+        if not trace_id or not agent_data_traces.lock_sequence(connection, trace_id):
             raise ValueError("Appended input execution has no Agent Trace")
 
         def ordinal(identity: str) -> int | None:
@@ -90,8 +90,8 @@ def materialize_delivered_input(
                 position_index.replace_segments(connection, trace_id, [source_id], segment_id)
                 agent_data_traces.touch_sequence(connection, trace_id, control.actor)
             else:
-                agent_data_traces.append_sequence_ids(
-                    connection, sequence={"sequence_id": trace_id}, segment_ids=[segment_id], actor_ref=control.actor,
+                agent_data_traces.append_locked_sequence_ids(
+                    connection, trace_id, [segment_id], control.actor,
                 )
         return {"segment_id": segment_id, "provider_turn_id": control.expected_turn_id}
 

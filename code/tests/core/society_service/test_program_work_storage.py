@@ -26,6 +26,20 @@ def database():
 LINEAGE = "lineage_aabbccddeeff"
 
 
+def test_scoped_views_keep_wire_order_and_filter_sources(database):
+    """按需读取不混入其他连线、事件源或投递资料，保留同一连线的顺序。"""
+    from management_portal.society_service.lineage import program_runtime as runtime
+
+    queue = {"pending_events": [{"claim_token": key} for key in ("second", "first")]}
+    with work.transaction(database, LINEAGE) as state:
+        state["event_wires"] = {"wanted": queue, "other": queue}
+        state["event_sources"] = {"src": {"paused": True}, "other": {"paused": False}}
+    assert runtime.read_event_sources(LINEAGE, ["src", "absent"]) == {"src": {"paused": True}}
+    assert runtime.read_event_wires(LINEAGE, ["wanted"]) == {"wanted": queue}
+    assert runtime.read_event_wires(LINEAGE, []) == {}
+    assert runtime.read_event_wires(LINEAGE) == runtime.read_runtime(LINEAGE)["event_wires"]
+
+
 def test_permanent_identity_failures_are_durable_but_not_recovery_candidates(database):
     """永久身份失败保留证据并退出恢复候选
 

@@ -58,7 +58,7 @@ def prefetch(lineage_id: str, plan: Mapping[str, Any]) -> dict[str, dict[str, An
     from . import program_runtime as lineage_program_runtime
     from ..state_store import get_lineage_data_store
 
-    runtime_sources = lineage_program_runtime.read_runtime(lineage_id).get("event_sources") or {}
+    runtime_sources = lineage_program_runtime.read_event_sources(lineage_id, sources)
     result: dict[str, dict[str, Any]] = {}
     with get_lineage_data_store().database.read() as connection:
         for source_id, source in sources.items():

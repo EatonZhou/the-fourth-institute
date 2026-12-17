@@ -13,7 +13,7 @@ from management_common.clock import utc_now_iso as now_iso
 from management_common.principal.principal_core import OperationIdentity
 
 from . import primitive_definitions as lineage_primitive_definitions
-from .values import _text
+from .values import _boolean, _text
 
 EVENT_TYPES = frozenset(
     lineage_primitive_definitions.type_definitions("event")
@@ -55,17 +55,6 @@ PACKET_SOURCE_NODE_ID_RE = re.compile(
     r"^(?:resident_[0-9a-f]{12}|(?:filter|selector|reducer|event_source|loop|effect)_"
     r"[a-z0-9][a-z0-9_-]{2,95})$"
 )
-
-
-def _boolean(value: object, default: bool = True) -> bool:
-    if isinstance(value, bool):
-        return value
-    normalized = _text(value, 16).lower()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-    return default
 
 
 def normalize_resident_id(

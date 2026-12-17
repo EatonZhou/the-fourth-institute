@@ -802,9 +802,9 @@ def mark_read(actor: object, chatroom_id: object, *, through: int | None = None)
 # -- messages ------------------------------------------------------------------------
 
 
-def _project_messages(chatroom_id, viewer, messages):
+def _project_messages(chatroom_id, viewer, messages, *, current=None):
     reactions = chatroom_store.reactions(chatroom_id, [m["message_id"] for m in messages])
-    sources = {}
+    sources = dict(current or {})
     for message in messages:
         source_id = str(message.get("reply_to_message_id") or (message.get("quote") or {}).get("message_id") or "")
         if source_id:
@@ -846,17 +846,22 @@ def list_messages(actor, chatroom_id, *, before="", after=0, limit=100, change_c
     # The cursor and current versions are one snapshot: a mutation cannot be
     # acknowledged by the cursor before its content was read.
     with _store().transaction(clean_id):
-        page = _agent_data().read_chat_message_page(clean_id, before_ordinal=boundary,
+        store = _agent_data()
+        page = store.read_chat_message_page(clean_id, before_ordinal=boundary,
             after_ordinal=max(0, int(after or 0)), limit=max(1, min(MAX_PAGE_SIZE, int(limit or 100))))
         messages = [_public_message(m, n) for m, n in zip(page["messages"], page["ordinals"])]
         changed_ids, cursor, reset = chatroom_store.message_changes(clean_id, change_cursor)
-        changed = []
+        # The page already contains current, visible versions with ordinals.
+        # Reuse them for both the delta and quotes within this transaction.
+        current = {message["message_id"]: message for message in messages}
         for message_id in changed_ids:
-            message = _agent_data().chat_message(clean_id, message_id)
+            if message_id in current:
+                continue
+            message = store.chat_message(clean_id, message_id)
             if message:
-                changed.append(_public_message(message, _agent_data().chat_message_ordinal(clean_id, message_id)))
-        _project_messages(clean_id, viewer, messages)
-        _project_messages(clean_id, viewer, changed)
+                current[message_id] = _public_message(message, store.chat_message_ordinal(clean_id, message_id))
+        _project_messages(clean_id, viewer, list(current.values()), current=current)
+        changed = [current[key] for key in changed_ids if key in current]
     next_before = page.get("next_before_ordinal")
     return {"chatroom_id": clean_id, "messages": messages, "next_before": str(next_before) if next_before else "",
             "updated_messages": changed, "change_cursor": cursor, "snapshot_required": reset}

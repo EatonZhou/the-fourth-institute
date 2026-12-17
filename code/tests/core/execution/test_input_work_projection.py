@@ -224,12 +224,12 @@ def test_page_query_is_batched_and_does_not_read_payload_or_other_owner(tmp_path
     members = [f"member-{index}" for index in range(501)]
     execution_inputs.attach(store, execution, [{"message_id": message, "role": "member"} for message in members])
     statements = []
-    original = store.database.read_transaction
+    original = store.database.read
     @contextmanager
     def guarded():
         with original() as connection:
             yield guard_queries(connection, forbidden=("payloads", "society.", "scheduler."), statements=statements)
-    monkeypatch.setattr(store.database, "read_transaction", guarded)
+    monkeypatch.setattr(store.database, "read", guarded)
     work = store.input_work_states(AGENT, members)
     assert len(work) == 501
     assert all(item["state"] == "queued" and item["primary_message_id"] == PRIMARY for item in work.values())
@@ -237,4 +237,6 @@ def test_page_query_is_batched_and_does_not_read_payload_or_other_owner(tmp_path
     statements.clear()
     work = store.execution_input_work_states(AGENT, execution)
     assert set(work) == {PRIMARY, *members}
+    # Extra reservation batches must not scan all execution Segments again.
+    assert sum("appended_provider_input" in sql for sql in statements) == 1, statements
     assert len(statements) <= 8, statements

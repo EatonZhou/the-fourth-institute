@@ -167,13 +167,12 @@ def _observe(lineage_id: str, actor: str, actor_id: str, facts: Facts, ports: Ev
     lineage = ports.read_lineage(lineage_id, actor=actor)
     ports.ensure_manager(lineage, actor_id)
     plan = _compiled_program(lineage)
-    runtime = lineage_program_runtime.read_runtime(lineage_id)
     scan = Scan(
         lineage_id=lineage_id,
         actor_id=actor_id,
         lineage=lineage,
         nodes={str(node.get("id") or ""): node for node in lineage.get("nodes") or [] if isinstance(node, dict)},
-        runtime_sources=runtime.get("event_sources") if isinstance(runtime.get("event_sources"), dict) else {},
+        runtime_sources=lineage_program_runtime.read_event_sources(lineage_id, plan.get("event_sources") or {}),
         facts=facts,
         ports=ports,
     )

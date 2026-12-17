@@ -28,7 +28,7 @@ def message(text="😀 @Demo_bot 怎么安装", uid=44, parent=None, topic=15):
 
 @pytest.fixture
 def adapter(telepus_schema, monkeypatch):
-    monkeypatch.setattr(group, "setting", lambda name: CFG)
+    monkeypatch.setattr(support, "setting", lambda name: CFG)
     router = RouterCore(schema=telepus_schema)
     router.store.init_schema()
     router.store.contact_actor = Mock(side_effect=AssertionError("personal identity lookup"))
@@ -60,7 +60,7 @@ def test_isolation(adapter, monkeypatch):
         assert event(adapter, msg, index) == "ignored"
     assert adapter.handle_update({"callback_query":{"message":message(),"data":"private"}})["status"] == "ignored"
     assert not adapter._still_acts_as({"chat_id":"-77","chat_type":"group"})
-    monkeypatch.setattr(group,"setting",lambda name:None)
+    monkeypatch.setattr(support,"setting",lambda name:None)
     assert event(adapter,message()) == "ignored"
 
 
@@ -134,7 +134,7 @@ def test_safety(adapter):
 
 def test_policy_change(adapter,monkeypatch):
     assert event(adapter,message()) == "support_queued"
-    monkeypatch.setattr(group,"setting",lambda name:None)
+    monkeypatch.setattr(support,"setting",lambda name:None)
     assert run(adapter,Portal()).failure == "Support route disabled"
 
 

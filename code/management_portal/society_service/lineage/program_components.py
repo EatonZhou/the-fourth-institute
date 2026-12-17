@@ -4,16 +4,15 @@ Event Sources, with the config steps of each Event type.
 
 from __future__ import annotations
 
-import re
 from typing import Any, Callable
 
 from management_common.limit_contract import normalize_optional_limit
 from ..graph.script_candidate import normalize_effect_config as normalize_effect_config
 from .. import blackboard_storage; from . import graph_state as lineage_graph_state, primitive_definitions as lineage_primitive_definitions, primitives as lineage_primitives, recurring_schedule as lineage_recurring_schedule
 from .program_event_scope import RESIDENT_SCOPES, SCOPED_RESIDENT_EVENT_TYPES
-from .program_fields import _boolean, _bounded_integer, _client_key, _iso_datetime, _percentage_threshold, _position, _reject_unknown_fields, _relative_path, _resident_id
+from .program_fields import _bounded_integer, _client_key, _iso_datetime, _percentage_threshold, _position, _reject_unknown_fields, _relative_path, _resident_id
 from .program_vocabulary import DEFAULT_EVENT_SOURCE_TYPE, EVENT_SOURCE_AUTHORING_CONFIG_FIELDS, EVENT_SOURCE_TYPES, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_FIRES, MAX_PATH_CHARS, MAX_TITLE_CHARS, PROGRAM_COMPONENT_KINDS, SEED_CONFIG_FIELDS, STATE_CONDITION_OPERATORS, _COMPONENT_ID_RE, _RESIDENT_ID_RE
-from .values import _integer, _text
+from .values import _boolean, _integer, _text
 
 
 

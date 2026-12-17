@@ -44,6 +44,14 @@ def install():
     database().install()
 
 
+def _read_job(connection, search_id, surfaces, *, lock):
+    # Writers acquire the job before the task, just like deletion and input freeze.
+    suffix = " FOR UPDATE OF j" if lock else ""
+    row = connection.execute(storage.select_rows() + " WHERE j.search_id=%s AND j.surface=ANY(%s)" + suffix,
+                             (search_id, list(surfaces))).fetchone()
+    return storage.decode(row)
+
+
 class SearchStore:
     def __init__(self, surface: str, *, limit: int | None, surfaces: tuple[str, ...] | None = None):
         self.surface, self.limit = surface, limit
@@ -96,10 +104,8 @@ class SearchStore:
 
     def get(self, search_id):
         with self._read() as connection:
-            # Writers acquire the job before the task, just like deletion and input freeze.
-            lock = ' FOR UPDATE OF j' if getattr(self._local, 'connection', None) is not None else ''
-            return storage.decode(connection.execute(storage.select_rows()+' WHERE j.search_id=%s AND j.surface=ANY(%s)' + lock,
-                                                     (search_id, list(self.surfaces))).fetchone())
+            return _read_job(connection, search_id, self.surfaces,
+                             lock=getattr(self._local, 'connection', None) is not None)
 
     def _record(self, job):
         record = dict(job)
@@ -201,6 +207,23 @@ class SearchStore:
 PAPER_SEARCHES = SearchStore('paper', limit=None)
 KNOWLEDGE_SEARCHES = SearchStore('knowledge', limit=200, surfaces=RESOURCE_SCOPES)
 BOARD_SEARCHES = SearchStore('wall', limit=300)
+
+
+def resource_job(search_id):
+    """Search IDs are global. Share one point read across all unlocked surfaces."""
+    surfaces = []
+    for store in (PAPER_SEARCHES, KNOWLEDGE_SEARCHES, BOARD_SEARCHES):
+        if getattr(store._local, "connection", None) is None:
+            surfaces.extend(store.surfaces)
+        else:
+            # A writer must see its own changes and keep its existing row lock.
+            job = store.get(search_id)
+            if job is not None:
+                return job
+    if surfaces:
+        with database().read() as connection:
+            return _read_job(connection, search_id, surfaces, lock=False)
+    return None
 
 
 @contextmanager

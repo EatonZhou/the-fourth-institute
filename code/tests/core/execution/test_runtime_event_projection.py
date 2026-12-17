@@ -10,6 +10,7 @@ from unittest import mock
 
 from management_portal.web.views import resident_workspace_adapter as portal_chat_workspace_backend
 from management_portal.execution import event_projection
+from management_portal.execution.runtime_details import activity_window
 from tests.support.execution_test_support import execution_outputs_from_events
 from management_portal.execution.backend_contracts import BackendContext
 
@@ -283,7 +284,7 @@ def test_known_execution_provider_event_projects_activity_contracts(subtests, is
 
 def _add_cards(cards, events):
     previous = len(cards)
-    cards[:] = event_projection.activity_window(cards, event_projection.project_events(events)["runtime_details"])
+    cards[:] = activity_window(cards, event_projection.project_events(events)["runtime_details"])
     return len(cards) - previous
 
 
@@ -610,7 +611,7 @@ def test_execution_projection_keeps_messages_outside_bounded_activity_window(
             },
         })
     projection = event_projection.project_events(events, execution_id)
-    projection["runtime_details"] = event_projection.activity_window([], projection["runtime_details"])
+    projection["runtime_details"] = activity_window([], projection["runtime_details"])
 
     assert [item["text"] for item in projection["outputs"]] == [
         f"visible update {index}"

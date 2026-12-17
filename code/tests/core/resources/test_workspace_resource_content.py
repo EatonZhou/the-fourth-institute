@@ -73,6 +73,71 @@ def test_search_encoded_file_is_exact_and_checks_current_access(workspace, monke
     assert service.query(q=address, actor="alice")["total"] == 0
 
 
+def test_workspace_root_references_batch_current_rows_and_private_checks(workspace, monkeypatch):
+    from management_portal.resources.workspace.store import get_workspace_store
+    from management_portal.society_service.lineage import access_policy
+
+    other, denied, missing = (f"workspace_{i:012x}" for i in range(1, 4))
+    store = get_workspace_store()
+    for rid in (other, denied):
+        path = workspace.root.with_name(rid)
+        path.mkdir()
+        store.ensure(rid, str(path), title=rid)
+    workspace.grants["alice", other] = "@viewer"
+    service = workspace.service
+    expected = [service.reference(rid, actor="alice") for rid in (WORKSPACE, other)]
+    calls, folders = [], []
+    rows = store.rows
+
+    def track(ids, **kwargs):
+        calls.append(set(ids))
+        return rows(ids, **kwargs)
+
+    monkeypatch.setattr(store, "rows", track)
+    monkeypatch.setattr(access_policy, "personal_folders", lambda: folders.append(1) or [])
+    addresses = [WORKSPACE, denied, other, missing, WORKSPACE]
+    items = service.references(addresses, actor="alice")["items"]
+    assert items == [
+        {"status": "available", "reference": expected[0]},
+        {"status": "denied"},
+        {"status": "available", "reference": expected[1]},
+        {"status": "missing"},
+        {"status": "available", "reference": expected[0]},
+    ]
+    assert calls == [set(addresses)]
+    assert len(folders) == 1
+
+    calls.clear()
+    mixed = service.references([WORKSPACE, other, ADDRESS], actor="alice")["items"]
+    assert mixed[2]["reference"]["target_kind"] == "file"
+    assert calls == [{WORKSPACE, other}, {WORKSPACE}]
+
+    del workspace.grants["alice", other]
+    assert service.references([WORKSPACE, other], actor="alice")["items"][1] == {"status": "denied"}
+    assert service.references([WORKSPACE, other], actor=RESIDENT)["items"][0]["reference"] == expected[0]
+
+
+def test_workspace_root_references_recover_per_item_on_batch_failure(workspace, monkeypatch):
+    from management_portal.resources.workspace.store import get_workspace_store
+
+    store = get_workspace_store()
+    rows = store.rows
+    calls = []
+
+    def fail_batch(ids, **kwargs):
+        calls.append(set(ids))
+        if len(ids) > 1:
+            raise RuntimeError("batch unavailable")
+        return rows(ids, **kwargs)
+
+    monkeypatch.setattr(store, "rows", fail_batch)
+    missing = "workspace_111111111111"
+    items = workspace.service.references([WORKSPACE, missing, ADDRESS], actor="alice")["items"]
+    assert [item["status"] for item in items] == ["available", "missing", "available"]
+    assert calls[0] == {WORKSPACE, missing}
+    assert items[2]["reference"]["target_kind"] == "file"
+
+
 def test_workspace_root_never_reads_descriptor_yaml(workspace):
     """Workspace 根地址不返回描述符文件内容
 
@@ -146,6 +211,9 @@ def test_workspace_files_inside_a_personal_ama_folder_answer_only_to_that_ama(wo
         name="UpdateWorkspaceFile"))
 
     # File reads distinguish denial; the write entry keeps its own contract.
+    roots = [WORKSPACE, "workspace_111111111111"]
+    assert workspace.service.references(roots, actor="alice")["items"][0] == {"status": "denied"}
+    assert workspace.service.references(roots, actor="owner")["items"][0]["status"] == "available"
     with pytest.raises(PermissionError):
         workspace.service.reference(ADDRESS, actor="alice")
     with pytest.raises(KeyError):

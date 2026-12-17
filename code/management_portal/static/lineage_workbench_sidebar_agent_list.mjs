@@ -28,8 +28,6 @@ export default (() => {
       selectedResidentId, state, syncAgentTools, whichResidentCardHtml, writeLineageUiState,
     } = dependencies;
 
-    let personalAssistantRead = 0;
-
     function residentGroups(roots) {
       const projectGroups = window.PortalPrincipalNavigation.projectGroups(
         state.principalHierarchy,
@@ -281,14 +279,6 @@ export default (() => {
       renderAgentList();
     }
 
-    async function refreshPersonalAssistantShortcut() {
-      const request = ++personalAssistantRead;
-      const target = await window.PortalNav.personalAssistantTarget().catch(() => null);
-      if (request !== personalAssistantRead) return;
-      state.personalAssistant = target;
-      renderAgentList({ includeFavorites: true });
-    }
-
     function residentNavigationShortcutsHtml() {
       const assistant = state.personalAssistant;
       // The standing entries share one plate, like the sections below them:
@@ -406,7 +396,7 @@ export default (() => {
     }
 
     return {
-      favoriteStar, projectCardHtml, refreshPersonalAssistantShortcut, renderAgentList, renderRegisteredResidentItem,
+      favoriteStar, projectCardHtml, renderAgentList, renderRegisteredResidentItem,
       residentNavigationShortcutsHtml, residentSidebarPendingText, syncResidentNavigationSelection,
       toggleResidentProjectGroup,
     };
