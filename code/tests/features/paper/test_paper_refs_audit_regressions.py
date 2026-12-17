@@ -72,9 +72,9 @@ def test_nested_typographic_quotes_keep_full_title():
 
 def test_extract_refs_persists_correct_short_bibliography(tmp_path, monkeypatch):
     """提取参考文献持久化短列表及正确标题"""
-    import json
+    from management_portal.features.paper import metadata
 
-    paper = {'id': 'paper_0123456789ab', 'title': 'Source', '_store_root': str(tmp_path), '_files': {'refs': 'refs/references.json'}}
+    paper = {'id': 'paper_0123456789ab', 'title': 'Source', '_store_root': str(tmp_path)}
     text = 'References:\n[1] S. Lloyd, “Universal quantum simulators”, Science, vol.273, pp.1073-1078, 1996, DOI: 10.1126/science.273.5278.1073.\n'
     registered = {'id': 'paper_0123456789ac', 'title': 'Universal quantum simulators'}
     monkeypatch.setattr(paper_refs, '_all_papers', lambda: [paper, registered])
@@ -84,7 +84,7 @@ def test_extract_refs_persists_correct_short_bibliography(tmp_path, monkeypatch)
     monkeypatch.setattr(paper_refs, '_extract_pdf_text_raw', lambda *args, **kwargs: text)
     result = paper_refs.extract_refs({'paper_id': paper['id']}, 'test-actor')
     assert result['count'] == 1
-    persisted = json.loads((tmp_path / 'refs/references.json').read_text())
+    persisted = metadata.read('refs', tmp_path)
     assert persisted == result['refs']
     assert persisted[0]['title'] == 'Universal quantum simulators'
     assert persisted[0]['registered_paper_id'] == registered['id']
