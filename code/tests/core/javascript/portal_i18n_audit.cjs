@@ -102,7 +102,7 @@ test('management service descriptions and network settings render full English t
   w.eval(functionSource('management_portal/static/portal_management.mjs', 'panelMarkup') + ';window.auditPanelMarkup=panelMarkup;');
   const host = w.document.getElementById('host');
   host.innerHTML = w.auditPanelMarkup();
-  const services = host.querySelector('[data-management-telepus]').closest('.managementExecutionGroup');
+  const services = host.querySelector('[data-management-wall-scheduling]').closest('.managementExecutionGroup');
   assert.ok(!/[\u3400-\u9fff]/.test(services.textContent), services.textContent);
   assert.match(services.textContent, /Services and automation/);
   const source = read('management_portal/static/portal_management.mjs');
