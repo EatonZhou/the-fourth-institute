@@ -184,7 +184,7 @@ def test_a_rename_moves_the_directory_and_every_reference_follows(world, monkeyp
     assert json.loads((world["kimi"] / "workspaces.json").read_text())["workspaces"]["w"]["root"] == str(new_root)
     assert result["files"].get("errors") is None
     # Papers outside the Project follow the new ID (DRAM Stacking's kept the old one).
-    relations = json.loads(world["paper"].read_text())["relations"]["projects"]
+    relations = world["paper_manifest"]()["relations"]["projects"]
     assert [item["project_id"] for item in relations] == ["New", "OldX"]
     # Every feature with Project relations reports; this Project has no research map directions.
     assert result["relations"] == {"paper": ["paper_aaaaaaaaaaaa"], "projects": []}
@@ -207,7 +207,8 @@ def test_a_dry_run_reports_and_changes_nothing(world):
     assert result['files']['rewritten'] == []
     # Every feature with Project relations reports; this Project has no research map directions.
     assert result["relations"] == {"paper": ["paper_aaaaaaaaaaaa"], "projects": []}
-    assert '"Old"' in world["paper"].read_text()
+    relations = world["paper_manifest"]()["relations"]["projects"]
+    assert [item["project_id"] for item in relations] == ["Old", "OldX"]
     assert world["old_root"].is_dir() and not world["new_root"].exists()
     assert [item["id"] for item in project_registry.projects()] == ["Old", "Taken"]
     assert {row[0] for row in _probe_rows(world, "items")} == {"Old", "OldX"}

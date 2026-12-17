@@ -71,11 +71,17 @@ def world(monkeypatch, tmp_path, permissions):
     # A paper in the shared library, outside the Project, related to it and to another Project.
     from management_portal.features.paper import store as paper_store
 
-    paper = tmp_path / "Papers/items/2026/paper-one/manifest.json"
-    paper.parent.mkdir(parents=True)
-    paper.write_text(json.dumps({"paper_id": "paper_aaaaaaaaaaaa", "relations": {"projects": [
-        {"project_id": "Old", "relation": "relevant"}, {"project_id": "OldX", "relation": "relevant"}]}}))
-    monkeypatch.setattr(paper_store, "PAPER_STORE", paper_store.PaperStore(tmp_path / "Papers"))
+    library = paper_store.PaperStore(tmp_path / "Papers")
+    monkeypatch.setattr(paper_store, "PAPER_STORE", library)
+    paper = library.root / "items/2026/paper-one"
+    paper.mkdir(parents=True)
+    paper_store.metadata.save_manifest(library.root, paper, {
+        "paper_id": "paper_aaaaaaaaaaaa",
+        "relations": {"projects": [
+            {"project_id": "Old", "relation": "relevant"},
+            {"project_id": "OldX", "relation": "relevant"},
+        ]},
+    }, create=True)
     units = tmp_path / "units"
     units.mkdir()
     mountinfo = tmp_path / "mountinfo"
@@ -122,7 +128,7 @@ def world(monkeypatch, tmp_path, permissions):
     permissions.grant("alice", "Old", "@admin")
     permissions.grant("alice", "Taken", "@viewer")
     yield {"projects": projects, "old_root": old_root, "new_root": projects / "New", "repository": repository,
-           "paper": paper,
+           "paper_manifest": lambda: library.read_manifest(paper),
            "agents": agents, "home": home, "accounts": accounts, "kimi": kimi, "units": units, "probe": probe,
            "permissions": permissions}
     with database.transaction() as connection:
