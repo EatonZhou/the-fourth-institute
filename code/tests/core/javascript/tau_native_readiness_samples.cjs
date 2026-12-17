@@ -184,7 +184,12 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await page.evaluate(async ()=>{
     const { default: PortalChatWorkspaceRuntimeSettings } = await import('/static/chat_workspace_runtime_settings.mjs');
     const api=PortalChatWorkspaceRuntimeSettings;
-    window.sampleRuntime=api.createSessionRestartDialog('sample-runtime');
+    const service=window.PortalResidentService;
+    window.PortalResidentService={runtimeCatalog:async()=>({
+      models:['fixture-model'],default_model:'fixture-model',runtime_capabilities:{settings:['model']},
+    })};
+    try { window.sampleRuntime=api.createSessionRestartDialog({id:'sample-runtime'}); }
+    finally { window.PortalResidentService=service; }
     sampleRuntime.open({source:{provider:'codex',account_id:'one'},providers:[{id:'codex'}],
       accounts:{codex:[{id:'one',label:'codex_one'},{id:'two',label:'codex_two',
         context_options:[{id:'preserve',enabled:true,description:'Preserve current context'}]}]}},

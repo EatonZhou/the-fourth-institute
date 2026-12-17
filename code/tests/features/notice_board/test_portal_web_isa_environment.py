@@ -110,7 +110,7 @@ def test_web_objects_report_their_version_tokens(monkeypatch):
 
     monkeypatch.setattr(web_isa, "_access", lambda: SimpleNamespace(_revision=lambda: 7))
     monkeypatch.setattr(notice_board_web_isa, "_board", lambda: SimpleNamespace(
-        get_post=lambda caller, post_id: {"post": {"post_id": post_id, "notification_revision": 3}}))
+        revision=lambda caller, post_id: {("sample_admin", "post_0123456789ab"): 3}[caller, post_id]))
     assert web_isa.version_of(invocation({"user_id": "alice"}, "UpdateUser"), "alice") == 7
     # The Telepus tool handler contributes its version reader to the Web kernel.
     bind_contact = "BindTelepusContact"
