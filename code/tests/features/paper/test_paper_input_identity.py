@@ -6,12 +6,11 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import json
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from management_portal.features.paper import metadata
 from management_portal.features.paper import figure_jobs as paper_figure_jobs, projection as paper_projection, reading_jobs as paper_reading_jobs; from management_portal.society_service.resident import handoff as resident_handoff
 from tests.support.paper_figure_transactions_test_support import figure_store, run_figure
 from tests.support.paper_deep_read_execution_boundary_test_support import _install_job
@@ -154,11 +153,11 @@ def test_input_cannot_be_relabelled_as_a_resident_reply(monkeypatch):
 def test_figure_persists_delivered_id_before_wait_and_reconciles_on_resume(figure_store, monkeypatch, generated_id):
     """插图在等待前保存实际输入身份且恢复时补齐回复关联"""
     paper, path = figure_store
-    figure = json.loads(path.read_text())[0]
+    figure = metadata.read("figures", path)[0]
     key = 'invocation' if generated_id else 'explanation_invocation'
 
     def saved():
-        current = json.loads(path.read_text())[0]
+        current = metadata.read("figures", path)[0]
         return (current['generated'][0] if generated_id else current)[key]
 
     def native(_name, **options):
@@ -174,7 +173,7 @@ def test_figure_persists_delivered_id_before_wait_and_reconciles_on_resume(figur
     monkeypatch.setattr(paper_projection.native, 'turn', submit)
     with pytest.raises(SystemExit):
         run_figure(figure_store, lambda: paper_figure_jobs._run_figure_resident('Explain', paper, figure, 'explain', generated_id=generated_id), generated_id=generated_id)
-    figure = json.loads(path.read_text())[0]
+    figure = metadata.read("figures", path)[0]
     observed = Mock(return_value=result())
     monkeypatch.setattr(resident_handoff, 'resume_and_wait', observed)
     content, usage = run_figure(figure_store, lambda: paper_figure_jobs._run_figure_resident('Unused', paper, figure, 'explain', generated_id=generated_id), generated_id=generated_id)
@@ -186,8 +185,7 @@ def test_figure_persists_delivered_id_before_wait_and_reconciles_on_resume(figur
     assert receipt['usage_message_id'] == usage['usage_message_id'] == 'msg_reply_final'
     assert receipt['input_message_id'] == usage['input_message_id'] == HANDLE['message_id']
     for key in ('event_id', 'effect_id', 'trigger_path_id'):
-        assert receipt[key] == HANDLE[key]
-    assert json.loads(Path(usage['events_path']).read_text())['input_message_id'] == HANDLE['message_id']
+        assert receipt[key] == usage[key] == HANDLE[key]
 
 
 def test_resume_rejects_a_different_binding_before_any_input_lookup(monkeypatch):
@@ -207,7 +205,7 @@ def test_resume_rejects_a_different_binding_before_any_input_lookup(monkeypatch)
 def test_unconfirmed_figure_never_looks_up_planned_id_or_resubmits(figure_store, monkeypatch):
     """未确认插图输入不查询计划标识且不重新提交"""
     paper, path = figure_store
-    figure = json.loads(path.read_text())[0]
+    figure = metadata.read("figures", path)[0]
     figure['explanation_invocation'] = paper_projection.receipt_from_resident_handle({**HANDLE, 'message_id': 'msg_planned', 'status': 'queued'})
     submit, observe = Mock(), Mock()
     monkeypatch.setattr(paper_projection.native, 'turn', submit)
@@ -221,7 +219,7 @@ def test_unconfirmed_figure_never_looks_up_planned_id_or_resubmits(figure_store,
 def test_missing_bound_input_remains_an_input_error_not_permission_or_resubmission(figure_store, monkeypatch):
     """已绑定论文输入缺失时保留输入错误且不重提交"""
     paper, path = figure_store
-    figure = json.loads(path.read_text())[0]
+    figure = metadata.read("figures", path)[0]
     figure['explanation_invocation'] = {
         **paper_projection.receipt_from_resident_handle(HANDLE),
         'actor': 'alice',
