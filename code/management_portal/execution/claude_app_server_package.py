@@ -58,6 +58,7 @@ MODULES = {
         "commit_observation",
         "connections",
         "database",
+        "pool",
     ),
     "management_common/process": (
         "native",
