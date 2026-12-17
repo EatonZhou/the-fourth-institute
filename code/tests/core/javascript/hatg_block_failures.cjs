@@ -90,7 +90,7 @@ function projectionHarness() {
   const lineageState = createHatgModule(context.PortalHatgLineageState, 'createLineageState', {
     state, ...surface, clone: value => JSON.parse(JSON.stringify(value)), nodeResidentId,
     reconcileGraphInteractionState() {}, bindResidentStateCollection() {}, setSyncStatus() {},
-    updateLineageSummary() {}, renderProgramInspector() {}, renderControls() {},
+    renderProgramInspector() {}, renderControls() {},
     currentTemplateController: () => ({render() {}}),
   });
   return {lineageMatches: matchers[0], blocks, state, draws, update(execution) {
