@@ -8,6 +8,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
   const fid=await page.evaluate(async lineageId=>{
    PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};window.PortalAPI={get:url=>fetch(url).then(r=>r.json())};
+   window.PortalLineageCatalogs={agentBackends:async()=>({backends:[{backend:"codex",label:"Codex",routes:[]}]})};
    window.execute=async(instruction,args={},options={})=>{const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};window.PortalInstructionClient={execute};
    await PortalTemplateWorkshopLoader.load();window.lid=lineageId;
    window.anchors=[];for(const [title,x,y] of [['Existing A',30,40],['Existing B',60,60]])anchors.push((await execute('CreateResident',{lineage_id:lineageId,title,provider:'codex',x,y})).resident_id);
