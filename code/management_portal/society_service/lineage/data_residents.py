@@ -8,7 +8,6 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from ..read_snapshot import request_cached
 from ..family import storage as family_storage; from ..resident import storage as resident_storage
 from .data_columns import json_column
 from ..resident.storage import RESIDENT_RECORD_SCHEMA
@@ -224,7 +223,6 @@ class ResidentRecords:
             facts = _ResidentRows.read(connection, rows)
         return facts.project()
 
-    @request_cached
     def _forget_record(self, resident_id):
         with self._record_cache_lock:
             self._record_cache.pop(resident_id, None)
@@ -542,6 +540,7 @@ class ResidentRecords:
             execution, harness = split_runtime_settings(settings, backend=row['backend'])
             connection.execute('UPDATE residents SET execution_settings_json=%s,harness_config_json=%s WHERE resident_id=%s',
                                (json_column(execution), json_column(harness), resident_id))
+            self.database.after_commit(lambda: self._forget_record(resident_id))
             return resident_storage.read_execution_settings(connection, resident_id)
         return self.database.write(write)
 
@@ -559,6 +558,7 @@ class ResidentRecords:
             ).fetchone()
             if updated is None:
                 raise KeyError(resident_id)
+            self.database.after_commit(lambda: self._forget_record(resident_id))
 
         self.database.write(write)
 
