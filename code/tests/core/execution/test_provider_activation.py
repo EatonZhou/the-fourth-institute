@@ -349,7 +349,7 @@ def test_committed_release_handles_worker_loss_and_rollback():
     scheduler = Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     db = scheduler.database
     request = ExecutionRequest.new(actor="sample_admin", prompt="wait", service_type="agent_session",
-        provider="codex", operation="turn", session=SessionOptions(mode="persistent", binding_id="resident:release"))
+        provider="codex", operation="turn", session=SessionOptions(mode="persistent", binding_id="resident:release", backend_route_id="zero"))
     scheduler.submit(request)
     try:
         with psycopg.connect(db.dsn, autocommit=True) as listener, db.connect() as writer:
