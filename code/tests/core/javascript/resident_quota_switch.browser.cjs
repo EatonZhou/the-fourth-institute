@@ -53,6 +53,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       let settings = {model: 'm'}, revision = 'r0';
       let reporting = {initiative: 'off', quality: 'medium'}, reportingRevision = 'report-0';
       window.failRuntime = false;
+      window.hasQuota = false;
       window.reportingWrites = [];
       window.saves = []; window.switches = []; window.toasts = []; window.canEdit = true; window.canSwitch = true; window.optionTargets = []; window.currentResident = "fixture";
       PortalUI.toast = message => toasts.push(message);
@@ -60,7 +61,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       window.PortalResidentProjection = {load: async () => detail(), invalidate() {}, subscribe: () => () => {}};
       const read = id => ({settings: {...settings}, reporting, reporting_revision: reportingRevision,
         runtime_settings_access: 'available',
-        runtime_settings_resident_id: id, runtime_settings_revision: revision, quota_switch: {auto_switch_on_quota: settings.auto_switch_on_quota ?? false}});
+        runtime_settings_resident_id: id, runtime_settings_revision: revision,
+        quota_switch: hasQuota ? {auto_switch_on_quota: settings.auto_switch_on_quota ?? false} : undefined});
       window.PortalResidentService = {
         projection: async () => detail(), runtimeSettings: async id => read(id), runtimeCatalog: async () => catalog,
         runtimeAccounts: async () => { window.accountReads = (window.accountReads || 0) + 1; return {accounts: directory, quota_model_defaults: [
@@ -105,10 +107,36 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.equal(await page.locator('#nodeMenuRuntime .portalRuntimePanel.is-inline [data-session-target]').count(), 1,
       'the Menu shows the runtime panel in place, with the account and the parameters');
     const toggle = page.locator('[data-menu-quota-switch]');
+    const merge = page.getByRole('switch', {name: '自动合并'});
+    const inject = page.getByRole('switch', {name: '自动 Inject'});
+    assert.equal(await toggle.count(), 0);
+    assert.equal(await merge.getAttribute('aria-checked'), 'false');
+    assert.equal(await inject.getAttribute('aria-checked'), 'false');
+    await merge.click();
+    await page.locator('[data-menu-auto-merge][aria-checked=true]').waitFor();
+    assert.equal(await inject.getAttribute('aria-checked'), 'false');
+    await inject.click();
+    await page.locator('[data-menu-auto-inject][aria-checked=true]').waitFor();
+    assert.equal(await merge.getAttribute('aria-checked'), 'true');
+    await page.evaluate(() => { failRuntime = true; });
+    await merge.click();
+    await page.locator('.residentMenuRuntimeExtras [role=status]', {hasText:'runtime fixture conflict'}).waitFor();
+    assert.equal(await merge.getAttribute('aria-checked'), 'true');
+    await page.evaluate(() => { failRuntime = false; });
+    await merge.click();
+    await page.locator('[data-menu-auto-merge][aria-checked=false]').waitFor();
+    assert.deepEqual(await page.evaluate(() => saves.map(({id, changes, expected}) => [id, changes, expected])), [
+      ['fixture', {auto_merge: true}, 'r0'],
+      ['fixture', {auto_inject: true}, 'r01'],
+      ['fixture', {auto_merge: false}, 'r011'],
+    ]);
+    await page.evaluate(() => { hasQuota = true; PortalResidentRuntimeController.invalidate('fixture'); });
+    await toggle.waitFor();
+    assert.equal(await inject.getAttribute('aria-checked'), 'true');
     assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'unset preserves effective old policy');
     await toggle.click();
-    await page.waitForFunction(() => saves.length === 1 && document.querySelector('[data-menu-quota-switch]').getAttribute('aria-checked') === 'true');
-    assert.deepEqual(await page.evaluate(() => saves[0].changes), {auto_switch_on_quota: true});
+    await page.waitForFunction(() => document.querySelector('[data-menu-quota-switch]').getAttribute('aria-checked') === 'true');
+    assert.deepEqual(await page.evaluate(() => saves.at(-1).changes), {auto_switch_on_quota: true});
     await page.evaluate(() => reloadMenu());
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'readback retains setting');
     const closeSwitch = page.getByRole("switch", {name:"因额度不足暂停接单时自动换号"});
@@ -335,6 +363,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await toggle.waitFor({state: 'visible'});
     await page.evaluate(() => {canEdit = false; PortalResidentRuntimeController.invalidate('fixture');});
     await page.waitForFunction(() => !document.querySelector('[data-menu-quota-switch]') || document.querySelector('[data-menu-quota-switch]').disabled);
+    assert.equal(await merge.isDisabled(), true);
+    assert.equal(await inject.isDisabled(), true);
     assert.deepEqual(errors, []);
     console.log('PASS Family exact targets/roles/multiple/read-only/permission/lifecycle/facade settings; quota Settings save/readback; off send opens existing all-account card; cancel/no duplicate; unknown/switching silent; exhausted exact copy; manual switch preserves context/no replay; permission disabled.');
   } finally {await browser.close();}

@@ -97,6 +97,19 @@ def now_settings(
     }, backend=backend)
 
 
+QUEUE_SETTINGS = ("auto_merge", "auto_inject")
+
+
+def queue_updates(data):
+    result = {}
+    for key in QUEUE_SETTINGS:
+        if key in data:
+            if type(data[key]) is not bool:
+                raise ValueError(f"{key} must be a boolean")
+            result[key] = data[key]
+    return result
+
+
 def normalize_settings(raw: object, *, backend: str = "") -> dict[str, Any]:
     data = raw if isinstance(raw, dict) else {}
     model = _clean_model(data.get("model") or "")
@@ -139,6 +152,7 @@ def normalize_settings(raw: object, *, backend: str = "") -> dict[str, Any]:
     if "allow_request_permission" in data:
         out["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=True)
     out.update(quota_updates(data))
+    out.update(queue_updates(data))
     if "account_selection" in data:
         from ..accounts.selection import mode
         out["account_selection"] = mode(data["account_selection"])
@@ -204,6 +218,7 @@ def merge_settings(base: object, updates: object, *, actor: str = "", updated_at
         "backend_options",
         "account_selection",
         *QUOTA_SETTINGS,
+        *QUEUE_SETTINGS,
     ):
         if key in clean_updates:
             merged[key] = clean_updates[key]

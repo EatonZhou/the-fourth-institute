@@ -58,7 +58,7 @@ export default (() => {
       const mountPanel = async () => {
         if (menuState.nodeMenuContext !== context || !context.runtimePanelHost) return;
         try {
-          context.quotaViewKey = null;
+          context.runtimeExtrasKey = null;
           await context.runtimeController.mount(context.runtimePanelHost);
           const account = context.runtimePanelHost.querySelector('[data-runtime-section="account"]');
           if (account) account.append(context.runtimeExtras);
@@ -84,10 +84,12 @@ export default (() => {
             extras.inert = view.busy;
             if (view.loading || view.busy) return;
             const disabled = !view.canEdit || ["accepted", "submitting", "confirming", "cancelling"].includes(view.restart?.status);
-            const visible = typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && !!view.runtimeSettingsResidentId;
+            const showMessages = !context.family && view.runtimeSettingsResidentId === context.residentId;
+            const showQuota = typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && !!view.runtimeSettingsResidentId;
             const detail = view.runtimeDetail;
             const settings = view.settings || {};
-            const key = JSON.stringify(visible ? [
+            const key = JSON.stringify(showMessages || showQuota ? [
+              showMessages, settings.auto_merge, settings.auto_inject, showQuota,
               view.runtimeSettingsResidentId, disabled, detail?.execution_account?.account_id,
               detail?.execution_account?.backend_route_id, detail?.execution_account?.provider,
               detail?.provider_session?.provider, detail?.provider_session?.account_id, detail?.resident?.backend,
@@ -95,11 +97,11 @@ export default (() => {
               settings.quota_alert_percent, settings.quota_candidate_percent, settings.quota_account_order,
               settings.quota_model_order,
             ] : null);
-            if (key === context.quotaViewKey) return;
-            context.quotaViewKey = key;
+            if (key === context.runtimeExtrasKey) return;
+            context.runtimeExtrasKey = key;
             extras.replaceChildren();
-            if (visible) {
-              renderQuotaSettings(extras, context, view, disabled);
+            if (showMessages || showQuota) {
+              renderRuntimeExtras(extras, context, view, disabled, {showMessages, showQuota});
             }
           },
           onChanged: () => {
@@ -117,14 +119,14 @@ export default (() => {
       await mountPanel();
     }
 
-    function renderQuotaSettings(root, context, view, disabled) {
+    function renderRuntimeExtras(root, context, view, disabled, {showMessages, showQuota}) {
       const settings = view.settings || {};
       const t = value => window.PortalI18n.t(value);
       const status = document.createElement("p");
       status.className = "residentMenuSaveStatus";
       status.setAttribute("role", "status");
       const paintStatus = () => {
-        const state = context.quotaSaveState;
+        const state = context.extrasSaveState;
         status.replaceChildren(state?.message || "");
         status.hidden = !state;
         if (state?.retry) {
@@ -136,26 +138,29 @@ export default (() => {
           status.append(retry);
         }
       };
-      context.paintQuotaStatus = paintStatus;
+      context.paintExtrasStatus = paintStatus;
       const save = async changes => {
-        context.quotaSaveState = {message: t("保存中")};
+        context.extrasSaveState = {message: t("保存中")};
         paintStatus();
         try {
           await context.runtimeController.saveSettings(changes);
-          context.quotaSaveState = {message: t("已保存")};
+          context.extrasSaveState = {message: t("已保存")};
         } catch (error) {
-          context.quotaSaveState = {message: error.message, retry: () => save(changes)};
+          context.extrasSaveState = {message: error.message, retry: () => save(changes)};
         }
-        context.paintQuotaStatus?.();
+        context.paintExtrasStatus?.();
       };
-      const heading = document.createElement("h3");
-      heading.textContent = t("额度切换");
-      root.append(heading, status);
+      root.append(status);
       paintStatus();
-      function switchRow(key, label, help, marker) {
+      function heading(label) {
+        const title = document.createElement("h3");
+        title.textContent = t(label);
+        root.append(title);
+      }
+      function switchRow(key, label, help, marker, showHelp = false) {
         const row = document.createElement("div");
-        row.className = "familyAutoMigrateSetting";
-        const title = document.createElement("span");
+        row.className = showHelp ? "menuRow" : "familyAutoMigrateSetting";
+        const title = document.createElement(showHelp ? "strong" : "span");
         title.textContent = t(label);
         const button = document.createElement("button");
         button.type = "button";
@@ -166,10 +171,27 @@ export default (() => {
         button.setAttribute("aria-checked", String(settings[key] === true));
         button.disabled = disabled;
         button.onclick = () => save({[key]: settings[key] !== true});
-        row.append(title, button);
-        button.title = t(help);
+        if (showHelp) {
+          const copy = document.createElement("div");
+          copy.className = "menuRowCopy";
+          const description = document.createElement("small");
+          description.textContent = t(help);
+          button.setAttribute("aria-description", description.textContent);
+          copy.append(title, description);
+          row.append(copy, button);
+        } else {
+          row.append(title, button);
+          button.title = t(help);
+        }
         root.append(row);
       }
+      if (showMessages) {
+        heading("消息处理");
+        switchRow("auto_merge", "自动合并", "普通新消息排队时，若能与队尾消息合并，就一起处理。", "menuAutoMerge", true);
+        switchRow("auto_inject", "自动 Inject", "工作进行中，尝试将普通新消息送入当前轮。无法注入时仍会排队。", "menuAutoInject", true);
+      }
+      if (!showQuota) return;
+      heading("额度切换");
       switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
       if (!settings.auto_switch_on_quota) return;
       switchRow("switch_on_quota_close", "因额度不足暂停接单时自动换号",

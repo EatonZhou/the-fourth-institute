@@ -25,6 +25,108 @@ def send(record, suffix="a", text="A durable input"):
     }, "CASE-A")
 
 
+def configure_queue(record, **changes):
+    from management_portal.society_service.isa import residents
+    from tests.support.prompt_injection_test_support import _invocation
+    rid = record["resident_id"]
+    result = residents.update_resident_settings(_invocation("UpdateResidentSettings", resident_id=rid, changes=changes))
+    assert all(result["settings"][key] == value for key, value in changes.items())
+    assert not result["next_turn_fields"]
+
+
+def test_auto_merge_waiting_tail_keeps_order_and_replay_identity(input_delivery):
+    configure_queue(input_delivery, auto_merge=True)
+    first = send(input_delivery)
+    ids = [send(input_delivery, key, key)["message_id"] for key in "bcd"]
+    assert send(input_delivery, "d", "d")["message_id"] == ids[-1]
+    job = resident_execution_work.read(input_delivery)
+    assert job["user_message_id"] == first["message_id"]
+    group, = job["queue"]
+    assert [member["user_message_id"] for member in group["mailbox_members"]] == ids
+    configure_queue(input_delivery, auto_merge=False)
+    send(input_delivery, "e")
+    assert len(resident_execution_work.read(input_delivery)["queue"]) == 2
+
+
+@pytest.mark.parametrize("stopping", [True, False])
+def test_auto_inject_prefers_running_turn_and_falls_back_to_merge(input_delivery, stopping):
+    configure_queue(input_delivery, auto_inject=True, auto_merge=True)
+    previous = prepare_injection(input_delivery)
+    if stopping:
+        job = resident_execution_work.read(input_delivery)
+        job["stop_requested_at"] = "2026-10-14T00:01:00Z"
+        resident_execution_work.write(input_delivery, job)
+    fresh = send(input_delivery, "e")["message_id"]
+    send(input_delivery, "e")
+    job = resident_execution_work.read(input_delivery)
+    waiting, = job["queue"]
+    if stopping:
+        assert not job.get("send_now_inputs")
+        assert [item["user_message_id"] for item in waiting["mailbox_members"]] == [previous, fresh]
+    else:
+        assert waiting["user_message_id"] == previous
+        pending, = job["send_now_inputs"]
+        assert pending["user_message_id"] == fresh
+        assert pending["active_turn_input"]["control_id"]
+
+
+def test_automatic_queue_closed_intake_and_split(input_delivery):
+    rid = input_delivery["resident_id"]
+    configure_queue(input_delivery, auto_inject=True, auto_merge=True)
+    resident_protocol.change_resident_state(rid, "CASE-A", state_domain="intake", transition="close")
+    ids = [send(input_delivery, key, key)["message_id"] for key in "ab"]
+    job = resident_execution_work.read(input_delivery)
+    assert not job.get("send_now_inputs") and not job.get("execution_id")
+    group, = job["queue"]
+    assert [item["user_message_id"] for item in group["mailbox_members"]] == ids
+    resident_protocol.split_resident_queue_item(rid, "CASE-A", group["user_message_id"])
+    assert [item["user_message_id"] for item in resident_execution_work.read(input_delivery)["queue"]] == ids
+
+
+def test_auto_queue_unsupported_injection_and_other_sender_stay_separate(input_delivery, monkeypatch):
+    from management_portal.society_service.resident import execution_provider
+    from types import SimpleNamespace
+
+    configure_queue(input_delivery, auto_inject=True, auto_merge=True)
+    previous = prepare_injection(input_delivery)
+    job = resident_execution_work.read(input_delivery)
+    job["queue"][0]["actor"] = "CASE-B"
+    resident_execution_work.write(input_delivery, job)
+    provider = execution_provider.provider_for(input_delivery)
+    caps = mock.Mock(wraps=provider.capabilities, supports_active_turn_input=False)
+    monkeypatch.setattr(execution_provider, "provider_for", lambda *_: SimpleNamespace(capabilities=caps))
+    fresh = send(input_delivery, "f")["message_id"]
+    job = resident_execution_work.read(input_delivery)
+    assert not job.get("send_now_inputs")
+    assert [item["user_message_id"] for item in job["queue"]] == [previous, fresh]
+
+
+@pytest.mark.parametrize("response", ["refused", "delivered"])
+def test_auto_injection_delivery_is_durable(input_delivery, monkeypatch, response):
+    rid = input_delivery["resident_id"]
+    configure_queue(input_delivery, auto_inject=True)
+    previous = prepare_injection(input_delivery)
+    service = mock.Mock()
+    service.input_control.return_value = None
+    def append(eid, **kwargs):
+        assert not invariant_locks.lock_held()
+        if response == "refused":
+            raise ValueError("turn has ended")
+        return dict(status=response, execution_id=eid, control_id=kwargs["control_id"])
+    service.append_input.side_effect = append
+    monkeypatch.setattr(execution_port, "service", lambda: service)
+    fresh = send(input_delivery, "f")["message_id"]
+    service.append_input.assert_not_called()
+    pub.drain(rid)
+    service.append_input.assert_called_once()
+    job = resident_execution_work.read(input_delivery)
+    assert not resident_execution_work.send_now_inputs(job)
+    assert [item["user_message_id"] for item in job["queue"]] == (
+        [fresh, previous] if response == "refused" else [previous])
+    if response == "delivered":
+        assert resident_conversation_stream.get_repository().input_state(rid, fresh)["state"] == "completed"
+
+
 def test_plain_admission_never_loads_workspace_or_projects_inline(input_delivery, monkeypatch):
     """普通消息受理不解析工作目录或同步发布展示
 

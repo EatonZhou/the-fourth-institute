@@ -38,6 +38,7 @@ def test_runtime_settings_rejects_unsupported_collaboration_mode() -> None:
 
 @pytest.mark.parametrize("payload", [
     [], {"extra": {}}, {"agent_harness": []},
+    {"auto_merge": "false"}, {"auto_inject": 1},
     {"prompt_injection": {"preset": "loud"}},
 ])
 def test_runtime_settings_rejects_unknown_fields_and_invalid_shapes(payload) -> None:

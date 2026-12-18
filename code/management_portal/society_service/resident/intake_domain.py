@@ -988,16 +988,19 @@ def _already_in_active_turn(request: ResidentInput, record: dict[str, Any], capa
         request.resident_id, user_item, bound_job=current, require_execution_binding=True,
     ):
         return True
-    if (
-        not resident_execution_work.is_active(current)
-        or resident_execution_work.is_execution_held(current)
-        or not resident_execution_work.submitted_execution_id(current)
-        or current.get("stop_requested_at")
-        or current.get("execution_terminal_status") in TERMINAL_STATUSES
-        or resident_execution_work.is_compact(current)
-    ):
+    if not _injectable_turn(current):
         raise ValueError("当前 Resident 没有可注入的活动工作，请使用正常发送")
     return False
+
+
+def _injectable_turn(job):
+    return (resident_execution_work.is_active(job)
+            and bool(resident_execution_work.submitted_execution_id(job))
+            and not resident_execution_work.is_execution_held(job)
+            and not resident_execution_work.completion_applied(job)
+            and not job.get("stop_requested_at")
+            and job.get("execution_terminal_status") not in TERMINAL_STATUSES
+            and not resident_execution_work.is_compact(job))
 
 
 def _require_supported_input(request: ResidentInput, capabilities: Any) -> None:
@@ -1039,16 +1042,17 @@ def _queue_prepared(request, record, prepared, settings):
         answered = _answer_command(request, record, settings, prepared)
         if answered is not None:
             return answered
-    running, append_only = _work_ahead(record, request.message_id if prepared.deferred_delivery else "")
+    automatic = _automatic_queue_policy(request, prepared, settings)
+    running, append_only = _work_ahead(record, request.message_id if prepared.deferred_delivery and not automatic else "")
     if not running and not resident_backend.record_session_id(record):
         return _bootstrap_session(request, record, prepared)
     try:
-        return _enqueue(request, record, prepared, settings, running, append_only)
+        return _enqueue(request, record, prepared, settings, running, append_only, automatic=automatic)
     except resident_execution_work.ExistingTraceInput:
         # A trace or group can outlive its local receipt. The tentative
         # transaction rolled back. Resolve ancestry and replay under the lock.
         running, _ = _work_ahead(record, "")
-        return _enqueue(request, record, prepared, settings, running, False)
+        return _enqueue(request, record, prepared, settings, running, False, automatic=automatic)
 
 
 def _prepared_input(
@@ -1256,6 +1260,24 @@ def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared:
     return _receipt(request, deferred_delivery=prepared.deferred_delivery)
 
 
+def _automatic_queue_policy(request, prepared, settings):
+    if not (settings.get("auto_inject") or settings.get("auto_merge")):
+        return False
+    if not prepared.deferred_delivery or not request.activation.starts_turn or request.isolated:
+        return False
+    from management_common.async_questions import ANSWER_PART
+    return not any(part.get("type") == ANSWER_PART for part in ((request.protocol_input or {}).get("content_parts") or []))
+
+
+def _can_auto_inject(record, job):
+    if not _injectable_turn(job):
+        return False
+    if not resident_execution_provider.provider_for(record).capabilities.supports_active_turn_input:
+        return False
+    head = job.get("user_message_id")
+    return not head or not resident_input_scope.contains_any(record["resident_id"], [head])
+
+
 def _enqueue(
     request: ResidentInput,
     record: dict[str, Any],
@@ -1263,6 +1285,8 @@ def _enqueue(
     runtime_settings: dict[str, Any],
     running: dict[str, Any],
     append_only: bool,
+    *,
+    automatic: bool,
 ) -> dict[str, Any]:
     """Queue the input behind the Job that runs, or start a Job with it."""
 
@@ -1286,6 +1310,7 @@ def _enqueue(
             lambda: lineage_message_events.wake_watchers(record, str(user_item.get("message_id") or ""))
         )
     job = running
+    merge_tail = False
     if starts_job:
         job = {
             **queue_item,
@@ -1298,9 +1323,17 @@ def _enqueue(
         job[resident_state.INTAKE_FIELD] = intake_state
     elif not append_only:
         job[resident_state.INTAKE_FIELD] = intake_state
-        job["queue"] = [*resident_execution_work.normalized_queue(job), queue_item]
+        if (automatic and runtime_settings.get("auto_inject") and intake_state == resident_state.INTAKE_OPEN
+                and _can_auto_inject(record, job)):
+            resident_input_queue_domain.stage_injection(job, queue_item, request.actor_id)
+        else:
+            job["queue"] = [*resident_execution_work.normalized_queue(job), queue_item]
+            merge_tail = automatic and runtime_settings.get("auto_merge") and len(job["queue"]) > 1
         job["updated_at"] = now
     with _input_commit(request) as connection:
+        if merge_tail:
+            from . import mailbox
+            mailbox.merge_new_tail(request.resident_id, job["queue"], now)
         if prepared.deferred_delivery:
             resident_execution_work.admit(connection, record, job, user_item, waiting=queue_item if append_only else None)
         else:

@@ -6,9 +6,8 @@ from __future__ import annotations
 from typing import Any, Iterable
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
-from ..family import facade as family_facade; from .. import invariant_locks; from . import access as resident_access, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_domain as resident_execution_domain, execution_work as resident_execution_work, held_infos as resident_held_infos, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, mailbox as resident_mailbox, record_domain as resident_record_domain
+from ..family import facade as family_facade; from .. import invariant_locks; from . import access as resident_access, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_domain as resident_execution_domain, execution_work as resident_execution_work, held_infos as resident_held_infos, input_queue_domain as resident_input_queue_domain, mailbox as resident_mailbox, record_domain as resident_record_domain
 from .conversation_records import protocol_queue
-from .message_contract import message_identity
 
 
 def cancel_reassignment_input(facade_id: str, request_id: str, holder_id: str, holder_message_id: str, actor: str) -> dict:
@@ -261,7 +260,6 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
     organizer = resident_mailbox.organizer_id(actor)
     ids = resident_mailbox.ordered_ids(message_ids)
     target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
-    group_id = message_identity()
     now = resident_domain_common.now_iso()
     with resident_record_domain.state_lock(target.resident_id, transactional=False):
         record = resident_record_domain.find_resident(target.resident_id)
@@ -280,13 +278,8 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
             if not set(ids).issubset(waiting):
                 raise resident_mailbox.MailboxConflict("等待队列已变化，请刷新后重新选择")
             ids = waiting
-        members = resident_mailbox.expand(queue, ids)
-        resident_mailbox.check_compatible(target.resident_id, members)
-        messages = {
-            str(item.get("user_message_id") or ""): dict(item.get("input_message") or {}) for item in members
-        }
-        group = resident_mailbox.group_message(group_id, members, organizer, now)
-        item = resident_mailbox.group_item(group, members, resident_mailbox.assembled_prompt(members, messages), organizer=organizer)
+        item = resident_mailbox.combine(target.resident_id, queue, ids, organizer, now)
+        group_id, members = item["user_message_id"], item["mailbox_members"]
         selected = set(ids)
         position = min(index for index, entry in enumerate(queue) if str(entry.get("user_message_id") or "") in selected)
         superseded = [
@@ -296,11 +289,8 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
         remaining = [entry for entry in queue if str(entry.get("user_message_id") or "") not in selected]
         remaining.insert(position, item)
         with invariant_locks.resident_conversation_lock(target.resident_id, transactional=True):
-            resident_lifecycle_domain.accept_resident_user_message(target.resident_id, group)
+            resident_mailbox.accept_group(target.resident_id, item, superseded)
             repository = resident_conversation_stream.get_repository()
-            for old_group in superseded:
-                repository.set_input_state(target.resident_id, old_group, "cancelled",
-                                           error={"code": resident_mailbox.SPLIT_REASON, "message": f"已并入 {group_id}"})
             _save_waiting_queue(record, job, remaining, now)
             # Build the receipt from the same ordered queue as the write.
             queue = protocol_queue(

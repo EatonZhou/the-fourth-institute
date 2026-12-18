@@ -116,7 +116,7 @@ export default (() => {
         const disabled = !actionId || cfg.actionInFlight;
         return window.PortalI18n.html`<div class="workspaceQueueItem">
           <div class="workspaceQueueText" title="${escapeHtml(message)}"><span class="workspaceQueueMeta">#${idx + 1} ${escapeHtml(workspaceQueueItemLabel(item, options))}</span><div class="workspaceQueueContent">${contentHtml}</div></div>
-          ${canInject ?window.PortalI18n.html`<button class="portalButton is-compact workspaceQueueBtn" type="button" data-workspace-queue-inject="${escapeHtml(actionId)}" ${disabled ? "disabled" : ""} title="立即移出队列；当前执行可接收时注入，否则下一轮处理">立即注入</button>` : ""}
+          ${canInject ? window.PortalI18n.html`<button class="portalButton is-compact workspaceQueueBtn" type="button" data-workspace-queue-inject="${escapeHtml(actionId)}" ${disabled ? "disabled" : ""} title="当前执行可接收时注入，否则下一轮处理">${escapeHtml(item.injection_failed ? window.PortalI18n.t("重新注入") : window.PortalI18n.t("立即注入"))}</button>` : ""}
           <button class="portalButton is-compact workspaceQueueBtn" type="button" data-workspace-queue-delete="${escapeHtml(actionId)}" ${disabled ? "disabled" : ""} title="${escapeHtml(cfg.delete_title || window.PortalI18n.t("删除这条排队消息"))}">${escapeHtml(cfg.delete_label || window.PortalI18n.t("删除"))}</button>
         </div>`;
       }).join("")}

@@ -480,6 +480,7 @@ def reconcile_resident_codex_runtime_configuration(
 
 
 PORTAL_SETTINGS = frozenset({
+    "auto_merge", "auto_inject",
     "capability_config", "prompt_injection", "agent_harness", "allow_request_permission",
     "account_selection", *QUOTA_SETTINGS,
 })

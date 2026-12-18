@@ -140,6 +140,9 @@ def settings_application(settings: Mapping[str, Any], *, backend: str, revision:
                  "allow_subagents", "agent_harness", "prompt_context", "backend_options", "account_selection"):
         if name in settings:
             add(name, "next_turn", "configured_for_future_input_without_delivery_observation")
+    for key in ("auto_merge", "auto_inject"):
+        if key in settings:
+            add(key, "configured", "used_at_next_input", delivery="not_applicable")
     for key in QUOTA_SETTINGS:
         if key in settings:
             add(key, "configured", "used_at_next_quota_check", delivery="not_applicable")

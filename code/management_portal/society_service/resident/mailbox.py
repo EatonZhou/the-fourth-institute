@@ -158,6 +158,51 @@ def check_compatible(resident_id: str, members: list[Mapping[str, Any]]) -> None
         raise MailboxConflict("带独立上下文范围的输入不能合并")
 
 
+def combine(resident_id, queue, ids, organizer, now):
+    """Build a replacement without changing the queue until compatibility is known."""
+    from .message_contract import message_identity
+
+    members = expand(queue, ids)
+    check_compatible(resident_id, members)
+    messages = {member["user_message_id"]: member.get("input_message") or {} for member in members}
+    group = group_message(message_identity(), members, organizer, now)
+    return group_item(group, members, assembled_prompt(members, messages), organizer=organizer)
+
+
+def accept_group(resident_id, item, superseded):
+    """Called inside the same transaction as the queue replacement."""
+    repository = resident_conversation_stream.get_repository()
+    repository.accept_user_message(resident_id, item["input_message"])
+    for old_group in superseded:
+        repository.set_input_state(resident_id, old_group, "cancelled",
+                                   error={"code": SPLIT_REASON, "message": f"已并入 {item['user_message_id']}"})
+
+
+def merge_new_tail(resident_id, queue, now):
+    """Join adjacent requests only. Never assume a sender may act for another."""
+    from management_common.async_questions import ANSWER_PART
+
+    if len(queue) < 2:
+        return
+    tail, incoming = queue[-2:]
+    actor = incoming["actor"]
+    if (tail.get("actor") != actor or tail.get("injection_failed") or tail.get("retry_of_execution_id")
+            or any((tail.get(k) or None) != (incoming.get(k) or None)
+                   for k in ("runtime_context", "additional_skills", "prompt_cwd"))):
+        return
+    for member in tail.get("mailbox_members") or [tail]:
+        parts = (member.get("input_message") or {}).get("content_parts") or []
+        if member.get("actor") != actor or any(part.get("type") == ANSWER_PART for part in parts):
+            return
+    previous = tail["user_message_id"]
+    try:
+        item = combine(resident_id, [tail, incoming], [previous, incoming["user_message_id"]], actor, now)
+    except MailboxConflict:
+        return
+    accept_group(resident_id, item, [previous] if is_group_item(tail) else [])
+    queue[-2:] = [item]
+
+
 def group_message(group_id: str, members: list[Mapping[str, Any]], organizer: str, timestamp: str) -> dict[str, Any]:
     from management_common.principal.principal_core import mailbox_origin
 

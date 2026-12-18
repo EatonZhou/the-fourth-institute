@@ -44443,6 +44443,26 @@
     "en": "MCP startup status is unknown",
     "zh-CN": "MCP 启动状态未知"
   },
+  "消息处理": {
+    "en": "Message handling",
+    "zh-CN": "消息处理"
+  },
+  "自动合并": {
+    "en": "Auto-merge",
+    "zh-CN": "自动合并"
+  },
+  "普通新消息排队时，若能与队尾消息合并，就一起处理。": {
+    "en": "Combine new regular messages with the last message in the queue when compatible.",
+    "zh-CN": "普通新消息排队时，若能与队尾消息合并，就一起处理。"
+  },
+  "自动 Inject": {
+    "en": "Auto-inject",
+    "zh-CN": "自动 Inject"
+  },
+  "工作进行中，尝试将普通新消息送入当前轮。无法注入时仍会排队。": {
+    "en": "During an active turn, try to inject new regular messages into that turn. Otherwise, keep them in the queue.",
+    "zh-CN": "工作进行中，尝试将普通新消息送入当前轮。无法注入时仍会排队。"
+  },
   "自动申请发送方权限": {
     "en": "Auto-request sender permissions",
     "zh-CN": "自动申请发送方权限"

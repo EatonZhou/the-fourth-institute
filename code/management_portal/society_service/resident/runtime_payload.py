@@ -16,6 +16,7 @@ def runtime_settings_updates_from_payload(
         raise ValueError("runtime_settings must be an object")
     data = value or {}
     allowed = {
+        "auto_merge", "auto_inject",
         "model", "reasoning_effort", "service_tier",
         "permission_preset", "collaboration_mode", "agent_harness",
         "prompt_injection", "capability_config", "allow_subagents", "allow_request_permission",
@@ -32,6 +33,8 @@ def runtime_settings_updates_from_payload(
                 raise ValueError(f"{key} must be an object")
             updates[key] = dict(data[key])
     updates.update(quota_updates(data))
+    from management_portal.execution.resident.runtime_settings import queue_updates
+    updates.update(queue_updates(data))
     if "account_selection" in data:
         from management_portal.execution.accounts.selection import mode
         updates["account_selection"] = mode(data["account_selection"])

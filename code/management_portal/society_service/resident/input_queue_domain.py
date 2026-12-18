@@ -535,6 +535,16 @@ def _queued_active_turn_input(selected: Mapping[str, Any]) -> list[dict[str, Any
     return turn_input
 
 
+def stage_injection(job, selected, actor_id):
+    """Persist a fresh control with the input. Provider delivery happens after commit."""
+    selected["activation_policy"] = "enqueue_and_trigger"
+    selected.pop("injection_failed", None)
+    selected["active_turn_input"] = {
+        "control_id": f"control-{secrets.token_hex(12)}", "actor": actor_id,
+    }
+    job["send_now_inputs"] = [*resident_execution_work.send_now_inputs(job), selected]
+
+
 def inject_queued_input_into_active_turn(
     resident_id: str, actor: str, queue_item_id: str, *, delivered: bool = False,
 ) -> dict:
@@ -613,13 +623,8 @@ def inject_queued_input_into_active_turn(
                                       scheduled_next_turn=True, delivery_status="next_turn")
         # Persist one control per admission. Retries reuse that intent, but a
         # refused message can be explicitly sent again, even in the same turn.
-        selected["activation_policy"] = "enqueue_and_trigger"
-        selected.pop("injection_failed", None)
-        selected["active_turn_input"] = {
-            "control_id": f"control-{secrets.token_hex(12)}", "actor": actor_id,
-        }
+        stage_injection(job, selected, actor_id)
         job["queue"] = [item for item in queue if not queue_item_matches(item, message_id)]
-        job["send_now_inputs"] = [*pending, selected]
         job["updated_at"] = resident_domain_common.now_iso()
         resident_execution_work.write(record, job, delivery_message_id=message_id)
     return accepted_delivery(resident_id, message_id, injected=False, delivery_status="pending")

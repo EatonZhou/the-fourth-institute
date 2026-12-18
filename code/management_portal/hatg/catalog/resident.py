@@ -49,6 +49,8 @@ SETTINGS_FIELDS = {
         },
     },
     "allow_subagents": {"type": "boolean"},
+    "auto_merge": {"type": "boolean", "description": "普通新消息等待时自动与同发送者的兼容队尾合并，默认关闭"},
+    "auto_inject": {"type": "boolean", "description": "普通新消息在可注入时优先加入当前工作，否则排队，默认关闭"},
     "allow_request_permission": {"type": "boolean", "description": "打开后该 Resident 在处理消息触发的工作期间可通过 RequestPermission 直接申请发送方此刻持有的权限；关闭时走问答卡片。默认开启。"},
     "account_selection": {"type": "string", "enum": ["auto", "fixed"], "description": "账号选择策略：auto 自动选择，fixed 固定当前账号；保存策略不立即切换已有 Session"},
     "auto_switch_on_quota": {"type": "boolean", "description": "自动账号切换总开关。新建和 fork 默认开启。"},

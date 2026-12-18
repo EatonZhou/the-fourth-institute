@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 
 EXECUTION_SETTING_FIELDS = frozenset({
+    "auto_merge", "auto_inject",
     "model", "reasoning_effort", "service_tier", "collaboration_mode",
     "permission_preset",
     "prompt_injection", "capability_config", "allow_subagents", "allow_request_permission", "updated_at", "updated_by",
