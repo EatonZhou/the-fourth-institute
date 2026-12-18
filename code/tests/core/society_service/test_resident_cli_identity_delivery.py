@@ -22,11 +22,13 @@ from management_portal.execution.backend_contracts import BackendContext, Backen
 from management_portal.execution.providers.codex.backend import CodexBackend
 from management_portal.execution.native.options import prepare_invocation
 from management_portal.execution.contracts import ExecutionRequest
+from management_portal.execution.injection_plan import plan_injection
 from management_portal.execution.session.manager import RuntimeSession
 from management_portal.society_service.resident import access as resident_access, execution_engine_domain as resident_execution_engine_domain, hatg_credentials as resident_hatg_credentials, prompt_domain as resident_prompt_domain, record_domain as resident_record_domain, turn_scope as resident_turn_scope
 from management_portal.society_service.resident import execution_domain as resident_execution_domain
 from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
 from tests.support.resident_execution_test_support import resident_record
+from tests.support.codex_interrupt_semantics_test_support import NATIVE_BINARIES, OfflineResponsesServer, native_test_session
 from scripts import resident_hatg_instruction
 
 
@@ -203,10 +205,11 @@ def test_a_model_api_resident_is_told_it_has_no_tools(resident_record) -> None:
     scoped_agent = resident_runtime_domain.resident_runtime_identity_block({**resident_record, "backend": "antigravity"})
     assert "RunScript" in scoped_agent and "本轮 hatg_instruction" in scoped_agent
     assert "hatg_instruction 工具" in agent and "没有任何工具" not in agent
-    assert (
+    lineage_instruction = (
         f"开始任务前，先用 ReadResource 读取 {resident_record['lineage_id']}/file/LINEAGE.md；"
-        "已读则跳过，不存在则继续。"
-    ) in agent
+        "已读则跳过，压缩后重读，不存在则继续。"
+    )
+    assert lineage_instruction in agent and lineage_instruction in scoped_agent
     assert "没有任何工具" in model_api and "hatg_instruction" not in model_api
     assert "ReadResource" not in model_api
     assert f"resident_id: {resident_record['resident_id']}" in model_api
@@ -314,6 +317,40 @@ def test_native_turn_keeps_resident_cli_environments_request_local(
     assert os.environ == before_environment
 
 
+@pytest.mark.parametrize("binary_path", NATIVE_BINARIES)
+def test_lineage_reread_reaches_codex_after_compaction(resident_record, binary_path, tmp_path):
+    """压缩摘要标记已读时，同轮续跑和下一轮的模型输入均保留当前 Lineage 重读要求。"""
+    summary = "LINEAGE.md 已读，继续处理任务。"
+    server = OfflineResponsesServer(False, auto_compaction=True, compact_summary=summary)
+    config = CodexBackend._thread_config({"config_overrides": {
+        "model_auto_compact_token_limit": 50_000,
+        "model_auto_compact_token_limit_scope": "total",
+    }})
+    parts = resident_prompt_domain.resident_system_instructions(resident_record, {}).parts
+    first = plan_injection(parts, "检查团队职责", generation=True, first_injection=True)
+    resumed = plan_injection(
+        parts, "继续工作", generation=True, first_injection=False,
+        injected_at="2026-10-09T10:00:00Z", compacted_at="2026-10-09T10:05:00Z",
+        system_context_survives_compaction=True,
+    )
+    instruction = (
+        f"开始任务前，先用 ReadResource 读取 {resident_record['lineage_id']}/file/LINEAGE.md；"
+        "已读则跳过，压缩后重读，不存在则继续。"
+        "每次上下文压缩后首次继续工作时，即使摘要中标记为“已读”，也要先重新读取该文件。"
+    )
+    with native_test_session(binary_path, tmp_path, server, config) as (client, thread_id, _):
+        client.run_turn(thread_id, first.user_prompt, cwd=str(tmp_path), config=config)
+        assert len(server.requests) == 3
+        continued = json.dumps(server.requests[2]["input"], ensure_ascii=False)
+        assert summary in continued
+        assert instruction in continued
+        client.run_turn(thread_id, resumed.user_prompt, cwd=str(tmp_path), config=config)
+        latest = [item for item in server.requests[-1]["input"] if item.get("role") == "user"][-1]
+        content = json.dumps(latest["content"], ensure_ascii=False)
+        assert content.count(instruction) == 1
+        assert content.index(instruction) < content.index("继续工作")
+
+
 @pytest.mark.parametrize("backend,placement", [
     ("codex", "prompt_prefix"), ("dsh", "prompt_prefix"),
     ("claude", "system"), ("kimi", "system"),
@@ -333,7 +370,6 @@ def test_resident_md_reaches_every_provider_once(resident_record, monkeypatch, b
     :importance: P1
     :design: decision_ef1d6c925955
     """
-    from management_portal.execution.injection_plan import plan_injection
     from management_portal.society_service.resident.record_domain import resident_folder_path as _resident_folder_path
 
     record = {**resident_record, "backend": backend}

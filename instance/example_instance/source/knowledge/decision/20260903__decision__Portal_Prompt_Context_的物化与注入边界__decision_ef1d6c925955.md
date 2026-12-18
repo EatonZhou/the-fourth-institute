@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:41Z"
+  updated_at: "2026-12-18T10:18:42Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_1b9016b3c6a6"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -149,7 +149,7 @@ Resident 的运行设置 `prompt_injection` 决定它的每一轮带哪些 Porta
 | --- | --- | --- | --- |
 | `core_rules` Portal 核心规则 | `<portal-system-prompt>`：核心规则、提问卡片规范、子 Agent 许可 | 关闭、首轮、首轮 + 压缩后、每轮 | 系统位置 |
 | `resident_md` | Resident 的长期身份说明 `<resident-identity>` | 同上 | Claude Code、Kimi Code、Provider API 在系统位置；Codex、DSH 在消息前 |
-| `runtime_identity` 运行身份 | `<resident-runtime-identity>`：resident_id、lineage_id、以本 Resident 身份调用 HATG ISA 的说明；有工具的 Resident 另附读取 `<lineage_id>/file/LINEAGE.md` 的简短提示：开始任务前读取，已读则跳过，不存在则继续 | 同上 | 消息前 |
+| `runtime_identity` 运行身份 | `<resident-runtime-identity>`：resident_id、lineage_id、以本 Resident 身份调用 HATG ISA 的说明；有工具的 Resident 另附读取 `<lineage_id>/file/LINEAGE.md` 的简短提示：开始任务前读取，已读则跳过，压缩后重读，不存在则继续。每次上下文压缩后首次继续工作时，即使摘要中标记为“已读”，也要先重新读取该文件。 | 同上 | 消息前 |
 | `authorization_context` 授权上下文 | `<portal-authorization-context>`：本轮执行者、消息来源、工作目录参考 | 同上 | 消息后 |
 | `message_envelope` 附加消息上下文 | Portal 解析正文里的资源地址并附上引用清单，有引用时还附加会话说明与 Resident 信息。 | 关闭、每轮 | 消息前 |
 | `business_instructions` 业务指令 | `prompt_context.system_prompt` | 每轮 | 系统位置 |

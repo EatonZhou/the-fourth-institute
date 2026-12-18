@@ -261,7 +261,8 @@ def resident_runtime_identity_block(record: dict[str, Any]) -> str:
             "不得使用消息发送者、owner 或历史上下文中其他 Resident 的身份；"
             "服务端按当前 Resident 检查权限。\n"
             f"开始任务前，先用 ReadResource 读取 {identity['PORTAL_LINEAGE_ID']}/file/LINEAGE.md；"
-            "已读则跳过，不存在则继续。\n"
+            "已读则跳过，压缩后重读，不存在则继续。"
+            "每次上下文压缩后首次继续工作时，即使摘要中标记为“已读”，也要先重新读取该文件。\n"
         )
     return (
         "<resident-runtime-identity>\n"

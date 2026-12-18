@@ -33,13 +33,14 @@ class OfflineResponsesServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, interrupt_during_tool: bool, *, auto_compaction: bool = False,
-                 complete_immediately: bool = False) -> None:
+                 complete_immediately: bool = False, compact_summary: str = "NATIVE_COMPACT_SUMMARY") -> None:
         super().__init__(("127.0.0.1", 0), OfflineResponsesHandler)
         self.requests: list[dict] = []
         self.generation_started = threading.Event()
         self.release_generation = threading.Event()
         self.interrupt_during_tool = interrupt_during_tool
         self.auto_compaction = auto_compaction
+        self.compact_summary = compact_summary
         self.complete_immediately = complete_immediately
         self.events: list[dict] = []
         self.tool_started = threading.Event()
@@ -103,7 +104,7 @@ class OfflineResponsesHandler(BaseHTTPRequestHandler):
             }
         else:
             text = (
-                "NATIVE_COMPACT_SUMMARY"
+                self.server.compact_summary
                 if self.server.auto_compaction and request_number == 2
                 else "NATIVE_TEST_DONE"
             )
