@@ -176,7 +176,7 @@ def test_generating_reads_every_current_object(isolated_portal_case, monkeypatch
     for user in ("alice", "bob"):
         portal_access_control.get_portal_access_store().upsert_user(user, actor="portal")
     monkeypatch.setattr(project_registry, "load", lambda: {"projects": [{"id": "AI员工"}]})
-    monkeypatch.setattr(chatroom_store.ChatroomState, "list", lambda self, actor=None: [
+    monkeypatch.setattr(chatroom_store, "permission_rooms", lambda *, read_only: [
         {"chatroom_id": "chatroom_111111111111", "created_by": "alice", "members": ["alice", "bob"]}])
     monkeypatch.setattr(notice_store.NoticeState, "read", lambda self, default=None: {"posts": [
         {"post_id": "notice_111111111111", "author": "bob"}]})
