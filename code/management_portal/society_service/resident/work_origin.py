@@ -55,9 +55,8 @@ def human_initiator(resident_id: str, *, message: Mapping[str, Any] | None = Non
 def execution_initiator(resident_id: str, execution_id: str) -> str:
     """The User whose input started ``execution_id``, when it is the Resident's running execution, or "".
 
-    Only the direct input counts: a Resident forwarding a User's request
-    records itself as the initiator, and its current work may already serve
-    someone else, so the chain is not followed.
+    A Family copy can stand for its authenticated human source only through
+    the persisted delivery chain. Never follow another Resident's live work.
     """
     from . import execution_work as resident_execution_work
 
@@ -70,7 +69,14 @@ def execution_initiator(resident_id: str, execution_id: str) -> str:
     if not resident_execution_work.is_active(job) or not resident_execution_work.identity_matches(job, execution_id):
         return ''
     initiator = _initiator(message)
-    return str(initiator['id']) if initiator is not None and initiator['kind'] == 'user' else ''
+    if initiator is None:
+        return ''
+    if initiator['kind'] == 'user':
+        return str(initiator['id'])
+    if initiator['kind'] == 'resident' and message and message['origin']['sender']['kind'] == 'user':
+        from .user_authorization import verified_relay_user
+        return verified_relay_user(resident_id, execution_id, job, message)
+    return ''
 
 
 def notification_recipients(initiator: str) -> list[str]:

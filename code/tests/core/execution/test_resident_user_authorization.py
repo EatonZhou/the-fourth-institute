@@ -23,6 +23,7 @@ from management_portal.society_service.resident import (
     execution_work as resident_execution_work,
     runtime_domain as resident_runtime_domain,
     turn_scope as resident_turn_scope,
+    work_origin,
 )
 from management_portal.society_service.isa import conversation
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401
@@ -518,6 +519,24 @@ def test_persisted_family_relay_chain_reaches_exact_original_user(active, depth,
     assert active.calls[0]["bound_input_message_id"] == MESSAGE
 
 
+def test_execution_initiator_requires_a_live_unchanged_verified_family_copy(active):
+    """A relay chain authenticates its original user only for the delivered execution."""
+    facade, source = family_chain(active, depth=3)
+    active.repository.set_input_state(facade, source, "queued")
+    assert work_origin.execution_initiator(active.resident, EXECUTION) == "lender"
+    assert work_origin.execution_initiator(active.resident, "stale-execution") == ""
+    copy = active.job["input_message"]
+    original = copy["content_parts"]
+    copy["content_parts"] = [{"type": "text", "text": "different task"}]
+    save(active)
+    assert work_origin.execution_initiator(active.resident, EXECUTION) == ""
+    copy["content_parts"] = original
+    save(active)
+    active.repository.set_input_state(facade, source, "cancelled")
+    assert active.repository.input_state(facade, source)["state"] == "cancelled"
+    assert work_origin.execution_initiator(active.resident, EXECUTION) == ""
+
+
 @pytest.mark.parametrize("sender_kind", ["user", "resident"])
 def test_real_family_relay_resolves_original_sender_without_message_id(active, monkeypatch, sender_kind):
     """Real relay_domain.relay_message delivery from Facade to member traces to original User or Resident sender."""
@@ -601,6 +620,18 @@ def test_real_family_relay_resolves_original_sender_without_message_id(active, m
     execution_inputs.attach(active.agent, member_exec, [{"message_id": delivered_id, "role": "primary"}])
     active.repository.set_input_state(member_id, delivered_id, "running")
 
+    # A selected project Resident still needs a live, owner-initiated input.
+    from management_common.execution.association import execution_scope
+    from management_portal.resources.device_identity_backend import _scope_permits
+
+    scope = {"scope_owner": "lender", "use_scope": {"mode": "selected", "principals": [member_id]}}
+    with execution_scope(member_exec):
+        assert _scope_permits(member_id, scope) is (sender_kind == "user")
+        assert not _scope_permits(member_id, {**scope, "scope_owner": "unrelated"})
+        assert not _scope_permits(member_id, {**scope, "use_scope": {"mode": "personal"}})
+    with execution_scope("stale-execution"):
+        assert not _scope_permits(member_id, scope)
+
     inv = SimpleNamespace(
         caller=member_id,
         context=SimpleNamespace(execution_id=member_exec),
@@ -621,11 +652,13 @@ def test_family_mark_alone_or_untrusted_original_is_not_authority(active, breaka
     if breakage == "forged_origin":
         original = {"author_id": active.resident, "origin": message_origin(active.resident, initiated_by="lender")}
     source_resident, source_id = family_chain(active, depth=1, original=original)
+    active.repository.set_input_state(source_resident, source_id, "completed")
     if reference == "original":
         active.arguments["message_id"] = source_id
     elif reference == "delivered":
         active.arguments["message_id"] = MESSAGE
     if breakage == "forged_origin":
+        assert work_origin.execution_initiator(active.resident, EXECUTION) == ""
         with pytest.raises(PermissionError):
             conversation.request_permission(active.inv)
         assert not active.calls and not loans(active)
@@ -635,6 +668,7 @@ def test_family_mark_alone_or_untrusted_original_is_not_authority(active, breaka
             ledger.clear()
         else:
             ledger["links"][source_id]["resident_id" if breakage == "different_recipient" else "message_id"] = "unrelated"
+    assert work_origin.execution_initiator(active.resident, EXECUTION) == ""
     with pytest.raises(PermissionError):
         conversation.request_permission(active.inv)
     assert not active.calls

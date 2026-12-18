@@ -145,6 +145,30 @@ def _resolve_source(connection, repository, caller: str, execution_id: str, job:
     _refuse("a delivered input or its persisted accepted Family relay source")
 
 
+def verified_relay_user(caller: str, execution_id: str, job: Mapping, message: Mapping) -> str:
+    """Authenticate the human behind the running primary Family copy, without issuing a grant."""
+    bound = job.get("user_message_id")
+    if not bound or message.get("message_id") != bound or message.get("role") != "user":
+        return ""
+    sender = message["origin"]["sender"]
+    if sender["kind"] != "user" or sender["id"] != message.get("author_id"):
+        return ""
+    repository = resident_conversation_stream.get_repository()
+    try:
+        with get_lineage_data_store().database.transaction() as connection:
+            source, mid, original, actor = _resolve_source(
+                connection, repository, caller, execution_id, job, bound,
+            )
+            if (source, mid) == (caller, bound) or original.get("content_parts") != message.get("content_parts"):
+                return ""
+            issuer, _ = _source_proof(original, mid, actor=actor)
+            if issuer != sender["id"] or repository.input_state(source, mid).get("state") == "cancelled":
+                return ""
+            return issuer
+    except (PermissionError, KeyError, ValueError):
+        return ""
+
+
 def _resolve_sender(connection, repository, caller: str, execution_id: str, job: Mapping, message_id: str | None):
     bound = job["user_message_id"]
     if message_id is not None:
