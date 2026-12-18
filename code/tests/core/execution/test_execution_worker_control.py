@@ -568,14 +568,20 @@ def test_worker_propagates_running_cancellation_promptly(
         service.submit(request)
         runner = threading.Thread(target=run_worker_once, args=(worker,))
         runner.start()
-        assert started.wait(1)
-        begin = time.monotonic()
-        service.cancel(request.execution_id, actor="sample_admin")
-        runner.join(timeout=2)
-        assert not runner.is_alive()
-        assert time.monotonic() - begin < 1.5
-        assert interrupted.is_set()
-        assert service.status(request.execution_id)["status"] == "cancelled"
+        try:
+            # Setup is outside the cancellation latency budget.
+            assert started.wait(10), "test provider did not start"
+            begin = time.monotonic()
+            service.cancel(request.execution_id, actor="sample_admin")
+            runner.join(timeout=2)
+            assert not runner.is_alive()
+            assert time.monotonic() - begin < 1.5
+            assert interrupted.is_set()
+            assert service.status(request.execution_id)["status"] == "cancelled"
+        finally:
+            if runner.is_alive():
+                service.cancel(request.execution_id, actor="sample_admin")
+                runner.join(timeout=10)
     finally:
         _close(server, thread)
 
