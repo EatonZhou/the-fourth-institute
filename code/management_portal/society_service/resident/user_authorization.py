@@ -23,6 +23,8 @@ from . import (
     execution_work as resident_execution_work,
     record_domain as resident_record_domain,
 )
+from ..family.relay_marks import parse_relay_mark
+from ..family.relay_reference import MAX_RELAY_HOPS
 from ..lineage.data_mailbox import lock_active_resident
 from ..state_store import get_lineage_data_store
 
@@ -113,23 +115,21 @@ def _delivered_inputs(connection, repository, caller: str, execution_id: str, jo
 
 def _resolve_source(connection, repository, caller: str, execution_id: str, job: Mapping, message_id: str):
     """Resolve a delivered input or accepted relay alias to its original source."""
-    from ..family import facade as family_facade
-
     for delivered_id, message, actor in _delivered_inputs(connection, repository, caller, execution_id, job):
         holder, held_id = caller, delivered_id
         visited = {(holder, held_id)}
         matched = held_id == message_id
-        for hops in range(family_facade.MAX_RELAY_HOPS + 1):
+        for hops in range(MAX_RELAY_HOPS + 1):
             # A business_ref alone is not authority. Validate the accepted
             # reverse link and retain its row through permission commit.
-            source = family_facade.parse_relay_mark(repository.message_business_ref(holder, held_id))
+            source = parse_relay_mark(repository.message_business_ref(holder, held_id))
             if source is None:
                 if matched:
                     if hops:
                         message, actor = _original(repository, holder, held_id), ""
                     return holder, held_id, message, actor
                 break
-            if source in visited or hops == family_facade.MAX_RELAY_HOPS:
+            if source in visited or hops == MAX_RELAY_HOPS:
                 break
             source_resident, source_id = source
             ledger = connection.execute(
