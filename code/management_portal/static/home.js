@@ -69,7 +69,7 @@ const {
 });
 
 const {
-  agentStatusRunboard, focusedResidentIcon, restoreResidentIconFocus, bindAgentStatusResidentMenu,
+  agentStatusRunboard, updateAgentStatusRunboard, focusedResidentIcon, restoreResidentIconFocus, bindAgentStatusResidentMenu,
 } = window.PortalHomeActivity.createActivity({
   currentAgentStatusData: () => agentStatusData, ensureActiveAgentStatusRefresh, esc, executionAccounts,
   listen,
@@ -117,7 +117,8 @@ function renderAgentStatus(data) {
   const node = document.querySelector('[data-home-component="agent-status"]');
   if (!node) return;
   const componentHosts = ensureAgentStatusComponentHosts(node);
-  const currentRunboard = componentHosts["agent-accounts"].querySelector("[data-agent-status-runboard]");
+  const accountHost = componentHosts["agent-accounts"];
+  const currentRunboard = accountHost.querySelector("[data-agent-status-runboard]");
   const focusedResident = focusedResidentIcon(currentRunboard);
   const gpu = data?.gpu || {};
   const disk = data?.disk || {};
@@ -128,9 +129,17 @@ function renderAgentStatus(data) {
     : "";
   const statusRefreshing = data?.refreshing === true;
   const runboardHtml = activeRunboardHtml(activeAgentStatus);
-  componentHosts["agent-accounts"].innerHTML = window.PortalI18n.html`
-      <div class="agent-status-head">
-        <div data-agent-status-runboard>${runboardHtml}</div>
+  // Refresh the controls and quota rows without detaching the icon strip.
+  if (!currentRunboard) {
+    accountHost.innerHTML = window.PortalI18n.html`<div class="agent-status-head"><div data-agent-status-runboard>${runboardHtml}</div></div>`;
+  } else {
+    if (agentStatusRunboardHtml !== runboardHtml) updateAgentStatusRunboard(currentRunboard, runboardHtml);
+    for (const anchor of [currentRunboard, currentRunboard.parentElement]) {
+      while (anchor.nextSibling) anchor.nextSibling.remove();
+    }
+  }
+  const head = accountHost.querySelector(".agent-status-head");
+  head.insertAdjacentHTML("beforeend", window.PortalI18n.html`
         ${accountManagementActions(accounts.length > 0)}
         <button
           class="portalButton agent-status-refresh${statusRefreshing ? " is-refreshing" : ""}"
@@ -140,7 +149,8 @@ function renderAgentStatus(data) {
           aria-busy="${statusRefreshing ? "true" : "false"}"
           ${statusRefreshing ? "disabled" : ""}
         ><span data-agent-status-refresh-label>${statusRefreshing ? window.PortalI18n.t("刷新中…") : window.PortalI18n.t("刷新")}</span></button>
-      </div>
+  `);
+  accountHost.insertAdjacentHTML("beforeend", window.PortalI18n.html`
       <div class="agent-status-limit-list">
 
         ${accounts.length
@@ -149,7 +159,7 @@ function renderAgentStatus(data) {
       </div>
       ${refreshNote}
       ${data?.accounts_refresh_error || data?.accounts_error ? window.PortalI18n.html`<div class="agent-status-error" role="alert" data-account-refresh-error>Agent status unavailable: ${esc(data.accounts_refresh_error || data.accounts_error)}</div>` : ""}
-  `;
+  `);
   componentHosts["system-resources"].innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${gpuResourceHtml(gpu)}</div>${gpuDetailsHtml(gpu)}`;
   const diskHost = node.querySelector("[data-home-disks]");
   if (diskHost) {
@@ -157,10 +167,6 @@ function renderAgentStatus(data) {
     diskHost.innerHTML = diskSummary + diskDetailsHtml(disk);
   }
   renderScheduledTriggeredStatus(componentHosts["scheduled-triggered"]);
-  const nextRunboard = componentHosts["agent-accounts"].querySelector("[data-agent-status-runboard]");
-  if (currentRunboard && nextRunboard && agentStatusRunboardHtml === runboardHtml) {
-    nextRunboard.replaceWith(currentRunboard);
-  }
   restoreResidentIconFocus(componentHosts["agent-accounts"], focusedResident);
   agentStatusRunboardHtml = runboardHtml;
   const refreshButton = node.querySelector("[data-agent-status-refresh]");
@@ -241,7 +247,7 @@ function renderActiveAgentStatus(active) {
   const nextHtml = activeRunboardHtml(nextData.active_agents);
   if (nextHtml === agentStatusRunboardHtml) return;
   const focusedResident = focusedResidentIcon(runboard);
-  runboard.innerHTML = nextHtml;
+  updateAgentStatusRunboard(runboard, nextHtml);
   restoreResidentIconFocus(runboard, focusedResident);
   agentStatusRunboardHtml = nextHtml;
 }

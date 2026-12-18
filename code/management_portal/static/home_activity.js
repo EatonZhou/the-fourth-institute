@@ -196,13 +196,69 @@
   `;
     }
 
+    // Keep running icons connected. Even detaching and reinserting the same
+    // element restarts its swim and glow animations. Match repeated activities
+    // in display order: a Resident can have several messages in one account.
+    function reconcileActivityItems(parent, incoming, key, update) {
+      const buckets = new Map();
+      for (const child of parent.children) {
+        const id = key(child);
+        if (!buckets.has(id)) buckets.set(id, []);
+        buckets.get(id).push(child);
+      }
+      const ordered = Array.from(incoming.children, next => {
+        const current = buckets.get(key(next))?.shift();
+        if (!current) return next;
+        if (!current.isEqualNode(next)) update(current, next);
+        return current;
+      });
+      for (const stale of buckets.values()) for (const child of stale) child.remove();
+      let anchor = parent.firstElementChild;
+      for (const child of ordered) {
+        if (child === anchor) anchor = anchor.nextElementSibling;
+        else if (child.parentElement === parent && parent.moveBefore) parent.moveBefore(child, anchor);
+        else parent.insertBefore(child, anchor);
+      }
+    }
+
+    function updateAgentStatusRunboard(root, html) {
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      const strip = root.querySelector(".agent-status-creature-strip");
+      const incoming = template.content.querySelector(".agent-status-creature-strip");
+      if (!strip || !incoming) {
+        root.replaceChildren(template.content);
+        return;
+      }
+      const groupKey = el => JSON.stringify([el.dataset.agentAccountGroup,
+        el.dataset.accountDividerFrom, el.dataset.accountDividerTo]);
+      const iconKey = el => JSON.stringify([el.dataset.agentStatusResident, el.dataset.agentStatusLineage,
+        el.className, el.style.getPropertyValue("--sprite-position"), el.style.getPropertyValue("--avatar-image")]);
+      const syncLabels = (current, next) => {
+        for (const name of ["title", "aria-label", "href"]) {
+          const value = next.getAttribute(name);
+          if (value !== null && current.getAttribute(name) !== value) current.setAttribute(name, value);
+        }
+      };
+      syncLabels(strip, incoming);
+      reconcileActivityItems(strip, incoming, groupKey, (group, next) => {
+        const icons = group.querySelector(".agent-status-account-icons");
+        if (!icons) return;
+        reconcileActivityItems(icons, next.querySelector(".agent-status-account-icons"), iconKey, (icon, fresh) => {
+          if (icon.classList.contains("agent-status-creature-more")) icon.textContent = fresh.textContent;
+          // Keep the original stagger when an earlier account gains or loses an icon.
+          else syncLabels(icon, fresh);
+        });
+      });
+    }
+
     function focusedResidentIcon(root) {
       const focused = document.activeElement;
       return root?.contains(focused) ? focused.getAttribute("data-agent-status-resident") : "";
     }
 
     function restoreResidentIconFocus(root, residentId) {
-      if (!residentId) return;
+      if (!residentId || root?.contains(document.activeElement)) return;
       root?.querySelector(`[data-agent-status-resident="${CSS.escape(residentId)}"]`)
         ?.focus({ preventScroll: true });
     }
@@ -300,7 +356,7 @@
     }
 
     return Object.freeze({
-      agentStatusRunboard, focusedResidentIcon, restoreResidentIconFocus, bindAgentStatusResidentMenu,
+      agentStatusRunboard, updateAgentStatusRunboard, focusedResidentIcon, restoreResidentIconFocus, bindAgentStatusResidentMenu,
     });
   }
 
