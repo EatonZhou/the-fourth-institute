@@ -2,13 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
-import select
 import socket
 import subprocess
 import time
 
 import psycopg
 
+from management_common.socket_wait import readable_sockets
 from management_common.postgres_notifications import notifications
 from management_common.instance.manifest import load
 from management_common.code_environment import runtime_python
@@ -61,7 +61,7 @@ def watch_pending(*, deadline, workers, pending_provider_updates, pending_activa
             # by at most one reconciliation interval while work is pending.
             timeout = min(RECONCILE_SECONDS, max(0, deadline - time.monotonic()))
             try:
-                ready, _, _ = select.select([listener, reader], [], [], timeout)
+                ready = readable_sockets([listener, reader], timeout)
                 if not ready:
                     failed = pending_activation_failures()
                 if reader in ready:

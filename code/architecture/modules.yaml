@@ -2240,6 +2240,7 @@ modules:
   - management_common/secret_environment.py
   - management_common/skill_paths.py
   - management_common/society_rpc_client.py
+  - management_common/socket_wait.py
   - management_common/ssh_runtime.py
   - management_common/tasks/__init__.py
   - management_common/tasks/attempts.py

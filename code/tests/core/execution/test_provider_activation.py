@@ -299,15 +299,14 @@ def test_new_candidate_wakes_listener_while_another_provider_waits(monkeypatch, 
     sleeping, release, second = (threading.Event() for _ in range(3))
     waits = []
     from management_portal.execution.providers import activation_watch
-    real_select = activation_watch.select.select
+    real_wait = activation_watch.readable_sockets
 
-    def wait(readers, writers, errors, timeout):
+    def wait(readers, timeout):
         waits.append(timeout)
         sleeping.set()
-        return real_select(readers, writers, errors, timeout)
+        return real_wait(readers, timeout)
 
-    from types import SimpleNamespace
-    monkeypatch.setattr(activation_watch, "select", SimpleNamespace(select=wait))
+    monkeypatch.setattr(activation_watch, "readable_sockets", wait)
 
     def validate(provider, path, baseline):
         if provider == "kimi":

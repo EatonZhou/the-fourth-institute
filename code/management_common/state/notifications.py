@@ -8,7 +8,6 @@ import hashlib
 import logging
 import multiprocessing
 import os
-import select
 import socket
 import threading
 import time
@@ -17,6 +16,7 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
+from management_common.socket_wait import readable_sockets
 from management_common.backoff import next_delay
 from management_common.postgres.connections import PhysicalConnection
 from management_common.postgres.database import pooled_connection
@@ -209,7 +209,7 @@ class _Subscription:
         end = time.monotonic() + timeout
         count = 0
         while stop_after is None or count < stop_after:
-            if not select.select([self._reader], [], [], max(0, end - time.monotonic()))[0]:
+            if not readable_sockets([self._reader], max(0, end - time.monotonic())):
                 break
             with self._lock:
                 self.check()

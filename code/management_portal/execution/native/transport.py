@@ -3,9 +3,9 @@ import json
 import secrets
 import re
 import socket
-import select
 import time
 from pathlib import Path
+from management_common.socket_wait import readable_sockets
 from management_common.local_ipc import connect_local
 
 # How often a Worker that may hand over a running turn checks whether to leave.
@@ -117,7 +117,7 @@ def _lines_until_detached(sock, detach_requested, response_timeout):
                 try:
                     # A message already sent is still taken; leave only when
                     # nothing is waiting.
-                    if not select.select([sock], [], [], 0)[0]:
+                    if not readable_sockets([sock], 0):
                         raise BlockingIOError()
                     chunk = sock.recv(1 << 16)
                 except (BlockingIOError, socket.timeout):

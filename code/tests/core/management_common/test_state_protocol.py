@@ -18,6 +18,32 @@ from tests.support import feature_storage_installation_support
 database_environment = feature_storage_installation_support.database_environment
 
 
+def test_subscription_handles_high_socket_numbers():
+    import socket
+    from management_common.state.notifications import _Subscription
+
+    fcntl = pytest.importorskip("fcntl")
+    resource = pytest.importorskip("resource")
+    if resource.getrlimit(resource.RLIMIT_NOFILE)[0] <= 1024:
+        pytest.skip("requires room for a high descriptor")
+    feed = _Subscription()
+    try:
+        high = socket.socket(fileno=fcntl.fcntl(feed, fcntl.F_DUPFD, 1024))
+        feed._reader.close()
+        feed._reader = high
+        assert list(feed.notifies(timeout=0)) == []
+        feed.push("one")
+        feed.push("two")
+        assert list(feed.notifies(timeout=0, stop_after=1)) == ["one"]
+        assert list(feed.notifies(timeout=0)) == ["two"]
+        assert list(feed.notifies(timeout=0)) == []
+        feed.fail("interrupted")
+        with pytest.raises(psycopg.OperationalError, match="interrupted"):
+            list(feed.notifies(timeout=0))
+    finally:
+        feed.close()
+
+
 def _current(snapshot):
     return generations().current(snapshot)
 

@@ -13,7 +13,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
 import secrets
-import select
 import socket
 import ssl
 import sys
@@ -21,6 +20,8 @@ import threading
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
+
+from management_common.socket_wait import readable_sockets
 
 from .ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 from . import model_api_stream as stream
@@ -312,7 +313,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _disconnect_watch(self, response, stopped):
         while not stopped.wait(.2):
             try:
-                readable, _, _ = select.select([self.connection], [], [], 0)
+                readable = readable_sockets([self.connection], 0)
                 if readable and self.connection.recv(1, socket.MSG_PEEK) == b"":
                     # HTTPResponse.close alone can block behind its reader lock.
                     upstream_socket = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)

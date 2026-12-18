@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import ipaddress
-import select
 import socket
 import socketserver
 import threading
 from urllib.parse import urlsplit
 
+from management_common.socket_wait import readable_sockets
 from management_common.portal.network import PROXY_KEYS
 from management_common.site.config import read_site_config
 
@@ -85,7 +85,7 @@ def _connect(host: str, interface: str) -> socket.socket:
 def _bridge(client: socket.socket, upstream: socket.socket) -> None:
     peers = {client: upstream, upstream: client}
     while peers:
-        ready, _, _ = select.select(list(peers), [], [], 120)
+        ready = readable_sockets(peers, 120)
         if not ready:
             return
         for source in ready:
