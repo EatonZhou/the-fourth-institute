@@ -95,6 +95,7 @@ class CodexBackend:
             "agents.enabled": boolean,
             "agents.interrupt_message": boolean,
             "features.goals": boolean,
+            "features.sleep_tool": lambda value: value is False,
             "compact_prompt": lambda value: value == _CODEX_COMPACTION_PROMPT,
             "project_doc_max_bytes": lambda value: type(value) is int and value == 0,
             "shell_environment_policy.set.PORTAL_RESIDENT_ID": text,
@@ -405,20 +406,23 @@ class CodexBackend:
         agents["interrupt_message"] = False
         config["agents"] = agents
         config["compact_prompt"] = _CODEX_COMPACTION_PROMPT
-        if isinstance(options.get("goal"), dict) or (projection and projection["servers"]):
-            raw_features = config.get("features")
-            if raw_features is not None and not isinstance(raw_features, dict):
-                raise ValueError(
-                    "Codex config_overrides.features must be an object"
-                )
-            features = dict(raw_features or {})
-            # Keep the same native feature set when a projected thread switches
-            # between ordinary turns, goal operations and compaction.
-            if isinstance(options.get("goal"), dict):
-                features["goals"] = True
-            else:
-                features.setdefault("goals", True)
-            config["features"] = features
+        raw_features = config.get("features")
+        if raw_features is not None and not isinstance(raw_features, dict):
+            raise ValueError("Codex config_overrides.features must be an object")
+        # Portal queues ordinary messages between turns. A native clock.sleep
+        # would hold that queue, so never advertise it on a managed thread.
+        for key in list(config):
+            if key == "features.sleep_tool" or key.startswith("features.sleep_tool."):
+                del config[key]
+        features = {key: value for key, value in (raw_features or {}).items()
+                    if not key.startswith("sleep_tool.")}
+        features["sleep_tool"] = False
+        # Keep the same native feature set for goals and projected MCP threads.
+        if isinstance(options.get("goal"), dict):
+            features["goals"] = True
+        elif projection and projection["servers"]:
+            features.setdefault("goals", True)
+        config["features"] = features
         config["project_doc_max_bytes"] = 0
         if projection and projection["servers"]:
             return CodexMcpConfig(config, projection, emit)

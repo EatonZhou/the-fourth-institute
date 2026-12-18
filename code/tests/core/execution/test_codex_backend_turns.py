@@ -169,6 +169,7 @@ def test_codex_backend_resumes_an_accepted_turn_after_disconnect() -> None:
             "agents": {"enabled": False, "interrupt_message": False},
             "compact_prompt": codex_backend._CODEX_COMPACTION_PROMPT,
             "project_doc_max_bytes": 0,
+            "features": {"sleep_tool": False},
             "tools": {"update_plan": {"enabled": True}},
             "shell_environment_policy.set": {"PORTAL_EXECUTION_CONTEXT_FILE": str(codex_backend.CodexBackend._execution_context_path(request))},
         },
@@ -1039,7 +1040,7 @@ def test_codex_backend_maps_goal_to_native_protocol() -> None:
     assert self_call.kwargs["objective"] == (
         "finish the portal goal integration"
     )
-    assert self_call.kwargs["config"]["features"] == {"goals": True}
+    assert self_call.kwargs["config"]["features"] == {"goals": True, "sleep_tool": False}
     assert result.output["message"] == "goal finished"
     assert result.output["goal"]["status"] == "complete"
     assert result.usage["last"]["totalTokens"] == 21

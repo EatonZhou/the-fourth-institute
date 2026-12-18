@@ -98,6 +98,7 @@ def test_codex_backend_defaults_subagents_off_in_thread_config(
         "agents": {"enabled": False, "interrupt_message": False},
         "compact_prompt": codex_backend._CODEX_COMPACTION_PROMPT,
         "project_doc_max_bytes": 0,
+        "features": {"sleep_tool": False},
         "tools": {"update_plan": {"enabled": True}},
         "shell_environment_policy.set": {
             "PORTAL_EXECUTION_CONTEXT_FILE": str(codex_backend.CodexBackend._execution_context_path(request)), "PORTAL_RESIDENT_ID": "resident_0123456789ab",
@@ -197,6 +198,7 @@ def test_codex_backend_forwards_per_session_capability_disables() -> None:
         "agents": {"enabled": False, "interrupt_message": False},
         "compact_prompt": codex_backend._CODEX_COMPACTION_PROMPT,
         "project_doc_max_bytes": 0,
+        "features": {**config_overrides["features"], "sleep_tool": False},
         "tools": {"update_plan": {"enabled": True}},
     }
 
@@ -216,6 +218,7 @@ def test_codex_backend_enables_subagents_only_when_explicitly_allowed_contracts(
             "agents": {"enabled": True, "interrupt_message": False},
             "compact_prompt": codex_backend._CODEX_COMPACTION_PROMPT,
             "project_doc_max_bytes": 0,
+            "features": {"sleep_tool": False},
             "tools": {"update_plan": {"enabled": True}},
         }
     with subtests.test(contract='test_backend_context_emits_uniform_provider_input_binding'), isolated_portal_case() as case_path:
@@ -839,3 +842,15 @@ def test_new_codex_session_moves_capacity_when_backend_falls_back(
         assert scheduler.health()["active_count"] == 0
     finally:
         _close(server, thread)
+
+
+def test_managed_threads_disable_native_sleep_without_changing_other_tools():
+    """普通和目标 会话均关闭原生等待，保留调用方的其他配置。"""
+    for opts in ({}, {"goal": {}}):
+        overrides = {"features": {"sleep_tool": {"enabled": True}, "apps": True,
+                                  "sleep_tool.mode": "always_on"},
+                     "features.sleep_tool": True, "features.sleep_tool.enabled": True}
+        config = codex_backend.CodexBackend._thread_config({**opts, "config_overrides": overrides})
+        assert config["features"] == {"apps": True, "sleep_tool": False, **({"goals": True} if opts else {})}
+        assert not any(key.startswith("features.sleep_tool") for key in config)
+        assert overrides["features"]["sleep_tool"] == {"enabled": True}
