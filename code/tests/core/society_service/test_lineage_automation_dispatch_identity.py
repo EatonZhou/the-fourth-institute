@@ -423,7 +423,10 @@ def test_expired_deliveries_use_each_saved_identity_without_leaking_ambient_scop
         monkeypatch.setattr(live_users, "is_active", lambda actor: actor != OTHER)
         pending.append({"event_source_id": SOURCE, "wire_id": WIRE, "cursor": "missing",
                         "event": replace(second, identity={}).to_dict()})
-    monkeypatch.setattr(lineage_program_wire_queue, "drain_expired_deliveries", lambda identifier: pending)
+    finished = []
+    monkeypatch.setattr(lineage_program_wire_queue, "claim_expired_deliveries", lambda identifier: pending)
+    monkeypatch.setattr(lineage_program_wire_queue, "finish_expired_deliveries",
+                        lambda identifier, batch, count: finished.append((identifier, batch, count)))
     monkeypatch.setattr(backlog, "_compiled_program", lambda data: {})
     recorded, dispatched, reads, settled = [], [], [], []
     monkeypatch.setattr(trigger_paths, "begin_event",
@@ -445,6 +448,7 @@ def test_expired_deliveries_use_each_saved_identity_without_leaking_ambient_scop
     with operation_identity_scope(outer):
         result = backlog.dispatch_expired_deliveries(LINEAGE, RESIDENT, authority=authority)
         assert current_operation_identity() == outer
+    assert finished == [(LINEAGE, pending, len(pending))]
     assert reads == dispatched == ([USER] if denied else [USER, OTHER])
     if denied:
         assert [item["status"] for item in result[1:]] == ["failed", "failed"]

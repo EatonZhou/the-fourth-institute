@@ -105,6 +105,33 @@ def test_runtime_counts_follow_declared_route_and_deleted_identity(monkeypatch):
         db.execute("INSERT INTO apps VALUES ('present')")
         db.execute("INSERT INTO removed VALUES ('workbench','removed'),('resident','unknown')")
         assert db.execute(queries['society.residents_missing_route']).fetchone()[0]==3
+        db.execute("CREATE TEMP TABLE provider_bindings(binding_id text,provider_session_ref text) ON COMMIT DROP")
+        db.execute("""CREATE TEMP TABLE provider_sessions(provider_session_ref text,provider text,
+                       backend_route_id text) ON COMMIT DROP""")
+        db.execute("CREATE TEMP TABLE registrations(provider text,route_id text) ON COMMIT DROP")
+        db.execute("""CREATE TEMP TABLE conversation_input_states(resident_id text,state text,
+                      updated_at timestamptz,message_id text) ON COMMIT DROP""")
+        db.execute("""CREATE TEMP TABLE resident_execution_work(resident_id text,input_message_id text,
+                      execution_id text) ON COMMIT DROP""")
+        db.execute("""CREATE TEMP TABLE executions(execution_id text,agent_id text,status text,
+                      created_at timestamptz,finished_at timestamptz) ON COMMIT DROP""")
+        db.execute("INSERT INTO registrations VALUES ('codex','account'),('kimi','')")
+        db.execute("INSERT INTO conversation_input_states VALUES ('blank','running',now()-interval '2 days','msg')")
+        db.execute("INSERT INTO provider_bindings VALUES ('resident:missing','ok'),('resident:explicit','dangling')")
+        db.execute("INSERT INTO provider_sessions VALUES ('ok','codex','account')")
+        assert db.execute(queries['society.residents_pending_route']).fetchone()[0] == 2
+        assert db.execute(queries['society.pending_route_with_aged_input']).fetchone()[0] == 1
+        aged = queries['society.aged_preparation_without_route']
+        assert db.execute(aged).fetchone()[0] == 0
+        db.execute("INSERT INTO resident_execution_work VALUES ('blank','msg','exec')")
+        db.execute("INSERT INTO executions VALUES ('exec','blank','preparing',now()-interval '2 days',NULL)")
+        assert db.execute(aged).fetchone()[0] == 1
+        db.execute("UPDATE executions SET status='completed',finished_at=now()")
+        assert db.execute(aged).fetchone()[0] == 0
+        assert db.execute(queries['society.invalid_native_route']).fetchone()[0] == 1
+        db.execute("UPDATE provider_sessions SET backend_route_id=''")
+        db.execute("INSERT INTO residents VALUES ('bad','codex','unknown',true)")
+        assert db.execute(queries['society.invalid_native_route']).fetchone()[0] == 3
         for key in ('society.closed_stewards_with_duty',
                     'workbenches.generation_target_unknown'):
             assert db.execute(queries[key]).fetchone()[0]==1

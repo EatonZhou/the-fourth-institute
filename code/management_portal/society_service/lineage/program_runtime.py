@@ -295,6 +295,13 @@ def _normalized_event_source(source: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _dispatch_fields(raw: dict[str, Any]) -> dict[str, str]:
+    token = _optional_id(raw.get("dispatch_token"), field="pending event dispatch token")
+    if not token:
+        return {}
+    return {"dispatch_token": token, "dispatch_started_at": str(raw.get("dispatch_started_at") or "").strip()}
+
+
 def _normalized_pending_event(wire_id: str, raw_pending: object) -> dict[str, Any]:
     """One Event waiting on a wire; one held for manual recovery is kept as it is."""
 
@@ -323,10 +330,7 @@ def _normalized_pending_event(wire_id: str, raw_pending: object) -> dict[str, An
     pending["revision"] = max(0, int(raw_pending.get("revision") or 0))
     if "prompt_override" in raw_pending:
         pending["prompt_override"] = lineage_primitives.normalize_invocation_prompt(raw_pending["prompt_override"])
-    dispatch_token = _optional_id(raw_pending.get("dispatch_token"), field="pending event dispatch token")
-    if dispatch_token:
-        pending["dispatch_token"] = dispatch_token
-        pending["dispatch_started_at"] = str(raw_pending.get("dispatch_started_at") or "").strip()
+    pending.update(_dispatch_fields(raw_pending))
     pending["attempt_count"] = max(0, int(raw_pending.get("attempt_count") or 0))
     last_attempt_at = _optional_id(
         raw_pending.get("last_attempt_at"), field="pending event last attempt timestamp",
@@ -352,6 +356,7 @@ def _normalized_expired_delivery(raw_expired: dict[str, Any]) -> dict[str, Any]:
         "cursor": _item_id(raw_expired.get("cursor"), field="expired event cursor"),
         "event": event,
         "expired_at": _item_id(raw_expired.get("expired_at"), field="expired event timestamp"),
+        **_dispatch_fields(raw_expired),
     }
 
 

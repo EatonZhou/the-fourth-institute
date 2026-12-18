@@ -52,3 +52,51 @@ def test_manual_native_preparation_bypasses_quota_only_for_candidate(monkeypatch
     assert record['session_state'] == 'pending_create'
     assert not operations and not result['model_operation']
     assert not record.get('quota_reserve_override')
+
+
+@pytest.mark.parametrize("body", [
+    {}, {"operation": "switch_account", "target_provider": "codex"},
+    {"operation": "switch_account", "account_selection": "fixed"},
+])
+def test_unassigned_restart_requires_a_choice_before_resolving_accounts(monkeypatch, body):
+    from management_portal.execution.accounts.types import AccountChoiceRequired
+    from management_portal.society_service.resident.quota_account_routes import _resident_quota_account_resolver
+
+    record, operations, saved = _restart_domain(monkeypatch, source_route="", with_history=False)
+    monkeypatch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: {})
+    accounts = [{"account_id": "codex_one", "provider": "codex", "backend_route_id": "one"}]
+    assert _resident_quota_account_resolver(accounts)(record, {}) == ""
+    with pytest.raises(AccountChoiceRequired):
+        resident_backend.execution_account(record, {})
+    with pytest.raises(AccountChoiceRequired):
+        resident_restart_domain.restart_resident_session(record["resident_id"], "alice", body)
+    assert not operations and not saved
+
+
+def test_restart_inherits_the_native_empty_service_route(monkeypatch):
+    from management_portal.execution.accounts import selection
+
+    monkeypatch.setattr(selection, "select", lambda *_a, **_kw: pytest.fail("bound service must not reselect"))
+    source = resident_restart_domain._session_restart_source(
+        {"backend": "kimi", "backend_route_id": "other"},
+        {"provider": "kimi", "backend_session_id": "native", "backend_route_id": ""},
+    )
+    target = resident_restart_domain._restart_target({}, source, "kimi", "kimi")
+    assert target.same_route and target.route == ""
+
+
+def test_new_resident_and_explicit_auto_switch_select_for_requested_model_and_effort(monkeypatch):
+    from management_portal.execution.accounts import registrations, selection
+    from management_portal.society_service.resident import registration_domain
+    from tests.support.account_selection_test_support import account
+
+    rows = sorted((row for row in registrations.registrations("codex")
+                   if row["kind"] == "subscription_login"), key=lambda row: row["account_id"])
+    first, second = rows[:2]
+    samples = [dict(account(row["account_id"]), backend_route_id=row["route_id"]) for row in (first, second)]
+    samples[0]["selection_catalog"]["efforts_by_model"]["model"] = ["low"]
+    monkeypatch.setattr(selection, "observations", lambda: samples)
+    settings = {"account_selection": "auto", "model": "model", "reasoning_effort": "high"}
+    target = resident_restart_domain._restart_target(settings, {"account_id": ""}, "codex", "codex")
+    assert target.route == second["route_id"]
+    assert registration_domain._registration_route({"runtime_settings": settings}, "codex") == target.route

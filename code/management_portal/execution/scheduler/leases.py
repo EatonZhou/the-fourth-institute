@@ -96,7 +96,9 @@ class Leases:
                     {"worker_id": worker_id},
                 )
             connection.commit()
-        return self.views.snapshot(execution_id)
+        # The start transaction has released its lock. A new claim may
+        # already own the row, even under the same Worker ID.
+        return self.views.snapshot(execution_id, claim=(worker_id, claim_token))
 
     def heartbeat(
         self,

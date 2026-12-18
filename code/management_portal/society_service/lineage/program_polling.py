@@ -49,16 +49,19 @@ def recovery_lineage_ids(*, include_observations: bool) -> list[str]:
     return sorted(ids)
 
 
-def _pending_recovery_events(runtime: dict[str, Any]) -> list[dict[str, Any]]:
-    """Only persisted activations may authorize recovery without new automation."""
-    pending = [
-        *runtime.get("expired_deliveries", []),
-        *(item for wire in runtime.get("event_wires", {}).values()
-          for item in wire.get("pending_events", [])),
-        *(item for component in runtime.get("component_states", {}).values()
-          for item in component.get("pending_deliveries", {}).values()),
-    ]
-    return [item.get("event") or {} for item in pending if not item.get("recovery_blocked")]
+def _pending_recovery_events(runtime: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+    """Classify each saved event once. Quarantine rechecks under the write lock."""
+    from .recovery_policy import permanent_error, recovery_candidates
+
+    admitted = []
+    invalid = False
+    for item in recovery_candidates(runtime):
+        event = item.get("event") or {}
+        if permanent_error(event):
+            invalid = True
+        else:
+            admitted.append(event)
+    return admitted, invalid
 
 
 def _recover_pending_events(
@@ -69,14 +72,12 @@ def _recover_pending_events(
     failure: Callable[[str, Exception], None],
 ) -> tuple[int, int, int]:
     from management_common.principal.principal_core import OperationIdentity
-    from . import primitives as lineage_primitives, recovery_policy as lineage_recovery_policy
+    from . import primitives as lineage_primitives
 
     checked = emitted = retry_after = 0
     seen: set[str] = set()
     drained = False
     for raw_event in pending_events:
-        if lineage_recovery_policy.permanent_error(raw_event):
-            continue
         try:
             event = lineage_primitives.normalize_event(raw_event)
             if not event.identity:
@@ -167,10 +168,10 @@ def poll_all_system_events(
 
         # A missing/changed automation configuration must not replace or block
         # an already accepted activation's identity.
-        from . import recovery_policy as lineage_recovery_policy, event_delivery as lineage_event_delivery
+        from . import event_delivery as lineage_event_delivery
         from ..state_store import get_lineage_data_store
-        pending_events = _pending_recovery_events(runtime)
-        if any(lineage_recovery_policy.permanent_error(e) for e in pending_events):
+        pending_events, invalid = _pending_recovery_events(runtime)
+        if invalid:
             try:
                 blocked += lineage_event_delivery.block_unrecoverable_events(get_lineage_data_store().database, lineage_id)
             except errors as exc:
@@ -262,8 +263,9 @@ def reconcile_system_events_as_service(
     runtime = lineage_program_runtime.read_runtime(clean_id)
     if not _has_automatic_sources(lineage, runtime):
         failures: list[Exception] = []
+        pending_events, _ = _pending_recovery_events(runtime)
         _, emitted, retry_after = _recover_pending_events(
-            clean_id, _pending_recovery_events(runtime),
+            clean_id, pending_events,
             ports=ports, failure=lambda _lineage_id, exc: failures.append(exc),
         )
         if failures and retry_after == 0:

@@ -38,6 +38,18 @@ def next_retry_seconds(lineage_id: str) -> int:
     return max(1, int((min(due) - now).total_seconds() + 0.999)) if due else 0
 
 
+def _dispatch_active(item: dict[str, Any], now: datetime) -> bool:
+    if not item.get("dispatch_token"):
+        return False
+    started = lineage_recurring_schedule.parse_utc(item.get("dispatch_started_at"))
+    return started is not None and now - started < timedelta(seconds=PENDING_EVENT_DISPATCH_LEASE_SECONDS)
+
+
+def _start_dispatch(item: dict[str, Any]) -> None:
+    item["dispatch_token"] = f"dispatch_{secrets.token_hex(12)}"
+    item["dispatch_started_at"] = _iso_now()
+
+
 def _prune_expired_pending_events(
     runtime: dict[str, Any],
     *,
@@ -63,7 +75,7 @@ def _prune_expired_pending_events(
             continue
         retained: list[dict[str, Any]] = []
         for pending in wire.get("pending_events") or []:
-            if pending.get("recovery_blocked"):
+            if pending.get("recovery_blocked") or _dispatch_active(pending, current):
                 retained.append(pending)
                 continue
             expires_at = lineage_recurring_schedule.parse_utc(
@@ -102,16 +114,35 @@ def _prune_expired_pending_events(
     return removed
 
 
-def drain_expired_deliveries(
-    lineage_id: str,
-) -> list[dict[str, Any]]:
-    """Claim TTL expirations not yet notified; their records stay in trigger_paths."""
-
+def claim_expired_deliveries(lineage_id: str) -> list[dict[str, Any]]:
+    """Keep expiry notices durable while their watchers run outside the transaction."""
     with lineage_program_runtime._runtime_transaction(lineage_id) as runtime:
-        _prune_expired_pending_events(runtime, lineage_id=lineage_id)
-        expired = [p for p in runtime.get("expired_deliveries") or [] if not p.get("recovery_blocked")]
-        runtime["expired_deliveries"] = [p for p in runtime.get("expired_deliveries") or [] if p.get("recovery_blocked")]
+        now = _utc_now()
+        _prune_expired_pending_events(runtime, lineage_id=lineage_id, now=now)
+        expired = [item for item in runtime.get("expired_deliveries", [])
+                   if not item.get("recovery_blocked") and not _dispatch_active(item, now)]
+        for item in expired:
+            _start_dispatch(item)
         return deepcopy(expired)
+
+
+def finish_expired_deliveries(lineage_id: str, claimed: list[dict[str, Any]], completed: int) -> None:
+    """Acknowledge only the completed prefix. A newer claim always wins."""
+    if not claimed:
+        return
+    tokens = {item["dispatch_token"]: i < completed for i, item in enumerate(claimed)}
+    with lineage_program_runtime._runtime_transaction(lineage_id) as runtime:
+        notices = runtime.get("expired_deliveries", [])
+        keep = []
+        for notice in notices:
+            settled = tokens.get(notice.get("dispatch_token"))
+            if settled is True:
+                continue
+            if settled is False:
+                notice.pop("dispatch_token", None)
+                notice.pop("dispatch_started_at", None)
+            keep.append(notice)
+        runtime["expired_deliveries"] = keep
 
 
 def defer_event_for_wire(
@@ -222,10 +253,21 @@ def defer_event_for_wire(
         pending_events = list(wire.get("pending_events") or [])
         replaced_count = 0
         if clean_policy == "latest":
-            replaced_count = len(pending_events)
+            # Only unclaimed waiting work can be superseded. In-flight attempts
+            # and effects awaiting a decision still own their path checkpoints.
+            retained, superseded = [], []
             for previous in pending_events:
+                if previous.get("recovery_blocked") or previous.get("dispatch_token"):
+                    retained.append(previous)
+                else:
+                    superseded.append(previous)
+            if len(retained) >= MAX_PENDING_EVENTS_PER_WIRE:
+                return {"status": "queue_full", "wire_id": clean_wire_id,
+                        "pending_count": len(pending_events), "queue_limit": MAX_PENDING_EVENTS_PER_WIRE}
+            for previous in superseded:
                 trigger_paths.delivery_settled(lineage_id, clean_wire_id, previous, status="skipped")
-            pending_events = [pending]
+            replaced_count = len(superseded)
+            pending_events = [*retained, pending]
             status = "replaced" if replaced_count else "queued"
         elif len(pending_events) >= limit:
             return {
@@ -397,21 +439,9 @@ def claim_pending_event(
         if retry_at is not None and retry_at > _utc_now():
             # A failed attempt waits out its delay however often the Lineage is reconciled.
             return None
-        if str(pending.get("dispatch_token") or ""):
-            started_at = lineage_recurring_schedule.parse_utc(pending.get("dispatch_started_at"))
-            if (
-                started_at is not None
-                and _utc_now() - started_at
-                < timedelta(
-                    seconds=PENDING_EVENT_DISPATCH_LEASE_SECONDS
-                )
-            ):
-                return None
-            pending.pop("dispatch_token", None)
-            pending.pop("dispatch_started_at", None)
-        dispatch_token = f"dispatch_{secrets.token_hex(12)}"
-        pending["dispatch_token"] = dispatch_token
-        pending["dispatch_started_at"] = _iso_now()
+        if _dispatch_active(pending, _utc_now()):
+            return None
+        _start_dispatch(pending)
         pending["last_attempt_at"] = pending["dispatch_started_at"]
         pending["attempt_count"] = max(
             0,
@@ -520,7 +550,8 @@ def pending_wire_deliveries(
     pending_events = wires.get(wire_id, {}).get("pending_events", [])
     for pending in pending_events:
         expires_at = lineage_recurring_schedule.parse_utc(pending.get("expires_at"))
-        if expires_at is not None and expires_at <= now and not pending.get("recovery_blocked"):
+        if (expires_at is not None and expires_at <= now
+                and not pending.get("recovery_blocked") and not _dispatch_active(pending, now)):
             continue
         result.append(
             {

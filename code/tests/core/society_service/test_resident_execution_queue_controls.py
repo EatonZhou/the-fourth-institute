@@ -24,6 +24,77 @@ from tests.support.resident_execution_test_support import _message_text
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
+def test_reopen_intake_durably_wakes_preparation_after_mailbox_release(resident_record, monkeypatch):
+    """重新开放接单后，已经进入对话、尚未提交的原轮次仍有一次持久恢复机会。"""
+    from management_portal.society_service import background_handlers, background_tasks as tasks, lifecycle
+    from management_portal.society_service.resident import execution_domain, record_domain
+
+    rid = resident_record["resident_id"]
+    repo = resident_conversation_stream.get_repository()
+    database = repo.state_store.database
+    mid = "msg_" + "a" * 32
+    now = resident_domain_common.now_iso()
+    message = resident_input_queue_domain.build_message("user", "检查恢复", "CASE-A", message_id=mid)
+    repo.accept_user_message(rid, message)
+    repo.set_input_state(rid, mid, "queued")
+    item = resident_execution_work.new_item(message, "检查恢复", "检查恢复", now)
+    item["actor"] = "CASE-A"
+    job = {}
+    resident_execution_work.promote_queue_item(job, item, [], now)
+    resident_execution_work.write(resident_record, job)
+    eid = job["execution_id"]
+    resident_execution_work.materialize_conversation_input(resident_record, job)
+    assert repo.state_store.mailbox_entry(rid, mid) is None
+    assert repo.input_state(rid, mid)["work"]["state"] == "queued"
+    # The first resume already returned while the account was unavailable.
+    assert database.write(lambda c: tasks.store.record(c, tasks.RESUME, eid, terminal="succeeded")) == 1
+    monkeypatch.setattr(lifecycle, "notify_execution_binding", lambda _: None)
+    assert resident_protocol.clear_resident_queue(rid, "CASE-A")["cleared_count"] == 0
+    for action in ("close", "open", "open"):
+        resident_protocol.change_resident_state(rid, "CASE-A", state_domain="intake", transition=action)
+    with database.read() as c:
+        wakes = c.execute(
+            f"SELECT task_id, payload FROM {tasks.table()} WHERE subject=%s AND kind=%s AND state IN {tasks.ACTIVE}",
+            (rid, tasks.RESUME),
+        ).fetchall()
+    assert [row["payload"]["resident_id"] for row in wakes] == [rid]
+    # The durable handler can attach to the existing preparation after restart.
+    started = []
+    monkeypatch.setattr(execution_domain, "start_resident_continuation",
+                        lambda record, _cid: started.append(record["resident_id"]))
+    background_handlers.resume_input(wakes[0]["task_id"], wakes[0]["payload"])
+    assert started == [rid]
+    current = resident_execution_work.read(record_domain.find_resident(rid))
+    assert (current["execution_id"], current["user_message_id"], current["queue"]) == (eid, mid, [])
+
+
+@pytest.mark.parametrize("submitted", [False, True], ids=["idle", "submitted"])
+def test_reopen_without_waiting_input_skips_unneeded_resume(resident_record, monkeypatch, submitted):
+    """空闲或已提交的轮次不因接单开关新增恢复任务。"""
+    from management_portal.society_service import background_tasks as tasks, lifecycle
+
+    rid = resident_record["resident_id"]
+    database = resident_conversation_stream.get_repository().state_store.database
+    monkeypatch.setattr(lifecycle, "notify_execution_binding", lambda _: None)
+    if submitted:
+        resident_execution_work.write(resident_record, {
+            "actor": "sample_admin", "user_message_id": "msg_submitted",
+            "execution_id": "execution-submitted", "submitted_at": resident_domain_common.now_iso(),
+        })
+
+    def resumes():
+        with database.read() as c:
+            return [row["task_id"] for row in c.execute(
+                f"SELECT task_id FROM {tasks.table()} WHERE subject=%s AND kind=%s ORDER BY task_id",
+                (rid, tasks.RESUME),
+            ).fetchall()]
+
+    before = resumes()
+    for action in ("close", "open"):
+        resident_protocol.change_resident_state(rid, "CASE-A", state_domain="intake", transition=action)
+    assert resumes() == before
+
+
 @pytest.mark.parametrize("head_phase", ["queued", "running"])
 def test_clear_resident_queue_preserves_admitted_execution(
     resident_record, monkeypatch, head_phase,

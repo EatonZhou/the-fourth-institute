@@ -33,15 +33,25 @@ def selection_mode(record):
     return (record.get("execution_settings") or {}).get("account_selection", "fixed")
 
 
-def _needs_account_route(record):
-    if str(record.get("backend_route_id") or "").strip():
+def _needs_account_route(backend, route_id):
+    if str(route_id or "").strip():
         return False
-    definition = AGENT_PROVIDERS.declaration(record.get("backend"))
+    definition = AGENT_PROVIDERS.declaration(backend)
     return not (definition and definition.implicit_account_route)
 
 
 def awaits_account_choice(record):
-    return bool(record.get("backend")) and _needs_account_route(record)
+    return bool(record.get("backend")) and _needs_account_route(record.get("backend"), record.get("backend_route_id"))
+
+
+def require_account_route(backend, route_id):
+    if _needs_account_route(backend, route_id):
+        raise AccountChoiceRequired("尚未选择执行账号")
+
+
+def selection_options(settings):
+    """Only the requested model and effort constrain a new native account choice."""
+    return {key: str(settings[key]).strip() for key in ("model", "reasoning_effort") if settings.get(key)}
 
 
 def has_session_binding(binding):
@@ -58,8 +68,7 @@ def selection_default(account):
 def configuration(record, binding):
     if has_session_binding(binding):
         return None
-    if _needs_account_route(record):
-        raise AccountChoiceRequired("尚未选择执行账号")
+    require_account_route(record.get("backend"), record.get("backend_route_id"))
     if selection_mode(record) != "auto":
         return None
     backend = record["backend"]

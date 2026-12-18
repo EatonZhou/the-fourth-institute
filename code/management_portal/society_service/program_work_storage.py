@@ -58,13 +58,30 @@ def release_held_relay_reads(connection):
     """)
 
 
+def paused_source_wait_sql(prefix: str = "") -> str:
+    """An intact route waiting only for its Event Source to open (wire alias w)."""
+    return f"""(
+        COALESCE(w.payload->>'expires_at','')='' AND NOT w.payload ? 'recovery_blocked'
+        AND NOT w.payload ? 'dispatch_token'
+        AND COALESCE(w.payload->'event'->'identity','{{}}'::jsonb) <> '{{}}'::jsonb
+        AND EXISTS (
+            SELECT FROM {prefix}lineage_program_work source
+            JOIN {prefix}lineage_edges edge ON edge.lineage_id=source.lineage_id
+                AND edge.source_node_id=source.key AND edge.edge_type='route'
+            WHERE source.lineage_id=w.lineage_id AND source.collection='event_sources'
+              AND source.key=w.payload->>'event_source_id' AND edge.edge_id=w.key
+              AND source.payload->>'paused'='true'
+        ))"""
+
+
 def recovery_lineage_ids(connection: Any) -> set[str]:
     """Discover pending Program deliveries without opening idle definitions."""
-    return {row["lineage_id"] for row in connection.execute("""
-        SELECT lineage_id FROM lineage_program_work WHERE collection='event_wires' AND NOT payload ? 'recovery_blocked'
+    return {row["lineage_id"] for row in connection.execute(f"""
+        SELECT w.lineage_id FROM lineage_program_work w WHERE w.collection='event_wires'
+            AND NOT w.payload ? 'recovery_blocked' AND NOT {paused_source_wait_sql()}
         UNION SELECT lineage_id FROM lineage_program_work WHERE collection='expired_deliveries' AND NOT payload ? 'recovery_blocked'
         UNION SELECT lineage_id FROM lineage_program_work
-            WHERE collection='component_states' AND COALESCE(payload->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
+            WHERE collection='component_states' AND COALESCE(payload->'pending_deliveries','{{}}'::jsonb)<>'{{}}'::jsonb
             AND EXISTS (SELECT 1 FROM jsonb_each(payload->'pending_deliveries') p
                         WHERE NOT p.value ? 'recovery_blocked')
     """).fetchall()}

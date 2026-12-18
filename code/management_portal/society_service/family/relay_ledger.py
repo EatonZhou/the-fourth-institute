@@ -1,6 +1,8 @@
 """Relay ledger for Family facades."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Mapping
 
 from management_common.clock import utc_now_iso
@@ -13,7 +15,7 @@ from ..resident import mailbox as resident_mailbox
 from ..resident import record_domain as resident_record_domain
 from ..state_store import get_lineage_data_store
 from .message_facts import text_parts
-from .relay_marks import parse_relay_mark
+from .relay_marks import parse_relay_mark, relay_mark
 from .relay_reference import MAX_RELAY_HOPS
 from .roster import facade_ids, is_facade
 
@@ -27,6 +29,19 @@ def record_relay_link(facade: Mapping[str, Any], message_id: str, member_id: str
             "resident_id": member_id, "message_id": member_message_id, "relayed_at": utc_now_iso(),
         })
         (state.get("pending_deliveries") or {}).pop(message_id, None)
+
+
+def pending_relay_copy(facade, message_id):
+    """Find a marked candidate for reconciliation. Only intake can confirm it."""
+    owner = facade["resident_id"]
+    data = get_lineage_data_store().family_relays.get(
+        facade["lineage_id"], owner, sections=["pending_deliveries"], messages=[message_id])
+    pending = data.get("pending_deliveries", {}).get(message_id)
+    if pending and pending.get("member_id") and pending.get("message_id"):
+        repository = resident_conversation_stream.get_repository()
+        if repository.message_business_ref(pending["member_id"], pending["message_id"]) == relay_mark(owner, message_id):
+            return pending
+    return None
 
 
 def kept_notice(facade: Mapping[str, Any], message_id: str) -> bool:
@@ -110,6 +125,24 @@ def relay_source_of(member_id: str, member_message_id: str) -> tuple[str, str] |
 MAX_ACTIVITY_LINKS = 20
 
 
+_moving_copy = ContextVar("family_moving_copy", default=None)
+
+
+@contextmanager
+def moving_copy(resident_id: str, message_id: str):
+    """Withdrawing a queued copy during a handoff is local to that copy.
+
+    The conversation writes its terminal alert synchronously. Keep the stored
+    link for authorization and recovery, but do not announce this withdrawal
+    as an outcome of the external request.
+    """
+    token = _moving_copy.set((resident_id, message_id))
+    try:
+        yield
+    finally:
+        _moving_copy.reset(token)
+
+
 def relay_sources_of(member_id: str, member_message_id: str) -> list[tuple[str, str]]:
     """Every facade message a member message carries, innermost first.
 
@@ -119,7 +152,7 @@ def relay_sources_of(member_id: str, member_message_id: str) -> list[tuple[str, 
 
     sources: list[tuple[str, str]] = []
     current = (member_id, member_message_id)
-    while len(sources) < MAX_RELAY_HOPS:
+    while len(sources) < MAX_RELAY_HOPS and current != _moving_copy.get():
         source = relay_source_of(*current)
         if source is None or source in sources:
             break

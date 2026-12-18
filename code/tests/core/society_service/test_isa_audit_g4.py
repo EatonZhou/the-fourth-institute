@@ -122,8 +122,15 @@ def test_expired_delivery_remains_observable_after_notification(lineage_id, monk
         event, policy="queue", expires_after_seconds=1)
     trigger_paths.event_settled(identity, "event_source_start", event["id"])
     Clock.current += timedelta(seconds=2)
-    assert len(lineage_program_wire_queue.drain_expired_deliveries(lineage_id)) == 1
-    assert lineage_program_wire_queue.drain_expired_deliveries(lineage_id) == []
+    first = lineage_program_wire_queue.claim_expired_deliveries(lineage_id)
+    assert len(first) == 1
+    assert lineage_program_wire_queue.claim_expired_deliveries(lineage_id) == []
+    Clock.current += timedelta(seconds=121)
+    retry = lineage_program_wire_queue.claim_expired_deliveries(lineage_id)
+    assert len(retry) == 1 and retry[0]["dispatch_token"] != first[0]["dispatch_token"]
+    lineage_program_wire_queue.finish_expired_deliveries(lineage_id, first, 1)
+    assert lineage_program_runtime.read_runtime(lineage_id)["expired_deliveries"] == retry
+    lineage_program_wire_queue.finish_expired_deliveries(lineage_id, retry, 1)
     assert lineage_program_runtime.read_runtime(lineage_id)["expired_deliveries"] == []
     observed = trigger_path_observation.observe(lineage_id, {"trigger_path_id": identity})
     assert observed["path"]["status"] == "failed"
@@ -264,3 +271,158 @@ def test_resume_duration_observer_rearms_after_idle_sample(primitive_store):
     assert idle["events"] == []
     next_job = lineage_domain.reconcile_lineage_system_events(lineage_id, ACTOR, resident_activity_snapshot=activity(active=True))
     assert len(next_job["events"]) == 1
+
+
+@pytest.mark.parametrize("denied", [False, True])
+def test_expiry_replays_only_unfinished_notices_after_interruption(lineage_id, monkeypatch, denied):
+    """过期通知中途断开时，保留未发出的通知和原身份，重试只处理余项。"""
+    from contextlib import nullcontext
+    from management_common.principal.principal_core import OperationIdentity
+    from management_portal.society_service.lineage import program_backlog, program_event_dispatch
+
+    class Clock(datetime):
+        current = datetime.now(timezone.utc)
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(lineage_program_runtime, "datetime", Clock)
+    from tests.support.society_service_test_support import _install_isolated_portal_access
+    _install_isolated_portal_access(monkeypatch)
+    notices = []
+    for i in range(3):
+        event = lineage_primitives.make_event("manual.triggered", correlation=f"expiry-{i}",
+            identity=OperationIdentity.for_actor(ACTOR).to_dict()).to_dict()
+        identity = trigger_paths.begin_event(lineage_id, "event_source_start", event, cause_kind="input", cause_id=str(i))
+        event["payload"]["trigger_path_id"] = identity
+        lineage_program_wire_queue.defer_event_for_wire(
+            lineage_id, "event_source_start", "wire_start", f"cursor_{i}", event, policy="queue", expires_after_seconds=1)
+        trigger_paths.event_settled(identity, "event_source_start", event["id"])
+        notices.append(event["id"])
+    Clock.current += timedelta(seconds=2)
+    sent = []
+    authority = SimpleNamespace(lineage_scope=lambda lid: nullcontext(), read_lineage=lambda *a, **kw: {},
+                                ensure_manager=lambda *a: None, event_authority=lambda: None)
+    monkeypatch.setattr(program_backlog, "_compiled_program", lambda _: {})
+
+    def watch(lid, plan, actor, *, original_event, cursor_suffix, **kwargs):
+        assert actor == ACTOR
+        sent.append((original_event.id, cursor_suffix))
+        if len(sent) == 2:
+            raise ConnectionError("interrupted after one completion")
+        return [{"ok": True}]
+
+    monkeypatch.setattr(program_event_dispatch, "_dispatch_program_runtime_event_watchers", watch)
+    def dispatch():
+        return program_backlog.dispatch_expired_deliveries(lineage_id, ACTOR, authority=authority)
+
+    if denied:
+        def deny(*args):
+            raise PermissionError("former manager")
+        monkeypatch.setattr(authority, "ensure_manager", deny)
+        failures = dispatch()
+        assert [item["status"] for item in failures] == ["failed"] * 3
+        for item in failures:
+            path = trigger_path_observation.observe(lineage_id, {"trigger_path_id": item["trigger_path_id"]})
+            assert path["path"]["status"] == "failed"
+        assert not sent and not dispatch()
+        return
+    with pytest.raises(ConnectionError, match="interrupted"):
+        dispatch()
+    saved = lineage_program_runtime.read_runtime(lineage_id)["expired_deliveries"]
+    assert [row["event"]["id"] for row in saved] == notices[1:]
+    assert len(dispatch()) == 2
+    assert sent[1] == sent[2]
+    assert [item[0] for item in sent] == [notices[0], notices[1], *notices[1:]]
+    assert not dispatch()
+
+
+def test_expiry_watchers_distinguish_fanout_and_reuse_receipt_after_commit(lineage_id, monkeypatch):
+    """One Event and cursor can expire on two wires. A retry owns the same watcher occurrence."""
+    from contextlib import nullcontext
+    from management_common.principal.principal_core import OperationIdentity
+    from management_portal.society_service.lineage import program_backlog
+    from tests.support.society_service_test_support import _install_isolated_portal_access
+
+    _install_isolated_portal_access(monkeypatch)
+    source = "event_source_start"
+    event = lineage_primitives.make_event("manual.triggered", identity=OperationIdentity.for_actor(ACTOR).to_dict()).to_dict()
+    path = trigger_paths.begin_event(lineage_id, source, event, cause_kind="input", cause_id="fanout")
+    event["payload"]["trigger_path_id"] = path
+    for wire in ("wire_a", "wire_b"):
+        lineage_program_wire_queue.defer_event_for_wire(
+            lineage_id, source, wire, "shared", event, policy="queue", expires_after_seconds=1)
+    trigger_paths.event_settled(path, source, event["id"])
+    with lineage_program_runtime._runtime_transaction(lineage_id) as state:
+        for wire in state["event_wires"].values():
+            wire["pending_events"][0]["expires_at"] = "2025-01-01T00:00:00Z"
+    plan = {"event_sources": {"watcher": {"kind": "event_source", "event_type": "event.delivery_expired",
+                                           "subject_event_source_id": source}}}
+    monkeypatch.setattr(program_backlog, "_compiled_program", lambda _: plan)
+    receipts = []
+
+    def notify(lid, watcher, notice, actor, *, cursor, **kwargs):
+        occurrence = trigger_paths.begin_event(lid, watcher, notice.to_dict(), cause_kind="external", cause_id=cursor)
+        trigger_paths.event_settled(occurrence, watcher, notice.id)
+        receipts.append((occurrence, cursor, notice.payload["wire_id"]))
+        if len(receipts) == 1:
+            raise ConnectionError("reply lost after commit")
+        return {"status": "completed"}
+
+    authority = SimpleNamespace(lineage_scope=lambda lid: nullcontext(), read_lineage=lambda *a, **kw: {},
+                                ensure_manager=lambda *a: None,
+                                event_authority=lambda: SimpleNamespace(dispatch_lineage_program_event=notify))
+    with pytest.raises(ConnectionError, match="reply lost"):
+        program_backlog.dispatch_expired_deliveries(lineage_id, ACTOR, authority=authority)
+    result = program_backlog.dispatch_expired_deliveries(lineage_id, ACTOR, authority=authority)
+    assert [r["status"] for r in result] == ["completed", "completed"]
+    assert receipts[0] == receipts[1]
+    assert receipts[1][0] != receipts[2][0] and receipts[1][1] != receipts[2][1]
+    assert {r[2] for r in receipts} == {"wire_a", "wire_b"}
+    assert not lineage_program_runtime.read_runtime(lineage_id)["expired_deliveries"]
+
+
+def test_expiry_claim_survives_process_exit_after_commit(lineage_id):
+    """The claiming process dies without a reply. Its durable work survives exactly one takeover."""
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    from management_common.runtime_configuration import configuration
+
+    config = configuration()
+    assert config.database_namespace and config.database_url == os.environ["PORTAL_POSTGRES_TEST_DSN"]
+    event = lineage_primitives.make_event("manual.triggered").to_dict()
+    source = "event_source_start"
+    path = trigger_paths.begin_event(lineage_id, source, event, cause_kind="input", cause_id="process-loss")
+    event["payload"]["trigger_path_id"] = path
+    lineage_program_wire_queue.defer_event_for_wire(lineage_id, source, "wire", "cursor", event,
+                                                    policy="queue", expires_after_seconds=1)
+    trigger_paths.event_settled(path, source, event["id"])
+    with lineage_program_runtime._runtime_transaction(lineage_id) as state:
+        state["event_wires"]["wire"]["pending_events"][0]["expires_at"] = "2025-01-01T00:00:00Z"
+    child = """
+import json, os, sys
+from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration
+url, namespace, lineage_id = json.load(sys.stdin)
+bind_configuration(RuntimeConfiguration(database_url=url, database_namespace=namespace,
+    local_services=frozenset({'society'}), notifications_enabled=False, watch_filesystem=False))
+from management_portal.society_service.lineage import program_wire_queue
+assert len(program_wire_queue.claim_expired_deliveries(lineage_id)) == 1
+os._exit(73)
+"""
+    result = subprocess.run([sys.executable, "-B", "-c", child], cwd=Path(__file__).resolve().parents[3],
+                            input=json.dumps([config.database_url, config.database_namespace, lineage_id]),
+                            text=True, timeout=30, check=False)
+    assert result.returncode == 73
+    assert not lineage_program_wire_queue.claim_expired_deliveries(lineage_id)
+    with lineage_program_runtime._runtime_transaction(lineage_id) as state:
+        notice, = state["expired_deliveries"]
+        old_token = notice["dispatch_token"]
+        notice["dispatch_started_at"] = "2025-01-01T00:00:00Z"
+    retry = lineage_program_wire_queue.claim_expired_deliveries(lineage_id)
+    assert len(retry) == 1 and retry[0]["dispatch_token"] != old_token
+    assert retry[0]["event"]["id"] == event["id"]
+    lineage_program_wire_queue.finish_expired_deliveries(lineage_id, retry, 1)
+    assert not lineage_program_wire_queue.claim_expired_deliveries(lineage_id)

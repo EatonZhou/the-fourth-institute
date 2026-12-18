@@ -25,6 +25,7 @@ from management_common.clock import utc_now_iso
 from management_portal.hatg.contracts import InstructionError
 
 from .message_facts import text_parts
+from .relay_ledger import moving_copy
 from . import facade as family_facade; from ..lineage import graph_state as lineage_graph_state; from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage, message_contract as resident_message_contract
 
 MAX_CORRECTIONS = 20
@@ -170,8 +171,9 @@ def _reassign_owned(facade, message, member_id, actor, reason):
                 if previous_state in _BUSY_STATES or (previous_state == "completed" and intent["previous_state"] != "completed"):
                     raise ValueError("原成员已开始或完成处理，不能改派")
                 if previous_state == "queued":
-                    resident_queue_control_domain.cancel_reassignment_input(
-                        facade_id, message_id, old["resident_id"], old["message_id"], intent["actor"])
+                    with moving_copy(old["resident_id"], old["message_id"]):
+                        resident_queue_control_domain.cancel_reassignment_input(
+                            facade_id, message_id, old["resident_id"], old["message_id"], intent["actor"])
                 # Read durable intake facts before any retry; a lost response is not a new send.
                 if _accepted(intent):
                     _commit_accepted(facade, message_id, intent)
@@ -183,7 +185,7 @@ def _reassign_owned(facade, message, member_id, actor, reason):
                             if repository.input_state(facade_id, message_id).get("state") == "cancelled":
                                 raise _Withdrawn()
                             old_state = _holder_state(old["resident_id"], old["message_id"])
-                            if old_state in _BUSY_STATES or (old_state == "completed" and intent["previous_state"] != "completed"):
+                            if old_state in _BUSY_STATES or old_state == "queued" or (old_state == "completed" and intent["previous_state"] != "completed"):
                                 raise ValueError("原成员在撤回期间开始或完成处理，不能改派")
                             current = resident_record_domain.find_resident(intent["target"])
                             if not current or not family_facade.is_relay_target(facade, intent["target"]):

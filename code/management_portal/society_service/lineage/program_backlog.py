@@ -128,6 +128,7 @@ from .program_runtime_projection import _program_invoke_wire_runtime_view
 from .program_contracts import _program_event_source_contract_fingerprint
 from .values import _safe_actor, _text
 import hashlib
+import json
 import functools
 import secrets
 
@@ -150,50 +151,69 @@ def dispatch_expired_deliveries(
     authority: ProgramControlAuthority,
 ) -> list[dict[str, Any]]:
     """Each expiry retains its saved authority, independently of the polling caller."""
+    claimed = lineage_program_wire_queue.claim_expired_deliveries(lineage_id)
+    results: list[dict[str, Any]] = []
+    completed = 0
+    try:
+        for item in claimed:
+            results.extend(_notify_expiry(lineage_id, item, authority))
+            completed += 1
+    finally:
+        lineage_program_wire_queue.finish_expired_deliveries(lineage_id, claimed, completed)
+    return results
+
+
+def _notify_expiry(
+    lineage_id: str, item: dict[str, Any], authority: ProgramControlAuthority,
+) -> list[dict[str, Any]]:
     from ..graph import paths as trigger_paths
 
-    expired = lineage_program_wire_queue.drain_expired_deliveries(lineage_id)
-    results: list[dict[str, Any]] = []
-    for item in expired:
-        source_component_id = str(item.get("event_source_id") or "")
-        if "::" in source_component_id:
-            continue
-        original_event = item.get("event") if isinstance(item.get("event"), dict) else {}
-        wire_id = str(item.get("wire_id") or "")
-        try:
-            normalized = lineage_primitives.normalize_event(original_event)
-            if not normalized.identity:
-                raise PermissionError("Expired Event has no verified identity; explicit reissue is required")
-            replay_actor = OperationIdentity.from_dict(normalized.identity).principal.id
-            with lineage_instruction_context.event_scope(normalized, replay_actor):
-                with authority.lineage_scope(lineage_id):
-                    lineage = authority.read_lineage(lineage_id, actor=replay_actor)
-                    authority.ensure_manager(lineage, replay_actor)
-                    plan = _compiled_program(lineage)
-                results.extend(
-                    lineage_program_event_dispatch._dispatch_program_runtime_event_watchers(
-                        lineage_id, plan, replay_actor,
-                        event_type="event.delivery_expired",
-                        observed_event_source_id=source_component_id,
-                        original_event=normalized,
-                        payload={"wire_id": wire_id, "wire_ids": [wire_id] if wire_id else [],
-                                 "expired_at": str(item.get("expired_at") or "")},
-                        wire_ids=[wire_id] if wire_id else [],
-                        authority=authority.event_authority(),
-                        cursor_suffix=hashlib.sha256(str(item.get("cursor") or "").encode("utf-8")).hexdigest()[:16],
-                    )
-                )
-        except (KeyError, PermissionError, ValueError) as exc:
-            # The drained fact gets a durable failure even if its User is now
-            # disabled or an old record has no identity. Never synthesize one.
-            path_id = trigger_paths.begin_event(
-                lineage_id, source_component_id, original_event,
-                cause_kind="external", cause_id="expired:" + str(item.get("cursor") or original_event.get("id") or wire_id),
+    source_component_id = str(item.get("event_source_id") or "")
+    if "::" in source_component_id:
+        return []
+    original_event = item.get("event") if isinstance(item.get("event"), dict) else {}
+    wire_id = str(item.get("wire_id") or "")
+    # Fan-out can share both an Event and a source cursor. The wire is
+    # part of the stored delivery identity, including on a lost receipt.
+    correlation = hashlib.sha256(json.dumps(
+        [wire_id, item.get("cursor"), original_event.get("id")], separators=(",", ":"),
+    ).encode()).hexdigest()
+    try:
+        normalized = lineage_primitives.normalize_event(original_event)
+        if not normalized.identity:
+            raise PermissionError("Expired Event has no verified identity; explicit reissue is required")
+        replay_actor = OperationIdentity.from_dict(normalized.identity).principal.id
+        with lineage_instruction_context.event_scope(normalized, replay_actor):
+            with authority.lineage_scope(lineage_id):
+                lineage = authority.read_lineage(lineage_id, actor=replay_actor)
+                authority.ensure_manager(lineage, replay_actor)
+                plan = _compiled_program(lineage)
+            return lineage_program_event_dispatch._dispatch_program_runtime_event_watchers(
+                lineage_id, plan, replay_actor,
+                event_type="event.delivery_expired",
+                observed_event_source_id=source_component_id,
+                original_event=normalized,
+                payload={"wire_id": wire_id, "wire_ids": [wire_id] if wire_id else [],
+                         "expired_at": str(item.get("expired_at") or "")},
+                wire_ids=[wire_id] if wire_id else [],
+                authority=authority.event_authority(),
+                cursor_suffix=correlation[:16],
             )
-            trigger_paths.event_settled(path_id, source_component_id, str(original_event.get("id") or ""), error=str(exc))
-            results.append({"status": "failed", "wire_id": wire_id, "event": original_event,
-                            "trigger_path_id": path_id, "error": str(exc)})
-    return results
+    except (KeyError, PermissionError, ValueError) as exc:
+        # A rejected notification is a separate occurrence. The original
+        # delivery already has its own cause and settled checkpoint.
+        failure = lineage_primitives.make_event(
+            "event.delivery_expired", correlation=correlation,
+            occurred_at=str(item.get("expired_at") or original_event.get("occurred_at") or ""),
+            payload={"wire_id": wire_id, "source_event_id": original_event.get("id")},
+        ).to_dict()
+        failure["identity"] = original_event.get("identity") or {}
+        path_id = trigger_paths.begin_event(
+            lineage_id, source_component_id, failure, cause_kind="external", cause_id="expired:" + correlation,
+        )
+        trigger_paths.event_settled(path_id, source_component_id, failure["id"], error=str(exc))
+        return [{"status": "failed", "wire_id": wire_id, "event": original_event,
+                 "trigger_path_id": path_id, "error": str(exc)}]
 
 
 def drain_event_backlog(

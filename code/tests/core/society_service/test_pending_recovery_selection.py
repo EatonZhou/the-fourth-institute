@@ -131,8 +131,18 @@ def test_poll_parks_missing_identity_once_and_retries_transient_failures(store, 
     with program_work_storage.transaction(store.database, LINEAGE) as state:
         state["event_wires"]["wire"]["pending_events"].append({"claim_token": "new", "event": {
             **event, "id": "new", "identity": OperationIdentity.for_actor("sample_admin").to_dict()}})
+    from management_portal.society_service.lineage import recovery_policy
+    checks = []
+    original = recovery_policy.permanent_error
+
+    def check(event):
+        checks.append(event["id"])
+        return original(event)
+
+    monkeypatch.setattr(recovery_policy, "permanent_error", check)
     for _ in range(2):
         result = polling.poll_all_system_events(ports=ports, recovery_only=True)
+        assert len(checks) == len(calls) == _ + 1
         assert result["failed"] == 1, result
         assert "temporary outage" in str(result), result
     assert len(calls) == 2

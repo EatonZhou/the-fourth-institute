@@ -238,10 +238,21 @@ class _ClaimedExecution:
         result: ExecutionResult | None = None
         deferred_outcome = None
         try:
-            self.claim_scoped(
+            started = self.claim_scoped(
                 lambda: scheduler.start(self.execution_id, self.claim_token),
                 retry_unknown=True,
             )
+            if self.ownership_lost.is_set() or time.monotonic() >= self.lease_deadline:
+                raise ExecutionClaimOwnershipLost(_CLAIM_LOST_REASON)
+            # The control wait can trail the start receipt. Never dispatch a
+            # stopped input, but let an interrupt-only claim reach Runtime.
+            if ((started.get("scheduler") or {}).get("cancel_requested") is True
+                    and not isinstance(self.recovery_checkpoint.get("abandoned"), dict)):
+                if self.recovery_checkpoint:
+                    # Release under the row lock so a live turn is interrupted
+                    # by its next owner before cancellation becomes terminal.
+                    raise ExecutionRecoveryDeferred("cancelled before provider recovery")
+                raise ExecutionCancelled("cancelled before provider start")
             request = self._request()
             backend_result = self._worker.runtime.execute(
                 request,
@@ -387,10 +398,12 @@ class _ClaimedExecution:
             # so the heartbeat can be reclaimed without paying its join
             # timeout on every successful execution.
             self._heartbeat.join(timeout=6)
+        # Cancellation can win the row lock after Runtime has returned.
+        status = snapshot.get("status") or result.status
         return {
             "execution_id": self.execution_id,
-            "status": result.status,
-            "result": result.to_payload(),
+            "status": status,
+            "result": snapshot.get("result") or {**result.to_payload(), "status": status},
             "snapshot": snapshot,
         }
 

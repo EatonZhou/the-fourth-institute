@@ -26,7 +26,41 @@ def work_queries():
     from management_portal.execution.providers.catalog import AGENT_PROVIDERS
     implicit = ",".join("'" + name.replace("'", "''") + "'" for name in AGENT_PROVIDERS
                         if AGENT_PROVIDERS.declaration(name).implicit_account_route)
+    from management_portal.society_service.program_work_storage import paused_source_wait_sql
+
+    providers = ",".join("'" + name.replace("'", "''") + "'" for name in AGENT_PROVIDERS)
+    accounts = f'"{_database_schema("execution_accounts")}"'
+    # Only native sessions have a resident binding. A bound session owns the
+    # route even when its configured fallback would have resolved successfully.
+    routes = f"""
+        FROM {society}.residents r
+        LEFT JOIN {agent}.provider_bindings b ON b.binding_id='resident:'||r.resident_id
+        LEFT JOIN {agent}.provider_sessions s ON s.provider_session_ref=b.provider_session_ref
+        WHERE r.backend=ANY(ARRAY[{providers}]::text[])"""
+    required = f"r.backend<>ALL(ARRAY[{implicit}]::text[])"
+    unassigned = f"""SELECT count(*) {routes} AND b.binding_id IS NULL AND {required}
+        AND coalesce(r.backend_route_id,'') !~ '[^[:space:]]'"""
+    route = "CASE WHEN b.binding_id IS NOT NULL THEN s.backend_route_id ELSE r.backend_route_id END"
+    paused = paused_source_wait_sql(society + ".")
     queries = {
+        "society.residents_pending_route": unassigned,
+        "society.pending_route_with_aged_input": unassigned + f"""
+            AND EXISTS (SELECT FROM {society}.conversation_input_states i
+                WHERE i.resident_id=r.resident_id AND i.state IN ('queued','running') AND i.updated_at < {cutoff})""",
+        "society.aged_preparation_without_route": unassigned + f"""
+            AND EXISTS (
+                SELECT FROM {society}.resident_execution_work w
+                JOIN {society}.conversation_input_states i
+                  ON (i.resident_id,i.message_id)=(w.resident_id,w.input_message_id)
+                JOIN {agent}.executions e ON e.execution_id=w.execution_id AND e.agent_id=w.resident_id
+                WHERE w.resident_id=r.resident_id AND e.status='preparing' AND e.finished_at IS NULL
+                  AND i.state IN ('queued','running') AND i.updated_at < {cutoff} AND e.created_at < {cutoff})""",
+        "society.invalid_native_route": f"""SELECT count(*) {routes}
+            AND (b.binding_id IS NOT NULL OR NOT {required} OR coalesce(r.backend_route_id,'') ~ '[^[:space:]]')
+            AND ((b.binding_id IS NOT NULL AND s.provider IS DISTINCT FROM r.backend)
+              OR ({required} AND coalesce({route},'') !~ '[^[:space:]]')
+              OR NOT EXISTS (SELECT FROM {accounts}.registrations a
+                  WHERE a.provider=r.backend AND a.route_id=coalesce({route},'')))""",
         "society.residents_missing_route": f"""
             SELECT count(*) FROM {society}.residents WHERE coalesce(backend_route_id,'') !~ '[^[:space:]]'
               AND coalesce(backend,'')<>'' AND backend<>ALL(ARRAY[{implicit}]::text[])""",
@@ -91,7 +125,7 @@ def work_queries():
             WHERE d.collection='event_wires' AND w.edge_id IS NULL
               AND (removed.deleted_at < {cutoff} OR (d.payload->>'queued_at')::timestamptz < {cutoff})""",
         "society.claimed_deliveries_without_attempt": f"""
-            SELECT count(*) FROM {society}.lineage_program_work
+            SELECT count(*) FROM {society}.lineage_program_work w
             WHERE collection='event_wires' AND secondary<>'' AND (payload->>'queued_at')::timestamptz < {cutoff}
               AND coalesce((payload->>'attempt_count')::integer,0)=0""",
         "society.closed_checkpoints_on_active_paths": f"""
@@ -117,6 +151,45 @@ def work_queries():
     }
     queries["society.queued_without_mailbox_or_active_group"] = (
         queries["society.queued_outside_mailbox"] + f" AND i.updated_at < {cutoff}")
+    # Retain raw cohorts for comparisons. Classify only waits proven by the
+    # current owner, delivery identity and checkpoint in this same snapshot.
+    queries["society.queued_without_local_or_router_work"] = queries["society.queued_outside_mailbox"] + f"""
+        AND NOT EXISTS (
+            SELECT FROM {society}.family_residents facade
+            JOIN {society}.family_residents router ON router.family_id=facade.family_id AND router.role='router'
+            JOIN {society}.resident_execution_work w ON w.resident_id=router.resident_id
+            JOIN {society}.conversation_input_states child
+              ON (child.resident_id,child.message_id)=(w.resident_id,w.input_message_id)
+            JOIN {agent}.execution_inputs ei ON ei.execution_id=w.execution_id
+              AND ei.message_id=w.input_message_id AND ei.role='primary'
+            JOIN {agent}.executions e ON e.execution_id=ei.execution_id AND e.agent_id=w.resident_id
+            WHERE facade.role='facade' AND facade.resident_id=i.resident_id
+              AND w.preparation_json->>'business_ref'='family-route/'||i.resident_id||'/message/'||i.message_id
+              AND w.preparation_json->'input_message'->>'author_id'=i.resident_id
+              AND child.state IN ('queued','running') AND e.status IN ('preparing','queued','running')
+              AND e.finished_at IS NULL
+        )"""
+    queries["society.aged_deliveries_not_paused"] = (
+        queries["society.claimed_deliveries_without_attempt"] + f" AND NOT {paused}")
+    queries["society.aged_paths_not_paused"] = queries["society.active_paths_without_open_steps"] + f"""
+        AND NOT EXISTS (
+            SELECT FROM {society}.trigger_path_work t
+            WHERE (t.lineage_id,t.trigger_path_id)=(p.lineage_id,p.trigger_path_id)
+              AND t.checkpoint_json->>'dispatch_done'='true'
+              AND t.checkpoint_json->'outbox'='{{}}'::jsonb
+              AND t.checkpoint_json->'deliveries'<>'{{}}'::jsonb
+              AND NOT EXISTS (
+                  SELECT FROM jsonb_each(t.checkpoint_json->'deliveries') d
+                  WHERE NOT EXISTS (
+                      SELECT FROM {society}.lineage_program_work w
+                      WHERE w.lineage_id=p.lineage_id AND w.collection='event_wires'
+                        AND w.key=d.value->>'wire_id' AND w.payload->>'cursor'=d.value->>'cursor'
+                        AND w.payload->'event'->>'id'=d.value->>'event_id'
+                        AND p.occurrence_id=d.value->>'event_id' AND p.root_node_id=w.payload->>'event_source_id'
+                        AND {paused}
+                  )
+              )
+        )"""
     # A legacy creation can acquire its new timestamp during schema installation.
     # An older path reservation still proves that creation was already pending.
     open_creations = f"FROM {directory}.resource_creations c WHERE NOT c.completed AND NOT c.aborted"

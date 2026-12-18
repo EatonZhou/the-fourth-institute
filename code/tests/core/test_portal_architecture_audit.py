@@ -888,6 +888,27 @@ def test_stale_queue_observation_distinguishes_group_members_and_mailbox(monkeyp
             ('a','recent',NULL,'queued',now())""")
         c.execute("INSERT INTO resident_mailbox VALUES ('b','queued-elsewhere'),('a','stored'),('a','waiting-group')")
         assert c.execute(query).fetchone()[0] == 4
+        # A facade can release its local envelope only when its own Router
+        # really holds the same request. A matching title or family alone is insufficient.
+        owned = audit_db.work_queries()['society.queued_without_local_or_router_work']
+        c.execute("CREATE TEMP TABLE family_residents(family_id text,resident_id text,role text) ON COMMIT DROP")
+        c.execute("""CREATE TEMP TABLE resident_execution_work(resident_id text,input_message_id text,
+                    execution_id text,preparation_json jsonb) ON COMMIT DROP""")
+        c.execute("CREATE TEMP TABLE execution_inputs(execution_id text,message_id text,role text) ON COMMIT DROP")
+        c.execute("""CREATE TEMP TABLE executions(execution_id text,agent_id text,status text,
+                    finished_at timestamptz) ON COMMIT DROP""")
+        c.execute("INSERT INTO family_residents VALUES ('f','a','facade'),('f','b','router')")
+        c.execute("INSERT INTO conversation_input_states VALUES ('b','copy',NULL,'running',now())")
+        c.execute("""INSERT INTO resident_execution_work VALUES ('b','copy','work',
+                    '{"input_message":{"author_id":"a"},"business_ref":"family-route/a/message/queued-elsewhere"}')""")
+        c.execute("INSERT INTO execution_inputs VALUES ('work','copy','primary')")
+        c.execute("INSERT INTO executions VALUES ('work','b','preparing',NULL)")
+        assert c.execute(owned).fetchone()[0] == 4  # Includes recent work.
+        c.execute("UPDATE family_residents SET family_id='other' WHERE role='router'")
+        assert c.execute(owned).fetchone()[0] == 5
+        c.execute("UPDATE family_residents SET family_id='f'")
+        c.execute("UPDATE executions SET finished_at=now(),status='completed'")
+        assert c.execute(owned).fetchone()[0] == 5
 
 
 def test_partial_index_observation_handles_implicit_and_unknown_filters():
@@ -1043,6 +1064,45 @@ def test_wire_delivery_audit_requires_missing_main_row_and_overdue_work(monkeypa
                        ('live', interval '5 days'),('removed',interval '1 hour'),
                        ('old-gap',interval '3 days'),('new-gap',interval '1 hour')) AS v(id,age)""")
         assert db.execute(audit.work_queries()['society.deliveries_on_deleted_wires']).fetchone()[0] == 2
+
+
+def test_aged_path_needs_exact_pause_evidence_for_every_delivery(monkeypatch):
+    from management_common.portal.database import portal_database
+    from scripts import portal_architecture_database as audit
+
+    monkeypatch.setattr(audit, "_database_schema", lambda _: "pg_temp")
+    queries = audit.work_queries()
+    with portal_database(schema="society").transaction() as db:
+        for table, fields in {
+            "lineage_program_work": "lineage_id text,collection text,key text,secondary text,payload jsonb",
+            "lineage_edges": "lineage_id text,source_node_id text,edge_id text,edge_type text",
+            "trigger_paths": "lineage_id text,trigger_path_id text,status text,occurred_at timestamptz,"
+                             "root_node_id text,occurrence_id text",
+            "trigger_path_steps": "trigger_path_id text,finished_at timestamptz",
+            "trigger_path_work": "lineage_id text,trigger_path_id text,checkpoint_json jsonb",
+        }.items():
+            db.execute(f"CREATE TEMP TABLE {table} ({fields}) ON COMMIT DROP")
+
+        def counts():
+            return tuple(db.execute(queries["society." + k]).fetchone()[0] for k in (
+                "claimed_deliveries_without_attempt", "active_paths_without_open_steps",
+                "aged_deliveries_not_paused", "aged_paths_not_paused"))
+
+        db.execute("""INSERT INTO lineage_program_work VALUES
+            ('l','event_sources','s','','{"paused":true}'),
+            ('l','event_wires','w','claim',
+            '{"queued_at":"2000-01-01Z","cursor":"c","event_source_id":"s","event":{"id":"e","identity":{"id":"u"}}}')""")
+        db.execute("INSERT INTO lineage_edges VALUES ('l','s','w','route')")
+        db.execute("INSERT INTO trigger_paths VALUES ('l','p','active',now()-interval '2 days','s','e')")
+        db.execute("""INSERT INTO trigger_path_work VALUES ('l','p',
+            '{"dispatch_done":true,"outbox":{},"deliveries":{"step":{"wire_id":"w","event_id":"e","cursor":"c"}}}')""")
+        assert counts() == (1, 1, 0, 0)
+        db.execute("""UPDATE trigger_path_work SET checkpoint_json=jsonb_set(checkpoint_json,
+                      '{deliveries,other}','{"wire_id":"w","event_id":"e","cursor":"other"}')""")
+        assert counts() == (1, 1, 0, 1)
+        db.execute("UPDATE trigger_path_work SET checkpoint_json=checkpoint_json #- '{deliveries,other}'")
+        db.execute("DELETE FROM lineage_edges")
+        assert counts() == (1, 1, 1, 1)
 
 
 def test_wire_delivery_unknown_outcomes_require_review(monkeypatch):

@@ -453,3 +453,38 @@ def test_failed_handoff_rejects_depleted_target_before_changing_holder(family, m
     assert result.status == "failed" and "额度已耗尽" in result.error["message"]
     assert family_facade.relay_links(facade)[request] == link
     assert _state(link["resident_id"], link["message_id"]) == "failed"
+
+
+def test_reassign_withdrawal_is_not_an_unread_result_for_the_sender(family):
+    from management_portal.society_service.conversation import read_state as reads
+
+    owner = family["facade"]
+    root = family["ask"]("改派旧副本撤回不代表请求结束")
+    key = "resident:" + owner
+    reads.set_read("sample_admin", key, unread_value=False)
+    result = _reassign(family, root, family["right"]).raise_for_error()
+    assert not reads.row(reads.load("sample_admin"), key)["unread"]
+    repo = resident_conversation_stream.get_repository()
+    repo.set_input_state(family["right"], result["message_id"], "failed")
+    assert reads.row(reads.load("sample_admin"), key)["unread"]
+    assert not reads.row(reads.load("sample_admin"), "resident:" + family["right"])["unread"]
+
+
+def test_reassign_waits_for_actual_withdrawal_before_new_intake(family, monkeypatch):
+    from management_portal.society_service.resident import queue_control_domain
+
+    owner = _find_resident(family["facade"])
+    root = family["ask"]("撤回回执到达时旧副本仍在排队")
+    before = family_facade.relay_links(owner, [root])[root]
+    with monkeypatch.context() as pending:
+        pending.setattr(queue_control_domain, "cancel_reassignment_input", lambda *a: {"cancelled": True})
+        result = _reassign(family, root, family["right"])
+    assert result.error["details"]["reason"] == "family.reassignment_pending"
+    intent = _intent(family, root)
+    assert not intent.get("accepted")
+    assert _state(family["wrong"], before["message_id"]) == "queued"
+    assert _stored(family["right"], intent["message_id"]) is None
+    assert family_facade.relay_links(owner, [root])[root] == before
+    receipt = _reassign(family, root, family["right"]).raise_for_error()
+    assert receipt["message_id"] == intent["message_id"]
+    assert _state(family["wrong"], before["message_id"]) == "cancelled"

@@ -11,7 +11,7 @@ from management_common.database.time import epoch_seconds, instant, iso_time
 from ..contracts import TERMINAL_STATUSES, ExecutionSnapshot
 from .admission import Admission
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .rows import PAYLOAD_FIELDS, SCHEDULING_CHECKPOINT_SQL, SCHEDULING_REQUEST_SQL, json_object, row_payload
+from .rows import PAYLOAD_FIELDS, SCHEDULING_CHECKPOINT_SQL, SCHEDULING_REQUEST_SQL, assert_owner, json_object, row_payload
 
 
 class SchedulerViews:
@@ -32,6 +32,7 @@ class SchedulerViews:
         after_sequence: int = 0,
         include_events: bool = True,
         include_result: bool = True,
+        claim: tuple[str, str] | None = None,
     ) -> ExecutionSnapshot:
         # PostgreSQL rows and transient in-memory events form one projection.
         # Events are read after the row and published only after their commit,
@@ -39,6 +40,8 @@ class SchedulerViews:
         # reverse: a reader that stops at a terminal row has every event.
         with self.changes.connect() as connection:
             fields = [PAYLOAD_FIELDS, f"{SCHEDULING_CHECKPOINT_SQL} AS checkpoint_json"]
+            if claim is not None:
+                fields.append("claim_token")
             if include_result:
                 fields.append("result_json")
             if include_events:
@@ -50,6 +53,8 @@ class SchedulerViews:
             ).fetchone()
             if row is None:
                 raise KeyError(execution_id)
+            if claim is not None:
+                assert_owner(row, worker_id=claim[0], claim_token=claim[1])
             payload = row_payload(
                 row,
                 include_result=include_result,

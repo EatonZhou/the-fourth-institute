@@ -210,7 +210,19 @@ def test_events_queued_behind_a_closed_source_are_not_claimed_until_it_opens(run
         },
     }, ACTOR)["lineage_id"]
     lineage_domain.emit_program_manual_event(lineage_id, {"event_source_id": SOURCE}, ACTOR)
+    from management_portal.society_service import program_work_storage
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    def candidate():
+        with get_lineage_data_store().database.read() as connection:
+            return lineage_id in program_work_storage.recovery_lineage_ids(connection)
+
+    assert candidate()
     component_runtime.set_paused(lineage_id, SOURCE, True, ACTOR)
+    assert not candidate()
+    with lineage_program_runtime._runtime_transaction(lineage_id) as state:
+        state["event_wires"]["wire_closed"]["pending_events"][0]["expires_at"] = "2099-01-01T00:00:00Z"
+    assert candidate()  # Deadlines still need expiry notification even behind a pause.
     busy["value"] = False
     authority = lineage_domain._program_control_authority()
 
@@ -221,6 +233,12 @@ def test_events_queued_behind_a_closed_source_are_not_claimed_until_it_opens(run
     assert [item["attempt_count"] for item in pending] == [0]
     assert sent == []
 
+    with lineage_program_runtime._runtime_transaction(lineage_id) as state:
+        state["event_wires"]["wire_closed"]["pending_events"][0]["expires_at"] = ""
+    assert not candidate()
     component_runtime.set_paused(lineage_id, SOURCE, False, ACTOR)
+    assert candidate()
+    lineage_program_backlog.drain_event_backlog(lineage_id, ACTOR, authority=authority)
+    assert not candidate()
     lineage_program_backlog.drain_event_backlog(lineage_id, ACTOR, authority=authority)
     assert sent == [WORK_A]

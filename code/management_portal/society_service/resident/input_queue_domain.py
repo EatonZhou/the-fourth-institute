@@ -409,9 +409,15 @@ def commit_resident_intake_state(
     resident_record_domain.save_resident_record(record, commit_configuration=commit_configuration, commit_intake=True)
     if previous_state == "closed" and record["intake_open"]:
         from .. import background_tasks as tasks
-        def wake_duties(c):
-            if c.execute("SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1",
-                         (target_id,)).fetchone():
+        def wake_waiting_work(c):
+            waiting = c.execute("SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1",
+                                (target_id,)).fetchone()
+            # Admission moves the head out of the Mailbox before account binding.
+            # The first wake may already have finished while waiting for a route.
+            turn = {} if waiting else resident_execution_work.turn_progress(target_id)
+            if waiting or (resident_execution_work.is_active(turn) and turn.get("user_message_id")
+                           and not resident_execution_work.submitted_execution_id(turn)
+                           and not resident_execution_work.is_execution_held(turn)):
                 tasks.store.enqueue(c, kind=tasks.RESUME, task_id=record["intake_transition_id"],
                                     subject=target_id, payload={"resident_id": target_id})
             rows = c.execute(f"SELECT task_id FROM {tasks.table()} WHERE kind=%s AND state='queued' "
@@ -421,7 +427,7 @@ def commit_resident_intake_state(
             for row in rows:
                 tasks.store.record(c, tasks.DUTY, row["task_id"], values={"next_attempt_at": tasks.store.NOW},
                                    merge={"progress": {"waiting_for_steward": False}})
-        repository.state_store.database.write(wake_duties)
+        repository.state_store.database.write(wake_waiting_work)
     repository.set_state(target_id, {**current_state, "intake_state": next_state})
     return {
         "resident_id": target_id, "state_domain": resident_state.INTAKE_DOMAIN,

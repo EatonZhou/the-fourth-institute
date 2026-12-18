@@ -945,3 +945,81 @@ def test_reservation_uses_its_assigned_instruction(lineage_id):
         rows = c.execute("SELECT instruction_id,recovery_key FROM instruction_executions WHERE instruction_id=ANY(%s)",
                          ([own, foreign],)).fetchall()
     assert {row["instruction_id"]: row["recovery_key"] for row in rows} == {own: "", foreign: route + "_other"}
+
+
+@pytest.mark.parametrize("protected", ["leased", "blocked"])
+def test_latest_only_replaces_waiting_events(lineage_id, protected):
+    """Latest coalesces the waiting tail, preserving delivery ownership and unresolved effects."""
+    q = lineage_program_wire_queue
+    wire = "wire_pending"
+
+    def offer(index):
+        return q.defer_event_for_wire(lineage_id, "event_source_pending", wire,
+                                      f"cursor_{index}", _event(index), policy="latest")
+
+    offer(1)
+    token = q.claim_pending_event(lineage_id, wire)["dispatch_token"]
+    if protected == "blocked":
+        assert q.finish_pending_event(lineage_id, wire, token, delivered=False,
+                                      hold={"error": "ambiguous receipt", "requires_reissue": True})
+    assert offer(2)["replaced_count"] == 0
+    assert offer(3)["replaced_count"] == 1
+    pending = lineage_program_runtime.read_runtime(lineage_id)["event_wires"][wire]["pending_events"]
+    assert [item["cursor"] for item in pending] == ["cursor_1", "cursor_3"]
+    if protected == "leased":
+        assert q.claim_pending_event(lineage_id, wire) is None
+        assert q.finish_pending_event(lineage_id, wire, token, delivered=True)
+    else:
+        assert pending[0]["recovery_blocked"]["requires_reissue"]
+    assert q.claim_pending_event(lineage_id, wire)["cursor"] == "cursor_3"
+
+
+def test_queue_expiry_does_not_steal_an_active_attempt(lineage_id, monkeypatch):
+    """A new arrival past the waiting deadline must not invalidate a live dispatch."""
+    class Clock(datetime):
+        current = datetime.now(timezone.utc)
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(lineage_program_runtime, "datetime", Clock)
+    q = lineage_program_wire_queue
+    _queue_invocation(lineage_id, 1, expires_after_seconds=1)
+    first = q.claim_pending_event(lineage_id, "wire_pending")
+    Clock.current += timedelta(seconds=2)
+    _queue_invocation(lineage_id, 2)
+    assert q.finish_pending_event(lineage_id, "wire_pending", first["dispatch_token"], delivered=True)
+    assert not lineage_program_runtime.read_runtime(lineage_id)["expired_deliveries"]
+    assert q.claim_pending_event(lineage_id, "wire_pending")["cursor"] == "cursor_2"
+
+
+def test_latest_protected_capacity_and_concurrent_claims(lineage_id, monkeypatch):
+    """Two dispatchers may contend for one head. Held work cannot grow without bound."""
+    from threading import Barrier
+
+    q = lineage_program_wire_queue
+    monkeypatch.setattr(q, "MAX_PENDING_EVENTS_PER_WIRE", 2)
+    wire = "wire_capacity"
+
+    def offer(index):
+        return q.defer_event_for_wire(lineage_id, "event_source_pending", wire,
+                                      f"cursor_{index}", _event(index), policy="latest")
+
+    for index in (1, 2):
+        assert offer(index)["status"] == "queued"
+        barrier = Barrier(2)
+
+        def claim(_):
+            barrier.wait(timeout=10)
+            return q.claim_pending_event(lineage_id, wire)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claims = list(pool.map(claim, (1, 2)))
+        assert claims.count(None) == 1
+        winner = next(item for item in claims if item)
+        assert q.finish_pending_event(lineage_id, wire, winner["dispatch_token"], delivered=False,
+                                      hold={"error": "unconfirmed", "requires_reissue": True})
+    assert offer(3)["status"] == "queue_full"
+    queue = lineage_program_runtime.read_runtime(lineage_id)["event_wires"][wire]["pending_events"]
+    assert [item["cursor"] for item in queue] == ["cursor_1", "cursor_2"]
+    assert all(item["recovery_blocked"] for item in queue)

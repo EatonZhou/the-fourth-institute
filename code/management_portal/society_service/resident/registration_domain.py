@@ -9,6 +9,7 @@ from ...identity import resource_ids as identity_contract; from .. import invari
 from ..domain_ports import resident_lineage_host_port
 from .access import can_manage_resident as _can_manage_resident, manage_refusal
 from . import domain_common as resident_domain_common, fork_domain as resident_fork_domain
+from .default_backend import selection_options
 from .. import project_folders
 from management_common.actor_identity import canonical_actor_id, same_actor as _same_actor
 from management_portal.execution.accounts.accounts import resolve_account_configuration
@@ -143,9 +144,10 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
     )
     from .reporting_policy import normalize as normalize_reporting
     reporting = normalize_reporting(payload["reporting"]) if "reporting" in payload else None
-    unconfigured = not payload.get("backend")
     # Enrollment provisions an identity and mailbox before a user chooses an account.
-    backend = str(payload.get("backend") or "codex").strip() or "codex"
+    requested_backend = str(payload.get("backend") or "").strip()
+    unconfigured = not requested_backend
+    backend = requested_backend or "codex"
     mode = str(payload.get("mode") or "new_session").strip().lower()
     resident_execution_provider.validate_registration(backend, mode)
     backend_route_id = "" if unconfigured else _registration_route(payload, backend)
@@ -290,7 +292,9 @@ def _registration_route(payload: dict[str, Any], backend: str) -> str:
         validate_api_settings(requested_backend_route_id, {}, {})
         backend_route_id = requested_backend_route_id
     if definition:
-        account = resolve_account_configuration(definition.provider, requested_backend_route_id)
+        settings = payload.get("runtime_settings")
+        options = selection_options(settings) if not requested_backend_route_id and isinstance(settings, dict) else {}
+        account = resolve_account_configuration(definition.provider, requested_backend_route_id, runtime_options=options)
         backend_route_id = str(account.get("backend_route_id") or "")
     return backend_route_id
 

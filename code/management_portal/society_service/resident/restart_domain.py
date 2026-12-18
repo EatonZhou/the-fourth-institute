@@ -9,6 +9,7 @@ from .restart_handoff import can_preserve as can_preserve_restart_input
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_domain as resident_execution_domain, execution_provider as resident_execution_provider, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain, state as resident_state
 from ..domain_ports import execution_port
 from .access import manage_refusal
+from .default_backend import require_account_route, selection_options
 from .intake_reason import should_switch_closed_account
 from .lifecycle import LifecycleStepPending
 from management_common.actor_identity import canonical_actor_id
@@ -102,15 +103,7 @@ def _session_restart_provider(value: object) -> str:
 
 def _session_restart_source(record: dict[str, Any], binding: Mapping[str, Any]) -> dict[str, Any]:
     has_session = bool(resident_backend.session_id(binding.get("backend_session_id")))
-    provider = str(binding.get("provider") or "") if has_session else resident_backend.execution_backend(record)
-    if provider == "provider_api":
-        account = resident_backend.execution_provider(record)
-    else:
-        # An empty native route is a valid configured default (e.g. Kimi).
-        # Reading the source of a config-only switch must not reselect by quota.
-        # Storage omits null fields. The first explicit selection must work
-        # even when no source account has ever been configured.
-        account = str((binding if has_session else record).get("backend_route_id") or "").strip()
+    provider, account = resident_backend.resident_account_key(record, binding)
     return {
         "provider": provider, "account_id": account,
         "has_session": has_session,
@@ -510,14 +503,27 @@ def _restart_target(
     automatic = "account_selection" in body and mode(body["account_selection"]) == "auto"
     if automatic and (body.get("target_account") or target_provider == "provider_api"):
         raise ValueError("按额度自动选择仅适用于原生后端，且不能同时指定固定账号")
-    requested_route = "" if automatic else str(body.get("target_account") or (source_route if source_provider == target_provider else ""))
-    if target_provider == "provider_api" and not requested_route:
-        raise ValueError("请选择 Model API 账号")
-    selected_account = resolve_account_configuration(
-        requested_route if target_provider == "provider_api" else target_provider,
-        "" if target_provider == "provider_api" else requested_route,
-        **({"runtime_options": {key: body[key] for key in ("model", "reasoning_effort") if key in body}} if automatic else {}),
-    )
+    requested_route = str(body.get("target_account") or "").strip()
+    inherit = not automatic and not requested_route and source_provider == target_provider
+    if inherit:
+        requested_route = source_route
+    if target_provider == "provider_api":
+        if not requested_route:
+            raise ValueError("请选择 Model API 账号")
+        selected_account = resolve_account_configuration(requested_route, "")
+    else:
+        # An ordinary restart carries the existing identity. An empty route
+        # must not silently turn that request into a new account selection.
+        if inherit or body.get("account_selection") == "fixed":
+            require_account_route(target_provider, requested_route)
+        if inherit and source.get("has_session"):
+            selected_account = resolve_account_configuration(target_provider, requested_route, bound=True)
+        elif requested_route:
+            selected_account = resolve_account_configuration(target_provider, requested_route)
+        else:
+            selected_account = resolve_account_configuration(
+                target_provider, "", runtime_options=selection_options(body),
+            )
     return _RestartTarget(
         source_provider=source_provider,
         source_route=source_route,

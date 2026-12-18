@@ -73,8 +73,10 @@ class LeaseRecovery:
                     details=details, error_code=error_code,
                 )
                 return
+            # Backoff applies to resuming a turn, never to stopping it.
             connection.execute(
-                "UPDATE executions SET checkpoint_json = %s, updated_at = %s WHERE execution_id = %s",
+                """UPDATE executions SET checkpoint_json = %s, available_at = 'epoch'::timestamptz,
+                          updated_at = %s WHERE execution_id = %s""",
                 (compact_json(checkpoint), now, execution_id),
             )
         else:
@@ -160,7 +162,9 @@ class LeaseRecovery:
                 )
                 return True
             return False
-        if not running and not turn_kept_running(checkpoint):
+        # A completed checkpoint leaves no Provider work to interrupt, even
+        # when cancellation prevents normal recovery of the saved result.
+        if checkpoint.get("provider_completed") or (not running and not turn_kept_running(checkpoint)):
             return False
         request = json_object(row["request_json"])
         if request.get("service_type") != "agent_session" or request.get("operation") not in ("turn", "compact"):

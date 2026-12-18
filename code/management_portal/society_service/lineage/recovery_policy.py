@@ -1,5 +1,22 @@
 """Permanent recovery failures require a new, explicitly authorized Event."""
+from collections.abc import Iterator
+
 from .primitives import read_event_identity
+
+
+def recovery_candidates(runtime: dict) -> Iterator[dict]:
+    """Read the same eligible work for admission and for transactional quarantine."""
+    for wire in runtime.get("event_wires", {}).values():
+        for item in wire.get("pending_events", []):
+            if not item.get("recovery_blocked"):
+                yield item
+    for item in runtime.get("expired_deliveries", []):
+        if not item.get("recovery_blocked"):
+            yield item
+    for component in runtime.get("component_states", {}).values():
+        for item in component.get("pending_deliveries", {}).values():
+            if not item.get("recovery_blocked"):
+                yield item
 
 
 def permanent_error(event: dict) -> str:

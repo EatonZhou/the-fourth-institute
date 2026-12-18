@@ -6,6 +6,7 @@ restoring execution input; the provider adapter owns native continuation safety.
 from __future__ import annotations
 
 from typing import Any, Mapping
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from itertools import islice
 
@@ -16,6 +17,7 @@ from .message_facts import message_time
 from . import relay_ledger, relay_marks, reply_lookup, roster
 from .message_facts import INFO_MARKS
 from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
+from .. import invariant_locks
 from ..state_store import get_lineage_data_store
 
 
@@ -176,37 +178,61 @@ def _select(facade, message):
     return {"status": "unavailable", "error": "没有找到唯一可恢复的请求。请引用原请求后发送 continue。"}
 
 
+def _resume_member(facade, root, current, actor, ownership):
+    """Recheck the failed copy after taking the same ownership as a handoff."""
+    from ..resident import record_domain
+    from ..domain_ports import resident_domain_port
+
+    owner = facade["resident_id"]
+    if not ownership.enter_context(invariant_locks.family_reassignment_lock(owner, root)):
+        raise ValueError("原请求正在转交或改派，请稍后核对承接成员。")
+    ledger = get_lineage_data_store().family_relays.get(
+        facade["lineage_id"], owner, sections=["reassignments"], messages=[root])
+    attempts = ledger.get("reassignments", {}).get(root, [])
+    if attempts and attempts[-1]["status"] != "relayed":
+        raise ValueError("原请求的改派尚未完成或已撤回，不能恢复旧副本。")
+    latest = request_status(facade, root)
+    if any(latest.get(key) != current.get(key)
+           for key in ("state", "resident_id", "member_message_id", "updated_at")):
+        return False
+    if not record_domain.find_resident(current["resident_id"]):
+        raise ValueError("原接手成员已不可用，请先安排成员。")
+    resident_domain_port.requeue(current["resident_id"], actor, current["member_message_id"],
+                                 portal_reason="Family sender resumes the original relayed request")
+    return True
+
+
 def handle(facade: Mapping[str, Any], message_id: str) -> bool:
     """Repeatable after a crash. Selection is durable before any execution changes."""
     from ..resident import record_domain as resident_record_domain
-    from ..domain_ports import resident_domain_port
 
     facade_id, lineage_id = resident_lineage.resident_id(facade), resident_lineage.lineage_id(facade)
     repository = resident_conversation_stream.get_repository()
-    with resident_record_domain.state_lock(facade_id):
+    with ExitStack() as ownership, resident_record_domain.state_lock(facade_id):
         entry = records(facade, [message_id]).get(message_id)
         if entry is None:
             return False
-        if _state(repository, facade_id, message_id)["state"] == "cancelled":
+        control = _state(repository, facade_id, message_id)
+        if control["state"] != "queued":
             return True
         if entry.get("status") == "routing":
-            # Finish admission if the process stopped after saving the retry intent.
+            # A replay may find either side of the root's retry transition.
             previous = _state(repository, facade_id, entry["request_message_id"])
-            if previous["state"] == "cancelled":
-                # Withdrawal wins over a saved retry intent, regardless of timestamps.
-                entry.update(status="observing")
-                with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id, messages=[message_id]) as state:
-                    state.setdefault("recoveries", {})[message_id] = entry
+            if previous["state"] == "failed":
+                if _instant(previous.get("updated_at")) <= _instant(entry.get("requested_at")):
+                    repository.reopen_input(facade_id, entry["request_message_id"])
+                else:
+                    repository.set_input_state(facade_id, message_id, "failed", error=previous.get("error"))
+            elif previous["state"] in {"completed", "cancelled"}:
                 repository.set_input_state(facade_id, message_id, "completed")
-                return True
-            if previous["state"] == "failed" and _instant(previous.get("updated_at")) <= _instant(entry.get("requested_at")):
-                repository.reopen_input(facade_id, entry["request_message_id"])
             return True
         if entry.get("status") not in {"selecting", "selected"}:
+            # A saved observation or selection error needs no further dispatch.
+            repository.set_input_state(facade_id, message_id, "completed")
             return True
         message = repository.message(facade_id, message_id)
         if entry["status"] == "selecting":
-            entry = {"status": "selected", "requested_at": _state(repository, facade_id, message_id).get("updated_at") or message["created_at"],
+            entry = {"status": "selected", "requested_at": control.get("updated_at") or message["created_at"],
                      **_select(facade, message)}
             with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id, messages=[message_id]) as state:
                 state.setdefault("recoveries", {})[message_id] = entry
@@ -220,13 +246,8 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
                 try:
                     if current["state"] == "failed":
                         if current.get("resident_id"):
-                            member = resident_record_domain.find_resident(current["resident_id"])
-                            if not member:
-                                raise ValueError("原接手成员已不可用，请先安排成员。")
-                            # Authorization belongs to the facade request, not arbitrary member mailbox access.
-                            resident_domain_port.requeue(current["resident_id"], str(message["author_id"]), current["member_message_id"],
-                                    portal_reason="Family sender resumes the original relayed request")
-                            entry.update(status="observing", resumed=True)
+                            resumed = _resume_member(facade, root, current, str(message["author_id"]), ownership)
+                            entry.update(status="observing", resumed=resumed)
                         else:
                             # This input is the new occurrence; payload remains the original request.
                             entry.update(status="routing", route_occurrence=message_id, resumed=True)
@@ -255,9 +276,10 @@ def arrival(facade, message_id: str) -> str | None:
     if message_id in entries:
         handle(facade, message_id)
         entry = records(facade, [message_id])[message_id]
-        entries = get_lineage_data_store().family_relays.recoveries_for(facade["resident_id"], [entry.get("request_message_id")])
-        if _state(resident_conversation_stream.get_repository(), resident_lineage.resident_id(facade), message_id)["state"] != "queued":
+        if (entry.get("status") != "routing" or not entry.get("request_message_id")
+                or _state(resident_conversation_stream.get_repository(), facade["resident_id"], message_id)["state"] != "queued"):
             return None
+        entries = get_lineage_data_store().family_relays.recoveries_for(facade["resident_id"], [entry["request_message_id"]])
         related = [item for item in entries.values() if item.get("route_occurrence")
                    and item.get("request_message_id") == entry.get("request_message_id")]
         latest = max(related, key=lambda item: _instant(item.get("requested_at")), default={})
@@ -334,6 +356,14 @@ def routing_failed(event, error: str, *, node_id: str = "", error_code: str = ""
         with get_lineage_data_store().database.read() as connection:
             if node_id not in family_storage.routing_nodes(connection, facade["family"]["family_id"]):
                 return
+    # An accepted input can precede both the relay follow-up and the
+    # Router receipt. Give that exact copy precedence over a late failure.
+    repository = resident_conversation_stream.get_repository()
+    pending = relay_ledger.pending_relay_copy(facade, request_id)
+    if pending and pending.get("initiated_by") and _state(repository, facade_id, request_id)["state"] == "queued":
+        from .. import relay_domain
+        relay_domain.reconcile_relay(facade_id, request_id, pending["member_id"], pending["initiated_by"])
+        return
     with resident_record_domain.state_lock(facade_id):
         entries = get_lineage_data_store().family_relays.recoveries_for(facade_id, [request_id])
         related = [(mid, item) for mid, item in entries.items() if item.get("request_message_id") == request_id and item.get("route_occurrence")]
@@ -342,7 +372,6 @@ def routing_failed(event, error: str, *, node_id: str = "", error_code: str = ""
             return
         if related and max(_instant(item.get("requested_at")) for _, item in related) > _instant(event.get("occurred_at")):
             return  # An earlier attempt cannot fail a newer retry.
-        repository = resident_conversation_stream.get_repository()
         if request_id in relay_ledger.relay_links(facade, [request_id]) or _state(repository, facade_id, request_id)["state"] != "queued":
             return
         if _instant(repository.routing_retry_at(facade_id, request_id)) > _instant(event.get("occurred_at")):

@@ -80,3 +80,36 @@ def test_recovery_does_not_reexecute_other_relay_protocols(flag):
         'message_id': 'msg_1111111111111111', 'member_id': 'resident_222222222222', flag: True})
     assert refused.error['code'] == 'instruction.invalid_arguments'
     assert flag in refused.error['message']
+
+
+def test_accepted_copy_survives_lost_link_and_late_router_failure(quota_family, monkeypatch):
+    from management_common.clock import utc_now_iso
+    from management_portal.society_service import relay_domain
+    from management_portal.society_service.family import recovery, relay_protocol
+
+    f = quota_family
+    f.accounts[:] = [_account("one", 90)]
+    repo = resident_conversation_stream.get_repository()
+    original = outward_messages.deliver_to_resident
+    copies = []
+
+    def lose_receipt(*args, **kwargs):
+        copies.append(original(*args, **kwargs)["message_id"])
+        raise RuntimeError("lost after member intake")
+
+    with monkeypatch.context() as lost:
+        lost.setattr(relay_protocol, "_complete_relay", lambda *args: None)
+        lost.setattr(outward_messages, "deliver_to_resident", lose_receipt)
+        with pytest.raises(RuntimeError, match="lost after member intake"):
+            relay_domain.relay_message(f.facade, f.message, f.member, ACTOR)
+    [copy] = copies
+    assert repo.message(f.member, copy)
+    assert not family_facade.relay_links(find_resident(f.facade), [f.message])
+    monkeypatch.setattr(outward_messages, "deliver_to_resident", lambda *a, **kw: pytest.fail("duplicate delivery"))
+    with pytest.raises(ValueError, match="已有转交副本"):
+        relay_domain.relay_message(f.facade, f.message, "", ACTOR, notice=True)
+    recovery.routing_failed({"occurred_at": utc_now_iso(), "payload": {
+        "resident_id": f.facade, "message_id": f.message}}, "late router failure")
+    assert repo.input_state(f.facade, f.message)["state"] == "completed"
+    assert family_facade.relay_source_of(f.member, copy) == (f.facade, f.message)
+    assert relay_domain.relay_message(f.facade, f.message, f.member, ACTOR)["message_id"] == copy

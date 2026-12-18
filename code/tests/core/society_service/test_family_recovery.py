@@ -400,11 +400,12 @@ def test_saved_routing_intent_finishes_after_crash_but_does_not_revive_cancelled
                                            requested_at=repository.input_state(family["facade"], command)["updated_at"])
     family_recovery.handle(facade, command)
     assert repository.input_state(family["facade"], root)["state"] == "queued"
-    # A failed retry must stay failed on redelivery, and a cancelled control stays cancelled.
+    # Cancel the control while still queued. Later failure and completion
+    # callbacks must leave that first terminal receipt intact.
+    repository.set_input_state(family["facade"], command, "cancelled")
     repository.set_input_state(family["facade"], root, "failed")
     family_recovery.handle(facade, command)
     assert repository.input_state(family["facade"], root)["state"] == "failed"
-    repository.set_input_state(family["facade"], command, "cancelled")
     family_recovery.relay_completed(facade, root)
     assert repository.input_state(family["facade"], command)["state"] == "cancelled"
     assert family_recovery.arrival(facade, command) is None
@@ -480,3 +481,49 @@ def test_continue_checks_two_hundred_queued_requests_in_one_batch(family, monkey
     result = family_recovery._request_statuses(facade, requests, status_only=True)
     assert result == {mid: {"state": "routing"} for mid in requests}
     assert len(queries) < 25
+
+
+def test_withdrawal_closes_waiting_route_command_without_another_arrival(family):
+    facade, repo = _record(family), resident_conversation_stream.get_repository()
+    root = _send(family, "撤回重试中的请求")
+    repo.set_input_state(family["facade"], root, "failed")
+    command = _send(family, "continue", quote=root)
+    assert repo.input_state(family["facade"], command)["state"] == "queued"
+    family_facade.withdraw_request(facade, root, "sample_admin", manager=False)
+    assert repo.input_state(family["facade"], command)["state"] == "completed"
+    assert _view(family, command)["status"] == "cancelled"
+    assert family_recovery.arrival(facade, command) is None
+
+
+@pytest.mark.parametrize("terminal", ["failed", "completed"])
+def test_saved_routing_command_settles_on_newer_terminal_fact(family, terminal):
+    facade, repo = _record(family), resident_conversation_stream.get_repository()
+    owner = family["facade"]
+    root = _send(family, "已重试的原请求")
+    repo.set_input_state(owner, root, "failed")
+    command = _send(family, "continue", quote=root)
+    # Interrupt settlement after the root has ended, leaving only its control queued.
+    error = {"message": "本轮路由失败"} if terminal == "failed" else None
+    repo.set_input_state(owner, root, terminal, error=error)
+    assert family_recovery.arrival(facade, command) is None
+    assert repo.input_state(owner, command)["state"] == terminal
+    if error:
+        assert repo.input_state(owner, command)["error"] == error
+    assert family_recovery.arrival(facade, command) is None
+    assert repo.input_state(owner, root)["state"] == terminal
+
+
+def test_continue_does_not_reopen_a_failed_copy_during_reassignment(family):
+    from management_portal.society_service import invariant_locks
+
+    owner = family["facade"]
+    root = _send(family, "原成员失败，改派中")
+    member_mid, _ = _round(family["wrong"], state="failed", text="原成员失败，改派中")
+    family_facade.complete_relay((owner, root), family["wrong"], member_mid)
+    with invariant_locks.family_reassignment_lock(owner, root) as acquired:
+        assert acquired
+        command = _send(family, "continue", quote=root)
+    repo = resident_conversation_stream.get_repository()
+    assert repo.input_state(family["wrong"], member_mid)["state"] == "failed"
+    assert repo.input_state(owner, command)["state"] == "completed"
+    assert family_recovery.arrival(_record(family), command) is None

@@ -1122,7 +1122,9 @@ def run(repo, call):
                         'new_versioned_types':len(observations['added_versioned_types'])}.items():
         if count:
             report['findings'].append({'code':'source.'+rule, 'subject':'architecture', 'count':count})
-    for rule in ('society.queued_outside_mailbox', 'society.residents_missing_route',
+    for rule in ('society.queued_without_local_or_router_work', 'society.invalid_native_route',
+                 'society.aged_preparation_without_route', 'society.aged_deliveries_not_paused',
+                 'society.aged_paths_not_paused',
                  'society.closed_stewards_with_duty', 'society.missing_event_source',
                  'society.delivery_without_input', 'workbenches.generation_target_unknown',
                  'wall.read_state_without_project', 'wall.jobs_on_deleted_objects'):

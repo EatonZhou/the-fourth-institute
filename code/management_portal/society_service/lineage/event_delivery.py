@@ -190,16 +190,11 @@ def dispatch_generic_routes(
 def block_unrecoverable_events(database: Any, lineage_id: str) -> int:
     """Retain original work and error evidence, but delete it from retry admission."""
     from .. import program_work_storage
-    from .recovery_policy import permanent_error
+    from .recovery_policy import permanent_error, recovery_candidates
     from .primitives import now_iso
     blocked = 0
     with program_work_storage.transaction(database, lineage_id) as state:
-        items = [*(p for w in state.get("event_wires", {}).values() for p in w.get("pending_events", [])),
-                 *state.get("expired_deliveries", []),
-                 *(p for o in state.get("component_states", {}).values() for p in o.get("pending_deliveries", {}).values())]
-        for item in items:
-            if item.get("recovery_blocked"):
-                continue
+        for item in recovery_candidates(state):
             error = permanent_error(item.get("event") or {})
             if error:
                 lineage_program_wire_queue.hold_pending_occurrence(item, {"error": error, "requires_reissue": True}, now_iso())

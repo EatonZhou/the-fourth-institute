@@ -14,7 +14,7 @@ from ..resident import lineage as resident_lineage
 from ..resident import record_domain as resident_record_domain
 from ..state_store import get_lineage_data_store
 from . import recovery as family_recovery
-from .relay_ledger import record_relay_link, relay_links, relay_source_of
+from .relay_ledger import pending_relay_copy, record_relay_link, relay_links, relay_source_of
 from .relay_marks import parse_relay_mark, relay_mark
 from .relay_reference import MAX_RELAY_HOPS
 from .roster import (
@@ -211,6 +211,8 @@ def keep_notice(facade_id: str, message_id: str, actor: str, reason: str = "") -
             return {"status": "withdrawn", "message_id": message_id}
         if message_id in relay_links(facade, [message_id]):
             raise ValueError("该门面请求已经转交成员")
+        if pending_relay_copy(facade, message_id):
+            raise ValueError("成员已有转交副本，请先核对原转交回执")
         with store.family_relays.transaction(lineage_id, facade_id, sections=["notices"]) as state:
             notices = state.setdefault("notices", {})
             if current not in {"queued", "failed"} and message_id not in notices:
@@ -268,3 +270,4 @@ def withdraw_request(facade: Mapping[str, Any], message_id: str, actor: str, *, 
         if not (manager or same_actor(message.get("author_id"), actor)):
             raise PermissionError("只有能管理门面的身份或这条请求的发送者可以撤回")
         repository.set_input_state(facade_id, message_id, "cancelled", updated_at=utc_now_iso())
+        family_recovery.relay_completed(facade, message_id)
