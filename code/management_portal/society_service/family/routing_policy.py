@@ -161,8 +161,26 @@ def routing_snapshot(facade, message):
         return chat_storage.read_snapshot(connection, facade['resident_id'], message['message_id'])
 
 
-def _unavailable_handoff(facade, message):
-    return bool(selected_card(message)) and not quoted_member(facade, message)
+def projected_targets(facade, messages):
+    """Unquoted requests can inherit a quote only through an accepted incoming relay."""
+    if not messages:
+        return {}
+    owner = resident_lineage.resident_id(facade)
+    selected = [message["message_id"] for message in messages]
+    store = get_lineage_data_store()
+    incoming = store.family_relays.incoming_inputs(owner, selected)
+    with store.database.read() as connection:
+        policies = chat_storage.read_snapshots(connection, owner, selected)
+    hops = {}
+    targets = {}
+    for message in messages:
+        mid = message["message_id"]
+        quoted = quoted_member(facade, message) if mid in incoming or message_quote(message).get("message_id") else ""
+        if selected_card(message) and not quoted:
+            targets[mid] = None
+            continue
+        targets[mid] = _select_target(facade, message, quoted, projection=True, policy=policies[mid], hops=hops)
+    return targets
 
 
 def solo_route(facade, solo):
@@ -187,17 +205,26 @@ def direct_member(facade, message, *, projection=False):
     quoted = quoted_member(facade, message)
     if selected_card(message) and not quoted:
         raise ValueError("原卡片的发出成员已不可用，未重新路由")
+    return _select_target(facade, message, quoted, projection=projection)
+
+
+def _select_target(facade, message, quoted, *, projection, policy=None, hops=None):
     if resident_domain_port.is_personal_mobile_message(facade, message):
         if projection:
             return quoted or resident_domain_port.personal_mobile_member(facade)
         phone = resident_domain_port.ensure_personal_mobile_member(facade, message['author_id'])
         return quoted or phone
-    policy = routing_snapshot(facade, message)
+    if policy is None:
+        policy = routing_snapshot(facade, message)
     # Answer cards keep their original execution's reply path.
     if quoted and (answered_set(message) or selected_card(message)):
         return quoted
-    if policy['solo_member_id']:
-        return solo_route(facade, policy['solo_member_id'])  # Invalid/departed Solo fails; never silently route elsewhere.
+    if solo := policy["solo_member_id"]:
+        if hops is None:
+            return solo_route(facade, solo)
+        if solo not in hops:
+            hops[solo] = solo_route(facade, solo)
+        return hops[solo]
     if quoted:
         return quoted
     continued = continued_member(facade, message)

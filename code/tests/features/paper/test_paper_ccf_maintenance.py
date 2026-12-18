@@ -24,7 +24,7 @@ def test_refresh_cache_without_registration_database(monkeypatch, tmp_path):
     def no_database():
         raise RuntimeError('database credentials unavailable in sandbox')
     monkeypatch.setattr(paper_search,'resource_index_papers',no_database)
-    monkeypatch.setattr(paper_ccf,'resource_index_papers',paper_search.resource_index_papers)
+    monkeypatch.setattr(paper_ccf,'resource_index_registrations',no_database)
     monkeypatch.setattr(paper_collection_jobs,'resource_index_papers',paper_search.resource_index_papers)
     monkeypatch.setattr(paper_library,'resource_index_papers',paper_search.resource_index_papers)
     result=paper_ccf.refresh_ccf_cache()

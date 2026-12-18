@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from itertools import islice
 from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from copy import deepcopy
@@ -18,6 +19,7 @@ from .sequence_storage import member_positions_sql
 from .record_values import in_batches
 from .data_traces import PROVIDER_TURN_SQL, trace_id
 from ..conversation_projection import CHAT_PREDICATE, TYPED_BY_USER
+from ..message_projection import chat_display_parts, chat_neighbors, chat_search_key, chat_text_matches
 from ..message_projection import content_text, inline_message_text, project_message, unwrap_message, wrap_message
 from ..chat import position_index as chat_position_index
 
@@ -461,15 +463,21 @@ class ChatReads:
     def messages_from_rows(self, rows: Sequence[Any]) -> list[dict[str, Any]]:
         if not rows:
             return []
-        ambient = self.database._current_connection()
-        transactional = ambient is not None and ambient.in_transaction
-        metadata = {row["segment_id"]: row["metadata_json"] or {} for row in rows}
         with self.database.read() as connection:
-            contents = _chat_input_contents(connection, metadata)
-            messages = [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
-            if transactional:
-                return self.decorate_messages(connection, messages)
-            return self._cached_decorations(connection, messages)
+            messages = self._bodies(connection, rows)
+            return self._decorate(connection, messages)
+
+    @staticmethod
+    def _bodies(connection, rows):
+        metadata = {row["segment_id"]: row["metadata_json"] or {} for row in rows}
+        contents = _chat_input_contents(connection, metadata)
+        return [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
+
+    def _decorate(self, connection, messages):
+        ambient = self.database._current_connection()
+        if ambient is not None and ambient.in_transaction:
+            return self.decorate_messages(connection, messages)
+        return self._cached_decorations(connection, messages)
 
     def _cached_decorations(self, connection, messages):
         clock = generations(self.database.dsn)
@@ -585,19 +593,67 @@ class ChatReads:
         """Read current Chats together, retaining each trace's occurrence order.
 
         With ``limit`` each Chat contributes its newest ``limit`` messages, as ``read_chat_messages`` does.
-
-        Search consumes bounded batches through this owner, using the same Chat
-        policy and content projection as a single conversation. Database reads
-        for traces, reset positions, content and usage are shared by the batch.
         """
         requested = list(dict.fromkeys(agent_ids))
-        messages: dict[str, list[dict[str, Any]]] = {agent_id: [] for agent_id in requested}
-        if not requested:
-            return messages
-        traces = self.chat_traces(requested)
+        messages = {agent_id: [] for agent_id in requested}
+        traces, rows = self._chat_rows_many(requested, limit, interactive_only)
+        projected = self.messages_from_rows(rows)
+        by_trace: dict[str, list[dict[str, Any]]] = {}
+        for row, message in zip(rows, projected):
+            by_trace.setdefault(str(row["sequence_id"]), []).append(message)
+        messages.update({agent_id: by_trace.get(trace, []) for agent_id, trace in traces.items()})
+        return messages
+
+    def search_chat_messages(self, agent_ids, needle, *, offset, limit):
+        """Search in display order, preserving neighbors in *trace* order.
+
+        Message timestamps are wire strings, not the normalized SQL timestamps.
+        Rank by those headers before fetching any bodies. Only the selected
+        page needs placements, execution annotations, usage and artifact links.
+        """
+        candidates = []
+        for batch in in_batches(list(dict.fromkeys(agent_ids)), 50):
+            traces, rows = self._chat_rows_many(batch, headers_only=True)
+            by_trace = {}
+            for row in rows:
+                by_trace.setdefault(row["sequence_id"], []).append(row)
+            for agent_id in batch:
+                history = by_trace.get(traces.get(agent_id), [])
+                candidates.extend((header, agent_id, history, i) for i, header in enumerate(history))
+        candidates.sort(key=lambda item: chat_search_key(item[0]), reverse=True)
         with self.database.read() as connection:
-            if not traces:
-                return messages
+            hits = self._search_hits(connection, candidates, needle)
+            # A cursor beyond the end must still give an empty page.
+            for _ in range(offset):
+                if next(hits, None) is None:
+                    return {"results": [], "has_more": False}
+            results = list(islice(hits, limit))
+            has_more = next(hits, None) is not None
+            if results:
+                self._decorate(connection, [hit["message"] for hit in results])
+        return {"results": results, "has_more": has_more}
+
+    def _search_hits(self, connection, candidates, needle):
+        # Do not carry tool arguments and attachment lists in the sort. Read
+        # immutable sources by occurrence identity only for the batch in hand.
+        for batch in in_batches(candidates, 128):
+            rows = connection.execute(
+                f"SELECT source_id AS segment_id, {POSITION_METADATA} AS metadata_json "
+                "FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY "
+                "AS position(source_id, source_kind, n) ORDER BY n",
+                ([h["segment_id"] for h, *_ in batch], [h["source_kind"] for h, *_ in batch]),
+            ).fetchall()
+            for (_, rid, history, index), message in zip(batch, self._bodies(connection, rows), strict=True):
+                if chat_text_matches(chat_display_parts(message), needle):
+                    yield {"resident_id": rid, "message": message, **chat_neighbors(history, index)}
+
+    def _chat_rows_many(self, requested, limit=0, interactive_only=False, *, headers_only=False):
+        if not requested:
+            return {}, []
+        traces = self.chat_traces(requested)
+        if not traces:
+            return {}, []
+        with self.database.read() as connection:
             floors = chat_floors(connection, traces.values())
             newest = max(0, int(limit))
             # Select the same visible window first. Only tool calls need payloads
@@ -605,10 +661,14 @@ class ChatReads:
             condition = ""
             if interactive_only:
                 condition = "WHERE NOT position.reply_candidate AND " + interaction_filter(POSITION_METADATA)
+            fields = _POSITION_ROW
+            if headers_only:
+                fields = ("position.source_id AS segment_id, position.source_kind, position.message_id, "
+                          f"({POSITION_METADATA})#>>'{{message,created_at}}' AS created_at")
             rows = connection.execute(
                 "WITH requested AS (SELECT * FROM unnest(%s::text[], %s::bigint[]) "
                 "AS wanted(sequence_id, floor)) "
-                f"SELECT requested.sequence_id, {_POSITION_ROW} "
+                f"SELECT requested.sequence_id, {fields} "
                 "FROM requested JOIN sequences s USING(sequence_id) CROSS JOIN LATERAL ("
                 "SELECT position_id(position.source_key) AS source_id,position.* FROM chat_message_positions position "
                 "WHERE position.sequence_key=s.sequence_key "
@@ -618,12 +678,7 @@ class ChatReads:
                 (list(traces.values()), [floors.get(trace, 0) for trace in traces.values()],
                  *([newest] if newest else []), *([sorted(INTERACTIVE_TOOL_NAMES)] if interactive_only else [])),
             ).fetchall()
-        projected = self.messages_from_rows(rows)
-        by_trace: dict[str, list[dict[str, Any]]] = {}
-        for row, message in zip(rows, projected):
-            by_trace.setdefault(str(row["sequence_id"]), []).append(message)
-        messages.update({agent_id: by_trace.get(trace, []) for agent_id, trace in traces.items()})
-        return messages
+        return traces, rows
 
     def read_chat_messages_through_turn(
         self,
@@ -710,6 +765,7 @@ class ChatReads:
         before_ordinal: int | None = None,
         after_ordinal: int = 0,
         limit: int,
+        include_annotations: bool = True,
     ) -> dict[str, Any]:
         """The newest Chat messages between two trace positions.
 
@@ -729,10 +785,13 @@ class ChatReads:
                 connection, sequence_id, after=max(lower, chat_floor(connection, sequence_id)),
                 before=boundary, limit=safe_limit + 1,
             ) if sequence_id else []
-        has_more = len(rows) > safe_limit
-        selected_rows = rows[1:] if has_more else rows
+            has_more = len(rows) > safe_limit
+            selected_rows = rows[1:] if has_more else rows
+            messages = self._bodies(connection, selected_rows) if selected_rows else []
+            if include_annotations and messages:
+                self._decorate(connection, messages)
         return {
-            "messages": self.messages_from_rows(selected_rows),
+            "messages": messages,
             "ordinals": [int(row["ordinal"]) for row in selected_rows],
             "next_before_ordinal": (
                 int(selected_rows[0]["ordinal"])

@@ -105,7 +105,7 @@ def test_search_authorizes_one_batch_before_reading_any_message(monkeypatch):
         def search_messages(self, ids, query, *, project_messages, **options):
             assert calls == [([visible, hidden], "CASE-A", "portal")]
             assert ids == [visible]
-            assert project_messages(visible, [{"message_id": "own"}]) == [{"message_id": "own"}]
+            assert project_messages == {}
             assert query == "body" and options == {"page_token": "2", "limit": 3}
             return {"results": []}
     monkeypatch.setattr(resident_protocol.resident_access, "visible_resident_records", authorized)
@@ -147,3 +147,66 @@ def test_round_headers_keep_visibility_and_skip_unselected_bodies(monkeypatch):
     assert not loaded
     assert set(repository.selected_messages(rid, ["mid1"])) == {"mid1"}
     assert len(loaded) == 1
+
+
+def test_search_loads_bodies_until_lookahead_and_decorates_only_page(monkeypatch):
+    """正文分批匹配，下一页存在即停，只有返回页需要展示信息。
+
+    :design-point:"""
+    store = AgentDataStore()
+    repo = ResidentConversationRepository(None, store)
+    rid = "resident_000000000021"
+    for i in range(132):
+        say(store, rid, f"m{i:03}", "needle" if i >= 129 else "unrelated")
+    bodies, decorated = [], []
+    read, decorate = store.chat._bodies, store.chat._decorate
+
+    def measure(connection, rows):
+        bodies.extend(rows)
+        return read(connection, rows)
+
+    def display(connection, messages):
+        decorated.extend(m["message_id"] for m in messages)
+        return decorate(connection, messages)
+
+    monkeypatch.setattr(store.chat, "_bodies", measure)
+    monkeypatch.setattr(store.chat, "_decorate", display)
+    page = repo.search_messages([rid], "needle", limit=1, page_token="1")
+    assert decorated == ["m130"]
+    assert len(bodies) < 132
+    assert page["next_page_token"] == "2"
+    bodies.clear()
+    assert not repo.search_messages([rid], "missing")["results"]
+    assert len(bodies) == 132 and decorated == ["m130"]
+
+
+def test_search_merges_only_visible_facade_messages_and_skips_question_json():
+    """门面投影先于检索，混合翻页保留同身份消息和可见邻居，不检索问题卡片。
+
+    :design-point:"""
+    store = AgentDataStore()
+    repo = ResidentConversationRepository(None, store)
+    plain, facade = "resident_000000000022", "resident_000000000023"
+    for mid in ["a", "b", "c", "d"]:
+        say(store, plain, mid, "match")
+    say(store, plain, "q", 'shown\n```portal-question\n{"title":"private"}\n```\n', role="agent")
+    say(store, facade, "secret", "match hidden")
+    say(store, facade, "b", "match")
+    say(store, facade, "end", "visible")
+
+    def visible(rid, messages):
+        assert rid == facade
+        return messages[1:]
+
+    def search(query, offset=0):
+        return repo.search_messages([facade, plain], query, page_token=str(offset), limit=1,
+                                    project_messages={facade: visible})
+
+    assert not search("private")["results"] and not search("hidden")["results"]
+    assert search("shown")["results"][0]["message"]["message_id"] == "q"
+    pages = [search("match", i) for i in range(5)]
+    hits = [p["results"][0] for p in pages]
+    assert [(h["resident_id"], h["message"]["message_id"]) for h in hits] == [
+        (plain, "d"), (plain, "c"), (facade, "b"), (plain, "b"), (plain, "a")]
+    assert hits[2]["previous_message_id"] == "" and hits[2]["next_message_id"] == "end"
+    assert [p["next_page_token"] for p in pages] == ["1", "2", "3", "4", ""]

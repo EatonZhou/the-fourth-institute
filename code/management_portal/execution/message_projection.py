@@ -222,6 +222,34 @@ def content_text(content: Any) -> str:
     return str(content or "")
 
 
+def chat_text_matches(parts, needle: str) -> bool:
+    """Case-fold only visible text, never quote metadata, file names or cards."""
+    return needle in "\n".join(
+        str(part.get("text") or "") for part in parts
+        if isinstance(part, Mapping) and part.get("type") == "text"
+    ).casefold()
+
+
+def chat_search_key(message):
+    return str(message["created_at"] or ""), str(message["message_id"] or "").strip()
+
+
+def chat_neighbors(messages, index):
+    return {
+        "previous_message_id": messages[index - 1]["message_id"] if index else "",
+        "next_message_id": messages[index + 1]["message_id"] if index + 1 < len(messages) else "",
+    }
+
+
+def chat_display_parts(message):
+    """Decode question fences before either searching or displaying stored Chat."""
+    parts = message["content_parts"]
+    if message.get("role") == "agent":
+        from management_common.async_questions import decode_question_content
+        return decode_question_content(parts, str(message.get("author_id") or ""), message["message_id"])
+    return parts
+
+
 def project_message(segment_id: object, facts: Mapping[str, Any], content: Any) -> dict[str, Any]:
     message = {key: value for key, value in facts.items() if key not in {"parts", "parts_encoding", "file_references"}}
     text = content_text(content)

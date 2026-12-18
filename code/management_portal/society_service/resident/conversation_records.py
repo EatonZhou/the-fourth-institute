@@ -338,8 +338,8 @@ def message_from_storage(message: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(content_parts, list):
         raise ValueError("Stored conversation message has no content_parts")
     if message.get("role") == "agent":
-        from management_common.async_questions import decode_question_content
-        content_parts = decode_question_content(content_parts, str(message.get("author_id") or ""), message_id)
+        from management_portal.execution.message_projection import chat_display_parts
+        content_parts = chat_display_parts(message)
         from management_common.resident_handoff_cards import CARDS, projection
         handoffs = projection(message)
         if handoffs:

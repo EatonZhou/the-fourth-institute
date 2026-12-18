@@ -15,7 +15,7 @@ MESSAGE_PAIR_READS = frozenset({
 
 CHAT_READS = MESSAGE_PAIR_READS | {
     "read_chat_messages", "chat_replies", "latest_chat_message", "chat_message", "chat_message_ordinal", "chat_message_position",
-    "read_chat_messages_many", "read_chat_headers", "read_chat_messages_through_turn", "read_chat_message_page",
+    "read_chat_messages_many", "search_chat_messages", "read_chat_headers", "read_chat_messages_through_turn", "read_chat_message_page",
     "read_input_history", "chat_actor_activity", "chat_actor_activity_page",
     "chat_activity_page_token", "chat_activity_page_boundary", "chat_conversation_summaries",
     "bring_chat_current", "chat_signatures", "chat_user_counts", "chat_final_replies_many",

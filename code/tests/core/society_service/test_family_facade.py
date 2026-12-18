@@ -892,6 +892,8 @@ def test_an_inner_facade_relays_a_message_that_an_outer_facade_relayed_to_it(fac
 def _mock_batch_facts(monkeypatch, links_for):
     from management_portal.society_service.family.relay_storage import RelayRepository
     from management_portal.society_service.resident.catalog import ResidentCatalog
+    monkeypatch.setattr(relay_ledger, "facade_ids", lambda records: {
+        rid for rid, record in records.items() if relay_ledger.is_facade(record)})
     monkeypatch.setattr(ResidentCatalog, "get_identity_records", lambda _, ids: [
         resident_record_domain.find_resident_for_admission(rid) for rid in ids])
     monkeypatch.setattr(RelayRepository, "links_for", lambda _, requests: {
@@ -1133,6 +1135,12 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
         def message(self, resident_id, message_id):
             return replies.get((resident_id, message_id))
 
+        def states(self, resident_ids):
+            return {rid: self.current_state(rid) for rid in resident_ids}
+
+        def current_projections(self, resident_ids):
+            return {rid: self.current_projection(rid) for rid in resident_ids}
+
         def current_state(self, resident_id):
             active = next((mid for (rid, mid), (state, _) in input_states.items() if rid == resident_id and state == "running"), "")
             return {"work_state": "running" if active else "idle", "active_message_id": active, "queued_count": 0, "intake_state": "open"}
@@ -1167,7 +1175,8 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
     monkeypatch.setattr(chat_projection, "chat_presentation", lambda _: {})
     # The synthetic facade has no persisted routing policy; its queued request
     # is deliberately waiting for Router, outside this projection-only fixture.
-    monkeypatch.setattr(chat_projection, "direct_member", lambda *_, **kwargs: "")
+    monkeypatch.setattr(chat_projection, "projected_targets", lambda _, messages: {
+        m["message_id"]: "" for m in messages})
 
     def request(message_id, at, text):
         return {"message_id": message_id, "role": "user", "created_at": at, "author_id": "CASE-A",

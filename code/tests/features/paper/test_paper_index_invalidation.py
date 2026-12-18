@@ -27,7 +27,8 @@ def test_file_routing_and_package_move(tmp_path, monkeypatch):
     assert not paper.owns_path(review) and reviews_adapter.owns_path(review)
     for adapter in (paper, reviews_adapter):
         assert not adapter.owns_path(package / "notes" / "draft.md")
-        assert adapter.projection_version == "2"
+    assert paper.projection_version == "3"
+    assert reviews_adapter.projection_version == "2"
 
     def record(path):
         return {"source": {"path": str(path)}, "resource_id": PAPER}

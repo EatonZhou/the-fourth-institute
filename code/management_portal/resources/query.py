@@ -8,7 +8,7 @@ from typing import Any
 
 from .access import ResourceAccessPolicy
 from . import timing
-from .contracts import ResourceQuery, empty_query_result
+from .contracts import INDEX_ONLY_FIELDS, ResourceQuery, empty_query_result
 from management_common.text_values import stripped_text
 
 
@@ -229,7 +229,7 @@ def query_records(
     resources = []
     # Leave out what the result never carries before copying: the search
     # terms (and unrequested attributes) were copied and then dropped.
-    omitted = {"search_terms", "_paper_keyword_text"}
+    omitted = {"search_terms", *INDEX_ONLY_FIELDS}
     if not query.include_attributes:
         omitted.add("attributes")
     for score, record in selected:

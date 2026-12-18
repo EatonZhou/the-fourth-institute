@@ -5,6 +5,7 @@ from hashlib import sha256
 from management_common.state import changes
 from management_common.location_records import located_record
 from management_portal.resources.access import ResourceAccessPolicy
+from management_portal.resources.contracts import INDEX_ONLY_FIELDS
 
 PAGE_SIZE = 128
 
@@ -75,9 +76,9 @@ def page(store, actor, cursor):
         if ids:
             visible = ResourceAccessPolicy().readable_ids(ids, actor=actor)
             records = connection.execute(
-                "SELECT resource_id,record_json - '_paper_keyword_text' AS record_json "
+                "SELECT resource_id,record_json - %s::text[] AS record_json "
                 "FROM resource_index_records WHERE resource_id=ANY(%s)",
-                (list(visible),),
+                (list(INDEX_ONLY_FIELDS), list(visible)),
             ).fetchall() if visible else []
             result["upserts"] = [located_record(row["record_json"]) for row in records]
             delivered = {row["resource_id"] for row in records}

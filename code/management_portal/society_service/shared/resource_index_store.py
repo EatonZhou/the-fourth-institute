@@ -16,7 +16,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 from management_portal.resources import timing
 from management_common.text_values import stripped_text
-from management_portal.resources.contracts import ResourceQuery
+from management_portal.resources.contracts import INDEX_ONLY_FIELDS, ResourceQuery
 from management_portal.resources.index import ResourceRecordsProjector
 from management_portal.resources.query import (
     filter_query_candidates,
@@ -910,6 +910,8 @@ class IndexStore:
         if options.get("catalog_changes") is True and set(options) <= {"catalog_changes", "cursor"}:
             from management_portal.resources.resource_index_paper_changes import page
             return page(self, actor, options.get("cursor"))
+        if set(options) == {"registration_keys"}:
+            return self._paper_registrations(actor, options["registration_keys"])
         if set(options) - {"year", "analysis", "ids", "keyword"}:
             raise ValueError("unsupported paper row filter")
         if "paper" not in self.resource_types.enabled_types():
@@ -936,7 +938,7 @@ class IndexStore:
             clauses.append(f"strpos(({text}), %s) > 0")
             parameters.append(keyword.replace("\x00", "\ufffd"))
         sql = (
-            f"SELECT {document} - '_paper_keyword_text' AS record_json"
+            f"SELECT {document} - %s::text[] AS record_json"
             " FROM resource_index_records WHERE " + " AND ".join(clauses)
         )
         sql += f" ORDER BY COALESCE({document}->'attributes'->>'year', '') COLLATE \"C\" DESC, "
@@ -947,7 +949,7 @@ class IndexStore:
         batch_size = limit
         with self.database.snapshot() as connection:
             while len(result) < limit:
-                rows = connection.execute(sql, (*parameters, batch_size, consumed)).fetchall()
+                rows = connection.execute(sql, (list(INDEX_ONLY_FIELDS), *parameters, batch_size, consumed)).fetchall()
                 if not rows:
                     break
                 records = [located_record(row["record_json"]) for row in rows]
@@ -965,6 +967,45 @@ class IndexStore:
                 if len(rows) < batch_size:
                     break
         return {"resources": result}
+
+    def _paper_registrations(self, actor: str, keys: list[dict]) -> dict[str, Any]:
+        """Align one catalog with authorized IDs. No discovery rows cross the RPC."""
+        from management_common.feature_contributions import contribution
+        from management_portal.society_service import business_fact_views
+
+        if not isinstance(keys, list) or not all(isinstance(key, dict) for key in keys):
+            raise ValueError("registration_keys requires a list of paper keys")
+        if not keys or "paper" not in self.resource_types.enabled_types():
+            return {"registrations": [""] * len(keys)}
+        match = contribution("resource.paper_registration_candidates")
+        if match is None:
+            raise ValueError("Paper registration matching is unavailable")
+
+        # As in ordinary discovery, pin replaced-only records under the index
+        # lock. Pass the Paper owner only detached matching fields, never the
+        # source, abstract, keyword corpus or the full mutable attributes.
+        with self._lock:
+            snapshot = {rid: self._records[rid] for rid in self._type_ids.get("paper", ())}
+
+        def fields():
+            for rid, record in snapshot.items():
+                attributes = record.get("attributes") or {}
+                identifiers = record.get("_paper_identifiers") or attributes.get("identifiers")
+                yield {
+                    "id": rid, "title": record["title"],
+                    "identifiers": dict(identifiers) if isinstance(identifiers, dict) else {},
+                    **{name: attributes[name] for name in ("slug", "pdf_path", "analysis_path") if name in attributes},
+                }
+
+        ranked = match(keys, fields())
+        candidates = {rid for group in ranked for rid in group if rid in snapshot}
+        allowed = set()
+        ids = list(candidates)
+        for start in range(0, len(ids), 500):
+            batch = [{"resource_id": rid, "resource_type": "paper"} for rid in ids[start:start + 500]]
+            live = self._filter_private_records(business_fact_views.live_resources(batch), actor)
+            allowed.update(row["resource_id"] for row, ok in zip(live, readable_flags(live, actor)) if ok)
+        return {"registrations": [next((rid for rid in group if rid in allowed), "") for group in ranked]}
 
     def project_changes(
         self,
@@ -1165,7 +1206,8 @@ class IndexStore:
         if not visible or not visible[0]["capabilities"]["read"]:
             raise KeyError(clean_id)
         item.pop("search_terms", None)
-        item.pop("_paper_keyword_text", None)
+        for field in INDEX_ONLY_FIELDS:
+            item.pop(field, None)
         return item
 
     @staticmethod

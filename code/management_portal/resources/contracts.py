@@ -8,6 +8,10 @@ from .schema import RESOURCE_INDEX_SCHEMA
 from management_common.text_values import stripped_text
 
 
+# Fields used only by the index owner, excluded from every public record.
+INDEX_ONLY_FIELDS = ("_paper_keyword_text", "_paper_identifiers")
+
+
 def _string_set(values: object) -> frozenset[str]:
     if values is None:
         candidates: Iterable[object] = ()

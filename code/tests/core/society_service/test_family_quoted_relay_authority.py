@@ -283,6 +283,14 @@ def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_exce
     assert "message_id" not in copy["quote"]  # The display excerpt stays immutable.
     inner = _find_resident(f.member)
     assert family_facade.quoted_member(inner, copy) == f.spare
+    # A quote excerpt lacks a local identity. Projection must still follow
+    # the accepted incoming link, while unrelated inputs stay with the Router.
+    waiting = [dict(copy), {**copy, "message_id": "msg_unlinked"}]
+    projected = family_facade.project_messages(inner, waiting, input_states={
+        message["message_id"]: "queued" for message in waiting
+    })
+    assert projected[0]["relay"]["resident_id"] == f.spare
+    assert projected[1]["relay"]["state"] == "routing"
     assert family_facade.quoted_member(inner, {**copy, "author_id": "unrelated"}) == ""
     assert family_facade.quoted_member(inner, {**copy, "content_parts": []}) == ""
     assert family_facade.quoted_member(inner, {**copy, "message_id": "msg_unlinked"}) == ""

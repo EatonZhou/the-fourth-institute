@@ -15,6 +15,7 @@ FEATURE = {
         'tools.declarations': 'management_portal.features.paper.tool_declarations',
         'web.routes': 'management_portal.features.paper.http:routes',
         'web.navigation': 'management_portal.features.paper.http:NAVIGATION',
+        'resource.paper_registration_candidates': 'management_portal.features.paper.ccf_matching:registration_candidates',
         'resource.index_adapters': 'management_portal.features.paper.resource_index:ADAPTERS',
         'project.relations': 'management_portal.features.paper.store:project_relations',
         'workbench.builtin': 'management_portal.features.paper.roles:BUILTIN',

@@ -1008,17 +1008,16 @@ def search_conversation_messages(
 
     def visible_messages(resident_id, messages):
         record = records[resident_id]
-        if not family_facade.is_facade(record):
-            return messages
         from ..family import chat_preferences
 
         messages = resident_held_infos.project_page(record, messages, handed_to_steward=True)
         messages = family_facade.project_messages(record, messages)
         return chat_preferences.filter_messages(record, actor, messages)
 
-    with family_facade.membership_projection(records):
+    with family_facade.membership_projection(records) as rosters:
         return resident_conversation_stream.get_repository().search_messages(
-            list(records), query, page_token=page_token, limit=limit, project_messages=visible_messages,
+            list(records), query, page_token=page_token, limit=limit,
+            project_messages={rid: visible_messages for rid in records if rosters[rid] is not None},
         )
 
 

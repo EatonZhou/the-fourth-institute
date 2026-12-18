@@ -132,6 +132,8 @@ def test_search_reads_all_pages_with_literal_matches_and_room_isolation(lineage,
     last = rooms.post_message(BOB, room, text('New [中文] MATCH'))['message']
     rooms.post_message(ALICE, other, text('[中文] match 私聊'))
     monkeypatch.setattr(rooms, 'MAX_PAGE_SIZE', 3)
+    monkeypatch.setattr(rooms._agent_data().chat, "_decorate",
+                        lambda *_: pytest.fail("Chatroom does not use execution annotations"))
     page = rooms.search_messages(ALICE, room, '[中文] match', limit=1)
     assert [m['message_id'] for m in page['messages']] == [last['message_id']]
     page2 = rooms.search_messages(ALICE, room, '[中文] match', before=page['next_before'], limit=1)

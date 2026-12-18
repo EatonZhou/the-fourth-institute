@@ -7,13 +7,15 @@ from typing import Any
 from management_common.async_questions import visible_message_input_ids
 from management_common.principal.principal_core import message_attribution
 
+from management_portal.execution.message_projection import chat_neighbors, chat_search_key, chat_text_matches
+
 from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
 from .conversation_records import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, message_from_storage, required_resident_id
 from ..state_store import LineageDataStore
 
 
-MessageProjection = Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]
+MessageProjection = Mapping[str, Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]]
 
 
 class ConversationHistory:
@@ -216,50 +218,37 @@ class ConversationHistory:
             raise ValueError("Invalid Conversation search page token") from exc
         if offset < 0:
             raise ValueError("Invalid Conversation search page token")
-        matches: list[dict[str, Any]] = []
-        def conversations():
-            for start in range(0, len(requested), 50):
-                batch = requested[start:start + 50]
-                histories = self.public_messages_many(batch)
-                for stream_id in batch:
-                    yield stream_id, histories[stream_id]
+        projections = project_messages or {}
+        projected = [rid for rid in requested if rid in projections]
+        ordinary = [rid for rid in requested if rid not in projections]
+        # Family visibility can suppress, restore or insert messages. Search
+        # this final view, including neighbors, never the raw facade trace.
+        matches = []
+        for start in range(0, len(projected), 50):
+            batch = projected[start:start + 50]
+            histories = self.public_messages_many(batch)
+            for rid in batch:
+                messages = projections[rid](rid, histories[rid])
+                for index, message in enumerate(messages):
+                    if chat_text_matches(message["content_parts"], needle):
+                        matches.append({"resident_id": rid, "message": message, **chat_neighbors(messages, index)})
 
-        for stream_id, messages in conversations():
-            if project_messages is not None:
-                messages = project_messages(stream_id, messages)
-            for index, message in enumerate(messages):
-                searchable = "\n".join(
-                    str(part.get("text") or "")
-                    for part in message.get("content_parts") or []
-                    if isinstance(part, Mapping) and str(part.get("type") or "") == "text"
-                ).casefold()
-                if needle not in searchable:
-                    continue
-                matches.append({
-                    "resident_id": stream_id,
-                    "message": message,
-                    "previous_message_id": (
-                        str(messages[index - 1].get("message_id") or "")
-                        if index > 0
-                        else ""
-                    ),
-                    "next_message_id": (
-                        str(messages[index + 1].get("message_id") or "")
-                        if index + 1 < len(messages)
-                        else ""
-                    ),
-                })
-        matches.sort(
-            key=lambda item: (
-                str((item.get("message") or {}).get("created_at") or ""),
-                str((item.get("message") or {}).get("message_id") or ""),
-            ),
-            reverse=True,
-        )
-        selected = matches[offset:offset + safe_limit]
-        next_offset = offset + len(selected)
+        # At most len(matches) projected hits can displace ordinary hits.
+        # Skip the guaranteed prefix at the owner, even on a mixed deep page.
+        skip = max(0, offset - len(matches)) if ordinary else 0
+        start = offset - skip
+        more = False
+        if ordinary:
+            page = self.read_chat("search_chat_messages", ordinary, needle, offset=skip, limit=start + safe_limit)
+            more = page["has_more"]
+            for hit in page["results"]:
+                matches.append({**hit, "message": message_from_storage(hit["message"])})
+        if projected:
+            order = {rid: i for i, rid in enumerate(requested)}
+            matches.sort(key=lambda hit: (*chat_search_key(hit["message"]), -order[hit["resident_id"]]), reverse=True)
+        selected = matches[start:start + safe_limit]
         return {
             "query": str(query or "").strip(),
             "results": selected,
-            "next_page_token": str(next_offset) if next_offset < len(matches) else "",
+            "next_page_token": str(offset + len(selected)) if more or start + safe_limit < len(matches) else "",
         }

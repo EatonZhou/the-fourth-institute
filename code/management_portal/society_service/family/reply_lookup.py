@@ -1,10 +1,11 @@
 """Reply lookup for Family facades."""
 from __future__ import annotations
 
+from collections import defaultdict
+from copy import deepcopy
 from typing import Any, Mapping
 
 from management_common.async_questions import answered_set
-from management_common.location_records import located_record
 
 from ..resident import conversation_stream as resident_conversation_stream
 from ..resident import lineage as resident_lineage
@@ -15,39 +16,129 @@ from . import question_projection
 from .relay_ledger import RelayBatch
 from .relay_marks import parse_relay_mark
 from .relay_reference import MAX_RELAY_HOPS
-from .roster import is_facade, membership_projection
+from .roster import membership_projection
 
 
 class _ReplyLookup:
     """One read's selected reply messages and current relay facts, never a global cache."""
 
-    def __init__(self, repository, identities):
+    def __init__(self, repository, wanted):
         self.repository = repository
-        self.owners = repository.agent_data.message_agent_ids_many(identities)
+        targets = defaultdict(set)
+        for facade, identities in wanted.items():
+            for mid in identities:
+                targets[mid].add(facade)
+        self.owners = repository.agent_data.message_agent_ids_many(list(targets))
         self.messages = {}
-        self.groups = {}
-        self.sources = {}
+        self.decoded = {}
+        self.unmarked_sources = {}
         self.edges = {}
         self.graph = RelayBatch({})
-        by_owner = {}
-        for identity, owners in self.owners.items():
-            for owner in owners:
-                by_owner.setdefault(owner, []).append(identity)
-        self.load_many([(owner, identity) for owner, messages in by_owner.items() for identity in messages])
-        # The replies often belong to the same input. Read those inputs once.
-        self.load_many([(owner, parent) for owner, identities in by_owner.items() for identity in identities
-                        if (parent := question_projection.reply_input(self.message(owner, identity)))])
-        parents = [(owner, self.request_for(owner, self.message(owner, identity)))
-                   for owner, messages in by_owner.items() for identity in messages]
-        parent_keys = [(owner, identity) for owner, identity in parents if identity]
-        self.load_many(parent_keys)
-        self.archived = self.archived_replies(parent_keys)
-        self.groups.update(resident_mailbox.members_of_many(parent_keys, stored_messages=self.messages))
-        self.unmarked_sources = {}
-        self.load_unmarked_sources(parent_keys)
-        marked = {source for message in self.messages.values() if message
-                  if (source := parse_relay_mark(message.get('business_ref', ''))) is not None}
-        self.load_edges(marked | {source for source in self.unmarked_sources.values() if source})
+        self.parents = self.reply_parents()
+        self.archived = self.archived_replies(self.parents.values())
+        self.roots = self.group_roots()
+        destinations = defaultdict(set)
+        for (_, mid), parent in self.parents.items():
+            for root in self.roots[parent]:
+                destinations[root].update(targets[mid])
+        self.routes = self.trace_routes(destinations)
+
+    def load_many(self, requests):
+        missing = list(dict.fromkeys(key for key in requests if key not in self.messages))
+        if missing:
+            found = self.repository.messages.stored_messages_many(missing)
+            self.messages.update({key: found.get(key) for key in missing})
+
+    def message(self, key):
+        if key not in self.decoded:
+            stored = self.messages[key]
+            self.decoded[key] = message_from_storage(stored) if stored is not None else None
+        return self.decoded[key]
+
+    def reply_parents(self):
+        """Resolve direct answers one question depth at a time across all replies."""
+        keys = [(owner, mid) for mid, owners in self.owners.items() for owner in owners]
+        self.load_many(keys)
+        parents = {key: (key[0], parent) for key in keys
+                   if (reply := self.message(key))
+                   and (reply.get("role") == "agent" or reply.get("conversation_context"))
+                   and (parent := question_projection.reply_input(reply))}
+        pending = set(parents.values())
+        direct = {}
+        visited = set()
+        while pending:
+            visited.update(pending)
+            self.load_many(pending)
+            questions = {key: (key[0], source) for key in pending
+                         if (answer := self.messages[key]) and not answer.get("business_ref")
+                         and (source := answered_set(answer))}
+            self.load_many(questions.values())
+            requests = {key: (key[0], mid) for key, question in questions.items()
+                        if (mid := question_projection.reply_input(self.message(question)))}
+            self.load_many(requests.values())
+            pending = set()
+            for key, request in requests.items():
+                if question_projection.direct_answer(
+                    key[0], self.message(key), self.message(questions[key]), self.message(request),
+                ):
+                    direct[key] = request
+                    if request not in visited:
+                        pending.add(request)
+        for key, parent in parents.items():
+            seen = set()
+            while parent in direct and parent not in seen:
+                seen.add(parent)
+                parent = direct[parent]
+            parents[key] = parent
+        return parents
+
+    def group_roots(self):
+        """A group reply follows only those members still sharing its outcome."""
+        parents = list(dict.fromkeys(self.parents.values()))
+        groups = resident_mailbox.members_of_many(parents)
+        members = [(owner, mid) for (owner, _), ids in groups.items() for mid in ids]
+        sources = resident_mailbox.InputProjection(members, self.repository).reply_sources() if members else {}
+        roots = {key: [key] for key in parents}
+        for parent, identities in groups.items():
+            for mid in identities:
+                key = (parent[0], mid)
+                if key != parent and sources.get(key) == parent:
+                    roots[parent].append(key)
+        return roots
+
+    def trace_routes(self, destinations):
+        """Batch each hop, stopping at requested facades. A mark alone grants no access."""
+        paths = {root: [root] for root in destinations}
+        routes = {root: {} for root in destinations}
+        for _ in range(MAX_RELAY_HOPS):
+            if not paths:
+                break
+            keys = {path[-1] for path in paths.values()}
+            self.load_many(keys)
+            self.load_unmarked_sources(keys)
+            sources = {}
+            for key in keys:
+                mark = (self.messages[key] or {}).get("business_ref")
+                source = parse_relay_mark(mark) if mark else self.unmarked_sources.get(key)
+                if source:
+                    sources[key] = source
+            self.load_edges(set(sources.values()))
+            following = {}
+            for root, path in paths.items():
+                current = path[-1]
+                source = sources.get(current)
+                if not source or source in path:
+                    continue
+                edge = self.edges[source]
+                if (edge.get("resident_id"), edge.get("message_id")) != current:
+                    continue
+                if source[0] in destinations[root]:
+                    via = tuple(owner for owner, _ in reversed(path[1:]))
+                    routes[root].setdefault(source[0], (source[1], current[0], via))
+                if len(routes[root]) < len(destinations[root]):
+                    following[root] = [*path, source]
+            paths = following
+        return routes
 
     def load_unmarked_sources(self, keys):
         wanted = {key for key in keys if key not in self.unmarked_sources
@@ -63,14 +154,23 @@ class _ReplyLookup:
                 JOIN family_relay_entries e ON e.section='links' AND e.expires_at>now()
                   AND NOT (e.value ? 'archive') AND e.value->>'resident_id'=q.worker
                   AND e.value->>'message_id'=q.input_id
+                JOIN lineage_nodes n ON n.node_id=e.resident_id AND n.lineage_id=e.lineage_id
             """, tuple(map(list, zip(*wanted)))).fetchall()
         for row in rows:
             matches[(row["worker"], row["input_id"])].append((row["resident_id"], row["message_id"]))
-        self.load_many(values[0] for values in matches.values() if len(values) == 1)
-        for key, values in matches.items():
-            source = values[0] if len(values) == 1 else None
+        unique = {key: values[0] for key, values in matches.items() if len(values) == 1}
+        facades = self.graph.facades(owner for owner, _ in unique.values())
+        self.load_many(source for source in unique.values() if source[0] in facades)
+        for key in wanted:
+            source = unique.get(key)
             request = self.messages.get(source) or {}
-            self.unmarked_sources[key] = source if request.get("role") == "user" else None
+            if source and source[0] in facades and request.get("role") == "user":
+                # The inverse lookup already checked both endpoints, expiry
+                # and current Lineage. Do not fetch that same link again.
+                self.edges.setdefault(source, {"resident_id": key[0], "message_id": key[1]})
+                self.unmarked_sources[key] = source
+            else:
+                self.unmarked_sources[key] = None
 
     def archived_replies(self, parents):
         # ResolveRelayedRequest persists the exact reviewer, review input and replies.
@@ -98,84 +198,16 @@ class _ReplyLookup:
 
     def load_edges(self, sources):
         missing = [source for source in sources if source not in self.edges]
-        with membership_projection(owner for owner, _ in missing):
-            wanted = [(resident_lineage.lineage_id(record), owner, identity)
-                      for owner, identity in missing
-                      if is_facade(record := self.graph.record(owner))]
-        self.edges.update({source: {} for source in missing})
-        if not wanted:
-            return
-        with get_lineage_data_store().database.read() as connection:
-            rows = connection.execute(
-                "SELECT requested.resident_id,requested.message_id,"
-                "relay.value AS link "
-                "FROM unnest(%s::text[],%s::text[],%s::text[]) "
-                "requested(lineage_id,resident_id,message_id) "
-                "JOIN family_relay_entries relay USING(lineage_id,resident_id,message_id) "
-                "WHERE relay.section='links' AND relay.expires_at>now()",
-                tuple(list(column) for column in zip(*wanted)),
-            ).fetchall()
-        for row in rows:
-            link = located_record(row['link']) if row['link'] is not None else {}
-            if isinstance(link, Mapping):
-                self.edges[(row['resident_id'], row['message_id'])] = link
+        facades = self.graph.facades(owner for owner, _ in missing)
+        requested = defaultdict(set)
+        for owner, mid in missing:
+            if owner in facades:
+                requested[owner].add(mid)
+        links = get_lineage_data_store().family_relays.links_for(requested) if requested else {}
+        for owner, mid in missing:
+            edge = links.get(owner, {}).get(mid)
+            self.edges[(owner, mid)] = edge if isinstance(edge, Mapping) else {}
 
-    def load(self, owner, identities):
-        self.load_many([(owner, identity) for identity in identities])
-
-    def load_many(self, requests):
-        missing = list(dict.fromkeys(key for key in requests if key not in self.messages))
-        if missing:
-            found = self.repository.messages.stored_messages_many(missing)
-            self.messages.update({key: found.get(key) for key in missing})
-
-    def message(self, owner, identity):
-        self.load(owner, [identity])
-        stored = self.messages[(owner, identity)]
-        return message_from_storage(stored) if stored is not None else None
-
-    def request_for(self, owner, reply):
-        identity = question_projection.reply_input(reply)
-        seen = set()
-        while identity and identity not in seen:
-            seen.add(identity)
-            answer = self.message(owner, identity)
-            source = answered_set(answer)
-            if not source or (self.messages.get((owner, identity)) or {}).get("business_ref"):
-                break
-            question = self.message(owner, source)
-            parent = question_projection.reply_input(question)
-            if not parent or not question_projection.direct_answer(owner, answer, question, self.message(owner, parent)):
-                break
-            identity = parent
-        return identity
-
-    def members(self, owner, identity):
-        key = (owner, identity)
-        if key not in self.groups:
-            self.groups[key] = resident_mailbox.members_of({'resident_id': owner}, identity)
-        return self.groups[key]
-
-    def source(self, owner, identity):
-        key = (owner, identity)
-        if key not in self.sources:
-            self.load(owner, [identity])
-            stored = self.messages[key] or {}
-            mark = stored.get('business_ref', '')
-            source = parse_relay_mark(mark)
-            if not mark and stored.get('role') == 'user':
-                # Older trace copies can lack the relay mark. The exact accepted
-                # link used to render the facade round still identifies its input.
-                self.load_unmarked_sources([key])
-                source = self.unmarked_sources.get(key)
-            valid = None
-            if source is not None and is_facade(self.graph.record(source[0])):
-                self.load_edges([source])
-                link = self.edges[source]
-                if (link.get('resident_id'), link.get('message_id')) == key:
-                    valid = source
-            self.sources[key] = valid
-        return self.sources[key]
 
 def relayed_replies(facade: Mapping[str, Any], message_ids) -> dict[str, dict[str, Any]]:
     """Selected replies, validating every relay edge with shared request-local facts."""
@@ -190,33 +222,16 @@ def relayed_replies_many(facades, requests):
                                        if str(identity or '').strip())) for place, identities in requests.items()
               if facades.get(place) is not None}
     with membership_projection(wanted):
-        lookup = _ReplyLookup(resident_conversation_stream.get_repository(),
-                              list(dict.fromkeys(identity for identities in wanted.values() for identity in identities)))
+        lookup = _ReplyLookup(resident_conversation_stream.get_repository(), wanted)
         return {(place, identity): found for place, identities in wanted.items() for identity in identities
-                if (found := _relayed_reply(facades[place], identity, lookup)) is not None}
+                if (found := _reply_by_source(facades[place], identity, lookup)) is not None}
 
 
 def relayed_reply(facade: Mapping[str, Any], message_id: str) -> dict[str, Any] | None:
     return relayed_replies(facade, [message_id]).get(str(message_id or '').strip())
 
 
-def _relayed_reply(facade: Mapping[str, Any], message_id: str, lookup) -> dict[str, Any] | None:
-    """A member message shown in the facade Conversation: the request it answers, who took it, and the message.
-
-    Every Agent message a member writes answering a relayed request shows,
-    intermediate outputs included.  ``member_id`` is the Family's member that
-    took the request; ``worker_id`` the Resident that wrote the message, which
-    differs in a nested Family, reached ``via`` its facades.
-    """
-
-    clean = str(message_id or "")
-    if not clean:
-        return None
-    repository = resident_conversation_stream.get_repository()
-    return _reply_by_source(facade, clean, repository, lookup)
-
-
-def _reply_by_source(facade, message_id, repository, lookup):
+def _reply_by_source(facade, message_id, lookup):
     """Invert one reply's durable relay chain, without visiting other requests.
 
     An identity lookup only finds candidates. Each edge requires a current
@@ -228,38 +243,23 @@ def _reply_by_source(facade, message_id, repository, lookup):
     owners = lookup.owners.get(message_id, [])
     grouped_sources = set()
     for worker_id in owners:
-        reply = lookup.message(worker_id, message_id)
-        if not reply or (reply.get("role") != "agent" and not reply.get("conversation_context")):
+        key = (worker_id, message_id)
+        parent = lookup.parents.get(key)
+        if not parent:
             continue
-        reply_to = lookup.request_for(worker_id, reply)
-        if not reply_to:
-            continue
+        reply = lookup.message(key)
         if reply.get("role") == "agent" and reply.get("author_id") == worker_id:
-            for request_id in lookup.archived.get((facade_id, worker_id, reply_to, message_id), ()):
+            for request_id in lookup.archived.get((facade_id, worker_id, parent[1], message_id), ()):
                 matches.append({"request_message_id": request_id, "member_id": worker_id,
                                 "worker_id": worker_id, "via": [], "reply": reply})
-        members = lookup.members(worker_id, reply_to)
-        roots = [(worker_id, reply_to)]
-        if members:
-            projection = resident_mailbox.InputProjection([(worker_id, mid) for mid in members], repository)
-            roots.extend(key for key, parent in projection.reply_sources().items() if parent == (worker_id, reply_to))
-        for root in roots:
-            current = root
-            via = []
-            seen = {current}
-            for _ in range(MAX_RELAY_HOPS):
-                source = lookup.source(*current)
-                if source is None or source in seen:
-                    break
-                seen.add(source)
-                if source[0] == facade_id:
-                    if root != roots[0]:
-                        grouped_sources.add((source[1], worker_id, reply_to, tuple(reversed(via))))
-                    matches.append({"request_message_id": source[1], "member_id": current[0],
-                                    "worker_id": worker_id, "via": list(reversed(via)), "reply": reply})
-                    break
-                via.append(source[0])
-                current = source
+        for root in lookup.roots[parent]:
+            route = lookup.routes[root].get(facade_id)
+            if route:
+                request_id, member_id, via = route
+                if root != parent:
+                    grouped_sources.add((request_id, worker_id, parent[1], via))
+                matches.append({"request_message_id": request_id, "member_id": member_id,
+                                "worker_id": worker_id, "via": list(via), "reply": reply})
     if not matches:
         return None
     routes = {(m["worker_id"], m["member_id"], tuple(m["via"])) for m in matches}
@@ -267,9 +267,9 @@ def _reply_by_source(facade, message_id, repository, lookup):
         return None
     ids = {m["request_message_id"] for m in matches}
     if len(ids) == 1:
-        return matches[0]
+        return deepcopy(matches[0])
     # Distinct originals can legitimately share one reply to a Mailbox group.
     # Each request must have been reached through an actual member of that group.
     if ids == {entry[0] for entry in grouped_sources} and len({entry[1:] for entry in grouped_sources}) == 1:
-        return matches[0]
+        return deepcopy(matches[0])
     return None

@@ -14,7 +14,7 @@ from ..state_store import get_lineage_data_store
 from .message_facts import text_parts
 from .relay_marks import parse_relay_mark
 from .relay_reference import MAX_RELAY_HOPS
-from .roster import is_facade, membership_projection
+from .roster import facade_ids, is_facade
 
 
 def record_relay_link(facade: Mapping[str, Any], message_id: str, member_id: str, member_message_id: str) -> None:
@@ -39,9 +39,11 @@ def kept_notices(facade: Mapping[str, Any]) -> list[dict[str, Any]]:
     state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade), sections=["notices"])
     facade_id = resident_lineage.resident_id(facade)
     repository = resident_conversation_stream.get_repository()
+    notices = state.get("notices") or {}
+    messages = repository.selected_messages(facade_id, list(notices))
     kept = []
-    for message_id, entry in sorted((state.get("notices") or {}).items(), key=lambda item: str(item[1].get("kept_at") or "")):
-        message = repository.message(facade_id, message_id) or {}
+    for message_id, entry in sorted(notices.items(), key=lambda item: str(item[1].get("kept_at") or "")):
+        message = messages.get(message_id) or {}
         text = "\n".join(text_parts(message)).strip()
         kept.append({"message_id": message_id, **dict(entry), "text": text})
     return kept
@@ -132,7 +134,7 @@ def relay_holder(resident_id: str, message_id: str) -> tuple[list[str], tuple[st
     Until an inner facade's Router relays it, the inner facade holds it.
     """
 
-    return RelayBatch({}).holder(resident_id, message_id)
+    return RelayBatch({message_id: {"resident_id": resident_id, "message_id": message_id}}).holders[message_id]
 
 
 class RelayBatch:
@@ -140,8 +142,20 @@ class RelayBatch:
 
     def __init__(self, links: Mapping[str, Mapping[str, Any]], *, via=()) -> None:
         self.records: dict[str, dict[str, Any]] = {}
-        self.links: dict[tuple[str, str], dict[str, Any]] = {}
         self.holders = self.resolve_many(links, via)
+
+    def load_records(self, owners):
+        """Resolve only identity and display facts, including misses, once per read."""
+        missing = set(owners) - self.records.keys()
+        if missing:
+            rows = resident_catalog.get_catalog().get_identity_records(missing)
+            self.records.update({owner: {} for owner in missing})
+            self.records.update({row["resident_id"]: row for row in rows})
+
+    def facades(self, owners):
+        owners = set(owners)
+        self.load_records(owners)
+        return facade_ids({owner: self.records[owner] for owner in owners if self.records[owner]})
 
     def resolve_many(self, links, via):
         holders = {mid: (list(via), (str(link.get("resident_id") or ""), str(link.get("message_id") or "")))
@@ -151,49 +165,28 @@ class RelayBatch:
             if not active:
                 break
             owners = {owner for _, (owner, _) in active.values()}
-            missing = owners - self.records.keys()
-            if missing:
-                rows = resident_catalog.get_catalog().get_identity_records(missing)
-                self.records.update({owner: {} for owner in missing})
-                self.records.update({row["resident_id"]: row for row in rows})
+            facades = self.facades(owners)
             requested = {}
-            with membership_projection(owners):
-                for via, (owner, message) in active.values():
-                    if owner not in via and is_facade(self.records[owner]):
-                        requested.setdefault(owner, set()).add(message)
+            for path, (owner, message) in active.values():
+                if owner not in path and owner in facades:
+                    requested.setdefault(owner, set()).add(message)
             edges = get_lineage_data_store().family_relays.links_for(requested) if requested else {}
             following = {}
-            for mid, (via, (owner, message)) in active.items():
+            for mid, (path, (owner, message)) in active.items():
                 link = edges.get(owner, {}).get(message) or {}
-                if link.get("resident_id") and link.get("message_id"):
-                    following[mid] = ([*via, owner], (link["resident_id"], link["message_id"]))
+                if owner not in path and link.get("resident_id") and link.get("message_id"):
+                    following[mid] = ([*path, owner], (link["resident_id"], link["message_id"]))
             holders.update(following)
             active = following
         return holders
 
     def record(self, resident_id: str) -> dict[str, Any]:
         if resident_id not in self.records:
-            self.records[resident_id] = resident_record_domain.find_resident_for_admission(resident_id) or {}
+            self.load_records([resident_id])
         return self.records[resident_id]
 
     def member_view(self, resident_id: str) -> dict[str, str]:
         return {"title": str(self.record(resident_id).get("title") or "")}
-
-    def holder(self, resident_id: str, message_id: str) -> tuple[list[str], tuple[str, str]]:
-        via: list[str] = []
-        current = (resident_id, message_id)
-        while len(via) < MAX_RELAY_HOPS:
-            record = self.record(current[0])
-            if not is_facade(record):
-                break
-            if current not in self.links:
-                self.links[current] = relay_links(record, [current[1]]).get(current[1], {})
-            link = self.links[current]
-            if not link.get("resident_id") or not link.get("message_id") or current[0] in via:
-                break
-            via.append(current[0])
-            current = (str(link["resident_id"]), str(link["message_id"]))
-        return via, current
 
 
 def relay_activity(facade_id: str) -> dict[str, Any] | None:

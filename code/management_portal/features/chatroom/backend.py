@@ -847,7 +847,7 @@ def list_messages(actor, chatroom_id, *, before="", after=0, limit=100, change_c
     with _store().transaction(clean_id):
         _require_reader(_store().metadata(clean_id), viewer)
         store = _agent_data()
-        page = store.read_chat_message_page(clean_id, before_ordinal=boundary,
+        page = store.read_chat_message_page(clean_id, before_ordinal=boundary, include_annotations=False,
             after_ordinal=max(0, int(after or 0)), limit=max(1, min(MAX_PAGE_SIZE, int(limit or 100))))
         messages = [_public_message(m, n) for m, n in zip(page["messages"], page["ordinals"])]
         changed_ids, cursor, reset = chatroom_store.message_changes(clean_id, change_cursor)
@@ -896,7 +896,8 @@ def search_messages(actor, chatroom_id, q, *, before="", limit=50):
     # Traverse current versions in bounded pages, independent of browser history.
     # Literal matching supports Chinese and punctuation without a second index.
     while True:
-        page = _agent_data().read_chat_message_page(clean_id, before_ordinal=boundary, limit=MAX_PAGE_SIZE)
+        page = _agent_data().read_chat_message_page(
+            clean_id, before_ordinal=boundary, limit=MAX_PAGE_SIZE, include_annotations=False)
         for message, ordinal in reversed(list(zip(page["messages"], page["ordinals"]))):
             searchable = _message_text(message) + "\n" + "\n".join(str(p.get("name") or "") for p in message.get("content_parts", []) if p.get("type") in MEDIA_TYPES)
             if not message.get("retracted_at") and query in searchable.casefold():

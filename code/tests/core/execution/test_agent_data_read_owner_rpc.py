@@ -87,7 +87,13 @@ def test_history_page_over_the_execution_socket(isolated_portal_case, tmp_path, 
         assert execution_client.input_source_segment_id(rid, "location") == message["segment_id"]
         assert execution_client.agent_data.chat_message_position(rid, "location") == {
             "ordinal":1, "segment_id":message["segment_id"]}
+        def search():
+            return execution_client.read_agent_chat("search_chat_messages", [rid], "body", offset=0, limit=1)
+        result = search()
+        assert result["results"][0]["message"]["segment_id"] == message["segment_id"]
+        assert not result["has_more"]
         server.agent_data.clear_chat(rid, actor_ref="alice")
+        assert search() == {"results": [], "has_more": False}
         assert execution_client.agent_data.chat_message_position(rid, "location") is None
     finally:
         _close(server, thread)

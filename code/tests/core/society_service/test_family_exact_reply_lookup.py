@@ -2,7 +2,6 @@
 
 :module: platform.core
 """
-from management_portal.society_service.family.relay_ledger import RelayBatch
 from tests.support.family_test_support import set_test_members
 import pytest
 
@@ -58,7 +57,7 @@ def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history)
     assert {item['request_message_id'] for item in found.values()} == set(requests)
     assert len(queries) < 100
     assert len(edges) == 1
-    assert set(edges[0][2]) == set(requests)
+    assert set(edges[0][1]) == set(requests)
     print(f'SELECTED_EDGES history={history} selected=3 sql={len(queries)} edge_queries={len(edges)} ms={elapsed_ms:.2f}')
 
 
@@ -134,11 +133,15 @@ def test_exact_reply_is_bounded_by_relay_depth(facade, monkeypatch, nested, hist
         for i in range(history):
             ledger.setdefault("links", {})[f"msg_history_{i}"] = {"resident_id": worker, "message_id": f"msg_other_{i}"}
     reads = []
-    original = resident_record_domain.find_resident_for_admission
-    def thin(identity):
-        reads.append(identity)
-        return original(identity)
-    monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", thin)
+    original = store.resident_identity_records
+
+    def thin(identities):
+        batch = list(identities)
+        reads.append(batch)
+        return original(batch)
+
+    monkeypatch.setattr(store, "resident_identity_records", thin)
+    monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", lambda *_: pytest.fail("single identity"))
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda *_: pytest.fail("full hydration"))
     monkeypatch.setattr(family_facade, "relay_links", lambda *_: pytest.fail("historical ledger walk"))
     found = family_facade.relayed_reply(facade, answer["message_id"])
@@ -146,7 +149,7 @@ def test_exact_reply_is_bounded_by_relay_depth(facade, monkeypatch, nested, hist
     assert found["request_message_id"] == outer["message_id"]
     assert found["member_id"] == MEMBER
     assert found["via"] == ([MEMBER] if nested else [])
-    assert len(reads) == (2 if nested else 1)
+    assert reads == ([[MEMBER]] if nested else []) + [[facade["resident_id"]]]
 
 
 def test_exact_identity_is_candidate_not_a_relay_entitlement(facade):
@@ -197,12 +200,14 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
     if nested:
         with store.family_relays.transaction(facade['lineage_id'], MEMBER) as ledger:
             ledger['links'] = {inner['message_id']: {'resident_id': worker, 'message_id': request['message_id']}}
-    holders = []
-    original = RelayBatch.holder
-    def holder(self, rid, mid):
-        holders.append((rid, mid))
-        return original(self, rid, mid)
-    monkeypatch.setattr(RelayBatch, 'holder', holder)
+    requested = []
+    original = store.family_relays.links_for
+
+    def selected(inputs):
+        requested.extend(inputs)
+        return original(inputs)
+
+    monkeypatch.setattr(store.family_relays, "links_for", selected)
     roster_reads = []
     read_many = facade_members.read_many
 
@@ -213,7 +218,7 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
     monkeypatch.setattr(facade_members, "read_many", count_rosters)
     found = family_facade.relayed_reply(facade, reply['message_id'])
     assert found is None
-    assert not holders
+    assert not requested
     assert not any(MEMBER in ids for ids in roster_reads)
     with store.family_relays.transaction(facade['lineage_id'], facade['resident_id']) as ledger:
         ledger['links']['original']['message_id'] = 'reassigned'

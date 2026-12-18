@@ -357,16 +357,29 @@ def routing_failed(event, error: str, *, node_id: str = "", error_code: str = ""
                 repository.set_input_state(*key, "failed", error=failure)
 
 
-def view(facade, entry):
-    """Project recovery progress with the same member objects as ordinary relays."""
-    result = {"state": "recovery", **entry, "original_message_id": entry.get("request_message_id") or ""}
-    if entry.get("request_message_id") and entry.get("status") in {"routing", "observing"}:
-        current = request_status(facade, entry["request_message_id"])
-        result.update({key: value for key, value in current.items() if key != "state"})
-        result["status"] = current["state"]
-    if "via" in result:
-        result["via"] = [
-            {"resident_id": resident_id, **roster.member_view(resident_id)}
-            for resident_id in result["via"]
-        ]
+def views(facade, entries):
+    """Recovery commands on a page often refer to the same original request."""
+    requests = list(dict.fromkeys(
+        entry["request_message_id"] for entry in entries.values()
+        if entry.get("request_message_id") and entry.get("status") in {"routing", "observing"}
+    ))
+    statuses = _request_statuses(facade, requests) if requests else {}
+    result = {}
+    for mid, entry in entries.items():
+        original = entry.get("request_message_id") or ""
+        item = {"state": "recovery", **entry, "original_message_id": original}
+        if original and entry.get("status") in {"routing", "observing"}:
+            current = statuses[original]
+            item.update({key: value for key, value in current.items() if key != "state"})
+            item["status"] = current["state"]
+        result[mid] = item
+    batch = relay_ledger.RelayBatch({})
+    batch.load_records(rid for item in result.values() for rid in item.get("via") or [])
+    for item in result.values():
+        if "via" in item:
+            item["via"] = [{"resident_id": rid, **batch.member_view(rid)} for rid in item["via"]]
     return result
+
+
+def view(facade, entry):
+    return views(facade, {None: entry})[None]

@@ -17,7 +17,7 @@ from management_portal.features.paper import state_store as paper_state_store
 from management_portal.features.paper.ccf_enrichment import _http_get_text, _read_ccf_enrichment
 from management_portal.features.paper.records import _normalize_list, _now, _slugify
 from management_portal.features.paper.registration import register_paper
-from management_portal.features.paper.search import resource_index_papers
+from management_portal.features.paper.search import resource_index_registrations
 
 
 _read_cache = paper_metadata.cache_get
@@ -242,73 +242,6 @@ def ccf_years(params: dict | None = None) -> dict:
     return {"venue": venue, "years": _dblp_entries_for_venue(venue, force=force, allow_network=force)}
 
 
-def _paper_doi_from_url(value: str) -> str:
-    match = re.search(r"doi\.org/(.+)$", str(value or ""), re.I)
-    return match.group(1).strip() if match else ""
-
-
-def _registered_paper_index(papers: list[dict]) -> dict:
-    index = {"tokens": {}, "titles": {}, "title_ngrams": {}, "titles_by_id": {}}
-    for paper in papers:
-        if not isinstance(paper, dict):
-            continue
-        paper_id = str(paper.get("id") or "")
-        if not paper_id:
-            continue
-        identifiers = paper.get("identifiers") if isinstance(paper.get("identifiers"), dict) else {}
-        fields = [paper.get(key) for key in ("id", "slug", "title", "pdf_path", "analysis_path")]
-        fields.extend(identifiers.values())
-        values = [str(value or "").strip() for value in fields if str(value or "").strip()]
-        title_key = re.sub(r"\W+", "", str(paper.get("title") or "").casefold())
-        if title_key:
-            index["titles"].setdefault(title_key, paper_id)
-            index["titles_by_id"][paper_id] = title_key
-            if len(title_key) >= 24:
-                for offset in range(len(title_key) - 23):
-                    gram = title_key[offset:offset + 24]
-                    index["title_ngrams"].setdefault(gram, set()).add(paper_id)
-        for value in values:
-            token = value.casefold()
-            index["tokens"].setdefault(token, paper_id)
-            doi = _paper_doi_from_url(value)
-            if doi:
-                index["tokens"].setdefault(doi.casefold(), paper_id)
-    return index
-
-
-def _registered_paper_for_dblp(item: dict, registered_index: dict) -> str:
-    title = re.sub(r"\W+", "", str(item.get("title") or "").casefold())
-    doi = str(item.get("doi") or "").casefold()
-    dblp_key = str(item.get("dblp_key") or "").casefold()
-    url = str(item.get("dblp_url") or "").casefold()
-    tokens = registered_index.get("tokens") if isinstance(registered_index, dict) else {}
-    for token in (doi, dblp_key, url):
-        if token and token in tokens:
-            return str(tokens[token] or "")
-    exact = registered_index.get("titles", {}).get(title)
-    if exact:
-        return str(exact)
-    candidate_ids = set()
-    if len(title) >= 24:
-        title_ngrams = registered_index.get("title_ngrams", {})
-        for offset in range(len(title) - 23):
-            candidate_ids.update(title_ngrams.get(title[offset:offset + 24], ()))
-    titles_by_id = registered_index.get("titles_by_id", {})
-    for paper_id in candidate_ids:
-        ptitle = str(titles_by_id.get(paper_id) or "")
-        shorter = min(len(title), len(ptitle)) if title and ptitle else 0
-        longer = max(len(title), len(ptitle)) if title and ptitle else 0
-        near_contained = (
-            shorter >= 40
-            and longer > 0
-            and shorter / longer >= 0.75
-            and (title in ptitle or ptitle in title)
-        )
-        if title and ptitle and (title == ptitle or near_contained):
-            return str(paper_id or "")
-    return ""
-
-
 def ccf_papers_cache(params: dict | None = None) -> dict:
     params = params or {}
     conf_key = str(params.get("venue") or params.get("conf") or "").strip()
@@ -388,19 +321,18 @@ def ccf_papers(params: dict | None = None, *, actor: str) -> dict:
     result = ccf_papers_cache(params)
     if result.get("cache_missing"):
         return result
-    papers = result["papers"]
-    registered_index = _registered_paper_index(resource_index_papers(actor=actor))
-    public_with_order = []
-    for order, item in enumerate(papers):
-        if isinstance(item, dict):
-            registered_id = _registered_paper_for_dblp(item, registered_index)
-            public_with_order.append((0 if registered_id else 1, order, {
-                **item,
-                "registered_paper_id": registered_id,
-                "registered": bool(registered_id),
-                "enrichment": _read_ccf_enrichment(item) or {},
-            }))
-    public = [item for _, _, item in sorted(public_with_order, key=lambda row: (row[0], row[1]))]
+    papers = [item for item in result["papers"] if isinstance(item, dict)]
+    registrations = resource_index_registrations(papers, actor=actor)
+    public = [
+        {
+            **item,
+            "registered_paper_id": registered_id,
+            "registered": bool(registered_id),
+            "enrichment": _read_ccf_enrichment(item) or {},
+        }
+        for item, registered_id in zip(papers, registrations, strict=True)
+    ]
+    public.sort(key=lambda item: not item["registered"])
     return {**result, "count": len(public), "papers": public}
 
 

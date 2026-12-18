@@ -17,7 +17,7 @@ def _tasks_sql(requests: str) -> str:
                task.created_at
           FROM ({requests}) request
           JOIN family_residents facade ON facade.role='facade' AND facade.resident_id=request.facade_id
-          JOIN families f ON f.family_id=facade.family_id
+          JOIN families f ON f.family_id=facade.family_id AND f.lineage_id=request.lineage_id
           JOIN family_residents holder ON holder.family_id=f.family_id AND holder.role IN ('router','steward')
           CROSS JOIN LATERAL (SELECT CASE holder.role WHEN 'router' THEN 'family-route/'
                                       ELSE 'family-review/' END || facade.resident_id ||
@@ -32,25 +32,31 @@ def _tasks_sql(requests: str) -> str:
     """
 
 
-_NAMED = "SELECT %s::text AS facade_id, unnest(%s::text[]) AS source_message_id"
+_NAMED = "SELECT * FROM unnest(%s::text[], %s::text[], %s::text[]) q(lineage_id,facade_id,source_message_id)"
 
 
 def route_progress(lineage_id, facade_id, message_ids, *, review=False):
-    if not message_ids:
+    rows = route_progress_many([(lineage_id, facade_id, mid) for mid in message_ids], review=review)
+    return {mid: value for (_, mid), value in rows.items()}
+
+
+def route_progress_many(requests, *, review=False):
+    """Each holding facade has its own namespace, even when input IDs coincide."""
+    if not requests:
         return {}
     trigger, states = ("route_review", ["queued", "running"]) if review else ("route", ["failed"])
     with get_lineage_data_store().database.read() as connection:
         rows = connection.execute(
-            f"""SELECT DISTINCT ON (task.source_message_id) task.source_message_id, task.created_at,
-                       child.error_json,child.state
+            f"""SELECT DISTINCT ON (task.facade_id, task.source_message_id)
+                       task.facade_id, task.source_message_id, task.created_at, child.error_json,child.state
                   FROM ({_tasks_sql(_NAMED)}) task
                   JOIN conversation_input_states child ON child.resident_id=task.target_id
                        AND child.message_id=task.message_id
-                 WHERE task.lineage_id=%s AND task.trigger=%s AND (NOT %s OR child.state=ANY(%s))
-                 ORDER BY task.source_message_id, task.created_at DESC NULLS LAST, task.message_id DESC""",
-            (facade_id, list(message_ids), lineage_id, trigger, review, states),
+                 WHERE task.trigger=%s AND (NOT %s OR child.state=ANY(%s))
+                 ORDER BY task.facade_id, task.source_message_id, task.created_at DESC NULLS LAST, task.message_id DESC""",
+            (*map(list, zip(*requests)), trigger, review, states),
         ).fetchall()
-    return {row["source_message_id"]: ({"state": "scope_review"} if review else
+    return {(row["facade_id"], row["source_message_id"]): ({"state": "scope_review"} if review else
             {"state": "failed", "error": located_record(row["error_json"]), "attempt_at": iso_time(row["created_at"])})
             for row in rows if row["state"] in states}
 
@@ -60,9 +66,8 @@ def task_targets(lineage_id: str, facade_id: str, message_ids: list[str]) -> lis
         return []
     with get_lineage_data_store().database.read() as connection:
         rows = connection.execute(
-            f"""SELECT DISTINCT message_id,target_id,source_message_id FROM ({_tasks_sql(_NAMED)}) receipts
-                WHERE lineage_id=%s AND facade_id=%s AND source_message_id=ANY(%s)""",
-            (facade_id, message_ids, lineage_id, facade_id, message_ids),
+            f"""SELECT DISTINCT message_id,target_id,source_message_id FROM ({_tasks_sql(_NAMED)}) receipts""",
+            ([lineage_id] * len(message_ids), [facade_id] * len(message_ids), message_ids),
         ).fetchall()
     return [{"message_id": row["message_id"], "target": row["target_id"],
              "facts": {"message_id": row["source_message_id"]}} for row in rows]

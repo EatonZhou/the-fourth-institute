@@ -584,6 +584,9 @@ class AgentDataStore:
     ) -> list[dict[str, Any]]:
         return self.chat.read_chat_messages(agent_id, limit=limit)
 
+    def search_chat_messages(self, agent_ids: Sequence[str], needle: str, *, offset: int, limit: int):
+        return self.chat.search_chat_messages(agent_ids, needle, offset=offset, limit=limit)
+
     def read_chat_messages_many(
         self, agent_ids: Sequence[str], *, limit: int = 0, interactive_only: bool = False,
     ) -> dict[str, list[dict[str, Any]]]:
@@ -611,9 +614,11 @@ class AgentDataStore:
         before_ordinal: int | None = None,
         after_ordinal: int = 0,
         limit: int,
+        include_annotations: bool = True,
     ) -> dict[str, Any]:
         return self.chat.read_chat_message_page(
             agent_id, before_ordinal=before_ordinal, after_ordinal=after_ordinal, limit=limit,
+            include_annotations=include_annotations,
         )
 
     def read_input_history(

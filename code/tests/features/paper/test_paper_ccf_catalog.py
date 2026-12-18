@@ -80,8 +80,8 @@ def test_ccf_papers_keep_registered_order_and_serve_cache_without_network(monkey
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
     monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf, "_dblp_entries_for_venue", lambda *args, **kwargs: [entry])
-    monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda *, actor: [
-        {"id": "paper-existing", "title": "Existing paper"}] if actor == "alice" else [])
+    monkeypatch.setattr(paper_ccf, "resource_index_registrations",
+                        lambda items, *, actor: ["", "paper-existing"] if actor == "alice" else ["", ""])
     papers = [{"dblp_key": "conf/ppopp/New25", "title": "New paper", "year": 2025}, {"dblp_key": "conf/ppopp/Existing25", "title": "Existing paper", "year": 2025}]
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", lambda *args: papers)
     loaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025", "refresh": "1"}, actor="alice")
@@ -109,7 +109,7 @@ def test_ccf_catalog_projects_current_enrichment_without_restarting_work(monkeyp
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
     monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf_enrichment, "CCF_ENRICHMENT_CACHE_ROOT", tmp_path / "enrichment")
-    monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda *, actor: [])
+    monkeypatch.setattr(paper_ccf, "resource_index_registrations", lambda items, *, actor: [""] * len(items))
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", lambda *args: pytest.fail("read must not fetch metadata"))
     monkeypatch.setattr(paper_ccf_enrichment, "_start_ccf_enrichment_task", lambda *args, **kwargs: pytest.fail("read must not submit work"))
     result_path = paper_ccf_enrichment._ccf_enrichment_cache_key(paper)
@@ -126,3 +126,39 @@ def test_ccf_catalog_projects_current_enrichment_without_restarting_work(monkeyp
     reloaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"}, actor="alice")
     assert reloaded["papers"][0]["enrichment"] == result
     assert metadata.cache_get(result_path, None) == result
+
+
+@pytest.mark.parametrize(("short", "long", "match"), [
+    (39, 40, False), (40, 53, True), (40, 54, False), (42, 56, True), (42, 57, False),
+])
+def test_ccf_title_containment_both_directions(short, long, match):
+    """短标题下限、长度比例、标点与双向包含仍按完整规范化标题判断。"""
+    from management_portal.features.paper.ccf_matching import registration_candidates
+
+    text = "".join(chr(0x4e00 + i) for i in range(long))
+    for offset in range(long - short + 1):
+        part = " ".join(text[offset:offset + short])
+        for local, remote in ((text, part), (part, text)):
+            assert registration_candidates([{"title": remote}], [{"id": "p", "title": local}]) == (
+                [["p"]] if match else [[]]
+            )
+
+
+def test_ccf_candidate_precedence_and_collisions():
+    """同一条目保留精确标识、完整标题和近似标题的有序备选。"""
+    from management_portal.features.paper.ccf_matching import registration_candidates
+
+    title = "Straße " + "原" * 42
+    rows = [
+        {"id": "partial", "title": title + "附录"},
+        {"id": "collision", "title": "Other" + "原" * 42},
+        {"id": "title", "title": title},
+        {"id": "url", "analysis_path": "https://DBLP.org/x"},
+        {"id": "key", "slug": "conf/a"},
+        {"id": "doi2", "identifiers": {"doi": "https://doi.org/10.Test/A"}, "title": "Beta"},
+        {"id": "doi1", "pdf_path": "10.test/a", "title": "alpha"},
+    ]
+    entry = {"title": "STRASSE-" + "原" * 42, "doi": "10.test/a",
+             "dblp_key": "conf/A", "dblp_url": "https://dblp.org/x"}
+    expected = ["doi1", "doi2", "key", "url", "title", "partial"]
+    assert registration_candidates([entry, {}, entry], rows) == [expected, [], expected]

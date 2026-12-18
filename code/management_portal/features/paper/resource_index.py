@@ -112,7 +112,7 @@ def _manifest_changes(previous_state):
 class PaperManifestAdapter(_PathsAdapter):
     name = "paper"
     reconcile_source_changes = staticmethod(_manifest_changes)
-    projection_version = "2"
+    projection_version = "3"
     incremental_directories = True
 
     def owns_path(self, path):
@@ -187,6 +187,13 @@ class PaperManifestAdapter(_PathsAdapter):
         # Project the exact keyword corpus on source change, outside Paper LOCK.
         search_row = {**paper, "title": record["title"], "abstract": record["summary"]}
         record["_paper_keyword_text"] = _paper_search_text(search_row).replace("\x00", "\ufffd")
+        # CCF registration writes these identifiers to the manifest. Keep
+        # them out of public attributes and out of the keyword corpus.
+        identifiers = paper.get("_identifiers") or {}
+        keys = {name: identifiers[name] for name in ("doi", "dblp", "dblp_key", "dblp_url")
+                if isinstance(identifiers.get(name), str) and identifiers[name].strip()}
+        if keys:
+            record["_paper_identifiers"] = keys
         return record
 
     def _record_for_manifest(self, manifest_path: Path) -> dict[str, Any] | None:

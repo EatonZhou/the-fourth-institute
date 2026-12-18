@@ -74,6 +74,21 @@ def resource_index_papers(*, actor: str) -> list[dict]:
     )
 
 
+def resource_index_registrations(items: list[dict], *, actor: str) -> list[str]:
+    """One visible Paper ID or an empty string for each public DBLP entry."""
+    if not items:
+        return []
+    keys = [
+        {field: item[field] for field in ("doi", "dblp_key", "dblp_url", "title") if item.get(field)}
+        for item in items
+    ]
+    payload = get_resource_service().query(
+        actor=actor, resource_types=["paper"], paper_rows={"registration_keys": keys},
+    )
+    # Disabled resource types return the service's empty discovery result.
+    return payload.get("registrations", [""] * len(items))
+
+
 def resource_index_paper_rows(*, actor: str, options: dict, offset: int = 0, limit: int = 100) -> list[dict]:
     """Read a bounded, authorized page without manifests or a full index query."""
     payload = get_resource_service().query(

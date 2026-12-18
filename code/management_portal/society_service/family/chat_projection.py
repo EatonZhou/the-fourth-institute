@@ -8,7 +8,7 @@ from typing import Any, Mapping
 
 from .. import personal_history
 from ..domain_ports import resident_domain_port
-from .task_receipts import route_progress
+from .task_receipts import route_progress, route_progress_many
 from ..input_progress import input_progress
 from ..resident import catalog as resident_catalog
 from ..resident import conversation_stream as resident_conversation_stream
@@ -25,15 +25,13 @@ from .relay_ledger import MAX_ACTIVITY_LINKS, RelayBatch, relay_holder
 from .reply_lookup import relayed_reply
 from .availability import role_availability
 from .roster import (
-    member_view,
     facade_configuration,
-    facade_ids,
     family_members,
     family_roles,
     is_facade,
     is_relay_target,
 )
-from .routing_policy import _unavailable_handoff, direct_member
+from .routing_policy import projected_targets
 
 
 def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
@@ -117,6 +115,32 @@ def project_input_state(
     return state
 
 
+class _PageRelays:
+    """A snapshot can show a history window different from the recent activity window."""
+
+    def __init__(self):
+        self.batch = RelayBatch({})
+        self.links = {}
+        self.states = {}
+
+    def resolve(self, links):
+        # Recheck changed targets (e.g. a concurrent reassignment). Only exact
+        # matches may share the previous chain and its Mailbox state.
+        missing = {mid: link for mid, link in links.items() if link != self.links.get(mid)}
+        if missing:
+            self.batch.holders.update(self.batch.resolve_many(missing, ()))
+            self.links.update(missing)
+        return self.batch
+
+    def runtime_inputs(self, recent, repository):
+        batch = self.resolve(recent)
+        missing = [holder for mid in recent if (holder := batch.holders[mid][1]) not in self.states]
+        if missing:
+            self.states.update(resident_mailbox.InputProjection(missing, repository).states())
+        return {mid: self.states[holder] for mid in recent
+                if (holder := batch.holders[mid][1]) in self.states}
+
+
 def project_snapshot(facade: Mapping[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
     """Show the facade Conversation like any Resident's: each request followed by the Family's reply.
 
@@ -132,7 +156,8 @@ def project_snapshot(facade: Mapping[str, Any], snapshot: dict[str, Any]) -> dic
         for item in snapshot.get("input_states") or []
         if isinstance(item, Mapping)
     }
-    snapshot["messages"] = project_messages(facade, list(snapshot.get("messages") or []), input_states=states)
+    page = _PageRelays()
+    snapshot["messages"] = _project_messages(facade, list(snapshot.get("messages") or []), states, page)
     # The facade's completed routing receipt is not the worker's outcome.
     # Reuse the already batched relay projection, without a per-message RPC.
     work = {str(message.get("message_id") or ""): message["relay"]["work"]
@@ -143,7 +168,7 @@ def project_snapshot(facade: Mapping[str, Any], snapshot: dict[str, Any]) -> dic
         if item.get("message_id") in work else item
         for item in snapshot.get("input_states") or []
     ]
-    snapshot.update(_project_runtime(facade, snapshot, states))
+    snapshot.update(_project_runtime(facade, snapshot, states, page=page))
     snapshot["family_facade"] = {**facade_configuration(facade), **chat_presentation(facade)}
     return snapshot
 
@@ -168,10 +193,16 @@ def project_messages(
     still waiting for the Router carries ``relay.state == "routing"``.
     """
 
+    return _project_messages(facade, messages, input_states, _PageRelays())
+
+
+def _project_messages(facade, messages, input_states, page):
     facade_id = resident_lineage.resident_id(facade)
-    message_ids = [str(m["message_id"]) for m in messages if isinstance(m, dict) and m.get("message_id")]
+    message_ids = list(dict.fromkeys(str(m["message_id"]) for m in messages
+                                    if isinstance(m, dict) and m.get("role") == "user" and m.get("message_id")))
+    if not message_ids:
+        return _with_member_positions(messages, resident_conversation_stream.get_repository())
     links = relay_ledger.relay_links(facade, message_ids)
-    recoveries = family_recovery.records(facade, message_ids)
     repository = resident_conversation_stream.get_repository()
     states = dict(input_states or {})
     unlinked = [(facade_id, str(message["message_id"])) for message in messages
@@ -183,19 +214,26 @@ def project_messages(
     if unlinked:
         states.update({message_id: value.get("state", "")
                        for (_, message_id), value in state_details.items()})
-    members: dict[str, dict[str, Any]] | None = {} if input_states is not None else None
-    selected = {str(message.get("message_id") or ""): links[str(message["message_id"])]
-                for message in messages if isinstance(message, dict) and message.get("role") == "user"
-                and str(message.get("message_id") or "") in links}
-    review_candidates = [m["message_id"] for m in messages if isinstance(m, dict) and m.get("role") == "user"
-                         and states.get(m.get("message_id")) == "queued" and m["message_id"] not in links
-                         and m["message_id"] not in recoveries and not any(m.get(mark) for mark in INFO_MARKS)]
-    review_views = _pending_review_views(facade, review_candidates)
-    projected = _relay_views(selected, repository, members)
+    recoveries = family_recovery.views(facade, {
+        mid: item for mid, item in family_recovery.records(facade, message_ids).items()
+        if states.get(mid) != "cancelled" or mid in links
+    })
+    selected = {mid: links[mid] for mid in message_ids if mid in links and mid not in recoveries}
+    waiting = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"
+               and (input_states or {}).get(m.get("message_id")) == "queued" and m["message_id"] not in links
+               and m["message_id"] not in recoveries and not any(m.get(mark) for mark in INFO_MARKS)]
+    review_views = _pending_review_views(facade, [m["message_id"] for m in waiting])
+    targets = projected_targets(facade, [m for m in waiting if m["message_id"] not in review_views])
+    page.batch.load_records(rid for rid in targets.values() if rid)
+    projected = _relay_views(selected, repository, page, live=input_states is not None)
     by_worker = {}
     for relay, replies in projected.values():
+        if relay.get("withdrawn") or not replies:
+            continue
+        worker = by_worker.setdefault(relay["resident_id"], {})
         for reply in replies:
-            by_worker.setdefault(relay["resident_id"], {})[reply["message_id"]] = copy.deepcopy(reply)
+            if reply["message_id"] not in worker:
+                worker[reply["message_id"]] = copy.deepcopy(reply)
     _reply_controls(repository, by_worker)
     result: list[Any] = []
     shared_replies: dict[tuple[str, str], dict[str, Any]] = {}
@@ -209,7 +247,7 @@ def project_messages(
             result[-1] = _withdrawn_request(message)
             continue
         if message_id in recoveries:
-            message["relay"] = family_recovery.view(facade, recoveries[message_id])
+            message["relay"] = recoveries[message_id]
             continue
         link = links.get(message_id)
         if not link:
@@ -220,12 +258,12 @@ def project_messages(
             if (input_states or {}).get(message_id) == "queued" and not any(message.get(mark) for mark in INFO_MARKS):
                 if message_id in review_views:
                     message["relay"] = review_views[message_id]
-                elif _unavailable_handoff(facade, message):
+                elif targets[message_id] is None:
                     message["relay"] = {"state": "failed", "error": {"message": "原卡片的发出成员已不可用，未重新路由"}}
-                elif direct := direct_member(facade, message, projection=True):
+                elif direct := targets[message_id]:
                     # Match dispatch's frozen author policy, including Solo and
                     # question ownership, rather than announcing Router work.
-                    message["relay"] = {"state": "delivering", "resident_id": direct, **member_view(direct)}
+                    message["relay"] = {"state": "delivering", "resident_id": direct, **page.batch.member_view(direct)}
                 else:
                     message["relay"] = {"state": ROUTING_STATE}
             continue
@@ -308,7 +346,7 @@ def relayed_rounds(facade: Mapping[str, Any], message_ids: list[str]) -> dict[st
 
     links = relay_ledger.relay_links(facade, message_ids)
     repository = resident_conversation_stream.get_repository()
-    return _relay_views({message_id: links[message_id] for message_id in message_ids if message_id in links}, repository)
+    return _relay_views({mid: links[mid] for mid in message_ids if mid in links}, repository, _PageRelays())
 
 
 ROUTING_PHASE = "family_routing"
@@ -318,7 +356,7 @@ WAITING_PHASE = "family_waiting"
 
 
 def _project_runtime(
-    facade: Mapping[str, Any], snapshot: Mapping[str, Any], input_states: Mapping[str, str],
+    facade: Mapping[str, Any], snapshot: Mapping[str, Any], input_states: Mapping[str, str], *, page=None,
 ) -> dict[str, Any]:
     """The facade's work state: a member running one of its requests, waiting for one, or the Router routing.
 
@@ -332,24 +370,19 @@ def _project_runtime(
     repository = resident_conversation_stream.get_repository()
     waiting: tuple[str, str, str] | None = None
     recent = get_lineage_data_store().family_relays.recent_links(facade["resident_id"], MAX_ACTIVITY_LINKS)
-    batch = RelayBatch(recent)
-    states = resident_mailbox.InputProjection(
-        [holder for _, holder in batch.holders.values()], repository).states()
-    member_states: dict[str, dict[str, Any]] = {}
-    for facade_message_id in recent:
+    page = page or _PageRelays()
+    states = page.runtime_inputs(recent, repository)
+    batch = page.batch
+    active = {batch.holders[mid][1][0] for mid, state in states.items() if state.get("state") in {"queued", "running"}}
+    member_states = repository.states(active) if active else {}
+    for facade_message_id, input_state in states.items():
         _, (member_id, member_message_id) = batch.holders[facade_message_id]
-        if (member_id, member_message_id) not in states:
-            continue
-        input_state = states[(member_id, member_message_id)]
         state = str(input_state.get("state") or "")
         progress_id = str(input_state.get("grouped_into_message_id") or member_message_id)
         if state not in {"queued", "running"}:
             continue
-        try:
-            if member_id not in member_states:
-                member_states[member_id] = repository.current_state(member_id)
-            member_state = member_states[member_id]
-        except KeyError:
+        member_state = member_states.get(member_id)
+        if member_state is None:
             continue
         if state == "running" and member_state.get("active_message_id") == progress_id:
             return {
@@ -359,7 +392,7 @@ def _project_runtime(
                     "work_phase": str(member_state.get("work_phase") or ""),
                     **({"error": str(member_state.get("error") or "")} if member_state.get("work_state") == "finalization_failed" else {}),
                     "active_message_id": facade_message_id,
-                    "family_member": {"resident_id": member_id, **member_view(member_id)},
+                    "family_member": {"resident_id": member_id, **batch.member_view(member_id)},
                 },
                 "activities": [],
             }
@@ -369,7 +402,7 @@ def _project_runtime(
         facade_message_id, member_id, _ = waiting
         return {"state": {
             **base, "work_state": "queued", "work_phase": WAITING_PHASE, "active_message_id": facade_message_id,
-            "family_member": {"resident_id": member_id, **member_view(member_id)},
+            "family_member": {"resident_id": member_id, **batch.member_view(member_id)},
         }, "activities": []}
     queued = [mid for mid, state in input_states.items() if state == "queued"]
     routed = relay_ledger.relay_links(facade, queued) if queued else {}
@@ -400,36 +433,46 @@ def projected_reply(facade: Mapping[str, Any], message_id: str, *, current_membe
     if found is None or (current_member_only and not is_relay_target(facade, found["member_id"])):
         return None
     worker_id = found["worker_id"]
-    relay = {"resident_id": worker_id, "title": member_view(worker_id).get("title", ""),
-             "via": [{"resident_id": item, **member_view(item)} for item in found["via"]]}
-    source = resident_conversation_stream.get_repository().message(facade['resident_id'], found['request_message_id']) or {}
-    channel = source.get('origin', {}).get('channel') if resident_domain_port.is_personal_mobile_message(facade, source) else None
+    batch = RelayBatch({})
+    batch.load_records([worker_id, *found["via"]])
+    relay = {"resident_id": worker_id, **batch.member_view(worker_id),
+             "via": [{"resident_id": item, **batch.member_view(item)} for item in found["via"]]}
+    channel = None
+    if (facade.get("family") or {}).get("personal_ama_id"):
+        source = resident_conversation_stream.get_repository().message(facade["resident_id"], found["request_message_id"]) or {}
+        if resident_domain_port.is_personal_mobile_message(facade, source):
+            channel = source["origin"]["channel"]
     return _facade_reply(resident_lineage.resident_id(facade), found["reply"], relay, found["request_message_id"], channel=channel)
 
 
 def _relay_views(
     links: Mapping[str, Mapping[str, Any]], repository: Any,
-    members: dict[str, dict[str, Any]] | None = None,
+    page: _PageRelays, *, live=False,
 ) -> dict[str, tuple[dict[str, Any], list[dict[str, Any]]]]:
     """Project selected rounds with one batched state/reply read, preserving input order."""
     if not links:
         return {}
-    batch = RelayBatch(links)
+    batch = page.resolve(links)
     rounds = resident_mailbox.InputProjection(
-        [holder for _, holder in batch.holders.values()], repository).rounds(limit=question_projection.MAX_PROJECTED_REPLIES)
+        [batch.holders[mid][1] for mid in links], repository).rounds(limit=question_projection.MAX_PROJECTED_REPLIES)
+    page.states.update({key: row["input_state"] for key, row in rounds.items()})
+    members = {}
+    if live:
+        unfinished = {rid for (rid, _), value in page.states.items()
+                      if value.get("state") in {"queued", "running"}}
+        if unfinished:
+            members = repository.current_projections(unfinished)
+    batch.load_records(str(item["resident_id"]) for link in links.values()
+                       for item in link.get("reassigned_from") or [] if isinstance(item, Mapping) and item.get("resident_id"))
     question_projection.include_replies(rounds, repository)
     # A leaf in this relay graph may itself be a facade awaiting admission,
     # rather than a worker with executable input. Read those ledgers together
     # so outer conversations expose the real wait without replaying routing.
-    queued = {rid for _, (rid, mid) in batch.holders.values()
-              if rounds[(rid, mid)]["input_state"].get("state") == "queued"}
-    waiting_facades = facade_ids({rid: batch.record(rid) for rid in queued})
-    waiting_inputs = {}
-    for _, (rid, mid) in batch.holders.values():
-        if rid in waiting_facades and rounds[(rid, mid)]["input_state"].get("state") == "queued":
-            waiting_inputs.setdefault(rid, set()).add(mid)
-    pending_reviews = {rid: _pending_review_views(batch.record(rid), mids)
-                       for rid, mids in waiting_inputs.items()}
+    queued = [(rid, mid) for (rid, mid), row in rounds.items() if row["input_state"].get("state") == "queued"]
+    waiting_facades = batch.facades(rid for rid, _ in queued)
+    pending_reviews = route_progress_many([
+        (resident_lineage.lineage_id(batch.record(rid)), rid, mid) for rid, mid in queued if rid in waiting_facades
+    ], review=True)
     result = {}
     for message_id, link in links.items():
         via, (member_id, member_message_id) = batch.holders[message_id]
@@ -454,9 +497,9 @@ def _relay_views(
         moved = [str(item.get("resident_id") or "") for item in link.get("reassigned_from") or [] if isinstance(item, Mapping)]
         if moved:
             relay["reassigned_from"] = [{"resident_id": item, **batch.member_view(item)} for item in moved if item]
-        if members is not None and state in {"queued", "running"}:
+        if live and state in {"queued", "running"}:
             relay.update(input_progress(repository, member_id, group_id or member_message_id, state, members))
-        if review_view := pending_reviews.get(member_id, {}).get(member_message_id):
+        if review_view := pending_reviews.get((member_id, member_message_id)):
             # Controls refer to the request on its holding facade.
             relay.update({key: value for key, value in review_view.items() if key != "resident_id"})
         result[message_id] = relay, round_["replies"]
@@ -477,7 +520,7 @@ def _reply_controls(repository, by_worker):
                 if isinstance(part, dict) and part.get("type") == "async_questions":
                     questions.setdefault((worker, mid), []).append(part)
     if selections:
-        submitted = repository.messages.stored_messages_many(list(selections))
+        submitted = repository.messages.stored_message_keys(list(selections))
         for key, cards in selections.items():
             for card in cards:
                 card["submitted"] = key in submitted
@@ -497,7 +540,8 @@ def _facade_reply(
     request_message_id: str,
     *, channel: Mapping[str, str] | None = None, controls_ready=False,
 ) -> dict[str, Any]:
-    projected = copy.deepcopy(dict(reply))
+    # The batched path owns one detached copy per worker/message, consumed once.
+    projected = dict(reply) if controls_ready else copy.deepcopy(dict(reply))
     if not controls_ready:
         _reply_controls(resident_conversation_stream.get_repository(), {
             relay["resident_id"]: {reply["message_id"]: projected},

@@ -416,3 +416,98 @@ def test_keyword_candidates_rank_authorized_body_hits_without_opening_library(mo
         assert matches["summary"] == {"visible_count": 3}
         assert [row["id"] for row in matches["papers"]] == [row["id"] for row in result["papers"]]
     assert all("_paper_keyword_text" not in r and "_paper_keyword_source" not in r for r in result["papers"])
+
+
+def test_ccf_registration_query_cost_and_visibility_through_resource_rpc(resource_connection, monkeypatch):
+    """Compare full discovery and CCF over the same RPC, including an ACL change on a cache hit."""
+    from management_portal.features.paper import ccf
+    from management_portal.resources import access
+    from management_portal.society_service import business_fact_views
+    from management_portal.workbench.integration.resource_index_backend import ResourceIndexService
+
+    service, client = resource_connection
+    store = IndexStore()
+    service._index_provider = ResourceIndexService(store=store, adapters=[], start_worker=False)
+    records = [
+        resource_record(resource_id=f"paper_{i:012x}", resource_type="paper", title=f"Unrelated {i}",
+                        adapter="paper", summary="Abstract " + "x" * 1024, attributes={"tags": ["unused"]})
+        for i in range(601)
+    ]
+    ids = [row["resource_id"] for row in records]
+    records[0]["title"] = "A title"
+    records[1]["title"] = "B title"
+    for row in records[:2]:
+        row["attributes"]["identifiers"] = {"doi": "https://doi.org/10.test/d"}
+    records[2]["title"] = "Exact match"
+    records[3]["title"] = "Long " + "题" * 40 + " plus"
+    records[4]["title"] = "Deleted"
+    store.apply(ChangeSet(adapter="paper", upserts=tuple(records)))
+    monkeypatch.setattr(business_fact_views, "deleted_resource_keys", lambda keys: {("paper", ids[4])})
+    calls = []
+    visible = {"alice": set(ids) - {ids[0]}, "bob": {ids[0]}}
+    def permitted(self, candidates, *, actor):
+        calls.append((actor, set(candidates)))
+        return visible[actor].intersection(candidates)
+    monkeypatch.setattr(access.ResourceAccessPolicy, "readable_ids", permitted)
+    responses = []
+    def query(**kwargs):
+        result = client.query(**kwargs)
+        responses.append(result)
+        return result
+    monkeypatch.setattr(paper_search, "get_resource_service", lambda: mock.Mock(query=query))
+    old = paper_search.resource_index_papers(actor="alice")
+    assert len(old) == 599
+    assert [row["id"] for row in old if row.get("identifiers")] == [ids[1]]
+    baseline = len(json.dumps(responses.pop(), ensure_ascii=False).encode())
+    calls.clear()
+    cached = {"papers": [
+        {"title": "Missing"}, {"title": "Exact match", "doi": "10.test/d"},
+        {"title": "Deleted"}, {"title": "Long" + "题" * 40}, {"title": "Exact match"},
+    ]}
+    monkeypatch.setattr(ccf, "ccf_papers_cache", lambda params: cached)
+    monkeypatch.setattr(ccf, "_read_ccf_enrichment", lambda item: {})
+    def registered(actor):
+        return [item["registered_paper_id"] for item in ccf.ccf_papers(actor=actor)["papers"]]
+
+    assert registered("alice") == [ids[1], ids[3], ids[2], "", ""]
+    assert calls == [("alice", set(ids[:4]))]
+    assert responses == [{"registrations": ["", ids[1], "", ids[3], ids[2]]}]
+    compact = len(json.dumps(responses[0], ensure_ascii=False).encode())
+    print(f"CCF resource response {baseline} -> {compact} bytes, {len(old)} rows -> 0, checked {len(calls[0][1])} IDs")
+    assert registered("bob") == [ids[0], "", "", "", ""]
+    visible["alice"].remove(ids[1])
+    assert registered("alice") == [ids[2], ids[3], ids[2], "", ""]
+    assert all("registered" not in row and "registered_paper_id" not in row for row in cached["papers"])
+    assert paper_search.resource_index_registrations([], actor="alice") == []
+    assert len(responses) == 3
+
+
+
+def test_ccf_matches_manifest_identity_across_title_changes_without_publishing_keys(tmp_path, monkeypatch):
+    """保留登记时的 DOI 和 DBLP 身份，仅可见的对应论文 ID 离开匹配入口。"""
+    from management_portal.features.paper import resource_index, store as paper_store
+    from management_portal.resources.access import ResourceAccessPolicy
+    from management_portal.resources.contracts import INDEX_ONLY_FIELDS
+
+    rid = "paper_000000000fa1"
+    manifest = {"paper_id": rid, "title": "A corrected title", "year": "2026",
+                "identifiers": {"doi": "https://doi.org/10.test/ABC", "dblp": "conf/ex/a",
+                                "dblp_url": "https://dblp.org/rec/conf/ex/a", "other": "private"}}
+    paper = paper_store.PAPER_STORE.manifest_to_paper(manifest, tmp_path)
+    record = resource_index.PaperManifestAdapter()._record_for_paper(paper_store._paper_public(paper))
+    assert set(record["_paper_identifiers"]) == {"doi", "dblp", "dblp_url"}
+    store = IndexStore()
+    store.apply(ChangeSet(adapter="paper", upserts=(record,)))
+    monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", lambda self, ids, *, actor: set(ids))
+    monkeypatch.setattr("management_portal.permission_system.paper_catalog_access",
+                        lambda actor, prev: {"cursor": "stable", "reset": False, "ids": [], "more": False})
+    def query(**params):
+        return store.query(actor="alice", resource_types=["paper"], **params)
+    keys = [{"title": "Title as submitted", "doi": "10.test/abc"}, {"dblp_key": "conf/ex/a"},
+            {"dblp_url": manifest["identifiers"]["dblp_url"]}, {"doi": "private"}]
+    assert query(paper_rows={"registration_keys": keys}) == {"registrations": [rid, rid, rid, ""]}
+    for rows in (query(include_attributes=True)["resources"], query(paper_rows={"ids": [rid]})["resources"],
+                 query(paper_rows={"catalog_changes": True})["upserts"]):
+        public = next(row for row in rows if row["resource_id"] == rid)
+        assert not set(INDEX_ONLY_FIELDS).intersection(public)
+        assert "identifiers" not in public["attributes"]

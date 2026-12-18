@@ -30,11 +30,21 @@ def read_policy(c, facade_id, actor):
             'solo_member_id': row['solo_member_id']} if row else {'muted_member_ids': [], 'solo_member_id': ''}
 
 
+def read_snapshots(c, facade_id, message_ids):
+    """Only admission policies of the requested inputs, without freezing new ones."""
+    rows = c.execute("""
+        SELECT message_id, muted_member_ids, solo_member_id FROM family_chat_inputs
+        WHERE facade_id=%s AND message_id=ANY(%s)
+    """, (facade_id, message_ids)).fetchall()
+    policies = {mid: {"muted_member_ids": [], "solo_member_id": ""} for mid in message_ids}
+    for row in rows:
+        policies[row["message_id"]] = {"muted_member_ids": list(row["muted_member_ids"]),
+                                       "solo_member_id": row["solo_member_id"]}
+    return policies
+
+
 def read_snapshot(c, facade_id, message_id):
-    """Read an admitted routing policy without creating a snapshot."""
-    row = c.execute('SELECT muted_member_ids,solo_member_id FROM family_chat_inputs WHERE facade_id=%s AND message_id=%s',
-                    (facade_id, message_id)).fetchone()
-    return {'muted_member_ids': list(row['muted_member_ids']), 'solo_member_id': row['solo_member_id']} if row else {'muted_member_ids': [], 'solo_member_id': ''}
+    return read_snapshots(c, facade_id, [message_id])[message_id]
 
 
 def solo_hop(c, facade_id, target):

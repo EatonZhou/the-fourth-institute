@@ -164,15 +164,30 @@ class RelayRepository:
                 """, (facade_id, messages, messages)).fetchall()
         return {row["message_id"]: located_record(row["value"]) for row in rows}
 
+    def incoming_inputs(self, resident, message_ids):
+        """Candidates for a relayed quote. An incoming edge alone cannot authorize one."""
+        if not message_ids:
+            return set()
+        with self.database.read() as c:
+            rows = c.execute("""
+                SELECT value->>'message_id' AS input_id FROM family_relay_entries
+                WHERE section='links' AND expires_at>now() AND value->>'resident_id'=%s
+                  AND value->>'message_id'=ANY(%s)
+            """, (resident, message_ids)).fetchall()
+        return {row["input_id"] for row in rows}
+
     def links_for(self, requests):
         pairs = [(resident, mid) for resident, mids in requests.items() for mid in mids]
         if not pairs:
             return {}
         with self.database.read() as c:
             rows = c.execute(
-                """SELECT resident_id,message_id,value FROM family_relay_entries
-                JOIN unnest(%s::text[],%s::text[]) wanted(resident_id,message_id) USING(resident_id,message_id)
-                WHERE section='links' AND expires_at>now()""",
+                """SELECT relay.resident_id, relay.message_id, relay.value
+                FROM unnest(%s::text[],%s::text[]) wanted(resident_id,message_id)
+                JOIN lineage_nodes n ON n.node_id=wanted.resident_id
+                JOIN family_relay_entries relay ON relay.lineage_id=n.lineage_id
+                  AND relay.resident_id=wanted.resident_id AND relay.message_id=wanted.message_id
+                WHERE relay.section='links' AND relay.expires_at>now()""",
                 tuple(map(list, zip(*pairs))),
             ).fetchall()
         result = {}
