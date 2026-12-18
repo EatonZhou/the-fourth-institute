@@ -4,6 +4,7 @@ from . import execution_client, followup_handlers, project_domain, resource_clie
 from .domain_ports import (
     bind_domain_ports,
     family_relay_port,
+    relay_reconciliation_port,
     family_template_port,
     followup_port,
     graph_retirement_port,
@@ -19,11 +20,14 @@ from .templates import familize
 
 
 def configure_default_domain_ports() -> None:
+    from . import relay_domain
+
     program_dispatch_port.bind(lineage_domain)
     graph_retirement_port.bind(retirement)
     followup_port.bind(followup_handlers)
     resident_delivery_port.bind(delivery_work)
     family_relay_port.bind(facade)
+    relay_reconciliation_port.bind(relay_domain)
     family_template_port.bind(familize)
     bind_domain_ports(
         resource=resource_client,

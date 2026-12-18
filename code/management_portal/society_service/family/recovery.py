@@ -18,6 +18,7 @@ from . import relay_ledger, relay_marks, reply_lookup, roster
 from .message_facts import INFO_MARKS
 from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
 from .. import invariant_locks
+from ..domain_ports import relay_reconciliation_port
 from ..state_store import get_lineage_data_store
 
 
@@ -361,8 +362,7 @@ def routing_failed(event, error: str, *, node_id: str = "", error_code: str = ""
     repository = resident_conversation_stream.get_repository()
     pending = relay_ledger.pending_relay_copy(facade, request_id)
     if pending and pending.get("initiated_by") and _state(repository, facade_id, request_id)["state"] == "queued":
-        from .. import relay_domain
-        relay_domain.reconcile_relay(facade_id, request_id, pending["member_id"], pending["initiated_by"])
+        relay_reconciliation_port.reconcile_relay(facade_id, request_id, pending["member_id"], pending["initiated_by"])
         return
     with resident_record_domain.state_lock(facade_id):
         entries = get_lineage_data_store().family_relays.recoveries_for(facade_id, [request_id])
