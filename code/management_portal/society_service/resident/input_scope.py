@@ -38,6 +38,15 @@ def get(resident_id: str, message_id: str) -> dict:
     return {"actor": row["actor"], "profile": located_record(row["descriptor"])} if row else {}
 
 
+def scoped_ids(resident_id: str, message_ids: list[str]) -> set[str]:
+    with _database().read() as connection:
+        rows = connection.execute(
+            "SELECT message_id FROM input_scopes WHERE resident_id = %s AND message_id = ANY(%s)",
+            (resident_id, message_ids),
+        )
+        return {row["message_id"] for row in rows.fetchall()}
+
+
 def contains_any(resident_id: str, message_ids: list[str]) -> bool:
     """Whether any selected message belongs to an isolated input."""
     with _database().read() as connection:

@@ -160,10 +160,14 @@ def check_compatible(resident_id: str, members: list[Mapping[str, Any]]) -> None
 
 def combine(resident_id, queue, ids, organizer, now):
     """Build a replacement without changing the queue until compatibility is known."""
-    from .message_contract import message_identity
-
     members = expand(queue, ids)
     check_compatible(resident_id, members)
+    return _build_group(members, organizer, now)
+
+
+def _build_group(members, organizer, now):
+    from .message_contract import message_identity
+
     messages = {member["user_message_id"]: member.get("input_message") or {} for member in members}
     group = group_message(message_identity(), members, organizer, now)
     return group_item(group, members, assembled_prompt(members, messages), organizer=organizer)
@@ -178,29 +182,36 @@ def accept_group(resident_id, item, superseded):
                                    error={"code": SPLIT_REASON, "message": f"已并入 {item['user_message_id']}"})
 
 
-def merge_new_tail(resident_id, queue, now):
-    """Join adjacent requests only. Never assume a sender may act for another."""
+def merge_waiting(resident_id, queue, now):
+    """Combine waiting requests across senders without borrowing a sender's authority."""
     from management_common.async_questions import ANSWER_PART
+    from . import input_scope
 
-    if len(queue) < 2:
-        return
-    tail, incoming = queue[-2:]
-    actor = incoming["actor"]
-    if (tail.get("actor") != actor or tail.get("injection_failed") or tail.get("retry_of_execution_id")
-            or any((tail.get(k) or None) != (incoming.get(k) or None)
-                   for k in ("runtime_context", "additional_skills", "prompt_cwd"))):
-        return
-    for member in tail.get("mailbox_members") or [tail]:
+    def eligible(member):
         parts = (member.get("input_message") or {}).get("content_parts") or []
-        if member.get("actor") != actor or any(part.get("type") == ANSWER_PART for part in parts):
-            return
-    previous = tail["user_message_id"]
-    try:
-        item = combine(resident_id, [tail, incoming], [previous, incoming["user_message_id"]], actor, now)
-    except MailboxConflict:
+        return not (member.get("execution_id") or resident_execution_work.is_compact(member)
+                    or any(part.get("type") == ANSWER_PART for part in parts))
+
+    candidates = {
+        index: item.get("mailbox_members") or [item]
+        for index, item in enumerate(queue)
+        if not item.get("retry_of_execution_id") and not item.get("execution_id")
+    }
+    ids = [m["user_message_id"] for batch in candidates.values() for m in batch]
+    scoped = input_scope.scoped_ids(resident_id, ids)
+    selected = [i for i, batch in candidates.items()
+                if all(m["user_message_id"] not in scoped and eligible(m) for m in batch)]
+    if len(selected) < 2:
         return
-    accept_group(resident_id, item, [previous] if is_group_item(tail) else [])
-    queue[-2:] = [item]
+    items = [queue[i] for i in selected]
+    members = expand(items, [item["user_message_id"] for item in items])
+    actors = senders(members)
+    organizer = actors[0] if len(actors) == 1 else resident_id
+    group = _build_group(members, organizer, now)
+    accept_group(resident_id, group, [item["user_message_id"] for item in items if is_group_item(item)])
+    queue[selected[0]] = group
+    for index in reversed(selected[1:]):
+        del queue[index]
 
 
 def group_message(group_id: str, members: list[Mapping[str, Any]], organizer: str, timestamp: str) -> dict[str, Any]:

@@ -1310,7 +1310,7 @@ def _enqueue(
             lambda: lineage_message_events.wake_watchers(record, str(user_item.get("message_id") or ""))
         )
     job = running
-    merge_tail = False
+    merge_waiting = False
     if starts_job:
         job = {
             **queue_item,
@@ -1328,12 +1328,12 @@ def _enqueue(
             resident_input_queue_domain.stage_injection(job, queue_item, request.actor_id)
         else:
             job["queue"] = [*resident_execution_work.normalized_queue(job), queue_item]
-            merge_tail = automatic and runtime_settings.get("auto_merge") and len(job["queue"]) > 1
+            merge_waiting = automatic and runtime_settings.get("auto_merge") and len(job["queue"]) > 1
         job["updated_at"] = now
     with _input_commit(request) as connection:
-        if merge_tail:
+        if merge_waiting:
             from . import mailbox
-            mailbox.merge_new_tail(request.resident_id, job["queue"], now)
+            mailbox.merge_waiting(request.resident_id, job["queue"], now)
         if prepared.deferred_delivery:
             resident_execution_work.admit(connection, record, job, user_item, waiting=queue_item if append_only else None)
         else:

@@ -83,7 +83,7 @@ def test_automatic_queue_closed_intake_and_split(input_delivery):
     assert [item["user_message_id"] for item in resident_execution_work.read(input_delivery)["queue"]] == ids
 
 
-def test_auto_queue_unsupported_injection_and_other_sender_stay_separate(input_delivery, monkeypatch):
+def test_auto_queue_unsupported_injection_merges_other_sender(input_delivery, monkeypatch):
     from management_portal.society_service.resident import execution_provider
     from types import SimpleNamespace
 
@@ -98,7 +98,9 @@ def test_auto_queue_unsupported_injection_and_other_sender_stay_separate(input_d
     fresh = send(input_delivery, "f")["message_id"]
     job = resident_execution_work.read(input_delivery)
     assert not job.get("send_now_inputs")
-    assert [item["user_message_id"] for item in job["queue"]] == [previous, fresh]
+    group, = job["queue"]
+    assert group["actor"] == input_delivery["resident_id"]
+    assert [item["user_message_id"] for item in group["mailbox_members"]] == [previous, fresh]
 
 
 @pytest.mark.parametrize("response", ["refused", "delivered"])

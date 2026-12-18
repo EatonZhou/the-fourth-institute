@@ -44451,9 +44451,9 @@
     "en": "Auto-merge",
     "zh-CN": "自动合并"
   },
-  "普通新消息排队时，若能与队尾消息合并，就一起处理。": {
-    "en": "Combine new regular messages with the last message in the queue when compatible.",
-    "zh-CN": "普通新消息排队时，若能与队尾消息合并，就一起处理。"
+  "新消息排队时，自动合并所有可一起处理的等待消息，包括不同用户和 HATG 的消息。": {
+    "en": "When a message is queued, merge all eligible waiting messages, including messages from different users and HATG.",
+    "zh-CN": "新消息排队时，自动合并所有可一起处理的等待消息，包括不同用户和 HATG 的消息。"
   },
   "自动 Inject": {
     "en": "Auto-inject",

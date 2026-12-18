@@ -533,3 +533,19 @@ def test_merge_all_does_not_skip_incompatible_hidden_items(team):
     })
     assert result.error["code"] == "instruction.conflict"
     assert [entry["user_message_id"] for entry in _waiting(resident_id)] == [a, b, hidden]
+
+
+def test_auto_merge_hatg_delivery_includes_existing_mixed_queue(team):
+    rid, (head, a, b, c) = _queue(team, actors=[ACTOR, team.source["resident_id"], ACTOR, ACTOR])
+    changed = instruction(team, "UpdateResidentSettings", {"resident_id": rid, "changes": {"auto_merge": True}})
+    assert changed.status == "committed", changed.error
+    delivered = instruction(team, "DeliverMessage", {
+        "resident_id": rid, "message": {"content_parts": [{"type": "text", "text": "HATG 请求"}]},
+    }, actor=team.source["resident_id"])
+    assert delivered.status == "committed", delivered.error
+    job = resident_execution_work.read(resident_record_domain.find_resident(rid))
+    assert job["user_message_id"] == head
+    group, = job["queue"]
+    assert group["actor"] == rid
+    assert [m["user_message_id"] for m in group["mailbox_members"]] == [a, b, c, delivered.result["message_id"]]
+    assert "HATG 请求" in group["message"]

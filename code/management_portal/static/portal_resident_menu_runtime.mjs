@@ -187,7 +187,7 @@ export default (() => {
       }
       if (showMessages) {
         heading("消息处理");
-        switchRow("auto_merge", "自动合并", "普通新消息排队时，若能与队尾消息合并，就一起处理。", "menuAutoMerge", true);
+        switchRow("auto_merge", "自动合并", "新消息排队时，自动合并所有可一起处理的等待消息，包括不同用户和 HATG 的消息。", "menuAutoMerge", true);
         switchRow("auto_inject", "自动 Inject", "工作进行中，尝试将普通新消息送入当前轮。无法注入时仍会排队。", "menuAutoInject", true);
       }
       if (!showQuota) return;
