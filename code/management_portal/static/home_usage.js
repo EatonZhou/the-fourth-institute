@@ -11,7 +11,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHomeUsage is missing: ${missing.join(", ")}`);
     const {
-      currentPortalUsername, esc, formatDateTime,
+      currentPortalUsername, esc, formatDateTime, isUsageVisible = () => true,
     } = dependencies;
 
     const AGENT_STATUS_CACHE_HITS_KEY = window.PortalCompatibility.identifier("usage_cached_input");
@@ -362,6 +362,11 @@
     function acceptUsageSnapshot(data) {
       const version = data?.snapshot_version;
       if (!Number.isSafeInteger(version) || version < 0) throw new Error("Invalid usage snapshot version");
+      if (data.not_modified) {
+        if (!hasUsageSnapshot(usageData) || version !== usageData.snapshot_version ||
+            data.actor !== currentPortalUsername() || data.actor !== usageData.actor) return;
+        data = {...usageData, refresh_error: "", ...data};
+      }
       if (!hasUsageSnapshot(data) && hasUsageSnapshot(usageData)) {
         usageData = {...usageData, refreshing: data.refreshing === true};
         usageError = data.refresh_error || (data.status === "error" ? "Usage unavailable." : "");
@@ -374,7 +379,8 @@
       const hadError = Boolean(usageError);
       usageData = data;
       usageError = "";
-      const signature = JSON.stringify(data);
+      const signature = JSON.stringify([version, data.status, data.refresh_error, data.refreshing,
+        data.manual_refresh_skipped, data.manual_refresh_retry_after_seconds]);
       if (hadError || signature !== usageRenderedSignature) {
         usageRenderedSignature = signature;
         renderUsageAttribution();
@@ -387,10 +393,27 @@
 
     function ensureUsageRefresh() {
       if (usageRefresh) return usageRefresh;
+      let supportsVersion = true;
       usageRefresh = window.PortalRefreshCoordinator.create({
         key: () => `home-token-usage:${currentPortalUsername() || "anonymous"}`,
         ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "usage"),
-        fetch: ({force = false, signal} = {}) => window.PortalInstructionClient.execute("GetAgentUsageSummary", { refresh: force }, { signal }),
+        shouldRefresh: isUsageVisible,
+        fetch: async ({force = false, signal} = {}) => {
+          const read = args => window.PortalInstructionClient.execute("GetAgentUsageSummary", args, {signal});
+          if (supportsVersion && hasUsageSnapshot(usageData) && usageData.actor === currentPortalUsername()
+              && usageData.snapshot_version > 0) {
+            try {
+              return await read({refresh: force, known_snapshot_version: usageData.snapshot_version});
+            } catch (error) {
+              // During a rolling update the web worker may still have the previous catalog.
+              const unknown = error?.details?.unknown_arguments;
+              if (signal?.aborted || error?.code !== "instruction.invalid_arguments"
+                  || unknown?.length !== 1 || unknown[0] !== "known_snapshot_version") throw error;
+              supportsVersion = false;
+            }
+          }
+          return read({refresh: force});
+        },
         apply: acceptUsageSnapshot,
         onError: error => {
           usageError = error?.message || String(error);
@@ -414,7 +437,7 @@
       }
     }
 
-    function connectUsageAttribution({context, signal}) {
+    function connectUsageAttribution({root, context, signal}) {
       context.currentUserReady.catch(() => {}).then(() => {
         if (!signal.aborted) {
           try {
@@ -431,14 +454,30 @@
           ) === "1";
           renderUsageAttribution();
           const actor = currentPortalUsername();
-          void storedUsageSnapshot(actor).then(snapshot => {
+          // Give IndexedDB a chance to supply the version before the first
+          // request. A blocked database must not hold up the network read.
+          let active = false;
+          const syncVisibility = () => {
+            const visible = isUsageVisible();
+            if (signal.aborted || currentPortalUsername() !== actor || active === visible) return;
+            active = visible;
+            if (visible) void loadUsageAttribution();
+            else usageRefresh?.stop();
+          };
+          const ready = storedUsageSnapshot(actor).then(snapshot => {
             if (signal.aborted || currentPortalUsername() !== actor || hasUsageSnapshot(usageData)
-              || !hasUsageSnapshot(snapshot) || !Number.isSafeInteger(snapshot.snapshot_version)) return;
+              || !hasUsageSnapshot(snapshot) || snapshot.actor !== actor || !Number.isSafeInteger(snapshot.snapshot_version)) return;
             usageData = {...snapshot, refreshing: usageRequestPending || usageData?.refreshing === true};
             renderUsageAttribution();
             updateUsageRefreshButton();
           });
-          loadUsageAttribution();
+          const deadline = window.setTimeout(syncVisibility, 400);
+          ready.then(() => { window.clearTimeout(deadline); syncVisibility(); });
+          signal.addEventListener("abort", () => window.clearTimeout(deadline), {once: true});
+          for (const host of [root, document.querySelector('[data-home-component="agent-status"]')]) {
+            host?.addEventListener("portal:home-panel-lifecycle", syncVisibility, {signal});
+          }
+          document.addEventListener("visibilitychange", syncVisibility, {signal});
         }
       });
       return () => {

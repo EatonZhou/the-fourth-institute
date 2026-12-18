@@ -8,10 +8,11 @@ import logging
 import re
 import json
 import tempfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 import threading
 import time
-from contextlib import asynccontextmanager, suppress
+from contextlib import aclosing, asynccontextmanager, suppress
 from email.message import Message
 from functools import partial, wraps
 from pathlib import Path
@@ -278,6 +279,28 @@ def _sse(event: str, payload: dict, *, event_id: str = "") -> bytes:
     return f"{identity}event: {event}\ndata: {encoded}\n\n".encode("utf-8")
 
 
+async def _gzip_events(events: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    # Each event must be decodable immediately. Reset the dictionary at
+    # event boundaries so later messages cannot reference earlier content.
+    encoder = zlib.compressobj(level=3, wbits=16 + zlib.MAX_WBITS)
+
+    def frame(data: bytes) -> bytes:
+        return encoder.compress(data) + encoder.flush(zlib.Z_FULL_FLUSH)
+
+    async with aclosing(events):
+        async for data in events:
+            yield frame(data) if len(data) < 65536 else await asyncio.to_thread(frame, data)
+    yield encoder.flush()
+
+
+def _event_response(request: Request, events: AsyncIterator[bytes]) -> StreamingResponse:
+    headers = {"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no", "Vary": "Accept-Encoding"}
+    if http_responses._accepts_gzip(request):
+        events = _gzip_events(events)
+        headers["Content-Encoding"] = "gzip"
+    return StreamingResponse(events, media_type="text/event-stream", headers=headers)
+
+
 async def portal_events(request: Request):
     handler = _http_request(request)
     try:
@@ -390,14 +413,7 @@ async def portal_events(request: Request):
                 await drain_wait
             subscription.close()
 
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    return _event_response(request, events())
 
 
 def _instruction_principal(request: Request) -> tuple[str, str]:
@@ -488,14 +504,23 @@ async def tools_api(request: Request, caller: str, entry: str):
     return JSONResponse(result, status_code=status)
 
 
-def _instruction_response(result, status: int) -> JSONResponse:
+def _instruction_response(request: Request, result, status: int) -> Response:
     if status == 404:
         # All instructions share the same HTTP path. Identify the operation
         # without recording request arguments or private error details.
         logging.getLogger("uvicorn.error").info(
             "HATG HTTP 404 instruction=%s instruction_id=%s", result.instruction, result.instruction_id,
         )
-    return JSONResponse(result.to_payload(), status_code=status)
+    response = JSONResponse(result.to_payload(), status_code=status)
+    if status != 200:
+        return response
+    response.headers["Vary"] = "Accept-Encoding"
+    encoded, encoding = http_responses._encode_response_payload(request, response.body, response.media_type)
+    if encoding and len(encoded) < len(response.body):
+        return Response(encoded, media_type=response.media_type, headers={
+            "Content-Encoding": encoding, "Vary": "Accept-Encoding",
+        })
+    return response
 
 
 @_authenticated_api("需要登录，或使用有效的 User / Resident 凭证", same_origin=True, details={"guide": "/guide/agent.md"})
@@ -525,7 +550,7 @@ async def instruction_execute(request: Request, caller: str, entry: str):
         )
     except InstructionError as exc:
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
-        return _instruction_response(failed_result(new_instruction_id("entry"), name, exc),
+        return _instruction_response(request, failed_result(new_instruction_id("entry"), name, exc),
                                      ERROR_STATUS.get(exc.code, 400))
     except Exception as exc:  # noqa: BLE001 - malformed JSON or call
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
@@ -538,10 +563,13 @@ async def instruction_execute(request: Request, caller: str, entry: str):
         def execute():
             from management_portal.hatg.page_admission import bind
             with bind(admission):
-                return routing.execute(call, context, scope=scope)
+                result = routing.execute(call, context, scope=scope)
+            # Serialize and compress large replies off the ASGI event loop.
+            status = 200 if result.status == "committed" else ERROR_STATUS.get(str((result.error or {}).get("code")), 500)
+            return _instruction_response(request, result, status)
 
         try:
-            result = await loop.run_in_executor(executor, execute)
+            return await loop.run_in_executor(executor, execute)
         except asyncio.CancelledError:
             # Stopping the HTTP wait cannot cancel the owner's instruction (or
             # even its executor thread).  A shutdown must not turn that unknown
@@ -557,8 +585,6 @@ async def instruction_execute(request: Request, caller: str, entry: str):
                 failed_result(new_instruction_id("entry"), call.instruction, error).to_payload(),
                 status_code=503,
             )
-        status = 200 if result.status == "committed" else ERROR_STATUS.get(str((result.error or {}).get("code")), 500)
-        return _instruction_response(result, status)
 
     async def events() -> AsyncIterator[bytes]:
         from ..hatg.socket_rpc import StreamCancellation
@@ -620,11 +646,7 @@ async def instruction_execute(request: Request, caller: str, entry: str):
             cancellation.cancel()
             worker.cancel()
 
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
-    )
+    return _event_response(request, events())
 
 
 @_authenticated_api("需要登录", same_origin=True)

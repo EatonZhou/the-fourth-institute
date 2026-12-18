@@ -57,6 +57,7 @@ const {
   connectUsageAttribution,
 } = window.PortalHomeUsage.createUsage({
   currentPortalUsername: () => portalUsername, esc, formatDateTime,
+  isUsageVisible: () => !document.hidden && homeController.isComponentVisible("usage-attribution"),
 });
 
 const {

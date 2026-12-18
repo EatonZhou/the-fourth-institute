@@ -114,6 +114,19 @@ def account_residents(inv):
         raise InstructionError("instruction.owner_unavailable", "账户状态暂不可用") from exc
 
 
+def agent_usage_summary(inv):
+    snapshot = agent_status_backend.get_token_usage_summary(inv.caller, force_refresh=inv.argument("refresh", False))
+    version = snapshot.get("snapshot_version")
+    # The same version can still report a refresh in progress, failure or cooldown.
+    if version and version == inv.argument("known_snapshot_version") and snapshot.get("windows"):
+        status = {key: snapshot[key] for key in (
+            "actor", "snapshot_version", "status", "refreshing", "refresh_error", "cache_ttl_seconds",
+            "manual_refresh_skipped", "manual_refresh_retry_after_seconds",
+        ) if key in snapshot}
+        return {**status, "not_modified": True}
+    return snapshot
+
+
 def chat_projection(inv):
     return resident_chat_projection.project_session(
         web_clients.resident_api.get_resident_session_projection(inv.argument("resident_id"), inv.caller), inv.caller)
@@ -129,7 +142,7 @@ HANDLERS.update({
     "GetPrincipalBackpack": lambda inv: _backpack().detail(inv.caller, inv.argument("principal")),
     "GetAgentStatusSummary": lambda inv: web_read_caches._cached_agent_status_summary(inv.caller),
     "RefreshAgentStatusSummary": lambda inv: agent_status_backend.get_agent_status_summary(inv.caller, force_refresh=True),
-    "GetAgentUsageSummary": lambda inv: agent_status_backend.get_token_usage_summary(inv.caller, force_refresh=inv.argument("refresh", False)),
+    "GetAgentUsageSummary": agent_usage_summary,
     "GetActiveAgentOverview": lambda inv: web_read_caches._cached_active_agents(inv.caller),
     "GetScheduledTriggerOverview": lambda inv: web_read_caches._cached_scheduled_triggered_status(inv.caller, fresh=inv.argument("fresh", False), refresh=inv.argument("refresh", False)),
     "GetAccountResidentOverview": account_residents,

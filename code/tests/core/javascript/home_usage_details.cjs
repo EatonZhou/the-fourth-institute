@@ -28,14 +28,32 @@ async function exercise(anonymousOnly = false) {
   const snapshot = {snapshot_version: 1, updated_at: 'fixture', windows: variant(1).windows,
     filters: {backends: ['codex'], accounts: [{provider: 'codex', account_id: 'fixture'}]}, variants: variants(1),
     scopes: [{provider: 'codex', account_id: 'fixture', variants: variants(3)}]};
-  let reads = 0;
+  let reads = 0, stops = 0, visible = true, fetchUsage;
+  // Exercise both a cold page and an existing local snapshot.
+  const cached = anonymousOnly;
+  if (cached) {
+    w.indexedDB = {open() {
+      const request = {result: {close() {}, transaction() {
+        const transaction = {objectStore: () => ({put: () => ({}), get: () => ({result: {...snapshot, actor: 'fixture'}})})};
+        queueMicrotask(() => transaction.oncomplete());
+        return transaction;
+      }}};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }};
+  }
   const tag = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
   Object.assign(w, {
     PortalInstructionClient: {execute: async (name, args) => {
       assert.equal(name, 'GetAgentUsageSummary');
       assert.equal(args.refresh, false);
       reads++;
-      return snapshot;
+      if (cached || reads > 1) {
+        assert.equal(args.known_snapshot_version, 1);
+        return {actor: 'fixture', snapshot_version: 1, not_modified: true, refreshing: false};
+      }
+      assert.equal(args.known_snapshot_version, undefined);
+      return {...snapshot, actor: 'fixture'};
     }},
     PortalCompatibility: {identifier: x => x},
     PortalI18n: {t: String, html: tag, text: tag},
@@ -44,14 +62,17 @@ async function exercise(anonymousOnly = false) {
       assert.equal(topic, 'home_status');
       assert.equal(target(), 'usage');
       return {};
-    }, create: options => ({start() {}, destroy() {}, refresh: async () => options.apply(await options.fetch())})},
+    }, create: options => {
+      fetchUsage = options.fetch;
+      return {start() {}, stop() {stops++}, destroy() {}, refresh: async args => options.apply(await options.fetch({...args, signal: controller.signal}))};
+    }},
   });
   w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/home_usage.js'), 'utf8'));
   const owner = w.PortalHomeUsage.createUsage({currentPortalUsername: () => 'fixture', formatDateTime: String,
     esc: text => String(text ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-    homeApi: {}});
+    isUsageVisible: () => visible, homeApi: {}});
   const controller = new w.AbortController();
-  const dispose = owner.connectUsageAttribution({context: {currentUserReady: Promise.resolve()}, signal: controller.signal});
+  const dispose = owner.connectUsageAttribution({root: panel, context: {currentUserReady: Promise.resolve()}, signal: controller.signal});
   try {
     for (let i = 0; i < 12; i++) await Promise.resolve();
     assert.equal(reads, 1);
@@ -83,6 +104,42 @@ async function exercise(anonymousOnly = false) {
       }
     }
     assert.equal(reads, 1, 'local control changes retain the original snapshot without extra requests');
+    visible = false;
+    panel.dispatchEvent(new w.Event('portal:home-panel-lifecycle'));
+    assert.equal(stops, 1);
+    documentVisibility();
+    assert.equal(reads, 1);
+    visible = true;
+    documentVisibility();
+    documentVisibility();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 2);
+    assert.equal(panel.querySelectorAll('.agent-status-row').length, anonymousOnly ? 2 : 22);
+    assert.equal(panel.querySelector('.agent-status-error'), null);
+    // A rolling deployment can serve this page before the new instruction catalog.
+    const signal = controller.signal;
+    const calls = [];
+    const failure = Object.assign(new Error('invalid'), {
+      code: 'instruction.invalid_arguments', details: {unknown_arguments: ['refresh']},
+    });
+    w.PortalInstructionClient.execute = async (name, args, options) => {
+      assert.equal(name, 'GetAgentUsageSummary');
+      assert.equal(options.signal, signal);
+      calls.push({...args});
+      if (args.known_snapshot_version !== undefined) throw failure;
+      return {...snapshot, actor: "fixture", snapshot_version: 2};
+    };
+    await assert.rejects(fetchUsage({force: true, signal}), error => error === failure);
+    assert.equal(calls.length, 1);
+    failure.details.unknown_arguments = ['known_snapshot_version'];
+    panel.querySelector('[data-usage-refresh]').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(panel.querySelector('.agent-status-error'), null);
+    assert.equal((await fetchUsage({signal})).snapshot_version, 2);
+    assert.deepEqual(calls.slice(1), [
+      {refresh: true, known_snapshot_version: 1}, {refresh: true}, {refresh: false},
+    ]);
+    function documentVisibility() {w.document.dispatchEvent(new w.Event('visibilitychange'))}
   } finally {controller.abort(); dispose(); w.close()}
 }
 (async () => {await exercise(); await exercise(true); console.log('Usage Details: named and anonymous totals across all groupings, periods, cache variants and scopes')})().catch(error => {console.error(error); process.exitCode = 1});

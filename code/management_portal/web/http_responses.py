@@ -6,7 +6,11 @@ from __future__ import annotations
 import gzip
 import json
 from http.server import SimpleHTTPRequestHandler
+from typing import TYPE_CHECKING
 from urllib.parse import unquote
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
 
 from management_common.operation.errors import OperationError
 from management_portal.web.http_errors import exception_http_error, instruction_error_payload as _hatg_instruction_error_payload, normalize_json_error
@@ -60,7 +64,7 @@ def _compressible_content_type(content_type: str) -> bool:
     )
 
 
-def _accepts_gzip(handler: SimpleHTTPRequestHandler) -> bool:
+def _accepts_gzip(handler: SimpleHTTPRequestHandler | Request) -> bool:
     accepted = str(handler.headers.get("Accept-Encoding") or "").casefold()
     for token in accepted.split(","):
         encoding, *parameters = token.split(";")
@@ -79,7 +83,7 @@ def _accepts_gzip(handler: SimpleHTTPRequestHandler) -> bool:
 
 
 def _encode_response_payload(
-    handler: SimpleHTTPRequestHandler,
+    handler: SimpleHTTPRequestHandler | Request,
     data: bytes,
     content_type: str,
 ) -> tuple[bytes, str]:
