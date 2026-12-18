@@ -252,6 +252,15 @@ def test_model_apis_declare_the_protocols_agent_harnesses_may_use():
     declaration("CreateModelApi").validate_arguments({**gateway, "protocols": {"openai_responses": {}}})
 
 
+def test_removing_a_required_protocol_still_protects_registered_routes():
+    _call(execution_isa.create_model_api, **MOONSHOT)
+    with pytest.raises(InstructionError) as error:
+        _call(execution_isa.update_model_api, api_id="moonshot_test", changes={"kind": "openai_responses"})
+    assert error.value.details["reason"] == "account.api_in_use"
+    assert "moonshot_test-kimi" in error.value.details["account_ids"]
+    assert AIProviderRegistry().get("moonshot_test")["kind"] == "openai_compatible_chat"
+
+
 def test_a_model_api_in_use_by_an_execution_account_is_not_deleted():
     """仍被执行账号引用的模型接口不能删除
 

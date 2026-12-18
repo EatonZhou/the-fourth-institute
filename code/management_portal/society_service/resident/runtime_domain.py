@@ -479,6 +479,12 @@ def reconcile_resident_codex_runtime_configuration(
     raise RuntimeError("Resident runtime configuration changed during Provider validation; retry")
 
 
+PORTAL_SETTINGS = frozenset({
+    "capability_config", "prompt_injection", "agent_harness", "allow_request_permission",
+    "account_selection", *QUOTA_SETTINGS,
+})
+
+
 def validate_backend_runtime_updates(
     record: dict[str, Any],
     current: object,
@@ -487,31 +493,29 @@ def validate_backend_runtime_updates(
     # Capability intent belongs to Portal, not the Provider model catalogue.
     # Saving it must not start a discovery process or a Provider session.
     from management_portal.execution.resident.capability_settings import normalize_capability_config
-    capability_updates = {}
     updates = dict(updates)
-    capability_updates.update(quota_updates({key: updates.pop(key) for key in QUOTA_SETTINGS if key in updates}))
-    if "capability_config" in updates:
+    local = {key: updates.pop(key) for key in PORTAL_SETTINGS if key in updates}
+    local.update(quota_updates(local))
+    if "capability_config" in local:
         from management_portal.execution.resident.tool_settings_projection import validate_selected_tools
-        config = normalize_capability_config(updates.pop("capability_config"))
+        config = normalize_capability_config(local["capability_config"])
         validate_selected_tools(config["tools"], (current.get("capability_config") or {}).get("tools", []))
-        capability_updates["capability_config"] = config
+        local["capability_config"] = config
     if not updates:
-        return capability_updates
+        return local
     current = dict(current or {})
     current.pop("capability_config", None)
     if resident_backend.execution_backend(record) == "provider_api":
         from management_portal.execution.resident.configuration import validate_api_settings
-        return {**validate_api_settings(str(record.get("backend_route_id") or ""), current, updates), **capability_updates}
+        return {**validate_api_settings(str(record.get("backend_route_id") or ""), current, updates), **local}
     definition = AGENT_PROVIDERS.get(resident_backend.execution_backend(record))
     if not definition:
-        if updates:
-            raise ValueError("该 Resident ExecutionProvider 不支持运行设置")
-        return {}
+        raise ValueError("该 Resident ExecutionProvider 不支持运行设置")
     binding = resident_backend.session_record(record) if record.get("resident_id") else {}
     route = resident_backend.execution_account_route(record, binding)
     if not route and not resident_backend.has_session_binding(binding):
         route = definition.unqualified_route()
-    return {**definition.runtime_adapter().validate_updates(definition, route, current, updates), **capability_updates}
+    return {**definition.runtime_adapter().validate_updates(definition, route, current, updates), **local}
 
 
 def resident_runtime_settings_from_register_payload(record: dict, payload: dict, actor_id: str, now: str) -> dict[str, Any]:

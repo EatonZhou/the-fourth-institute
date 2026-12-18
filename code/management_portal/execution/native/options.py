@@ -104,6 +104,8 @@ class NativeOptions:
 
     def validate_updates(self, definition, route, current, updates):
         fields = self.validate_requested_fields(definition, updates)
+        if not {"model", "reasoning_effort"}.intersection(updates):
+            return dict(updates)
         existing = current if isinstance(current, dict) else {}
         model = str(updates.get("model", existing.get("model", "")))
         effort = str(updates.get("reasoning_effort", existing.get("reasoning_effort", "")))

@@ -18,7 +18,8 @@ def managed_config(entry: dict[str, Any]) -> dict[str, Any]:
     # The process owner injects its ephemeral local endpoint and capability.
     # A standalone CLI using this file must fail closed after the host exits.
     base_url = "http://127.0.0.1:1/v1" if converted else AIProviderRegistry.harness_endpoint(entry, PROTOCOL)[0]
-    provider: dict[str, Any] = {"name": str(entry.get("label") or entry["id"]), "base_url": base_url,
+    # The display label is editable while the server is running.
+    provider: dict[str, Any] = {"name": str(entry.get("id") or PROVIDER_ID), "base_url": base_url,
                                 "wire_api": "responses", "requires_openai_auth": not converted}
     if converted:
         provider["env_key"] = "TFI_MODEL_BRIDGE_TOKEN"

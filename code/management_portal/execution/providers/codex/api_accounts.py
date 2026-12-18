@@ -24,7 +24,7 @@ from .api_config import PROTOCOL as PROTOCOL, PROVIDER_ID as PROVIDER_ID, manage
 # (e.g. "ultra") with its default effort, so those are not offered.
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 # Model API fields that change what the app-server process is configured with.
-CONFIGURED_FIELDS = frozenset({"kind", "base_url", "protocols", "default_headers", "max_retries", "timeout_s", "label",
+CONFIGURED_FIELDS = frozenset({"kind", "base_url", "protocols", "default_headers", "max_retries", "timeout_s",
                                "default_model", "api_key_file", "enabled"})
 
 

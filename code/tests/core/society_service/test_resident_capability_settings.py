@@ -202,6 +202,38 @@ def test_configuration_write_rolls_back_on_record_failure(resident_record, monke
     assert read(rid)["runtime_settings"] == before["runtime_settings"]
 
 
+@pytest.mark.parametrize("backend", ["codex", "claude", "provider_api"])
+def test_local_settings_do_not_depend_on_a_live_session_or_model_catalog(resident_record, monkeypatch, backend):
+    from management_portal.execution.providers import ai_provider_registry
+    from management_portal.society_service.resident.settings_contract import stage_runtime_settings
+
+    rid = resident_record["resident_id"]
+    record = deepcopy(resident_catalog.get_catalog().get(rid))
+    record.update(backend=backend, backend_route_id="offline")
+    stage_runtime_settings(record, {"model": "retired"})
+    resident_record_domain.save_resident_record(record, commit_configuration=True)
+    before = read(rid)
+
+    def unavailable(*args, **kwargs):
+        pytest.fail("Portal preferences must not query session bindings or the account registry")
+
+    monkeypatch.setattr(resident_backend, "session_record", unavailable)
+    monkeypatch.setattr(ai_provider_registry.shared_ai_provider_registry, "get", unavailable)
+    changes = {"prompt_injection": {"preset": "minimal"}, "allow_request_permission": False,
+               "account_selection": "fixed", "quota_alert_percent": 17,
+               "agent_harness": {"mode": "manual"}, "capability_config": capability_config()}
+    saved = update(rid, {"expected_revision": before["settings_revision"], "runtime_settings": changes})
+    settings = read(rid)["runtime_settings"]
+    assert settings == saved["runtime_settings"]
+    assert settings["model"] == "retired"
+    assert settings["prompt_injection"]["preset"] == "minimal"
+    assert settings["agent_harness"]["mode"] == "manual"
+    for key in ("allow_request_permission", "account_selection", "quota_alert_percent", "capability_config"):
+        assert settings[key] == changes[key]
+    with pytest.raises(LineageConflictError):
+        update(rid, {"expected_revision": before["settings_revision"], "quota_alert_percent": 18})
+
+
 def test_mixed_settings_validate_only_provider_parameters_and_preserve_capabilities(resident_record, monkeypatch):
     from management_portal.execution.providers import ai_provider_registry
     from types import SimpleNamespace

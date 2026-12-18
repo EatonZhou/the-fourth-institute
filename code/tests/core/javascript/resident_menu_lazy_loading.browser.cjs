@@ -70,7 +70,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         PortalResidentProjection.peek = target => target === id ? detail : null;
         PortalResidentProjection.load = async () => detail;
         window.PortalInstructionClient = {...PortalInstructionClient,
-          execute: async name => name === 'GetLineage' ? {lineage: {lineage_id: 'fixture', nodes: [node]}} : {}};
+          execute: async name => {
+            if (name === 'ListResidentStates') return new Promise(resolve => { window.resolveRuntimeState = resolve; });
+            return name === 'GetLineage' ? {lineage: {lineage_id: 'fixture', nodes: [node]}} : {};
+          }};
         window.PortalResidentService = {
           projection: async () => detail,
           observeSessionRestart: () => () => {},
@@ -96,6 +99,11 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         });
       assert.equal(await modal.locator('#nodeMenuName').textContent(), 'Runtime target');
       assert.equal(await model.inputValue(), 'fixture-model');
+      const toggle = modal.locator('#nodeSettingsIntakeToggle');
+      assert.equal(await toggle.getAttribute('aria-busy'), 'true');
+      await page.evaluate(() => resolveRuntimeState({states: [{state: {intake_state: 'open'}}]}));
+      assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+      assert.ok(await toggle.isDisabled(), 'reading status does not grant SetIntakeOpen');
       assert.equal(await page.locator('.portalRuntimeSettingsOverlay:visible').count(), 0);
       await modal.locator('[data-portal-detail-close]').click();
       await modal.waitFor({state: 'hidden'});
@@ -244,9 +252,17 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       return await pendingMenu === null && document.querySelector("#nodeSettingsModal").hidden;
     }), true);
     await page.evaluate(() => {
-      const projection = {resident_id: 'member', resident: {title: 'Ordinary member', lineage_id: 'fixture'}, family_facade: {}};
+      const projection = {resident_id: 'member', resident: {title: 'Ordinary member', lineage_id: 'fixture', intake_state: 'open'},
+        family_facade: {}, allows: {SetIntakeOpen: true}};
       window.PortalResidentProjection.peek = () => null;
       window.PortalResidentProjection.load = async () => projection;
+      const execute = window.PortalInstructionClient.execute;
+      window.stateReads = 0;
+      window.PortalInstructionClient.execute = async (name, args) => {
+        if (name !== 'ListResidentStates') return execute(name, args);
+        if (++window.stateReads === 1) throw new Error('state unavailable');
+        return new Promise(resolve => { window.finishState = resolve; });
+      };
       window.pendingMenu = PortalNav.openResidentMenu({residentId: 'member'});
     });
     await page.waitForFunction(() => document.querySelector('#nodeMenuName')?.textContent === 'Ordinary member');
@@ -257,6 +273,11 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     ]}}));
     await page.evaluate(() => pendingMenu.then(() => null));
     assert.equal(await modal.locator('#nodeMenuFamilySettings').isVisible(), false);
+    const intake = modal.locator('#nodeSettingsIntakeToggle');
+    assert.equal(await intake.getAttribute('role'), null, 'unknown intake must not default to OPEN');
+    await intake.click({timeout: 3000});
+    assert.equal(await page.evaluate(() => stateReads), 2, 'retry only reads status');
+    assert.ok(await intake.isDisabled());
     await page.evaluate(() => {
       window.previousInstructionExecute = window.PortalInstructionClient.execute;
       const settings = {runtime_settings_access: 'available', runtime_settings_resident_id: 'member',
@@ -267,6 +288,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await modal.locator('#nodeHarnessTab').click();
     const lastPart = modal.locator('[data-prompt-injection-part="39"]');
     await lastPart.waitFor({state: 'visible'});
+    await page.evaluate(() => finishState({states: [{resident_id: 'member', state: {intake_state: 'closed'}}]}));
+    assert.equal(await intake.getAttribute('aria-checked'), 'false');
+    assert.ok(await intake.isEnabled());
     assert.ok(await lastPart.evaluate(select => {
       select.scrollIntoView({block: 'center'});
       const pane = select.closest('.nodeSettingsPanels');

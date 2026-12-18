@@ -25,6 +25,34 @@ export default (() => {
       renderNodeSettingsTab, switchNodeSettingsTab, toast, transferBlocker,
     } = dependencies;
 
+    // Only the intake switch needs a confirmed state. Keep the rest of the
+    // menu usable while this read is pending, including when it fails.
+    async function readState(context) {
+      const {residentId} = context;
+      const state = await window.PortalResidentProtocol?.liveState?.(residentId);
+      if (nodeIntakeState(state) || menuState.nodeMenuContext !== context) return state;
+      const result = await window.PortalInstructionClient.execute("ListResidentStates", {
+        resident_ids: [residentId], include_viewer_state: false,
+      });
+      return result.states?.[0]?.state;
+    }
+
+    async function loadState(context) {
+      context.readingState = true;
+      renderNodeSettingsIntake(context.node);
+      const state = await readState(context).catch(() => null);
+      if (menuState.nodeMenuContext !== context) return;
+      context.readingState = false;
+      if (state) {
+        context.node = {...context.node, intake_state: state.intake_state,
+          work_state: state.work_state || context.node.work_state,
+          error: state.error ?? context.node.error,
+          last_activity_at: state.last_activity_at || context.node.last_activity_at};
+        refreshOverview(context);
+      }
+      renderNodeSettingsIntake(context.node);
+    }
+
     function renderNodeSettingsIntake(node) {
       const panel = $id("nodeSettingsIntake");
       if (!panel) return;
@@ -33,12 +61,25 @@ export default (() => {
       if (!available) return;
       const intakeState = menuState.nodeMenuContext?.pendingIntake ?? nodeIntakeState(node);
       const busy = !!menuState.nodeMenuContext?.intakeBusy;
+      const button = $id("nodeSettingsIntakeToggle");
       panel.dataset.state = intakeState;
+      if (!intakeState) {
+        const pending = !menuState.nodeMenuContext || !!menuState.nodeMenuContext.readingState;
+        button.disabled = pending;
+        button.removeAttribute("role");
+        button.removeAttribute("aria-checked");
+        button.setAttribute("aria-busy", String(pending));
+        const label = pending ? window.PortalI18n.t("读取中…") : window.PortalI18n.t("重试");
+        button.title = $id("nodeSettingsIntakeHint").textContent = pending ? label : window.PortalI18n.t("加载失败");
+        button.setAttribute("aria-label", label);
+        $id("nodeSettingsIntakeState").textContent = pending ? "—" : label;
+        return;
+      }
+      button.setAttribute("aria-label", window.PortalI18n.t("切换接单状态"));
       $id("nodeSettingsIntakeState").textContent = busy ? window.PortalI18n.t("切换中…") : intakeState.toUpperCase();
       $id("nodeSettingsIntakeHint").textContent = intakeState === "closed"
         ? window.PortalI18n.t("当前工作不会中断；新消息只进入 queue，切回 OPEN 后恢复执行。")
         : window.PortalI18n.t("空闲时会立即执行新消息；设为 CLOSED 后，新消息只进入 queue。");
-      const button = $id("nodeSettingsIntakeToggle");
       button.disabled = busy || menuState.nodeMenuContext?.canSetIntake !== true;
       button.setAttribute("role", "switch");
       button.setAttribute("aria-busy", String(busy));
@@ -95,7 +136,8 @@ export default (() => {
       void loadNodeMenuIdentity(menuState.nodeMenuContext);
       $id("nodeSettingsTitle").textContent = window.PortalI18n.t("Menu");
       renderNodeSettingsIdentity(node);
-      renderNodeSettingsIntake(node);
+      if (nodeIntakeState(node)) renderNodeSettingsIntake(node);
+      else void loadState(menuState.nodeMenuContext);
 
       const removeButton = $id("removeNodeBtn");
       const transferBlocked = transferBlocker(menuState.lineage, nodeResidentId(node));
@@ -228,7 +270,9 @@ export default (() => {
 
     async function updateIntake(node) {
       const context = menuState.nodeMenuContext;
-      if (!context || context.canSetIntake === false || context.intakeBusy) return;
+      if (!context || context.intakeBusy || context.readingState) return;
+      if (!nodeIntakeState(node)) return loadState(context);
+      if (context.canSetIntake !== true) return;
       const open = nodeIntakeState(node) === "closed";
       context.pendingIntake = open ? "open" : "closed";
       context.intakeBusy = true;

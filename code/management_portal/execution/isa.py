@@ -317,10 +317,11 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
         raise
     except ValueError as exc:
         raise invalid(str(exc)) from exc
-    _check_api_users_keep_protocols(api_id, {**current, **stored})
     from .providers.codex import api_accounts as codex_api_accounts
     # The edit form sends every field; only values that change reconfigure an app-server.
     changed = {name for name, value in stored.items() if current.get(name) != value}
+    if changed & {"kind", "provider", "protocols"}:
+        _check_api_users_keep_protocols(api_id, {**current, **stored})
     reconfigures = secret is not None or bool(changed & codex_api_accounts.CONFIGURED_FIELDS)
     if reconfigures:
         _refuse_busy_codex_api_accounts(api_id)

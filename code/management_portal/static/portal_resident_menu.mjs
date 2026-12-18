@@ -15,7 +15,7 @@ export default (() => {
   "use strict";
   const esc = value => window.PortalUIPrimitives.escapeHtml(value);
   const nodeResidentId = node => String(node?.resident_id || node?.id || "");
-  const nodeIntakeState = node => node?.intake_state === "closed" ? "closed" : "open";
+  const nodeIntakeState = node => ["open", "closed"].includes(node?.intake_state) ? node.intake_state : "";
   const familyBlocks = lineage => (lineage?.function_blocks || []).filter(block => block.family);
   // A Family member leaves its Family when it moves; the Family's own roles and
   // the personal assistant's default AMA stay with it (decision_44cf587c1721).
@@ -113,7 +113,6 @@ export default (() => {
       const node = {...resident, id: residentId};
       PortalResidentMenuFrame.fillIdentity(modal, residentId, resident, menuState.lineage);
       renderNodeSettingsIntake(node);
-      if (!resident?.intake_state) $id("nodeSettingsIntakeState").textContent = "—";
       $id("nodeDescriptionReadout").hidden = false;
       $id("removeNodeBtn").hidden = !resident || Boolean(family);
       $id("nodeMenuFamilySettings").hidden = !family;
@@ -306,26 +305,14 @@ export default (() => {
       const readLineage = lineageId => window.PortalInstructionClient.execute("GetLineage", {
         lineage_id: lineageId, resident_menu_id: residentId,
       }).then(result => result.lineage);
-      const readState = async () => {
-        const state = await window.PortalResidentProtocol?.liveState?.(residentId);
-        if (state) return {state};
-        const result = await window.PortalInstructionClient.execute("ListResidentStates", {
-          resident_ids: [residentId], include_viewer_state: false,
-        });
-        return result.states?.[0] || null;
-      };
-      const [node, lineage, runtime] = await Promise.all([
+      const [node, lineage] = await Promise.all([
         nodeRead,
         options.lineage || Promise.resolve(nodeRead).then(node => readLineage(node.lineage_id || options.lineageId)),
-        options.node ? null : readState(),
       ]);
       if (!isCurrent()) return null;
       openingResidentId = "";
       const menuNode = {...node, id: residentId, backend: node.provider || node.backend,
-        work_state: runtime?.state?.work_state || node.work_state,
-        error: runtime?.state?.error ?? node.error,
-        last_activity_at: runtime?.state?.last_activity_at || node.last_activity_at,
-        intake_state: runtime?.state?.intake_state || node.intake_state};
+        intake_state: options.node?.intake_state};
       if (!await instance.open({...options, node: menuNode, lineage}, isCurrent)) return null;
     } catch (error) {
       if (!isCurrent()) return null;

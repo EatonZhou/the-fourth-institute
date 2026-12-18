@@ -145,7 +145,8 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
         if expected_revision is not None and expected_revision != resident_runtime_domain.resident_settings_revision(record, validation_current):
             raise LineageConflictError("Resident settings revision changed; read current settings before saving",
                                        resource="resident_runtime_settings")
-        validation_key = runtime_settings_validation_key(record)
+        needs_route = requested_route is not None or not requested_updates.keys() <= resident_runtime_domain.PORTAL_SETTINGS
+        validation_key = runtime_settings_validation_key(record, needs_route)
 
     # Provider catalogs come from ExecutionService and can perform I/O.
     # Keep that read outside the Resident invariant lock, then commit only
@@ -177,7 +178,7 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
                                            resource="resident_runtime_settings")
             if (
                 current != validation_current
-                or runtime_settings_validation_key(record) != validation_key
+                or runtime_settings_validation_key(record, needs_route) != validation_key
             ):
                 raise LineageConflictError("Resident runtime settings changed during Provider validation",
                                            resource="resident_runtime_settings")
@@ -1902,10 +1903,12 @@ def complete_bootstrap_codex_session(
     return record
 
 
-def runtime_settings_validation_key(record: dict[str, Any]) -> tuple[str, str]:
+def runtime_settings_validation_key(record: dict[str, Any], needs_route: bool) -> tuple[str, str]:
     """Identify the Provider catalog whose values validate runtime settings."""
 
     backend = resident_backend.execution_backend(record)
+    if not needs_route:
+        return backend, str(record.get("backend_route_id") or "")
     definition = AGENT_PROVIDERS.get(backend)
     if definition is None:
         return backend, str(record.get("backend_route_id") or "")

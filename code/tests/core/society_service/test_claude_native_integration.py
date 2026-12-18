@@ -112,7 +112,8 @@ def test_native_runtime_settings_use_route_capabilities(native_routes):
     assert settings["reasoning_effort"] == "high"
     # Claude declares the Restricted/Full Access presets; Codex's auto-review is not one of them.
     assert resident_runtime_domain.validate_backend_runtime_updates(
-        record, {"model": "sonnet"}, {"permission_preset": "full-access"})["permission_preset"] == "full-access"
+        record, {"model": "retired", "reasoning_effort": "old"},
+        {"permission_preset": "full-access"}) == {"permission_preset": "full-access"}
     for updates in ({"model": "deepseek-v4-pro"}, {"reasoning_effort": "xhigh"},
                     {"service_tier": "priority"}, {"permission_preset": "auto-review"}):
         with pytest.raises(ValueError):

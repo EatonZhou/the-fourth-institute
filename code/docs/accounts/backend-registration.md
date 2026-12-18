@@ -127,6 +127,8 @@ Kimi API 账号的模型目录来自所绑定的 API，并拥有独立本地服�
 
 ## 保存模型 API 后的兼容路线
 
+模型 API 的显示名称可以在执行期间修改。Portal 展示当前名称，Codex 进程配置使用稳定的接口 ID。修改名称无需重启进程。修改协议类型、服务商或协议声明时检查已有路线的兼容性，涉及重启的连接参数或密钥变更仍须等相关执行结束。
+
 CreateModelApi 与 UpdateModelApi 成功保存已启用接口后，Execution 按 [LLM API Registry 与直连 Model API Backend](model-api-registry.md) 的兼容性合同补齐直连及 Harness 登记并返回 accounts；已有身份与状态复用。前端选择的运行器只决定后续接入测试，不限制 Resident 可选的兼容路线。登记过程不安装运行器、不初始化模型回合。
 
 已有同 API、同 Provider 的路线直接复用（含停用路线），不改变 ID、并发与停用设置。直连优先复用与 API 同 ID 的已有原生路线；新建直连以 API ID 为账号 ID，新 Harness 默认以 <api_id>-<provider> 命名，超长或冲突使用稳定摘要。API ID 必须满足执行账号 ID 格式，不能占用无关账号。新路线使用统一登记默认值，初始并发为 10。UpdateModelApi 的空 changes 可用于补齐既有 API；删除 API 或移除协议仍受执行账号引用保护。

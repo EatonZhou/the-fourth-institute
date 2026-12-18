@@ -203,6 +203,13 @@ def test_a_codex_api_account_holds_back_restarts_only_while_its_work_runs(gatewa
             "models": [{"id": "gpt-test", "reasoning_efforts": ["high"]}]}
     restarts = len(fake_codex.hosting)
     _call(isa.update_model_api, api_id="gateway", changes=form)
+    with monkeypatch.context() as patch:
+        patch.setattr(isa, "_api_users", lambda *_: pytest.fail("renaming cannot change protocol support"))
+        renamed = _call(isa.update_model_api, api_id="gateway", changes={**form, "label": "Lab"})
+    assert renamed["api"]["label"] == "Lab"
+    from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
+    entry = AIProviderRegistry().get("gateway")
+    assert codex_api_accounts.managed_config(entry) == codex_api_accounts.managed_config({**entry, "label": "Other"})
     assert len(fake_codex.hosting) == restarts
     monkeypatch.setattr(busy, "account_busy_counts", lambda row: {"session_count": 1, "execution_count": 0})
     _call(isa.update_model_api, api_id="gateway", changes={**form, "base_url": "https://moved.invalid/v1"})
