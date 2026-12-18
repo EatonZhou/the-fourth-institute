@@ -134,6 +134,12 @@ def test_nested_family_state_and_events_follow_the_original_request(monkeypatch)
     members = {outer: [inner], inner: [worker]}
     monkeypatch.setattr(roster, "_rosters",
                         lambda ids: {rid: members[rid] for rid in ids if rid in members})
+    monkeypatch.setattr(relay_ledger.resident_catalog.get_catalog(), "get_identity_records",
+                        lambda ids: [records[rid] for rid in ids])
+    monkeypatch.setattr(relay_ledger.get_lineage_data_store().family_relays, "links_for",
+                        lambda requested: {rid: {mid: links[rid][mid] for mid in ids if mid in links[rid]}
+                                           for rid, ids in requested.items()})
+
     def relay_links(record, message_ids):
         available = links.get(record["resident_id"], {})
         return {mid: available[mid] for mid in message_ids if mid in available}
