@@ -55,8 +55,17 @@ def test_batch_keeps_limit_order_withdrawal_and_display_ownership(display):
     retained = {('r', 'last'): message('last', 'retained'),
                 ('s', 'stopped'): dict(message_id='stopped', role='user', content_parts=[])}
     value, calls = repository(states, current, retained)
+    ordinal_reads = []
+
+    def ordinals(requested):
+        ordinal_reads.append(list(requested))
+        return {key: i for i, key in enumerate(requested, 1) if key in retained}
+
+    value.agent_data.trace_message_ordinals = ordinals
     result = value.reply_rounds(list(states), limit=2, _display_blocks=display)
-    assert set(calls[0]) == {('r', 'last'), ('r', 'gone'), ('s', 'stopped')}
+    assert calls == [[('r', 'last')]]
+    assert len(ordinal_reads) == 1
+    assert sorted(ordinal_reads[0]) == [('r', 'gone'), ('s', 'stopped')]
     assert [m['message_id'] for m in result[('r', 'input')]['replies']] == ['first', 'last']
     assert result[('r', 'gone')]['withdrawn'] is True
     assert 'withdrawn' not in result[('s', 'stopped')]

@@ -10,7 +10,8 @@ from management_portal.society_service.resident import backend as resident_backe
 
 
 class _Accounts:
-    def configuration(self, provider, route_id="", options=None):
+    def configuration(self, provider, route_id="", options=None, *, bound=False):
+        assert not bound
         return {"account_id": f"{provider}:{route_id or 'default'}"}
 
 
