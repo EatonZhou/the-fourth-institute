@@ -157,8 +157,10 @@ def test_design_live_directory_build_claims_implementations_without_duplicate_au
 
 @pytest.fixture
 def wall_points(monkeypatch, tmp_path):
-    monkeypatch.setattr(wall, "_read_state", lambda: {"projects": {"portal": {}}})
-    monkeypatch.setattr(wall, "project", lambda key, actor: {"root": str(tmp_path)})
+    projects = {"portal": {"id": "portal", "root": str(tmp_path)}}
+    monkeypatch.setattr(wall, "_read_projects", lambda key=None: projects if key is None else {key: projects[key]})
+    monkeypatch.setattr(wall, "get_portal_access_store",
+                        lambda: SimpleNamespace(is_active=lambda actor: actor == "fixture-user"))
     monkeypatch.setattr(wall, "index_sources", lambda root, *, errors=None: [SOURCE])
 
     def read_point(key, ref, actor):
@@ -168,7 +170,7 @@ def wall_points(monkeypatch, tmp_path):
         return {}, copy.deepcopy(point), "", SOURCE
 
     monkeypatch.setattr(wall, "_point", read_point)
-    return POINTS
+    return projects
 
 
 def install_test_api(monkeypatch, catalog):
@@ -205,29 +207,27 @@ def test_missing_registered_workspace_does_not_block_other_bindings(wall_points,
     from management_portal.features.wall.documents import index_sources
 
     missing = tmp_path / "removed-test-workspace"
-    monkeypatch.setattr(wall, "_read_state", lambda: {"projects": {"removed": {}, "portal": {}}})
-    monkeypatch.setattr(wall, "project", lambda key, actor: {"root": str(missing if key == "removed" else tmp_path)})
+    portal = wall_points.pop("portal")
+    wall_points["removed"] = {"id": "removed", "root": str(missing)}
+    wall_points["portal"] = portal
     monkeypatch.setattr(wall, "index_sources", lambda root, *, errors=None: index_sources(root, errors=errors) if root == missing else [SOURCE])
     assert wall.resolve_design_point(POINTS[0]["id"], "fixture-user")["status"] == "valid"
-    monkeypatch.setattr(wall, "_read_state", lambda: {"projects": {"removed": {}}})
+    del wall_points["portal"]
     assert wall.resolve_design_point(POINTS[0]["id"], "fixture-user")["status"] == "unavailable"
 
 
 def test_wall_binding_does_not_read_inaccessible_project_sources(wall_points, monkeypatch):
     """WALL 点绑定不读取无权访问的项目来源"""
-    def denied(*args):
-        raise PermissionError("private project")
-
-    monkeypatch.setattr(wall, "project", denied)
+    monkeypatch.setattr(wall, "_read_projects", lambda: pytest.fail("inaccessible projects were listed"))
     monkeypatch.setattr(wall, "index_sources", lambda root, *, errors=None: pytest.fail("inaccessible project was read"))
-    assert wall.resolve_design_point(POINTS[0]["id"], "fixture-user")["status"] == "unavailable"
+    assert wall.resolve_design_point(POINTS[0]["id"], "inactive-user")["status"] == "unavailable"
     with pytest.raises(PermissionError):
         wall.resolve_design_point(POINTS[0]["id"], "")
 
 
 def test_ambiguous_wall_sources_report_conflict_instead_of_choosing_first_project(wall_points, monkeypatch):
     """WALL 来源跨项目存在歧义时报告冲突"""
-    monkeypatch.setattr(wall, "_read_state", lambda: {"projects": {"portal": {}, "other": {}}})
+    wall_points["other"] = {**wall_points["portal"], "id": "other"}
     binding = wall.resolve_design_point(POINTS[0]["id"], "fixture-user")
     assert binding["status"] == "conflict"
     assert "多个 WALL 工程" in binding["reason"]
