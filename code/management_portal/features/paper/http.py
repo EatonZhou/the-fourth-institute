@@ -158,6 +158,9 @@ class PaperHttp:
     def library(self, request, qs, actor):
         return self.respond(request, 200, paper_library.list_library(self._query_params(qs), actor=actor))
 
+    def ccf_papers(self, request, qs, actor):
+        return self.respond(request, 200, paper_ccf.ccf_papers(self._query_params(qs), actor=actor))
+
     def detail(self, request, qs, actor):
         paper_id = self._param(qs, "id")
         if not paper_id:
@@ -324,7 +327,7 @@ def routes(portal):
         ("POST", "highlights", http.personal_post_route(http.highlight)),
         ("GET", "ccf/venues", http.get_query_backend(paper_ccf, "ccf_venues")),
         ("GET", "ccf/years", http.get_query_backend(paper_ccf, "ccf_years")),
-        ("GET", "ccf/papers", http.get_query_backend(paper_ccf, "ccf_papers")),
+        ("GET", "ccf/papers", get(http.ccf_papers)),
         ("GET", "papers/detail", get(http.detail)),
         ("GET", "papers/registration-draft", get(http.registration_draft)),
         ("GET", "reviews/status", get(http.review_status)),

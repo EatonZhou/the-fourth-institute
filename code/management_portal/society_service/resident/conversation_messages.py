@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES, apply_tool_statuses
+from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES, interactive_calls, resolve_tool_statuses
 from management_portal.execution import transaction_facts
 from management_portal.execution.agent_data_contract import chat_segment_id
 
@@ -419,15 +419,11 @@ class ConversationMessages:
 
     def project_tool_statuses(self, replies):
         """Resolve interactive tools in one read, checking each reply's original author."""
-        parts = [(rid, part) for rid, message in replies if message.get("role") == "agent"
-                 for part in message.get("content_parts") or [] if part.get("type") == "tool_call"
-                 and part.get("tool_name") in INTERACTIVE_TOOL_NAMES]
-        if parts:
-            segments, executions = self.agent_data.interactive_tool_facts(
-                [part.get(key) for _, part in parts for key in ("segment_id","result_segment_id")],
-                sorted({part["execution_id"] for _, part in parts if part.get("execution_id")}),
-            )
-            apply_tool_statuses(parts, segments, executions)
+        resolve_tool_statuses(
+            ((rid, part) for rid, message in replies if message.get("role") == "agent"
+             for part in interactive_calls(message.get("content_parts"))),
+            self.agent_data.interactive_tool_facts,
+        )
 
     def message(self, resident_id: object, message_id: object) -> dict[str, Any] | None:
         stored = self.stored_message(resident_id, message_id)
@@ -455,7 +451,17 @@ class ConversationMessages:
         """Selected stored messages across holders; trace, Mailbox and consumed-group precedence is preserved."""
         wanted = list(dict.fromkeys(requests))
         found = self.agent_data.trace_chat_messages_many(wanted)
-        missing = set(wanted).difference(found)
+        found.update(self._missing_messages(set(wanted).difference(found)))
+        return found
+
+    def stored_message_keys(self, requests):
+        """Presence has the same trace, Mailbox and group precedence as a body read."""
+        wanted = list(dict.fromkeys(requests))
+        found = self.agent_data.trace_message_ordinals(wanted)
+        return set(found).union(self._missing_messages(set(wanted).difference(found)))
+
+    def _missing_messages(self, missing):
+        found = {}
         if missing:
             for entry in self.state_store.mailbox_entries(list({owner for owner, _ in missing}),
                                                          message_ids=list({message for _, message in missing})):

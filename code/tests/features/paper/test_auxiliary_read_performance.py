@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.features.paper import ccf as paper_ccf, chat_context as paper_chat_context, collection_jobs as paper_collection_jobs, library as paper_library, search as paper_search; from management_portal.web.views import resident_workspace_adapter
+from management_portal.features.paper import chat_context as paper_chat_context, search as paper_search
+from management_portal.web.views import resident_workspace_adapter
 from management_portal.society_service.lineage import read_cache as lineage_read_cache
 
 
@@ -148,60 +149,48 @@ def test_paper_session_read_skips_library_context_but_prepare_keeps_it(monkeypat
     :design: decision_528bf9985705, decision_e37f240e186d
     :design-point:
     """
+    from management_portal.features.paper import store
+    from management_portal.web import web_resources
+
+    paper_id = "paper_000000004105"
+    key = f"paper:{paper_id}"
     calls = []
-    monkeypatch.setattr(paper_chat_context, 'chat_workspace_display_context',
-                        lambda **kw: calls.append(('display', kw)) or {
-                            'title': 'Research Chat', 'subtitle': 'Selected paper',
-                            'prompt_context': '',
-                        })
-    monkeypatch.setattr(paper_chat_context, 'chat_workspace_prompt_context',
-                        lambda **kw: calls.append(('prompt', kw)) or {
-                            'title': 'Research Chat', 'subtitle': 'Selected paper',
+    monkeypatch.setattr(web_resources, "_require_resource",
+                        lambda pid, actor: calls.append(("check", (pid, actor))))
+    monkeypatch.setattr(store, "PAPER_STORE", SimpleNamespace(
+        manifest_for_paper_id=lambda pid, **kw: ("path", {"id": pid, "title": "Selected paper"}),
+        manifest_to_paper=lambda value, path: value,
+    ))
+    monkeypatch.setattr(paper_chat_context, 'single_paper_prompt_context',
+                        lambda paper: calls.append(('prompt', paper['id'])) or {
                             'prompt_context': 'Actual paper context for send',
                         })
     monkeypatch.setattr(resident_workspace_adapter.discussion_residents, 'resolve',
                         lambda **kw: calls.append(('identity', kw)) or {})
-    read = resident_workspace_adapter.get_workspace(
-        'CASE-A', 'paper', 'paper:4105', {'paper_id': '4105', 'query': 'Compare'},
-    )
-    assert [kind for kind, _ in calls] == ['display', 'identity']
+    read = resident_workspace_adapter.get_workspace('CASE-A', 'paper', key, {'paper_id': paper_id})
+    assert [kind for kind, _ in calls] == ['check', 'identity']
+    assert calls[0][1] == (paper_id, 'CASE-A')
     assert calls[-1][1]['create'] is False
     assert read['chat_workspace']['subtitle'] == 'Selected paper'
     assert read['binding_state'] == 'unbound'
     assert 'Actual paper context' not in read['initial_context']['context_text']
     calls.clear()
     prepared = resident_workspace_adapter.prepare_workspace('CASE-A', {
-        'surface': 'paper', 'workspace_key': 'paper:4105',
-        'context': {'paper_id': '4105', 'query': 'Compare'}, 'message': 'Compare',
+        'surface': 'paper', 'workspace_key': key,
+        'context': {'paper_id': paper_id}, 'message': 'Compare',
     })
-    assert [kind for kind, _ in calls] == ['prompt', 'identity']
-    assert calls[0][1]['paper_id'] == '4105'
-    assert calls[0][1]['query'] == 'Compare'
+    assert [kind for kind, _ in calls] == ['check', 'prompt', 'identity']
+    assert calls[0][1] == (paper_id, 'CASE-A') and calls[1][1] == paper_id
     assert calls[-1][1]['create'] is True
     assert 'Actual paper context for send' in prepared['initial_context']['context_text']
 
 
 def test_paper_display_read_never_hydrates_resource_catalog(monkeypatch):
-    """Paper 显示读取只查当前论文，不扫描全库
-
-    读取指定论文或Library Chat显示信息时不加载全部论文目录。
-
-    :design: decision_528bf9985705, decision_e37f240e186d
-    :design-point:
-    """
-    def forbidden(*args, **kwargs):
-        pytest.fail('Session GET must not load every paper')
-    monkeypatch.setattr(paper_search, 'resource_index_papers', forbidden)
-    monkeypatch.setattr(paper_ccf, 'resource_index_papers', paper_search.resource_index_papers)
-    monkeypatch.setattr(paper_collection_jobs, 'resource_index_papers', paper_search.resource_index_papers)
-    monkeypatch.setattr(paper_library, 'resource_index_papers', paper_search.resource_index_papers)
-    monkeypatch.setattr(paper_chat_context, 'resource_index_papers', paper_search.resource_index_papers)
-    monkeypatch.setattr(paper_chat_context, 'PAPER_STORE', SimpleNamespace(
-        paper_by_id=lambda paper_id: {'id': paper_id, 'title': 'Specific paper'},
-    ))
+    """只读展示与无效的单篇身份均不读取整库。"""
+    monkeypatch.setattr(paper_search, 'get_resource_service', lambda: pytest.fail('library query'))
     monkeypatch.setattr(resident_workspace_adapter.discussion_residents, 'resolve', lambda **kw: {})
-    result = resident_workspace_adapter.get_workspace('CASE-A', 'paper', 'paper:3380', {'paper_id': '3380'})
-    assert result['chat_workspace']['subtitle'] == 'Specific paper'
+    with pytest.raises(ValueError, match="invalid Paper"):
+        resident_workspace_adapter.get_workspace('CASE-A', 'paper', 'paper:3380', {'paper_id': '3380'})
     result = resident_workspace_adapter.get_workspace('CASE-A', 'paper', 'library', {})
     assert result['chat_workspace']['subtitle'] == 'Library Chat'
 

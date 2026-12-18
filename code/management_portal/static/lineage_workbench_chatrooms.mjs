@@ -83,22 +83,20 @@ export default (() => {
     async function loadChatroomUsers({ force = false } = {}) {
       if (state.chatroomUsers.length && !force) return state.chatroomUsers;
       const owner = state.me, request = pickerRequest;
-      const delays = [0, 600, 1800];
-      for (const [attempt, delay] of delays.entries()) {
-        if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
+      for (let attempt = 0; ; attempt++) {
         if (owner !== state.me || request !== pickerRequest) return [];
         try {
           const result = await window.PortalInstructionClient.execute("ListUsers", {});
           if (owner !== state.me || request !== pickerRequest) return [];
-          if (!Array.isArray(result?.users)) throw new Error(window.PortalI18n.t("读取失败"));
+          if (!Array.isArray(result?.users)) throw Object.assign(new Error(window.PortalI18n.t("读取失败")), { retryable: true });
           state.chatroomUsers = result.users;
           return result.users;
         } catch (error) {
           if (owner !== state.me || request !== pickerRequest) return [];
           if (!force) return state.chatroomUsers;
-          if (attempt + 1 === delays.length || [401, 403, 404].includes(error?.status)
-            || /forbidden|permission|unauthenticated|not_found|invalid_arguments/.test(error?.code)
-            || !(error?.retryable || error?.code === "instruction.owner_unavailable" || window.PortalResidentProtocol?.isTransientSyncError?.(error))) throw error;
+          const delay = window.PortalInstructionClient.readRetryDelays[attempt];
+          if (!delay || window.PortalInstructionClient.failureKind(error) !== "transient") throw error;
+          await new Promise(resolve => window.setTimeout(resolve, delay));
         }
       }
     }

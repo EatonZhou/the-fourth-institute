@@ -15,15 +15,9 @@
   const t = value => window.PortalI18n.t(value);
   const STANCE_LABELS = Object.freeze({ focus: "主攻", explore: "探索", watch: "观望", candidate: "候选", concluded: "已收束", dropped: "放弃" });
   const ZOOM = Object.freeze({ min: 0.25, max: 2.2 });
-  const RETRY_DELAYS = [600, 1800];
 
-  function recoverable(error) {
-    const status = Number(error?.status || error?.http_status || 0);
-    if (status === 408 || status === 429) return true;
-    if ((status >= 400 && status < 500) || /forbidden|permission|unauthenticated|not_found|invalid_arguments/.test(error?.code)) return false;
-    return error?.retryable === true || status >= 500 || error?.code === "instruction.owner_unavailable"
-      || ["NetworkError", "TimeoutError", "TypeError"].includes(error?.name)
-      || (!status && !error?.code && error?.name === "Error");
+  function incompleteSnapshot() {
+    return Object.assign(new Error(t("研究地图读取失败")), { retryable: true });
   }
 
   function create({ root, onBack, onSelectionChange, onTeam, onOpen, onFrontierSelection, embedded = false } = {}) {
@@ -325,8 +319,9 @@
           return result;
         } catch (error) {
           if (current !== state.generation) return null;
-          const delay = recoverable(error) && RETRY_DELAYS[attempt];
-          pending.set(key, { label, resume: !delay && recoverable(error), phase: delay ? "读取失败，正在重试…" : "读取失败" });
+          const transient = window.PortalInstructionClient.failureKind(error) === "transient";
+          const delay = transient && window.PortalInstructionClient.readRetryDelays[attempt];
+          pending.set(key, { label, resume: transient && !delay, phase: delay ? "读取失败，正在重试…" : "读取失败" });
           showReadStatus();
           if (!delay) throw error;
           await new Promise(resolve => {
@@ -346,7 +341,7 @@
           if (!state.replay) render({ keepDraft: true });
         }
       }, error => {
-        if (current !== state.generation || recoverable(error)) return;
+        if (current !== state.generation || pending.get(key)?.resume) return;
         if ((error.status || error.http_status) === 401 || error.code === "instruction.unauthenticated") {
           resetAccess();
           return;
@@ -375,7 +370,7 @@
           const clear = () => resident_ids.forEach(id => cache.delete(id));
           return supplement(current, name + start, label, async () => {
             const result = await execute(name, { resident_ids, ...args });
-            if (!Array.isArray(result?.[field])) throw new Error(t("研究地图读取失败"));
+            if (!Array.isArray(result?.[field])) throw incompleteSnapshot();
             return result[field];
           }, rows => {
             // A successful empty response removes old values for this batch only.
@@ -409,15 +404,16 @@
         map = await read(current, "directions", "研究地图", async () => {
           const result = await mapCall("GetResearchMap", { project_id: projectId, include_outputs: false });
           if (!Array.isArray(result?.directions) || (result.project_id && result.project_id !== projectId)) {
-            throw new Error(t("研究地图读取失败"));
+            throw incompleteSnapshot();
           }
           return result;
         });
       } catch (error) {
         if (current !== state.generation) return null;
-        if (recoverable(error) && state.map && !root.hidden) return state.map;
+        const resume = pending.get("directions")?.resume;
+        if (resume && state.map && !root.hidden) return state.map;
         clearMap();
-        if (recoverable(error)) pending.set("directions", { label: "研究地图", phase: "读取失败", resume: true });
+        if (resume) pending.set("directions", { label: "研究地图", phase: "读取失败", resume: true });
         root.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "error", title: t("研究地图读取失败"), message: error.message });
         throw error;
       }
@@ -429,7 +425,7 @@
       state.map = map;
       void supplement(current, "team", "团队", async () => {
         const result = await execute("GetProject", { project_id: projectId, view: "team" });
-        if (!result?.project || !result.team) throw new Error(t("研究地图读取失败"));
+        if (!result?.project || !result.team) throw incompleteSnapshot();
         return result;
       }, result => {
         state.project = result.project;
@@ -442,11 +438,11 @@
         void supplement(current, "outputs", "产出", async () => {
           const result = await mapCall("GetResearchMap", { project_id: projectId, view: "outputs" });
           if (!result?.outputs || !result.output_counts || (result.project_id && result.project_id !== projectId)) {
-            throw new Error(t("研究地图读取失败"));
+            throw incompleteSnapshot();
           }
           if (result.revision !== map.revision) {
             if (current === state.generation) { clearOutputs(); if (!state.replay) render({ keepDraft: true }); }
-            throw new Error(t("研究地图读取失败"));
+            throw incompleteSnapshot();
           }
           return result;
         }, result => {

@@ -270,6 +270,26 @@ test('the member picker reaches all matches and keeps earlier choices across pag
   get('close').click();
 });
 
+test('the member picker retries incomplete directories but stops at an explicit conflict', async t => {
+  const page = await startWorkbenchPage({
+    answers: {'/api/me': {username:'fixture'}, '/api/users': []},
+    instructions: { ListUsers: () => ({users: []}) },
+  });
+  t.after(page.close);
+  await page.until(() => page.parts.PortalLineageWorkbenchChatrooms?.exports.openCreateChatroomPicker);
+  const fetch = page.window.fetch;
+  let calls = 0;
+  page.window.fetch = async (input, init) => {
+    if (!init?.body?.includes('ListUsers')) return fetch(input, init);
+    if (++calls === 1) return Response.json({status:'committed', result:{}});
+    return Response.json({status:'failed', error:{code:'instruction.conflict', retryable:true}}, {status:409});
+  };
+  await assert.rejects(page.parts.PortalLineageWorkbenchChatrooms.exports.openCreateChatroomPicker(),
+    error => error.status === 409);
+  assert.equal(calls, 2);
+  assert.equal(page.document.querySelector('[data-chatroom-picker-list]'), null);
+});
+
 test('the member picker cannot create a second room while the first creation is pending', async t => {
   const users = [{username:'alice'}, {username:'bob'}];
   const page = await startWorkbenchPage({

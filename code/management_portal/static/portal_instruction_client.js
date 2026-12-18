@@ -9,6 +9,24 @@
   const SCHEMA = "tfi.hatg-instruction";
   const ENDPOINT = "/api/instructions/execute";
 
+  // Short retries for list and detail reads. Views own cancellation and
+  // visibility. A transient failure alone never authorizes replaying a write.
+  const readRetryDelays = Object.freeze([600, 1800]);
+  const REJECTIONS = new Set([
+    "instruction.unauthenticated", "instruction.forbidden", "instruction.not_found", "instruction.invalid_arguments",
+  ]);
+
+  function failureKind(error) {
+    const status = Number(error?.status || error?.http_status || 0);
+    if (REJECTIONS.has(error?.code)) return "rejected";
+    if (status === 408 || status === 429) return "transient";
+    if (status >= 400 && status < 500) return "rejected";
+    if ((status >= 500 && status < 600) || error?.code === "instruction.owner_unavailable"
+        || error?.retryable === true) return "transient";
+    if (!status && ["NetworkError", "TimeoutError", "TypeError"].includes(error?.name)) return "transient";
+    return "other";
+  }
+
   function instructionError(body, status, response) {
     const error = body && typeof body.error === "object" && body.error ? body.error : {};
     const message = error.message || (typeof body?.error === "string" ? body.error : "") || `指令执行失败（HTTP ${status}）`;
@@ -318,7 +336,7 @@
   }
 
   window.PortalInstructionClient = Object.freeze({
-    SCHEMA, ENDPOINT, execute, watch, upload,
+    SCHEMA, ENDPOINT, execute, watch, upload, failureKind, readRetryDelays,
     closedRequests: () => closedRequests.map(item => ({ ...item })),
   });
   window.PortalToolClient = Object.freeze({

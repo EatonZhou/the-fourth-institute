@@ -383,13 +383,13 @@ def ccf_papers_cache(params: dict | None = None) -> dict:
     }
 
 
-def ccf_papers(params: dict | None = None) -> dict:
+def ccf_papers(params: dict | None = None, *, actor: str) -> dict:
     """Add Portal registration and enrichment only for the interactive page."""
     result = ccf_papers_cache(params)
     if result.get("cache_missing"):
         return result
     papers = result["papers"]
-    registered_index = _registered_paper_index(resource_index_papers())
+    registered_index = _registered_paper_index(resource_index_papers(actor=actor))
     public_with_order = []
     for order, item in enumerate(papers):
         if isinstance(item, dict):

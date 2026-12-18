@@ -254,9 +254,8 @@ class SessionManager:
                 backend_session_id = str(
                     destination["backend_session_id"] or ""
                 )
-                backend_route_id = str(
-                    destination.get("backend_route_id") or ""
-                ) or backend_route_id
+                # The saved Session is authoritative even on the empty service route.
+                backend_route_id = str(destination.get("backend_route_id") or "")
                 session_context = destination
         reset = _replacement(request)
         if reset:

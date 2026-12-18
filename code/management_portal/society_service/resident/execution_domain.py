@@ -612,7 +612,8 @@ def _apply_created_session(resident_id, continuation_id, current_job, *, backend
             "updated_at": now,
         })
         record.pop("last_runtime_error", None)
-        record["backend_route_id"] = str(backend_route_id or record.get("backend_route_id") or "")
+        if backend_route_id is not None and resident_backend.execution_backend(record) != "provider_api":
+            record["backend_route_id"] = str(backend_route_id)
         record["session_created_via"] = "execution_service"
         if _requires_initial_context_compaction(record):
             compacted_at = resident_domain_common.now_iso()
@@ -661,11 +662,7 @@ def _created_session_thread(
         thread = {
             "id": existing_session_id,
             "sessionId": existing_session_id,
-            "backend_route_id": str(
-                existing_session.get("backend_route_id")
-                or record_snapshot.get("backend_route_id")
-                or ""
-            ),
+            "backend_route_id": resident_backend.resident_account_key(record_snapshot, existing_session)[1],
         }
     else:
         thread = resident_session_backend_domain.create_exact_resident_session(
@@ -2097,10 +2094,7 @@ def bind_before_execution(record, actor):
     try:
         binding = resident_backend.session_record(record)
         configured = configuration(record, binding)
-        # The account this work will run on: the newly chosen one, else the bound session's, else the configured one.
-        require_backend_use(
-            record, (configured or {}).get("backend") or record.get("backend"),
-            (configured or {}).get("backend_route_id") or binding.get("backend_route_id") or record.get("backend_route_id"))
+        require_backend_use(record, *resident_backend.resident_account_key(configured or record, binding))
     except AccountChoiceRequired as error:
         from ..family.roster import is_operating_role
 

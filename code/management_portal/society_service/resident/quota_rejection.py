@@ -39,10 +39,10 @@ def defer(record, job, now):
         if infos:
             held_infos.restore(record, infos)
         execution_work.write(record, {"queue": [item, *execution_work.normalized_queue(job)], "intake_state": "closed"})
+        provider, route = backend.execution_account_key(record, backend.session_record(record))
         tasks.store.enqueue(c, kind=tasks.QUOTA_REJECTION, task_id=job["execution_id"], subject=rid,
                             payload={"resident_id": rid, "message_id": mid, "transition": record.get("intake_transition_id"),
-                                     "rejected_at": now, "provider": backend.execution_provider(record),
-                                     "route": backend.execution_account_route(record, backend.session_record(record)) or ""})
+                                     "rejected_at": now, "provider": provider, "route": route})
     return True
 
 

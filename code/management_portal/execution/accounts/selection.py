@@ -99,11 +99,12 @@ def observations() -> list[dict]:
 
 
 def select(provider: str, *, anchor: str = "", model: str = "", effort: str = "", accounts=None, registered_accounts=None) -> dict:
+    """Anchor billing to a registered account ID, never another account's route alias."""
     from .registrations import registrations
     from .types import DefaultAccountUnavailable
     rows = registrations(provider) if registered_accounts is None else [
         row for row in registered_accounts if row.get("provider") == provider]
-    source = next((row for row in rows if row["account_id"] == anchor or row["route_id"] == anchor), None) if anchor else None
+    source = next((row for row in rows if row["account_id"] == anchor), None) if anchor else None
     if anchor and source is None:
         raise DefaultAccountUnavailable("The configured account scope no longer exists; waiting for configuration")
     if source is None:
@@ -115,4 +116,4 @@ def select(provider: str, *, anchor: str = "", model: str = "", effort: str = ""
     selected = candidates(samples, source, model=model, effort=effort)
     if not selected:
         raise DefaultAccountUnavailable("No compatible account is available")
-    return next(row for row in rows if row["account_id"] == selected[0]["account_id"])
+    return registered[selected[0]["account_id"]]

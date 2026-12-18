@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 import copy
 import json
 from typing import Any
@@ -15,6 +16,35 @@ APPROVAL_METHODS = {
 }
 MCP_METHOD = "mcpServer/elicitation/request"
 INTERACTIVE_TOOL_NAMES = {"request_user_input", "request_approval", "mcp_elicitation"}
+
+
+def interactive_calls(parts):
+    """Identify native questions and approvals in either stored or displayed parts."""
+    return (p for p in parts or () if isinstance(p, Mapping)
+            and p.get("type") == "tool_call" and p.get("tool_name") in INTERACTIVE_TOOL_NAMES)
+
+
+def request_kind(call):
+    return "approval" if call.get("tool_name") == "request_approval" else "question"
+
+
+def request_status(call):
+    status = str(call.get("status") or "pending")
+    if status in {"pending", "answered", "declined", "cancelled", "expired"}:
+        return status
+    return "answered" if status in {"completed", "accepted"} else "expired"
+
+
+def resolve_tool_statuses(parts, read_facts):
+    """One batch per group of holders. Each call stays paired with its result."""
+    calls = list(parts)
+    if not calls:
+        return
+    segments, executions = read_facts(
+        [part.get(key) for _, part in calls for key in ("segment_id", "result_segment_id")],
+        sorted({part["execution_id"] for _, part in calls if part.get("execution_id")}),
+    )
+    apply_tool_statuses(calls, segments, executions)
 
 
 def apply_tool_statuses(parts, segments, executions):

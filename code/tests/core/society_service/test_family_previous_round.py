@@ -40,7 +40,7 @@ def exchange(family, monkeypatch):
     # these cases use the real source-author validation and public relay ISA.
     from tests.support.family_reassign_test_support import _REAL_VALIDATE_RELAY
     source = family['ask']('方案1能否四路流水？')
-    reply = _finish(family, source, '方案1也使用四路流水，固定token保留率。')
+    reply = _finish(family, source, '  方案1也使用四路流水，固定token保留率。')
     monkeypatch.setattr(family_facade, 'validate_relay', _REAL_VALIDATE_RELAY)
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(accounts=lambda: {'accounts': []}))
     return family, source, reply

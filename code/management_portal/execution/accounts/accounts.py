@@ -168,10 +168,10 @@ class ExecutionAccounts:
         }
 
     def configuration(self, provider: str, route_id: str = "", options: dict[str, Any] | None = None,
-                      *, allow_unassigned: bool = False) -> dict[str, Any]:
+                      *, allow_unassigned: bool = False, bound: bool = False) -> dict[str, Any]:
         """Public identity; read-only ownership may have no configured default."""
         try:
-            account = self.resolve(provider, route_id, options)
+            account = self.resolve(provider, route_id, options, bound=bound)
         except DefaultAccountUnavailable:
             if not allow_unassigned or route_id:
                 raise
@@ -191,9 +191,13 @@ class ExecutionAccounts:
             return self._accounts.get(str(request.get("provider") or ""))
         if request.get("service_type") != "agent_session":
             return None
+        # Admission and usage consume prepared requests. A stored native route
+        # is already selected, including a service account with an empty route.
+        session = request.get("session") or {}
         return self.resolve(str(request.get("provider") or ""),
-                            str((request.get("session") or {}).get("backend_route_id") or ""),
-                            request.get("runtime_options") or {})
+                            str(session.get("backend_route_id") or ""),
+                            request.get("runtime_options") or {},
+                            bound="backend_route_id" in session)
 
     @staticmethod
     def usage_backends() -> set[str]:
@@ -248,12 +252,12 @@ class ExecutionAccounts:
         account = self.resolve(provider, route_id)
         if account is None:
             raise ValueError("unknown account route")
-        options = dict(request.get("runtime_options") or {})
-        update_options = getattr(self.adapters[provider], "route_options", None)
-        if update_options is not None:
-            options = update_options(account, options)
         return {**request, "session": {**(request.get("session") or {}), "backend_route_id": account.route_id},
-                "runtime_options": options}
+                "runtime_options": self.route_options(account, request.get("runtime_options") or {})}
+
+    def route_options(self, account: ExecutionAccount, options: dict[str, Any]) -> dict[str, Any]:
+        update = getattr(self.adapters.get(account.provider), "route_options", None)
+        return update(account, options) if update is not None else options
 
     def observes_passively(self, account: ExecutionAccount) -> bool:
         check = getattr(self.adapters.get(account.provider), "observes_passively", None)
@@ -421,13 +425,16 @@ def shared_account_configuration() -> Iterator[None]:
         _BATCH.active, _BATCH.accounts = False, None
 
 
-def resolve_account_configuration(provider: str, backend_route_id: str = "", *, runtime_options=None) -> dict[str, Any]:
-    """Read adapter configuration without submitting or waiting for execution."""
-    if not getattr(_BATCH, "active", False):
-        return default_execution_accounts(tolerate_unavailable=True).configuration(provider, backend_route_id, runtime_options)
-    if _BATCH.accounts is None:
-        _BATCH.accounts = default_execution_accounts(tolerate_unavailable=True)
-    return _BATCH.accounts.configuration(provider, backend_route_id, runtime_options)
+def resolve_account_configuration(provider: str, backend_route_id: str = "", *, runtime_options=None,
+                                  bound: bool = False) -> dict[str, Any]:
+    """Use the execution resolver's binding semantics even for identity-only reads."""
+    if getattr(_BATCH, "active", False):
+        if _BATCH.accounts is None:
+            _BATCH.accounts = default_execution_accounts(tolerate_unavailable=True)
+        accounts = _BATCH.accounts
+    else:
+        accounts = default_execution_accounts(tolerate_unavailable=True)
+    return accounts.configuration(provider, backend_route_id, runtime_options, bound=bound)
 
 
 def runtime_configuration_catalog() -> dict[str, Any]:

@@ -99,9 +99,15 @@ class ExecutionPreparation:
         # account. A blank request route must never move a bound session.
         runtime_session = self._session_manager().prepare(request)
         account = self.accounts.resolve(request.provider, runtime_session.backend_route_id, request.runtime_options, bound=bool(runtime_session.backend_session_id))
-        if account is None or account.route_id == request.session.backend_route_id:
+        if account is None:
             return request
-        return replace(request, session=replace(request.session, backend_route_id=account.route_id)).validate()
+        options = request.runtime_options
+        if runtime_session.backend_session_id and "provider_profile" in options:
+            options = self.accounts.route_options(account, options)
+        if account.route_id == request.session.backend_route_id and options == request.runtime_options:
+            return request
+        return replace(request, session=replace(request.session, backend_route_id=account.route_id),
+                       runtime_options=options).validate()
 
 
 class _ExecutionRequestHandler(socketserver.StreamRequestHandler):

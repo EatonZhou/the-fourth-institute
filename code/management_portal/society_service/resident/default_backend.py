@@ -71,15 +71,18 @@ def configuration(record, binding):
 
         from management_portal.execution.accounts.backends import usable
 
+        rows = registrations(backend)
+        source = next((r for r in rows if r["route_id"] == route_id), None)
+        if route_id and source is None:
+            raise DefaultAccountUnavailable("The configured account scope no longer exists; waiting for configuration")
+        anchor = source["account_id"] if source else ""
         samples = observations()
         if record.get("resident_id"):
             samples = usable(record["resident_id"], samples)
-        source = next((r for r in registrations(backend) if r["route_id"] == route_id), {})
-        anchor = source.get("account_id", "")
         sample = next((a for a in samples if a["account_id"] == anchor), {})
         model = runtime.get("model") or selection_default(sample)
         selected = select(backend, anchor=anchor, model=model,
-                          effort=runtime.get("reasoning_effort", ""), accounts=samples)
+                          effort=runtime.get("reasoning_effort", ""), accounts=samples, registered_accounts=rows)
         route_id = selected["route_id"]
         runtime["model"] = model
     return {"backend": backend, "backend_route_id": route_id, "runtime_settings": runtime}

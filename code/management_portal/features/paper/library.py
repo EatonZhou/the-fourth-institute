@@ -5,10 +5,10 @@ from __future__ import annotations
 import unicodedata
 
 from management_portal.features.paper import favorites as paper_favorites, state_store as paper_state_store; from management_portal.identity import presentation_store; from management_portal.resources import semantic_search_jobs
-from management_portal.features.paper.collection_jobs import _paper_collection_filter_summary, _paper_collection_result_map
+from management_portal.features.paper.collection_jobs import collection_view
 from management_portal.features.paper.records import _paper_project_filter_values
 from management_portal.features.paper.reviews import REVIEW_LENSES
-from management_portal.features.paper.search import _filter_papers, resource_index_keyword_candidates, resource_index_papers, resource_index_paper_rows, resource_index_papers_by_ids
+from management_portal.features.paper.search import _filter_paper_metadata, resource_index_keyword_candidates, resource_index_papers, resource_index_paper_rows, resource_index_papers_by_ids
 from management_portal.features.paper.store import DATA_ROOT, PAPER_STORE_ROOT
 
 
@@ -169,28 +169,12 @@ def _filters(papers: list[dict]) -> dict:
     }
 
 
-def list_library(params: dict | None = None, *, actor: str = "") -> dict:
+def list_library(params: dict | None = None, *, actor: str) -> dict:
     params = params or {}
     compact = str(params.get("compact") or "").strip().lower() in {"1", "true", "yes", "on"}
     rows_only = compact and str(params.get("rows_only") or "").strip() == "1"
     semantic_id = str(params.get("semantic") or "").strip()
     collector_id = str(params.get("collector") or "").strip()
-    # These filters have exact index equivalents. Text/Unicode/project filters
-    # retain the established search owner until their whole contract is indexed.
-    if rows_only and not any(str(params.get(key) or "").strip() for key in (
-        "q", "venue", "tag", "project", "registered", "semantic", "collector",
-    )):
-        options = {"year": str(params.get("year") or "").strip(),
-                   "analysis": str(params.get("analysis") or "").strip().lower()}
-        if str(params.get("favorite") or "").strip().lower() in {"1", "true", "yes", "on"}:
-            options["ids"] = paper_favorites.favorite_ids(actor, params.get("archive", ""), owner=params.get("owner"))
-        rows = resource_index_paper_rows(
-            actor=actor, options=options,
-            offset=_paper_library_page_number(params.get("offset"), 0, 2**63 - 1),
-            limit=max(1, _paper_library_page_number(params.get("limit"), 100, 500)),
-        )
-        return {"papers": [_paper_library_list_item(paper) for paper in rows]}
-    semantic_view = semantic_search_jobs.search_view(semantic_id, actor=actor, surfaces=("paper",)) if semantic_id else None
     keyword = str(params.get("q") or "").strip()
     matches_only = bool(keyword and compact and params.get("matches_only") == "1" and not semantic_id and not collector_id)
     favorites_only = str(params.get("favorite") or "").strip().lower() in {"1", "true", "yes", "on"}
@@ -198,62 +182,54 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
     selected = None
     if favorites_only:
         archive = params.get("archive") or ""
-        selected = set(paper_favorites.favorite_ids(actor, archive, owner=params.get("owner")) if archive or rows_only or params.get("owner") else favorites)
-    # The full response still describes the whole authorized library; rich
-    # counts/facets use metadata only. A keyword page needs no full catalog.
-    papers = resource_index_papers(actor=actor) if not (keyword and (rows_only or matches_only)) else []
-    candidates = resource_index_keyword_candidates(actor=actor, params=params, favorite_ids=selected) if keyword else papers
-    # SQL has matched the complete keyword corpus, including analysis and summary text.
-    visible = _filter_papers(candidates, {**params, "q": ""} if keyword else params)
-    if selected is not None:
-        visible = [paper for paper in visible if paper.get("id") in selected]
-    semantic_summary = semantic_view["summary"] if semantic_view else None
-    semantic_results = semantic_view["result_map"] if semantic_view else {}
-    semantic_rank = {paper_id: int(item.get("rank") or 0) - 1 for paper_id, item in semantic_results.items()}
-    collection_summary = None
-    collection_results = {}
-    collection_rank = {}
-    if semantic_id and semantic_summary:
-        visible = [
-            {
-                **paper,
-                "semantic_rank": semantic_results[str(paper.get("id") or "")]["rank"],
-                "semantic_score": semantic_results[str(paper.get("id") or "")]["score"],
-                "semantic_reason": semantic_results[str(paper.get("id") or "")]["reason"],
-            }
-            for paper in visible
-            if str(paper.get("id") or "") in semantic_results
-        ]
+        selected = set(paper_favorites.favorite_ids(actor, archive, owner=params.get("owner"))
+                       if archive or rows_only or params.get("owner") else favorites)
+
+    # Both ranked sources provide a summary and absolute positions from a single read.
+    view = None
+    if semantic_id:
+        view = semantic_search_jobs.search_view(semantic_id, actor=actor, surfaces=("paper",))
     elif collector_id:
-        collection_summary = _paper_collection_filter_summary(collector_id)
-        collection_results = _paper_collection_result_map(collector_id) if collection_summary else {}
-        collection_rank = {paper_id: int(item.get("rank") or 0) - 1 for paper_id, item in collection_results.items()}
-        if collection_summary:
-            visible = [
-                {
-                    **paper,
-                    "collection_rank": collection_results[str(paper.get("id") or "")]["rank"],
-                }
-                for paper in visible
-                if str(paper.get("id") or "") in collection_results
-            ]
-    analysis_count = sum(1 for paper in papers if paper.get("has_analysis"))
-    review_count = 0 if rows_only or matches_only else paper_state_store.count_for_papers("reviews", paper_ids=[paper["id"] for paper in papers])
-    if semantic_rank:
-        sorted_visible = sorted(
-            visible,
-            key=lambda p: (semantic_rank.get(str(p.get("id") or ""), 10_000), str(p.get("title") or "")),
+        view = collection_view(collector_id)
+    if view is not None:
+        results = view["result_map"]
+        selected = set(results) if selected is None else selected.intersection(results)
+
+    if rows_only and view is None and not keyword and not any(
+        str(params.get(key) or "").strip() for key in ("venue", "tag", "project", "registered")
+    ):
+        options = {"year": str(params.get("year") or "").strip(),
+                   "analysis": str(params.get("analysis") or "").strip().lower()}
+        if selected is not None:
+            options["ids"] = list(selected)
+        rows = resource_index_paper_rows(
+            actor=actor, options=options,
+            offset=_paper_library_page_number(params.get("offset"), 0, 2**63 - 1),
+            limit=max(1, _paper_library_page_number(params.get("limit"), 100, 500)),
         )
-    elif collection_rank:
-        sorted_visible = sorted(
-            visible,
-            key=lambda p: (collection_rank.get(str(p.get("id") or ""), 10_000), str(p.get("title") or "")),
-        )
-    elif str(params.get("q") or "").strip():
-        sorted_visible = sorted(
-            visible,
-            key=lambda paper: _paper_query_sort_key(paper, params.get("q")),
-        )
+        return {"papers": [_paper_library_list_item(paper) for paper in rows]}
+
+    # Only the full response needs library-wide counts and facets.
+    papers = [] if rows_only or matches_only else resource_index_papers(actor=actor)
+    if keyword:
+        candidates = resource_index_keyword_candidates(actor=actor, params=params, paper_ids=selected)
+    elif rows_only:
+        candidates = (resource_index_papers_by_ids(selected, actor=actor) if selected is not None
+                      else resource_index_papers(actor=actor))
+    else:
+        candidates = papers if selected is None else [p for p in papers if p["id"] in selected]
+    visible = _filter_paper_metadata(candidates, params)
+    if view is not None:
+        def ranked(paper):
+            item = results[paper["id"]]
+            if semantic_id:
+                return {**paper, "semantic_rank": item["rank"], "semantic_score": item["score"],
+                        "semantic_reason": item["reason"]}
+            return {**paper, "collection_rank": item["rank"]}
+
+        sorted_visible = [ranked(p) for p in sorted(visible, key=lambda p: results[p["id"]]["rank"])]
+    elif keyword:
+        sorted_visible = sorted(visible, key=lambda paper: _paper_query_sort_key(paper, keyword))
     else:
         sorted_visible = sorted(visible, key=lambda p: (str(p.get("year") or ""), str(p.get("venue") or ""), str(p.get("title") or ""), str(p.get("id") or "")), reverse=True)
     if rows_only:
@@ -279,12 +255,12 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
         "summary": {
             "paper_count": len(papers),
             "visible_count": len(visible),
-            "analysis_count": analysis_count,
-            "review_count": review_count,
+            "analysis_count": sum(1 for paper in papers if paper.get("has_analysis")),
+            "review_count": paper_state_store.count_for_papers("reviews", paper_ids=[paper["id"] for paper in papers]),
             "data_root": str(DATA_ROOT),
             "paper_store_root": str(PAPER_STORE_ROOT),
-            "semantic_search": semantic_summary,
-            "paper_collection": collection_summary,
+            "semantic_search": view["summary"] if view and semantic_id else None,
+            "paper_collection": view["summary"] if view and not semantic_id else None,
         },
         "papers": library_papers,
         "favorite_ids": favorites,

@@ -452,7 +452,8 @@ class KimiAccounts:
                                       kind=row["kind"]) for row in self.entries)
 
     def resolve(self, route_id, options, *, bound=False):
-        route_id = route_id or str(options.get("provider_profile") or "")
+        if not bound:
+            route_id = route_id or str(options.get("provider_profile") or "")
         for account in self.accounts():
             if route_id in {account.account_id, account.route_id}:
                 return account

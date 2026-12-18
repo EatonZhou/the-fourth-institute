@@ -110,6 +110,103 @@ def test_batch_ids_preserve_order_and_cross_500_without_full_library(monkeypatch
     assert sum(observed) == 501
 
 
+def test_chat_collection_keeps_selection_order_actor_and_empty_scope(monkeypatch):
+    """集合讨论按当前用户批读选中的论文，空集和权限收回都不会扩大范围。"""
+    from management_portal.features.paper import chat_context
+
+    store = IndexStore()
+    records = seed(store, 504)
+    ids = [record["resource_id"] for record in records]
+    seen = []
+
+    def authorize(rows, actor):
+        seen.append((actor, len(rows)))
+        return [actor == "alice" and r["resource_id"] != ids[1] for r in rows]
+
+    monkeypatch.setattr("management_portal.society_service.shared.resource_index_store.readable_flags", authorize)
+    service = mock.Mock(wraps=store)
+    monkeypatch.setattr(paper_search, "get_resource_service", lambda: service)
+
+    def prepare(actor, context):
+        return chat_context.workspace_context("paper-collection:example", "Title", context,
+                                              actor=actor, include_prompt_context=True)["prompt_context"]
+
+    selected = [ids[2], ids[1], ids[0], ids[2], *ids[3:501]]
+    prompt = prepare("alice", {"paper_ids": selected})
+    assert "visible papers in collection: 500" in prompt
+    assert prompt.index(ids[2]) < prompt.index(ids[0]) and prompt.count(ids[2]) == 1
+    assert ids[1] not in prompt and ids[501] not in prompt
+    assert seen == [("alice", 500), ("alice", 1)]
+    assert [len(call.kwargs["paper_rows"]["ids"]) for call in service.query.call_args_list] == [500, 1]
+    assert "visible papers in collection: 0" in prepare("bob", {"paper_ids": ids[:2]})
+    assert seen[-1] == ("bob", 2)
+    current = prepare("alice", {"paper_ids": [ids[1]], "collection_items": [
+        {"title": "DBLP entry", "registered_paper_id": ids[1]}]})
+    assert "DBLP entry" in current and ids[1] not in current and ids[0] not in current
+    service.query.reset_mock()
+    for empty in ({"paper_ids": []}, {"collection_items": []}):
+        assert "visible papers in collection: 0" in prepare("alice", empty)
+    service.query.assert_not_called()
+    prepare("alice", {})
+    assert service.query.call_args.kwargs["actor"] == "alice"
+    assert service.query.call_args.kwargs["paper_rows"] == {"keyword": "title"}
+    assert service.query.call_args.kwargs["limit"] == 30
+
+
+def test_unknown_collection_does_not_expand_to_the_whole_library(monkeypatch):
+    """不存在的收集任务按任务缺失处理，不能静默退回所有论文。"""
+    from management_portal.features.paper import collection_jobs
+
+    monkeypatch.setattr(collection_jobs, "_paper_collection_job_by_id", lambda _: None)
+    forbidden = mock.Mock(side_effect=AssertionError("read the whole Library"))
+    monkeypatch.setattr(paper_library, "resource_index_papers", forbidden)
+    monkeypatch.setattr(paper_library, "resource_index_paper_rows", forbidden)
+    monkeypatch.setattr(paper_library.paper_favorites, "favorite_ids", lambda *_: [])
+    for params in ({}, {"compact": "1", "rows_only": "1"}):
+        with pytest.raises(KeyError, match="paper collection job not found"):
+            paper_library.list_library({"collector": "missing", **params}, actor="alice")
+    forbidden.assert_not_called()
+
+
+def test_ranked_library_uses_one_job_snapshot_and_only_selected_rows(monkeypatch):
+    """收集结果与摘要来自同一版本，筛选保留原排名并只读取可见交集。"""
+    from management_portal.features.paper import collection_jobs
+
+    store = IndexStore()
+    ids = [r["resource_id"] for r in seed(store)]
+    service = mock.Mock(wraps=store)
+    monkeypatch.setattr(paper_search, "get_resource_service", lambda: service)
+    monkeypatch.setattr("management_portal.society_service.shared.resource_index_store.readable_flags",
+                        lambda rows, actor: [actor == "alice" and r["resource_id"] != ids[4] for r in rows])
+    monkeypatch.setattr(paper_library.paper_favorites, "favorite_ids", lambda *a, **kw: [ids[2], ids[3], ids[4]])
+    job = {"job_id": "collector-a", "status": "done", "registered_count": 0,
+           "results": [{"paper_id": ids[index]} for index in (4, 3, 3, 1, 2)]}
+    read = mock.Mock(return_value=job)
+    monkeypatch.setattr(collection_jobs, "_paper_collection_job_by_id", read)
+    params = {"collector": job["job_id"], "compact": "1", "favorite": "1"}
+    page = paper_library.list_library({**params, "rows_only": "1"}, actor="alice")
+    read.assert_called_once_with(job["job_id"])
+    assert service.query.call_count == 1
+    assert set(service.query.call_args.kwargs["paper_rows"]["ids"]) == set(ids[2:5])
+    assert [(p["id"], p["collection_rank"]) for p in page["papers"]] == [(ids[3], 2), (ids[2], 5)]
+    read.reset_mock()
+    rows = paper_search.resource_index_papers_by_ids(ids, actor="alice")
+    monkeypatch.setattr(paper_library, "resource_index_papers", lambda **kw: rows)
+    full = paper_library.list_library(params, actor="alice")
+    read.assert_called_once_with(job["job_id"])
+    assert full["papers"] == page["papers"]
+    assert full["summary"]["paper_collection"]["result_count"] == 4
+    assert full["summary"]["paper_collection"]["registered_count"] == 0
+    assert full["summary"]["paper_count"] == 59
+    monkeypatch.setattr(paper_library.semantic_search_jobs, "search_view", lambda *a, **kw: {
+        "summary": {"status": "done"}, "result_map": {
+            ids[2]: {"rank": 8, "score": 70, "reason": "Match"}, ids[4]: {"rank": 1, "score": 90, "reason": "Other"},
+        }})
+    result = paper_library.list_library({**params, "rows_only": "1", "semantic": "search"}, actor="alice")
+    assert [(p["id"], p["semantic_rank"], p["semantic_reason"]) for p in result["papers"]] == [(ids[2], 8, "Match")]
+    read.assert_called_once_with(job["job_id"])
+
+
 def test_paging_observes_committed_incremental_changes_without_reloading_cache(monkeypatch):
     writer = IndexStore()
     records = seed(writer)

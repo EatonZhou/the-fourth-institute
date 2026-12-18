@@ -173,6 +173,43 @@ def test_fixed_and_bound_sessions_do_not_reselect(monkeypatch):
     assert defaults.configuration(record, {"backend_route_id": "one", "backend_session_id": "thread"}) is None
 
 
+def test_auto_selection_preserves_missing_configured_scope(monkeypatch):
+    from management_portal.execution.accounts import registrations, selection
+    from management_portal.execution.accounts.types import DefaultAccountUnavailable
+
+    # The saved route is gone. A matching account ID on a different route
+    # does not restore that scope, even if a subscription is available.
+    other = account("retired")
+    other["backend_route_id"] = "another"
+    monkeypatch.setattr(registrations, "registrations", lambda _: [{**other, "route_id": "another"}])
+    monkeypatch.setattr(selection, "observations", lambda: [other])
+    record = {"backend": "codex", "backend_route_id": "retired",
+              "execution_settings": {"account_selection": "auto"}}
+    with pytest.raises(DefaultAccountUnavailable, match="scope"):
+        defaults.configuration(record, {})
+
+
+def test_auto_selection_uses_one_registration_snapshot_and_exact_account_id(monkeypatch):
+    from management_portal.execution.accounts import registrations, selection
+
+    source = api_account("source")
+    source["backend_route_id"] = "paid"
+    other = account("other")
+    other["backend_route_id"] = "source"
+    reads = []
+
+    def registered(provider):
+        reads.append(provider)
+        return [{**row, "route_id": row["backend_route_id"]} for row in (other, source)]
+
+    monkeypatch.setattr(registrations, "registrations", registered)
+    monkeypatch.setattr(selection, "observations", lambda: [other, source])
+    record = {"backend": "codex", "backend_route_id": "paid",
+              "execution_settings": {"account_selection": "auto", "model": "model"}}
+    assert defaults.configuration(record, {})["backend_route_id"] == "paid"
+    assert reads == ["codex"]
+
+
 def test_explicit_backend_auto_does_not_inherit_site_backend_order(monkeypatch):
     from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
     source = account("gemini")

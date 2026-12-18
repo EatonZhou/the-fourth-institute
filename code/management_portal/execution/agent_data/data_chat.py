@@ -10,6 +10,7 @@ from typing import Any
 
 from management_common.state.notifications import GenerationCache, generations
 from management_common.location_records import located_record
+from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
 
 from .data_messages import chat_role
 from .data_segments import read_segment_contents, read_segments
@@ -64,6 +65,15 @@ _POSITION_ROW = (
 )
 
 
+def interaction_filter(metadata, *, include_results=False):
+    """Predicate for Chat projections. Bind the shared interactive tool names as text[]."""
+    types = "('tool_call','tool_result')" if include_results else "('tool_call')"
+    return (
+        f"EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(({metadata})#>'{{message,parts}}', '[]'::jsonb)) "
+        f"part WHERE part->>'type' IN {types} AND part->>'tool_name'=ANY(%s::text[]))"
+    )
+
+
 CHAT_COUNT_SQL = (
     "SELECT COUNT(*) AS count FROM chat_message_positions position "
     "WHERE position.sequence_key=sequence_key_of(%s) AND position.ordinal<=%s "
@@ -100,6 +110,7 @@ def chat_rows(
     limit: int = 0,
     user_only: bool = False,
     sender: str = "",
+    headers_only: bool = False,
 ) -> list[Any]:
     """Chat members between two trace positions, oldest first: the newest ``limit`` of them.
 
@@ -124,13 +135,23 @@ def chat_rows(
     limit_clause = "LIMIT %s" if limit else ""
     if limit:
         parameters.append(int(limit))
-    return list(connection.execute(
+    query = (
         f"SELECT {_POSITION_ROW} FROM (SELECT position_id(position.source_key) AS source_id,"
         " position.* FROM chat_message_positions position "
-        f"WHERE {' AND '.join(clauses)} ORDER BY position.ordinal DESC {limit_clause}) position "
-        "ORDER BY position.ordinal",
-        parameters,
-    ).fetchall())
+        f"WHERE {' AND '.join(clauses)} ORDER BY position.ordinal DESC {limit_clause}) position"
+    )
+    if headers_only:
+        # Unpack just the addressing fields of the same shown occurrences.
+        # The metadata can contain large tool arguments and attachment lists.
+        query = (
+            f"SELECT page.ordinal, header.* FROM ({query}) page "
+            "CROSS JOIN LATERAL jsonb_to_record(page.metadata_json->'message') AS header("
+            "message_id text,role text,author_id text,origin jsonb,recipients jsonb,released_with text) "
+            "ORDER BY page.ordinal"
+        )
+    else:
+        query += " ORDER BY position.ordinal"
+    return list(connection.execute(query, parameters).fetchall())
 
 
 def chat_member(connection: Any, sequence_id: str, message_id: str) -> Any | None:
@@ -558,7 +579,9 @@ class ChatReads:
                 limit=max(0, int(limit)),
             ))
 
-    def read_chat_messages_many(self, agent_ids: Sequence[str], *, limit: int = 0) -> dict[str, list[dict[str, Any]]]:
+    def read_chat_messages_many(
+        self, agent_ids: Sequence[str], *, limit: int = 0, interactive_only: bool = False,
+    ) -> dict[str, list[dict[str, Any]]]:
         """Read current Chats together, retaining each trace's occurrence order.
 
         With ``limit`` each Chat contributes its newest ``limit`` messages, as ``read_chat_messages`` does.
@@ -577,6 +600,11 @@ class ChatReads:
                 return messages
             floors = chat_floors(connection, traces.values())
             newest = max(0, int(limit))
+            # Select the same visible window first. Only tool calls need payloads
+            # for the pending request list. Ordinary dialogue never leaves the DB.
+            condition = ""
+            if interactive_only:
+                condition = "WHERE NOT position.reply_candidate AND " + interaction_filter(POSITION_METADATA)
             rows = connection.execute(
                 "WITH requested AS (SELECT * FROM unnest(%s::text[], %s::bigint[]) "
                 "AS wanted(sequence_id, floor)) "
@@ -586,9 +614,9 @@ class ChatReads:
                 "WHERE position.sequence_key=s.sequence_key "
                 f"AND position.ordinal>requested.floor AND {SHOWN_KEY_POSITION} "
                 + ("ORDER BY position.ordinal DESC LIMIT %s" if newest else "OFFSET 0")
-                + ") position ORDER BY requested.sequence_id, position.ordinal",
+                + f") position {condition} ORDER BY requested.sequence_id, position.ordinal",
                 (list(traces.values()), [floors.get(trace, 0) for trace in traces.values()],
-                 *([newest] if newest else [])),
+                 *([newest] if newest else []), *([sorted(INTERACTIVE_TOOL_NAMES)] if interactive_only else [])),
             ).fetchall()
         projected = self.messages_from_rows(rows)
         by_trace: dict[str, list[dict[str, Any]]] = {}
@@ -655,6 +683,25 @@ class ChatReads:
                 before=int(following["ordinal"]) if following else None,
                 limit=max(1, int(limit)),
             ))
+
+    def read_chat_headers(
+        self, agent_id: str, *, limit: int, before_message_id: str = "",
+    ) -> list[dict[str, Any]]:
+        """Addressing of a visible page in trace order. Never cross a missing anchor."""
+        trace = self._chat_trace(agent_id)
+        if not trace:
+            return []
+        with self.database.read() as connection:
+            floor = chat_floor(connection, trace)
+            before = None
+            if before_message_id:
+                anchor = chat_member(connection, trace, before_message_id)
+                if not anchor or anchor["ordinal"] <= floor:
+                    return []
+                before = anchor["ordinal"]
+            rows = chat_rows(connection, trace, after=floor, before=before,
+                             limit=max(1, int(limit)), headers_only=True)
+            return [dict(row) for row in rows]
 
     def read_chat_message_page(
         self,

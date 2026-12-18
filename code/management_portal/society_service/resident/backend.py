@@ -8,6 +8,7 @@ from management_portal.execution.providers.catalog import AGENT_PROVIDERS, provi
 from management_portal.execution.accounts.accounts import resolve_account_configuration
 
 from ..domain_ports import execution_port
+from .default_backend import has_session_binding
 
 
 class BoundCapabilityRecord(dict[str, Any]):
@@ -210,11 +211,13 @@ def execution_account(record: Mapping[str, Any], binding: Mapping[str, Any] | No
     configured = configuration(record, session)
     if configured:
         record = {**record, "backend": configured["backend"], "backend_route_id": configured["backend_route_id"]}
-    configuration = record.get("backend_binding") or {}
+    bound = has_session_binding(session)
+    options = record.get("backend_binding") or {}
     return resolve_account_configuration(
-        execution_provider(record),
-        execution_account_route(record, session),
-        runtime_options={"provider_profile": record.get("provider_profile") or configuration.get("provider_profile") or ""},
+        *execution_account_key(record, session), bound=bound,
+        runtime_options={} if bound else {
+            "provider_profile": record.get("provider_profile") or options.get("provider_profile") or "",
+        },
     )
 
 
@@ -230,12 +233,27 @@ def execution_account_projection(record: Mapping[str, Any], binding: Mapping[str
         return {}
 
 
+def resident_account_key(record: Mapping[str, Any], binding: Mapping[str, Any]) -> tuple[str, str]:
+    """Return the backend and route used for Resident settings and account grants."""
+    backend = execution_backend(record)
+    if backend == "provider_api":
+        return backend, execution_provider(record)
+    if has_session_binding(binding):
+        # A Session owns the entire native route, including an empty service route.
+        return str(binding.get("provider") or execution_provider(record)).strip(), str(
+            binding.get("backend_route_id") or ""
+        ).strip()
+    return execution_provider(record), str(record.get("backend_route_id") or "").strip()
+
+
+def execution_account_key(record: Mapping[str, Any], binding: Mapping[str, Any]) -> tuple[str, str]:
+    """A Model API route selects the provider itself. Only native providers have another route."""
+    backend, route = resident_account_key(record, binding)
+    return (route, "") if backend == "provider_api" else (backend, route)
+
+
 def execution_account_route(record: Mapping[str, Any], binding: Mapping[str, Any]) -> str:
-    # The Model API route selects the provider itself. Its execution account
-    # has no additional native session route.
-    if execution_backend(record) == "provider_api":
-        return ""
-    return str(binding.get("backend_route_id") or record.get("backend_route_id") or "").strip()
+    return execution_account_key(record, binding)[1]
 
 
 def turn_allows_subagents(record: Mapping[str, object], job: Mapping[str, object], settings: Mapping[str, object]) -> bool:

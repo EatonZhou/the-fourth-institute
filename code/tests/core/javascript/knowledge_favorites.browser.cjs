@@ -163,6 +163,20 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
       document.body.append(list);
     });
     await page.waitForSelector('#saved .resourceFavoriteRow', {state: 'attached'});
+    // A browser can report a lost connection as a DOMException rather than
+    // a TypeError. Keep the list until the next response confirms a change.
+    const reads = requests.length;
+    assert.equal(await page.evaluate(async () => {
+      const fetch = window.fetch;
+      window.fetch = (url, init) => init?.body?.includes('ListResourceFavorites')
+        ? Promise.reject(new DOMException('offline', 'NetworkError')) : fetch(url, init);
+      try { return await PortalResourceFavorites.refresh(); }
+      finally { window.fetch = fetch; }
+    }), false);
+    assert.equal(await page.locator('#saved .resourceFavoriteRow').count(), 1);
+    assert.match(await page.locator('#saved .residentEmpty').textContent(), /offline/);
+    await page.waitForFunction(() => !document.querySelector('#saved .residentEmpty'), null, {timeout: 4000});
+    assert.equal(requests.length, reads + 1, 'the first successful reread resets the outage');
     offline = true;
     await page.evaluate(() => PortalResourceFavorites.refresh());
     assert.equal(await page.locator('#saved .resourceFavoriteRow').count(), 1);

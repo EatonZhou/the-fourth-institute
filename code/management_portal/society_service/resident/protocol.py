@@ -17,6 +17,7 @@ from typing import Any
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import question_set
+from management_common.provider.interactions import interactive_calls, request_kind, request_status
 from management_portal.execution.accounts.accounts import shared_account_configuration
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
@@ -147,7 +148,6 @@ def _request_source(target, message_id: str) -> tuple[str, dict[str, Any] | None
 
 def respond_resident_user_input(resident_id: str, actor: str, payload: dict[str, Any]) -> dict[str, Any]:
     from management_common.provider.user_input import validate_response
-    from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
     from .. import execution_client
 
     target = _target(resident_id, actor)
@@ -163,8 +163,7 @@ def respond_resident_user_input(resident_id: str, actor: str, payload: dict[str,
         repository.close_question_set(resident_id, message["message_id"], actor=actor)
         return {"status": "cancelled"}
     parts = (message or {}).get("content_parts") or []
-    request = next((part for part in parts if part.get("type") == "tool_call"
-                    and part.get("tool_name") in INTERACTIVE_TOOL_NAMES), None)
+    request = next(interactive_calls(parts), None)
     if not request or (message or {}).get("role") != "agent":
         raise ValueError("找不到原生提问消息")
     source = repository.agent_data.segment(str(request.get("segment_id") or ""))
@@ -195,25 +194,19 @@ REQUEST_SCAN_MESSAGES = 80
 
 
 def _request_items(resident_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
 
     items = []
     for message in messages:
         if message.get("role") != "agent":
             continue
-        for part in message.get("content_parts") or []:
-            if part.get("type") != "tool_call" or part.get("tool_name") not in INTERACTIVE_TOOL_NAMES:
-                continue
-            status = str(part.get("status") or "pending")
-            if status not in {"pending", "answered", "declined", "cancelled", "expired"}:
-                status = "answered" if status in {"completed", "accepted"} else "expired"
+        for part in interactive_calls(message.get("content_parts")):
             items.append({
                 "resident_id": resident_id,
                 "message_id": str(message.get("message_id") or ""),
-                "kind": "approval" if part.get("tool_name") == "request_approval" else "question",
+                "kind": request_kind(part),
                 "questions": copy.deepcopy(part.get("questions") or []),
                 "interaction": copy.deepcopy(part.get("interaction") or {}),
-                "status": status,
+                "status": request_status(part),
                 "answers": copy.deepcopy(part.get("answers") or {}),
                 "created_at": str(message.get("created_at") or ""),
             })
@@ -225,26 +218,30 @@ def _scan_requests(resident_ids: list[str], actor: str) -> list[dict[str, Any]]:
 
     The Residents the actor cannot see or manage are left out; the conversations are read together.
     """
-    targets = []
+    records = {}
     for record in resident_catalog.get_catalog().get_identity_records(resident_ids):
         try:
             resident_record_domain.require_visible_record(record, actor)
         except (KeyError, PermissionError):
             continue
         if resident_access.can_manage_resident(record, actor):
-            targets.append(resident_domain_common.ResidentRuntimeTarget(
-                resident_id=record["resident_id"], record=record,
-            ))
-    if not targets:
+            records[record["resident_id"]] = record
+    if not records:
         return []
     repository = resident_conversation_stream.get_repository()
-    histories = repository.public_messages_many([target.resident_id for target in targets], limit=REQUEST_SCAN_MESSAGES)
-    populated = {target.resident_id: target.record for target in targets if histories.get(target.resident_id)}
-    if not populated:
-        return []
-    facades = family_facade.facade_ids(populated)
+    facades = family_facade.facade_ids(records)
+    # A facade can expose a member's interactive reply through an ordinary
+    # request, so it needs its original request window for the relay projection.
+    ordinary = [rid for rid in records if rid not in facades]
+    histories = repository.public_messages_many(
+        ordinary, limit=REQUEST_SCAN_MESSAGES, interactive_only=True,
+    ) if ordinary else {}
+    if facades:
+        histories.update(repository.public_messages_many(list(facades), limit=REQUEST_SCAN_MESSAGES))
     items = []
-    for resident_id, record in populated.items():
+    for resident_id, record in records.items():
+        if not histories.get(resident_id):
+            continue
         try:
             messages = repository.tool_status_messages(histories[resident_id], resident_id=resident_id)
             if resident_id in facades:
@@ -1156,10 +1153,8 @@ def get_resident_message(
     raise KeyError(str(message_id or ""))
 
 
-# A round is read for its topic, so its texts are cut short; the rounds are
-# looked for among this many of the newest messages.
+# A round is read for its topic, so return the opening of each text.
 ROUND_TEXT_CHARS = 400
-ROUND_SCAN_MESSAGES = 200
 
 
 def _opening(message: Mapping[str, Any] | None) -> str:
@@ -1216,26 +1211,30 @@ def recent_rounds(
 
     target = _target(resident_id, actor)
     repository = resident_conversation_stream.get_repository()
-    snapshot = repository.snapshot(target.resident_id, history_limit=ROUND_SCAN_MESSAGES)
-    messages = [item for item in snapshot.get("messages") or [] if isinstance(item, dict)]
-    ids = [str(item.get("message_id") or "") for item in messages]
-    if before_message_id and before_message_id in ids:
-        messages = messages[:ids.index(before_message_id)]
-    picked = [
-        item for item in messages
-        if (item.get("role") == "user" and (not sender_id or str(item.get("author_id") or "") == sender_id))
-        or (sender_id and _sent_to(item, sender_id))
-    ][-max(1, int(limit or 3)):]
+    owner = target.resident_id
+    count = max(1, int(limit or 3))
+    def matches(item):
+        return ((item.get("role") == "user" and (not sender_id or item.get("author_id") == sender_id))
+                or (sender_id and _sent_to(item, sender_id)))
+
+    ids = []
+    for header in repository.history.recent_headers(owner, before_message_id=before_message_id):
+        if matches(header):
+            ids.append(header["message_id"])
+            if len(ids) == count:
+                break
+    selected = repository.selected_messages(owner, ids)
+    picked = [selected[mid] for mid in reversed(ids) if mid in selected and matches(selected[mid])]
     requests = [item for item in picked if item.get("role") == "user"]
-    states = {
-        str(item.get("message_id") or ""): item
-        for item in snapshot.get("input_states") or []
-        if isinstance(item, Mapping)
-    }
-    relays = (
-        family_facade.relayed_rounds(target.record, [str(item.get("message_id") or "") for item in requests])
-        if family_facade.is_facade(target.record) else None
-    )
+    request_ids = [item["message_id"] for item in requests]
+    relays = family_facade.relayed_rounds(target.record, request_ids) if family_facade.is_facade(target.record) else None
+    if relays is None:
+        states = repository.inputs.input_results_by_id([(owner, mid) for mid in request_ids])
+        replies_by_id = repository.selected_messages(owner, [
+            reply_id for state in states.values() for reply_id in state.get("reply_message_ids") or []
+        ])
+    else:
+        states = repository.input_statuses_by_id([(owner, mid) for mid in request_ids if mid not in relays])
     retries = (repository.routing_retry_times(target.resident_id, [item["message_id"] for item in requests])
                if requests and relays is not None else {})
     own = {"resident_id": target.resident_id, "title": str(target.record.get("title") or "")}
@@ -1246,12 +1245,9 @@ def recent_rounds(
             continue
         message_id = str(request.get("message_id") or "")
         sender = (request.get("origin") or {}).get("sender") or {}
-        state = states.get(message_id) or {}
+        state = states.get((owner, message_id)) or {}
         if relays is None:
-            replies = [
-                repository.message(target.resident_id, str(reply_id))
-                for reply_id in state.get("reply_message_ids") or []
-            ]
+            replies = [replies_by_id.get(reply_id) for reply_id in state.get("reply_message_ids") or []]
             answered_by, result = own, str(state.get("state") or "")
         elif message_id in relays:
             relay, replies = relays[message_id]

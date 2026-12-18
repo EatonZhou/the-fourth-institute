@@ -83,8 +83,7 @@ def _candidate_pages(catalog, facts, previous, after, exclude):
                 continue
             key = resident_backend.execution_binding_id(row)
             binding = batch.get(key, {})
-            provider = resident_backend.execution_provider(row)
-            route = resident_backend.execution_account_route(row, binding)
+            provider, route = resident_backend.execution_account_key(row, binding)
             if not (row["quota_closed"] or not route or (provider, route) in low
                     or row["automatic"] and (provider, route) in sources):
                 continue

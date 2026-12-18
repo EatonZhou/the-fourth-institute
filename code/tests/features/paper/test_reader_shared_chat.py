@@ -43,7 +43,8 @@ def test_shared_paper_identity_history_and_context(owners, monkeypatch, tmp_path
     for pid in ('paper_0123456789ab','paper_abcdef012345'):
         doc=production_service().open(ACTOR,pid)['document'];docs.append({k:doc[k] for k in ('paper_id','attachment_id','attachment_version')})
     # Neither entry may fall back to the library while preparing material.
-    monkeypatch.setattr(paper_chat_context,'resource_index_papers',lambda:pytest.fail('library scan'))
+    monkeypatch.setattr(paper_chat_context,'resource_index_paper_rows',lambda **kw:pytest.fail('library scan'))
+    monkeypatch.setattr(paper_chat_context,'resource_index_papers_by_ids',lambda *a,**kw:pytest.fail('collection lookup'))
     monkeypatch.setattr(store,'paper_by_id',lambda *a,**k:pytest.fail('undirected lookup'))
     pid=docs[0]['paper_id'];key='paper:'+pid
     from management_portal.web import http_portal_pages, http_responses

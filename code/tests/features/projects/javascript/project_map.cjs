@@ -52,6 +52,7 @@ const HISTORY = [
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('about:blank');
+    await page.addScriptTag({ path: fixtureStaticPath('portal_instruction_client.js') });
     await page.evaluate(({ map, project, history }) => {
       const tag = (parts, ...values) => String.raw({ raw: parts }, ...values);
       window.PortalI18n = { t: x => String(x), text: tag, html: tag, locale: () => 'zh-CN' };
@@ -68,7 +69,7 @@ const HISTORY = [
         confirm: async () => true,
       };
       window.PortalResourceRoutes = { routes: [{ resource_type: 'decision', detail_kind: 'knowledge' }] };
-      window.PortalInstructionClient = { execute: async (name, args) => {
+      window.PortalInstructionClient = { ...window.PortalInstructionClient, execute: async (name, args) => {
         f.calls.push([name, JSON.parse(JSON.stringify(args))]);
         if (f.intercept) {
           const result = await f.intercept(name, args);
@@ -330,7 +331,9 @@ const HISTORY = [
       f.batchStart = f.calls.length;
       f.failOnce = new Set(['GetProject','outputs','ListResidentStates']);
       f.intercept = (name, args) => {
-        if (f.failOnce.delete(args.view === 'outputs' ? 'outputs' : name)) throw f.busy();
+        if (args.view === 'outputs') {
+          if (f.failOnce.delete('outputs')) return {};
+        } else if (f.failOnce.delete(name)) throw f.busy();
       };
       await map.load('Alpha', {selected:'direction_aaaaaaaaaaaa'});
     });
@@ -506,7 +509,7 @@ const HISTORY = [
     english.on('pageerror', error => errors.push(error.message));
     await english.goto('about:blank');
     await english.evaluate(() => { window.__PORTAL_LANGUAGE__ = 'en'; window.PortalCompatibility = { identifier: name => `portal-${name}` }; });
-    for (const name of ['portal_text', 'portal_translations', 'portal_i18n']) {
+    for (const name of ['portal_text', 'portal_translations', 'portal_i18n', 'portal_instruction_client']) {
       await english.addScriptTag({ path: fixtureStaticPath(name + '.js') });
     }
     await english.evaluate(({ map, project, history }) => {
@@ -517,7 +520,7 @@ const HISTORY = [
       const answers = { GetResearchMap: map, GetProject: project, ListResearchMapChanges: { changes: history },
         ListResidentStates: { states: [{ resident_id: 'resident_cccccccccccc', state: { work_state: 'running' } }] },
         GetResidentSummaries: { summaries: [] } };
-      window.PortalInstructionClient = { execute: async name => JSON.parse(JSON.stringify(answers[name] || {})) };
+      window.PortalInstructionClient = { ...window.PortalInstructionClient, execute: async name => JSON.parse(JSON.stringify(answers[name] || {})) };
     }, { map: MAP, project: PROJECT,
       history: HISTORY.map(entry => ({ ...entry, changes: entry.changes.map(change => change.op === 'add_note' ? { ...change, text: 'decided' } : change) })) });
     await english.evaluate(installFeatureToolFixture);

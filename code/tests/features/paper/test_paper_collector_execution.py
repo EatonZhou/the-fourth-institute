@@ -137,7 +137,7 @@ def test_canonical_full_request_receipt_and_existing_count(monkeypatch, collecto
     assert receipts[0]["input_identity_status"] == "unconfirmed" and not receipts[0]["input_message_id"]
     public = paper_collection_jobs._public_paper_collection_job(job)
     assert public["result_count"] == 1 and public["registered_count"] == 0
-    summary = paper_collection_jobs._paper_collection_filter_summary(job["job_id"])
+    summary = paper_collection_jobs.collection_view(job["job_id"])["summary"]
     assert summary["result_count"] == 1 and summary["registered_count"] == 0
 
 

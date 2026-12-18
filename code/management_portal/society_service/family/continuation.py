@@ -13,7 +13,6 @@ from .message_facts import message_time, text_parts
 from . import facade as family_facade; from ..resident import conversation_stream as resident_conversation_stream
 from ..state_store import get_lineage_data_store
 
-SCAN_MESSAGES = 200
 REQUEST_CHARS = 6000
 REPLY_CHARS = 16000
 
@@ -25,12 +24,9 @@ def _text(message, limit):
 
 def _candidate(facade, message):
     repository = resident_conversation_stream.get_repository()
-    messages = repository.snapshot(facade['resident_id'], history_limit=SCAN_MESSAGES).get('messages') or []
-    position = next((i for i, item in enumerate(messages) if item.get('message_id') == message['message_id']), None)
-    # A missing historical boundary cannot mean "use the latest conversation".
-    if position is None:
-        return None
-    previous = next((item for item in reversed(messages[:position])
+    owner = facade['resident_id']
+    headers = repository.history.recent_headers(owner, before_message_id=message['message_id'])
+    previous = next((item for item in headers
                      if item.get('role') == 'user' and same_actor(item.get('author_id'), message.get('author_id'))
                      and not any(item.get(mark) for mark in family_facade.INFO_MARKS)), None)
     if previous is None:
@@ -42,13 +38,18 @@ def _candidate(facade, message):
     relay, replies = rounds[mid]
     arrived = message_time(message.get('created_at'))
     reply = next((item for item in reversed(replies)
-                  if item.get('role') == 'agent' and _text(item, 1)['text'].strip()
+                  if item.get('role') == 'agent' and any(part.strip() for part in text_parts(item))
                   and arrived is not None and (moment := message_time(item.get('created_at'))) is not None
                   and moment <= arrived), None)
     # Do not leap over a queued, unanswered or otherwise unsuitable last turn.
     if reply is None or relay.get('state') != 'completed':
         return None
-    return {'facade_id': facade['resident_id'], 'message_id': mid,
+    previous = repository.message(owner, mid)
+    if (not previous or previous.get('role') != 'user'
+            or not same_actor(previous.get('author_id'), message.get('author_id'))
+            or any(previous.get(mark) for mark in family_facade.INFO_MARKS)):
+        return None
+    return {'facade_id': owner, 'message_id': mid,
             'author_id': previous.get('author_id'), 'created_at': previous.get('created_at'),
             'request': _text(previous, REQUEST_CHARS),
             'reply': {'message_id': reply['message_id'], 'resident_id': relay['resident_id'],

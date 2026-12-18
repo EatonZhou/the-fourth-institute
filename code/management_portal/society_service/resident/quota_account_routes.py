@@ -3,13 +3,14 @@ from typing import Any, Callable, Iterable, Mapping
 from management_portal.execution.accounts.quota import MAX_SAMPLE_AGE_SECONDS, finite_number
 from ..domain_ports import execution_port
 from . import backend as resident_backend
-from .default_backend import awaits_account_choice
+from .default_backend import awaits_account_choice, has_session_binding
 
 
 def _execution_account_routes(
     accounts: Iterable[Mapping[str, Any]],
-) -> dict[tuple[str, str], str]:
+) -> tuple[dict[tuple[str, str], str], set[str]]:
     routes: dict[tuple[str, str], str] = {}
+    account_ids = set()
     for account in accounts:
         account_id = str(account.get("account_id") or "").strip()
         provider = str(account.get("provider") or "").strip()
@@ -21,8 +22,8 @@ def _execution_account_routes(
         if previous and previous != account_id:
             raise ValueError("Execution account routes must be unique per provider")
         routes[key] = account_id
-        routes.setdefault((account_id, ""), account_id)
-    return routes
+        account_ids.add(account_id)
+    return routes, account_ids
 
 
 def _resident_quota_account_resolver(
@@ -30,23 +31,26 @@ def _resident_quota_account_resolver(
 ) -> Callable[[Mapping[str, Any], Mapping[str, Any]], str]:
     """Resolve account ownership once per distinct unbound Resident route."""
 
-    account_routes = _execution_account_routes(accounts)
+    account_routes, account_ids = _execution_account_routes(accounts)
     resolved_defaults: dict[tuple[str, str], str] = {}
 
     def resolve(
         record: Mapping[str, Any],
         binding: Mapping[str, Any],
     ) -> str:
-        provider = resident_backend.execution_provider(record)
+        provider, route_id = resident_backend.execution_account_key(record, binding)
         # A fresh release deliberately has no source Model API route. Such a
         # Resident is unassigned, not an error in every account's read-only view.
         if not provider:
             return ""
-        route_id = resident_backend.execution_account_route(record, binding)
-        # Keep exact matches, including an empty native route for API and
-        # service accounts. A missing required route is not a selector.
-        if route_id or (provider, route_id) in account_routes:
-            return str(account_routes.get((provider, route_id)) or "")
+        # A direct API can name a shared execution account. This alias is
+        # never a native Provider's empty route.
+        if resident_backend.execution_backend(record) == "provider_api":
+            return account_routes.get((provider, ""), provider if provider in account_ids else "")
+        # A live Session owns the entire route, including an empty service
+        # route. A missing catalog row cannot authorize a fresh selection.
+        if has_session_binding(binding) or route_id or (provider, route_id) in account_routes:
+            return account_routes.get((provider, route_id), "")
         # Asking Execution to select a default would charge the Resident to
         # an unrelated account and can close intake or initiate a migration.
         if awaits_account_choice(record):

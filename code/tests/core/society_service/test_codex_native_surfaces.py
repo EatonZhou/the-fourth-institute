@@ -114,7 +114,9 @@ def test_native_terminal_outcome_survives_request_query(
         "content_parts": [part],
     })
     monkeypatch.setattr(resident_access, "can_manage_resident", lambda *_args, **_kwargs: True)
-    assert resident_protocol.get_resident_request(resident_id, "CASE-A", message_id)["status"] == "pending"
+    pending = resident_protocol.get_resident_request(resident_id, "CASE-A", message_id)
+    assert pending["status"] == "pending"
+    assert resident_protocol.list_resident_requests([resident_id], "CASE-A") == [pending]
     service = Mock(wraps=execution_client.service())
 
     def deliver(_execution_id, **kwargs):

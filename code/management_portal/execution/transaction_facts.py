@@ -121,7 +121,7 @@ class InputFacts:
 
 def pending_tool_slots(connection, requests):
     """Reconcile only interactive calls on the selected messages, within the caller's transaction."""
-    from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES, apply_tool_statuses
+    from management_common.provider.interactions import interactive_calls, request_status, resolve_tool_statuses
     from .agent_data.data_chat import ChatReads, POSITION_METADATA, chat_floors
     from .agent_data.data_segments import interactive_tool_facts_in
     from .agent_data.record_values import in_batches
@@ -138,15 +138,11 @@ def pending_tool_slots(connection, requests):
                 rid, message = row["requested_owner"], row["message"] or {}
                 if row["ordinal"] <= floors.get(traces[rid], 0) or message.get("role") != "agent":
                     continue
-                calls.extend((rid, row["message_id"], part) for part in message.get("parts", ())
-                             if part.get("type") == "tool_call" and part.get("tool_name") in INTERACTIVE_TOOL_NAMES)
-        segments, executions = interactive_tool_facts_in(
-            agent, [part.get(key) for _, _, part in calls for key in ("segment_id", "result_segment_id")],
-            sorted({part["execution_id"] for _, _, part in calls if part.get("execution_id")}),
-        )
-        apply_tool_statuses(((rid, part) for rid, _, part in calls), segments, executions)
+                calls.extend((rid, row["message_id"], part) for part in interactive_calls(message.get("parts")))
+        resolve_tool_statuses(((rid, part) for rid, _, part in calls),
+                              lambda ids, executions: interactive_tool_facts_in(agent, ids, executions))
         return {(rid, mid, part["result_segment_id"]) for rid, mid, part in calls
-                if part.get("status", "pending") == "pending"}
+                if request_status(part) == "pending" and part.get("result_segment_id")}
 
 
 def chat_delivery(connection, agent_id, message_ids, *, settlement=False):

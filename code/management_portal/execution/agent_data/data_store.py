@@ -584,8 +584,10 @@ class AgentDataStore:
     ) -> list[dict[str, Any]]:
         return self.chat.read_chat_messages(agent_id, limit=limit)
 
-    def read_chat_messages_many(self, agent_ids: Sequence[str], *, limit: int = 0) -> dict[str, list[dict[str, Any]]]:
-        return self.chat.read_chat_messages_many(agent_ids, limit=limit)
+    def read_chat_messages_many(
+        self, agent_ids: Sequence[str], *, limit: int = 0, interactive_only: bool = False,
+    ) -> dict[str, list[dict[str, Any]]]:
+        return self.chat.read_chat_messages_many(agent_ids, limit=limit, interactive_only=interactive_only)
 
     def read_chat_messages_through_turn(
         self,
@@ -598,6 +600,9 @@ class AgentDataStore:
         return self.chat.read_chat_messages_through_turn(
             agent_id, message_ids, limit=limit, include_turn=include_turn,
         )
+
+    def read_chat_headers(self, agent_id: str, *, limit: int, before_message_id: str = ""):
+        return self.chat.read_chat_headers(agent_id, limit=limit, before_message_id=before_message_id)
 
     def read_chat_message_page(
         self,

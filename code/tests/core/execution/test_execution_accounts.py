@@ -608,3 +608,31 @@ def test_account_monitor_publishes_model_compatibility_and_rejects_failed_catalo
     snapshot = monitor.snapshot()['accounts'][0]
     assert snapshot['selection_catalog']['fresh'] is False
     assert snapshot['quota_reserve']['remaining'] == 80
+
+
+def test_stored_service_route_survives_preparation_admission_and_usage(monkeypatch):
+    """保存的空服务路线不能被请求中的旧路线、运行参数或调度期间再次选出的订阅替换。"""
+    from management_portal.execution.accounts.adapters import KimiAccounts
+    from management_portal.execution.accounts import selection
+    from management_portal.execution.service import ExecutionPreparation
+    from management_portal.execution.session.manager import SessionManager
+
+    manager = SessionManager()
+    monkeypatch.setattr(manager, "provider_binding", lambda _: {
+        "provider": "kimi", "backend_route_id": "", "backend_session_id": "existing",
+    })
+    monkeypatch.setattr(selection, "select", Mock(side_effect=AssertionError("unexpected reselection")))
+    register_accounts({"account_id": "kimi_default", "provider": "kimi", "kind": "service"},
+                      {"account_id": "kimi_previous", "provider": "kimi", "kind": "api_profile",
+                       "route_id": "previous", "config": {"api_id": "test_api"}})
+    accounts = ExecutionAccounts((KimiAccounts(),))
+    prepared = ExecutionPreparation(accounts=accounts, session_manager=manager).prepare(
+        ExecutionRequest.new(actor="test", prompt="test", provider="kimi", service_type="agent_session",
+                             operation="turn", session=SessionOptions(mode="persistent", binding_id="test:bound",
+                                                                    backend_route_id="previous"),
+                             runtime_options={"provider_profile": "previous"}))
+    assert prepared.session.backend_route_id == ""
+    assert prepared.runtime_options["provider_profile"] == ""
+    request = prepared.to_payload()
+    assert accounts.for_request(request).account_id == "kimi_default"
+    assert accounts.usage_identity(request) == ("kimi", "kimi_default")

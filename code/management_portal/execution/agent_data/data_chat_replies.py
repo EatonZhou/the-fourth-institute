@@ -5,7 +5,9 @@ from collections.abc import Mapping, Sequence
 from itertools import groupby
 from typing import Any
 
-from .data_chat import KEY_POSITION_METADATA, SHOWN_KEY_POSITION, ChatReads, chat_floors
+from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
+
+from .data_chat import KEY_POSITION_METADATA, SHOWN_KEY_POSITION, ChatReads, chat_floors, interaction_filter
 from .record_values import in_batches
 
 
@@ -166,12 +168,8 @@ class ChatReplies:
                         FROM chat_message_positions position
                         WHERE position.sequence_key=trace.sequence_key AND ((position.reply_to=requested.reply_to
                           AND position.segment_type='model'
-                          AND (position.reply_candidate {resource_card} OR EXISTS (
-                              SELECT 1 FROM jsonb_array_elements(
-                                  COALESCE(({KEY_POSITION_METADATA})#>'{{message,parts}}', '[]'::jsonb)
-                              ) part WHERE part->>'type' IN ('tool_call','tool_result')
-                                AND part->>'tool_name' IN ('request_user_input','request_approval','mcp_elicitation')
-                          ))
+                          AND (position.reply_candidate {resource_card}
+                               OR {interaction_filter(KEY_POSITION_METADATA, include_results=True)})
                           AND position.reply_to IS NOT NULL) {context_predicate})
                           AND position.ordinal > requested.after_ordinal AND position.ordinal <= requested.until_ordinal
                           AND {SHOWN_KEY_POSITION}
@@ -179,7 +177,7 @@ class ChatReplies:
                     ) reply
                     ORDER BY requested.agent_id,requested.message_id,reply.ordinal
                     """,
-                    (*[list(column) for column in zip(*chunk)], max(1, int(limit))),
+                    (*[list(column) for column in zip(*chunk)], sorted(INTERACTIVE_TOOL_NAMES), max(1, int(limit))),
                 ).fetchall()
                 unique = {row["segment_id"]: row for row in rows}
                 messages = {message["segment_id"]: message for message in self.chat.messages_from_rows(list(unique.values()))}

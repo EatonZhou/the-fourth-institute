@@ -69,5 +69,19 @@ const ok = result => ({response: {ok: true, status: 200}, payload: {status: 'com
     resident_id: 'resident_a', message_ids: ['a', 'b'],
   }), error => error.details.reason === 'database.busy');
   assert.equal(responses.length, 1);
+  const {failureKind} = window.PortalInstructionClient;
+  for (const error of [{status:408}, {http_status:429}, {status:502}, {status:599},
+    {retryable:true}, {code:'instruction.owner_unavailable'}, {name:'NetworkError'},
+    {name:'TimeoutError'}, new TypeError('network')]) {
+    assert.equal(failureKind(error), 'transient');
+  }
+  for (const error of [{status:401}, {status:403, retryable:true}, {http_status:409, retryable:true},
+    {status:422, code:'instruction.owner_unavailable'}, {status:429, code:'instruction.forbidden'},
+    {status:503, code:'instruction.not_found'}, {code:'instruction.invalid_arguments', retryable:true}]) {
+    assert.equal(failureKind(error), 'rejected');
+  }
+  for (const error of [new Error('temporarily unavailable'), {name:'AbortError'}, {status:600}]) {
+    assert.equal(failureKind(error), 'other');
+  }
   console.log('tool page transport: passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});

@@ -1,10 +1,11 @@
 """Reading a Resident Conversation's history: pages, replies, input history and search."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
 from management_common.async_questions import visible_message_input_ids
+from management_common.principal.principal_core import message_attribution
 
 from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
@@ -29,6 +30,23 @@ class ConversationHistory:
         self.read_chat = read_chat
         self.messages = messages
         self.inputs = inputs
+
+    def recent_headers(
+        self, resident_id: str, *, before_message_id: str = "",
+    ) -> Iterator[dict[str, Any]]:
+        """Newest first. A caller needing only a few turns can stop after those headers."""
+        owner = required_resident_id(resident_id)
+        before = before_message_id
+        while True:
+            rows = self.read_chat("read_chat_headers", owner, limit=DEFAULT_HISTORY_LIMIT, before_message_id=before)
+            for row in reversed(rows):
+                yield {**row, **message_attribution(row)}
+            if len(rows) < DEFAULT_HISTORY_LIMIT:
+                return
+            anchor = rows[0]["message_id"]
+            if not anchor or anchor == before:
+                raise ValueError("Conversation history did not advance")
+            before = anchor
 
     def read_messages(self, resident_id: object, *, limit: int = 0) -> list[dict[str, Any]]:
         return [
@@ -80,11 +98,14 @@ class ConversationHistory:
     ) -> list[dict[str, Any]]:
         return self.read_messages(resident_id, limit=limit)
 
-    def public_messages_many(self, resident_ids: Sequence[object], *, limit: int = 0) -> dict[str, list[dict[str, Any]]]:
+    def public_messages_many(
+        self, resident_ids: Sequence[object], *, limit: int = 0, interactive_only: bool = False,
+    ) -> dict[str, list[dict[str, Any]]]:
         """``public_messages`` of several Residents in one read."""
         ids = [required_resident_id(resident_id) for resident_id in resident_ids]
         return {stream_id: [message_from_storage(message) for message in stored]
-                for stream_id, stored in self.read_chat("read_chat_messages_many", ids, limit=limit).items()}
+                for stream_id, stored in self.read_chat("read_chat_messages_many", ids, limit=limit,
+                                                      interactive_only=interactive_only).items()}
 
     def messages_before_input(self, resident_id: str, message_id: str, *, limit: int) -> list[dict]:
         """Bound history to a durable input identity and the current context reset."""

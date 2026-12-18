@@ -112,3 +112,38 @@ def test_search_authorizes_one_batch_before_reading_any_message(monkeypatch):
     monkeypatch.setattr(resident_protocol.resident_conversation_stream, "get_repository", Repository)
     monkeypatch.setattr(resident_protocol, "_target", lambda *_a: pytest.fail("per-Resident resolution"))
     assert resident_protocol.search_conversation_messages([visible, hidden, visible], "CASE-A", "body", page_token="2", limit=3) == {"results": []}
+
+
+def test_round_headers_keep_visibility_and_skip_unselected_bodies(monkeypatch):
+    """按消息身份翻页，重置前或缺失锚点不能回退到最新页，普通消息不装载请求正文。
+
+    :design-point:"""
+    from management_portal.execution.agent_data import data_chat
+    from management_portal.society_service.resident import conversation_history
+
+    store = AgentDataStore()
+    repository = ResidentConversationRepository(None, store)
+    rid = "resident_000000000013"
+    say(store, rid, "archived", "archived")
+    store.record_context_reset(rid, reset_at="2026-10-09T00:00:01Z",
+                               actor_ref="CASE-A", trace_position=store.trace_length(rid))
+    for i in range(6):
+        say(store, rid, f"mid{i}", "正文" * 10000)
+    monkeypatch.setattr(conversation_history, "DEFAULT_HISTORY_LIMIT", 2)
+    loaded = []
+    read = data_chat.read_segment_contents
+
+    def measured(connection, identities):
+        loaded.extend(identities)
+        return read(connection, identities)
+
+    monkeypatch.setattr(data_chat, "read_segment_contents", measured)
+    headers = repository.history.recent_headers
+    assert [m["message_id"] for m in headers(rid)] == [f"mid{i}" for i in reversed(range(6))]
+    assert [m["message_id"] for m in headers(rid, before_message_id="mid2")] == ["mid1", "mid0"]
+    for anchor in ("absent", "archived"):
+        assert list(headers(rid, before_message_id=anchor)) == []
+    assert repository.public_messages_many([rid], limit=80, interactive_only=True) == {rid: []}
+    assert not loaded
+    assert set(repository.selected_messages(rid, ["mid1"])) == {"mid1"}
+    assert len(loaded) == 1

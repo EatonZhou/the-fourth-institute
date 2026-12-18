@@ -67,7 +67,7 @@ def test_ccf_paper_refresh_keeps_previous_results_on_source_failure(monkeypatch,
 
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", fail)
     with pytest.raises(paper_dblp_metadata.DblpMetadataError, match="source unavailable"):
-        paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025", "refresh": "1"})
+        paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025", "refresh": "1"}, actor="alice")
     assert metadata.cache_get(cache, None) == original
 
 
@@ -80,14 +80,18 @@ def test_ccf_papers_keep_registered_order_and_serve_cache_without_network(monkey
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
     monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf, "_dblp_entries_for_venue", lambda *args, **kwargs: [entry])
-    monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda: [{"id": "paper-existing", "title": "Existing paper"}])
+    monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda *, actor: [
+        {"id": "paper-existing", "title": "Existing paper"}] if actor == "alice" else [])
     papers = [{"dblp_key": "conf/ppopp/New25", "title": "New paper", "year": 2025}, {"dblp_key": "conf/ppopp/Existing25", "title": "Existing paper", "year": 2025}]
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", lambda *args: papers)
-    loaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025", "refresh": "1"})
+    loaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025", "refresh": "1"}, actor="alice")
     assert loaded["papers"][0]["registered_paper_id"] == "paper-existing"
     assert not loaded["papers"][1]["registered"]
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", lambda *args: pytest.fail("cached read must not fetch"))
-    assert paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"}) == loaded
+    assert paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"}, actor="alice") == loaded
+    other = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"}, actor="bob")
+    assert [item["title"] for item in other["papers"]] == ["New paper", "Existing paper"]
+    assert not any(item["registered_paper_id"] or item["registered"] for item in other["papers"])
 
 
 @pytest.mark.parametrize("status", ["pending", "running", "done", "error", "web_pending"])
@@ -105,20 +109,20 @@ def test_ccf_catalog_projects_current_enrichment_without_restarting_work(monkeyp
     monkeypatch.setattr(paper_ccf, "_ccf_venue_by_key", lambda key: venue)
     monkeypatch.setattr(paper_ccf, "_ccf_cache_key", lambda *args: cache)
     monkeypatch.setattr(paper_ccf_enrichment, "CCF_ENRICHMENT_CACHE_ROOT", tmp_path / "enrichment")
-    monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda: [])
+    monkeypatch.setattr(paper_ccf, "resource_index_papers", lambda *, actor: [])
     monkeypatch.setattr(paper_dblp_metadata, "papers_for_entry", lambda *args: pytest.fail("read must not fetch metadata"))
     monkeypatch.setattr(paper_ccf_enrichment, "_start_ccf_enrichment_task", lambda *args, **kwargs: pytest.fail("read must not submit work"))
     result_path = paper_ccf_enrichment._ccf_enrichment_cache_key(paper)
     result = {"status": status, "summary": "current output", "message_id": "msg_original"}
     metadata.cache_put(result_path, result)
 
-    loaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"})
+    loaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"}, actor="alice")
 
     assert loaded["papers"][0]["enrichment"] == result
     assert loaded["papers"][1]["enrichment"] == {}
     assert metadata.cache_get(cache, None) == original
     result["summary"] = "updated through the domain, not a page button"
     metadata.cache_put(result_path, result)
-    reloaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"})
+    reloaded = paper_ccf.ccf_papers({"venue": "ppopp", "year": "2025"}, actor="alice")
     assert reloaded["papers"][0]["enrichment"] == result
     assert metadata.cache_get(result_path, None) == result

@@ -115,7 +115,7 @@ class ConversationInputs:
             answers = {key: (key[0], questions["answer_message_id"])
                        for key, message in self.agent_data.trace_chat_messages_many(wanted).items()
                        if (questions := question_set(message_from_storage(message))) is not None}
-        stored = self.messages.stored_messages_many(list(answers.values()))
+        stored = self.messages.stored_message_keys(list(answers.values()))
         for key, answer in answers.items():
             if answer in stored:
                 result[key] = 'answered'
@@ -531,12 +531,20 @@ class ConversationInputs:
         self, requests: Sequence[tuple[str, str]],
     ) -> dict[tuple[str, str], dict[str, Any]]:
         """Resolve the requested input states and terminal receipts in batches."""
+        return self._selected_states(requests, include_work=True)
+
+    def input_results_by_id(self, requests):
+        """Only delivery results and reply identities, without live Execution work."""
+        return self._selected_states(requests, include_work=False)
+
+    def _selected_states(self, requests, *, include_work):
         result = self.input_statuses_by_id(requests)
         values: dict[str, list[dict[str, Any]]] = {}
         for (resident, _), value in result.items():
             values.setdefault(resident, []).append(value)
         self._fill_replies_many(values)
-        self._fill_work_many(values)
+        if include_work:
+            self._fill_work_many(values)
         return result
 
     def input_statuses_by_id(
@@ -586,6 +594,7 @@ class ConversationInputs:
         read_replies = self.agent_data.chat_reply_blocks_many if _display_blocks else self.agent_data.chat_replies_many
         replies = read_replies(windows, limit=limit)
         missing: dict[str, list[str]] = {}
+        cancelled = []
         for key, final in final_ids.items():
             resident, message = key
             shown = {item["message_id"] for item in replies.get(resident, {}).get(message, [])}
@@ -594,7 +603,8 @@ class ConversationInputs:
                 # Pending inputs disappear when withdrawn. Check the durable
                 # trace, not today's Chat: clearing Chat must not turn a
                 # stopped execution into a withdrawal.
-                missing[resident].append(message)
+                cancelled.append(key)
+        present = self.agent_data.trace_message_ordinals(cancelled) if cancelled else {}
         # A context reset hides old replies from Chat, but a finished Family
         # round still names its retained ending in the member's trace.
         wanted = list(dict.fromkeys((resident, identity)
@@ -614,7 +624,7 @@ class ConversationInputs:
             result[key] = {"input_state": states.get(key, {}),
                            "replies": [message_from_storage(item) for item in outputs]}
             if (states.get(key, {}).get("state") == "cancelled"
-                    and (resident, message) not in retained and not outputs):
+                    and (resident, message) not in present and not outputs):
                 result[key]["withdrawn"] = True
         return result
 

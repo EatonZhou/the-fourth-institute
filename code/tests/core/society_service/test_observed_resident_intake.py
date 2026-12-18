@@ -463,3 +463,28 @@ def test_subscription_targets_session_then_expires_and_compensates_takeover(cata
     subscription = SimpleNamespace(notifies=lambda **kw: [SimpleNamespace(payload=p) for p in next(batches)])
     monkeypatch.setattr(notifications, "subscribe", lambda *args: nullcontext(subscription))
     observer.QuotaIntakeObserver().watch(stop, lambda: owns)
+
+
+def test_empty_service_binding_controls_admission_and_quota_candidates(catalog, monkeypatch):
+    """已绑定的空服务路线优先于旧配置，权限、账号展示和额度接单使用同一账号。"""
+    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from management_portal.society_service.resident import backend, execution_domain
+    from tests.support.agent_data_test_support import register_session
+
+    # The catalog fixture restores its original Provider map on teardown.
+    AGENT_PROVIDERS["kimi"] = AGENT_PROVIDERS.original["kimi"]
+    rid, other = populate(2, routes=[("kimi", "subscription")])
+    owner = resident_catalog.get_catalog()
+    record = owner.get(rid)
+    register_session(record, "saved-service", backend_route_id="")
+    checked = []
+    monkeypatch.setattr(execution_domain, "require_backend_use",
+                        lambda _, provider, route: checked.append((provider, route)))
+    execution_domain.bind_before_execution(record, "sample_admin")
+    assert checked == [("kimi", "")]
+    assert backend.execution_account(record)["account_id"] == "kimi_default"
+    account = {**observation(), "account_id": "kimi_default", "provider": "kimi", "backend_route_id": ""}
+    monkeypatch.setattr(observer, "_accounts", lambda: [account])
+    observer.reconcile_quota_intake()
+    assert not owner.get(rid)["intake_open"]
+    assert owner.get(other)["intake_open"]

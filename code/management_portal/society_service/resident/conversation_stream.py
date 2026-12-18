@@ -357,8 +357,9 @@ class ResidentConversationRepository:
         resident_ids: Sequence[object],
         *,
         limit: int = 0,
+        interactive_only: bool = False,
     ) -> dict[str, list[dict[str, Any]]]:
-        return self.history.public_messages_many(resident_ids, limit=limit)
+        return self.history.public_messages_many(resident_ids, limit=limit, interactive_only=interactive_only)
 
     def messages_before_input(self, resident_id: str, message_id: str, *, limit: int) -> list[dict]:
         return self.history.messages_before_input(resident_id, message_id, limit=limit)

@@ -77,6 +77,8 @@ def test_page_adapters_pass_the_same_actor_inputs_and_index_events(client, monke
             assert legacy.status_code == 200 and legacy.json() == result, (op, legacy.text)
             assert boundary.call_count == 1, op
             received, before = boundary.call_args, list(events)
+            if op == "ListPaperCCFPapers":
+                assert received.kwargs["actor"] == "alice"
             boundary.reset_mock()
             events.clear()
             if op == "RegisterPaperFromPage":

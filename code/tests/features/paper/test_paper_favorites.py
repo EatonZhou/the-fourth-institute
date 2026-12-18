@@ -90,7 +90,7 @@ def test_library_favorite_filter_intersects_current_visibility_and_search_withou
     visible = Mock(return_value=papers)
     monkeypatch.setattr(paper_library, "resource_index_papers", visible)
     monkeypatch.setattr(paper_library, "resource_index_keyword_candidates",
-                        lambda *, actor, params, favorite_ids: [p for p in papers if p["id"] in favorite_ids and params["q"] in p["title"]])
+                        lambda *, actor, params, paper_ids: [p for p in papers if p["id"] in paper_ids and params["q"] in p["title"]])
     result = paper_library.list_library({"favorite": "1", "q": "Attention", "year": "2026", "compact": "1"}, actor="alice")
     visible.assert_called_with(actor="alice")
     assert [item["id"] for item in result["papers"]] == [PAPER]

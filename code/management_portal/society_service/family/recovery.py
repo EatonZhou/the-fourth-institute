@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from datetime import datetime, timezone
+from itertools import islice
 
 from management_common.actor_identity import same_actor
 from management_common.principal.principal_core import message_quote
@@ -123,17 +124,18 @@ def _select(facade, message):
     completed = None
     # Bare continue only considers the sender's requests, never another user's work.
     selected = {}
-    page = repository.read_messages(facade_id, limit=200)
+    # Keep the existing recovery horizon. Most commands only need identities.
+    page = [item for item in islice(repository.history.recent_headers(facade_id), 200)
+            if item.get("message_id") != message["message_id"] and item.get("role") == "user"
+            and same_actor(item.get("author_id"), message["author_id"])]
     entries = records(facade, [item.get("message_id") for item in page])
     roots = {entries[mid]["request_message_id"] for item in page if (mid := item.get("message_id")) in entries
              and entries[mid].get("request_message_id")}
     if roots:
         entries.update(records(facade, roots))
     originals = repository.messages.stored_messages_many([(facade_id, mid) for mid in roots]) if roots else {}
-    for item in reversed(page):
+    for item in page:
         mid = str(item.get("message_id") or "")
-        if mid == message["message_id"] or item.get("role") != "user" or not same_actor(item.get("author_id"), message["author_id"]):
-            continue
         historical = mid in entries
         if historical:
             mid = str(entries[mid].get("request_message_id") or "")
@@ -159,8 +161,16 @@ def _select(facade, message):
     if len(choices) == 1:
         return {"request_message_id": choices[0]["message_id"]}
     if choices:
-        return {"status": "choose", "candidates": [{"message_id": item["message_id"], "author_id": item["author_id"],
-                "text": " ".join(str(p.get("text") or "") for p in item.get("content_parts") or [])[:200]} for item in choices]}
+        bodies = {mid: item for (_, mid), item in originals.items()}
+        bodies.update(repository.selected_messages(facade_id, [
+            item["message_id"] for item in choices if item["message_id"] not in bodies
+        ]))
+        return {"status": "choose", "candidates": [
+            {"message_id": item["message_id"], "author_id": item["author_id"],
+             "text": " ".join(str(p.get("text") or "") for p in item.get("content_parts") or [])[:200]}
+            for choice in choices if (item := bodies.get(choice["message_id"]))
+            and same_actor(item.get("author_id"), message["author_id"])
+        ]}
     if completed:
         return {"request_message_id": completed}
     return {"status": "unavailable", "error": "没有找到唯一可恢复的请求。请引用原请求后发送 continue。"}

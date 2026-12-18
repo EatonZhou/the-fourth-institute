@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 
-from management_portal.features.paper.search import _filter_papers, resource_index_papers
-from management_portal.features.paper.store import LOCK, PAPER_STORE, PAPER_STORE_ROOT, _analysis_text, _paper_public, _paper_root, _paper_store_file, _safe_file_path, _summary_text, _read_text_preview
+from management_portal.features.paper.search import resource_index_paper_rows, resource_index_papers_by_ids
+from management_portal.features.paper.store import PAPER_STORE_ROOT, _analysis_text, _paper_public, _paper_root, _paper_store_file, _safe_file_path, _summary_text, _read_text_preview
 
 
 def _chat_workspace_display(paper: dict | None, collection_label: str) -> dict:
@@ -25,11 +25,6 @@ def _chat_workspace_display(paper: dict | None, collection_label: str) -> dict:
         "empty_text": "Compare or summarize the papers in this collection.",
         "prompt_context": "",
     }
-
-
-def chat_workspace_display_context(*, paper_id: str = "", collection_label: str = "") -> dict:
-    paper_id = str(paper_id or "").strip()
-    return _chat_workspace_display(PAPER_STORE.paper_by_id(paper_id) if paper_id else None, collection_label)
 
 
 def single_paper_prompt_context(selected: dict) -> dict:
@@ -64,9 +59,9 @@ Analysis excerpt:
     return {**_chat_workspace_display(public, ""), "prompt_context": prompt_context}
 
 
-def chat_workspace_prompt_context(
+def _collection_prompt_context(
     *,
-    paper_id: str = "",
+    actor: str,
     query: str = "",
     paper_ids: list[str] | None = None,
     collection_items: list[dict] | None = None,
@@ -76,24 +71,16 @@ def chat_workspace_prompt_context(
     collection_query: str = "",
     collection_filters: dict | None = None,
 ) -> dict:
-    paper_id = str(paper_id or "").strip()
-    query = str(query or "").strip()
-    requested_ids = [str(item or "").strip() for item in (paper_ids or []) if str(item or "").strip()]
     requested_items = [item for item in (collection_items or []) if isinstance(item, dict)]
-    papers = resource_index_papers()
-    with LOCK:
-        selected = PAPER_STORE.paper_by_id(paper_id) if paper_id else None
-        if selected:
-            matches = []
-        elif requested_ids:
-            by_id = {str(p.get("id") or ""): p for p in papers}
-            matches = [by_id[item] for item in requested_ids if item in by_id]
-        else:
-            matches = _filter_papers(papers, {"q": query})
-        if not selected and not matches and not requested_items:
-            matches = [_paper_public(p) for p in papers[:10]]
-    if selected:
-        return single_paper_prompt_context(selected)
+    # An explicit empty selection or a revoked selection stays empty. Only
+    # a discussion without a collection can search the caller's Library.
+    if paper_ids is not None or collection_items is not None:
+        ids = [str(item).strip() for item in (paper_ids or []) if str(item or "").strip()]
+        matches = resource_index_papers_by_ids(ids, actor=actor)
+    else:
+        keyword = str(query or "").strip().casefold()
+        matches = resource_index_paper_rows(actor=actor, options={"keyword": keyword}, limit=30)
+    visible_ids = {paper["id"] for paper in matches}
     lines = [
         "Paper Research Chat context:",
         "- selected paper: none",
@@ -144,7 +131,7 @@ def chat_workspace_prompt_context(
                 details.append(f"doi: {doi}")
             if url:
                 details.append(f"url: {url}")
-            if registered_id:
+            if registered_id in visible_ids:
                 details.append(f"registered paper id: {registered_id}")
             if details:
                 lines.append(f"  {'; '.join(details)}")
@@ -157,38 +144,20 @@ def workspace_context(workspace_key, message, context, *, include_prompt_context
         return paper_chat_research.workspace_context(actor=actor,
             slot_id=workspace_key.removeprefix('research:'), context=context,
             include_materials=include_prompt_context)
-    if workspace_key.startswith('paper:paper_'):
-        return _reader_context(actor, workspace_key, context, include_prompt_context)
-    if workspace_key.startswith('paper-reader:'):
+    if workspace_key.startswith(('paper:', 'paper-reader:')):
         return _reader_context(actor, workspace_key, context, include_prompt_context)
 
-    paper_id = str(context.get("paper_id") or "").strip()
-    if workspace_key.startswith("paper:") and not paper_id:
-        raise ValueError(
-            "paper_id is required for a paper Chat Workspace"
-        )
-    if paper_id and workspace_key != f"paper:{paper_id}":
+    if str(context.get("paper_id") or "").strip():
         raise ValueError("workspace_key does not match paper_id")
+    label = str(context.get("collection_label") or "")
     if not include_prompt_context:
-        return chat_workspace_display_context(
-            paper_id=paper_id,
-            collection_label=str(
-                context.get("collection_label") or ""
-            ),
-        )
-    return chat_workspace_prompt_context(
-        paper_id=paper_id,
+        return _chat_workspace_display(None, label)
+    return _collection_prompt_context(
+        actor=actor,
         query=message,
-        paper_ids=[
-            str(item)
-            for item in context.get("paper_ids") or []
-        ],
-        collection_items=[
-            item
-            for item in context.get("collection_items") or []
-            if isinstance(item, dict)
-        ],
-        collection_label=str(context.get("collection_label") or ""),
+        paper_ids=(context["paper_ids"] or []) if "paper_ids" in context else None,
+        collection_items=context.get("collection_items"),
+        collection_label=label,
         collection_summary=str(
             context.get("collection_summary") or ""
         ),

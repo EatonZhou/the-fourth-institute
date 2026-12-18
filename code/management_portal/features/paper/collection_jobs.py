@@ -131,52 +131,38 @@ def reconcile_collection_retention() -> dict:
     return report
 
 
-def _paper_collection_result_items(job: dict | None) -> list[dict]:
-    if not job:
-        return []
+def _collection_results(job: dict) -> dict[str, dict]:
     raw_results = job.get("results") if isinstance(job.get("results"), list) else []
-    results = []
-    seen = set()
+    results = {}
     for idx, item in enumerate(raw_results):
         if not isinstance(item, dict):
             continue
         paper_id = str(item.get("paper_id") or "").strip()
-        if not paper_id or paper_id in seen:
-            continue
-        seen.add(paper_id)
-        results.append({
-            "paper_id": paper_id,
-            "rank": idx + 1,
-            "title": str(item.get("title") or "").strip(),
-        })
+        if paper_id:
+            results.setdefault(paper_id, {"rank": idx + 1})
     return results
 
 
-def _paper_collection_result_map(job_id: str) -> dict[str, dict]:
-    job = _paper_collection_job_by_id(job_id)
-    result_map = {}
-    for item in _paper_collection_result_items(job):
-        paper_id = str(item.get("paper_id") or "").strip()
-        if paper_id and paper_id not in result_map:
-            result_map[paper_id] = item
-    return result_map
-
-
-def _paper_collection_filter_summary(job_id: str) -> dict | None:
-    job = _paper_collection_job_by_id(job_id)
-    if not job:
-        return None
-    results = _paper_collection_result_items(job)
+def _collection_summary(job: dict, result_count: int) -> dict:
     return {
         "job_id": str(job.get("job_id") or ""),
         "direction": str(job.get("direction") or ""),
-        "status": str(job.get("status") or ""),
-        "result_count": len(results),
-        "registered_count": int(job["registered_count"] if job.get("registered_count") is not None else len(results)),
+        "status": str(job.get("status") or "queued"),
+        "result_count": result_count,
+        "registered_count": int(job["registered_count"] if job.get("registered_count") is not None else result_count),
         "summary": str(job.get("summary") or ""),
         "error": str(job.get("error") or ""),
         "updated_at": int(job.get("updated_at") or 0),
     }
+
+
+def collection_view(job_id: str) -> dict:
+    """Use one job version for both the Library summary and its ranked filter."""
+    job = _paper_collection_job_by_id(job_id)
+    if not job:
+        raise KeyError("paper collection job not found")
+    results = _collection_results(job)
+    return {"summary": _collection_summary(job, len(results)), "result_map": results}
 
 
 def list_paper_collection_jobs(actor: str = "") -> dict:
@@ -295,24 +281,15 @@ def expire_task(job_id, payload, reason):
 def _public_paper_collection_job(job: dict) -> dict:
     from management_portal.features.paper.projection import input_receipt
 
-    result_count = len(_paper_collection_result_items(job))
-    registered_count = int(job["registered_count"] if job.get("registered_count") is not None else result_count)
     invocation = job.get("invocation")
     return {
-        "job_id": str(job.get("job_id") or ""),
-        "direction": str(job.get("direction") or ""),
+        **_collection_summary(job, len(_collection_results(job))),
         "max_papers": int(job.get("max_papers") or 0),
-        "status": str(job.get("status") or "queued"),
         "step": str(job.get("step") or ""),
         "progress": int(job.get("progress") or 0),
         "created_by": str(job.get("created_by") or ""),
         "created_at": int(job.get("created_at") or 0),
-        "updated_at": int(job.get("updated_at") or 0),
-        "registered_count": registered_count,
-        "result_count": result_count,
         "invocation": input_receipt(invocation) if isinstance(invocation, dict) and invocation else None,
-        "summary": str(job.get("summary") or ""),
-        "error": str(job.get("error") or ""),
     }
 
 

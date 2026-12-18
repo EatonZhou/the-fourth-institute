@@ -71,9 +71,8 @@ def resident_session_account_id(
         if session_record is not None
         else resident_backend.session_record(record)
     )
-    account_id = default_execution_accounts().canonical_route(backend,
-        binding.get("backend_route_id")
-        or record.get("backend_route_id")
+    account_id = default_execution_accounts().canonical_route(
+        backend, resident_backend.execution_account_route(record, binding),
     )
     if account_id:
         return account_id
@@ -165,7 +164,7 @@ def resident_backend_binding(
     return {
         "backend": resident_backend.backend_name(record),
         "binding_role": "main",
-        "backend_route_id": str(binding.get("backend_route_id") or record.get("backend_route_id") or ""),
+        "backend_route_id": resident_backend.resident_account_key(record, binding)[1],
         "provider_profile": str(record.get("backend_route_id") or ""),
         "model": str(runtime_settings.get("model") or ""),
     }
@@ -508,7 +507,9 @@ def validate_backend_runtime_updates(
             raise ValueError("该 Resident ExecutionProvider 不支持运行设置")
         return {}
     binding = resident_backend.session_record(record) if record.get("resident_id") else {}
-    route = str(binding.get("backend_route_id") or record.get("backend_route_id") or definition.unqualified_route())
+    route = resident_backend.execution_account_route(record, binding)
+    if not route and not resident_backend.has_session_binding(binding):
+        route = definition.unqualified_route()
     return {**definition.runtime_adapter().validate_updates(definition, route, current, updates), **capability_updates}
 
 

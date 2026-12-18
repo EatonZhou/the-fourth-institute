@@ -29,7 +29,7 @@ from typing import Any
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import decode_question_content, question_set
 from management_common.principal.principal_core import Principal, actor_principal, message_attribution, message_recipients
-from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
+from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES, interactive_calls, request_kind, request_status
 
 
 LOGGER = logging.getLogger(__name__)
@@ -50,19 +50,15 @@ def request_key(source_resident_id: str, source_message_id: str) -> str:
     return f"{source_resident_id}/message/{source_message_id}"
 
 
-def _native_kind(part: Mapping[str, Any]) -> str:
-    return "approval" if part.get("tool_name") == "request_approval" else "question"
-
-
 def asked_kind(resident_id: str, message: Mapping[str, Any]) -> str:
     """What an Agent message asks: a native request kind, ``question_set``, or "" for nothing."""
 
     if message.get("role") != "agent":
         return ""
     parts = [dict(part) for part in message.get("content_parts") or [] if isinstance(part, Mapping)]
-    for part in parts:
-        if part.get("type") == "tool_call" and part.get("tool_name") in INTERACTIVE_TOOL_NAMES:
-            return _native_kind(part)
+    call = next(interactive_calls(parts), None)
+    if call is not None:
+        return request_kind(call)
     decoded = {**message, "content_parts": decode_question_content(parts, resident_id, str(message.get("message_id") or ""))}
     return "question_set" if question_set(decoded) is not None else ""
 
@@ -154,9 +150,8 @@ def rows_for(resident_id: str, message: Mapping[str, Any], repository: Any, *, r
         requests = [(slot, "")]
     else:
         requests = [(part["result_segment_id"], part["execution_id"])
-                    for part in message["content_parts"] if part.get("type") == "tool_call"
-                    and part.get("tool_name") in INTERACTIVE_TOOL_NAMES
-                    and part.get("execution_id") and part.get("result_segment_id")]
+                    for part in interactive_calls(message["content_parts"])
+                    if part.get("execution_id") and part.get("result_segment_id")]
     if recipients is None:
         recipients = asked_users(resident_id, message, repository)
     return [
@@ -194,7 +189,7 @@ class Pending:
             from .resident.conversation_stream import get_repository
             repo = get_repository()
             slot = (self.resident_id, rows[0].slot)
-            if repo.messages.closed_answer_slots(c, [slot]) or repo.agent_data.trace_chat_messages_many([slot]):
+            if repo.messages.closed_answer_slots(c, [slot]) or repo.agent_data.trace_message_ordinals([slot]):
                 rows = []
         storage.record(c, rows)
         executions = {p.get("execution_id") for p in self.message.get("content_parts") or ()
@@ -237,14 +232,14 @@ def restore_source(connection, resident_id, message_id, repository, *, recipient
             # A queued, subsequently withdrawn answer can still leave a question open.
             slot = (resident_id, row.slot)
             if (repository.messages.closed_answer_slots(connection, [slot])
-                    or repository.agent_data.trace_chat_messages_many([slot])):
+                    or repository.agent_data.trace_message_ordinals([slot])):
                 continue
             states = {(resident_id, message_id): "open"}
         else:
             states = None
             parts = repository.tool_status_messages([dict(message)], resident_id=resident_id)[0]["content_parts"]
-            if not any(p.get("result_segment_id") == row.slot and p.get("type") == "tool_call"
-                       and p.get("status", "pending") == "pending" for p in parts):
+            if not any(p.get("result_segment_id") == row.slot and request_status(p) == "pending"
+                       for p in interactive_calls(parts)):
                 continue
         if _waiting(row._asdict(), place, repository, states):
             kept.append(row)
@@ -254,11 +249,7 @@ def restore_source(connection, resident_id, message_id, repository, *, recipient
 
 def _native_waiting(holder: str, message: Mapping[str, Any], repository: Any) -> bool:
     current = repository.tool_status_messages([dict(message)], resident_id=holder)[0]
-    return any(
-        part.get("type") == "tool_call" and part.get("tool_name") in INTERACTIVE_TOOL_NAMES
-        and str(part.get("status") or "pending") == "pending"
-        for part in current.get("content_parts") or []
-    )
+    return any(request_status(part) == "pending" for part in interactive_calls(current.get("content_parts")))
 
 
 def _waiting(row: Mapping[str, Any], place_record: Mapping[str, Any] | None, repository: Any,

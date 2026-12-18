@@ -10,6 +10,8 @@ from typing import Any, Mapping
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 
 from management_portal.execution.accounts.selection import available
+from . import backend as resident_backend
+from .quota_account_routes import _resident_quota_account_resolver
 
 def _percent(value: Any) -> bool:
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 100
@@ -110,25 +112,10 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
 
 
 def resident_account(record: Mapping[str, Any], accounts: list[dict[str, Any]]) -> dict[str, Any]:
-    from . import backend as resident_backend
-
-    provider = resident_backend.execution_provider(record)
+    """Family supervision and migration inspect the same ownership as quota intake."""
     binding = resident_backend.session_record(record)
-    # For provider_api the Resident route identifies the API provider, while
-    # the Execution account has an empty native route. Keep session pinning
-    # and this provider/account distinction in the shared backend owner.
-    route = resident_backend.execution_account_route(record, binding)
-    if not route:
-        try:
-            configured = resident_backend.execution_account(record, binding)
-        except (ValueError, KeyError):
-            # Fresh installations may accept work before a default AI exists.
-            # This is an absent account observation, not a recovery failure.
-            return {}
-        provider = str(configured.get("provider") or provider)
-        route = str(configured.get("backend_route_id") or "")
-    return next((a for a in accounts if a.get("provider") == provider
-                 and str(a.get("backend_route_id") or "") == route), {})
+    account_id = _resident_quota_account_resolver(accounts)(record, binding)
+    return next((account for account in accounts if account["account_id"] == account_id), {})
 
 
 def migration_target_options(account: Mapping[str, Any], source_provider: str,

@@ -135,8 +135,7 @@ def reset_resident_context(
         job = resident_execution_work.read(record)
         if active_execution_policy == "wait":
             binding = resident_backend.session_record(record)
-            provider = resident_backend.execution_backend(record)
-            route = str(binding.get("backend_route_id") or record.get("backend_route_id") or "")
+            provider, route = resident_backend.resident_account_key(record, binding)
             result = resident_deferred_restart.schedule(
                 record, actor_id, payload, {"provider": provider, "account_id": route},
                 {"operation": "clear_context", "target_provider": provider, "target_account": route,

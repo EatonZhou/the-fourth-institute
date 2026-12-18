@@ -5,7 +5,7 @@
 """
 from management_portal.features.paper import metadata
 import json
-from management_portal.features.paper import ccf as paper_ccf, chat_context as paper_chat_context, collection_jobs as paper_collection_jobs, dblp_metadata as paper_dblp_metadata, library as paper_library, search as paper_search
+from management_portal.features.paper import ccf as paper_ccf, collection_jobs as paper_collection_jobs, dblp_metadata as paper_dblp_metadata, library as paper_library, search as paper_search
 
 
 def test_refresh_cache_without_registration_database(monkeypatch, tmp_path):
@@ -27,7 +27,6 @@ def test_refresh_cache_without_registration_database(monkeypatch, tmp_path):
     monkeypatch.setattr(paper_ccf,'resource_index_papers',paper_search.resource_index_papers)
     monkeypatch.setattr(paper_collection_jobs,'resource_index_papers',paper_search.resource_index_papers)
     monkeypatch.setattr(paper_library,'resource_index_papers',paper_search.resource_index_papers)
-    monkeypatch.setattr(paper_chat_context,'resource_index_papers',paper_search.resource_index_papers)
     result=paper_ccf.refresh_ccf_cache()
     assert result['errors']==[]
     assert result['paper_count']==1

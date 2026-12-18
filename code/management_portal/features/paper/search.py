@@ -22,8 +22,8 @@ def _paper_search_text(paper: dict) -> str:
     return "\n".join(parts).casefold()
 
 
-def _filter_papers(papers: list[dict], params: dict) -> list[dict]:
-    query = str(params.get("q") or "").strip().casefold()
+def _filter_paper_metadata(papers: list[dict], params: dict) -> list[dict]:
+    """Apply structured filters to authorized candidates. The index owns text matching."""
     years = set(filter(None, str(params.get("year") or "").split(",")))
     venue = str(params.get("venue") or "").strip().casefold()
     tag = str(params.get("tag") or "").strip().casefold()
@@ -61,17 +61,11 @@ def _filter_papers(papers: list[dict], params: dict) -> list[dict]:
                     project_values.append(f"project:{text}")
             if project not in project_values:
                 continue
-        if query and not paper.get("_paper_keyword_indexed"):
-            if query not in _paper_search_text(paper):
-                continue
-        if "_paper_keyword_indexed" in paper:
-            public = {key: value for key, value in public.items()
-                      if key != "_paper_keyword_indexed"}
         result.append(public)
     return result
 
 
-def resource_index_papers(*, actor: str = "") -> list[dict]:
+def resource_index_papers(*, actor: str) -> list[dict]:
     from management_portal.resources import resource_views
 
     return resource_views.paper_records(
@@ -90,19 +84,18 @@ def resource_index_paper_rows(*, actor: str, options: dict, offset: int = 0, lim
     for record in payload["resources"]:
         row = {**record.get("attributes", {}), "id": record["resource_id"], "title": record["title"],
                "abstract": record.get("summary") or record.get("attributes", {}).get("abstract") or ""}
-        if options.get("keyword"):
-            row["_paper_keyword_indexed"] = True
         rows.append(row)
     return rows
 
 
-def resource_index_keyword_candidates(*, actor: str, params: dict, favorite_ids=None) -> list[dict]:
+def resource_index_keyword_candidates(*, actor: str, params: dict, paper_ids=None) -> list[dict]:
     """Fetch only authorized keyword candidates from the persisted Paper index."""
     options = {"keyword": str(params["q"]).strip().casefold(),
                "year": str(params.get("year") or "").strip(),
                "analysis": str(params.get("analysis") or "").strip().lower()}
-    if favorite_ids is not None:
-        options["ids"] = list(favorite_ids)
+    if paper_ids is not None:
+        # Preserve the index's descending ID tie-breaker even across batches.
+        return resource_index_papers_by_ids(sorted(paper_ids, reverse=True), actor=actor, options=options)
     candidates = []
     while True:
         rows = resource_index_paper_rows(actor=actor, options=options, offset=len(candidates), limit=500)
@@ -111,7 +104,7 @@ def resource_index_keyword_candidates(*, actor: str, params: dict, favorite_ids=
             return candidates
 
 
-def resource_index_papers_by_ids(paper_ids, *, actor: str = "") -> list[dict]:
+def resource_index_papers_by_ids(paper_ids, *, actor: str, options: dict | None = None) -> list[dict]:
     """Distinct readable papers in request order; missing IDs are omitted.
 
     Each SQL request is bounded to 500 explicit IDs, including at the page
@@ -121,7 +114,8 @@ def resource_index_papers_by_ids(paper_ids, *, actor: str = "") -> list[dict]:
     found = {}
     for start in range(0, len(identifiers), 500):
         batch = identifiers[start:start + 500]
-        for row in resource_index_paper_rows(actor=actor, options={"ids": batch}, limit=len(batch)):
+        filters = {**(options or {}), "ids": batch}
+        for row in resource_index_paper_rows(actor=actor, options=filters, limit=len(batch)):
             found[row["id"]] = row
     return [found[identifier] for identifier in identifiers if identifier in found]
 
@@ -129,7 +123,7 @@ def resource_index_papers_by_ids(paper_ids, *, actor: str = "") -> list[dict]:
 def semantic_search_catalog(*, actor: str, project: str = "") -> list[dict]:
     papers = resource_index_papers(actor=actor)
     if project:
-        papers = _filter_papers(papers, {"project": project})
+        papers = _filter_paper_metadata(papers, {"project": project})
     # A Paper search names its candidates and results by paper_id; an index record's own ID is "id".
     return [
         {**paper, "paper_id": paper.get("paper_id") or paper.get("id"),

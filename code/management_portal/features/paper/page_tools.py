@@ -143,7 +143,7 @@ def list_paper_ccf_years(data, actor):
 @page_operation("ListPaperCCFPapers")
 def list_paper_ccf_papers(data, actor):
     from . import ccf
-    return ccf.ccf_papers(data)
+    return ccf.ccf_papers(data, actor=actor)
 
 
 @page_operation("CreatePaperResearchChat", write=True)

@@ -43,17 +43,6 @@ export default (() => {
   }
 
   let retryTimer = 0, needsRecovery = false, refreshAgain = false;
-  function rejected(failure) {
-    const status = Number(failure?.status || failure?.http_status || 0);
-    return (status >= 400 && status < 500 && ![408, 429].includes(status))
-      || /forbidden|permission|unauthenticated|not_found|invalid_arguments/.test(failure?.code);
-  }
-  function transient(failure) {
-    const status = Number(failure?.status || failure?.http_status || 0);
-    if (rejected(failure)) return false;
-    return failure?.retryable || failure?.code === "instruction.owner_unavailable" || [408, 429].includes(status) || status >= 500
-      || (!status && (failure instanceof TypeError || failure?.name === "TimeoutError"));
-  }
 
   function refresh(attempt = 0) {
     if (loading) return loading;
@@ -62,7 +51,7 @@ export default (() => {
     const current = ++revision;
     const recover = () => {
       needsRecovery = true;
-      const delay = [600, 1800][attempt];
+      const delay = window.PortalInstructionClient.readRetryDelays[attempt];
       if (delay && !document.hidden) retryTimer = window.setTimeout(() => {
         if (current === revision && !document.hidden && (buttons.size || lists.size)) void refresh(attempt + 1);
       }, delay);
@@ -80,7 +69,7 @@ export default (() => {
       if (current !== revision) return false;
       error = failure.message || String(failure);
       needsRecovery = false;
-      if (transient(failure)) recover();
+      if (window.PortalInstructionClient.failureKind(failure) === "transient") recover();
       else { items = []; loaded = false; }
       return false;
     }).finally(() => {
@@ -108,8 +97,9 @@ export default (() => {
       await refresh();
     } catch (failure) {
       if (owner !== identity) return;
-      if ((!transient(failure) && failure?.commit_state !== "unknown")
-          || failure?.commit_state === "not_committed" || rejected(failure)) throw failure;
+      const kind = window.PortalInstructionClient.failureKind(failure);
+      if (kind === "rejected" || failure?.commit_state === "not_committed"
+          || (kind !== "transient" && failure?.commit_state !== "unknown")) throw failure;
       // A lost response may follow a committed change. Read after this attempt;
       // a request already in flight could describe the earlier state.
       revision++; loading = null;

@@ -30,8 +30,8 @@ def is_facade(record: Mapping[str, Any] | None) -> bool:
     if not record:
         return False
     facade_id = record.get("resident_id")
-    with membership_projection([facade_id]):
-        return _membership_projection.get()[facade_id] is not None
+    with membership_projection([facade_id]) as rosters:
+        return rosters[facade_id] is not None
 
 
 _membership_projection: ContextVar[dict[str, list[str] | None] | None] = ContextVar("facade_membership_projection", default=None)
@@ -74,7 +74,7 @@ def membership_projection(resident_ids):
         if missing:
             current = _rosters(missing)
             rosters.update((rid, current.get(rid)) for rid in missing)
-        yield
+        yield rosters
     finally:
         if token is not None:
             _membership_projection.reset(token)
@@ -93,8 +93,8 @@ def relay_target_ids(facade: Mapping[str, Any]) -> list[str]:
 
 def facade_ids(records: Mapping[str, Mapping[str, Any]]) -> set[str]:
     """Classify a batch from its authoritative relay rosters in one read."""
-    with membership_projection(records):
-        return {rid for rid, record in records.items() if is_facade(record)}
+    with membership_projection(records) as rosters:
+        return {rid for rid in records if rosters[rid] is not None}
 
 
 def is_steward(record: Mapping[str, Any] | None) -> bool:
