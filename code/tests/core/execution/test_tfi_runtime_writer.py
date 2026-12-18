@@ -16,7 +16,7 @@ from management_common.json_columns import json_value
 from management_portal.runtime import runtime_status
 from management_portal.execution.agent_data.data_store import AgentDataStore, get_agent_data_store
 from management_portal.execution.context.seed import context_seed
-from management_portal.execution.contracts import ExecutionRequest
+from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.service_rpc import agent_data_schema_marker
 
@@ -45,6 +45,7 @@ def test_default_request_is_new_but_alias_retry_keeps_legacy_submission_receipt(
     store = get_agent_data_store()
     queue = Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     current = ExecutionRequest.new(actor='test', agent_id='resident_aaaaaaaaaaaa',
+        session=SessionOptions(backend_route_id="one"),
         service_type='agent_session', provider='codex', operation='turn', prompt='fixture',
         metadata={'fork_context_input': {'schema': 'tfi.provider-context-seed', 'segments': []},
                   'opaque': {'schema': 'archive.user-data.v1'}})

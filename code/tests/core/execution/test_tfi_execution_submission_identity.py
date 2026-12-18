@@ -16,7 +16,7 @@ import pytest
 from management_common.json_columns import json_value
 from management_common.principal.principal_core import execution_identity
 from management_portal.execution.agent_data.data_store import AgentDataStore, get_agent_data_store
-from management_portal.execution.contracts import ExecutionRequest
+from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.scheduler.rows import compact_json
 from management_portal.execution.service import ExecutionServiceServer
@@ -30,6 +30,7 @@ def request(top="tfi", seed="tfi"):
     return replace(ExecutionRequest.new(
         actor="test", agent_id="resident_aaaaaaaaaaaa", prompt="synthetic prompt",
         service_type="agent_session", provider="codex", operation="turn",
+        session=SessionOptions(backend_route_id="one"),
         metadata={"fork_context_input": {
             "schema": f"{seed}.provider-context-seed.v1", "segments": [],
             "prompt": "synthetic inherited context", "portable_prompt": "synthetic portable context",
@@ -196,10 +197,8 @@ def test_concurrent_exact_admission_has_one_preparation_and_original_digest():
 
 
 def test_withdrawn_admission_preserves_handoff_before_and_after_retention():
-    from management_portal.execution.contracts import SessionOptions
-
     store, queue = get_agent_data_store(), scheduler()
-    original = replace(request(), session=SessionOptions(mode="persistent", binding_id="fixture:bound"))
+    original = replace(request(), session=SessionOptions(mode="persistent", binding_id="fixture:bound", backend_route_id="one"))
     queue.submit(original)
     receipt = queue.withdraw_unstarted(
         original.execution_id, actor=original.actor, binding_id="fixture:bound",
