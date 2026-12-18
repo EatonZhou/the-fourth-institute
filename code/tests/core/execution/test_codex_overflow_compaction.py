@@ -166,10 +166,12 @@ def test_rejected_import_retries_in_fresh_thread_only_before_model_work(case, mo
     prefix = [{"segment_id": "cp2"}, {"segment_id": "s5"}, {"segment_id": "s6"}]
     remaining = [{"segment_id": "cp3"}, prefix[-1]]
     previous = {"reason": "import_context_overflow", "import_source": ["antigravity", "old"]}
+    if case == "same_model":
+        previous["import_source"] = ["codex", "target"]
     request = replace(invocation.request, metadata={"business_type": "resident", "fork_context_input": {"segments": prefix}},
                       input_media=(InputMedia("image", "local_path", "/tmp/image.png"),),
                       runtime_options={"model": "" if case == "unknown_target" else "target",
-                                       **({"execution_continuation": previous} if case == "second" else {})})
+                                       **({"execution_continuation": previous} if case in {"second", "same_model"} else {})})
     thread = invocation.session.backend_session_id
     invocation = replace(invocation, request=request, recovery_checkpoint={"turn_id": "failed", "backend_session_id": thread})
     if case == "rpc":
@@ -201,7 +203,7 @@ def test_rejected_import_retries_in_fresh_thread_only_before_model_work(case, mo
                         lambda *_a, **_k: True)
     context = BackendContext(emit_event=lambda *_: None, cancellation_requested=lambda: False,
                              set_interrupt_target=lambda *_: None)
-    if case in {"same_model", "unknown_target", "unknown_provider", "tool", "partial", "checkpoint"}:
+    if case in {"tool", "partial", "checkpoint"}:
         with pytest.raises(RuntimeError, match="native overflow detail") as error:
             backend.execute(invocation, context)
         if case == "checkpoint":
@@ -215,8 +217,6 @@ def test_rejected_import_retries_in_fresh_thread_only_before_model_work(case, mo
         assert facts["input_received"] == (case != "rpc")
         assert "native overflow detail" in facts["provider_reason"]
         retry = successor_request(request, facts)
-        if case == "unknown_model":
-            assert retry.runtime_options["execution_continuation"]["import_source"] == ["codex", ""]
         assert retry.metadata["codex_history_reset"] == {"session_id": thread, "route": "one"}
         assert retry.metadata["fork_context_input"]["segments"] == remaining
         assert retry.prompt == request.prompt and retry.input_media == request.input_media
@@ -227,8 +227,7 @@ def test_rejected_import_retries_in_fresh_thread_only_before_model_work(case, mo
         prepared = sessions.prepare(retry)
         assert prepared.is_new_backend_session and not prepared.backend_session_id
         assert delivery.compact_prefix.call_args.kwargs == {"attempt_id": request.execution_id if case == "rpc" else "failed"}
-        if case == "second":
-            delivery.source_model.assert_not_called()
+    delivery.source_model.assert_not_called()
     assert client.run_turn.call_count == int(case == "rpc")
     client.compact_thread.assert_not_called()
 

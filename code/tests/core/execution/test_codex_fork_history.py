@@ -158,24 +158,6 @@ def _delivery(store, refs, send, execution='execution-one'):
     )
 
 
-def test_import_source_model_comes_from_last_producing_execution():
-    from management_portal.execution.agent_data.data_executions import record_execution_submission_in
-
-    store = AgentDataStore()
-    refs = []
-    for model in ("original", "later"):
-        request = replace(_turn_request("parent"), runtime_options={"model": model})
-        store.begin_execution(execution_id=request.execution_id, agent_id=request.agent_id,
-            actor_ref=request.actor, provider=request.provider, started_at="2026-01-01T00:00:00Z")
-        with store.database.transaction() as connection:
-            record_execution_submission_in(connection, request, request_digest="0" * 64,
-                                           submitted_at="2026-01-01T00:00:00Z")
-        refs.append(store.put_segment(segment_type="model", content=model, execution_id=request.execution_id))
-    refs.append(store.put_segment(segment_type="input", content="next question"))
-    assert store.contexts.source_model(refs) == ("codex", "later")
-    assert store.contexts.source_model(refs[:1]) == ("codex", "original")
-
-
 @pytest.mark.parametrize("explicit", [False, True])
 def test_import_source_records_resident_settings_at_admission(explicit):
     from management_portal.execution.agent_data.data_executions import record_execution_submission_in
@@ -190,8 +172,7 @@ def test_import_source_records_resident_settings_at_admission(explicit):
     with store.database.transaction() as connection:
         record_execution_submission_in(connection, request, request_digest="0" * 64,
                                        submitted_at="2026-01-01T00:00:00Z")
-    sid = store.put_segment(segment_type="model", content="answer", execution_id=request.execution_id)
-    assert store.contexts.source_model([sid]) == ("codex", "override" if explicit else "nested")
+    assert store.execution(request.execution_id)["model"] == ("override" if explicit else "nested")
     assert store.execution(request.execution_id)["reasoning_effort"] == ("high" if explicit else "medium")
 
 

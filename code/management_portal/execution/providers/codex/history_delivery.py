@@ -141,10 +141,6 @@ class CodexHistoryDelivery:
         self.send(thread_id, items)
         record(receipt_id, "acknowledged")
 
-    def source_model(self):
-        ids = [ref["segment_id"] for ref in self.references]
-        return self.store.contexts.source_model(ids)
-
     def compact_prefix(self, window_tokens, compact, *, attempt_id):
         """After a confirmed overflow, replace one prefix of the frozen source window."""
         if not attempt_id or window_tokens <= 0:

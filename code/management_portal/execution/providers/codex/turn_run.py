@@ -716,20 +716,6 @@ class CodexTurnRun:
         from .overflow_compaction import compact_import_prefix
 
         delivery, session = self.history_delivery, self.session
-        previous = self.options.get("execution_continuation") or {}
-        if previous.get("reason") == "import_context_overflow":
-            provider, model = previous["import_source"]
-        else:
-            provider, model = delivery.source_model()
-        target = self.options.get("model") or ""
-        # Older Resident submissions did not persist the model. A confirmed
-        # import overflow can still be compacted using the known target window.
-        if not provider or (model and model == target) or (provider == "codex" and not target):
-            raise RuntimeError(
-                f"Portal history import overflow from {provider or 'unknown'}/{model or 'unknown'} "
-                f"to codex/{target or 'unknown'}: {failure}"
-            ) from failure
-
         # Verify the latest full turn, including started/failed tools and steered
         # inputs. The new thread will contain the import and the original request
         # only, so even partial work on the rejected turn precludes a replay.
@@ -754,7 +740,7 @@ class CodexTurnRun:
         except Exception as exc:
             raise RuntimeError(f"{failure}; prefix compaction failed: {exc}") from exc
         raise ProviderTurnEnded(
-            "import_context_overflow", input_received=received, import_source=[provider, model],
+            "import_context_overflow", input_received=received,
             import_segments=delivery.remaining_references,
             rejected_session={"session_id": session.thread_id, "route": session.route.account_id},
             provider_reason=str(failure),
