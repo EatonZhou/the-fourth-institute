@@ -3829,7 +3829,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "使用设备绑定 SSH 身份执行远端命令（30秒）；需要对设备有“使用设备”权限，默认方案下全员可用。",
+        "description": "使用设备绑定 SSH 身份执行远端命令（30秒），需要使用设备权限且符合设备使用范围。",
         "mutates": true,
         "streaming": false
       },
@@ -5583,6 +5583,14 @@
             "type": "string",
             "required": false,
             "description": "ssh 配置解析出的实际主机名或地址"
+          },
+          {
+            "name": "port",
+            "type": "integer",
+            "required": false,
+            "description": "解析后的 SSH 目标端口，用于区分同一主机的不同转发",
+            "minimum": 1,
+            "maximum": 65535
           }
         ],
         "result": [
@@ -22385,7 +22393,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "使用设备绑定 SSH 身份执行远端命令（30秒）；需要对设备有“使用设备”权限，默认方案下全员可用。",
+        "description": "使用设备绑定 SSH 身份执行远端命令（30秒），需要使用设备权限且符合设备使用范围。",
         "mutates": true,
         "streaming": false,
         "parameters": [
