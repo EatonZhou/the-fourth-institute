@@ -192,7 +192,11 @@ class LeaseRecovery:
         # A row another transaction holds is being renewed or recovered
         # elsewhere; the next maintenance pass looks at it again.
         rows = connection.execute(
-            "\n            SELECT execution_id, owner_worker_id, status, cancel_requested,\n                   checkpoint_json, request_json, usage_accounted_json\n            FROM executions\n            WHERE (status IN ('claimed', 'running')\n              AND lease_expires_at IS NOT NULL\n              AND lease_expires_at < %s) FOR UPDATE SKIP LOCKED\n            ",
+            """SELECT execution_id, owner_worker_id, status, cancel_requested,
+                      checkpoint_json, request_json, usage_accounted_json
+               FROM executions
+               WHERE status IN ('claimed', 'running') AND lease_expires_at <= %s
+               FOR UPDATE SKIP LOCKED""",
             (instant(time.time()),),
         ).fetchall()
         for row in rows:

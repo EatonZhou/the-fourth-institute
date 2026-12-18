@@ -210,6 +210,27 @@ def test_auto_selection_uses_one_registration_snapshot_and_exact_account_id(monk
     assert reads == ["codex"]
 
 
+@pytest.mark.parametrize("change", [
+    {"kind": "subscription_login", "config": {}},
+    {"config": {"api_id": "different-billing"}},
+    {"route_id": "changed-route"},
+])
+def test_auto_selection_skips_observations_for_a_replaced_registration(change):
+    from management_portal.execution.accounts.selection import select
+    from management_portal.execution.accounts.types import DefaultAccountUnavailable
+
+    source = api_account("source")
+    stale = api_account("first")
+    rows = [{"account_id": item["account_id"], "route_id": item["backend_route_id"],
+             "provider": "codex", "kind": "api_profile", "config": {"api_id": item["billing_account_id"]}}
+            for item in (source, stale)]
+    rows[1].update(change)
+    with pytest.raises(DefaultAccountUnavailable):
+        select("codex", anchor="source", accounts=[stale], registered_accounts=rows)
+    selected = select("codex", anchor="source", accounts=[stale, source], registered_accounts=rows)
+    assert selected == rows[0]
+
+
 def test_explicit_backend_auto_does_not_inherit_site_backend_order(monkeypatch):
     from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
     source = account("gemini")

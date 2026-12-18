@@ -595,6 +595,9 @@
       }
     }
     if (completeHead) {
+      // The earlier pages are no longer retained. A later head may expose
+      // older rows at the same boundary, which must be loadable again.
+      state.loadedPageTokens.clear();
       // Omission from a complete head removes cached rows. Preserve a target
       // updated since this request began, even if its event beat the index.
       for (const residentId of protectedResidentIds) {
@@ -634,6 +637,9 @@
     // A head refresh can finish after an older page. Keep the pagination
     // frontier when that head points to a page already consumed.
     if (options.advancePage || !state.loadedPageTokens.has(nextPageToken)) {
+      // A replaced continuation releases the load-more control immediately.
+      // The detached read may still settle, even after its token reappears.
+      if (!options.advancePage && nextPageToken !== state.nextPageToken) state.pageRequest = null;
       state.nextPageToken = nextPageToken;
     }
     state.paged = paged;
@@ -861,18 +867,16 @@
     if (state.pageRequest) return state.pageRequest;
     const pageToken = state.nextPageToken;
     if (!pageToken) return Promise.resolve(null);
-    const actorRevision = state.actorRevision;
     const request = readIndexResource({page_token: pageToken}, "page", ["pagination"])
       .then(payload => {
-        if (actorRevision !== state.actorRevision || pageToken !== state.nextPageToken) return null;
+        if (state.pageRequest !== request) return null;
         state.loadedPageTokens.add(pageToken);
         return applyPayload(payload, { force: true, advancePage: true });
       })
       .catch(error => {
-        if (actorRevision === state.actorRevision) {
-          state.error = String(error?.message || error);
-          emit("page-error");
-        }
+        if (state.pageRequest !== request) return null;
+        state.error = String(error?.message || error);
+        emit("page-error");
         throw error;
       })
       .finally(() => {

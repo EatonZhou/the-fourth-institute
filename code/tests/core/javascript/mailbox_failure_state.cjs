@@ -228,6 +228,51 @@ test('Mailbox shows entries only as far as the loaded Resident pages reach', asy
   assert.deepEqual(app.saves[0].args, { key: keys()[1], unread: true });
   save.resolve({ item: { key: keys()[1], unread: true, read_revision: 1 } });
   await drain();
+
+  // A new head can replace the continuation before the previous page settles.
+  const replaceHead = async token => {
+    const head = app.request();
+    const refreshing = app.inbox.refresh();
+    await drain();
+    head.resolve({ ready: true, paged: true, content_signature: token, next_page_token: token,
+      entries: [resident('aaaaaaaaaaaa', '2026-10-10T00:00:00Z')] });
+    await refreshing;
+  };
+  await replaceHead('older');
+  const obsolete = app.request();
+  const stale = app.store.loadMore();
+  await replaceHead('fresh');
+  const ready = !app.store.snapshot().loadingMore;
+  const page = app.request();
+  const current = app.store.loadMore();
+  obsolete.reject(new Error('obsolete timeout'));
+  await Promise.allSettled([stale]);
+  assert.deepEqual([ready, app.reads.at(-1), app.store.snapshot().error, app.store.snapshot().loadingMore],
+    [true, {page_token: 'fresh'}, '', true], 'obsolete page must neither block nor settle its replacement');
+  page.reject(new Error('current timeout'));
+  await assert.rejects(current, /current timeout/);
+  assert.equal(app.store.snapshot().error, 'current timeout');
+  const retryPage = app.request();
+  const retry = app.store.loadMore();
+  retryPage.resolve({ ready: true, paged: true, entries: [resident('dddddddddddd', '2026-10-01T00:00:00Z')] });
+  await retry;
+  assert.equal(app.store.snapshot().error, '');
+  assert.ok(keys().includes('resident:resident_dddddddddddd'));
+
+  // A complete head removed the older rows. Their former boundary can
+  // legitimately reappear when more conversations become visible again.
+  await replaceHead('');
+  assert.ok(!keys().includes('resident:resident_dddddddddddd'));
+  await replaceHead('fresh');
+  assert.equal(app.store.snapshot().nextPageToken, 'fresh', 'removed pages must be reachable again');
+  const detached = app.request();
+  const pending = app.store.loadMore();
+  await replaceHead('intermediate');
+  await replaceHead('fresh');
+  detached.resolve({ ready: true, paged: true, entries: [resident('eeeeeeeeeeee', '2026-09-30T00:00:00Z')] });
+  await pending;
+  assert.equal(app.store.snapshot().nextPageToken, 'fresh');
+  assert.ok(!keys().includes('resident:resident_eeeeeeeeeeee'), 'same token cannot revive a detached request');
 });
 
 test('an alert arriving while the menu is open cannot be marked read by the stale gesture', async t => {

@@ -103,6 +103,32 @@ def test_retraction_hides_body_attachments_quotes_and_reactions(lineage):
     assert rooms.get_chatroom(ALICE, room)['last_message']['preview'] == '[消息已撤回]'
 
 
+def test_input_history_recovers_own_text_but_masks_retracted_quote_sources(lineage):
+    """输入历史可恢复自己的原文，引用仍按来源的当前撤回状态遮蔽。"""
+    room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]
+    source = rooms.post_message(ALICE, room, text("引用时的正文"))["message"]
+    reply = rooms.post_message(BOB, room, text("自己的回复"), quote={"message_id": source["message_id"]})["message"]
+    edited = rooms.edit_message(ALICE, room, source["message_id"], "编辑后的正文", expected_version=source["version"])["message"]
+    assert rooms.input_history(BOB, room)["messages"][0]["quote"]["text"] == "引用时的正文"
+    rooms.retract_message(ALICE, room, source["message_id"], expected_version=edited["version"])
+    assert rooms.input_history(BOB, room)["messages"][0]["quote"]["text"] == "这条消息已撤回"
+    rooms.retract_message(BOB, room, reply["message_id"], expected_version=reply["version"])
+    recovered = rooms.input_history(BOB, room)["messages"][0]
+    assert rooms._message_text(recovered) == "自己的回复"
+    assert recovered["quote"]["text"] == "这条消息已撤回"
+
+
+def test_new_reply_cannot_quote_an_already_retracted_message(lineage):
+    """撤回占位没有可引用内容，发送者不能再使用旧草稿引用它。"""
+    room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]
+    source = rooms.post_message(ALICE, room, text("已失效"))["message"]
+    rooms.retract_message(ALICE, room, source["message_id"], expected_version=source["version"])
+    before = rooms.list_messages(BOB, room)["messages"]
+    with pytest.raises(ValueError, match="没有可引用"):
+        rooms.post_message(BOB, room, text("回复"), quote={"message_id": source["message_id"]})
+    assert rooms.list_messages(BOB, room)["messages"] == before
+
+
 def test_reactions_are_per_actor_idempotent_and_leave_unread_unchanged(lineage):
     """表情回应按用户记录且重复添加无变化，不改变未读数和消息版本"""
     room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]

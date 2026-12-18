@@ -291,8 +291,12 @@ def test_notifiable_probe_widens_past_control_receipts_and_preserves_late_comple
         chat.set_input_state(RESIDENT, mid, "completed", updated_at=f"2026-10-20T10:00:{i:02d}Z")
     say(chat, "early-reply", "agent", reply_to_message_id=ids[1])
     assert chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})[RESIDENT]["message_id"] == ids[1]
+    say(chat, "recent-reply", "agent", reply_to_message_id=ids[-1])
     say(chat, "late-reply", "agent", reply_to_message_id=ids[0])
     chat.set_input_state(RESIDENT, ids[0], "completed", updated_at="2026-10-21T10:00:00Z")
+    from management_portal.society_service.resident.conversation_projection_domain import conversation_family_summaries
+    summary = conversation_family_summaries([RESIDENT], "sample_admin")[RESIDENT]
+    assert summary["unread_signature"]["input_message_id"] == ids[0]
     assert chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})[RESIDENT]["message_id"] == ids[0]
 
 
@@ -413,3 +417,12 @@ def test_terminal_reads_waiting_sender_and_rejects_unverified_relay(chat):
     chat.set_input_state(RESIDENT, 'copy', 'failed')
     assert not unread()
     assert not reads.unread({'key': 'resident:' + other}, reads.load('sample_admin'))
+
+
+def test_outcome_order_uses_instants_within_the_same_second(chat):
+    """同秒内稍晚的结果在状态列表和未读汇总中都排在前面。"""
+    for mid, stamp in (("z", "2026-10-20T10:00:00Z"), ("a", "2026-10-20T10:00:00.001Z")):
+        say(chat, mid)
+        chat.set_input_state(RESIDENT, mid, "failed", updated_at=stamp)
+    assert [item["message_id"] for item in chat.input_statuses(RESIDENT)] == ["a", "z"]
+    assert chat.latest_notifiable_input_states_for_messages({RESIDENT: ["z", "a"]})[RESIDENT]["message_id"] == "a"

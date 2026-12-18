@@ -67,6 +67,31 @@ def test_accounts_use_same_capacity_interval_and_postgres_settings():
         server.dispatch("scheduler.capacity.configure", {"account_id": "missing"})
 
 
+def test_account_id_precedes_another_providers_route_alias(request):
+    """同名的 Codex 路线不能截走其他账号的额度或调度设置。"""
+    route = SimpleNamespace(account_id="test_alpha", registration_id="codex_test_alpha", max_concurrency=4)
+    registry = SimpleNamespace(routes=lambda: (route,), get=lambda name: route)
+    accounts = ExecutionAccounts((CodexAccounts(registry), Adapter()))
+    server = object.__new__(ExecutionServiceServer)
+    server.accounts = accounts
+    server.scheduler = Scheduler(accounts=accounts, quota_reserve_enabled=True)
+    request.addfinalizer(server.scheduler.changes.stop_waits)
+    result = server.dispatch("scheduler.capacity.configure", {
+        "account_id": "test_alpha", "max_concurrency": 7, "actor": "admin",
+        "dispatch_interval_min_seconds": 0, "dispatch_interval_max_seconds": 0,
+    })
+    assert result["account_id"] == "test_alpha"
+    observed_at = time.time()
+    server.scheduler.update_account_quota("test_alpha", {"status": "available", "observed_at": observed_at})
+    settings = server.scheduler.health()["capacity_partitions"]
+    assert settings["account:test_alpha"]["limit"] == 7
+    assert settings["account:test_alpha"]["quota_reserve"]["observed_at"] == observed_at
+    assert settings["codex:test_alpha"]["limit"] == 4
+    assert not settings["codex:test_alpha"]["quota_reserve"].get("observed_at")
+    assert accounts.resolve("codex", "test_alpha", bound=True).account_id == "codex_test_alpha"
+    assert ExecutionAccounts((CodexAccounts(registry),)).get("test_alpha").account_id == "codex_test_alpha"
+
+
 def test_account_scheduler_update_preserves_legacy_limit_unless_explicitly_changed():
     accounts = ExecutionAccounts((Adapter(),))
     scheduler = Scheduler(accounts=accounts)

@@ -52,6 +52,30 @@ def test_wall_tool_discovery_and_read_boundary(run, wall_project):
     assert run("GetWallSource", {**args, "source": "unlisted.md"}).error["code"] == "instruction.not_found"
 
 
+def test_stop_without_a_target_leaves_project_jobs_running(run):
+    """工程级任务的空卡片地址不能把无目标的停止请求扩大为批量取消。"""
+    for action in ("verify", "publish-all"):
+        backend.action({"action": action}, "owner")
+    for target in ({}, {"block": "", "job_id": ""}, {"block": " "}):
+        result = run("ApplyWallAction", {"project": "portal", "action": "stop", **target}, key=uuid.uuid4().hex)
+        jobs = backend._read_state()["jobs"]
+        assert len(jobs) == 2 and not any(job["cancel_requested"] for job in jobs.values())
+        assert result.error["code"] == "instruction.invalid_arguments"
+    card = backend.action({"action": "implement", "block": "plan.md#plan"}, "owner")["job"]
+    stopped = run("ApplyWallAction", {"project": "portal", "action": "stop", "block": card["block"]}, key="card")
+    assert stopped.status == "committed", stopped.error
+    jobs = backend._read_state()["jobs"]
+    assert [key for key, job in jobs.items() if job["cancel_requested"]] == [card["id"]]
+
+
+@pytest.mark.parametrize("selection", [[], ["  "], None, [None]])
+def test_empty_verify_selection_never_queues_a_full_regression(wall_project, selection):
+    """指定测试范围时无有效用例即拒绝入队。"""
+    with pytest.raises(ValueError, match="测试用例"):
+        backend.action({"action": "verify", "test_case_ids": selection}, "owner")
+    assert not backend._read_state()["jobs"]
+
+
 def test_wall_pending_unregister_preserves_recovery_receipt(run, monkeypatch):
     from management_common.operation.errors import OperationError
 

@@ -152,3 +152,31 @@ def test_workspace_lifecycle_never_locates_paths(monkeypatch):
         raise AssertionError('Deletion lookup hydrated a Workspace path')
     monkeypatch.setattr(workspace_store, '_located', reject_location)
     assert deleted_resource_keys([('workspace', wid), ('project', wid)]) == {('workspace', wid)}
+
+
+def test_retired_paper_never_consumes_a_visible_offset(monkeypatch):
+    """注销后滞留的论文投影不能进入分页、搜索或目录同步。"""
+    from management_common.state import deletions
+    from management_portal.resources.access import ResourceAccessPolicy
+
+    store = resource_index_store.IndexStore()
+    papers = tuple(resource_record(
+        resource_id=f"paper_{i:012x}", resource_type="paper", title=f"Scope {i}",
+        adapter="paper", attributes={"year": "2026"},
+    ) | {"_paper_keyword_text": f"scope {i}"} for i in range(3))
+    store.apply(ChangeSet("paper", upserts=papers))
+    ids = [paper["resource_id"] for paper in papers]
+    monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", lambda self, values, actor: set(values))
+    monkeypatch.setattr("management_portal.permission_system.paper_catalog_access",
+                        lambda actor, prev: {"cursor": "stable", "reset": False, "ids": [], "more": False})
+    with store.database.transaction() as connection:
+        deletions.record(connection, "paper", ids[2], deleted_by="owner", cause="retire")
+
+    def page(options, offset=0):
+        return store.query(resource_types=["paper"], actor="CASE-A", paper_rows=options, limit=1, offset=offset)
+
+    for options in ({"ids": ids}, {"keyword": "scope"}):
+        assert page(options)["resources"][0]["resource_id"] == ids[1]
+        assert page(options, 1)["resources"][0]["resource_id"] == ids[0]
+        assert page(options, 2)["resources"] == []
+    assert {row["resource_id"] for row in page({"catalog_changes": True})["upserts"]} == set(ids[:2])

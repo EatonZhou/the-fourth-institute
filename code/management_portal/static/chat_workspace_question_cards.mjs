@@ -23,7 +23,6 @@ export default (() => {
         // Verified send receipts bridge the gap before the conversation snapshot
         // catches up. They are scoped to this conversation, never draft storage.
         this.answerReceipts = new Map();
-        this.sending = new Set();
         // Each open question group's chosen answers and current question, by
         // group key; kept per actor and conversation until the group closes.
         this.progress = new Map();
@@ -33,14 +32,14 @@ export default (() => {
         this.chosen = "";
         // Groups closed here, until the conversation shows their closed slot.
         this.closed = new Set();
-        this.scope = "";
+        this.scope = null;
       }
 
       reset() {
         // Reloading the same conversation keeps its message nodes and their open
         // diffs, so only editors whose card has left the page are released here.
         this.releaseTurnEditors();
-        this.scope = "";
+        this.scope = null;
         for (const card of this.cards.values()) card.form.remove();
         this.cards.clear();
         this.pendingPick = null;
@@ -52,18 +51,23 @@ export default (() => {
         this.closeActive();
       }
 
-      progressKey(scope = this.scope) {
+      progressKey(target) {
         const configuredOwner = this.panel.options.draftOwner;
         const owner = (typeof configuredOwner === "function" ? configuredOwner() : configuredOwner)
           || window.PortalIdentity?.username?.() || "anonymous";
-        return ["portal.residentQuestionProgress.v1", owner, scope]
+        return ["portal.residentQuestionProgress.v1", owner, residentSessionScope(target)]
           .map(part => encodeURIComponent(part)).join(":");
+      }
+
+      isCurrent(scope) {
+        return Boolean(scope) && this.scope === scope
+          && scope.progressKey === this.progressKey(this.panel.workspace.target());
       }
 
       saveProgress() {
         if (!this.scope) return;
-        if (this.progress.size) window.PortalState.storage.writeJson(this.progressKey(), Object.fromEntries(this.progress));
-        else window.PortalState.storage.remove(this.progressKey());
+        if (this.progress.size) window.PortalState.storage.writeJson(this.scope.progressKey, Object.fromEntries(this.progress));
+        else window.PortalState.storage.remove(this.scope.progressKey);
       }
 
       // A question group is the questions one Agent message asks (its
@@ -158,12 +162,15 @@ export default (() => {
 
       render(snapshot) {
         const target = this.panel.workspace.target();
-        const scope = residentSessionScope(target);
-        if (this.scope !== scope) {
+        const progressKey = this.progressKey(target);
+        if (this.scope?.progressKey !== progressKey) {
           this.reset();
-          this.scope = scope;
-          this.progress = new Map(Object.entries(window.PortalState.storage.readJson(this.progressKey(), {}) || {}));
+          // The storage key survives a return visit. Only this mounted viewer
+          // and conversation own its in-flight submissions and callbacks.
+          this.scope = { progressKey, sending: new Set() };
+          this.progress = new Map(Object.entries(window.PortalState.storage.readJson(progressKey, {}) || {}));
         }
+        const scope = this.scope;
         const messages = new Map((snapshot.messages || []).map(message => [message.message_id, message]));
         this.bindTurnArtifacts(messages, target, snapshot.controls?.can_send === true);
         const hosts = new Map([...this.panel.workspace.els.messages.querySelectorAll("[data-resident-question]")]
@@ -212,7 +219,7 @@ export default (() => {
         const status = labels[group.state] || window.PortalI18n.t("请求已结束");
         const revise = canSend && this.canRevise(group);
         const pick = canSend && (revise || ["open", "withdrawn"].includes(group.state));
-        const closing = this.sending.has(`${this.scope}:${group.key}`);
+        const closing = this.scope.sending.has(group.key);
         const approvalPending = this.progress.get(group.key)?.approvalPending;
         const signature = JSON.stringify([group.state, status, group.answers, pick, closing, approvalPending]);
         if (host.dataset.questionSummary === signature) return;
@@ -304,13 +311,13 @@ export default (() => {
         const question = group.questions[Math.min(progress.step, group.questions.length - 1)];
         const recipient = question.credentials?.length ? [group.recipient_id, group.recipient_title] : null;
         return JSON.stringify([progress, question, group.questions.length, group.closable,
-          group.native?.is_blocking, this.sending.has(`${scope}:${group.key}`), error, recipient]);
+          group.native?.is_blocking, scope.sending.has(group.key), error, recipient]);
       }
 
       drawActive() {
         const { group, element, scope } = this.active;
         const progress = this.progressOf(group);
-        const sending = this.sending.has(`${scope}:${group.key}`);
+        const sending = scope.sending.has(group.key);
         this.active.signature = this.activeSignature();
         const step = Math.min(progress.step, group.questions.length - 1);
         const question = group.questions[step];
@@ -440,7 +447,7 @@ export default (() => {
 
       answer(value) {
         const { group } = this.active;
-        if (!group || !value || this.sending.has(`${this.active.scope}:${group.key}`)) return;
+        if (!group || !value || !this.isCurrent(this.active.scope) || this.active.scope.sending.has(group.key)) return;
         const progress = this.progressOf(group);
         if (progress.approvalPending) return;
         const step = Math.min(progress.step, group.questions.length - 1);
@@ -469,14 +476,14 @@ export default (() => {
         const { target, scope } = this.active;
         const progress = this.progressOf(group);
         const messageId = progress.revisionId;
-        const key = `${scope}:${group.key}`;
-        if (!this.canRevise(group) || !messageId || this.sending.has(key)) return;
+        const key = group.key;
+        if (!this.isCurrent(scope) || !this.canRevise(group) || !messageId || scope.sending.has(key)) return;
         const answers = group.questions.map(q => ({ question_index: q.id, answer: progress.answers[q.id] }));
         const text = group.questions.map(({ title }, index) => {
           const value = answers[index].answer;
           return `${title}\n${Array.isArray(value) ? value.join("、") : value}`;
         }).join("\n\n");
-        this.sending.add(key);
+        scope.sending.add(key);
         this.render(this.panel.snapshot() || {});
         try {
           // The first answer slot and any completed provider request are immutable.
@@ -489,7 +496,7 @@ export default (() => {
                 { type: "question_answer_revision", source_message_id: group.source_message_id, question_key: group.key, answers },
               ] },
           });
-          if (this.scope !== scope) return;
+          if (!this.isCurrent(scope)) return;
           this.answerReceipts.set(group.key, { messageId, source: group.source_message_id,
             answers: { ...progress.answers }, delivery: result.input_state?.state || "accepted" });
           this.progress.delete(group.key);
@@ -497,17 +504,17 @@ export default (() => {
           this.panel.options.onAcknowledgement?.(result, { messageIdentity: messageId }, this.panel);
         } catch (error) {
           window.PortalResidentProtocol.dismissSubmission(target.resident_id, messageId);
-          if (this.scope === scope && this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
+          if (this.isCurrent(scope) && this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
         } finally {
-          this.sending.delete(key);
-          if (this.scope === scope) this.render(this.panel.snapshot() || {});
+          scope.sending.delete(key);
+          if (this.isCurrent(scope)) this.render(this.panel.snapshot() || {});
         }
       }
 
       async sendAnswers(group) {
         const { target, scope } = this.active;
-        const key = `${scope}:${group.key}`;
-        if (this.sending.has(key)) return;
+        const key = group.key;
+        if (!this.isCurrent(scope) || scope.sending.has(key)) return;
         const progress = this.progressOf(group);
         const answers = group.questions.map(question => ({ question_index: question.id, answer: progress.answers[question.id] }));
         // The user lends, as themself, exactly what each approved request lists.
@@ -523,7 +530,7 @@ export default (() => {
           progress.approvalPending = true;
           this.saveProgress();
         }
-        this.sending.add(key);
+        scope.sending.add(key);
         this.render(this.panel.snapshot() || {});
         try {
           const result = await window.PortalResidentProtocol.sendInput({
@@ -540,7 +547,7 @@ export default (() => {
           }, lent.size ? {
             prepare: payload => window.PortalResidentProtocol.prepareInputCredentials(payload, [...lent.values()], expectedRecipient),
           } : {});
-          if (this.scope === scope) {
+          if (this.isCurrent(scope)) {
             this.answerReceipts.set(group.key, {
               answers: Object.fromEntries(answers.map(entry => [entry.question_index, entry.answer])),
               delivery: result.input_state?.state || "accepted",
@@ -555,10 +562,10 @@ export default (() => {
           // pending in the shared protocol. Release its failed local submission
           // so an explicit retry can send the same answer identity again.
           window.PortalResidentProtocol.dismissSubmission(target.resident_id, group.key);
-          if (this.scope === scope && this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
+          if (this.isCurrent(scope) && this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
         } finally {
-          this.sending.delete(key);
-          if (this.scope === scope) this.render(this.panel.snapshot() || {});
+          scope.sending.delete(key);
+          if (this.isCurrent(scope)) this.render(this.panel.snapshot() || {});
         }
       }
 
@@ -567,9 +574,9 @@ export default (() => {
       async closeGroup(group) {
         const target = this.panel.workspace.target();
         const scope = this.scope;
-        const key = `${scope}:${group.key}`;
-        if (this.sending.has(key)) return;
-        this.sending.add(key);
+        const key = group.key;
+        if (!this.isCurrent(scope) || scope.sending.has(key)) return;
+        scope.sending.add(key);
         this.render(this.panel.snapshot() || {});
         try {
           if (this.progress.get(group.key)?.approvalPending) {
@@ -579,13 +586,14 @@ export default (() => {
               if (error?.code !== "instruction.not_found") throw error;
             }
           }
+          if (!this.isCurrent(scope)) return;
           await window.PortalResidentProtocol.respondUserInput({ resident_id: target.resident_id, message_id: group.source_message_id, action: "cancel" });
-          if (this.scope === scope) this.closed.add(group.key);
+          if (this.isCurrent(scope)) this.closed.add(group.key);
         } catch (error) {
-          if (this.scope === scope) window.PortalUI?.toast?.(error?.message || window.PortalI18n.t("关闭失败，请重试"), "error");
+          if (this.isCurrent(scope)) window.PortalUI?.toast?.(error?.message || window.PortalI18n.t("关闭失败，请重试"), "error");
         } finally {
-          this.sending.delete(key);
-          if (this.scope === scope) this.render(this.panel.snapshot() || {});
+          scope.sending.delete(key);
+          if (this.isCurrent(scope)) this.render(this.panel.snapshot() || {});
         }
       }
 
@@ -595,7 +603,7 @@ export default (() => {
         let result = await window.PortalResidentProtocol.respondUserInput({ resident_id: target.resident_id, message_id: sourceMessageId, ...payload });
         for (let attempt = 0; result.status === "pending" && attempt < 60; attempt += 1) {
           await new Promise(resolve => setTimeout(resolve, 500));
-          if (this.scope !== scope) return null;
+          if (!this.isCurrent(scope)) return null;
           result = await window.PortalResidentProtocol.respondUserInput({ resident_id: target.resident_id, message_id: sourceMessageId, action: "status" });
         }
         return result;
@@ -603,15 +611,15 @@ export default (() => {
 
       async sendNativeQuestions(group, action) {
         const { target, scope } = this.active;
-        const key = `${scope}:${group.key}`;
-        if (this.sending.has(key)) return;
+        const key = group.key;
+        if (!this.isCurrent(scope) || scope.sending.has(key)) return;
         const progress = this.progressOf(group);
         const answers = action === "cancel" ? {} : Object.fromEntries(group.questions.map(question => [question.id, { answers: [].concat(progress.answers[question.id]) }]));
-        this.sending.add(key);
+        scope.sending.add(key);
         this.render(this.panel.snapshot() || {});
         try {
           const result = await this.respondNative(target, scope, group.source_message_id, { action, answers });
-          if (!result) return;
+          if (!result || !this.isCurrent(scope)) return;
           if (result.status === "expired" || (result.status === "cancelled" && action !== "cancel")) {
             this.nativeOutcomes.set(group.key, { status: "expired", answers: {} });
           }
@@ -621,10 +629,10 @@ export default (() => {
           this.saveProgress();
           this.panel.protocol?.load?.({ force: true });
         } catch (error) {
-          if (this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
+          if (this.isCurrent(scope) && this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
         } finally {
-          this.sending.delete(key);
-          if (this.scope === scope) this.render(this.panel.snapshot() || {});
+          scope.sending.delete(key);
+          if (this.isCurrent(scope)) this.render(this.panel.snapshot() || {});
         }
       }
 
@@ -664,7 +672,7 @@ export default (() => {
           // A later authoritative terminal result supersedes a delivery/check
           // error from the original response; it must not invite another answer.
           if (question.accepted) card.error = "";
-          const sending = this.sending.has(`${scope}:${question.key}`);
+          const sending = scope.sending.has(question.key);
           card.fields.hidden = question.accepted;
           for (const field of card.form.querySelectorAll("input, select, textarea, button")) field.disabled = !canSend || sending || question.accepted;
           card.form.setAttribute("aria-busy", String(sending));
@@ -795,16 +803,16 @@ export default (() => {
       }
 
       async sendNativeInteraction(card, target, scope, action) {
-        const key = `${scope}:${card.question.key}`;
-        if (!card.canSend || card.question.accepted || this.sending.has(key)) return;
-        this.sending.add(key);
+        const key = card.question.key;
+        if (!this.isCurrent(scope) || !card.canSend || card.question.accepted || scope.sending.has(key)) return;
+        scope.sending.add(key);
         card.error = "";
         this.render(this.panel.snapshot() || {});
         try {
           const result = await this.respondNative(target, scope, card.question.source_message_id, {
             action, content: action === "accept" ? card.content() : null,
           });
-          if (!result) return;
+          if (!result || !this.isCurrent(scope)) return;
           if (!["answered", "declined", "cancelled", "expired"].includes(result.status)) throw new Error(result.error || "提交尚未确认；可重试查询，请勿改选后重复提交。");
           const outcome = result.status === "answered"
             ? (action === "cancel" ? "cancelled" : action === "decline" ? "declined" : "answered")
@@ -813,10 +821,10 @@ export default (() => {
           card.question.accepted = true;
           this.panel.protocol?.load?.({ force: true });
         } catch (error) {
-          card.error = error?.message || "回答发送失败，请重试";
+          if (this.isCurrent(scope)) card.error = error?.message || "回答发送失败，请重试";
         } finally {
-          this.sending.delete(key);
-          if (this.scope === scope) this.render(this.panel.snapshot() || {});
+          scope.sending.delete(key);
+          if (this.isCurrent(scope)) this.render(this.panel.snapshot() || {});
         }
       }
 

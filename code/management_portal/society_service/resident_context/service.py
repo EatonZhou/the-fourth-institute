@@ -308,7 +308,9 @@ class ResidentContext:
     # -- reads ------------------------------------------------------------------
 
     def _discovery_documents(self, resident_ids: list[str] | None = None) -> list[dict[str, Any]]:
-        documents = self.store.documents(resident_ids or None)
+        if resident_ids == []:
+            return []
+        documents = self.store.documents(resident_ids)
         if resident_ids is None and hasattr(self.source, "external_resident_ids"):
             visible = self.source.external_resident_ids([d["resident_id"] for d in documents])
             documents = [d for d in documents if d["resident_id"] in visible]
@@ -323,7 +325,7 @@ class ResidentContext:
         actor_id, clean_query = _require(actor, query)
         requested = max(1, min(50, int(limit)))
         documents = self._discovery_documents(resident_ids)
-        results = self._ranked_search(actor_id, clean_query, documents, requested)
+        results = self._visible_channels(actor_id, clean_query, documents, requested)[0]
         return {
             "schema": "tfi.resident-discovery.search",
             "query": clean_query,
@@ -333,12 +335,32 @@ class ResidentContext:
             "retrieval": "hybrid" if any(item.get("vector_score") for item in results) else "lexical",
         }
 
-    def _ranked_search(
-        self, actor: str, query: str, documents: list[dict[str, Any]], limit: int,
-    ) -> list[dict[str, Any]]:
-        candidates = self._hybrid_candidates(query, documents, limit=max(self.settings.search_pool, limit * 5))
-        visible = self.source.authorized_resident_ids(actor, [str(item["resident_id"]) for item in candidates])
-        return [public_candidate(item) for item in candidates if item["resident_id"] in visible][:limit]
+    def _visible_channels(
+        self, actor: str, query: str, documents: list[dict[str, Any]], limit: int, *, fields: tuple[str, ...] = (),
+    ) -> list[list[dict[str, Any]]]:
+        """Apply the result limit to readable matches. Share each decision within this request."""
+        channels = [self._hybrid_candidates(query, documents)]
+        channels.extend(field_candidates(query, documents, field=field) for field in fields)
+        results = [[] for _ in channels]
+        checked, visible = set(), set()
+        batch_size = max(self.settings.search_pool, limit)
+        for start in range(0, max(map(len, channels)), batch_size):
+            batches = [items[start:start + batch_size] if len(result) < limit else []
+                       for items, result in zip(channels, results)]
+            if not any(batches):
+                break
+            ids = list(dict.fromkeys(item["resident_id"] for batch in batches for item in batch
+                                     if item["resident_id"] not in checked))
+            if ids:
+                visible.update(self.source.authorized_resident_ids(actor, ids))
+                checked.update(ids)
+            for batch, result in zip(batches, results):
+                for item in batch:
+                    if item["resident_id"] in visible:
+                        result.append(public_candidate(item))
+                        if len(result) == limit:
+                            break
+        return results
 
     def routing_candidates(
         self, *, actor: str, query: str, limit: int = 40, resident_ids: list[str] | None = None,
@@ -348,16 +370,9 @@ class ResidentContext:
         actor_id, clean_query = _require(actor, query)
         bound = max(1, min(48, int(limit)))
         documents = self._discovery_documents(resident_ids)
-        ranked = self._ranked_search(actor_id, clean_query, documents, bound)
-        field_channels = [field_candidates(clean_query, documents, field=field, limit=bound * 2)
-                          for field in ("title", "primary_ownership")]
-        visible = self.source.authorized_resident_ids(
-            actor_id, [str(item["resident_id"]) for channel in field_channels for item in channel],
+        channels = self._visible_channels(
+            actor_id, clean_query, documents, bound, fields=("title", "primary_ownership"),
         )
-        channels = [ranked] + [
-            [public_candidate(item) for item in channel if item["resident_id"] in visible]
-            for channel in field_channels
-        ]
         selected: list[dict[str, Any]] = []
         seen: set[str] = set()
         for rank in range(max((len(values) for values in channels), default=0)):
@@ -444,8 +459,8 @@ class ResidentContext:
         self.store.enqueue(resident_id, mode="full", reason=f"manual:{reason}"[:300], available_at=utc_now(), actor=actor)
         return {"schema": "tfi.resident-context.rebuild-requested", "resident_id": resident_id, "queued": True}
 
-    def _hybrid_candidates(self, query: str, documents: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
-        candidates = lexical_candidates(query, documents, limit=limit)
+    def _hybrid_candidates(self, query: str, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        candidates = lexical_candidates(query, documents)
         normalized_query = query.strip().casefold()
         for rank, item in enumerate(candidates, start=1):
             score = 0.45 / (60.0 + rank)
@@ -457,7 +472,7 @@ class ResidentContext:
             item["hybrid_score"] = round(score, 8)
             item["retrieval_sources"] = ["lexical"]
         return sorted(candidates, key=lambda item: (-item["hybrid_score"], str(item.get("title") or ""),
-                                                     item["resident_id"]))[:max(1, int(limit))]
+                                                     item["resident_id"]))
 
 
 def _require(actor: str, query: str) -> tuple[str, str]:
@@ -483,7 +498,7 @@ def tokens(text: str) -> set[str]:
     return output
 
 
-def lexical_candidates(query: str, documents: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
+def lexical_candidates(query: str, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     query_tokens = tokens(query)
     normalized = query.strip().casefold()
     scored = []
@@ -506,11 +521,11 @@ def lexical_candidates(query: str, documents: list[dict[str, Any]], *, limit: in
             item["matched_tokens"] = sorted(query_tokens & candidate_tokens)[:20]
             scored.append((-score, title, str(document["resident_id"]), item))
     scored.sort(key=lambda value: value[:3])
-    return [item for *_key, item in scored[:max(1, int(limit))]]
+    return [item for *_key, item in scored]
 
 
 def field_candidates(
-    query: str, documents: list[dict[str, Any]], *, field: str, limit: int,
+    query: str, documents: list[dict[str, Any]], *, field: str,
 ) -> list[dict[str, Any]]:
     """Match one routing field (title or primary ownership) by token F1."""
 
@@ -537,7 +552,7 @@ def field_candidates(
         item[f"{field}_matched_tokens"] = sorted(matched)[:20]
         scored.append((-score, str(document.get("title") or ""), str(document["resident_id"]), item))
     scored.sort(key=lambda value: value[:3])
-    return [item for *_key, item in scored[:max(1, int(limit))]]
+    return [item for *_key, item in scored]
 
 
 def public_candidate(item: dict[str, Any]) -> dict[str, Any]:

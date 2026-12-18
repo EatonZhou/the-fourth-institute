@@ -101,14 +101,14 @@ class AgentWorkbenchHttp:
         ))
 
     def discovery_recommend(self, request, payload, actor):
-        resident_ids = payload.get("resident_ids") if isinstance(payload.get("resident_ids"), list) else None
+        resident_ids = payload.get("resident_ids")
         return self._json_result(request, lambda: resident_recommendation_backend.start_recommendation(
             actor=actor, query=str(payload.get("query") or ""), limit=int(payload.get("limit") or 5),
             resident_ids=resident_ids, client=ResidentDiscoveryClient(),
         ))
 
     def discovery_search(self, request, payload, actor):
-        resident_ids = payload.get("resident_ids") if isinstance(payload.get("resident_ids"), list) else None
+        resident_ids = payload.get("resident_ids")
         return self._json_result(request, lambda: ResidentDiscoveryClient().search(
             actor=actor, query=str(payload.get("query") or ""), limit=int(payload.get("limit") or 8),
             resident_ids=resident_ids,

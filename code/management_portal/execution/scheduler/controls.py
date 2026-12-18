@@ -9,7 +9,7 @@ from management_common.database.time import iso_time
 
 from ..contracts import turn_control_kind, ExecutionInputControl, ExecutionTurnSettingsControl, execution_timestamp
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .rows import ACTIVE_STATUSES, assert_owner, compact_json, json_object
+from .rows import ACTIVE_STATUSES, assert_owner, compact_json, json_object, lock_claim
 
 
 INPUT_CONTROL_ACCEPTING_STATUSES = ("queued", *ACTIVE_STATUSES)
@@ -156,10 +156,7 @@ class TurnControls:
         target_control_id = str(control_id or "").strip()
         with self.changes.connect() as connection:
             # Fence even an exact retry. A pending receipt can complete once.
-            assert_owner(connection.execute(
-                'SELECT owner_worker_id, claim_token FROM executions WHERE execution_id = %s FOR UPDATE',
-                (execution_id,),
-            ).fetchone(), worker_id=worker_id, claim_token=claim_token)
+            lock_claim(connection, execution_id, worker_id, claim_token)
             status = "delivered" if delivered else "failed"
             normalized_error = "" if delivered else str(error or "delivery_failed")
             updated_at = execution_timestamp()
@@ -208,7 +205,7 @@ class TurnControls:
                 seen = self.changes.change_generation("control")
                 with self.changes.connect() as connection:
                     row = assert_owner(connection.execute(
-                        """SELECT e.owner_worker_id, e.claim_token, e.status, e.cancel_requested,
+                        """SELECT e.owner_worker_id, e.claim_token, e.lease_expires_at, e.status, e.cancel_requested,
                                   e.checkpoint_json->'accepted_control_ids' AS accepted, w.state AS owner_worker_state
                            FROM executions e LEFT JOIN execution_workers w ON w.worker_id = e.owner_worker_id
                            WHERE e.execution_id = %s""", (execution_id,),

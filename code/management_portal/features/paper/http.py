@@ -53,7 +53,7 @@ class PaperHttp:
     def _query_params(qs):
         return {key: values[0] if values else "" for key, values in qs.items()}
 
-    def get_route(self, operation):
+    def get_route(self, operation, *, keep_blank_values=False):
         def route(request, parsed, _route_actor):
             auth = self.get_auth(request)
             if not auth:
@@ -61,7 +61,7 @@ class PaperHttp:
             actor = self.authorize(request, auth)
             if not actor:
                 return None
-            qs = parse_qs(parsed.query)
+            qs = parse_qs(parsed.query, keep_blank_values=keep_blank_values)
             try:
                 return operation(request, qs, actor)
             except KeyError as exc:
@@ -333,7 +333,9 @@ def routes(portal):
         ("GET", "reviews/status", get(http.review_status)),
         ("GET", "reviews", get(http.reviews)),
         ("GET", "docs", get(http.docs)),
-        ("GET", "papers/provenance-candidates", get(lambda request, qs, actor: http.respond(request, 200, paper_provenance.inventory(actor, qs.get("paper_id"))))),
+        ("GET", "papers/provenance-candidates", get(lambda request, qs, actor: http.respond(
+            request, 200, paper_provenance.inventory(actor, qs.get("paper_id")),
+        ), keep_blank_values=True)),
         ("POST", "papers/provenance", backend(paper_provenance, "refresh")),
         ("GET", "exp/status", get(http.exp_status)),
         ("GET", "asset", get(http.asset)),

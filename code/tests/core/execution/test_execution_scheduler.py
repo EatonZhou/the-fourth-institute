@@ -30,6 +30,7 @@ from management_portal.execution.contracts import (
     SessionOptions,
 )
 from management_portal.execution.isa import account_busy_counts
+from management_portal.execution.scheduler.rows import ClaimFenced
 from management_portal.execution.scheduler.service import Scheduler, SchedulerClient
 from management_portal.execution.service import ExecutionServiceServer
 from management_portal.execution.session.manager import RuntimeSession
@@ -118,6 +119,50 @@ def test_running_provider_account_check_remains_busy_until_worker_releases_it(re
     )
     assert finished["status"] == "cancelled"
     assert account_busy_counts(account_route)["execution_count"] == 0
+
+
+@pytest.mark.parametrize("operation", ["heartbeat", "finish", "read_control", "complete_control"])
+def test_expired_worker_is_fenced_before_maintenance(request, operation):
+    """旧 Worker 的令牌尚未被回收时也不能继续处理已到期的执行。"""
+    scheduler = Scheduler(quota_reserve_enabled=False)
+    request.addfinalizer(scheduler.changes.stop_waits)
+    turn = ExecutionRequest.new(
+        actor="sample_admin", prompt="lease test", service_type="agent_session",
+        provider="codex", operation="turn", session=SessionOptions(backend_route_id="zero"),
+    )
+    scheduler.submit(turn)
+    worker = {"worker_id": "late-worker", "capabilities": ["agent_session:codex"]}
+    scheduler.register_worker(**worker, build_id="tests")
+    claim = scheduler.claim(**worker)
+    owner = {"worker_id": worker["worker_id"], "claim_token": claim["claim_token"]}
+    execution_id = turn.execution_id
+    scheduler.start(execution_id, **owner)
+    pending = ExecutionInputControl.new(
+        execution_id=execution_id, actor=turn.actor, input=[{"type": "text", "text": "extra"}],
+    )
+    scheduler.submit_input_control(pending)
+    scheduler.cancel(execution_id, actor=turn.actor)
+    with scheduler.changes.connect() as connection:
+        connection.execute(
+            "UPDATE executions SET lease_expires_at = CURRENT_TIMESTAMP - interval '1 second' "
+            "WHERE execution_id = %s", (execution_id,),
+        )
+        connection.commit()
+
+    with pytest.raises(ClaimFenced):
+        if operation == "finish":
+            scheduler.finish(ExecutionResult(execution_id=execution_id, status="completed"), **owner)
+        elif operation == "heartbeat":
+            scheduler.heartbeat(execution_id, **owner)
+        elif operation == "read_control":
+            scheduler.wait_for_worker_control(execution_id, timeout_seconds=0.1, **owner)
+        else:
+            scheduler.complete_input_control(pending.control_id, execution_id=execution_id, delivered=True, **owner)
+    assert scheduler.input_control(pending.control_id)["status"] == "pending"
+    scheduler.maintain()
+    recovered = scheduler.snapshot(execution_id)
+    assert recovered["status"] == "queued"
+    assert recovered["scheduler"]["cancel_requested"]
 
 
 def test_scheduler_capacity_setting_releases_an_obsolete_dispatch_window(

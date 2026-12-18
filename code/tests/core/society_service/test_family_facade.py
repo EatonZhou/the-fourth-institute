@@ -1039,8 +1039,8 @@ def test_facade_outcomes_read_each_resident_on_the_relay_path_once(monkeypatch):
 
     outer, inner = "resident_dddddddddddd", "resident_eeeeeeeeeeee"
     links = {
-        outer: {f"outer_{i}": {"resident_id": inner, "message_id": f"inner_{i}"} for i in range(20)},
-        inner: {f"inner_{i}": {"resident_id": MEMBER, "message_id": f"input_{i}"} for i in range(20)},
+        outer: {f"outer_{i}": {"resident_id": inner, "message_id": f"inner_{i}"} for i in range(21)},
+        inner: {f"inner_{i}": {"resident_id": MEMBER, "message_id": f"input_{i}"} for i in range(21)},
     }
     records, asked = Counter(), []
 
@@ -1050,7 +1050,7 @@ def test_facade_outcomes_read_each_resident_on_the_relay_path_once(monkeypatch):
 
     def latest(requests):
         asked.append(requests)
-        return {MEMBER: {"message_id": "input_19", "state": "completed", "updated_at": "2026-10-16T00:00:00Z"}}
+        return {MEMBER: {"message_id": "input_0", "state": "completed", "updated_at": "2026-10-16T00:00:00Z"}}
 
     monkeypatch.setattr(resident_record_domain, "find_resident", record)
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", record)
@@ -1059,9 +1059,9 @@ def test_facade_outcomes_read_each_resident_on_the_relay_path_once(monkeypatch):
     _mock_batch_facts(monkeypatch, relay_ledger.relay_links)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: SimpleNamespace(
         latest_notifiable_input_states_for_messages=latest))
-    outcomes = family_facade.relayed_outcomes({outer: [f"outer_{i}" for i in range(20)]})
-    assert outcomes[outer]["message_id"] == "outer_19"
-    assert asked == [{MEMBER: [f"input_{i}" for i in range(20)]}]
+    outcomes = family_facade.relayed_outcomes({outer: [f"outer_{i}" for i in range(21)]})
+    assert outcomes[outer]["message_id"] == "outer_0"
+    assert asked == [{MEMBER: [f"input_{i}" for i in range(21)]}]
     assert records == {inner: 1, MEMBER: 1}
 
 

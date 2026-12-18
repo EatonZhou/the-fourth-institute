@@ -907,6 +907,8 @@ class IndexStore:
 
         Keyword queries use the stored exact substring projection.
         """
+        from management_portal.society_service import business_fact_views
+
         if options.get("catalog_changes") is True and set(options) <= {"catalog_changes", "cursor"}:
             from management_portal.resources.resource_index_paper_changes import page
             return page(self, actor, options.get("cursor"))
@@ -952,7 +954,7 @@ class IndexStore:
                 rows = connection.execute(sql, (list(INDEX_ONLY_FIELDS), *parameters, batch_size, consumed)).fetchall()
                 if not rows:
                     break
-                records = [located_record(row["record_json"]) for row in rows]
+                records = business_fact_views.live_resources(located_record(row["record_json"]) for row in rows)
                 if keyword:
                     records = self._filter_private_records(records, actor)
                 for record, readable in zip(records, readable_flags(records, actor)):

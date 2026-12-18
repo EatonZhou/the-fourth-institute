@@ -111,8 +111,12 @@ def select(provider: str, *, anchor: str = "", model: str = "", effort: str = ""
         # An unqualified request may use subscriptions; it never opts into API billing.
         source = {"provider": provider, "kind": "subscription_login"}
     registered = {row["account_id"]: row for row in rows if row.get("enabled") is not False}
+    # Registration and monitor snapshots are read independently. An ID can
+    # survive a route or billing change, or be reused after deletion.
     samples = [sample for sample in (observations() if accounts is None else accounts)
-               if sample.get("account_id") in registered]
+               if (row := registered.get(sample.get("account_id"))) is not None
+               and sample.get("backend_route_id", sample.get("route_id", "")) == row.get("route_id", "")
+               and compatible(sample, row)]
     selected = candidates(samples, source, model=model, effort=effort)
     if not selected:
         raise DefaultAccountUnavailable("No compatible account is available")

@@ -705,7 +705,7 @@ def search_residents(
     actor: str,
     *,
     q: str = "",
-    resident_ids: Iterable[str] = (),
+    resident_ids: Iterable[str] | None = None,
     can_send: bool = False,
     limit: int = 20,
 ) -> dict[str, list[dict[str, Any]]]:
@@ -724,7 +724,7 @@ def search_residents(
     term = str(q or "").strip().lstrip("@").strip().casefold()
     wanted = list(dict.fromkeys(str(item or "").strip().lower() for item in resident_ids or () if str(item or "").strip()))
     records = [
-        record for record in resident_catalog.get_catalog().search_records(wanted or None)
+        record for record in resident_catalog.get_catalog().search_records(None if resident_ids is None else wanted)
         if record.get("resident_id") and resident_catalog.registration_ready(record)
     ]
     if wanted:

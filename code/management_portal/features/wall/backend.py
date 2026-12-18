@@ -904,6 +904,9 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         return _discuss(key, block_id, actor, backend_route_id=_codex_account(payload.get("backend_route_id", "")))
     if name == "stop":
         job_id = str(payload.get("job_id") or "")
+        # All project-level jobs share block="", so it cannot identify a stop target.
+        if not job_id.strip() and not block_id.strip():
+            raise ValueError("停止任务需要指定 job_id 或卡片 block")
         jobs = _state_store().active_jobs(key, actor=actor, job_id=job_id or None,
                                           block=None if job_id else block_id)
         for job in jobs:
@@ -942,8 +945,13 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
            "actor": actor, "action": name, "backend_route_id": account, "status": "queued", "created_at": time.time(),
            "message": str(payload.get("message") or ""), "title": point["title"] if point else PROJECT_ACTIONS[name],
            "source_id": point["source_id"] if point else "", "cancel_requested": False}
-    if name == "verify" and payload.get("test_case_ids"):
-        job["test_case_ids"] = _related(payload["test_case_ids"])
+    if name == "verify" and "test_case_ids" in payload:
+        selection = payload["test_case_ids"]
+        if not isinstance(selection, list) or any(not isinstance(item, str) for item in selection):
+            raise ValueError("测试用例 ID 应为字符串列表")
+        job["test_case_ids"] = list(dict.fromkeys(item.strip() for item in selection if item.strip()))
+        if not job["test_case_ids"]:
+            raise ValueError("指定回归范围时至少需要一个测试用例")
     accepted = _state_store().enqueue(job)
     return {"accepted": True, "job": accepted}
 

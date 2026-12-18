@@ -214,6 +214,59 @@ function check(name, actual, expected) {
     check('late authoritative expiry clears earlier transport error', await page.locator('.residentQuestionStatus').innerText(), '请求已失效，不能再提交');
     check('late expiry never resends answer', await page.evaluate(() => answerCalls), 2);
 
+    // Keep the same Resident and message nodes across a viewer change.
+    await page.evaluate(() => {
+      snap.messages = [question('viewer_draft', 'native')];
+      render();
+    });
+    await input().fill('first viewer draft');
+    const switchViewer = name => page.evaluate(name => {
+      PortalIdentity.username = () => name;
+      render();
+    }, name);
+    await switchViewer('second-viewer');
+    const secondDraft = await input().inputValue();
+    await input().fill('second viewer draft');
+    await switchViewer('focus-fixture');
+    check('live account switch isolates and restores question drafts',
+      [secondDraft, await input().inputValue()], ['', 'first viewer draft']);
+
+    await page.evaluate(() => {
+      PortalInstructionClient.execute = instruction => {
+        if (instruction !== 'AnswerResidentRequest') throw new Error('Unexpected instruction: ' + instruction);
+        return new Promise(resolve => { window.finishAnswer = resolve; });
+      };
+    });
+    await page.locator('[data-question-option="0"]').click();
+    await page.waitForFunction(() => !!window.finishAnswer);
+    await switchViewer('second-viewer');
+    const finishOldAnswer = () => page.evaluate(async () => {
+      finishAnswer({ status: 'answered' });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      render();
+    });
+    await finishOldAnswer();
+    check('late native response leaves the new viewer draft editable',
+      await input().evaluateAll(nodes => nodes.map(node => [node.value, node.disabled])), [['second viewer draft', false]]);
+
+    await page.evaluate(() => {
+      window.finishAnswer = null;
+      snap.messages = [{ message_id: 'approval_viewer', role: 'agent', content_parts: [
+        { type: 'tool_call', tool_name: 'request_approval', request_id: 'approval_viewer',
+          status: 'pending', is_blocking: true, interaction: { kind: 'command', request: { command: 'pwd' } } },
+      ] }];
+      render();
+    });
+    const decline = page.locator('.residentQuestionCard').getByRole('button', { name: '拒绝', exact: true });
+    await decline.click();
+    await page.waitForFunction(() => !!window.finishAnswer);
+    await switchViewer('focus-fixture');
+    await switchViewer('second-viewer');
+    check('returning to a viewer releases the old approval controls', await decline.isEnabled(), true);
+    await finishOldAnswer();
+    check('old approval cannot replace the pending state of a new mount',
+      await page.locator('.residentQuestionStatus').innerText(), '等待你的审批');
+
     // A server restart reloads the page: exercise real localStorage, not a
     // reused panel or a copied in-memory progress map.
     const reload = async (options = {}) => { await page.reload(); await mount(options); };

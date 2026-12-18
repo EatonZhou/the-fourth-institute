@@ -18,6 +18,7 @@ from management_common.clock import utc_now_iso_millis as utc_now
 from . import unread
 from .conversation_events import ConversationEvents
 from .conversation_messages import ConversationMessages
+from .conversation_records import outcome_order
 from .conversation_records import INPUT_STATES, INPUT_STATE_CHANGED, MESSAGE_UPDATED, TERMINAL_INPUT_STATES, compact_json, final_reply, input_state_value, message_from_storage, message_header, required_resident_id
 from ..state_store import LineageDataStore
 
@@ -672,7 +673,7 @@ class ConversationInputs:
             rows = connection.execute(statement, parameters).fetchall()
         values = [input_state_value(row) for row in rows]
         values = [value for value in values if not requested_states or value["state"] in requested_states]
-        values.sort(key=lambda value: (value["updated_at"], value["message_id"]), reverse=True)
+        values.sort(key=outcome_order, reverse=True)
         if safe_limit:
             values = values[:safe_limit]
         return values
@@ -721,13 +722,12 @@ class ConversationInputs:
             for (rid, _), group in groupby(recent, key=lambda row: (row["resident_id"], row["state"])):
                 rows = list(group)
                 if len(rows) > window:
-                    # The existing projection orders ISO timestamps and ID.
-                    # Keep the whole boundary second for the wider read.
-                    floor = rows[-1]["updated_at"].replace(microsecond=0)
+                    # Equal instants require the wider read to resolve ID ties.
+                    floor = rows[-1]["updated_at"]
                     truncated[rid] = max(floor, truncated.get(rid, floor))
                 candidates.setdefault(rid, []).extend(row for row in rows if row["message_id"] in large[rid])
             candidates = {rid: [input_state_value(row) for row in rows if rid not in truncated
-                                or row["updated_at"].replace(microsecond=0) > truncated[rid]]
+                                or row["updated_at"] > truncated[rid]]
                           for rid, rows in candidates.items()}
             small = {rid: ids for rid, ids in requested.items() if rid not in large}
             candidates.update(self._terminal_states(connection, small))
@@ -766,7 +766,7 @@ class ConversationInputs:
         # Each round costs a few fixed queries, so the window grows fast:
         # scheduled Residents and facades end many inputs with receipts only.
         for values in values_by_resident.values():
-            values.sort(key=lambda value: (str(value["updated_at"]), str(value["message_id"])))
+            values.sort(key=outcome_order)
         result: dict[str, dict[str, Any]] = {}
         while values_by_resident:
             batch = {resident_id: [values.pop() for _ in range(min(batch_size, len(values)))]

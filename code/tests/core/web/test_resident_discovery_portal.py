@@ -42,6 +42,10 @@ def test_resident_discovery_client_preserves_actor_and_candidate_scope_contracts
             actor='CASE-A', query='自然语言问题', limit=4, resident_ids=['resident_aaaaaaaaaaaa'],
         )
         assert calls == [("resident", "search_residents", ('CASE-A', '自然语言问题', 4, ['resident_aaaaaaaaaaaa']))]
+        for method in (ResidentDiscoveryClient(client).search, ResidentDiscoveryClient(client).routing_candidates):
+            method(actor="CASE-A", query="chat")
+            method(actor="CASE-A", query="chat", resident_ids=[])
+            assert [call[2][-1] for call in calls[-2:]] == [None, []]
     with subtests.test(contract='test_resident_discovery_client_requests_contexts_in_one_batch'):
         client, calls = _lineage_client(monkeypatch)
         ResidentDiscoveryClient(client).contexts(

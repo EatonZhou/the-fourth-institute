@@ -111,11 +111,13 @@ class ExecutionAccounts:
 
     @staticmethod
     def _lookup(accounts, account_id: str) -> ExecutionAccount:
-        account_id = next((a.account_id for a in accounts.values() if account_id in a.aliases), account_id)
-        try:
+        # Provider-local aliases may also be real IDs in the global account catalog.
+        if account_id in accounts:
             return accounts[account_id]
-        except KeyError:
-            raise ValueError(f"unknown Execution account: {account_id}") from None
+        for account in accounts.values():
+            if account_id in account.aliases:
+                return account
+        raise ValueError(f"unknown Execution account: {account_id}")
 
     def resolve(self, provider: str, route_id: str = "", options: dict[str, Any] | None = None, *, bound: bool = False) -> ExecutionAccount | None:
         return self._resolve(*self._catalog_maps(), provider, route_id, options, bound=bound)

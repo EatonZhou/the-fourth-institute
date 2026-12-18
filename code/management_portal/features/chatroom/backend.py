@@ -802,8 +802,8 @@ def mark_read(actor: object, chatroom_id: object, *, through: int | None = None)
 # -- messages ------------------------------------------------------------------------
 
 
-def _project_messages(chatroom_id, viewer, messages, *, current=None):
-    reactions = chatroom_store.reactions(chatroom_id, [m["message_id"] for m in messages])
+def _project_quotes(chatroom_id, messages, *, current=None):
+    """Project stored excerpts against current sources, including in recovered inputs."""
     sources = dict(current or {})
     for message in messages:
         source_id = str(message.get("reply_to_message_id") or (message.get("quote") or {}).get("message_id") or "")
@@ -822,6 +822,12 @@ def _project_messages(chatroom_id, viewer, messages, *, current=None):
                 if origin:
                     message["quote"] = dict(message["quote"], author_id=origin["name"],
                                             text=_source_excerpt(origin)[:1000])
+
+
+def _project_messages(chatroom_id, viewer, messages, *, current=None):
+    _project_quotes(chatroom_id, messages, current=current)
+    reactions = chatroom_store.reactions(chatroom_id, [m["message_id"] for m in messages])
+    for message in messages:
         if not message.get("retracted_at"):
             origin = _external_source(chatroom_id, message.get("author_id"), _message_text(message))
             if origin:
@@ -874,13 +880,16 @@ def input_history(actor, chatroom_id, *, before="", limit=50):
     """
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    _require_reader(_store().metadata(clean_id), viewer)
     boundary = int(str(before).strip()) if str(before or "").strip() else None
-    page = _agent_data().read_input_history(clean_id, viewer, before_ordinal=boundary,
-        limit=max(1, min(MAX_PAGE_SIZE, int(limit or 50))))
+    with _store().transaction(clean_id):
+        _require_reader(_store().metadata(clean_id), viewer)
+        page = _agent_data().read_input_history(clean_id, viewer, before_ordinal=boundary,
+            limit=max(1, min(MAX_PAGE_SIZE, int(limit or 50))))
+        messages = [_public_message(m, n) for m, n in zip(page["messages"], page["ordinals"])]
+        # History can include pre-retraction versions, never use it as the current source cache.
+        _project_quotes(clean_id, messages)
     next_before = page.get("next_before_ordinal")
-    return {"messages": [_public_message(m, n) for m, n in zip(page["messages"], page["ordinals"])],
-            "next_before": str(next_before) if next_before else ""}
+    return {"messages": messages, "next_before": str(next_before) if next_before else ""}
 
 
 def search_messages(actor, chatroom_id, q, *, before="", limit=50):
@@ -1066,7 +1075,8 @@ def _quote(chatroom_id: str, requested: object, message_id: str) -> dict[str, st
     quoted_id = str(requested.get("message_id") or "").strip()
     if not quoted_id or quoted_id == message_id:
         raise ValueError("quote.message_id 需要指向这个聊天室中的另一条消息")
-    quote = _message_quote(_agent_data().chat_message(chatroom_id, quoted_id))
+    source = _agent_data().chat_message(chatroom_id, quoted_id)
+    quote = _message_quote(source) if source and not source.get("retracted_at") else {}
     if not quote:
         raise ValueError(f"被引用的消息不在这个聊天室中，或没有可引用的正文或附件：{quoted_id}")
     return quote

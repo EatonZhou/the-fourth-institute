@@ -184,7 +184,7 @@ def search_residents(inv: Invocation) -> dict[str, Any]:
     return protocol().search_residents(
         inv.caller,
         q=str(inv.argument("q") or ""),
-        resident_ids=[str(item) for item in inv.argument("resident_ids") or []],
+        resident_ids=inv.argument("resident_ids"),
         can_send=inv.argument("can_send") is True,
         limit=int(inv.argument("limit") or 20),
     )

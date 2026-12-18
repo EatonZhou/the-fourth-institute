@@ -99,18 +99,14 @@ def conversation_family_summaries(
         for resident_id, summary in summaries.items()
         if summary["actor_request_ids"]
     }
-    recent = {rid: ids[-16:] for rid, ids in requests.items()}
-    input_states = repository.latest_notifiable_input_states_for_messages(recent)
-    older = {rid: ids[:-16] for rid, ids in requests.items() if rid not in input_states and len(ids) > 16}
-    if older:
-        input_states.update(repository.latest_notifiable_input_states_for_messages(older))
+    # The repository probes in completion order. A submission tail can omit
+    # the newest reply when an earlier request finishes out of order.
+    input_states = repository.latest_notifiable_input_states_for_messages(requests)
     outcomes = family_facade.relayed_outcomes(requests)
     for facade_id, outcome in outcomes.items():
         own = input_states.get(facade_id) or {}
         # A routing failure is the facade's own outcome; a member's answer comes later.
-        if outcome and (str(outcome.get("updated_at") or ""), str(outcome.get("message_id") or "")) > (
-            str(own.get("updated_at") or ""), str(own.get("message_id") or ""),
-        ):
+        if outcome and resident_conversation_records.outcome_order(outcome) > resident_conversation_records.outcome_order(own):
             input_states[facade_id] = outcome
     for resident_id, summary in summaries.items():
         summary.pop("actor_request_ids")

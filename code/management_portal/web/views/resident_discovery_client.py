@@ -17,12 +17,12 @@ class ResidentDiscoveryClient:
     def search(
         self, *, actor: str, query: str, limit: int = 8, resident_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        return self._call("search_residents", actor, query, limit, resident_ids or [])
+        return self._call("search_residents", actor, query, limit, resident_ids)
 
     def routing_candidates(
         self, *, actor: str, query: str, limit: int = 40, resident_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        return self._call("resident_routing_candidates", actor, query, limit, resident_ids or [])
+        return self._call("resident_routing_candidates", actor, query, limit, resident_ids)
 
     def contexts(self, *, actor: str, resident_ids: list[str]) -> dict[str, Any]:
         return self._call("get_resident_contexts", actor, list(resident_ids or []))

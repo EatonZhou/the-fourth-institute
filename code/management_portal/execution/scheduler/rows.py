@@ -1,6 +1,7 @@
 """The vocabulary of scheduler rows: statuses, JSON columns, ownership and handover checkpoints."""
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from management_common.database.time import epoch_seconds, iso_time
@@ -110,6 +111,11 @@ def assert_owner(
         or row["claim_token"] != claim_token
     ):
         raise ClaimFenced("execution claim ownership changed")
+    # Recovery is periodic. Check the deadline after any row lock wait, even
+    # while the expired owner's token is still present in the database.
+    deadline = epoch_seconds(row["lease_expires_at"])
+    if deadline is None or deadline <= time.time():
+        raise ClaimFenced("execution claim lease expired")
     return row
 
 
@@ -122,7 +128,7 @@ def lock_claim(connection: Any, execution_id: str, worker_id: str, claim_token: 
     """
     extra = f", {fields}" if fields else ""
     row = assert_owner(connection.execute(
-        f"SELECT status, owner_worker_id, claim_token{extra} "
+        f"SELECT status, owner_worker_id, claim_token, lease_expires_at{extra} "
         "FROM executions WHERE execution_id = %s FOR UPDATE", (execution_id,),
     ).fetchone(), worker_id=worker_id, claim_token=claim_token)
     if row["status"] not in ACTIVE_STATUSES:

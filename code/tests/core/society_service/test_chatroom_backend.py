@@ -989,6 +989,8 @@ def test_search_residents_lists_visible_residents_and_whether_the_caller_can_sen
     assert search() == [
         ("2", True, ""), ("4", False, "没有给这个 Resident 发消息的权限。"), ("1", True, ""),
     ]
+    assert search(resident_ids=[]) == []
+    assert search(resident_ids=[" "]) == []
     assert search(can_send=True) == [("2", True, ""), ("1", True, "")]
     assert [item[0] for item in search(q="@chat")] == ["2", "1"]
     assert [item[0] for item in search(q="000000000001")] == ["1"]

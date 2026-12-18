@@ -7,6 +7,45 @@ import pytest
 from management_portal.features.paper import provenance as p
 
 
+def test_explicit_empty_inventory_never_expands_to_all_papers(monkeypatch):
+    """空列表和空查询值均限定为空，只有省略 paper_id 才枚举全库。"""
+    from urllib.parse import urlsplit
+    from management_portal.features.paper import http
+
+    visible, hidden = "paper_111111111111", "paper_222222222222"
+    papers = {pid: {"id": pid} for pid in (visible, hidden)}
+    scans = []
+    reads = []
+
+    def all_papers():
+        scans.append(True)
+        return list(papers.values())
+
+    monkeypatch.setattr(p, "_all_papers", all_papers)
+    monkeypatch.setattr(p, "_paper_by_id", papers.get)
+    monkeypatch.setattr(p.permission_system, "permitted_ids", lambda actor, op, key, ids: set(ids) & {visible})
+    monkeypatch.setattr(p, "read_artifact", lambda paper, kind: reads.append((paper["id"], kind)))
+    monkeypatch.setattr(http.http_auth, "_get_agent_api_auth", lambda request: "alice")
+    monkeypatch.setattr(http.page_api_auth, "authorize", lambda auth: auth)
+    monkeypatch.setattr(http.http_responses, "_serve_json", lambda request, status, data: (status, data))
+    path = "/paper/api/papers/provenance-candidates"
+    route = next(r for r in http.routes(None) if r.path == path)
+
+    def get(query):
+        return route.handler(None, urlsplit(path + "?" + query), "")
+
+    empty = {"visible_papers": 0, "candidates": []}
+    assert p.inventory("alice", []) == empty
+    for query in ("paper_id=", "paper_id", "paper_id=%20", f"paper_id={hidden}", "paper_id=missing"):
+        assert get(query) == (200, empty)
+    assert not reads
+    assert get(f"paper_id=&paper_id={visible}&paper_id={visible}&paper_id={hidden}")[1]["visible_papers"] == 1
+    assert reads == [(visible, "analysis"), (visible, "summary")]
+    assert not scans
+    assert get("")[1]["visible_papers"] == 1
+    assert len(scans) == 1
+
+
 @pytest.mark.parametrize("provider,account,model", [("kimi", "kimi-subscription", "kimi-old"), ("codex", "other-agent-account", "gpt-old")])
 def test_original_execution_not_current_resident(monkeypatch, provider, account, model):
     calls = []

@@ -489,6 +489,28 @@ def test_a_claim_without_a_count_takes_every_ready_job() -> None:
     assert len(claimed["jobs"]) == 12 and claimed["remaining_ready"] == 0
 
 
+@pytest.mark.parametrize("method", ["search_residents", "resident_routing_candidates"])
+def test_discovery_scope_and_visible_limits(context, monkeypatch, method):
+    """空范围不扩大，前排不可读候选不占用返回名额。"""
+    from management_portal.society_service.resident_context import domain
+
+    context.sync_catalog()
+    monkeypatch.setattr(domain, "resident_context", lambda: context)
+    search = getattr(domain, method)
+    args = dict(actor="CASE-A", query="chat", limit=1)
+    assert search(**args)["results"][0]["resident_id"] == B
+    assert search(**args, resident_ids=[B])["results"][0]["resident_id"] == B
+    with monkeypatch.context() as patch:
+        patch.setattr(context.store, "documents", lambda *_: pytest.fail("empty scope read the catalog"))
+        for scope in ([], ["  "]):
+            assert search(**args, resident_ids=scope)["results"] == []
+    docs = [{"resident_id": f"resident_{i:012x}", "title": "chat"} for i in range(80)]
+    docs.append({"resident_id": B, "title": "chat team"})
+    context.source.visible = {B}
+    monkeypatch.setattr(context, "_discovery_documents", lambda *_: docs)
+    assert search(**args)["results"][0]["resident_id"] == B
+
+
 def test_lexical_search_respects_callers_read_access(context: ResidentContext) -> None:
     """Resident 搜索只返回调用者可读的词语匹配结果
 

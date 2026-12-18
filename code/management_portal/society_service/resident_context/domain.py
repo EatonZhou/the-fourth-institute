@@ -12,10 +12,11 @@ from .service import resident_context
 
 
 def _ids(values: Any) -> list[str] | None:
-    if not isinstance(values, list):
+    if values is None:
         return None
-    clean = [str(value or "").strip() for value in values if str(value or "").strip()]
-    return clean or None
+    if not isinstance(values, list):
+        raise ValueError("resident_ids must be an array")
+    return [str(value).strip() for value in values if str(value or "").strip()]
 
 
 def search_residents(actor: str, query: str, limit: int = 8, resident_ids: list[str] | None = None) -> dict[str, Any]:

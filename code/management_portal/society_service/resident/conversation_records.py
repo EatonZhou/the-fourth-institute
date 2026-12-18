@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_INPUT_STATES
@@ -492,6 +492,12 @@ def instant_or_none(value: object) -> datetime | None:
         return instant(value)
     except (TypeError, ValueError):
         return None
+
+
+def outcome_order(value: Mapping[str, Any]) -> tuple[datetime, str]:
+    """Match SQL ordering even when a whole second has no fractional digits."""
+    at = instant_or_none(value.get("updated_at"))
+    return (at or datetime.min.replace(tzinfo=timezone.utc), str(value.get("message_id") or ""))
 
 
 def instants(times: Mapping[str, object]) -> dict[str, datetime]:

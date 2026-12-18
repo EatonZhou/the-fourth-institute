@@ -146,11 +146,17 @@ def resolve_usage(usage, body, actor):
 
 
 def inventory(actor, paper_ids=None):
-    papers = [paper for pid in dict.fromkeys(paper_ids) if (paper := _paper_by_id(pid))] if paper_ids else _all_papers()
-    visible = set(permission_system.permitted_ids(actor, "ReadResource", "address", [p["id"] for p in papers]))
+    if paper_ids is None:
+        papers = _all_papers()
+    else:
+        ids = dict.fromkeys(str(pid or "").strip() for pid in paper_ids)
+        papers = [paper for pid in ids if pid and (paper := _paper_by_id(pid)) and paper["id"] == pid]
+    if not papers:
+        return {"visible_papers": 0, "candidates": []}
+    visible = permission_system.permitted_ids(actor, "ReadResource", "address", [p["id"] for p in papers])
     candidates = []
     for paper in papers:
-        if paper["id"] not in visible or paper_ids and paper["id"] not in paper_ids:
+        if paper["id"] not in visible:
             continue
         for kind in ("analysis", "summary"):
             try:

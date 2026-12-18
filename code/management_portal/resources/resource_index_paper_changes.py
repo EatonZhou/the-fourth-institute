@@ -6,6 +6,7 @@ from management_common.state import changes
 from management_common.location_records import located_record
 from management_portal.resources.access import ResourceAccessPolicy
 from management_portal.resources.contracts import INDEX_ONLY_FIELDS
+from management_portal.resources.deleted_identity_boundary import deleted_resource_keys
 
 PAGE_SIZE = 128
 
@@ -74,7 +75,9 @@ def page(store, actor, cursor):
         result = {"cursor": next_cursor, "upserts": [], "removed": [], "reset": bool(reset),
                   "more": more or access["more"]}
         if ids:
-            visible = ResourceAccessPolicy().readable_ids(ids, actor=actor)
+            retired = deleted_resource_keys(("paper", rid) for rid in ids)
+            live = [rid for rid in ids if ("paper", rid) not in retired]
+            visible = ResourceAccessPolicy().readable_ids(live, actor=actor)
             records = connection.execute(
                 "SELECT resource_id,record_json - %s::text[] AS record_json "
                 "FROM resource_index_records WHERE resource_id=ANY(%s)",

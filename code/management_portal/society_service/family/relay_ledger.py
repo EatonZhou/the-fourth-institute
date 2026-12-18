@@ -7,6 +7,7 @@ from management_common.clock import utc_now_iso
 
 from ..resident import catalog as resident_catalog
 from ..resident import conversation_stream as resident_conversation_stream
+from ..resident.conversation_records import outcome_order
 from ..resident import lineage as resident_lineage
 from ..resident import mailbox as resident_mailbox
 from ..resident import record_domain as resident_record_domain
@@ -56,12 +57,11 @@ def relayed_outcomes(request_ids: Mapping[str, list[str]]) -> dict[str, dict[str
     facades with relays are answered.  A facade never runs a turn, so a request
     is answered when the member that took it finishes: the result is that
     member's input state under the facade request's ID, or ``{}`` while none
-    has finished (decision_44cf587c1721).  The newest relays are checked.
+    has finished (decision_44cf587c1721). Activity display limits do not
+    apply to completion order.
     """
 
-    records = get_lineage_data_store().family_relays.links_for({
-        owner: list(mids)[-MAX_ACTIVITY_LINKS:] for owner, mids in request_ids.items()
-    })
+    records = get_lineage_data_store().family_relays.links_for(request_ids)
     repository = resident_conversation_stream.get_repository()
     # Many requests pass the same facades and members: read each Resident once.
     outcomes: dict[str, dict[str, Any]] = {}
@@ -69,7 +69,7 @@ def relayed_outcomes(request_ids: Mapping[str, list[str]]) -> dict[str, dict[str
         batch = RelayBatch(links)
         carried: dict[tuple[str, str], str] = {}
         by_member: dict[str, list[str]] = {}
-        for request_id in list(request_ids.get(facade_id) or [])[-MAX_ACTIVITY_LINKS:]:
+        for request_id in request_ids[facade_id]:
             link = links.get(str(request_id))
             if not isinstance(link, Mapping):
                 continue
@@ -82,10 +82,10 @@ def relayed_outcomes(request_ids: Mapping[str, list[str]]) -> dict[str, dict[str
         if by_member:
             for member_id, member_state in repository.latest_notifiable_input_states_for_messages(by_member).items():
                 request_id = carried.get((member_id, str(member_state.get("message_id") or "")))
-                if request_id and (str(member_state.get("updated_at") or ""), request_id) > (
-                    str(latest.get("updated_at") or ""), str(latest.get("message_id") or ""),
-                ):
-                    latest = {**member_state, "message_id": request_id}
+                if request_id:
+                    candidate = {**member_state, "message_id": request_id}
+                    if outcome_order(candidate) > outcome_order(latest):
+                        latest = candidate
         outcomes[facade_id] = latest
     return outcomes
 
