@@ -1648,6 +1648,7 @@ def test_delete_source_resident_preserves_child_provenance(
     register_session(
         parent,
         "019e63b0-031d-7913-9dc8-0d972899bed4",
+        backend_route_id="one",
     )
     parent["session_state"] = "active"
     parent.pop("backend_start_deferred", None)

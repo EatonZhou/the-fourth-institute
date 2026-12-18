@@ -111,13 +111,14 @@ def test_closed_callback_cannot_be_reused_to_skip_termination(users):
 
 
 def test_cancel_uses_actual_execution_owner_and_preserves_move_actor(users, monkeypatch, registered_execution_defaults):
-    from management_portal.execution.contracts import ExecutionRequest
+    from management_portal.execution.contracts import ExecutionRequest, SessionOptions
     from management_portal.execution.scheduler.service import Scheduler
     scheduler = Scheduler()
     requests = []
     for record in users.records:
         request = ExecutionRequest.new(actor='alice' if record is users.records[2] else 'bob', agent_id=record['resident_id'],
-            prompt='isolated queued work', service_type='agent_session', provider='codex', operation='turn')
+            prompt='isolated queued work', service_type='agent_session', provider='codex', operation='turn',
+            session=SessionOptions(backend_route_id='one'))
         scheduler.submit(request)
         requests.append(request)
         work = resident_execution_work.read(record)
