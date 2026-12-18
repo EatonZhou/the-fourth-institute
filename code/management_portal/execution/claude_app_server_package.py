@@ -32,6 +32,7 @@ MODULES = {
         "runtime_configuration",
         "secret_environment",
         "secure_paths",
+        "socket_wait",
     ),
     "management_common/distribution": (
         "feature_manifest",
