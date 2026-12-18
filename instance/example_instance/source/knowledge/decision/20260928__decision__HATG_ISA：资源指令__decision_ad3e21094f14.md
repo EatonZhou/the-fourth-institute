@@ -76,7 +76,7 @@ links:
 | `DeleteDeviceSshCredential` | 是 | 删除设备的 SSH 密码凭据 | 对 `resource_id` 有 @admin |
 | `CheckDeviceSsh` | 否 | 测试到设备的 SSH 连接 | 对 `resource_id` 有 @viewer |
 | `RunDeviceCommand` | 是 | 用设备绑定的 SSH 身份在远端执行一条命令 | 对 `resource_id` 有 @use_device（默认全员拥有） |
-| `AuthorizeSshHost` | 否 | Resident shell 中 Portal 的 ssh 包装静默调用：按 ssh 目标找到设备，判断调用者有没有“使用设备”；未登记的目标放行 | 免检（处理器判定） |
+| `AuthorizeSshHost` | 否 | Resident shell 中 Portal 的 ssh 包装静默调用：按 SSH 目标和端口匹配设备，检查使用权限和设备使用范围；未登记的目标放行 | 免检（处理器判定） |
 | `UpdateWorkbenchPage` | 是 | 保存一次页面生成结果 | 对 `resource_id` 有 @contributor |
 | `UpdateWorkbenchReversePlan` | 是 | 保存一份反向整理计划 | 对 `resource_id` 有 @contributor |
 | `CreateUpload` | 是 | 开始一次文件上传，返回上传句柄和写入字节的数据通道地址。 | 免检 |
@@ -327,7 +327,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 - `DeleteDeviceSshCredential(resource_id)`：删除凭据，结果含 `deleted`。
 - `CheckDeviceSsh(resource_id, timeout_seconds?)`：测试连接，结果为 `ok`、`error`。
 - `RunDeviceCommand(resource_id, command)`：用设备绑定的 SSH 身份在远端执行命令（30 秒），结果为 `exit_code`、`output`、`truncated`。
-- `AuthorizeSshHost(host, hostname?)`：按 SSH 目标别名和解析后的主机名查找登记设备，对所有匹配设备以当前调用者检查“使用设备”权限，返回 `allowed` 和可选 `device_id`；没有登记设备时放行。它只作本次访问判断，不授予权限、不签发凭证，也不发起 SSH 连接。
+- `AuthorizeSshHost(host, hostname?, port?)`：按 SSH 目标别名和解析后的主机名查找登记设备。可选的 `port` 为解析后的目标端口（1–65535）。当请求和设备都指定了端口时，仅匹配端口一致的设备。对所有匹配设备检查调用者的“使用设备”权限和设备使用范围，返回 `allowed` 和可选 `device_id`；没有登记设备时放行。它只作本次访问判断，不授予权限、不签发凭证，也不发起 SSH 连接。
 
 ### 工具
 
@@ -415,7 +415,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `DeleteDeviceSshCredential` | `resource_id` |
 | `CheckDeviceSsh` | `resource_id`、`timeout_seconds` |
 | `RunDeviceCommand` | `resource_id`、`command` |
-| `AuthorizeSshHost` | `host`、`hostname` |
+| `AuthorizeSshHost` | `host`、`hostname`、`port` |
 | `UpdateWorkbenchPage` | `resource_id`、`job_id`、`base_revision`、`title`、`description`、`html` |
 | `UpdateWorkbenchReversePlan` | `resource_id`、`job_id`、`plan` |
 | `CreateUpload` | `purpose`、`target`、`file_name`、`media_type`、`size` |
