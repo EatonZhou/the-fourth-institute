@@ -107,7 +107,7 @@ export default (() => {
       $id("nodeSettingsName").value = node.title || "";
       const family = (menuState.lineage.function_blocks || []).find(block => block.family?.facade === nodeResidentId(node)) || null;
       disposeNodeMenu(Boolean(family));
-      menuState.nodeMenuContext = { residentId: nodeResidentId(node), lineageId: menuState.lineage.lineage_id, node, busy: false };
+      menuState.nodeMenuContext = { residentId: nodeResidentId(node), lineageId: menuState.lineage.lineage_id, node, tab, busy: false };
       PortalResidentMenuFrame.fillIdentity($id("nodeSettingsModal"), nodeResidentId(node), node, menuState.lineage);
       menuState.nodeMenuContext.family = family;
       $id("nodeMenuSession").hidden = Boolean(menuState.nodeMenuContext.family);
@@ -151,7 +151,7 @@ export default (() => {
       removeButton.textContent = window.PortalI18n.t("删除节点");
       removeButton.title = window.PortalI18n.t("Resident 将标记为已删除，并移除 Session 和图引用；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话与运行轨迹保留。");
       dialog.open();
-      if (menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
+      if (tab === "identity" && menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
       if (tab !== "identity") await switchNodeSettingsTab(tab);
     }
 

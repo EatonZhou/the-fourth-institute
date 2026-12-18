@@ -6,6 +6,9 @@ export default (() => {
     "escapeHtml", "footerTime", "sessionRestartActive",
   ]);
 
+  // A menu opened before Chat loads still shares subsequent policy updates.
+  const mixStates = new Map();
+
   function createFamilyStatus(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceFamilyStatus is missing: ${missing.join(", ")}`);
@@ -25,7 +28,6 @@ export default (() => {
     // One in-flight write and one confirmed policy per Family across all mounts.
     // Snapshot notifications trigger a fresh read; their possibly older policy
     // never replaces the result of a just-completed write.
-    const mixStates = new Map();
     function acquireMixState(residentId, render) {
       let state = mixStates.get(residentId);
       if (!state) {
@@ -267,7 +269,8 @@ export default (() => {
       let mix;
       let familyError = "";
       let family = {}, quotaError = "", disposed = false, loading = false, reloadRequested = false;
-      let stateGroup, subscribedIds;
+      let stateGroup, subscribedIds, memberObserver;
+      let pendingMemberLoads = 0;
       const byAccount = new Map(), byRoute = new Map();
       const indexAccounts = accounts => {
         byAccount.clear();
@@ -279,6 +282,8 @@ export default (() => {
         }
       };
       const releaseRows = () => {
+        memberObserver?.disconnect();
+        memberObserver = null;
         stateGroup?.destroy();
         stateGroup = null;
         rows.forEach(row => row.stops?.forEach(stop => stop?.()));
@@ -368,7 +373,7 @@ export default (() => {
       const render = () => {
         if (disposed) return;
         const chatPolicy = mix.state.policy, mixBusy = mix.state.busy;
-        let running = 0, queued = 0, attention = 0, busy = loading;
+        let running = 0, queued = 0, attention = 0, busy = loading || pendingMemberLoads > 0;
         const rowHtml = row => {
           const id = row.resident_id, d = row.detail || {}, snap = row.snapshot || {}, account = accountOf(row);
           const view = window.PortalResidentProtocol.stateView(snap.state);
@@ -434,7 +439,7 @@ export default (() => {
       };
       let paintPending = false;
       const scheduleRender = () => {
-        if (!loading) { render(); return; }
+        if (!loading && !pendingMemberLoads) { render(); return; }
         if (paintPending || disposed) return;
         paintPending = true;
         requestAnimationFrame(() => { paintPending = false; render(); });
@@ -531,12 +536,50 @@ export default (() => {
             }
             scheduleRender();
           };
-          // Keep the shared status read independent of per-member settings.
-          let next = 0;
-          const worker = async () => {
-            while (next < nodes.length && !disposed && isOpen()) await loadMember(nodes[next++]);
+          // Keep every member's live state, but only fetch individual
+          // projections, settings and catalogs for rows the reader can see.
+          memberObserver?.disconnect();
+          const waiting = new Map();
+          let running = 0;
+          const drain = () => {
+            while (waiting.size && running < 4 && !disposed && isOpen() && memberObserver === observer) {
+              const [row, target] = waiting.entries().next().value;
+              waiting.delete(row);
+              observer?.unobserve(target);
+              if (rows.get(row.resident_id) !== row) continue;
+              running++;
+              pendingMemberLoads++;
+              root.setAttribute("aria-busy", "true");
+              void loadMember(row).finally(() => {
+                running--;
+                pendingMemberLoads--;
+                drain();
+                if (!pendingMemberLoads && !disposed && isOpen()) render();
+              });
+            }
           };
-          await Promise.all([statuses, ...Array.from({length: Math.min(4, nodes.length)}, worker)]);
+          const observer = memberObserver = typeof IntersectionObserver === "function"
+            ? new IntersectionObserver(entries => {
+                if (disposed || memberObserver !== observer) return;
+                for (const entry of entries) {
+                  const row = rows.get(entry.target.dataset.familyStatusRow);
+                  if (!row) continue;
+                  if (entry.isIntersecting) waiting.set(row, entry.target);
+                  else waiting.delete(row);
+                }
+                drain();
+              }, container ? {} : {
+                // A narrow popover can fit less than a row below its anchor.
+                // Have the adjacent row's controls ready for keyboard focus.
+                root: root.querySelector(".familyStatusBody"), rootMargin: "80px 0px",
+              }) : null;
+          if (observer) {
+            for (const tr of root.querySelectorAll("tr[data-family-status-row]")) observer.observe(tr);
+          } else {
+            for (const row of rows.values()) waiting.set(row, null);
+            drain();
+          }
+          await statuses;
           loading = false; render();
         } catch (error) {
           familyError = error.message;
@@ -544,7 +587,7 @@ export default (() => {
         }
         finally {
           loading = false;
-          if (!disposed) root.setAttribute("aria-busy", String([...rows.values()].some(row => row.settingsLoading)));
+          if (!disposed) root.setAttribute("aria-busy", String(pendingMemberLoads > 0 || [...rows.values()].some(row => row.settingsLoading)));
           if (reloadRequested) {
             reloadRequested = false;
             if (!disposed && isOpen()) void load(true);

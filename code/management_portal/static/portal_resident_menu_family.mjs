@@ -39,11 +39,20 @@ export default (() => {
       const root = $id("nodeMenuFamilySettings");
       PortalResidentMenuFrame.fillFamily(root);
       const members = root.querySelector("[data-family-members]");
-      const mountMembers = () => {
-        if (root.contains(members)) familySettingsView = window.PortalChatWorkspace.mountFamilyStatus(context.residentId, members);
+      const mountMembers = surface => {
+        if (root.contains(members)) familySettingsView = surface.mountFamilyStatus(context.residentId, members);
       };
-      if (window.PortalChatWorkspace) mountMembers();
-      else window.PortalNav.loadChatWorkspace().then(mountMembers).catch(error => {
+      if (window.PortalChatWorkspace) mountMembers(window.PortalChatWorkspace);
+      // Settings can open on a page without a conversation or a workbench.
+      else Promise.all([
+        import("./chat_workspace_family_status.mjs"), import("./chat_workspace_runtime_settings.mjs"),
+        import("./resident_protocol.js"),
+      ]).then(([{default: status}, {default: runtime}]) => {
+        mountMembers(status.createFamilyStatus({
+          escapeHtml: esc, sessionRestartActive: runtime.sessionRestartActive,
+          footerTime: value => window.PortalUI?.formatDateTime?.(value, {style: "compact"}) || String(value || ""),
+        }));
+      }).catch(error => {
         if (root.contains(members)) members.textContent = window.PortalI18n.message(error.message || error);
       });
       root.querySelector("[data-family-add]").addEventListener("click", () => openFamilyMemberPicker(menuState.nodeMenuContext));

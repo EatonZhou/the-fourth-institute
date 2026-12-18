@@ -85,7 +85,8 @@ export default (() => {
       const paint = () => PortalResidentMenuFrame.fillOverview($id("nodeSettingsModal"), context.residentId,
         context.node, menuState.lineage, context.projection, context.identitySummary);
       paint();
-      if (context.node.description?.trim() || context.identityRead) return;
+      // The fallback can download up to 64 KiB. Only the overview shows it.
+      if (context.tab !== "identity" || context.node.description?.trim() || context.identityRead) return;
       context.identityRead = true;
       window.PortalInstructionClient.execute("ReadResource", {
         address: context.residentId + "/file/resident.md", preview: true, max_bytes: 65536,

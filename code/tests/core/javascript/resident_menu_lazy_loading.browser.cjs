@@ -71,6 +71,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         PortalResidentProjection.load = async () => detail;
         window.PortalInstructionClient = {...PortalInstructionClient,
           execute: async name => {
+            if (name === 'ReadResource') {
+              window.descriptionReads = (window.descriptionReads || 0) + 1;
+              return {text: 'A summary for the overview'};
+            }
             if (name === 'ListResidentStates') return new Promise(resolve => { window.resolveRuntimeState = resolve; });
             return name === 'GetLineage' ? {lineage: {lineage_id: 'fixture', nodes: [node]}} : {};
           }};
@@ -105,6 +109,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       assert.equal(await toggle.getAttribute('aria-checked'), 'true');
       assert.ok(await toggle.isDisabled(), 'reading status does not grant SetIntakeOpen');
       assert.equal(await page.locator('.portalRuntimeSettingsOverlay:visible').count(), 0);
+      assert.equal(await page.evaluate(() => window.descriptionReads || 0), 0, 'runtime does not need resident.md');
+      await modal.locator('#nodeIdentityTab').click();
+      await page.waitForFunction(() => document.querySelector('#nodeDescriptionText').textContent === 'A summary for the overview');
+      assert.equal(await page.evaluate(() => window.descriptionReads), 1);
       await modal.locator('[data-portal-detail-close]').click();
       await modal.waitFor({state: 'hidden'});
       await page.evaluate(() => controls.destroyRuntimeControls());
@@ -173,13 +181,22 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.locator('#nodeMenuGroupPanel').waitFor({state: 'visible'});
     assert.equal(await page.locator('#nodeMenuGroupPanel').textContent(), 'Family settings fixture');
     assert.ok(!loaded.includes('/static/portal_chat_navigation.mjs'));
-    assert.equal(loaded.filter(url => url === '/static/portal_resident_menu_memory.mjs').length, 1);
+    for (const asset of ['portal_resident_menu_memory.mjs', 'portal_resident_menu_runtime.mjs',
+      'portal_resident_menu_journal.mjs', 'portal_resident_menu_duties.mjs', 'hatg_mailbox_panel.js',
+      'portal_bulk_account_switch.mjs']) {
+      assert.ok(!loaded.includes('/static/' + asset), 'identity and group panels do not need ' + asset);
+    }
     assert.equal(loaded.some(url => url.startsWith('/static/principal_backpack.')), false);
     await page.locator('#nodeSettingsModal [data-portal-detail-close]').evaluate(button => button.click());
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     const duration = await page.evaluate(async () => {
       window.PortalResidentProjection.peek = id => id !== "resident_fixture" ? null : ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: Array.from({length: 80}, (_, i) => ({resident_id: "member_" + i, role: "member", title: "Fixture member"}))}});
-      window.PortalResidentProjection.load = async id => window.PortalResidentProjection.peek(id) || new Promise(() => {});
+      window.memberReads = [];
+      window.PortalResidentProjection.load = async id => {
+        if (!id.startsWith('member_')) return window.PortalResidentProjection.peek(id) || new Promise(() => {});
+        memberReads.push(id);
+        return {resident_id: id, resident: {title: id, backend: "codex"}, allows: {}};
+      };
       window.directStateReads = [];
       window.PortalResidentProtocol = {...PortalResidentProtocol, liveState: async id =>
         id === "resident_fixture" ? {work_state: "idle", intake_state: "open"} : null};
@@ -212,6 +229,13 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.deepEqual(batches, [Array.from({length: 80}, (_, i) => "member_" + i)],
       'one batch for the roster, no second state read for the live facade');
     assert.equal(await page.locator('#nodeSettingsModal .nodeSettingsBody').isVisible(), true);
+    await page.waitForFunction(() => memberReads.includes('member_0'));
+    assert.equal(await page.evaluate(() => memberReads.includes('member_79')), false);
+    await modal.locator('tr[data-family-status-row="member_79"] td:last-child').evaluate(cell =>
+      cell.scrollIntoView({block: 'end', inline: 'nearest'}));
+    await page.waitForFunction(() => memberReads.includes('member_79'));
+    assert.ok(await page.evaluate(() => !memberReads.includes('member_40') &&
+      memberReads.length === new Set(memberReads).size), 'jumping skips intermediate members without rereading rows');
     const desktop = page.viewportSize();
     for (const width of [desktop.width, 480]) {
       await page.setViewportSize({width, height: desktop.height});
@@ -307,6 +331,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const button = el.querySelector('button[type=submit]');
       return button.getBoundingClientRect().top - fields.at(-1).getBoundingClientRect().bottom >= 12;
     }), 'the save action needs space below the last visible field');
+    await modal.locator('[data-resident-tab="memory"]').click();
+    await modal.locator('#nodeMemoryRows').waitFor({state: 'visible'});
+    assert.equal(loaded.filter(url => url === '/static/portal_resident_menu_memory.mjs').length, 1);
     await modal.locator('[data-portal-detail-close]').click();
     await page.evaluate(() => { window.PortalInstructionClient.execute = window.previousInstructionExecute; });
     console.log(`Resident name, description and Family roster visible with Lineage read held: ${duration}ms`);

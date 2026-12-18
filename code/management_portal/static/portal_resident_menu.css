@@ -57,8 +57,13 @@
 #nodeDisplayPanel, #nodeMenuFamilySettings { min-width: 0; }
 #nodeMenuFamilySettings .familyStatusPanel.is-inline { box-sizing: border-box; min-width: 34rem; overflow: visible; }
 #nodeMenuFamilySettings table { min-width: 0; }
-/* Preserve the full roster while deferring layout of offscreen cell contents. */
-#nodeMenuFamilySettings tr[data-family-status-row] > td { content-visibility: auto; contain-intrinsic-block-size: auto 3rem; }
+/* A table cell's height is a minimum. Keep the row measurable even when
+   offscreen cell contents are skipped, or a jump can land on another member. */
+#nodeMenuFamilySettings tr[data-family-status-row] > td {
+  height: 60px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 60px;
+}
 #nodeMenuFamilySettings th { top: 0; }
 #nodeMenuFamilySettings th:nth-child(2) { width: 28%; }
 #nodeMenuFamilySettings th:nth-child(3) { width: 13%; }

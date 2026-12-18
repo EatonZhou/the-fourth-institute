@@ -1,4 +1,3 @@
-import mountBulkAccountSwitch from "./portal_bulk_account_switch.mjs";
 export default (() => {
   "use strict";
 
@@ -7,15 +6,15 @@ export default (() => {
   // Resident tab navigation and selected-panel lifecycle.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "changed", "confirmIdentityLeave", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
-    "loadNodeMenuReporting", "loadNodeMenuRuntime", "mountNodeMenuPermissionRequest", "mountNodeMenuPrompt", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
+    "$id", "changed", "confirmIdentityLeave", "disposeFamilySettings", "prepareTab",
+    "refreshOverview", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
   ]);
 
   function createTabs(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuTabs is missing: ${missing.join(", ")}`);
     const {
-      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, mountNodeMenuPermissionRequest, mountNodeMenuPrompt, renderFamilySettings, menuState,
+      $id, changed, confirmIdentityLeave, disposeFamilySettings, prepareTab, refreshOverview, renderFamilySettings, menuState,
       nodeResidentId, nodeSettingsNode, toast,
     } = dependencies;
 
@@ -181,6 +180,13 @@ export default (() => {
       void load();
     }
 
+    function showOverview() {
+      const context = menuState.nodeMenuContext;
+      context.tab = "identity";
+      refreshOverview(context);
+      if (context.family) renderFamilySettings(context);
+    }
+
     async function switchNodeSettingsTab(tab) {
       if (tab === "journal") tab = "memory";
       if (!tabs.has(tab) || selectedTab() === tab) return;
@@ -197,6 +203,24 @@ export default (() => {
       renderNodeSettingsTab(tab);
       const node = nodeSettingsNode();
       if (!node) return;
+      menuState.nodeMenuContext.tab = tab;
+      // A tab may be closed or reused for another Resident during a cold import.
+      const tabEpoch = nodeEditorEpoch;
+      const openingPanel = panelOf(tabs.get(tab));
+      openingPanel.hidden = true;
+      let controls;
+      try {
+        controls = await prepareTab(tab);
+      } catch (error) {
+        if (tabEpoch === nodeEditorEpoch) {
+          renderNodeSettingsTab("identity");
+          showOverview();
+          toast(error.message, "error");
+        }
+        return;
+      }
+      if (tabEpoch !== nodeEditorEpoch) return;
+      openingPanel.hidden = false;
       if (["tools", "harness"].includes(tab)) showRouterLink(tab);
       if (tab === "mailbox") {
         nodeMailboxInstance = window.PortalMailboxPanel?.mount({
@@ -206,19 +230,16 @@ export default (() => {
         }) || null;
         return;
       }
-      if (tab === "identity") {
-        if (menuState.nodeMenuContext.family) renderFamilySettings(menuState.nodeMenuContext);
-        return;
-      }
+      if (tab === "identity") return showOverview();
       if (tab === "reporting") {
         const context = menuState.nodeMenuContext;
-        nodeEditorInstance = mountNodeMenuPrompt(context);
+        nodeEditorInstance = controls.mountNodeMenuPrompt(context);
         showRouterLink(tab, $id("nodeMenuPrompt"));
-        await loadNodeMenuReporting(context);
+        await controls.loadNodeMenuReporting(context);
         return;
       }
-      if (tab === "duties") { await loadNodeDuties(); return; }
-      if (tab === "memory") { await Promise.all([loadNodeJournal(), loadNodeMemory()]); return; }
+      if (tab === "duties") { await controls.loadNodeDuties(); return; }
+      if (tab === "memory") { await Promise.all([controls.loadNodeJournal(), controls.loadNodeMemory()]); return; }
       if (tab === "harness") {
         const residentId = nodeResidentId(node);
         if (!window.PortalChatWorkspace) {
@@ -241,13 +262,13 @@ export default (() => {
       if (tab === "display") {
         const context = menuState.nodeMenuContext;
         if (context.family) {
-          nodeEditorInstance = mountBulkAccountSwitch($id("nodeMenuRuntime"), {
+          nodeEditorInstance = controls.mountBulkAccountSwitch($id("nodeMenuRuntime"), {
             lineageId: context.lineageId, familyFacadeId: context.residentId, scopeTitle: context.node.title,
             onChanged: () => void changed({type: "settings", residentId: context.residentId, lineageId: context.lineageId})
               .catch(error => toast(error.message || String(error), "error")),
           });
         } else {
-          await loadNodeMenuRuntime();
+          await controls.loadNodeMenuRuntime();
         }
         return;
       }
@@ -261,7 +282,7 @@ export default (() => {
         const container = document.createElement("div");
         container.textContent = window.PortalI18n.t("正在加载 Package…");
         panel.replaceChildren(permissionHost, container);
-        const permissionControl = mountNodeMenuPermissionRequest(permissionHost, menuState.nodeMenuContext);
+        const permissionControl = controls.mountNodeMenuPermissionRequest(permissionHost, menuState.nodeMenuContext);
         nodeEditorInstance = permissionControl;
         try {
           const detailsInstance = await window.PortalNav.mountPrincipalDetails({ container, principalId: nodeResidentId(node) });

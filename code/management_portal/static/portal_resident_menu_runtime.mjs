@@ -48,7 +48,8 @@ export default (() => {
       const context = menuState.nodeMenuContext;
       if (!context) return;
       if (!context.family && !context.unobserveSession) {
-        window.PortalResidentProjection.invalidate(context.residentId);
+        // Share the panel's fresh projection with the Session subscription.
+        // Invalidating here would detach an in-flight read of the same Resident.
         context.unobserveSession = window.PortalResidentProjection.subscribe(context.residentId,
           update => renderNodeMenuSession(context, update));
       }
@@ -75,6 +76,7 @@ export default (() => {
         root.replaceChildren(context.runtimePanelHost, context.runtimeExtras);
         context.runtimeController = window.PortalResidentRuntimeController.bind(context.residentId, {
           readOnlySettings: true,
+          readFreshProjection: id => window.PortalResidentProjection.load(id, {force: true}),
           onState: view => {
             if (menuState.nodeMenuContext !== context) return;
             context.runtimeBusy = view.loading;

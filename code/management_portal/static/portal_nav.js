@@ -861,7 +861,9 @@
     residentMenuAssets ||= Promise.all([
       loadDetailSurfaceAssets(),
       loadNavigationStyle("/static/portal_resident_menu.css"),
-      import("/static/portal_resident_menu_host.mjs").then(module => { residentMenuModule = module.default; }),
+      // Resolve the menu graph in parallel with the page-level services.
+      import("/static/portal_resident_menu_host.mjs"),
+      import("/static/portal_resident_menu.mjs").then(module => { residentMenuModule = module.default; }),
     ]).catch(error => {
       residentMenuAssets = null;
       throw error;
@@ -892,11 +894,15 @@
       request.signal.addEventListener("abort", discard, {once: true});
       document.addEventListener("keydown", cancelColdOpen);
       const residentId = options.residentId || options.principalId || options.node?.resident_id;
-      const host = loadResidentMenu();
+      let shell;
       if (residentId && !options.group && (!options.tab || options.tab === "identity") &&
           !document.getElementById("nodeSettingsModal")) {
-        const shell = Promise.all([
-          import("/static/portal_resident_menu_frame.mjs"), loadDetailSurfaceAssets(),
+        // Put the visible frame ahead of the editor graph on slow connections.
+        shell = Promise.all([
+          import("/static/portal_resident_menu_frame.mjs"),
+          import("/static/portal_detail_surface.mjs"),
+          window.PortalOverlay || import("/static/portal_overlay.js"),
+          window.PortalUI?.createDialogController || import("/static/portal_ui.js"),
           loadNavigationStyle("/static/portal_resident_menu.css"),
         ]).then(([{default: layout}]) => {
           if (request.signal.aborted || document.getElementById("nodeSettingsModal")) return;
@@ -916,8 +922,8 @@
           frame.modal.querySelector("#removeNodeBtn").hidden = !resident || Boolean(family);
           frame.dialog.open();
         });
-        await Promise.all([host, shell]);
-      } else await host;
+      }
+      await Promise.all([loadResidentMenu(), shell]);
       document.removeEventListener("keydown", cancelColdOpen);
       if (request.signal.aborted) return null;
       const opening = residentMenuModule.open(options, request.signal, frame);

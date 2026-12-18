@@ -28,7 +28,7 @@
       restart: options => window.PortalChatWorkspace.createSessionRestartDialog(options),
       // The same runtime panel, mounted in place (the Resident menu).
       inline: options => {
-        const panel = window.PortalChatWorkspace.createRuntimePanel({ inline: true, onDone: context => options.onClose?.(context) });
+        const panel = options.runtime.createRuntimePanel({ inline: true, onDone: context => options.onClose?.(context) });
         options.container.replaceChildren(panel.element);
         return { open: (...args) => panel.open(...args), destroy: () => panel.destroy() };
       },
@@ -193,7 +193,7 @@
         notify(e);
         try { return await e.saving; } finally { e.saving = null; e.savingChanges = null; notify(e); releaseIdle(e); }
       }
-      function present(kind, token, focusTarget, config, container) {
+      function present(kind, token, focusTarget, config, container, runtime) {
         const identity = identityRevision, route = routeKey(e.detail);
         const version = {residentId: e.runtimeSettingsResidentId, revision: e.settingsRevision,
           route: routeKey(e.runtimeDetail)};
@@ -204,7 +204,7 @@
           const target = typeof focusTarget === "function" ? focusTarget() : focusTarget;
           if (!b.disposed && target?.isConnected) target.focus();
         };
-        b.dialog = dialogs[kind]({ onClose, container });
+        b.dialog = dialogs[kind]({ onClose, container, runtime });
         if (kind !== "inline") { e.presentation = b; adapters.onOpen?.(); }
         let submission = null;
         const initial = clone(e.settings);
@@ -244,7 +244,8 @@
         const token = ++b.generation, identity = identityRevision;
         e.opening = (async () => {
           // Re-check permissions and current Provider even when another entry primed the cache.
-          e.valid = false; await load(e);
+          e.valid = false;
+          await load(e, container ? adapters.readFreshProjection : undefined);
           if (!live(token) || identity !== identityRevision) return;
           if (container) {
             // In place, the panel shows the account only when this viewer may switch it.
@@ -253,7 +254,15 @@
             const config = canRestart ? await service().sessionRestartOptions(id)
               : {source: {provider: e.runtimeDetail?.resident?.backend, account_id: e.runtimeDetail?.execution_account?.account_id}};
             if (!live(token) || identity !== identityRevision) return;
-            present("inline", token, null, config, container);
+            let runtime = window.PortalChatWorkspace;
+            if (!suppliedDialogs && !runtime) {
+              const [settings] = await Promise.all([
+                import("./chat_workspace_runtime_settings.mjs"), import("./portal_model_api_settings.js"),
+              ]);
+              runtime = settings.default;
+            }
+            if (!live(token) || identity !== identityRevision) return;
+            present("inline", token, null, config, container, runtime);
             return;
           }
           if (e.detail?.allows?.RestartSession !== true) throw denied();

@@ -66,6 +66,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
         throw Error('Router runtime access denied');
       } }) };
       window.menuState = { nodeMenuContext: { residentId: 'resident_facade', node: {}, family: {} } };
+      const {default: PortalResidentMenuRuntime} = await import('/static/portal_resident_menu_runtime.mjs');
       window.runtime = PortalResidentMenuRuntime.createRuntime({changed: async () => {},
         $id: id => document.getElementById(id), esc: PortalUIPrimitives.escapeHtml,
         menuState, nodeMenuNotice() {}, renderFamilySettings() {},

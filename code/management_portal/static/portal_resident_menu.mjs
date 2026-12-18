@@ -6,10 +6,6 @@ import PortalResidentMenuTransfer from "./portal_resident_menu_transfer.mjs";
 import PortalResidentMenuFamily from "./portal_resident_menu_family.mjs";
 import PortalResidentMenuGroup from "./portal_resident_menu_group.mjs";
 import PortalResidentMenuIdentity from "./portal_resident_menu_identity.mjs";
-import PortalResidentMenuJournal from "./portal_resident_menu_journal.mjs";
-import PortalResidentMenuDuties from "./portal_resident_menu_duties.mjs";
-import PortalResidentMenuMemory from "./portal_resident_menu_memory.mjs";
-import PortalResidentMenuRuntime from "./portal_resident_menu_runtime.mjs";
 import PortalResidentMenuEvents from "./portal_resident_menu_events.mjs";
 export default (() => {
   "use strict";
@@ -151,14 +147,8 @@ export default (() => {
       renderNodeSettingsTab, switchNodeSettingsTab,
     } = PortalResidentMenuTabs.createTabs({
       $id, changed, disposeFamilySettings: (...args) => disposeFamilySettings(...args),
-      loadNodeDuties: (...args) => loadNodeDuties(...args),
-      loadNodeJournal: (...args) => loadNodeJournal(...args),
-      loadNodeMemory: (...args) => loadNodeMemory(...args),
+      prepareTab, refreshOverview: context => refreshOverview(context),
       confirmIdentityLeave: (...args) => confirmIdentityLeave(...args),
-      loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args),
-      loadNodeMenuReporting: (...args) => loadNodeMenuReporting(...args),
-      mountNodeMenuPermissionRequest: (...args) => mountNodeMenuPermissionRequest(...args),
-      mountNodeMenuPrompt: (...args) => mountNodeMenuPrompt(...args),
       renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeResidentId,
       nodeSettingsNode: (...args) => nodeSettingsNode(...args), toast,
     });
@@ -194,22 +184,35 @@ export default (() => {
       $id, menuState, nodeMenuNotice, renderNodeSettingsIntake,
     });
 
-    const { loadNodeJournal } = PortalResidentMenuJournal.createJournal({ $id, esc, menuState });
-
-    const { focusNodeDuty, loadNodeDuties } = PortalResidentMenuDuties.createDuties({
-      $id, changed, esc, menuState, switchNodeSettingsTab, toast,
-    });
-
-    const { loadNodeMemory } = PortalResidentMenuMemory.createMemory({
-      $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab,
-    });
-
-    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt } = PortalResidentMenuRuntime.createRuntime({
-      $id, changed, esc, menuState, nodeMenuNotice,
-    });
+    // Importing a tab only prepares its code. The tab owner checks that it
+    // is still selected before mounting any controls or reading business data.
+    let duties, journal, memory, runtime;
+    async function loadDuties() {
+      const {default: module} = await import("./portal_resident_menu_duties.mjs");
+      return duties ||= module.createDuties({$id, changed, esc, menuState, switchNodeSettingsTab, toast});
+    }
+    async function prepareTab(tab) {
+      if (tab === "duties") return loadDuties();
+      if (tab === "memory") {
+        const [duty, log, source] = await Promise.all([
+          loadDuties(), import("./portal_resident_menu_journal.mjs"), import("./portal_resident_menu_memory.mjs"),
+        ]);
+        journal ||= log.default.createJournal({$id, esc, menuState});
+        memory ||= source.default.createMemory({$id, esc, focusNodeDuty: duty.focusNodeDuty, menuState, switchNodeSettingsTab});
+        return {loadNodeJournal: journal.loadNodeJournal, loadNodeMemory: memory.loadNodeMemory};
+      }
+      if (tab === "mailbox") {
+        await Promise.all([import("./portal_resource_chips.js"), import("./hatg_mailbox_panel.js")]);
+      } else if (tab === "display" && menuState.nodeMenuContext.family) {
+        return {mountBulkAccountSwitch: (await import("./portal_bulk_account_switch.mjs")).default};
+      } else if (["display", "reporting", "details"].includes(tab)) {
+        const {default: module} = await import("./portal_resident_menu_runtime.mjs");
+        return runtime ||= module.createRuntime({$id, changed, esc, menuState, nodeMenuNotice});
+      }
+    }
 
     PortalResidentMenuEvents.createEvents({
-      $id, loadNodeJournal, menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
+      $id, loadNodeJournal: () => journal?.loadNodeJournal(), menuState, moveNodeSettingsTab, nodeMenuNotice, nodeSettingsNode,
       openNodeTransfer, removeResident, submitNodeSettings, submitNodeTransfer, switchGroupTab, switchNodeSettingsTab,
       toast, updateIntake,
     });
@@ -307,7 +310,8 @@ export default (() => {
       }).then(result => result.lineage);
       const [node, lineage] = await Promise.all([
         nodeRead,
-        options.lineage || Promise.resolve(nodeRead).then(node => readLineage(node.lineage_id || options.lineageId)),
+        options.lineage || Promise.resolve(nodeRead).then(node =>
+          isCurrent() ? readLineage(node.lineage_id || options.lineageId) : null),
       ]);
       if (!isCurrent()) return null;
       openingResidentId = "";
