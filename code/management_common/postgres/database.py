@@ -9,7 +9,7 @@ import time
 import weakref
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import lru_cache
 from typing import Any, TypeVar
@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from management_common.backoff import next_delay
 from .admission import permit, read_checkout, read_diagnostics
-from .commit_observation import observe_autocommit, transaction_exit
+from .commit_observation import execute_statement, observe_batch
 from .advisory_sessions import AdvisorySessions, clear_idle_sessions
 
 
@@ -92,9 +92,9 @@ class PostgresRow:
 
     __slots__ = ("_columns", "_index", "_values")
 
-    def __init__(self, columns: tuple[str, ...], values: Sequence[object]) -> None:
+    def __init__(self, columns: tuple[str, ...], values: Sequence[object], *, _index=None) -> None:
         self._columns = columns
-        self._index = {name: offset for offset, name in enumerate(columns)}
+        self._index = _index if _index is not None else {name: offset for offset, name in enumerate(columns)}
         self._values = tuple(values)
 
     def __getitem__(self, key: int | str | slice) -> Any:
@@ -147,12 +147,13 @@ def row_mapping(cursor, row):
 
 
 def _portal_row_factory(cursor: Any):
-    if cursor.description is None:
-        return lambda values: PostgresRow((), values)
-    columns = tuple(column.name for column in cursor.description)
+    # All rows of this result share one projection, including the last
+    # position of any duplicate column names.
+    columns = tuple(column.name for column in cursor.description or ())
+    index = {name: offset for offset, name in enumerate(columns)}
 
     def make_row(values: Sequence[object]) -> PostgresRow:
-        return PostgresRow(columns, values)
+        return PostgresRow(columns, values, _index=index)
 
     return make_row
 
@@ -183,12 +184,6 @@ def _postgres_modules():
     return psycopg, _portal_row_factory, DomainConnectionPool
 
 
-@contextmanager
-def _commit_on_exit(raw):
-    yield
-    raw.commit()
-
-
 class PostgresConnection:
     backend = "postgresql"
 
@@ -209,8 +204,7 @@ class PostgresConnection:
     ) -> Any:
         # prepare=False keeps a statement from being prepared, so PostgreSQL
         # plans it for its actual parameters every time.
-        with observe_autocommit(self.raw):
-            return self.raw.execute(statement, tuple(parameters or ()), prepare=prepare)
+        return execute_statement(self.raw, statement, tuple(parameters or ()), prepare)
 
     def executemany(
         self,
@@ -220,7 +214,9 @@ class PostgresConnection:
         # psycopg exposes executemany() on Cursor, not Connection.  Portal
         # stores use this only for batched mutations and do not consume a
         # result cursor.
-        with observe_autocommit(self.raw, batch=True), self.raw.cursor() as cursor:
+        if isinstance(parameters, Sequence) and not parameters:
+            return
+        with observe_batch(self.raw), self.raw.cursor() as cursor:
             cursor.executemany(
                 statement,
                 parameters,
@@ -229,12 +225,11 @@ class PostgresConnection:
     def executescript(self, script: str) -> None:
         # PostgreSQL accepts a multi-statement simple query when no parameters
         # are present.
-        with observe_autocommit(self.raw, batch=True):
+        with observe_batch(self.raw):
             self.raw.execute(script, prepare=False)
 
     def commit(self) -> None:
-        with transaction_exit(self.raw, _commit_on_exit(self.raw)):
-            pass
+        self.raw.commit()
 
     def rollback(self) -> None:
         self.raw.rollback()
@@ -290,14 +285,24 @@ class _SchemaConnection(PostgresConnection):
 
 
 @contextmanager
-def _after_successful_transaction(keys):
+def _owned_transaction(keys, checkout):
     # All schemas enlisted in one physical transaction share its commit effects.
     callbacks = []
     token = _AFTER_COMMIT.set({**_AFTER_COMMIT.get(), **dict.fromkeys(keys, callbacks)})
+    completed = False
     try:
-        yield
+        with checkout as connection:
+            raw = getattr(connection, "raw", connection)
+            with raw.transaction():
+                yield connection
+                # psycopg suppresses an explicit Rollback. PostgreSQL also
+                # accepts COMMIT on an aborted transaction as a rollback.
+                # Neither outcome may dispatch post-commit effects.
+                completed = raw.info.transaction_status.name == "INTRANS"
     finally:
         _AFTER_COMMIT.reset(token)
+    if not completed:
+        return
     for callback in callbacks:
         try:
             callback()
@@ -320,16 +325,15 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
         raise RuntimeError("Start the atomic transaction before domain operations")
     for db in databases:
         db._connection_pool()
-    with _after_successful_transaction(keys), databases[0]._domain_checkout() as raw:
-        with transaction_exit(raw, raw.transaction()):
-            active.update({key: _SchemaConnection(raw, key[1]) for key in keys})
-            token = _CURRENT_CONNECTIONS.set(active)
-            raw._portal_local_schema = databases[0].schema
-            try:
-                yield
-            finally:
-                raw._portal_local_schema = None
-                _CURRENT_CONNECTIONS.reset(token)
+    with _owned_transaction(keys, databases[0]._domain_checkout()) as raw:
+        active.update({key: _SchemaConnection(raw, key[1]) for key in keys})
+        token = _CURRENT_CONNECTIONS.set(active)
+        raw._portal_local_schema = databases[0].schema
+        try:
+            yield
+        finally:
+            raw._portal_local_schema = None
+            _CURRENT_CONNECTIONS.reset(token)
 
 
 def _release_pool(key, pool, minimum):
@@ -365,7 +369,7 @@ def _select_session(connection, profile, row_factory, autocommit):
         connection.deferrable = None
     domain_settings, schema, read_only = profile
     previous = connection._portal_profile
-    if previous != profile or (read_only and not connection.domain_read_only):
+    if previous != profile or (domain_settings and read_only != connection.domain_read_only):
         from .connections import DomainCursor
 
         psycopg, _, _ = _postgres_modules()
@@ -381,8 +385,9 @@ def _select_session(connection, profile, row_factory, autocommit):
         # Autocommit bypasses psycopg's BEGIN characteristics. Bind the
         # server default with the schema, including on a reused session.
         if read_only:
-            statements.append("SET default_transaction_read_only = on")
-        elif domain_settings and previous is not None and previous[2]:
+            if previous is None or not connection.domain_read_only:
+                statements.append("SET default_transaction_read_only = on")
+        elif domain_settings and previous is not None and connection.domain_read_only:
             statements.append("RESET default_transaction_read_only")
         if schema is not None:
             statements.append("SET search_path TO {}")
@@ -674,11 +679,9 @@ class PostgresDatabase(_PoolOwner):
                 if not raw.closed and not current.in_transaction:
                     _select_session(raw, previous, _portal_row_factory, True)
             return
-        with ExitStack() as checkout:
-            raw = checkout.enter_context(self._domain_checkout(autocommit=autocommit, read_only=read_only))
-            with transaction_exit(raw, checkout.pop_all()):
-                with self.using_connection(PostgresConnection(raw)) as connection:
-                    yield connection
+        with self._domain_checkout(autocommit=autocommit, read_only=read_only) as raw:
+            with self.using_connection(PostgresConnection(raw)) as connection:
+                yield connection
 
     @contextmanager
     def using_connection(self, connection: PostgresConnection) -> Iterator[PostgresConnection]:
@@ -770,9 +773,8 @@ class PostgresDatabase(_PoolOwner):
         if current is not None and current.in_transaction:
             yield current
             return
-        with _after_successful_transaction([self.transaction_key]), self._connection() as connection:
-            with transaction_exit(connection.raw, connection.raw.transaction()):
-                yield connection
+        with _owned_transaction([self.transaction_key], self._connection()) as connection:
+            yield connection
 
     def after_commit(self, callback: Callable[[], Any], *, connection=None) -> None:
         key = self.transaction_key

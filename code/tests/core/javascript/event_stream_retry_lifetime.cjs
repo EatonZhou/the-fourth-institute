@@ -60,10 +60,64 @@ test('resident bursts publish one interest set, preserve owners and withdraw imm
   assert.equal(changes.at(-1).repoIds.length + changes.at(-1).residentIds.length, 0);
   await Promise.resolve();
   assert.equal(changes.length, 3, 'queued publish cannot restore hidden interests');
+  f.stale();
+  assert.equal(changes.length, 3, 'a hidden follower does not renew an empty lease');
   f.window.document.hidden = false;
   f.window.document.dispatchEvent(new Event('visibilitychange'));
   assert.deepEqual([...changes.at(-1).repoIds], ['repo_a']);
   f.service.close();
+});
+
+test('leader retry keeps its lock, rapid hide/show reacquires it, explicit close persists', async () => {
+  let requests = 0;
+  class Channel extends EventTarget { postMessage() {} close() {} }
+  const f = fixture(undefined, { BroadcastChannel: Channel, navigator: { locks: {
+    request(name, options, grant) { requests++; return grant(); },
+  } } });
+  const visibility = hidden => {
+    f.window.document.hidden = hidden;
+    f.window.document.dispatchEvent(new Event('visibilitychange'));
+  };
+  f.streams[0].error(2);
+  f.service.retry();
+  assert.equal(requests, 1);
+  assert.equal(f.streams.length, 2);
+  visibility(true);
+  assert.equal(f.streams[1].closed, true);
+  visibility(false);
+  await Promise.resolve();
+  assert.equal(requests, 2);
+  assert.equal(f.service.isLeader(), true);
+  assert.equal(f.streams.length, 3);
+  assert.ok(!f.streams[2].closed);
+  f.service.close();
+  visibility(true); visibility(false);
+  assert.equal(requests, 2);
+});
+
+test('a late follower opens on the shared state and ignores a stale lock cancellation', async () => {
+  let channel;
+  const pending = [];
+  class Channel extends EventTarget { constructor() { super(); channel = this; } postMessage() {} close() {} }
+  const f = fixture(undefined, { BroadcastChannel: Channel, navigator: { locks: {
+    request(name, options) { return new Promise((_, reject) => pending.push({reject, signal: options.signal})); },
+  } } });
+  let opened = 0;
+  f.window.addEventListener('portal:events-open', () => opened++);
+  for (const hidden of [true, false]) {
+    f.window.document.hidden = hidden;
+    f.window.document.dispatchEvent(new Event('visibilitychange'));
+  }
+  pending[0].reject(new DOMException('hidden', 'AbortError'));
+  await Promise.resolve();
+  f.service.connect();
+  assert.equal(pending.length, 2);
+  for (const data of [{type: 'state', connected: true}, {type: 'event', name: 'portal:events-open'}]) {
+    channel.dispatchEvent(new MessageEvent('message', {data}));
+  }
+  assert.equal(opened, 1);
+  f.service.close();
+  assert.equal(pending[1].signal.aborted, true);
 });
 
 test('a permanently closed event transport is not reopened by the watchdog or subscription changes', () => {

@@ -11,7 +11,7 @@ from management_common.database.time import epoch_seconds, instant, iso_time
 from ..contracts import TERMINAL_STATUSES, ExecutionSnapshot
 from .admission import Admission
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .rows import SCHEDULING_REQUEST_SQL, json_object, row_payload
+from .rows import PAYLOAD_FIELDS, SCHEDULING_CHECKPOINT_SQL, SCHEDULING_REQUEST_SQL, json_object, row_payload
 
 
 class SchedulerViews:
@@ -38,11 +38,17 @@ class SchedulerViews:
         # so a snapshot may show an event its row does not yet show, never the
         # reverse: a reader that stops at a terminal row has every event.
         with self.changes.connect() as connection:
+            fields = [PAYLOAD_FIELDS, f"{SCHEDULING_CHECKPOINT_SQL} AS checkpoint_json"]
+            if include_result:
+                fields.append("result_json")
+            if include_events:
+                fields.append("started")
+            owner = " AND actor=%s" if actor is not None else ""
             row = connection.execute(
-                "SELECT * FROM executions WHERE execution_id = %s AND status <> 'preparing'",
-                (execution_id,),
+                f"SELECT {', '.join(fields)} FROM executions WHERE execution_id=%s AND status <> 'preparing'{owner}",
+                (execution_id, actor) if actor is not None else (execution_id,),
             ).fetchone()
-            if row is None or (actor is not None and row["actor"] != actor):
+            if row is None:
                 raise KeyError(execution_id)
             payload = row_payload(
                 row,
@@ -55,9 +61,7 @@ class SchedulerViews:
             )
             events = (
                 self.changes.events(
-                    connection,
-                    execution_id,
-                    after_sequence=after_sequence,
+                    execution_id, started=row["started"], after_sequence=after_sequence,
                 )
                 if include_events
                 else []
@@ -153,8 +157,7 @@ class SchedulerViews:
         with self.changes.connect() as connection:
             rows = connection.execute(
                 "SELECT execution_id,actor,status,cancel_requested,available_at,"
-                "checkpoint_json #>> '{abandoned,status}' AS abandoned_status,"
-                "CASE WHEN status='queued' THEN checkpoint_json END AS scheduling_checkpoint,"
+                f"{SCHEDULING_CHECKPOINT_SQL} AS scheduling_checkpoint,"
                 f"CASE WHEN status='queued' THEN {SCHEDULING_REQUEST_SQL} END AS scheduling_request "
                 "FROM executions WHERE execution_id=ANY(%s) AND status <> 'preparing'", (list(executions),),
             ).fetchall()
@@ -172,7 +175,7 @@ class SchedulerViews:
         return {row['execution_id']: {
             'execution_id': row['execution_id'], 'status': row['status'],
             'scheduler': {
-                'cancel_requested': bool(row['cancel_requested']) or row['abandoned_status'] == 'cancelled',
+                'cancel_requested': bool(row['cancel_requested']) or ((row['scheduling_checkpoint'] or {}).get('abandoned') or {}).get('status') == 'cancelled',
                 **({'queue_reason': reasons[row['execution_id']]} if row['execution_id'] in reasons else {}),
             },
         } for row in rows}

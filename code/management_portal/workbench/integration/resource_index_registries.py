@@ -655,8 +655,7 @@ class MailboxTodoAdapter(_PathsAdapter):
 
     def fingerprint(self):
         from management_portal.resources import mailbox_todos
-        rows = mailbox_todos.all_items()
-        return canonical_json_digest(rows, ensure_ascii=True, compact=False)
+        return mailbox_todos.projection_revision()
 
     def project_record(self, resource_type, item):
         from management_portal.resources import mailbox_todos

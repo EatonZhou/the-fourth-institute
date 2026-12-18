@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 
 from management_portal.features.paper import state_store as paper_state_store
+from .page_access import require_record_update, require_update
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.store import LOCK, _all_papers, _delete_bundle_record, _paper_by_id, _paper_store_file
 
@@ -18,8 +19,9 @@ def create_note(payload: dict, actor: str) -> dict:
     if not body:
         raise ValueError("note body required")
     with LOCK:
-        papers = _all_papers()
-        if not any(str(p.get("id") or "") == paper_id for p in papers):
+        require_update(actor, paper_id)
+        paper = _paper_by_id(paper_id)
+        if not paper:
             raise KeyError("paper not found")
         note = {
             "note_id": f"note-{secrets.token_hex(6)}",
@@ -28,13 +30,15 @@ def create_note(payload: dict, actor: str) -> dict:
             "created_by": actor,
             "created_at": _now(),
         }
-        paper_state_store.append("notes", note)
-        _write_note_markdown(note)
+        with paper_state_store.locked("notes"):
+            paper_state_store.append("notes", note)
+            _write_note_markdown(note, paper)
     return note
 
 
-def _write_note_markdown(note: dict) -> None:
-    path = _note_markdown_path(note)
+def _write_note_markdown(note: dict, paper: dict) -> None:
+    from ...runtime.shared_state import atomic_replace_text
+    path = _note_markdown_path(note, paper)
     if path is None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,11 +53,10 @@ def _write_note_markdown(note: dict) -> None:
         str(note.get("body") or ""),
         "",
     ])
-    path.write_text(body, encoding="utf-8")
+    atomic_replace_text(path, body)
 
 
-def _note_markdown_path(note: dict) -> Path | None:
-    paper = _paper_by_id(str(note.get("paper_id") or ""))
+def _note_markdown_path(note: dict, paper: dict | None) -> Path | None:
     notes_dir = _paper_store_file(paper or {}, "notes_dir") if paper else None
     if not notes_dir:
         return None
@@ -69,5 +72,6 @@ def delete_note(payload: dict, actor: str) -> dict:
         target = paper_state_store.get("notes", note_id)
         if not target:
             raise KeyError("note not found")
-        _delete_bundle_record("notes", note_id, _note_markdown_path(target))
+        require_record_update(payload, target, actor)
+        _delete_bundle_record("notes", note_id, _note_markdown_path(target, _paper_by_id(target["paper_id"])))
     return {"deleted": True, "note_id": note_id, "paper_id": str(target.get("paper_id") or ""), "deleted_by": actor}

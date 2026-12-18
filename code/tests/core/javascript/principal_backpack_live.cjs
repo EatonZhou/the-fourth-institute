@@ -50,6 +50,20 @@ const { chromium } = require("../../../management_portal/features/test_framework
       window.dispatchEvent(new CustomEvent('portal:change', { detail: { resident_changes: { resident_other: ['identity'], resident_aaaaaaaaaaaa: ['runtime'] } } }));
     });
     assert.equal(await page.evaluate(() => reads.length), before, 'unrelated and runtime changes do not reload the Package');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      for (let i = 0; i < 4; i++) window.dispatchEvent(new CustomEvent('portal:events-resubscribed', {
+        detail: { added_resident_ids: ['resident_aaaaaaaaaaaa'] },
+      }));
+    });
+    assert.equal(await page.evaluate(() => reads.length), before, 'hidden Package defers resubscription reads');
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.evaluate(() => reads.length), before + 1);
+    await page.waitForFunction(() => document.querySelector('[data-package-title="Bound again"]'));
     await page.evaluate(async () => {
       holdings = [];
       await backpack.refresh();

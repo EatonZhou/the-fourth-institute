@@ -106,7 +106,7 @@ async function checkNotification() {
   Object.assign(w, {
     __PORTAL_LANGUAGE__: 'zh-CN',
     ResizeObserver: class { observe() {} disconnect() {} },
-    PortalIdentity: {username: () => 'alice', load: async () => ({username: 'alice'})},
+    PortalIdentity: {username: () => 'alice', userId: async () => 'alice', load: async () => ({username: 'alice'})},
     PortalEvents: {isConnected: () => true, connect() {}},
     PortalNav: {personalAssistantTarget: async () => null},
     PortalUI: {
@@ -125,6 +125,7 @@ async function checkNotification() {
         entries: [entry, ...residents], ready: true, content_signature: 'loaded', unread_count: 1,
       };
       if (name === 'UpdateMailboxItem') return {unread: false, read_revision: 5};
+      if (name === 'SearchResources' && args.resource_type === 'mailbox_todo') return {items: []};
       throw new Error(name);
     }},
   });
@@ -160,6 +161,32 @@ async function checkNotification() {
       ['GetConversationIndexPage', undefined, undefined, undefined],
       ['UpdateMailboxItem', entry.key, false, '4'],
     ]);
+
+    // Native navigation mounts the default export without publishing an
+    // Inbox global. The live tour observes the same store and actual cards.
+    assert.equal(w.PortalAgentInbox, undefined);
+    w.PortalNav.secondaryNav = {openModule: () => '', close() {}};
+    w.PortalCommandPalette = {isOpen: () => false, close() {}};
+    w.CSS = {escape: value => value};
+    w.HTMLElement.prototype.scrollIntoView = () => {};
+    w.scrollTo = () => {};
+    w.PointerEvent ??= w.MouseEvent;
+    w.PortalResidentProtocol = {...w.PortalResidentProtocol,
+      acquireStates: () => ({load: async () => {}, destroy() {}}),
+      stateSnapshot: resident => ({ ready: true, state: {status: 'idle',
+        intake_state: resident === residents[0].resident_id ? 'closed' : 'open'} }),
+    };
+    await inbox.refresh();
+    w.eval(fixtureScript(staticPath('portal_design_live_shell.js')));
+    const adapter = w.PortalDesignLiveAdapters['design-shell'];
+    const snapshot = adapter.capture();
+    const step = {capability: 'shell.inbox-closed'};
+    const prepared = await adapter.prepare(step);
+    const {target} = await adapter.commit(step, prepared);
+    assert.equal(target.dataset.agentConversationKey, residents[0].key);
+    assert.equal(target.disabled, false);
+    await adapter.restore(snapshot);
+    await tick();
   } finally {
     inbox.destroy();
     w.close();

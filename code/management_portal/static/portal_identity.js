@@ -17,6 +17,7 @@
   let pendingPreferenceWaiters = [];
   let pendingPreferenceKeepalive = false;
   let preferenceSavePromise = null;
+  let accountRevision = 0;
   let preferencesRevision = 0;
   let preferencesLoadedAt = Object.prototype.hasOwnProperty.call(currentIdentity, "preferences")
     ? Date.now()
@@ -71,10 +72,21 @@
   function remember(identity = {}) {
     const next = identity && typeof identity === "object" ? (clone(identity) || {}) : {};
     const username = String(next.username || "").trim();
+    const previous = String(currentIdentity.username || "").trim();
+    if (!username || (previous && previous !== username)) {
+      accountRevision += 1;
+      preferencesPromise = null;
+      preferenceSavePromise = null;
+      if (preferenceSaveTimer) window.clearTimeout(preferenceSaveTimer);
+      preferenceSaveTimer = 0;
+      pendingPreferencePatch = {};
+      pendingPreferenceKeepalive = false;
+      for (const waiter of pendingPreferenceWaiters.splice(0)) waiter.reject(accountChanged());
+    }
     currentIdentity = next;
+    preferencesRevision += 1;
     if (Object.prototype.hasOwnProperty.call(next, "preferences")) {
       preferencesLoadedAt = Date.now();
-      preferencesRevision += 1;
     } else {
       preferencesLoadedAt = 0;
     }
@@ -84,18 +96,26 @@
     return snapshot();
   }
 
+  function accountChanged() {
+    return new DOMException("Portal identity changed", "AbortError");
+  }
+
   function load(options = {}) {
-    if (options.force === true) identityPromise = null;
-    if (!identityPromise) {
-      identityPromise = window.PortalAPI.get("/api/me", { cache: "no-store" })
+    if (options.force === true || !identityPromise) {
+      const request = window.PortalAPI.get("/api/me", { cache: "no-store" })
         .then(identity => {
+          if (identityPromise !== request) {
+            if (identityPromise) return identityPromise;
+            throw accountChanged();
+          }
           remember(identity);
           return true;
         })
         .catch(error => {
-          identityPromise = null;
+          if (identityPromise === request) identityPromise = null;
           throw error;
         });
+      identityPromise = request;
     }
     return identityPromise.then(snapshot);
   }
@@ -135,14 +155,17 @@
     const maxAgeMs = Number.isFinite(configuredMaxAge) && configuredMaxAge >= 0
       ? configuredMaxAge
       : 5000;
+    const account = accountRevision;
     let request;
     request = Promise.resolve()
       .then(async () => {
+        if (account !== accountRevision) throw accountChanged();
         try {
           await load();
         } catch (_error) {
           // A transient /api/me failure must not prevent a preferences retry.
         }
+        if (account !== accountRevision) throw accountChanged();
         const isFresh = maxAgeMs > 0
           && preferencesLoadedAt > 0
           && Date.now() - preferencesLoadedAt <= maxAgeMs;
@@ -150,6 +173,7 @@
 
         const requestRevision = preferencesRevision;
         const payload = await window.PortalInstructionClient.execute("GetPortalPreferences");
+        if (account !== accountRevision) throw accountChanged();
         if (requestRevision !== preferencesRevision) return preferences();
         return updatePreferences(payload?.preferences || {});
       })
@@ -172,12 +196,14 @@
     pendingPreferencePatch = {};
     pendingPreferenceWaiters = [];
     pendingPreferenceKeepalive = false;
-    preferenceSavePromise = window.PortalInstructionClient.execute(
+    const owner = accountRevision;
+    const request = window.PortalInstructionClient.execute(
       "UpdatePortalPreferences",
       { preferences: patch },
       { keepalive, idempotencyKey: window.PortalUIPrimitives.randomUUID() },
     )
       .then(result => {
+        if (owner !== accountRevision) throw accountChanged();
         const saved = updatePreferences(result?.preferences || mergeObjects(preferences(), patch));
         waiters.forEach(waiter => waiter.resolve(saved));
         return saved;
@@ -187,13 +213,16 @@
         throw error;
       })
       .finally(() => {
+        if (preferenceSavePromise !== request) return;
         preferenceSavePromise = null;
         if (Object.keys(pendingPreferencePatch).length) flushPreferenceSaves().catch(() => {});
       });
-    return preferenceSavePromise;
+    preferenceSavePromise = request;
+    return request;
   }
 
   function savePreferences(patch = {}, options = {}) {
+    if (!patch || !Object.keys(patch).length) return Promise.resolve(preferences());
     pendingPreferencePatch = mergeObjects(pendingPreferencePatch, patch);
     if (options.keepalive === true) pendingPreferenceKeepalive = true;
     const promise = new Promise((resolve, reject) => pendingPreferenceWaiters.push({ resolve, reject }));
@@ -230,9 +259,6 @@
 
   function clear() {
     identityPromise = null;
-    preferencesPromise = null;
-    preferencesRevision += 1;
-    preferencesLoadedAt = 0;
     return remember({});
   }
 

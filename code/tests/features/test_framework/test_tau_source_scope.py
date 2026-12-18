@@ -116,3 +116,60 @@ def test_legacy_plans_and_local_tests_keep_whole_file_checks(planned_tau):
     assert not planned_source_changed(item, root)
     local.write_text(local.read_text() + '# shared helper changed\n')
     assert planned_source_changed(item, root)
+
+
+def test_preview_reads_shared_document_once_per_selection(planned_tau, monkeypatch):
+    """同一份声明在一轮预览内读取一次，下一轮重新读取并匹配各用例。"""
+    _, source, document, _, builder, request = planned_tau
+    request["select"]["case_ids"] = [case["id"] for case in document["cases"]]
+    reads = []
+    original = type(source).read_bytes
+
+    def read(path):
+        if path == source:
+            reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(type(source), "read_bytes", read)
+    first = builder.preview(request)["selected"]
+    assert len(first) == 2 and len(reads) == 1
+    assert first[0]["source_case_sha256"] != first[1]["source_case_sha256"]
+    source.write_text(json.dumps(document, indent=2))
+    second = builder.preview(request)["selected"]
+    assert len(reads) == 2
+    assert first[0]["source_sha256"] != second[0]["source_sha256"]
+    assert first[0]["source_case_sha256"] == second[0]["source_case_sha256"]
+
+
+def test_local_group_rechecks_each_source_after_slot_wait(tmp_path, monkeypatch):
+    """同文件多个用例共享一次核对，等待期间修改的文件不能执行旧计划。"""
+    from types import SimpleNamespace
+    from management_portal.features.test_framework import local_runs
+
+    path = tmp_path / "test_local.py"
+    path.write_text("def test_first(): pass\ndef test_second(): pass\n")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    items = [{"source_sha256": digest, "implementation": {
+        "source": path.name, "entrypoint": f"{path.name}::test_{name}",
+    }} for name in ("first", "second")]
+    reads = []
+    original = type(path).read_bytes
+
+    def read(file):
+        if file == path:
+            reads.append(file)
+        return original(file)
+
+    def acquire(*args, **kwargs):
+        assert len(reads) == 1
+        path.write_text("# changed\n")
+        return SimpleNamespace(release=lambda: None)
+
+    monkeypatch.setattr(type(path), "read_bytes", read)
+    monkeypatch.setattr(local_runs, "pytest_runtime_issue", lambda _: "")
+    monkeypatch.setattr(local_runs.slots, "acquire", acquire)
+    group = local_runs.PytestGroup({"item_indexes": [0, 1]}, items, root=tmp_path)
+    results = []
+    group.run(SimpleNamespace(patch=lambda _: None, result=lambda *result: results.append(result)))
+    assert len(reads) == 2
+    assert [(x[0], x[1]) for x in results] == [(0, "error"), (1, "error")]

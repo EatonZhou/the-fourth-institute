@@ -31,7 +31,7 @@ def view(name, receipt, actor, args):
         current = backend.block(project, args["block"], actor)["block"]
         return {**receipt, "title": current["title"]}
     elif name == "ApplyWallAction" and receipt.get("job"):
-        job = backend._read_state()["jobs"].get(receipt["job"]["id"])
+        job = backend._state_store().read_job(receipt["job"]["id"])
         if job and job.get("project") == project and job.get("actor") == actor:
             return {**receipt, "job": job}
     return receipt

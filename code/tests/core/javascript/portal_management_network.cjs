@@ -5,6 +5,8 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { PORTAL_MANAGEMENT_ENTRY, portalManagementScript } = require('./portal_management_scripts.cjs');
+const { fixtureScript } = require('../../support/native_fixture_modules.cjs');
+const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
 
 // The panel's native entry with its part modules, as one classic bundle.
 const sources = [[PORTAL_MANAGEMENT_ENTRY, portalManagementScript()]];
@@ -51,6 +53,15 @@ async function harness(t, { category = 'portal_admin', view = 'users', pendingAc
   await enrollment.link(() => { throw Error('Unexpected enrollment dependency'); });
   await enrollment.evaluate();
   for (const [filename, source] of sources) new vm.Script(source, { filename, importModuleDynamically: async specifier => {
+    if (specifier === '/static/portal_permission_schemes.mjs') {
+      const schemes = w.eval(fixtureScript(staticPath('portal_permission_schemes.mjs')) + '\nfixtureModule.default');
+      const module = new vm.SyntheticModule(['default'], function () {
+        this.setExport('default', schemes);
+      }, {context});
+      await module.link(() => {});
+      await module.evaluate();
+      return module;
+    }
     assert.equal(specifier, '/static/portal_user_enrollment.js');
     return enrollment;
   } }).runInContext(context);
@@ -169,6 +180,37 @@ test('management offers only current execution settings and retains scheme selec
   assert.ok(root.querySelector('[data-permission-scheme]'));
   assert.equal(root.querySelector('[data-permission-switch-row]').hidden, false);
   assert.equal(root.querySelector('[data-permission-switch]').checked, true);
+});
+
+test('scheme confirmation shows the authorized preview even without access to rule titles', async t => {
+  const {w, root} = await harness(t);
+  const select = root.querySelector('[data-permission-scheme]');
+  select.add(new w.Option('Scheme', 'fixture'));
+  const confirmed = [];
+  w.PortalUI.confirm = async options => { confirmed.push(options.metadata); return false; };
+  for (const allowed of [true, false]) {
+    const reads = [];
+    w.PortalInstructionClient.execute = async (name, args) => {
+      reads.push(name);
+      assert.equal(args.scheme_id, 'fixture');
+      if (name === 'GetPermissionSchemeActivationPreview') return {
+        auth_diff: { complete: false, groups: { total: 1, items: [
+          {p: {node: 'team'}, r: {node: 'workspace'}, before: [], after: ['viewer']},
+        ] } },
+      };
+      if (!allowed) throw Object.assign(new Error('denied'), {status: 403});
+      return { rules: {trees: {A: {nodes: [{id: 'viewer', title: 'Read access'}]}}} };
+    };
+    select.value = 'fixture';
+    select.dispatchEvent(new w.Event('change'));
+    await settle();
+    assert.deepEqual(reads, ['GetPermissionSchemeActivationPreview', 'GetPermissionScheme']);
+    const rows = confirmed.at(-1);
+    assert.ok(rows.some(row => row.label === '未算完' && row.value));
+    assert.ok(rows.some(row => row.value.includes(allowed ? 'Read access' : 'viewer')));
+    assert.equal(select.disabled, false);
+  }
+  assert.equal(confirmed.length, 2);
 });
 
 test('only admins see the global switch and cancelling keeps enforcement on', async t => {

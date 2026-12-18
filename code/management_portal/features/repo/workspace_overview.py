@@ -15,6 +15,9 @@ from management_portal.resources.git.network import _available_ssh_keys
 from management_portal.resources.git.state import _branch_name, _branch_records, _default_branch, _head_commit, _push_remote_name, _remote_names, _remote_records, _status_payload, _tag_records
 
 
+AUTOMATION_STATUS_LIMIT = 500
+
+
 def _automation_status_payload(
     repo_id: str,
     record: dict[str, Any],
@@ -70,7 +73,7 @@ def repo_automation_status(
             continue
         seen.add(repo_id)
         ordered_ids.append(repo_id)
-        if len(ordered_ids) >= 500:
+        if len(ordered_ids) >= AUTOMATION_STATUS_LIMIT:
             break
 
     records: list[dict[str, Any]] = []

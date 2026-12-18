@@ -134,6 +134,8 @@ Claude Code 在上下文过长时会在自己的进程内压缩会话：transcri
 
 **释放与回收。** `release` 只尝试关闭空闲句柄，默认保留 transcript 和会话记录；会话不存在或正在运行时返回 `closed: false` 和原因。守护进程每 60 秒检查一次，空闲超过 3,600 秒（`PORTAL_CLAUDE_CODE_IDLE_SECONDS`，最小 60）的句柄被释放，已加载的会话最多保留 24 个（`PORTAL_CLAUDE_CODE_MAX_LOADED_SESSIONS`）；正在运行或被锁定的句柄不回收。回收不删除 transcript。
 
+接管已有轮次时，守护进程先停用旧连接，在该轮次自己的锁内依次重放。重放中断时保留尚未送达的部分，等待下一次接管。新连接具备工具分发能力且重放成功后，才可接收工具请求。其他轮次可以独立运行。
+
 ## 手动压缩
 
 `/compact` 命令、Lineage 的“Compact”组件和聊天页的压缩按钮都通过 Resident 队列提交 `compact` 操作。适配器调用守护进程的 `session/compact`，守护进程向会话发送 Claude Code 自己的 `/compact`：Claude Code 用会话的模型把较早的历史写成一份摘要，保留最近的消息。

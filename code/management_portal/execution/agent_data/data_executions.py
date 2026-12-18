@@ -28,9 +28,9 @@ def _later_than(value: str, boundary: str) -> bool:
         return value > boundary
 
 
-_EXECUTION_FIELDS = (
-    "execution_id, agent_id, actor_ref, provider, provider_session_ref, provider_turn_id, "
-    "created_at, started_at, finished_at, status, usage_json, model, reasoning_effort, error"
+_ACCEPTANCE_FIELDS = "execution_id, agent_id, provider, provider_session_ref, provider_turn_id, status"
+_EXECUTION_FIELDS = _ACCEPTANCE_FIELDS + (
+    ", actor_ref, created_at, started_at, finished_at, usage_json, model, reasoning_effort, error"
 )
 
 
@@ -93,12 +93,14 @@ def record_execution_submission_in(connection: Any, request: Any, *, request_dig
                         "service_type": request.service_type, "operation": request.operation,
                         "request_digest": request_digest})
 
-    connection.execute(
-        "UPDATE executions SET model=COALESCE(model,%s), reasoning_effort=COALESCE(reasoning_effort,%s) "
-        "WHERE execution_id=%s",
-        (request.runtime_options.get("model") or None, request.runtime_options.get("reasoning_effort") or None,
-         request.execution_id),
-    )
+    model = request.runtime_options.get("model") or None
+    effort = request.runtime_options.get("reasoning_effort") or None
+    if model or effort:
+        connection.execute(
+            "UPDATE executions SET model=COALESCE(model,%s), reasoning_effort=COALESCE(reasoning_effort,%s) "
+            "WHERE execution_id=%s AND ((model IS NULL AND %s) OR (reasoning_effort IS NULL AND %s))",
+            (model, effort, request.execution_id, bool(model), bool(effort)),
+        )
     record_turn_continuation_in(connection, request, at=submitted_at)
 
 
@@ -362,7 +364,8 @@ class ExecutionRecords:
                 "ON CONFLICT(execution_id) DO NOTHING",
                 (execution_id, agent_id, actor_ref, provider, created_at or utc_now()),
             )
-            row = connection.execute("SELECT * FROM executions WHERE execution_id=%s FOR UPDATE", (execution_id,)).fetchone()
+            row = connection.execute(f"SELECT {_EXECUTION_FIELDS} FROM executions WHERE execution_id=%s FOR UPDATE",
+                                     (execution_id,)).fetchone()
             if (row["agent_id"], row["actor_ref"], row["provider"]) != (agent_id, actor_ref, provider):
                 raise ValueError("Execution identity refers to different immutable provenance")
             return _execution_record(row)
@@ -400,7 +403,7 @@ class ExecutionRecords:
 
         def write(connection: Any) -> dict[str, Any]:
             existing = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s',
+                f'SELECT {_EXECUTION_FIELDS} FROM executions WHERE execution_id = %s FOR UPDATE',
                 (clean_execution_id,),
             ).fetchone()
             if existing is not None:
@@ -414,20 +417,20 @@ class ExecutionRecords:
                         "Execution identity refers to different immutable provenance"
                     )
                 if existing["status"] in {"preparing", "queued"}:
-                    connection.execute(
-                        "UPDATE executions SET status='running',started_at=%s WHERE execution_id=%s",
+                    existing = connection.execute(
+                        f"UPDATE executions SET status='running',started_at=%s WHERE execution_id=%s RETURNING {_EXECUTION_FIELDS}",
                         (identity[3], clean_execution_id),
-                    )
-                    existing = connection.execute("SELECT * FROM executions WHERE execution_id=%s", (clean_execution_id,)).fetchone()
+                    ).fetchone()
                 elif existing["started_at"] != identity[3]:
                     raise ValueError("Execution identity refers to different immutable provenance")
                 return _execution_record(existing)
             if re.fullmatch(r"resident_[0-9a-f]{12}", agent_id):
                 ensure_agent_row(connection, agent_id, actor_ref=actor_ref)
-            connection.execute(
+            created = connection.execute(
                 "INSERT INTO executions(execution_id,agent_id,actor_ref,provider,provider_session_ref,"
                 "provider_turn_id,created_at,started_at,finished_at,status,usage_json) "
-                "VALUES(%s,%s,%s,%s,NULL,'',%s,%s,NULL,'running','{}')",
+                "VALUES(%s,%s,%s,%s,NULL,'',%s,%s,NULL,'running','{}') "
+                f"RETURNING {_EXECUTION_FIELDS}",
                 (
                     clean_execution_id,
                     identity[0],
@@ -436,10 +439,6 @@ class ExecutionRecords:
                     identity[3],
                     identity[3],
                 ),
-            )
-            created = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s',
-                (clean_execution_id,),
             ).fetchone()
             if created is None:
                 raise RuntimeError("Execution creation did not produce a record")
@@ -455,7 +454,7 @@ class ExecutionRecords:
     ) -> None:
         def write(connection: Any) -> None:
             execution = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
+                f'SELECT {_ACCEPTANCE_FIELDS} FROM executions WHERE execution_id = %s FOR UPDATE',
                 (str(execution_id or ""),),
             ).fetchone()
             if execution is None:
@@ -492,7 +491,7 @@ class ExecutionRecords:
 
         def write(connection: Any) -> None:
             execution = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
+                f'SELECT {_ACCEPTANCE_FIELDS} FROM executions WHERE execution_id = %s FOR UPDATE',
                 (execution_id,),
             ).fetchone()
             if execution is None or execution["agent_id"] != agent_id:
@@ -528,7 +527,8 @@ class ExecutionRecords:
         if clean_status not in TERMINAL_STATUSES:
             raise ValueError(f"invalid terminal Execution status: {clean_status}")
         row = connection.execute(
-            'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
+            f'SELECT {_ACCEPTANCE_FIELDS}, finished_at, usage_json, final_message_id '
+            'FROM executions WHERE execution_id = %s FOR UPDATE',
             (str(execution_id or ""),),
         ).fetchone()
         if row is None:
@@ -584,14 +584,17 @@ class ExecutionRecords:
                                 provider_turn_id: str = "") -> None:
         """Persist Provider output metadata; the scheduler owns the terminal outcome."""
         def write(connection):
-            row = connection.execute("SELECT * FROM executions WHERE execution_id=%s FOR UPDATE", (execution_id,)).fetchone()
+            row = connection.execute(f"SELECT {_ACCEPTANCE_FIELDS}, usage_json FROM executions WHERE execution_id=%s FOR UPDATE",
+                                     (execution_id,)).fetchone()
             if row is None:
                 raise KeyError(execution_id)
             if row["status"] in TERMINAL_STATUSES:
                 return
             turn = execution_turn_id(row["provider_turn_id"], provider_turn_id)
-            connection.execute("UPDATE executions SET usage_json=%s,provider_turn_id=%s WHERE execution_id=%s",
-                               (json_document(dict(usage or {})),turn,execution_id))
+            encoded = json_document(dict(usage or {}))
+            if turn != row["provider_turn_id"] or row["usage_json"] != json_value(encoded):
+                connection.execute("UPDATE executions SET usage_json=%s,provider_turn_id=%s WHERE execution_id=%s",
+                                   (encoded, turn, execution_id))
             record_session_input_acceptance(connection,{**dict(row),"provider_turn_id":turn})
         self.database.write(write)
 

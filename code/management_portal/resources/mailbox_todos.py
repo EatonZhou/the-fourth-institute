@@ -71,9 +71,10 @@ def _identity(value):
 
 
 def _require_active_user(user_id):
-    from management_portal.permission_system.access.portal_access_control import get_portal_access_store, PortalCredentialStore
-    user = get_portal_access_store().user(user_id)
-    if not user.get("configured") and user_id not in PortalCredentialStore().load():
+    from management_portal.permission_system.access.portal_access_control import get_portal_access_store
+    access = get_portal_access_store()
+    user = access.user(user_id)
+    if not user.get("configured") and access.active_session_version(user_id) is None:
         raise KeyError(user_id)
     if user.get("status") == "disabled":
         raise ValueError("待办接收用户已停用")
@@ -142,10 +143,57 @@ def lookup_resource(resource_id):
         return _body(_row(connection, resource_id))
 
 
+def projection_revision():
+    """Every edit and displacement increments version. Creation distinguishes reused IDs."""
+    with database().read() as connection:
+        return connection.execute(
+            """SELECT md5(coalesce(string_agg(
+                jsonb_build_array(todo_id, user_id, version, extract(epoch FROM created_at),
+                                  creation_fingerprint)::text, ',' ORDER BY todo_id), ''))
+                FROM mailbox_todos"""
+        ).fetchone()[0]
+
+
 def all_items():
     """Internal projection snapshot; consumers must apply caller authorization."""
     with database().read() as connection:
         return [_body(row) for row in connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos ORDER BY user_id,date DESC,position,todo_id")]
+
+
+def _items_by_owner(connection, owners):
+    """Fetch only a selected page or authorized batch. Never follow a changed owner."""
+    if not owners:
+        return {}
+    rows = connection.execute(
+        f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE todo_id = ANY(%s)",
+        (list(owners),),
+    )
+    return {row["todo_id"]: _body(row) for row in rows if owners[row["todo_id"]] == row["user_id"]}
+
+
+def reference_items(caller, owners, readable):
+    """Apply domain privacy once per distinct User within this reference operation."""
+    access = {}
+    selected = {}
+    denied = set()
+    for identifier, user_id in owners.items():
+        if user_id not in access:
+            try:
+                authorize(caller, user_id)
+            except PermissionError:
+                access[user_id] = False
+            else:
+                access[user_id] = True
+        if not access[user_id]:
+            # Match _authorized: hide another User's identities from a User.
+            if actor_principal(caller).kind != "user":
+                denied.add(identifier)
+        elif identifier in readable:
+            selected[identifier] = user_id
+        else:
+            denied.add(identifier)
+    with database().read() as connection:
+        return _items_by_owner(connection, selected), denied
 
 
 def get(caller, resource_id):
@@ -177,6 +225,13 @@ def create(caller, text, *, user_id, date=None, resource_id=None):
         if existing is not None:
             if existing["creation_fingerprint"] != fingerprint:
                 raise ValueError("Todo creation identity was reused for another request")
+            # A delivery retry only proves knowledge of the original payload.
+            # An edited row is a fresh read, including the owner's private edits.
+            if existing["version"] != 1:
+                authorize(caller, existing["user_id"])
+                if not all(permission_system.allows(caller, name, {"address": identifier})
+                           for name in ("ResolveResource", "ReadResource")):
+                    raise PermissionError("Todo read denied")
             return _body(existing)
         position = connection.execute("SELECT COALESCE(MAX(position),0)+1 FROM mailbox_todos WHERE user_id=%s", (recipient,)).fetchone()[0]
         connection.execute("""INSERT INTO mailbox_todos
@@ -255,7 +310,10 @@ def _reorder(connection, row, order, caller):
     if anchor["user_id"] != user_id:
         raise KeyError(anchor_id)
     day = anchor["date"]
-    rows = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE user_id=%s AND date=%s ORDER BY position,todo_id", (user_id,day)).fetchall()
+    rows = connection.execute(
+        "SELECT todo_id,position FROM mailbox_todos WHERE user_id=%s AND date=%s ORDER BY position,todo_id",
+        (user_id, day),
+    ).fetchall()
     ids = [item["todo_id"] for item in rows]
     previous_order = {value: position for position, value in enumerate(ids)}
     previous_rows = {item["todo_id"]: item for item in rows}
@@ -268,16 +326,18 @@ def _reorder(connection, row, order, caller):
         if not 0 <= target < len(ids):
             return False
         ids[current], ids[target] = ids[target], ids[current]
-    now = _now()
-    changed = False
-    for position, value in enumerate(ids):
-        old = previous_rows.get(value)
-        if old is not None and old["position"] == position and previous_order[value] == position:
-            continue
-        connection.execute("""UPDATE mailbox_todos SET position=%s,date=%s,updated_at=%s,version=version+1
-            WHERE todo_id=%s""", (position,day,now,value))
-        changed = True
-    return changed
+    moved = [(value, position) for position, value in enumerate(ids)
+             if previous_order.get(value) != position or previous_rows[value]["position"] != position]
+    if not moved:
+        return False
+    connection.execute(
+        """UPDATE mailbox_todos AS t
+              SET position=m.position, date=%s, updated_at=%s, version=t.version+1
+             FROM unnest(%s::text[], %s::bigint[]) AS m(todo_id, position)
+            WHERE t.user_id=%s AND t.todo_id=m.todo_id""",
+        (day, _now(), [key for key, _ in moved], [pos for _, pos in moved], user_id),
+    )
+    return True
 
 
 def delete(caller, resource_id):
@@ -306,14 +366,30 @@ def search_resources(caller, *, user_id, q="", limit=50, cursor=None, readable_i
         offset = int(cursor)
     else:
         raise ValueError("无效的 Todo 分页 cursor")
-    with database().read() as connection:
+    db = database()
+    # Keep counts, ordering and page bodies on the same snapshot. Inside a
+    # writer, retain read-your-writes by using a single statement instead.
+    in_transaction = db.database._current_connection() is not None
+    columns = TODO_COLUMNS if in_transaction else ("todo_id,completed,text" if q else "todo_id,completed")
+    needle = q.casefold()
+    with (db.read() if in_transaction else db.database.readonly_snapshot()) as connection:
         authorize(caller, user_id)
-        rows = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE user_id=%s ORDER BY date DESC,position,todo_id", (user_id,)).fetchall()
-        selected = [_body(row) for row in rows if q.casefold() in row["text"].casefold() or q == row["todo_id"]]
-    if readable_ids is not None:
-        permitted = readable_ids([item["resource_id"] for item in selected])
-        selected = [item for item in selected if item["resource_id"] in permitted]
-    end = offset + limit
-    return {"items": [resource_record(item) for item in selected[offset:end]], "total": len(selected),
-            "pending_count": sum(not item["completed"] for item in selected),
+        rows = connection.execute(
+            f"SELECT {columns} FROM mailbox_todos WHERE user_id=%s ORDER BY date DESC,position,todo_id",
+            (user_id,),
+        )
+        selected = [row for row in rows if not needle or needle in row["text"].casefold() or q == row["todo_id"]]
+        if readable_ids is not None:
+            permitted = readable_ids([row["todo_id"] for row in selected])
+            selected = [row for row in selected if row["todo_id"] in permitted]
+        end = offset + limit
+        page = selected[offset:end]
+        if in_transaction:
+            items = [_body(row) for row in page]
+        else:
+            owners = {row["todo_id"]: user_id for row in page}
+            bodies = _items_by_owner(connection, owners)
+            items = [bodies[identifier] for identifier in owners]
+    return {"items": [resource_record(item) for item in items], "total": len(selected),
+            "pending_count": sum(not row["completed"] for row in selected),
             "next_cursor": str(end) if end < len(selected) else None}

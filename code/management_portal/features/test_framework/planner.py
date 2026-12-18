@@ -4,7 +4,7 @@ import hashlib
 import json
 from typing import Any
 
-from management_portal.features.test_framework.catalog import ROOT, CatalogRepository, source_digests
+from management_portal.features.test_framework.catalog import ROOT, CatalogRepository, SourceBatch, source_digests
 from management_portal.features.test_framework.local_runs import plan_groups, pytest_runtime_issue
 from management_portal.features.test_framework.models import LIFECYCLES, CatalogError, clean_list
 from management_portal.features.test_framework.registry import NATIVE_PROVIDER_PROFILE, RunnerRegistry
@@ -65,6 +65,7 @@ class RunPlanner:
         if profile_id:
             profile = self.registry.profile(profile_id)
         cases = self.catalog.query(selection)
+        sources = SourceBatch(ROOT)
         selected: list[dict[str, Any]] = []
         excluded: list[dict[str, str]] = []
         for case in cases:
@@ -95,6 +96,7 @@ class RunPlanner:
                                  **({"detail": runtime_issue} if runtime_issue else {})})
                 continue
             for item in compatible:
+                public = item.public()
                 selected.append(
                     {
                         "case_id": case.id,
@@ -104,7 +106,7 @@ class RunPlanner:
                         "module": case.module,
                         "aspects": list(case.aspects),
                         "is_design_point": case.is_design_point,
-                        "implementation": item.public(),
+                        "implementation": public,
                         "runner": self.registry.runner(item.runner).public(),
                         "profile": profile_id,
                         # The implementation owns execution side effects. A Profile
@@ -112,7 +114,7 @@ class RunPlanner:
                         # an undeclared implementation behind a Profile label.
                         "risk": item.risk,
                         "profile_risk": profile.risk if profile else "",
-                        **source_digests(case.id, item.public(), ROOT),
+                        **source_digests(case.id, public, ROOT, sources),
                         **({"resident_account_id": resident_account} if resident_account else {}),
                         **({"resident_runtime": resident_runtime} if resident_runtime else {}),
                         **({"case_instructions": case_instructions[case.id]} if case.id in case_instructions else {}),

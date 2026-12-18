@@ -20,7 +20,9 @@ from management_portal.execution.backend_contracts import BackendResult
 from management_portal.execution.contracts import (
     ExecutionRecoveryDeferred,
     ExecutionRequest,
+    InjectionPart,
     SessionOptions,
+    SystemInstructions,
 )
 from management_portal.execution.harness.core import AgentHarness
 from management_portal.execution.runtime import (
@@ -393,6 +395,112 @@ def test_execution_runtime_checkpoints_provider_recovery_state(
         if checkpoint.get("provider_recovery_state")
     )
     assert transition_checkpoint["provider_recovery_state"] == state
+
+
+def test_retry_failed_checkpoint_and_keep_completed_result_during_binding_failure(tmp_path):
+    """同一状态写失败可重试，迟到回调和会话补写都保留已完成结果。"""
+    writes = []
+    attempted = []
+
+    def save(payload):
+        if payload.get("provider_recovery_state", {}).get("kind") == "retry":
+            attempted.append(payload)
+            if len(attempted) == 1:
+                raise RuntimeError("interrupted write")
+        writes.append(payload)
+
+    class Provider:
+        provider_id = "codex"
+
+        def execute(self, invocation, context):
+            self.context = context
+            context.set_interrupt_target("thread", "turn", "one")
+            state = {"kind": "retry", "seen": ["a"]}
+            with pytest.raises(RuntimeError, match="interrupted write"):
+                context.set_provider_recovery_state(state)
+            context.set_provider_recovery_state(state)
+            state["seen"].append("b")
+            context.set_provider_recovery_state(state)
+            return BackendResult(output={"message": "done"}, backend_session_id="thread",
+                                 backend_route_id="one", available_harness_tool_names=frozenset({"kept"}))
+
+        def interrupt(self, **kwargs):
+            pytest.fail("the completed Provider has no live turn to interrupt")
+
+    provider = Provider()
+    sessions = mock.Mock()
+    sessions.prepare.return_value = RuntimeSession("persistent", "binding", "", True, "one")
+    sessions.complete.side_effect = RuntimeError("binding unavailable")
+    projector = mock.Mock()
+    projector.complete.side_effect = lambda **kwargs: provider.context.set_provider_recovery_state({"late": True})
+    runtime = ExecutionRuntime(agent_providers={"codex": provider}, agent_harness=AgentHarness(()),
+                               agent_data_projector=projector, session_manager=sessions, state_root=tmp_path)
+    request = ExecutionRequest.new(actor="sample_admin", prompt="finish", service_type="agent_session",
+        provider="codex", operation="turn", session=SessionOptions(
+            mode="persistent", binding_id="binding", backend_route_id="one"))
+    with pytest.raises(RuntimeError, match="binding unavailable"):
+        runtime.execute(request, RuntimeContext(checkpoint_provider=save))
+    assert [row["provider_recovery_state"]["seen"] for row in attempted] == [["a"], ["a"], ["a", "b"]]
+    assert writes[-2]["provider_completed"] and writes[-1]["provider_completed"]
+    assert writes[-1]["output"] == writes[-2]["output"]
+    assert writes[-1]["output"]["message"] == "done"
+    assert "kept" in writes[-1]["pending_session_binding"]["harness_tool_names"]
+    assert "kept" in sessions.complete.call_args.kwargs["harness_tool_names"]
+
+
+def test_completed_reclaim_keeps_original_injection_time_and_count(tmp_path):
+    """同一次执行在绑定提交前后分别接管，提供方只调用一次，原注入只记一次。"""
+    checkpoints = []
+    calls = []
+
+    class Provider:
+        provider_id = "codex"
+
+        def execute(self, invocation, context):
+            calls.append(invocation)
+            context.set_interrupt_target("injected", "first", "one")
+            return BackendResult(output={"message": "done", "turn_id": "first"},
+                                 backend_session_id="injected", backend_route_id="one")
+
+        def interrupt(self, **kwargs):
+            return False
+
+    runtime = ExecutionRuntime(agent_providers={"codex": Provider()}, agent_harness=AgentHarness(()),
+                               state_root=tmp_path)
+    request = ExecutionRequest.new(actor="sample_admin", prompt="finish", service_type="agent_session",
+        provider="codex", operation="turn", agent_id="resident_reclaim",
+        system_instructions=SystemInstructions(parts=(InjectionPart("rules", "test", "every_turn", "system"),)),
+        session=SessionOptions(mode="persistent", binding_id="resident:resident_reclaim", backend_route_id="one"))
+    at = "2026-11-02T00:00:00Z"
+    with pytest.raises(ExecutionRecoveryDeferred):
+        runtime.execute(request, RuntimeContext(accepted_at=at, checkpoint_provider=checkpoints.append,
+                                               handover_requested=lambda: True))
+    from management_common.database.time import instant
+    final = checkpoints[-1]
+    assert final["provider_completed"]
+    assert any(cp.get("context_injected_at") == final["context_injected_at"] for cp in checkpoints[:-1])
+    for _ in range(2):
+        runtime.execute(request, RuntimeContext(accepted_at=at, recovery_checkpoint=final))
+        binding = runtime.sessions.provider_binding(request.session.binding_id)
+        assert instant(binding["context_injected_at"]) == instant(final["context_injected_at"])
+        assert binding["context_injection_count"] == 1
+    assert len(calls) == 1
+
+
+def test_completed_fork_recovers_the_source_and_rejects_other_operation(tmp_path):
+    sessions = mock.Mock()
+    sessions.prepare.return_value = RuntimeSession("persistent", "destination", "source-thread", True, "one")
+    runtime = ExecutionRuntime(session_manager=sessions, agent_data_projector=mock.Mock(), state_root=tmp_path)
+    request = ExecutionRequest.new(actor="sample_admin", prompt="fork", service_type="agent_session",
+        provider="codex", operation="fork", session=SessionOptions(mode="persistent", binding_id="destination",
+        context_source_binding_id="source", backend_route_id="one"))
+    checkpoint = {"operation": "fork", "provider": "codex", "provider_completed": True, "resumable": True,
+                  "backend_session_id": "destination-thread", "backend_route_id": "one", "output": {}}
+    result = runtime.execute(request, RuntimeContext(recovery_checkpoint=checkpoint))
+    assert result.backend_session_id == "destination-thread"
+    assert runtime.agent_data_projector.begin.call_args.args[1].backend_session_id == "source-thread"
+    with pytest.raises(ValueError, match="another operation"):
+        runtime.execute(request, RuntimeContext(recovery_checkpoint={**checkpoint, "operation": "turn"}))
 
 
 def test_execution_runtime_recovers_completed_provider_after_handover(

@@ -235,7 +235,9 @@ SocietyService 中的 Resident 执行桥接组件读取这个声明，决定本�
 
 ## 事件与运行中输入
 
-ExecutionService 在提交 Worker 事件的同一事务中更新执行视图。PostgreSQL 的 execution_activity 只保留最近 14 条活动和仍在运行的计划、子 Agent 卡片。同一卡片的新状态替换旧状态。活动变化会更新执行时间，其他进程的等待者也能发现变化。Chat Workspace 从会话快照读取最近活动，Agent Trace 保存正式工作历史。
+ExecutionService 在提交 Worker 事件的同一事务中更新执行视图。PostgreSQL 的 execution_activity_cards 按执行和位置逐卡保存，更新时只读身份、顺序和置顶标记，只写变化的卡片、删除离窗卡片。每次执行只保留最近 14 条活动和仍在运行的计划、子 Agent 卡片。同一卡片的新状态替换旧状态。活动变化会更新执行时间，其他进程的等待者也能发现变化。Chat Workspace 从会话快照读取最近活动，Agent Trace 保存正式工作历史。
+
+运行中的恢复点和完成结果由同一次执行尝试串行保存。完成后只补充待提交的绑定信息，迟到的进度不能覆盖完成记录。接管沿用实际注入时间，恢复压缩只查当前 Agent 和执行已保存的片段。
 
 已完成的对话消息按执行 ID 和消息 ID 去重，写入 execution_pending_outputs，独立于活动窗口。Resident 按顺序接收，提交到会话后只确认已处理的消息。投递失败或服务重启时可重读待投递消息。执行终态确认时释放临时视图和剩余投递数据。
 

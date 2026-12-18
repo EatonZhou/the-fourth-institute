@@ -372,3 +372,26 @@ def test_a_direction_is_a_project_resource_that_opens_on_its_map():
 
     assert PLACEMENTS["direction"] == {"project": "belongs"}
     assert resource_portal.portal_url_for_address("direction_0123456789ab") == "/projects?direction=direction_0123456789ab"
+
+
+def test_history_fetches_only_the_prefix_needed_by_the_page(monkeypatch):
+    from management_common.postgres.database import PostgresConnection
+
+    project = "HistoryWindow"
+    for index in range(5):
+        store.apply(project, index, [{"op": "set_goal", "goal": str(index + 1)}], actor="alice", resident=False)
+    execute = PostgresConnection.execute
+    sizes = []
+
+    def measure(self, *args, **kwargs):
+        result = execute(self, *args, **kwargs)
+        if "delta" in {column.name for column in result.description or ()}:
+            sizes.append(result.rowcount)
+        return result
+
+    monkeypatch.setattr(PostgresConnection, "execute", measure)
+    assert [row["goal"] for row in store.history(project, after=1, limit=2)] == ["2", "3"]
+    assert [row["goal"] for row in store.history(project, after=1, limit=2, through=2)] == ["2"]
+    assert not store.history(project, after=5)
+    assert store.read(project, revision=1)["goal"] == "1"
+    assert sizes == [3, 2, 0, 1]

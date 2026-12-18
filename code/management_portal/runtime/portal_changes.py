@@ -330,7 +330,8 @@ class PortalChanges:
         try:
             from management_portal.permission_system import readable_ids
             for domain, instruction in (("resident", "GetResident"), ("lineage", "GetLineage")):
-                candidates[domain] = readable_ids(instruction, domain + "_id", candidates[domain], actor=self.actor)
+                if candidates[domain]:
+                    candidates[domain] = readable_ids(instruction, domain + "_id", candidates[domain], actor=self.actor)
         except Exception:
             LOGGER.warning("Change feed of %s: collaboration permissions unreadable; a snapshot is required",
                            self.actor, exc_info=True)
@@ -350,10 +351,15 @@ class PortalChanges:
             self.snapshot_required = True
 
     def _authorize_resident_events(self) -> None:
+        eligible = self.candidates["resident"].intersection(
+            str(event.get("resident_id") or "") for event in self.resident_events
+        )
+        if not eligible or "resident" not in self.domains:
+            self.visible_resident_events = []
+            return
         try:
             from management_portal.permission_system import readable_ids
-            conversation_ids = readable_ids("GetConversation", "resident_id",
-                                            [event.get("resident_id") for event in self.resident_events], actor=self.actor)
+            conversation_ids = readable_ids("GetConversation", "resident_id", eligible, actor=self.actor)
         except Exception:
             LOGGER.warning("Change feed of %s: Conversation permissions unreadable; a snapshot is required",
                            self.actor, exc_info=True)
@@ -361,9 +367,8 @@ class PortalChanges:
             self.snapshot_required = True
         self.visible_resident_events = [
             event for event in self.resident_events
-            if str(event.get("resident_id") or "") in self.candidates["resident"]
+            if str(event.get("resident_id") or "") in eligible
             and str(event.get("resident_id") or "") in conversation_ids
-            and "resident" in self.domains
         ]
 
     def _authorize_resource_projections(self) -> None:

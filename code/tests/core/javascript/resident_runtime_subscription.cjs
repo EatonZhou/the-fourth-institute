@@ -3,14 +3,41 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const source=fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_runtime_controller.js'),'utf8');
 function projectionFixture() {
   const requests = [], events = {};
-  const window = {addEventListener(name, fn) { events[name] = fn; },
+  const document = new EventTarget();
+  const window = {document, addEventListener(name, fn) { events[name] = fn; },
     PortalResidentService: {projection: ({residentId}) => new Promise(resolve => {
       requests.push({id: residentId, complete: version => resolve({resident_id: residentId, version})});
     })}};
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     '../../../management_portal/static/resident_projection.js'), 'utf8'), {window, console, queueMicrotask, DOMException});
-  return {cache: window.PortalResidentProjection, requests, events};
+  return {cache: window.PortalResidentProjection, requests, events, document};
 }
+test('hidden projections coalesce invalidations and drop removed subscribers and detached results', async () => {
+  const {cache, requests, events, document} = projectionFixture();
+  const changes = [];
+  const visible = value => {
+    document.visibilityState = value ? 'visible' : 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const release = cache.subscribe('member', update => changes.push(update.detail.version));
+  await Promise.resolve();
+  visible(false);
+  events['portal:permissions-changed']();
+  cache.invalidate('member');
+  cache.subscribe('detached', () => assert.fail('removed'))();
+  requests[0].complete(1);
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 1);
+  assert.equal(cache.peek('member'), null);
+  visible(true);
+  await Promise.resolve();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].id, 'member');
+  requests[1].complete(2);
+  await new Promise(setImmediate);
+  assert.deepEqual(changes, [2]);
+  release();
+});
 test('projection joins active reads beyond the 32 completed entry budget', async () => {
   const {cache, requests} = projectionFixture();
   const ids = Array.from({length: 80}, (_, i) => 'resident_' + i);

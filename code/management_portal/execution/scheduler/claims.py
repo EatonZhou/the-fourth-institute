@@ -11,7 +11,7 @@ from ..contracts import execution_timestamp
 from .admission import Admission, record_actor_dispatch
 from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .rows import ACCOUNT_CHECK_DEADLINE_SQL, SCHEDULING_REQUEST_SQL, json_object, row_payload
+from .rows import ACCOUNT_CHECK_DEADLINE_SQL, PAYLOAD_FIELDS, SCHEDULING_CHECKPOINT_SQL, SCHEDULING_REQUEST_SQL, json_object, row_payload
 
 
 def _try_binding_claim(connection: Any, binding_id: str) -> bool:
@@ -41,22 +41,22 @@ class Claims:
     def _claim_candidate(
         self, connection: Any, row: Any, request: dict[str, Any], *,
         worker_id: str, token: str, lease_expires_at: Any, now: str,
-    ) -> bool:
+    ) -> Any | None:
         """Take one queued execution unless a concurrent claim took it or its binding."""
         binding = str((request.get("session") or {}).get("binding_id") or "")
         if binding:
             if not _try_binding_claim(connection, binding):
-                return False
+                return None
             # A claim of this binding that committed after the admission read
             # is visible now that the binding is reserved.
             if any(
                 str((active.get("session") or {}).get("binding_id") or "") == binding
                 for _execution_id, active in self.active_requests.scheduling_requests(connection)
             ):
-                return False
+                return None
             if connection.execute("SELECT 1 FROM executions WHERE result_json->>'session_binding'='pending' "
                                   "AND request_json->'session'->>'binding_id'=%s LIMIT 1", (binding,)).fetchone():
-                return False
+                return None
         # A row another claim is taking is skipped instead of waited for.
         return connection.execute(
             f"""
@@ -70,10 +70,10 @@ class Claims:
                   AND (jsonb_typeof(checkpoint_json->'abandoned') = 'object'
                        OR NOT {ACCOUNT_CHECK_DEADLINE_SQL})
                 FOR UPDATE SKIP LOCKED
-            )
+            ) RETURNING {PAYLOAD_FIELDS}, checkpoint_json, result_json
             """,
             (worker_id, token, lease_expires_at, now, str(row["execution_id"])),
-        ).rowcount == 1
+        ).fetchone()
 
     def claim(
         self,
@@ -124,7 +124,8 @@ class Claims:
             )
             candidates = connection.execute(
                 f"""
-                SELECT execution_id, capability, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at, checkpoint_json
+                SELECT execution_id, capability, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at,
+                       {SCHEDULING_CHECKPOINT_SQL} AS checkpoint_json
                 FROM executions
                 WHERE status = 'queued' AND cancel_requested = '0'
                   AND capability = ANY(%s) AND available_at <= %s
@@ -168,12 +169,12 @@ class Claims:
                         dispatch_blocked_keys.add(capacity_key)
                         blocked.add("dispatch_interval")
                         continue
-                if self._claim_candidate(
+                candidate = self._claim_candidate(
                     connection, option, request,
                     worker_id=worker_id, token=token,
                     lease_expires_at=instant(now_epoch + duration), now=now,
-                ):
-                    candidate = option
+                )
+                if candidate is not None:
                     break
             if candidate is None:
                 if wake_times is not None and "dispatch_interval" in blocked:
@@ -215,15 +216,11 @@ class Claims:
                     ],
                 },
             )
-            row = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s',
-                (execution_id,),
-            ).fetchone()
             connection.commit()
         return {
             "claimed": True,
             "claim_token": token,
-            "execution": row_payload(row),
+            "execution": row_payload(candidate),
         }
 
     @staticmethod

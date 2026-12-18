@@ -315,14 +315,14 @@ def quota_codex_registry(tmp_path, monkeypatch):
 
 
 def test_account_details_follows_binding_and_no_session_default(quota_codex_registry, resident_record, monkeypatch):
-    """账号汇总按当前会话绑定或无会话默认账号归属"""
+    """会话路由优先。既无绑定也未选账号时，不计入站点可选的默认账号。"""
     monkeypatch.setattr(execution_client, "health", lambda: {})
     assert backend.get_account_resident_summary("codex_zero", "CASE-A")["total"] == 1
     assert backend.get_account_resident_summary("codex_one", "CASE-A")["total"] == 0
     monkeypatch.setattr(resident_backend, "session_routes_for_bindings", lambda _: {})
     assert backend.get_account_resident_summary("codex_zero", "CASE-A")["total"] == 0
     result = backend.get_account_resident_summary("codex_one", "CASE-A")
-    assert result["total"] == result["without_session"] == 1
+    assert result["total"] == result["without_session"] == 0
 
 
 def test_unbound_account_resolution_is_cached_by_route_selector(
@@ -330,17 +330,22 @@ def test_unbound_account_resolution_is_cached_by_route_selector(
     resident_record,
     monkeypatch,
 ):
-    """未绑定账号解析按路由选择器缓存结果"""
+    """显式选择型 Provider 不自动挑选账号。隐式路由仍按选择器缓存。"""
     accounts = ExecutionService().accounts()["accounts"]
-    resolve = mock.Mock(return_value={
-        "account_id": "codex_one",
-        "backend_route_id": "one",
-    })
+    accounts = [a for a in accounts if a["provider"] != "kimi"]
+    accounts.append({"account_id": "kimi_one", "provider": "kimi", "backend_route_id": "one"})
+    resolve = mock.Mock(return_value={"account_id": "kimi_one", "backend_route_id": "one"})
     monkeypatch.setattr(ExecutionService, "resolve_account", resolve)
     account_for = resident_intake_domain._resident_quota_account_resolver(accounts)
 
-    assert account_for(resident_record, {}) == "codex_one"
-    assert account_for({**resident_record}, {}) == "codex_one"
+    assert account_for(resident_record, {}) == ""
+    assert account_for({**resident_record, "backend_route_id": " "}, {}) == ""
+    assert account_for(resident_record, {"backend_route_id": "one"}) == "codex_one"
+    assert account_for({**resident_record, "backend_route_id": "one"}, {}) == "codex_one"
+    resolve.assert_not_called()
+    implicit = {**resident_record, "backend": "kimi", "backend_route_id": ""}
+    assert account_for(implicit, {}) == "kimi_one"
+    assert account_for(dict(implicit), {}) == "kimi_one"
     resolve.assert_called_once()
 
 
@@ -362,7 +367,7 @@ def test_unbound_provider_without_execution_account_is_not_quota_managed(
     resident_record,
     monkeypatch,
 ):
-    """未绑定路由且解析不到执行账号的 Resident 不参与额度管理，同一 Provider 只解析一次默认账号"""
+    """缺少必选路由的 Resident 不参与额度管理，也不请求默认账号。"""
     accounts = ExecutionService().accounts()["accounts"]
     resolve = mock.Mock(return_value={})
     monkeypatch.setattr(ExecutionService, "resolve_account", resolve)
@@ -374,7 +379,7 @@ def test_unbound_provider_without_execution_account_is_not_quota_managed(
 
     assert account_for(unaccounted, {}) == ""
     assert account_for({**unaccounted}, {}) == ""
-    resolve.assert_called_once()
+    resolve.assert_not_called()
 
 
 def test_provider_api_resident_belongs_to_its_api_execution_account(

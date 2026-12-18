@@ -6,11 +6,12 @@ from typing import Any
 
 from management_common.database.time import decode_times, iso_time
 
-from .data_segments import existing_segment_ids, read_segments
+from .data_segments import read_segments
 from .record_values import in_batches, new_identifier, utc_now
 from .operations import next_position
 from .sequence_storage import page_sql
 from ..chat import position_index as chat_position_index
+from ..conversation_projection import CHAT_SEGMENT
 
 
 # Every Agent has one trace, the one record of what happened.  What a
@@ -186,51 +187,62 @@ def touch_sequence(
 
 def place_operation(connection: Any, sequence_id: str, operation_id: str,
                     position: int, actor_ref: str, *, source_kind: str = "event") -> None:
-    connection.execute("INSERT INTO operation_positions(sequence_key,operation_id,ordinal,source_kind) "
-                       "VALUES (sequence_key_of(%s),%s,%s,%s) ON CONFLICT DO NOTHING",
-                       (sequence_id, operation_id, position, source_kind))
-    chat_position_index.upsert_notices(connection, sequence_id, [operation_id])
+    inserted = connection.execute(
+        "INSERT INTO operation_positions(sequence_key,operation_id,ordinal,source_kind) "
+        "VALUES (sequence_key_of(%s),%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1",
+        (sequence_id, operation_id, position, source_kind),
+    ).fetchone()
+    if not inserted:
+        return
+    if source_kind == "notice":
+        chat_position_index.upsert_notices(connection, sequence_id, [operation_id])
     touch_sequence(connection, sequence_id, actor_ref)
 
 
 def append_locked_sequence_ids(
     connection: Any, sequence_id: str, segment_ids: Iterable[str], actor_ref: str,
 ) -> list[str]:
-    """Append under the sequence row lock, including compound notice replacements."""
+    return list(append_locked_segments(connection, sequence_id, segment_ids, actor_ref))
+
+
+def append_locked_segments(
+    connection: Any, sequence_id: str, segment_ids: Iterable[str], actor_ref: str,
+) -> dict[str, str | None]:
+    """Map new IDs in trace order to their Chat execution (None for non-messages).
+
+    Check existence and membership under the sequence lock, including shared
+    Fork prefixes. A tool or reasoning item needs no Chat or reply writes.
+    """
     requested = list(dict.fromkeys(
         str(value or "").strip()
         for value in segment_ids
         if str(value or "").strip()
     ))
-    if not requested:
-        return []
-    found = existing_segment_ids(connection, requested)
-    missing = [item for item in requested if item not in found]
-    if missing:
-        raise KeyError(missing[0])
-    selected: set[str] = set()
+    additions = {}
     for chunk in in_batches(requested):
-        placeholders = ",".join("%s" for _ in chunk)
-        selected.update(
-            str(row["segment_id"])
-            for row in connection.execute(
-                f"SELECT segment_id FROM sequence_segments "
-                f"WHERE sequence_id = %s AND segment_id IN ({placeholders})",
-                [sequence_id, *chunk],
-            ).fetchall()
-        )
-    additions = [item for item in requested if item not in selected]
+        found = {row["segment_id"]: row for row in connection.execute(
+            f"""SELECT segment.segment_id,CASE WHEN {CHAT_SEGMENT} THEN segment.execution_id END AS chat_execution,
+                       EXISTS (SELECT 1 FROM sequence_member_keys m
+                               WHERE m.segment_key=segment.segment_key AND m.sequence_key=(SELECT sequence_key_of(%s)))
+                           AS present
+                FROM segments segment WHERE segment.segment_id=ANY(%s)""", (sequence_id, chunk),
+        )}
+        for sid in chunk:
+            if not found[sid]["present"]:
+                additions[sid] = found[sid]["chat_execution"]
     if not additions:
-        return []
+        return {}
     base = next_position(connection, sequence_id) - 1
     connection.execute(
         """INSERT INTO sequence_members(block_key, ordinal, segment_key)
            SELECT s.tail_key, %s+i.position, g.segment_key FROM sequences s
            CROSS JOIN unnest(%s::text[]) WITH ORDINALITY i(id,position)
            LEFT JOIN segments g ON g.segment_id=i.id WHERE s.sequence_id=%s""",
-        (base, additions, sequence_id),
+        (base, list(additions), sequence_id),
     )
-    chat_position_index.upsert_segments(connection, sequence_id, additions)
+    messages = [sid for sid, execution in additions.items() if execution is not None]
+    if messages:
+        chat_position_index.upsert_segments(connection, sequence_id, messages)
     touch_sequence(connection, sequence_id, actor_ref)
     return additions
 

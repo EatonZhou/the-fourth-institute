@@ -41,11 +41,14 @@ def project(payload: dict, actor: str) -> dict:
         try:
             if not application.matches(context):
                 continue
-            result.update(application.project(context))
-            result["application_id"] = application.APPLICATION_ID
-            break
+            # Publish the extension only once the complete projection is
+            # serializable. A partial update must not spoil the core view.
+            candidate = {**dashboard, **application.project(context), "application_id": application.APPLICATION_ID}
+            candidate["signature"] = canonical_json_digest(candidate, compact=False, allow_nan=False)
+            return {**payload, "watchboard": candidate}
         except Exception:
-            LOG.exception("Watchboard application projection failed: %s / %s", application.APPLICATION_ID, context.resident_id)
+            LOG.exception("Watchboard application projection failed: %s / %s",
+                          getattr(application, "APPLICATION_ID", "unknown"), context.resident_id)
             result["application_error"] = "工作台应用投影暂不可用"
     result["signature"] = canonical_json_digest(result, compact=False)
     return {**payload, "watchboard": result}

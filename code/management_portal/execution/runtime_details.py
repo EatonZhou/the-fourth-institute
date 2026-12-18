@@ -299,18 +299,35 @@ def last_runtime_details(details: list[dict[str, Any]], limit: int) -> list[dict
     return [detail for detail in details[:-limit] if _keeps_place(detail)] + details[-limit:]
 
 
-def activity_window(previous, incoming, limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
-    """Keep only current cards and the latest details, including pinned running cards."""
-    cards = {}
-    for detail in (*previous, *incoming):
-        identity = str(detail.get("id") or "")
-        if identity.startswith("runtime-update:"):
-            key = (identity, "")
-        else:
-            key = activity_identity({"type": "runtime_activity", "activity": detail,
-                                     "created_at": detail.get("created_at")})
+def card_key(detail):
+    identity = str(detail.get("id") or "")
+    if identity.startswith("runtime-update:"):
+        return identity, ""
+    return activity_identity({"type": "runtime_activity", "activity": detail,
+                              "created_at": detail.get("created_at")}) or ("", "")
+
+
+def merge_cards(previous, incoming, limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
+    """Merge ordered (key, position, pinned, detail) cards. Existing bodies may stay in storage."""
+    cards = {card[0]: card for card in previous}
+    last = previous[-1][1] if previous else 0
+    for detail in incoming:
+        key = card_key(detail)
         if detail.get("kind") == "subagent":
-            cards.pop(key, None)
-        if key not in cards or identity.startswith("runtime-update:"):
-            cards[key] = detail
-    return last_runtime_details(list(cards.values()), limit)
+            # A progress event moves the agent to the tail. Reuse the tail slot on a replay.
+            if cards and next(reversed(cards)) != key:
+                cards.pop(key, None)
+        elif key in cards and not str(detail.get("id") or "").startswith("runtime-update:"):
+            continue
+        if key not in cards:
+            last += 1
+        position = cards[key][1] if key in cards else last
+        cards[key] = key, position, _keeps_place(detail), detail
+    ordered = list(cards.values())
+    return [card for card in ordered[:-limit] if card[2]] + ordered[-limit:]
+
+
+def activity_window(previous, incoming, limit=DEFAULT_RUNTIME_DETAIL_LIMIT):
+    """Project the same window in memory for event replay."""
+    cards = [(card_key(d), i, _keeps_place(d), d) for i, d in enumerate(previous)]
+    return [card[3] for card in merge_cards(cards, incoming, limit)]

@@ -11,11 +11,16 @@ from .group_support import clean, digest, safe_snapshot
 from .telegram_client import TelegramClient, verify
 
 
-def bridge_member(room):
-    """Only explicitly authorized local bindings contribute a room principal."""
+def bridge_members(rooms):
+    """Project the requested rooms from one current, authorized binding snapshot."""
     data = config.snapshot().get('groups', {})
-    return [policy['bridge'] for key, policy in data.get('policies', {}).items()
-            if data.get('chatrooms', {}).get(key) == room and policy.get('authorized')]
+    bindings = data.get('chatrooms', {})
+    members = {}
+    for key, policy in data.get('policies', {}).items():
+        room = bindings.get(key)
+        if room in rooms and policy.get('authorized'):
+            members.setdefault(room, []).append(policy['bridge'])
+    return members
 
 
 def options(actor):

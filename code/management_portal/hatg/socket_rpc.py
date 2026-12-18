@@ -127,7 +127,10 @@ def _open(owner: str, payload: dict[str, Any], timeout: float, context: Instruct
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError("Instruction deadline expired before send")
+                raise InstructionError(
+                    "instruction.owner_unavailable", f"向 {owner} 发送指令前等待超时",
+                    details={"owner": owner}, retryable=True, commit_state="not_committed",
+                )
             connection.settimeout(remaining)
         sending = True
         connection.sendall(encoded)
@@ -163,19 +166,23 @@ def _unavailable(owner: str, message: str) -> InstructionError:
     )
 
 
-def _decode(owner: str, raw: bytes, request_id: str) -> dict[str, Any]:
+def _decode(owner: str, raw: bytes | bytearray, request_id: str) -> dict[str, Any]:
     if not raw:
         raise _unavailable(owner, f"{owner} 关闭了连接，没有返回结果")
     try:
         response = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         # EOF may split a UTF-8 character after the owner has committed.
         # Unreadable reply bytes say nothing about the instruction's arguments.
         raise _unavailable(owner, f"{owner} 返回了无法解析的结果") from exc
     if not isinstance(response, dict) or response.get("id") != request_id:
         raise _unavailable(owner, f"{owner} 返回了不匹配的响应")
-    if not response.get("ok"):
-        error = response.get("error") if isinstance(response.get("error"), dict) else {}
+    if not isinstance(response.get("ok"), bool):
+        raise _unavailable(owner, f"{owner} 返回的响应状态无效")
+    if not response["ok"]:
+        error = response.get("error")
+        if not isinstance(error, dict) or not error.get("code"):
+            raise _unavailable(owner, f"{owner} 返回的错误格式无效")
         raise InstructionError(
             str(error.get("code") or "instruction.failed"),
             str(error.get("message") or "指令执行失败"),
@@ -184,6 +191,26 @@ def _decode(owner: str, raw: bytes, request_id: str) -> dict[str, Any]:
             commit_state=str(error.get("commit_state") or "unknown"),
         )
     return response
+
+
+def _read_before(connection: socket.socket, deadline: float) -> bytearray:
+    """Keep one total budget. Scan only the new bytes on each receive."""
+    chunks = bytearray()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Instruction response deadline expired")
+        connection.settimeout(remaining)
+        part = connection.recv(65536)
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Instruction response deadline expired")
+        if not part:
+            return chunks
+        end = part.find(b"\n")
+        if end >= 0:
+            chunks.extend(part[:end])
+            return chunks
+        chunks.extend(part)
 
 
 def _forbid_blind_retry(call: InstructionCall, error: InstructionError) -> None:
@@ -233,22 +260,7 @@ def call_remote(
         connection, stream = _open(owner, payload, budget, context, deadline=deadline, read_only=read_only)
         try:
             try:
-                if deadline is None:
-                    raw = stream.readline()
-                else:
-                    chunks = bytearray()
-                    while b'\n' not in chunks:
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            raise TimeoutError('Instruction response deadline expired')
-                        connection.settimeout(remaining)
-                        part = connection.recv(65536)
-                        if not part:
-                            break
-                        chunks.extend(part)
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError('Instruction response deadline expired')
-                    raw = bytes(chunks).split(b'\n', 1)[0]
+                raw = stream.readline() if deadline is None else _read_before(connection, deadline)
             except (OSError, TimeoutError) as exc:
                 raise _unavailable(owner, f"等待 {owner} 返回结果超时或连接中断") from exc
             response = _decode(owner, raw, request_id)
@@ -256,9 +268,15 @@ def call_remote(
             stream.close()
             connection.close()
         result = response.get("result")
-        if not isinstance(result, dict):
+        # A replay can return the original ID. A partial or unrelated
+        # receipt must never replace the ID reserved for a lost reply.
+        if (not isinstance(result, dict) or result.get("instruction") != call.instruction
+                or not isinstance(result.get("instruction_id"), str) or not result["instruction_id"]
+                or result.get("status") not in ("committed", "failed")
+                or (result["status"] == "committed" and "result" not in result)
+                or (result["status"] == "failed" and not isinstance(result.get("error"), dict))):
             raise _unavailable(owner, f"{owner} 返回的结果格式无效")
-        return InstructionResult.from_payload(result)
+        return InstructionResult.from_owned_payload(result)
     except InstructionError as exc:
         if read_only and exc.code == "instruction.owner_unavailable":
             exc.commit_state = "not_committed"

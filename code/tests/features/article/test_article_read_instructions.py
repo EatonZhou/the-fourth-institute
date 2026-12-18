@@ -242,3 +242,24 @@ def test_cursor_errors_and_owner_missing(article):
     missing = 'article_000000000000'
     result = call('SearchArticleFiles', article_id=missing, query='Needle')
     assert result.error['code'] == 'instruction.not_found'
+
+
+def test_catalog_follows_visible_pages_before_inspecting_pdf_metadata(monkeypatch):
+    from management_portal.features.article import read_views
+
+    visible = ["article_aaaaaaaaaaaa", "article_bbbbbbbbbbbb"]
+    seen = []
+
+    def query(*, resource_types, actor, limit, offset):
+        assert resource_types == ["article"] and actor == "viewer"
+        return {"total": 2, "resources": [{"resource_id": visible[offset]}]}
+
+    def pdf(identifier):
+        seen.append(identifier)
+        raise FileNotFoundError
+
+    monkeypatch.setattr(registry, "load_article_records",
+                        lambda: [{"id": key} for key in [*visible, "article_cccccccccccc"]])
+    monkeypatch.setattr(build_results, "compiled_article_pdf", pdf)
+    result = read_views.list_articles("viewer", resource_service=SimpleNamespace(query=query))
+    assert seen == [item["id"] for item in result["articles"]] == visible

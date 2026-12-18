@@ -134,3 +134,57 @@ def test_signed_in_accounts_and_residents_read_resources_contracts(subtests, iso
         private_information = {'resource_id': INFORMATION_ID, 'attributes': {}}
         policy.authorize_read(private_information, actor=RESIDENT_ID)
         policy.authorize_read({'resource_id': LINEAGE_ID, 'attributes': {}}, actor=RESIDENT_ID)
+
+
+def test_token_operations_do_not_load_other_private_records(isolated_portal_case, monkeypatch):
+    import hashlib
+    import secrets
+
+    from management_portal.permission_system.access import identity_store
+    from management_portal.permission_system.access.portal_access_control import PortalAccessStore, PortalCredentialStore
+    from management_portal.permission_system.access.user_enrollment import UserEnrollment
+
+    identity_store.install()
+    access = PortalAccessStore()
+    enrollment = UserEnrollment(access, PortalCredentialStore())
+    access.upsert_user("reader", actor="portal")
+    access.upsert_user("other", actor="portal")
+    token = "dbu_" + secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    read = identity_store.read_rows
+
+    def bounded(conn, table, *args, **kwargs):
+        assert table not in {"user_invitations", "user_access_tokens"}
+        return read(conn, table, *args, **kwargs)
+
+    monkeypatch.setattr(identity_store, "read_rows", bounded)
+    credential = enrollment.create_token("reader", digest)
+    assert enrollment.authenticate(token) == "reader"
+    with pytest.raises(ValueError):
+        enrollment.create_token("other", digest)
+    with pytest.raises(KeyError):
+        enrollment.revoke_token("other", credential["credential_id"])
+    assert enrollment.list_tokens("other") == []
+    assert "secret_sha256" not in enrollment.list_tokens("reader")[0]
+    with pytest.raises(RuntimeError, match="rollback"):
+        with access.state.transaction():
+            assert identity_store.revoke_user_tokens("reader") == 1
+            assert enrollment.authenticate(token) == ""
+            raise RuntimeError("rollback")
+    assert enrollment.authenticate(token) == "reader"
+    revoked = enrollment.revoke_token("reader", credential["credential_id"])
+    assert revoked["status"] == "revoked" and "secret_sha256" not in revoked
+    assert enrollment.revoke_token("reader", credential["credential_id"]) == revoked
+    assert enrollment.authenticate(token) == ""
+
+
+def test_same_revision_in_reset_store_does_not_reuse_account_or_session(isolated_portal_case):
+    from management_portal.permission_system.access.portal_access_control import PortalAccessStore
+
+    reader = PortalAccessStore()
+    for status in ("active", "disabled"):
+        with isolated_portal_case():
+            writer = PortalAccessStore()
+            writer.upsert_user("reader", actor="portal", status=status)
+            assert reader.user("reader")["status"] == status
+            assert (reader.active_session_version("reader") is not None) == (status == "active")

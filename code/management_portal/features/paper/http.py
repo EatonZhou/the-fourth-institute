@@ -2,7 +2,7 @@
 
 import logging
 import re
-from .page_access import authorize_write, payload_project_ids
+from .page_access import authorize_write, payload_project_ids, require_resource, require_update
 from management_portal.features.paper.http_reader import production_routes as reader_routes
 from urllib.parse import parse_qs
 
@@ -175,11 +175,8 @@ class PaperHttp:
     def review_status(self, request, qs, actor):
         job_id = self._param(qs, "job_id")
         paper_id = self._param(qs, "paper_id")
-        if job_id and not paper_id:
-            paper_id = paper_reviews.review_job_paper_id(job_id)
-        if paper_id or job_id:
-            self.require_resource(paper_id, actor)
-        return self.respond(request, 200, paper_reviews.get_review_status(actor=actor, job_id=job_id, paper_id=paper_id))
+        return self.respond(request, 200, paper_reviews.get_review_status(
+            actor=actor, job_id=job_id, paper_id=paper_id, require_resource=self.require_resource))
 
     def reviews(self, request, qs, actor):
         paper_id = self._param(qs, "paper_id")
@@ -226,6 +223,7 @@ class PaperHttp:
         return self.respond(request, 200, result)
 
     def delete(self, request, payload, auth, actor):
+        require_update(actor, str(payload.get("paper_id") or "").strip())
         result = paper_resources.delete_paper(payload, actor)
         self.notify_index(resource_id=str(result.get("paper_id") or ""), resource_type="paper", kind="deleted")
         return self.respond(request, 200, result)
@@ -262,7 +260,7 @@ def routes(portal):
         read_multipart=lambda request, **kwargs: http_request_body._read_request_multipart(request, **kwargs),
         multipart_limit=lambda size: http_request_body._multipart_body_limit(size),
         body_too_large=http_request_body.RequestBodyTooLarge,
-        require_resource=lambda *args: web_resources._require_resource(*args),
+        require_resource=require_resource,
         require_active_actor=lambda *args: web_accounts._require_active_actor(*args),
         project_ids=payload_project_ids,
         notify_index=lambda **kwargs: web_resources._notify_resource_index(**kwargs),
@@ -345,7 +343,7 @@ def routes(portal):
         ("POST", "papers/delete-pdf", post(http.delete_pdf)),
         ("POST", "reviews/create", backend(paper_reviews, "create_review")),
         ("POST", "reviews/start", backend(paper_reviews, "start_review")),
-        ("POST", "reviews/delete", backend(paper_reviews, "delete_review")),
+        ("POST", "reviews/delete", backend(paper_reviews, "delete_review_from_page")),
         ("POST", "exp/create", backend(paper_reading_jobs, "create_exp")),
         ("POST", "exp/start", backend(paper_reading_jobs, "start_exp")),
         ("POST", "exp/adopt", backend(paper_exp_adoption, "adopt_exp")),

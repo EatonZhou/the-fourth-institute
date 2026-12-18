@@ -32,7 +32,7 @@ def test_activity_is_bounded_and_transactional():
         from management_portal.execution.scheduler.activity import store_activity
         store_activity(connection, projection.project_events([_record(99)], EXECUTION_ID))
         connection.rollback()
-        row = connection.execute("SELECT jsonb_array_length(details) AS n FROM execution_activity "
+        row = connection.execute("SELECT count(*) AS n FROM execution_activity_cards "
                                  "WHERE execution_id=%s", (EXECUTION_ID,)).fetchone()
         assert row["n"] == 14
     snapshot = projection.ExecutionActivityProjection(EXECUTION_ID).read()
@@ -86,3 +86,35 @@ def test_a_running_subagent_is_one_live_activity_until_its_card_is_a_message():
     # A reader that starts over sees the same.
     fresh = projection.execution_projection_from_execution(EXECUTION_ID, runtime_limit=3)
     assert [(detail["kind"], detail["status"]) for detail in fresh["runtime_details"] if detail["kind"] == "subagent"] == [("subagent", "completed")]
+
+
+def test_projection_only_changes_affected_cards():
+    """A running plan stays pinned, retries do not rewrite it and completion evicts it."""
+    from management_portal.execution.scheduler.activity import store_activity
+
+    start_execution()
+    plan = {"id": "runtime-update:plan", "kind": "plan", "status": "running", "native_plan": {}}
+
+    def put(*cards):
+        with portal_database(schema="execution_runtime").connect() as connection:
+            changed = store_activity(connection, dict(execution_id=EXECUTION_ID, outputs=[], runtime_details=cards))
+            connection.commit()
+            return changed
+
+    def versions():
+        with portal_database(schema="execution_runtime").connect() as connection:
+            rows = connection.execute(
+                "SELECT detail->>'id' AS id, xmin::text AS version FROM execution_activity_cards "
+                "WHERE execution_id=%s ORDER BY position", (EXECUTION_ID,),
+            ).fetchall()
+        return {row["id"]: row["version"] for row in rows}
+
+    assert put(plan)
+    initial = versions()
+    assert not put(plan)
+    assert put(*[_record(i, kind="tool")["activity"] for i in range(20)])
+    current = versions()
+    assert list(current) == [plan["id"], *(f"activity-{i}" for i in range(6, 20))]
+    assert current.pop(plan["id"]) == initial[plan["id"]]
+    assert put({**plan, "status": "completed"})
+    assert versions() == current

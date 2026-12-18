@@ -258,8 +258,12 @@ def place_new_components(
     second instance of a definition never lands on the first.
     """
     request = request or {}
-    _place_components(previous, lineage, request)
-    _place_instances(previous, lineage, request)
+    # Placement changes coordinates only. Both passes can share the two
+    # membership sets even when a nested block has just become visible.
+    previous_owned = _owned_ids(previous or {})
+    owned = _owned_ids(lineage)
+    _place_components(previous, lineage, request, previous_owned, owned)
+    _place_instances(previous, lineage, request, previous_owned, owned)
     # An authored batch carries exact relative geometry. It may position only
     # objects created by this commit, never move an existing external object.
     old_ids = {row['id'] for row in (previous or {}).get('program', {}).get('components', [])}
@@ -269,11 +273,13 @@ def place_new_components(
             row.update({axis: round(_number(authored[row['id']][axis]), 2) for axis in ('x', 'y')})
 
 
-def _place_instances(previous: dict[str, Any] | None, lineage: dict[str, Any], request: dict[str, Any]) -> None:
-    program = lineage.get("program") or {}
+def _place_instances(
+    previous: dict[str, Any] | None, lineage: dict[str, Any], request: dict[str, Any],
+    previous_owned: set[str], owned: set[str],
+) -> None:
     instances = lineage.get("function_blocks") or []
-    old_ids = {item["id"] for item in (previous or {}).get("function_blocks", []) if item["id"] not in _owned_ids(previous or {})}
-    pending = [item for item in instances if item["id"] not in old_ids and item["id"] not in _owned_ids(lineage)]
+    old_ids = {item["id"] for item in (previous or {}).get("function_blocks", []) if _on_canvas(item, previous_owned)}
+    pending = [item for item in instances if item["id"] not in old_ids and _on_canvas(item, owned)]
     if not pending:
         return
     pending_ids = {item["id"] for item in pending}
@@ -296,15 +302,16 @@ def _place_instances(previous: dict[str, Any] | None, lineage: dict[str, Any], r
         occupied["function_blocks"].append(instance)
 
 
-def _place_components(previous: dict[str, Any] | None, lineage: dict[str, Any], request: dict[str, Any]) -> None:
+def _place_components(
+    previous: dict[str, Any] | None, lineage: dict[str, Any], request: dict[str, Any],
+    previous_owned: set[str], owned: set[str],
+) -> None:
     program = lineage.get("program") or {}
     previous_program = (previous or {}).get("program") or {}
-    previous_instances = _owned_ids(previous or {})
-    old_ids = {item["id"] for item in previous_program.get("components", []) if _on_canvas(item, previous_instances)}
-    instance_ids = _owned_ids(lineage)
+    old_ids = {item["id"] for item in previous_program.get("components", []) if _on_canvas(item, previous_owned)}
     pending = [
         item for item in program.get("components", [])
-        if item["id"] not in old_ids and _on_canvas(item, instance_ids)
+        if item["id"] not in old_ids and _on_canvas(item, owned)
     ]
     if not pending:
         return

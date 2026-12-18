@@ -310,7 +310,7 @@ class ExecutionQueue:
             if str(row["status"]) not in TERMINAL_STATUSES:
                 connection.rollback()
                 raise RuntimeError("only terminal executions can be acknowledged")
-            connection.execute("DELETE FROM execution_activity WHERE execution_id=%s", (execution_id,))
+            connection.execute("DELETE FROM execution_activity_cards WHERE execution_id=%s", (execution_id,))
             connection.execute("DELETE FROM execution_pending_outputs WHERE execution_id=%s", (execution_id,))
             acknowledged_at = (iso_time(row["acknowledged_at"]) or "") or execution_timestamp()
             connection.execute(

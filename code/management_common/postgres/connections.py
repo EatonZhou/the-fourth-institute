@@ -10,6 +10,7 @@ from psycopg_pool import ConnectionPool
 from psycopg_pool.pool import ReturnConnection
 
 from .admission import permit, read_capacity_error, read_checkout, wait_for_read
+from .commit_observation import needs_commit_evidence, transaction_exit
 
 
 def _release_failed_attempt(error):
@@ -30,13 +31,44 @@ class PhysicalConnection(psycopg.Connection):
     def domain_read_only(self):
         # PostgreSQL reports this setting to libpq, including changes made
         # inside functions. Never infer it from a cached profile or SQL text.
-        return self.info.parameter_status("default_transaction_read_only") == "on"
+        return self.pgconn.parameter_status(b"default_transaction_read_only") == b"on"
 
-    def transaction(self, *args, **kwargs):
-        tx = super().transaction(*args, **kwargs)
-        if self._portal_local_schema is None:
-            return tx
-        return self._schema_savepoint(tx)
+    @property
+    def can_pipeline_statement(self):
+        # A plain BEGIN is equivalent to the driver's BEGIN only when the
+        # caller has not selected any other transaction characteristics.
+        return (self.cursor_factory is DomainCursor and psycopg.Pipeline.is_supported()
+                and not self.pgconn.pipeline_status and self.isolation_level is None
+                and self.read_only is None and self.deferrable is None)
+
+    def commit(self):
+        # Explicit commit and the pool's implicit commit both come through
+        # here. No probe at checkout return after an already closed boundary.
+        if self.pgconn.transaction_status == psycopg.pq.TransactionStatus.INTRANS and needs_commit_evidence():
+            with transaction_exit(self, self._commit_on_exit()):
+                pass
+        else:
+            super().commit()
+
+    @contextmanager
+    def _commit_on_exit(self):
+        yield
+        super().commit()
+
+    @contextmanager
+    def transaction(self, savepoint_name=None, force_rollback=False):
+        tx = super().transaction(savepoint_name, force_rollback)
+        if self._portal_local_schema is not None:
+            tx = self._schema_savepoint(tx)
+        # Check at entry, not when the context manager is constructed. Only
+        # the outer transaction commits. A savepoint may still roll back.
+        # Dedicated LISTEN and advisory-lock sessions are outside the pool.
+        if (not force_rollback and not self.read_only and needs_commit_evidence()
+                and getattr(self, "_pool", None) is not None
+                and self.pgconn.transaction_status == psycopg.pq.TransactionStatus.IDLE):
+            tx = transaction_exit(self, tx)
+        with tx as block:
+            yield block
 
     @contextmanager
     def _schema_savepoint(self, tx):
@@ -93,6 +125,11 @@ class DomainCursor(psycopg.Cursor):
     def execute(self, query, *args, **kwargs):
         self._check_settings(query)
         result = super().execute(query, *args, **kwargs)
+        self.check_status(query)
+        return result
+
+    def check_status(self, query):
+        """Pipelined autocommit results become available at Sync."""
         status = self.pgresult.command_status if self.pgresult is not None else None
         if status in (b"SET", b"RESET", b"DISCARD ALL"):
             # SET LOCAL and SET TRANSACTION expire at the transaction boundary.
@@ -107,7 +144,6 @@ class DomainCursor(psycopg.Cursor):
             or not isinstance(query, str) or ";" in query or "set_config" in query.lower()
         ):
             self.connection._portal_local_schema = ""
-        return result
 
     def executemany(self, query, *args, **kwargs):
         self._check_settings(query)

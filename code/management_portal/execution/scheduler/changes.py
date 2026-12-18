@@ -361,12 +361,11 @@ class SchedulerChanges:
             pending.append(event)
         return dict(event)
 
-    def events(self, connection: Any, execution_id: str, *, after_sequence: int = 0) -> list[dict[str, Any]]:
+    def events(self, execution_id: str, *, started: Any, after_sequence: int = 0) -> list[dict[str, Any]]:
         cursor = max(0, int(after_sequence))
         items = {int(item["sequence"]): dict(item) for item in self.transient_events(execution_id)}
-        row = connection.execute("SELECT started FROM executions WHERE execution_id=%s AND started IS NOT NULL", (execution_id,)).fetchone()
-        if row:
-            event = json_object(row["started"])
+        if started:
+            event = json_object(started)
             items[int(event["sequence"])] = event
         return [items[key] for key in sorted(items) if key > cursor]
 

@@ -39,6 +39,7 @@ def test_paper_translation_without_article(translate, tmp_path, monkeypatch):
     reader = reader_service.ReaderService(locate=lambda _: (tmp_path, pdf),
                                           authorize=lambda *_: None, deleted=lambda _: False)
     document = reader.open("alice", "paper_fixture")["document"]
+    monkeypatch.setattr(reader.annotations, "read", Mock(side_effect=AssertionError("translation loaded annotations")))
     monkeypatch.setattr(reader_service, "production_service", lambda: reader)
     monkeypatch.setattr(registry, "FEATURES", tuple(f for f in registry.FEATURES if f.key != "article"))
     registry.contributions.cache_clear()
@@ -49,6 +50,10 @@ def test_paper_translation_without_article(translate, tmp_path, monkeypatch):
         translated = submit("paper", document)
         assert translated.status_code == 200, translated.text
         assert translated.json()["result"]["status"] == "succeeded" and google.calls == 1
+        pdf.write_bytes(b"%PDF-new version")
+        assert submit("changed", document).status_code == 409
+        assert google.calls == 1
+        reader.annotations.read.assert_not_called()
     finally:
         registry.contributions.cache_clear()
 

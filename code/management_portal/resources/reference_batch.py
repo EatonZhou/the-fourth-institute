@@ -83,6 +83,7 @@ def resolve(service, addresses, actor):
     grouped = {}
     lineages = {}
     workspaces = {}
+    todos = {}
     for address in unique:
         try:
             parsed = service.parse_address(address)
@@ -91,6 +92,8 @@ def resolve(service, addresses, actor):
                 lineages[address] = parsed
             if parsed.resource_type == "workspace" and not parsed.suffix:
                 workspaces[address] = parsed.root_id
+            if parsed.resource_type == "mailbox_todo" and not parsed.suffix:
+                todos[address] = parsed.root_id
             if parsed.resource_type in KINDS and not parsed.suffix:
                 grouped.setdefault(parsed.resource_type, set()).add(parsed.root_id)
         except ValueError:
@@ -105,6 +108,15 @@ def resolve(service, addresses, actor):
                 logging.getLogger(__name__).warning("resolve failed (%s)", type(error).__name__)
                 # Keep ordinary per-item permission checks if bulk evaluation is unavailable.
             else:
+                if len(todos) > 1:
+                    from .providers.mailbox_todo import reference_roots as todo_roots
+
+                    try:
+                        with todo_roots(service, set(todos.values()), actor):
+                            reads.update({address: read(address) for address in todos})
+                    except Exception as error:
+                        # The single reader still enforces both permission layers.
+                        logging.getLogger(__name__).warning("Todo batch failed (%s)", type(error).__name__)
                 workspace_ids = set(workspaces.values())
                 if len(workspace_ids) > 1:
                     from .providers.workspace import reference_roots

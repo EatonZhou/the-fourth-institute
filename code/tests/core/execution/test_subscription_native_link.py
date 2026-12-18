@@ -140,6 +140,33 @@ def test_auxiliary_identity_conflict_preserves_first_record_without_aborting(mon
     assert links(store, request.execution_id) == [fact]
 
 
+@pytest.mark.parametrize("method", ["bind_execution_provider_session", "record_input_acceptance"])
+def test_acceptance_is_cached_only_after_commit(monkeypatch, method):
+    store, projector, request, _ = setup(monkeypatch, mode="persistent")
+    attempts = []
+    original = getattr(store, method)
+
+    def retry(*args, **kwargs):
+        attempts.append(args)
+        if len(attempts) == 1:
+            raise RuntimeError("transient failure")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(store, method, retry)
+    details = {"backend_session_id": "session", "backend_route_id": "selected", "turn_id": "first"}
+    with pytest.raises(RuntimeError, match="transient failure"):
+        projector.observe_runtime_event(request.execution_id, "provider_input_bound", details)
+    for _ in range(5):
+        projector.observe_runtime_event(request.execution_id, "provider_input_bound", details)
+    assert len(attempts) == 2
+    execution = store.execution(request.execution_id)
+    assert execution["provider_session_ref"] and execution["provider_turn_id"] == "first"
+    projector.observe(provider="codex", backend_route_id="selected", backend_session_id="other-session",
+                      execution_id=request.execution_id, event={"method": "turn/started",
+                      "params": {"turn": {"id": "successor"}}})
+    assert store.execution(request.execution_id) == execution
+
+
 def test_single_accepted_turn_survives_replay_and_rejects_successor(monkeypatch):
     store, projector, request, calls = setup(monkeypatch, mode='persistent')
     details = {'provider':'codex', 'backend_session_id':'same-session', 'backend_route_id':'selected'}

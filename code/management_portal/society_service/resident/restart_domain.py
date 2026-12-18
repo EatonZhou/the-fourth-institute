@@ -108,7 +108,9 @@ def _session_restart_source(record: dict[str, Any], binding: Mapping[str, Any]) 
     else:
         # An empty native route is a valid configured default (e.g. Kimi).
         # Reading the source of a config-only switch must not reselect by quota.
-        account = str(binding.get("backend_route_id") or "") if has_session else str(record["backend_route_id"] or "") if "backend_route_id" in record else str(resident_backend.execution_account(record, binding).get("backend_route_id") or "")
+        # Storage omits null fields. The first explicit selection must work
+        # even when no source account has ever been configured.
+        account = str((binding if has_session else record).get("backend_route_id") or "").strip()
     return {
         "provider": provider, "account_id": account,
         "has_session": has_session,

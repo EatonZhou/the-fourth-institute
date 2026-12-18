@@ -18,7 +18,7 @@ FEATURE = {
         },
     },
     'contributions': {
-        'chatroom.bridge_members': 'management_portal.features.telepus.group_setup:bridge_member',
+        'chatroom.bridge_members': 'management_portal.features.telepus.group_setup:bridge_members',
         'chatroom.external_source': 'management_portal.features.telepus.telegram_room:external_source',
         'chatroom.human_post': 'management_portal.features.telepus.telegram_room:on_post',
         'state.declarations': 'management_portal.features.telepus.declaration:STATE',

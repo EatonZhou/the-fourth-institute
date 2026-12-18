@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
-from management_common.site.config import read_site_config
 
 import argparse
 import base64
@@ -321,7 +320,15 @@ class PortalRouterHandler(BaseHTTPRequestHandler):
         """Whether the client closed its connection (a refresh, a closed tab)."""
 
         try:
-            readable, _, _ = select.select([self.connection], [], [], 0)
+            if hasattr(select, "poll"):
+                poll = select.poll()
+                closed = select.POLLHUP | select.POLLERR | select.POLLNVAL | getattr(select, "POLLRDHUP", 0)
+                poll.register(self.connection, select.POLLIN | closed)
+                readable = poll.poll(0)
+                if readable and readable[0][1] & closed:
+                    return True
+            else:
+                readable, _, _ = select.select([self.connection], [], [], 0)
             return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
         except OSError:
             return True
@@ -352,6 +359,8 @@ class PortalRouterHandler(BaseHTTPRequestHandler):
             if self._client_gone():
                 return None
             time.sleep(min(next(delays), remaining))
+            if self._client_gone():
+                return None
 
     def _content_length(self) -> int:
         values = self.headers.get_all("Content-Length", [])
@@ -391,6 +400,7 @@ class PortalRouterHandler(BaseHTTPRequestHandler):
         if connection is None:
             self.close_connection = True
             return
+        responding = False
         try:
             connection.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
             forwarded_for, forwarded_proto = _forwarded_metadata(
@@ -418,6 +428,7 @@ class PortalRouterHandler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
             response = connection.getresponse()
+            responding = True
             self.send_response(response.status, response.reason)
             for key, value in response.getheaders():
                 lower = key.lower()
@@ -435,10 +446,14 @@ class PortalRouterHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
         except Exception as exc:
-            if not self.wfile.closed:
+            # An upstream reset before response headers needs one gateway
+            # error. After headers, a second HTTP response would corrupt
+            # the download or event stream. Never resend the request.
+            if responding:
+                if not isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+                    self.log_error("Portal backend response interrupted: %s", exc)
+            elif not self.wfile.closed:
                 try:
                     self.log_error("Portal backend unavailable: %s", exc)
                     self._json(502, _public_backend_error())

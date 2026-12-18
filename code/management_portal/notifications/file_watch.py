@@ -84,15 +84,10 @@ class RecursiveFileChangeWatcher:
 
     def stop(self) -> None:
         self._stopped.set()
-        with self._lock:
-            fd = self._fd
-            self._fd = -1
-        if fd >= 0:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        self._thread.join(timeout=6)
+        # The reader owns the descriptor until its final read. Closing it
+        # here could let another thread reuse the number while poll returns.
+        if self._thread.ident is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout=6)
 
     def status(self) -> dict[str, object]:
         with self._lock:
@@ -153,6 +148,9 @@ class RecursiveFileChangeWatcher:
             if watch < 0:
                 error_number = ctypes.get_errno()
                 raise OSError(error_number, os.strerror(error_number), str(resolved))
+            previous = self._paths_by_watch.get(watch)
+            if previous is not None:
+                self._watch_by_path.pop(previous, None)
             self._paths_by_watch[watch] = resolved
             self._watch_by_path[resolved] = watch
 
@@ -161,6 +159,8 @@ class RecursiveFileChangeWatcher:
         try:
             descendants = root.rglob("*")
             for path in descendants:
+                if self._stopped.is_set():
+                    return
                 if (
                     path.is_dir()
                     and not path.name.startswith(".")
@@ -201,6 +201,8 @@ class RecursiveFileChangeWatcher:
                     sorted(self._configured_directories, key=self._installation_priority)
                 )
             for directory in directories:
+                if self._stopped.is_set():
+                    return
                 try:
                     if self.recursive:
                         self._add_tree(directory, add_watch)
@@ -208,24 +210,38 @@ class RecursiveFileChangeWatcher:
                         self._add_directory(directory, add_watch)
                 except OSError as exc:
                     self._set_error(exc)
+            # Linux inotify descriptors can be above select's FD_SETSIZE.
+            poll = select.poll()
+            poll.register(fd, select.POLLIN)
             with self._lock:
                 self._ready = True
-
+            needs_refresh = False
             while not self._stopped.is_set():
-                try:
-                    readable, _writable, _errors = select.select([fd], [], [], 1.0)
-                except (OSError, ValueError):
+                if needs_refresh:
+                    # Recover a failed callback just like a lost event. The
+                    # Watchboard consumer may temporarily lack its database.
+                    try:
+                        self.on_overflow()
+                    except Exception as exc:
+                        self._set_error(exc)
+                        self._stopped.wait(1)
+                        continue
+                    needs_refresh = False
                     if self._stopped.is_set():
                         break
-                    raise
+                readable = poll.poll(500)
+                if self._stopped.is_set():
+                    break
                 if not readable:
                     continue
+                if not readable[0][1] & select.POLLIN:
+                    raise OSError("inotify descriptor closed")
                 try:
                     payload = os.read(fd, 256 * 1024)
                 except BlockingIOError:
                     continue
                 offset = 0
-                while offset + self._EVENT.size <= len(payload):
+                while offset + self._EVENT.size <= len(payload) and not self._stopped.is_set():
                     watch, mask, _cookie, name_length = self._EVENT.unpack_from(
                         payload,
                         offset,
@@ -234,7 +250,7 @@ class RecursiveFileChangeWatcher:
                     raw_name = payload[offset : offset + name_length]
                     offset += name_length
                     if mask & self._IN_Q_OVERFLOW:
-                        self.on_overflow()
+                        needs_refresh = True
                         continue
                     with self._lock:
                         directory = self._paths_by_watch.get(watch)
@@ -245,25 +261,25 @@ class RecursiveFileChangeWatcher:
                         if raw_name
                         else ""
                     )
-                    path = (
-                        (directory / name).resolve(strict=False)
-                        if name
-                        else directory
-                    )
+                    # The event belongs to this directory entry even when
+                    # the entry is a broken link or a symlink cycle.
+                    path = directory / name if name else directory
                     if mask & self._IN_IGNORED:
                         with self._lock:
                             removed = self._paths_by_watch.pop(watch, None)
                             if removed is not None and self._watch_by_path.get(removed) == watch:
                                 self._watch_by_path.pop(removed, None)
                         continue
-                    if mask & self._IN_ISDIR and mask & (
-                        self._IN_CREATE | self._IN_MOVED_TO
-                    ):
-                        if self.track_new_directories:
+                    try:
+                        if (self.track_new_directories and mask & self._IN_ISDIR
+                                and mask & (self._IN_CREATE | self._IN_MOVED_TO)):
                             self._add_tree(path, add_watch)
-                    with self._lock:
-                        self._last_event_at = utc_now_iso()
-                    self.on_change(str(path))
+                        with self._lock:
+                            self._last_event_at = utc_now_iso()
+                        self.on_change(str(path))
+                    except Exception as exc:
+                        self._set_error(exc)
+                        needs_refresh = True
         except ScanCancelled:
             return
         except Exception as exc:

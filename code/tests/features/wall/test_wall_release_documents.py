@@ -21,7 +21,7 @@ def project(tmp_path, monkeypatch):
     root = tmp_path / "project"
     root.mkdir()
     record = {"id": "fixture", "title": "Example", "root": str(root), "project_id": "demo"}
-    monkeypatch.setattr(wall, "_read_projects", lambda: {"fixture": record})
+    monkeypatch.setattr(wall, "_read_projects", lambda key=None: {"fixture": record})
     access = mock.Mock()
     monkeypatch.setattr(wall, "get_portal_access_store", lambda: access)
     (root / "SPEC.md").write_text("# Index\n\n## Core\n- [Design](design.md)\n")

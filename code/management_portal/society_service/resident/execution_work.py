@@ -302,6 +302,14 @@ def _conversation_queue_item(
     }
 
 
+def public_waiting_items(
+    repository: Any,
+    resident_id: str,
+    job: Mapping[str, object],
+) -> list[dict[str, Any]]:
+    return [_conversation_queue_item(repository, resident_id, item) for item in normalized_queue(job)]
+
+
 def public_queue(
     repository: Any,
     resident_id: str,
@@ -312,10 +320,7 @@ def public_queue(
     receiving = send_now_inputs(job)
     return {
         "resident_id": resident_id,
-        "items": [
-            _conversation_queue_item(repository, resident_id, item)
-            for item in normalized_queue(job)
-        ],
+        "items": public_waiting_items(repository, resident_id, job),
         **({"receiving": [
             _conversation_queue_item(repository, resident_id, item)
             for item in receiving
@@ -1085,12 +1090,25 @@ def _canonical_queue_input_message(
     return message
 
 
-def input_location(resident_id: str, message_id: str, job: Mapping[str, object]):
-    """Return the durable owner of an input, including held background info."""
+def job_input(message_id: str, job: Mapping[str, object]):
+    """Look for an active, waiting, grouped or appending input in this job."""
     owned = job if is_active(job) else {key: value for key, value in job.items() if key not in {"user_message_id", "mailbox_members"}}
     for item in input_items(owned):
         if str(item.get("user_message_id") or "") == message_id:
             return item
+    # Older in-flight appends still replay through publish_next_turn_control.
+    # Their identity proves ownership, but cannot reconstruct an envelope.
+    for control in job.get("pending_active_turn_inputs") or ():
+        if isinstance(control, Mapping) and control.get("message_id") == message_id:
+            return {"user_message_id": message_id}
+    return None
+
+
+def input_location(resident_id: str, message_id: str, job: Mapping[str, object]):
+    """Return the durable owner of an input, including held background info."""
+    item = job_input(message_id, job)
+    if item is not None:
+        return item
     from ..state_store import get_lineage_data_store
     entry = get_lineage_data_store().mailbox_entry(resident_id, message_id)
     if entry and entry["place"] == "info":

@@ -44,6 +44,26 @@ def test_pg_revision_conflict_and_isolation(store):
     assert store.read('account-b', selector())['annotations']
 
 
+@pytest.mark.parametrize("limit", ["MAX_READ_ROWS", "MAX_READ_BYTES"])
+def test_oversize_commit_keeps_last_recoverable_snapshot(store, monkeypatch, limit):
+    from management_portal.features.paper import reader_annotations
+
+    store.commit("account-a", batch())
+    saved = store.read("account-a", selector())
+    extra = batch("extra", "1")
+    extra["upserts"][0].update(id="NOTE0002", comment="x" * 4096)
+    extra["deletes"] = ["NOTE0001"]
+    monkeypatch.setattr(reader_annotations, limit, 1 if limit == "MAX_READ_ROWS" else 2048)
+    with pytest.raises(ValueError, match="annotation read limit"):
+        store.commit("account-a", extra)
+    assert store.read("account-a", selector()) == saved
+    extra["upserts"] = []
+    assert store.commit("account-a", extra)["revision"] == "2"
+    tombstone = store.read("account-a", selector())
+    assert tombstone["annotations"] == []
+    assert tombstone["deleted_annotations"] == [{"id": "NOTE0001", "revision": "2"}]
+
+
 def test_pg_two_writer_cas(store):
     ready = threading.Barrier(2)
     def write(index):

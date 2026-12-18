@@ -66,17 +66,14 @@ class TranslationCache:
         raw = _canonical(payload)
         key = hashlib.sha256(raw.encode()).hexdigest()
         with self.database.transaction(key='cache:' + key) as db:
-            rows = db.execute(f"""SELECT t.task_id,t.ended_at IS NULL AS active
+            row = db.execute(f"""SELECT t.task_id,t.ended_at IS NULL AS active
                         FROM reader_translation_tasks r JOIN {job_records.tasks()} t
                         ON t.kind='paper-translation' AND t.task_id=r.task_id
-                        WHERE r.cache_key=%s AND (t.ended_at IS NULL OR (t.state='succeeded' AND r.result IS NOT NULL))
-                        ORDER BY t.ended_at DESC NULLS LAST,t.task_id""", (key,)).fetchall()
-            success = next((row[0] for row in rows if not row[1]), None)
-            active = next((row[0] for row in rows if row[1]), None)
-            if success and not refresh:
-                task_id, cache = success, 'hit'
-            elif active:
-                task_id, cache = active, 'inflight'
+                        WHERE r.cache_key=%s AND (t.ended_at IS NULL OR
+                            (NOT %s AND t.state='succeeded' AND r.result IS NOT NULL))
+                        ORDER BY t.ended_at DESC NULLS LAST,t.task_id LIMIT 1""", (key, refresh)).fetchone()
+            if row:
+                task_id, cache = row[0], 'inflight' if row[1] else 'hit'
             else:
                 task_id, cache = secrets.token_hex(16), 'miss'
                 facts = {"actor": actor, "descriptor": payload, "cache_key": key}
@@ -89,27 +86,36 @@ class TranslationCache:
                 db.execute("INSERT INTO reader_translation_tasks(task_id,cache_key) VALUES (%s,%s)", (task_id,key))
         return {**self.get(context, task_id), 'cache': cache}
 
-    def get(self, context, task_id):
+    def _read(self, context, task_id, *, execution_owner=False):
+        """Check the descriptor and requester against the same task snapshot."""
         actor = self._actor(context)
         with self.database.read() as db:
             row = db.execute(f"""SELECT t.payload->'descriptor',
                 CASE WHEN t.state='queued' AND t.progress->'submitted' = 'true'::jsonb
-                     THEN 'running' ELSE t.state END AS status,r.result,t.last_error,r.outcome
+                     THEN 'running' ELSE t.state END AS status,r.result,t.last_error,r.outcome,
+                     t.actor,t.cancel_requested_at IS NOT NULL AS cancelling
                 FROM reader_translation_tasks r JOIN {job_records.tasks()} t
                 ON t.kind='paper-translation' AND t.task_id=r.task_id WHERE r.task_id=%s""", (task_id,)).fetchone()
         if not row: raise KeyError('translation task missing')
         self._authorize(context, actor, row[0])
+        if execution_owner and actor != row[5]:
+            raise PermissionError('task execution must use its original authenticated requester')
         value = dict(task_id=task_id, status=('running' if row[1] == 'expiring' else row[1]), text=row[2], error=row[3] or None)
         if row[4] is not None: value['outcome'] = row[4]
-        return value
+        return value, row[0], row[6]
+
+    def get(self, context, task_id):
+        return self._read(context, task_id)[0]
+
+    def stopped(self, context, task_id):
+        value, _, cancelling = self._read(context, task_id, execution_owner=True)
+        return cancelling or value['status'] in {'succeeded', 'failed', 'cancelled'}
 
     def descriptor(self, context, task_id):
-        self.get(context, task_id)
-        with self.database.read() as db:
-            return db.execute(f"SELECT payload->'descriptor' FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s", (task_id,)).fetchone()[0]
+        return self._read(context, task_id)[1]
 
     def claim(self, context, task_id, *, lease_seconds=60):
-        self.require_execution_owner(context, task_id)
+        _, descriptor, _ = self._read(context, task_id, execution_owner=True)
         if type(lease_seconds) is not int or not 1 <= lease_seconds <= 3600: raise ValueError('invalid lease')
         attempt = current_attempt()
         with self.database.transaction() as db:
@@ -119,12 +125,11 @@ class TranslationCache:
                 raise Conflict("Wrong translation attempt")
             if attempt:
                 job_records.lock_attempt(db, attempt)
-                descriptor = self.descriptor(context, task_id)
                 return attempt, descriptor
         return None
 
     def finish(self, context, task_id, token, *, result=None, error=None, outcome=None):
-        self.require_execution_owner(context, task_id)
+        self._read(context, task_id, execution_owner=True)
         if error is None and (not isinstance(result, str) or not result or len(result.encode()) > 256 * 1024):
             raise ValueError('bounded successful translation required')
         with self.database.transaction() as db:
@@ -144,8 +149,4 @@ class TranslationCache:
         return self.get(context, task_id)
 
     def require_execution_owner(self, context, task_id):
-        self.get(context, task_id)
-        with self.database.read() as db:
-            actor = db.execute(f"SELECT actor FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s", (task_id,)).fetchone()[0]
-        if actor != self._actor(context):
-            raise PermissionError('task execution must use its original authenticated requester')
+        return self._read(context, task_id, execution_owner=True)[0]

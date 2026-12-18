@@ -18,13 +18,134 @@ from management_portal.notifications import (
 from management_portal.notifications import bus
 
 
+def test_wait_advances_once_per_candidate_without_holding_hub_lock():
+    hub = NotificationHub()
+    for index in range(40):
+        hub.publish("old", {})
+    cursor = hub.sequence
+    hub.publish("ignored", {})
+    examined = []
+
+    def match(item):
+        examined.append(item.subject)
+        if item.subject == "ignored":
+            thread = threading.Thread(target=hub.publish, args=("selected", {}))
+            thread.start()
+            thread.join(timeout=2)
+            assert not thread.is_alive()
+        return item.subject == "selected"
+
+    items, cursor = hub.wait(cursor, predicate=match, timeout=3)
+    assert examined == ["ignored", "selected"]
+    assert [item.subject for item in items] == ["selected"]
+    assert cursor == items[0].sequence
+
+
+def test_filter_failure_requires_snapshot_and_close_wakes_waiter():
+    async def check():
+        hub = NotificationHub()
+        fanout = AsyncNotificationFanout(hub)
+        fanout.start()
+
+        def broken(item):
+            raise ValueError("filter unavailable")
+
+        subscription = fanout.subscribe(broken)
+        other = fanout.subscribe()
+        try:
+            event = hub.publish("changed", {})
+            assert (await subscription.wait(1)).snapshot_required
+            assert (await other.wait(1)).notifications == (event,)
+            waiting = asyncio.create_task(subscription.wait(30))
+            await asyncio.sleep(0)
+            subscription.close()
+            assert (await asyncio.wait_for(waiting, 1)).closed
+            assert (await subscription.wait(0)).closed
+        finally:
+            fanout.close()
+
+    asyncio.run(check())
+
+
+def test_cancelled_nats_setup_releases_partial_transport(monkeypatch):
+    from unittest.mock import AsyncMock
+    from management_portal.notifications import nats_client
+
+    async def check():
+        entered = asyncio.Event()
+        async def blocked(self, **options):
+            entered.set()
+            await asyncio.Event().wait()
+
+        close = AsyncMock()
+        monkeypatch.setattr(nats_client.NotificationNatsClient, "connect", blocked)
+        monkeypatch.setattr(nats_client.NotificationNatsClient, "close", close)
+        task = asyncio.create_task(nats_client.connect_notifications())
+        await asyncio.wait_for(entered.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        close.assert_awaited_once()
+
+    asyncio.run(check())
+
+
+def test_silent_nats_handshake_cannot_keep_listener_alive_after_close(monkeypatch):
+    """A TCP accept without NATS INFO must not strand the worker on shutdown."""
+    import socket
+
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        server.settimeout(3)
+        monkeypatch.setattr(bus, "nats_enabled", lambda: True)
+        monkeypatch.setattr(bus, "nats_url", lambda: "nats://127.0.0.1:%s" % server.getsockname()[1])
+        listener = bus.NatsNotificationListener(NotificationHub())
+        listener.start()
+        try:
+            peer, _ = server.accept()
+            with peer:
+                worker = listener._thread
+                listener.close()
+                assert not worker.is_alive()
+                assert not listener.health()["connected"]
+                peer.settimeout(1)
+                assert peer.recv(1) == b""
+                assert listener.hub.sequence == 0
+        finally:
+            listener.close(timeout=0)
+
+
+def test_listener_reconnect_is_visible_only_after_subscription_flush(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    async def check():
+        listener = bus.NatsNotificationListener(NotificationHub())
+        client = AsyncMock()
+        client.is_connected = True
+        async def flush(**kwargs):
+            assert not listener.health()["connected"]
+            assert listener.hub.sequence == 0
+            listener._stop.set()
+
+        client.flush.side_effect = flush
+        monkeypatch.setattr(listener, "_connect", AsyncMock(return_value=client))
+        await asyncio.wait_for(listener._run_async(), 2)
+        client.subscribe.assert_awaited_once()
+        client.flush.assert_awaited_once()
+        client.close_transport.assert_awaited_once()
+        assert listener.hub.wait(0, timeout=0)[0][0].subject == "portal.gateway.reconnected"
+
+    asyncio.run(check())
+
+
 def test_notification_nats_late_pong_consumes_only_its_original_waiter(subtests, isolated_portal_case):
     """迟到的 NATS PONG 只消耗对应的原等待者，不提前完成后一次 ping"""
     for already_completed in [False, True]:
         with subtests.test(already_completed=already_completed), isolated_portal_case() as case_path:
             from management_portal.notifications.nats_client import NotificationNatsClient
 
-            async def scenario():
+            async def scenario(already_completed):
                 client = NotificationNatsClient()
                 abandoned = asyncio.get_running_loop().create_future()
                 pending = asyncio.get_running_loop().create_future()
@@ -49,7 +170,7 @@ def test_notification_nats_late_pong_consumes_only_its_original_waiter(subtests,
                 await client._process_pong()
                 assert client._pongs_received == 2
 
-            asyncio.run(scenario())
+            asyncio.run(scenario(already_completed))
 
 
 def test_notification_nats_connection_preserves_transport_options_contracts(monkeypatch, subtests, isolated_portal_case):

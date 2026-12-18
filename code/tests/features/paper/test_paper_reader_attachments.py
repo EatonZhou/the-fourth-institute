@@ -39,6 +39,39 @@ def test_original_pdf_and_content_scopes(tmp_path):
     assert list(tmp_path.rglob("*.pdf")) == [pdf]
 
 
+def test_every_range_resolves_current_source_once_and_checks_open_file(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from pathlib import Path
+
+    pdf = tmp_path / "fixture.pdf"
+    pdf.write_bytes(b"%PDF-original")
+    locate, authorize = Mock(return_value=(tmp_path, pdf)), Mock()
+    reader = ReaderService(locate=locate, authorize=authorize, deleted=lambda _: False)
+    doc = reader.open("alice", "paper_fixture", include_annotations=False)["document"]
+    locate.reset_mock()
+    authorize.reset_mock()
+    head = Mock(wraps=reader._head)
+    monkeypatch.setattr(reader, "_head", head)
+    with reader.pdf("alice", doc) as stream:
+        assert stream.read(4) == b"%PDF"
+    authorize.assert_called_once_with("alice", "paper_fixture")
+    locate.assert_called_once_with("paper_fixture")
+    head.assert_called_once_with("paper_fixture")
+    with pytest.raises(ValueError, match="selector"):
+        reader.pdf("alice", {**doc, "actor": "bob"})
+    changed = tmp_path / "new.pdf"
+    changed.write_bytes(b"%PDF-new")
+    original = Path.open
+    def replace_before_open(path, *args, **kwargs):
+        if path == pdf:
+            changed.replace(pdf)
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", replace_before_open)
+    with pytest.raises(Conflict):
+        reader.pdf("alice", doc)
+    assert authorize.call_count == locate.call_count == head.call_count == 2
+
+
 def test_invalid_source_leaves_no_head(tmp_path):
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(b"not a PDF")

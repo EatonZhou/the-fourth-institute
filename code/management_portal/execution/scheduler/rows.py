@@ -33,6 +33,15 @@ SCHEDULING_REQUEST_SQL = """jsonb_build_object(
                                   'binding_id', request_json #> '{session,binding_id}'))"""
 
 
+# Snapshots need cancellation and interruption state, never the Provider checkpoint.
+SCHEDULING_CHECKPOINT_SQL = """CASE WHEN jsonb_typeof(checkpoint_json->'abandoned')='object'
+    THEN jsonb_build_object('abandoned', jsonb_build_object('status', checkpoint_json #>> '{abandoned,status}'))
+    END"""
+PAYLOAD_FIELDS = """execution_id, capability, actor, priority, correlation_id, request_json, status,
+    owner_worker_id, lease_expires_at, available_at, cancel_requested, attempts, error,
+    acknowledged_at, created_at, updated_at"""
+
+
 class ClaimFenced(OperationError, PermissionError):
     code = "execution.claim_lost"
     http_status = 403

@@ -445,6 +445,10 @@ class ConversationInputs:
                 )
 
     def reopen_input(self, resident_id: object, message_id: object, *, routing_retry: bool = False) -> dict[str, Any]:
+        value = self.reopen_input_status(resident_id, message_id, routing_retry=routing_retry)
+        return self.with_replies(required_resident_id(resident_id), [value])[0]
+
+    def reopen_input_status(self, resident_id: object, message_id: object, *, routing_retry: bool = False) -> dict[str, Any]:
         """Put a finished input back to ``queued`` for a Mailbox requeue (decision_15f7df737ed5).
 
         Every other writer keeps an input's first terminal state (see
@@ -488,8 +492,7 @@ class ConversationInputs:
             return value
 
         with self.events.protocol_scope(stream_id):
-            value = self.state_store.database.write(write)
-        return self.with_replies(stream_id, [value])[0]
+            return self.state_store.database.write(write)
 
     def record_accepted_input(self, connection, resident_id: str, message_id: str) -> None:
         """Commit the initial receipt/event with admission, without reading projections."""

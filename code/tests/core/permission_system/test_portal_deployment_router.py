@@ -313,6 +313,43 @@ def test_router_proxies_to_selected_backend(tmp_path: Path) -> None:
         release_thread.join(timeout=2)
 
 
+def test_registry_retries_failed_read_of_same_revision(tmp_path, monkeypatch):
+    path = _manifest(tmp_path)
+    registry = PortalDeploymentRegistry(path)
+    before = registry.deployments()
+    value = json.loads(path.read_text())
+    value["deployments"]["dev"]["web_port"] = 18087
+    path.write_text(json.dumps(value))
+
+    def transient():
+        raise OSError("temporary read failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(registry, "_read", transient)
+        assert registry.deployments() == before
+        assert "temporary read failure" in registry.error()
+    assert registry.deployments()[1].browser_origin == "http://localhost:18087"
+    assert not registry.error()
+
+
+def test_disconnect_during_backoff_skips_next_backend_attempt(monkeypatch):
+    import socket
+    from unittest.mock import MagicMock
+
+    handler = object.__new__(router.PortalRouterHandler)
+    handler.server = SimpleNamespace(restart_wait=5, backend_timeout=1)
+    backend = MagicMock()
+    backend.connect.side_effect = ConnectionRefusedError()
+    monkeypatch.setattr(router.http.client, "HTTPConnection", lambda *args, **kwargs: backend)
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        handler.connection = reader
+        monkeypatch.setattr(router, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda delay: writer.close()))
+        assert handler._connect(Backend("dev", "localhost", 18086)) is None
+    backend.connect.assert_called_once()
+    backend.close.assert_called_once()
+
+
 def test_registry_rejects_unregistered_deployment_kind(tmp_path):
     """Only Release and optional Dev are deployments in the instance protocol.
 
@@ -619,6 +656,46 @@ print(json.dumps({'actor': actor, 'sources': sources}))
         name for name in loaded["sources"]
         if name.startswith(("management_portal/resources/", "management_portal/execution/"))
     ] == []
+
+
+def test_backend_disconnect_before_and_after_headers(tmp_path):
+    """The router replies once when a backend disappears, including midstream."""
+    received = []
+
+    class Disconnect(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received.append(self.path)
+            if self.path == "/partial":
+                self.send_response(200)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(b"4\r\ndata\r\n")  # no final chunk
+            self.close_connection = True
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Disconnect) as server:
+        serving = threading.Thread(target=server.serve_forever, daemon=True)
+        serving.start()
+        gateway, thread = _restart_router(tmp_path, server.server_address[1], restart_wait=0)
+        try:
+            for path in ("/early", "/partial"):
+                client = http.client.HTTPConnection(*gateway.server_address, timeout=4)
+                try:
+                    client.request("POST", path)
+                    response = client.getresponse()
+                    if path == "/early":
+                        assert response.status == 502
+                        assert json.loads(response.read())["code"] == "backend_unavailable"
+                    else:
+                        assert response.status == 200 and response.read() == b"data"
+                finally:
+                    client.close()
+            assert received == ["/early", "/partial"]
+        finally:
+            gateway.shutdown()
+            gateway.server_close()
+            thread.join(timeout=2)
+            server.shutdown()
+            serving.join(timeout=2)
 
 
 def test_router_connection_failure_attempts_only_the_selected_backend(monkeypatch):

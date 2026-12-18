@@ -271,8 +271,7 @@ def test_site_sync_and_two_local_duties(lineage, telepus_schema, monkeypatch, tm
         assert len({row['subject'] for row in rows if row['kind'] == group.KIND}) == 2
     group_setup.configure(instance, state, dict(action='unbind', chat=CHAT), ALICE)
     assert not group.policy(CHAT) and mirror.binding(-55, group.policy(-55)) == second
-    assert not group_setup.bridge_member(first)
-    assert group_setup.bridge_member(second) == [BRIDGE]
+    assert group_setup.bridge_members({first, second}) == {second: [BRIDGE]}
 
 
 def test_post_uses_one_snapshot_for_all_groups_and_parts(monkeypatch):

@@ -217,7 +217,7 @@ def get_home_payload(actor: str) -> dict:
         }
     index = _read_index()
     summaries = _load_latest_summaries(index)
-    with pulse_publication_store.database().read() as connection:
+    with pulse_publication_store.database().database.snapshot() as connection:
         queue_usage = float(connection.execute("SELECT pg_notification_queue_usage()").fetchone()[0])
         publications = {"items": pulse_publication_store.latest_items(connection)}
         own_publications = {"items": pulse_publication_store.source_items(connection, actor_id, [

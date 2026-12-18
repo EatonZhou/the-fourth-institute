@@ -170,10 +170,11 @@ def mark_context_received(
         "SELECT segment_id, ordinal FROM sequence_segments WHERE sequence_id=%s AND segment_id=ANY(%s) ORDER BY ordinal",
         (sequence_id, list(segment_ids)),
     ).fetchall()
-    present = {str(row["segment_id"]) for row in rows}
-    missing = [item for item in segment_ids if item not in present]
-    if missing:
+    present = [str(row["segment_id"]) for row in rows]
+    if set(segment_ids).difference(present):
         raise ValueError("Received context is not present in the Agent trace")
+    if list(segment_ids) != present:
+        raise ValueError("Received context must follow the Agent trace in order without duplicates")
     operation_id = _context_seed_id(session_ref, agent_id, segment_ids)
     put_operation(connection, operation_id=operation_id, kind="context_received", agent_id=agent_id,
         session_ref=session_ref, created_at=utc_now(),
@@ -668,6 +669,21 @@ class AgentContexts:
             return read_session_context_ids(
                 connection, str(provider_session_ref or ""), agent_id=agent_id,
             )
+
+    def execution_compaction(self, agent_id: str, execution_id: str) -> str:
+        """Recover only a compaction committed by this execution in its own trace."""
+        with self.database.read() as connection:
+            row = connection.execute(
+                """SELECT s.segment_id FROM segments s
+                   JOIN executions e USING(execution_id)
+                   JOIN agents a ON a.agent_id=e.agent_id
+                   JOIN sequence_member_keys m ON m.sequence_key=a.trace_sequence_key AND m.segment_key=s.segment_key
+                   WHERE s.execution_id=%s AND s.execution_id<>'' AND s.segment_type='compaction'
+                     AND e.agent_id=%s AND s.created_by_agent_id=e.agent_id
+                     AND s.metadata_json->>'source'='provider_compaction'
+                   ORDER BY m.ordinal DESC LIMIT 1""", (execution_id, agent_id),
+            ).fetchone()
+            return row["segment_id"] if row else ""
 
     def session_compaction(
         self, provider_session_ref: str, provider_compaction_ref: str, *, agent_id: str = "",

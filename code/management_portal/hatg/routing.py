@@ -13,6 +13,7 @@ tests and one-off scripts use.
 """
 from __future__ import annotations
 import logging
+from functools import lru_cache
 from typing import Any, Iterator, Mapping
 
 from management_common.runtime_configuration import configuration
@@ -103,7 +104,7 @@ def execute(
             name = str(call.get("instruction") or "")
         return failed_result(new_instruction_id("entry"), name, normalize_error(exc))
     if declaration.owner == "entry":
-        return _self_description(parsed, context)
+        return _self_description(parsed, context, timeout=timeout)
     owner = declaration.owner_for(parsed.arguments)
     kernel = kernel_for(owner)
     if kernel is not None:
@@ -216,6 +217,7 @@ _SENTENCE_END = "。.！!？?"
 _SOFT_BREAKS = "，；、：,;:"
 
 
+@lru_cache(maxsize=1024)
 def short_description(text: str, limit: int = SHORT_DESCRIPTION_LIMIT) -> str:
     """The first sentence of ``text``, at most about ``limit`` characters, never cut inside a word."""
     text = " ".join(str(text or "").split())
@@ -270,14 +272,16 @@ def instruction_schema(name: str) -> dict[str, Any]:
 
 def _self_description(
     call: InstructionCall, context: InstructionContext, *, local_owner: str = "",
+    timeout: float | None = None,
 ) -> InstructionResult:
     # The catalog/schema/receipt entrypoints do not pass through a kernel.
     with slow_call_profile.track(local_owner or "entry", call.instruction, scope="instruction"):
-        return _run_self_description(call, context, local_owner=local_owner)
+        return _run_self_description(call, context, local_owner=local_owner, timeout=timeout)
 
 
 def _run_self_description(
     call: InstructionCall, context: InstructionContext, *, local_owner: str = "",
+    timeout: float | None = None,
 ) -> InstructionResult:
     instruction_id = new_instruction_id("entry")
     try:
@@ -321,7 +325,7 @@ def _run_self_description(
             if kernel is None:
                 from .socket_rpc import call_remote
 
-                return call_remote(owner, call, context)
+                return call_remote(owner, call, context, **({"timeout": timeout} if timeout is not None else {}))
             if instruction_id_arg:
                 result = kernel.execution_record(instruction_id_arg, context)
             else:

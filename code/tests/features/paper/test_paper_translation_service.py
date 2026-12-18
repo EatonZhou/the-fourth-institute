@@ -40,6 +40,33 @@ def test_google_success_and_actual_source_private_cache(owner):
     # Operation/body conflicts are checked at the instruction entry point.
 
 
+def test_resume_after_saved_timeout_before_first_model_plan(owner, monkeypatch):
+    owner.google.fail = GoogleTimeout(3000)
+    admitted = owner.cache.request("a", operation_id="recover", request=request())
+    task = admitted["task_id"]
+    def crash(*args):
+        raise SystemExit("interrupted before planning")
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, "_plan", crash)
+        with pytest.raises(SystemExit, match="before planning"):
+            owner._drive("a", task, allow_start=True)
+    assert owner.google.calls == 1 and owner.execution.submits == 0
+    result = owner._drive("a", task, allow_start=True)
+    assert result["provider"] == "deepseek" and result["google_request_ms"] == 3000
+    assert owner.google.calls == owner.execution.submits == 1
+
+
+def test_revoke_before_google_prevents_network_and_cache_hit_rechecks(owner):
+    first = ask(owner)
+    assert "text" not in owner.cache.get("a", first["task_id"])["outcome"]
+    owner.before_google = lambda: owner.revoked.add("a")
+    with pytest.raises(PermissionError):
+        ask(owner, "replacement", refresh=True)
+    with pytest.raises(PermissionError):
+        ask(owner, "cached")
+    assert owner.google.calls == 1 and owner.execution.submits == 0
+
+
 def test_only_real_google_timeout_falls_back_and_preserves_source(owner):
     owner.google.fail = GoogleTimeout(3000)
     result = ask(owner)

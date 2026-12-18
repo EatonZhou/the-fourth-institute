@@ -9,7 +9,7 @@ from . import cleanup_tasks, job_tasks
 import hashlib
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
-from management_common.relational_rows import identifier, read_rows, sync_rows
+from management_common.relational_rows import identifier, read_rows
 from management_common.database.time import encode_times, decode_times
 from management_common.location_records import located_record, stored_record
 
@@ -85,34 +85,43 @@ def guard_project_deletion(project_id):
         yield
 
 
-def write(c,value,previous_jobs=None):
-    if previous_jobs is None:
-        previous_jobs = _jobs(c)
-    for name in ('projects','jobs','discussions'):
-        table='wall_'+name
-        fields=TABLES[table]
-        key=next(iter(fields))
-        rows=[]
-        for identity,item in value.get(name,{}).items():
-            if key in item and item[key]!=identity:
-                raise ValueError('WALL identity mismatch')
-            if name == 'jobs':
-                job = {**item, 'id': identity}
-                previous = previous_jobs.get(identity)
-                if job != previous:
-                    job_tasks.save(c, job, previous)
-                item = {k: v for k, v in item.items() if k not in job_tasks.FIELDS}
-            rows.append(encode_times(stored_record({key:identity,**item}), TIME_FIELDS.get(table, ())))
-        sync_rows(c,table,(key,),tuple(k for k in fields if k!=key),rows,json_columns=tuple(k for k,v in fields.items() if v=='JSONB'))
+def _save(connection, name, identity, item, previous=None):
+    """Save one locked business record and its task in the same transaction."""
+    table = 'wall_' + name
+    fields = TABLES[table]
+    key = next(iter(fields))
+    if key in item and item[key] != identity:
+        raise ValueError("WALL identity mismatch")
+    if name == "jobs":
+        job_tasks.save(connection, {**item, "id": identity}, previous)
+        item = {k: v for k, v in item.items() if k not in job_tasks.FIELDS}
+    row = encode_times(stored_record({key: identity, **item}), TIME_FIELDS.get(table, ()))
+    if extra := set(row) - set(fields):
+        raise ValueError(f"Unknown {table} fields: {sorted(extra)}")
+    names = [identifier(k) for k in fields]
+    assignments = ",".join(f"{k}=excluded.{k}" for k in names[1:])
+    values = [Jsonb(row.get(k)) if kind == "JSONB" else row.get(k) for k, kind in fields.items()]
+    connection.execute(f"INSERT INTO {table} ({','.join(names)}) VALUES ({','.join(['%s'] * len(fields))}) "
+                       f"ON CONFLICT ({key}) DO UPDATE SET {assignments}", values)
 
 
-def _jobs(connection, job_id=None, *, lock=False):
-    predicate = " AND w.id=%s" if job_id is not None else ""
+def _jobs(connection, job_id=None, *, project=None, actor=None, block=None, action=None, active=False, lock=False):
+    conditions = []
+    params = [job_tasks.KIND]
+    for field, value in (("w.id", job_id), ("w.project", project), ("t.actor", actor),
+                         ("w.block", block), ("w.action", action)):
+        if value is not None:
+            conditions.append(f" AND {field}=%s")
+            params.append(value)
+    if active:
+        conditions.append(" AND t.state=ANY(%s)")
+        params.append(list(task_store.OPEN_STATES))
+    predicate = "".join(conditions)
     rows = connection.execute(f"""
         SELECT w.*, t.actor,t.state,t.progress,t.created_at,t.updated_at,t.ended_at,t.last_error,t.cancel_requested_at
         FROM wall_jobs w JOIN {job_tasks.table()} t ON t.kind=%s AND w.id=t.task_id
         {predicate} {"FOR UPDATE OF t" if lock else ""}
-        """, (job_tasks.KIND, job_id) if job_id is not None else (job_tasks.KIND,))
+        """, params)
     jobs = {}
     for record in rows:
         task = dict(record)
@@ -125,6 +134,9 @@ def _jobs(connection, job_id=None, *, lock=False):
 class WallState:
     def transaction(self):
         return database().transaction('wall')
+
+    def snapshot(self):
+        return database().database.snapshot()
 
     def read_job(self, job_id):
         with database().read() as connection:
@@ -165,23 +177,76 @@ class WallState:
                 receipt = {"submission_state": "submitted", "submission_reason": ""}
                 task_store.record(c, job_tasks.KIND, job_id, merge={"progress": receipt})
 
-    def read_projects(self):
+    def read_projects(self, key=None):
         with database().read() as c:
-            return {row['id']: located_record({key: value for key, value in row.items() if value is not None})
-                    for row in read_rows(c, 'wall_projects')}
+            rows = (c.execute("SELECT * FROM wall_projects WHERE id=%s", (key,)) if key is not None
+                    else c.execute("SELECT * FROM wall_projects"))
+            return {row["id"]: located_record({k: v for k, v in dict(row).items() if v is not None}) for row in rows}
 
-    def read(self,default=None):
+    def view(self, project, actor, bindings, *, block=None):
+        """A board or card only needs this viewer's jobs and exact binding keys.
+
+        Older discussion records have a binding key but no project/block columns.
+        """
+        with database().database.snapshot() as c:
+            jobs = _jobs(c, project=project, actor=actor, block=block)
+            rows = c.execute("SELECT * FROM wall_discussions WHERE binding_key=ANY(%s)",
+                             (list(bindings),)) if bindings else ()
+            discussions = {row["binding_key"]: {k: v for k, v in dict(row).items()
+                                                 if k != "binding_key" and v is not None} for row in rows}
+        return located_record({"jobs": jobs, "discussions": discussions})
+
+    def active_jobs(self, project, *, actor=None, job_id=None, block=None):
         with database().read() as c:
-            value={}
-            value['jobs'] = _jobs(c)
-            for name in ('projects','discussions'):
-                table='wall_'+name
-                key=next(iter(TABLES[table]))
-                value[name]={r[key]:{k:v for k,v in decode_times(r, TIME_FIELDS.get(table, ()), format='seconds').items()
-                                    if v is not None and (key=='id' or k!=key)} for r in read_rows(c,table)}
-            value["resident_cleanup"] = cleanup_tasks.active(c)
-            return located_record(value)
+            return list(located_record(_jobs(c, job_id, project=project, actor=actor, block=block,
+                                              active=True)).values())
 
-    def replace(self,value,previous_jobs=None):
+    def enqueue(self, job):
         with self.transaction() as c:
-            write(c,value,previous_jobs)
+            current = _jobs(c, project=job["project"], actor=job["actor"], block=job["block"],
+                            action=job["action"], active=True)
+            if current:
+                return located_record(next(iter(current.values())))
+            _save(c, "jobs", job["id"], job)
+            return job
+
+    def bind(self, key, identity):
+        with self.transaction() as c:
+            _save(c, "discussions", key, identity)
+
+    def cleanup(self, project):
+        with database().read() as c:
+            return cleanup_tasks.active(c, project)
+
+    def release_state(self, project):
+        """Retain workers referenced by other live cards, across all project actors."""
+        with database().database.snapshot() as c:
+            jobs = c.execute(f"""SELECT w.id,w.project,w.block,w.resident_id,w.result_block_ids
+                                 FROM wall_jobs w JOIN {job_tasks.table()} t
+                                 ON t.kind=%s AND t.task_id=w.id WHERE w.project=%s""", (job_tasks.KIND, project))
+            return {"jobs": {row["id"]: dict(row) for row in jobs},
+                    "resident_cleanup": cleanup_tasks.active(c, project)}
+
+    def read(self):
+        with database().database.snapshot() as c:
+            return located_record({
+                "jobs": _jobs(c),
+                "projects": {r["id"]: {k: v for k, v in r.items() if v is not None}
+                             for r in read_rows(c, "wall_projects")},
+                "discussions": {r["binding_key"]: {k: v for k, v in r.items()
+                                                     if k != "binding_key" and v is not None}
+                                for r in read_rows(c, "wall_discussions")},
+                "resident_cleanup": cleanup_tasks.active(c),
+            })
+
+    def save_changes(self, connection, before, after):
+        """Only rows in the caller's locked selection participate in the diff."""
+        for name in ("projects", "jobs", "discussions"):
+            previous, current = before.get(name, {}), after.get(name, {})
+            if removed := previous.keys() - current.keys():
+                table = "wall_" + name
+                key = next(iter(TABLES[table]))
+                connection.execute(f"DELETE FROM {table} WHERE {key}=ANY(%s)", (sorted(removed),))
+            for identity, item in current.items():
+                if item != previous.get(identity):
+                    _save(connection, name, identity, item, previous.get(identity))

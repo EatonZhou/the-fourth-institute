@@ -199,7 +199,6 @@ function inbox(t) {
     w,
     // Each call is a new page: the previous Inbox is torn down and a fresh one mounts.
     page() {
-      // Adopt the first automatic mount; subsequent calls explicitly remount.
       if (hasPage) w.PortalAgentInbox.destroy();
       hasPage = true;
       w.PortalAgentInbox.mount();
@@ -264,6 +263,30 @@ for (const oldFirst of [true, false]) {
     await app.answer(current);
   });
 }
+
+test('assistant waits for visibility and keeps changes during an active lookup', async t => {
+  const app = inbox(t);
+  const { w } = app;
+  const hidden = value => {
+    Object.defineProperty(w.document, 'visibilityState', { configurable: true, value: value ? 'hidden' : 'visible' });
+    w.document.dispatchEvent(new w.Event('visibilitychange'));
+  };
+  const target = { resident_id: FACADE, lineage_id: LINEAGE, title: 'assistant' };
+  const hint = () => w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {changed: {lineage: [LINEAGE]}}}));
+  hidden(true);
+  app.page();
+  w.dispatchEvent(new w.Event('online'));
+  assert.equal(app.pendingCount(), 0);
+  hidden(false);
+  assert.equal(app.pendingCount(), 1);
+  await app.answer(target);
+  hint(); hint(); hint();
+  assert.equal(app.pendingCount(), 1);
+  await app.answer(target);
+  assert.equal(app.pendingCount(), 1);
+  await app.answer(target);
+  assert.equal(app.pendingCount(), 0);
+});
 
 for (const retry of [false, true]) {
   test(`slow assistant assets mount just one current Chat (retry: ${retry})`, async t => {

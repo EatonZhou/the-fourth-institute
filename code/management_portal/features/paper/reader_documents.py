@@ -11,7 +11,7 @@ from management_common.domain_database import DomainDatabase
 from management_common.portal.database import portal_database
 from management_common.state import deletions
 from .pdf import _has_pdf_header
-from .reader_annotations import AnnotationStore, Attachment, Conflict, purge_paper_records
+from .reader_annotations import AnnotationStore, Attachment, Conflict, purge_paper_records, validate_selector
 
 DDL = """
 CREATE TABLE IF NOT EXISTS reader_attachment_heads (
@@ -87,16 +87,16 @@ class ReaderService:
                             signature != _signature(path, path.stat()) or signature != _signature(path, info)):
                         raise Conflict('PDF changed while opening')
                 with self.database.transaction() as conn:
-                    conn.execute("""INSERT INTO reader_attachment_heads(paper_id,attachment_id,active_version,signature)
+                    head = conn.execute("""INSERT INTO reader_attachment_heads(paper_id,attachment_id,active_version,signature)
                                 VALUES (%s,%s,%s,%s) ON CONFLICT(paper_id) DO UPDATE
-                                SET active_version=excluded.active_version,signature=excluded.signature""",
-                                (paper, secrets.token_hex(16), digest, signature))
-                head = self._head(paper)
+                                SET active_version=excluded.active_version,signature=excluded.signature
+                                RETURNING attachment_id,active_version,signature""",
+                                (paper, secrets.token_hex(16), digest, signature)).fetchone()
             selector = asdict(Attachment(paper, head['attachment_id'], head['active_version']))
             snapshot = self.annotations.read(actor, selector) if include_annotations else {'document': selector}
             return {**snapshot, 'principal': actor}
 
-    def _resolve(self, actor, selector):
+    def _checked_source(self, actor, selector):
         paper = selector['paper_id']
         path = self._source(actor, paper)
         head = self._head(paper)
@@ -104,13 +104,19 @@ class ReaderService:
             raise KeyError('Document missing')
         if head['active_version'] != selector['attachment_version'] or head['signature'] != _signature(path, path.stat()):
             raise Conflict('Active PDF version changed')
+        return path, head['signature']
+
+    def _resolve(self, actor, selector):
+        self._checked_source(actor, selector)
         return Attachment(**selector)
 
     def resolve_attachment(self, actor, document):
+        validate_selector(document)
         with reader_gate(document['paper_id'], self.database.database):
             return self._resolve(actor, document)
 
     def read(self, actor, document):
+        validate_selector(document)
         with reader_gate(document['paper_id'], self.database.database):
             return self.annotations.read(actor, document)
 
@@ -119,12 +125,12 @@ class ReaderService:
             return self.annotations.commit(actor, batch)
 
     def pdf(self, actor, document):
+        validate_selector(document)
         with reader_gate(document['paper_id'], self.database.database):
-            self._resolve(actor, document)
-            path = self._source(actor, document['paper_id'])
+            path, signature = self._checked_source(actor, document)
             stream = path.open('rb')
             try:
-                if _signature(path, os.fstat(stream.fileno())) != self._head(document['paper_id'])['signature']:
+                if _signature(path, os.fstat(stream.fileno())) != signature:
                     raise Conflict('Active PDF version changed')
                 return stream
             except BaseException:

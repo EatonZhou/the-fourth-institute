@@ -28,7 +28,6 @@ class DomainDatabase:
                 )
             yield connection
 
-    @contextmanager
     def read(self):
-        with self.database.read_current() as connection:
-            yield connection
+        """Join a live transaction, otherwise enforce read-only on the server."""
+        return self.database.read()

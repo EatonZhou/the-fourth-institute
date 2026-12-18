@@ -151,13 +151,18 @@ class SourceWatcher(RecursiveFileChangeWatcher):
         for target in targets:
             self.changed(target)
 
-    def scan_unwatched(self):
+    def scan_unwatched(self, *, stop=None):
         with self._lock:
             roots = self.fallback.copy() if self._ready else self.sources.keys() | self.git.keys()
         for root in roots:
+            if stop is not None and stop.is_set():
+                return
             digest = hashlib.blake2b()
             for here, files in self._directories(root, root):
-                for entry in (here, *(here / name for name in sorted(files))):
+                for name in ("", *sorted(files)):
+                    if stop is not None and stop.is_set():
+                        return
+                    entry = here / name
                     try:
                         stat = entry.lstat()
                     except FileNotFoundError:
@@ -250,7 +255,7 @@ class RegisteredFileEvents:
                         for root in recursive:
                             for rid in sources[root]:
                                 publish_files(rid)
-                    watcher.scan_unwatched()
+                    watcher.scan_unwatched(stop=self.stopped)
                 except Exception:
                     LOGGER.exception("Cannot reconcile registered content file watches")
                 if not self.stopped.is_set():

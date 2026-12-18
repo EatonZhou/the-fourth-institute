@@ -9,7 +9,10 @@ import time
 from management_common.principal.principal_core import validate_user_id
 from management_common.database.time import instant
 from .portal_access_control import PortalAccessStore, PortalCredentialStore
-from .identity_store import IdentityState, revoke_user_tokens as revoke_user_tokens
+from .identity_store import (
+    IdentityState, insert_user_token, revoke_user_token, revoke_user_tokens as revoke_user_tokens,
+    user_token_candidate, user_tokens,
+)
 
 
 class UserEnrollment:
@@ -183,49 +186,34 @@ class UserEnrollment:
     def create_token(self, username, secret_sha256, *, name="API", expires_in_days=0):
         digest = self._digest(secret_sha256)
         expires_at = self._token_expiry(expires_in_days)
-        with self.access._transaction(), self.state.transaction():
+        with self.access._transaction(), self.state.transaction() as connection:
             self._active(username)
-            state = self._read()
-            if any(r["secret_sha256"] == digest for r in state["tokens"].values()):
-                raise ValueError("Generate a new credential secret")
             row = {"credential_id": secrets.token_hex(16), "username": username, "name": str(name).strip()[:120] or "API",
                    "secret_sha256": digest, "created_at": time.time(), "expires_at": expires_at,
                    "status": "active"}
-            state["tokens"][row["credential_id"]] = row
-            self.state.replace(state)
+            insert_user_token(connection, row)
             return self._public(row)
 
     def list_tokens(self, username):
         self._active(username)
-        items = []
-        for record in self._read()["tokens"].values():
-            if record["username"] != username:
-                continue
-            row = self._public(record)
-            if row["status"] == "active":
-                if row["expires_at"] is not None and row["expires_at"] <= time.time():
-                    row["status"] = "expired"
-            items.append(row)
+        items = user_tokens(username)
+        now = time.time()
+        for row in items:
+            if row["status"] == "active" and row["expires_at"] is not None and row["expires_at"] <= now:
+                row["status"] = "expired"
         return items
 
     def revoke_token(self, username, credential_id):
-        with self.state.transaction():
-            state = self._read()
-            row = state["tokens"].get(credential_id)
-            if row is None or row["username"] != username:
-                raise KeyError("Credential not found")
-            row["status"] = "revoked"
-            self.state.replace(state)
-            return self._public(row)
+        with self.state.transaction() as connection:
+            return revoke_user_token(connection, username, credential_id)
 
     def authenticate(self, token):
         if not isinstance(token, str) or not token.startswith("dbu_") or not 36 <= len(token) <= 256:
             return ""
         digest = hashlib.sha256(token.encode()).hexdigest()
-        row = next((r for r in self._read()["tokens"].values() if secrets.compare_digest(r["secret_sha256"], digest)), None)
-        if not row or row["status"] != "active" or (row["expires_at"] is not None and row["expires_at"] <= time.time()):
+        row = user_token_candidate(digest)
+        if not row or not secrets.compare_digest(row["secret_sha256"], digest):
             return ""
-        user = self.access.user(row["username"])
-        if not user["configured"] or user["status"] != "active":
+        if row["expires_at"] is not None and row["expires_at"] <= time.time():
             return ""
         return row["username"]

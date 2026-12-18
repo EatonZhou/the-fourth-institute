@@ -16,7 +16,6 @@ import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
 
@@ -55,13 +54,8 @@ def _state_store() -> WallState:
 
 
 def _read_state() -> dict[str, Any]:
-    data = _state_store().read({"projects": {}, "jobs": {}, "discussions": {}})
-    if not isinstance(data, dict):
-        raise RuntimeError("WALL 状态文件格式错误")
-    data.setdefault("projects", {}).setdefault("portal", _default_project())
-    data.setdefault("jobs", {})
-    data.setdefault("discussions", {})
-    data.setdefault("resident_cleanup", {})
+    data = _state_store().read()
+    data["projects"].setdefault("portal", _default_project())
     return data
 
 
@@ -70,30 +64,41 @@ def scheduling_status() -> dict[str, bool]:
     return {"enabled": True}
 
 
-def _read_projects() -> dict[str, dict[str, Any]]:
-    projects = _state_store().read_projects()
-    projects.setdefault("portal", _default_project())
+def _read_projects(key=None) -> dict[str, dict[str, Any]]:
+    projects = _state_store().read_projects(key)
+    if key in (None, "portal") and "portal" not in projects:
+        projects["portal"] = _default_project()
     return projects
 
 
-def _change(fn: Callable[[dict[str, Any]], Any]) -> Any:
-    with _state_store().transaction():
-        data = _read_state()
-        original_jobs = copy.deepcopy(data["jobs"])
+def _change(fn: Callable[[dict[str, Any]], Any], *, project_key=None) -> Any:
+    store = _state_store()
+    with store.transaction() as connection:
+        before = ({"projects": store.read_projects(project_key)} if project_key is not None else store.read())
+        data = copy.deepcopy(before)
+        if project_key in (None, "portal") and "portal" not in data["projects"]:
+            data["projects"]["portal"] = _default_project()
         result = fn(data)
-        _state_store().replace(data, original_jobs)
-        return copy.deepcopy(result)
+        store.save_changes(connection, before, data)
+        return result
 
 
-def project(key: str, actor: str, *, write: bool = False) -> dict[str, Any]:
+def _require_active(actor):
     if not actor or not get_portal_access_store().is_active(actor):
         raise PermissionError("需要有效登录身份")
-    record = _read_projects().get(key)
+
+
+def _require_project(record, write):
     if not record:
         raise KeyError("工程未登记")
     if write and record.get('deleting'):
         raise ValueError('工程正在取消登记，请完成清理后再操作')
-    return copy.deepcopy(record)
+    return record
+
+
+def project(key: str, actor: str, *, write: bool = False) -> dict[str, Any]:
+    _require_active(actor)
+    return _require_project(_read_projects(key).get(key), write)
 
 
 def projects(actor: str) -> dict[str, Any]:
@@ -141,7 +146,7 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         return item
     with project_lifecycle_lock(access_project):
         _require_project_change(actor, access_project)
-        result = _change(put)
+        result = _change(put, project_key=item["id"])
         return {"project": result}
 
 
@@ -221,26 +226,22 @@ def _release_registration(record, actor, *, orphan):
             if orphan:
                 raise ValueError("父 Project 仍存在，请按该项目的权限注销")
             raise ValueError("父 Project 已不存在，请指定 orphaned_project_id 清理存量登记")
-        if any(j["project"] == key and j["status"] in ACTIVE for j in data["jobs"].values()):
+        if _state_store().active_jobs(key):
             raise ValueError("请先等待或停止这个工程的工作")
         if not data['projects'][key].get('deleting'):
             data['projects'][key]['deleting'] = True
             _notify_board(key, 'project')
-    _change(prepare)
+    _change(prepare, project_key=key)
     from .residents import release
-    def remove(data):
-        data["projects"].pop(key, None)
-        data["jobs"] = {k: j for k, j in data["jobs"].items() if j["project"] != key}
-        data['discussions'] = {k: v for k, v in data['discussions'].items()
-                               if v.get('project') != key}
-        with _state_store().transaction() as conn:
-            for task_id in cleanup_tasks.active(conn, key):
-                cleanup_tasks.mark(conn, task_id, "released")
     try:
-        release(record, actor, _read_state(), blocks=None)
+        release(record, actor, {}, blocks=None)
         with _state_store().transaction() as connection:
             schedule_tasks.cancel(connection, key)
-            _change(remove)
+            for task_id in cleanup_tasks.active(connection, key):
+                cleanup_tasks.mark(connection, task_id, "released")
+            connection.execute("DELETE FROM wall_discussions WHERE project=%s", (key,))
+            connection.execute("DELETE FROM wall_jobs WHERE project=%s", (key,))
+            connection.execute("DELETE FROM wall_projects WHERE id=%s", (key,))
             reading_state.forget_conversation(connection, "wall:" + key)
             from .registration import record_removal
             record_removal(connection, key, parent, actor,
@@ -410,23 +411,23 @@ def board(key: str, actor: str, refresh: bool = False, known_signature: str = ""
                 "source_count": 0, "format_hint": POINT_FORMAT_HINT, "signature": "",
                 "capabilities": {"write": not record.get("deleting"), "register": True},
                 "codex_accounts": []}
-    state = _read_state()
+    bindings = {p["id"]: _discussion_key(key, p["id"], actor) for p in entry["points"]}
+    state = _state_store().view(key, actor, bindings.values())
     complete = entry.get("signature") and not entry["loading"] and not entry["errors"]
     reading = _reading(key, actor, entry["points"] if complete else None, prune=not entry.get("restricted"))
     reads = reading.get("reads")
     loading = entry["loading"] and not entry.get("signature") and not entry["errors"]
-    jobs = [job for job in state["jobs"].values() if job["project"] == key and job["actor"] == actor]
+    jobs = list(state["jobs"].values())
     jobs.sort(key=lambda job: (job.get("created_at", 0), job["id"]))
     can_write = not record.get("deleting")
-    access = get_portal_access_store()
-    capabilities = {"write": can_write, "register": access.is_active(actor)}
+    capabilities = {"write": can_write, "register": True}
     from ...execution.accounts.adapters import CodexRoutes
     accounts = [route.account_id for route in CodexRoutes().routes()] if can_write else []
-    latest = {job.get("block", ""): job for job in sorted(jobs, key=lambda j: j["created_at"])}
+    latest = {job.get("block", ""): job for job in jobs}
     points = []
     for item in entry["points"]:
         point = public_point(item)
-        discussion = state["discussions"].get(_discussion_key(key, point["id"], actor), {})
+        discussion = state["discussions"].get(bindings[point["id"]], {})
         job = latest.get(point["id"], {})
         point.update(job=job, discussion=_chat_identity(discussion), resident_id=discussion.get("resident_id") or job.get("resident_id") or "",
                      lineage_id=discussion.get("lineage_id") or job.get("lineage_id") or "")
@@ -497,11 +498,10 @@ def _point(key: str, block_id: str, actor: str) -> tuple[dict[str, Any], dict[st
 def block(key: str, block_id: str, actor: str) -> dict[str, Any]:
     _, item, _, _ = _point(key, block_id, actor)
     point = public_point(item)
-    state = _read_state()
-    jobs = [job for job in state["jobs"].values()
-            if job["project"] == key and job["actor"] == actor and job.get("block") == block_id]
-    job = max(jobs, key=lambda job: job["created_at"], default={})
-    identity = state["discussions"].get(_discussion_key(key, block_id, actor), {})
+    binding = _discussion_key(key, block_id, actor)
+    state = _state_store().view(key, actor, [binding], block=block_id)
+    job = max(state["jobs"].values(), key=lambda j: (j["created_at"], j["id"]), default={})
+    identity = state["discussions"].get(binding, {})
     # A document's author or worker is not automatically this reader's conversation.
     if not identity.get("resident_id") and point.get("resident_id"):
         from ...society_service import get_society_service
@@ -543,11 +543,8 @@ def resolve_design_point(point_ref: str, actor: str) -> dict[str, Any]:
     address = ref.partition("#")[0]
     matches = []
     invalid_reason = ""
-    for key in _read_state()["projects"]:
-        try:
-            record = project(key, actor)
-        except PermissionError:
-            continue
+    for record in projects(actor)["projects"]:
+        key = record["id"]
         try:
             sources = index_sources(Path(record["root"]), errors=[])
         except (FileNotFoundError, NotADirectoryError):
@@ -607,12 +604,19 @@ def _require_live_read_target(connection, key):
 
 def _reading(key, actor, points=None, *, prune=True):
     object_key = "wall:" + key
-    with _state_store().transaction() as connection:
+    store = _state_store()
+    current = {point["id"] for point in points} if points is not None else None
+    with store.snapshot() as connection:
         _require_live_read_target(connection, key)
-        if points is None:
-            return reading_state.read_data(connection, actor, object_key)
+        data = reading_state.read_data(connection, actor, object_key)
+    if current is None or ("reads" in data and
+                           (not prune or all(data.get(field, {}).keys() <= current for field in ("reads", "reviews")))):
+        return data
+    # Recheck both project liveness and the latest user marks under the write
+    # lock. A refresh that needs no baseline or pruning never allocates a revision.
+    with store.transaction() as connection:
+        _require_live_read_target(connection, key)
         data = reading_state.lock_data(connection, actor, object_key)
-        current = {point["id"] for point in points}
         updates = {}
         for field in ("reads", "reviews"):
             if prune and field in data and data[field].keys() - current:
@@ -637,7 +641,7 @@ def _mark_entry(key, actor, field, block, value):
     object_key = "wall:" + key
     with _state_store().transaction() as connection:
         _require_live_read_target(connection, key)
-        data = reading_state.lock_data(connection, actor, object_key)
+        data = reading_state.read_data(connection, actor, object_key)
         if data.get(field, {}).get(block) != value:
             reading_state.set_entry(connection, actor, object_key, field, block, value)
             _notify_board(key, "reading", actor)
@@ -878,8 +882,7 @@ def _discuss(key: str, block_id: str, actor: str, *, backend_route_id: str = "")
         title=f"WALL · {point['title'][:65]}", cwd=record["root"],
         metadata={"surface": "wall", "block_id": block_id},
     )
-    _change(lambda data: data["discussions"].__setitem__(_discussion_key(key, block_id, actor),
-                                                      {**identity, 'project': key, 'block': block_id}))
+    _state_store().bind(_discussion_key(key, block_id, actor), {**identity, "project": key, "block": block_id})
     _notify_board(key, "discussion", actor)
     return {**identity, "title": point["title"]}
 
@@ -901,9 +904,8 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         return _discuss(key, block_id, actor, backend_route_id=_codex_account(payload.get("backend_route_id", "")))
     if name == "stop":
         job_id = str(payload.get("job_id") or "")
-        jobs = [j for j in _read_state()["jobs"].values() if j["project"] == key
-                and (j["id"] == job_id if job_id else j.get("block") == block_id)
-                and j["actor"] == actor and j["status"] in ACTIVE]
+        jobs = _state_store().active_jobs(key, actor=actor, job_id=job_id or None,
+                                          block=None if job_id else block_id)
         for job in jobs:
             _patch_job(job["id"], cancel_requested=True)
             if job.get("tau_run_id"):
@@ -921,13 +923,11 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         raise ValueError("工程级操作不能指定卡片")
     point = None
     if name == 'reject':
-        if any(item["project"] == key and item["block"] == block_id
-               for item in _read_state()["resident_cleanup"].values()):
+        if any(item["block"] == block_id for item in _state_store().cleanup(key).values()):
             _remove_point(record, block_id, actor)
             cleanup = _try_resident_cleanup(key, actor)
             return {'accepted': True, 'removed': True, 'cleanup': cleanup}
-        if any(j['project'] == key and j.get('block') == block_id and j['status'] in ACTIVE
-               for j in _read_state()['jobs'].values()):
+        if _state_store().active_jobs(key, block=block_id):
             raise ValueError('请先等待或停止这个条目的工作')
     if name in allowed:
         _, point, _, _ = _point(key, block_id, actor)
@@ -944,14 +944,7 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
            "source_id": point["source_id"] if point else "", "cancel_requested": False}
     if name == "verify" and payload.get("test_case_ids"):
         job["test_case_ids"] = _related(payload["test_case_ids"])
-    def enqueue(data):
-        # One click is one task. Distinct blocks remain independently runnable.
-        existing = next((j for j in data["jobs"].values() if j["project"] == key and j["actor"] == actor and j.get("block") == block_id and j["action"] == name and j["status"] in ACTIVE), None)
-        if existing:
-            return existing
-        data["jobs"][job["id"]] = job
-        return job
-    accepted = _change(enqueue)
+    accepted = _state_store().enqueue(job)
     return {"accepted": True, "job": accepted}
 
 
@@ -1259,7 +1252,7 @@ def _run_active_job(job: dict[str, Any]) -> None:
     except ProjectBusy:
         return  # The same task observes its completed input again on its next attempt.
     except Exception as exc:
-        latest = _read_state()["jobs"].get(job_id, {})
+        latest = _state_store().read_job(job_id) or {}
         receipt = failure_payload(exc)
         service_recoverable = isinstance(exc, (SocietyServiceBusy, SocietyServiceUnavailable)) or (
             receipt["code"] == "instruction.owner_unavailable"
@@ -1315,7 +1308,7 @@ def register_handlers():
 
 def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     key = str(payload.get("project") or "portal")
-    project(key, actor, write=True)
+    _require_active(actor)
     interval = int(payload.get("interval_minutes") or 60)
     if not 10 <= interval <= 10080:
         raise ValueError("自动分析间隔为 10 至 10080 分钟")
@@ -1337,7 +1330,7 @@ def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         configured[name] = {"enabled": config["enabled"], "interval_minutes": minutes, "actor": actor,
                             "backend_route_id": value["backend_route_id"]}
     def save(data):
-        record = data["projects"][key]
+        record = _require_project(data["projects"].get(key), write=True)
         before = schedule_tasks.plans(record)
         record["automation"] = {**value, "last_run": record.get("automation", {}).get("last_run", 0)}
         for name, config in configured.items():
@@ -1351,32 +1344,29 @@ def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         return record
 
     with project_lock(key), _state_store().transaction() as conn:
-        project(key, actor, write=True)
-        saved = _change(save)
+        _require_active(actor)
+        saved = _change(save, project_key=key)
     _notify_board(key, "project")
     return {"automation": saved["automation"], "schedules": saved.get("schedules", {})}
 
 
 def _drain_resident_cleanup(key: str, actor: str) -> None:
     from .residents import release
-    data = _read_state()
-    pending = {k: v for k, v in data['resident_cleanup'].items() if v['project'] == key and v['actor'] == actor}
+    store = _state_store()
+    pending = {k: v for k, v in store.cleanup(key).items() if v['actor'] == actor}
     if not pending:
         return
     record = project(key, actor)
     for entry in pending.values():
         if not entry.get('removed'):
             _remove_point(record, entry['block'], actor)
-    data = _read_state()
     blocks = {v['block'] for v in pending.values()}
-    deleted = release(record, actor, data, blocks=blocks)
-    def finish(current):
-        with _state_store().transaction() as conn:
-            for token in pending:
-                cleanup_tasks.mark(conn, token, "released")
-        current['discussions'] = {k: v for k, v in current['discussions'].items()
-                                  if v.get('resident_id') not in deleted}
-    _change(finish)
+    deleted = release(record, actor, store.release_state(key), blocks=blocks)
+    with store.transaction() as conn:
+        for token in pending:
+            cleanup_tasks.mark(conn, token, "released")
+        if deleted:
+            conn.execute("DELETE FROM wall_discussions WHERE resident_id=ANY(%s)", (sorted(deleted),))
 
 
 def _try_resident_cleanup(key: str, actor: str) -> str:
@@ -1397,7 +1387,7 @@ def release_test_project(key: str, actor: str, *, timeout: float = 30, verify=No
             raise ValueError('测试工程仍有其他调用者的工作')
         action({'project': key, 'action': 'stop', 'job_id': job['id']}, actor)
     deadline = time.monotonic() + timeout
-    while any(j['project'] == key and j['status'] in ACTIVE for j in _read_state()['jobs'].values()):
+    while jobs and _state_store().active_jobs(key):
         if time.monotonic() >= deadline:
             raise RuntimeError('测试工程的 WALL 工作尚未停止')
         time.sleep(0.1)

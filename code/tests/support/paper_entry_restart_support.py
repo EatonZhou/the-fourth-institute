@@ -11,6 +11,9 @@ from unittest.mock import patch
 def main():
     from tests.support.runtime_configuration_support import bind_child_database
     bind_child_database()
+    from pytest import MonkeyPatch
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(MonkeyPatch())
 
     from management_portal.features.paper import http as http_paper, registration as paper_registration, store as paper_store
     from management_portal.resources import creation

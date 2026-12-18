@@ -1123,7 +1123,7 @@ export default (async () => {
         lineageWorkbench.focusPanel("hatg");
         if (openingNavigation.dutyId) void PortalTemplateWorkshopLoader.openInWorkbench(lineageWorkbench,
           {lineage_id:openingNavigation.lineageId,function_block_id:openingNavigation.dutyId},'hatg')
-          .catch(error => toast(error.message || String(error),"error"));
+          .catch(error => window.PortalUI.toast(error.message || String(error), "error"));
         return applied;
       }
 

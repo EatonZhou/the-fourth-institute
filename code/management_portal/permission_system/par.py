@@ -112,24 +112,8 @@ class PARPermissions:
         if scheme is not held or scheme.scheme_id != snapshot.scheme_id:
             items = build(scheme)
             snapshot = engine.snapshot(principal, [resource for _action, resource in items])
-        decisions = engine.decide(principal, items, snapshot=snapshot)
-        guards = deny_only() if deny_only is not None else set()
-        if guards:
-            from .engine.model import DENY, Decision
-            # A role-scoped positive requirement has replaced the generic permit.
-            # Grants.decide reports deny holes only under an existing permit, so
-            # inspect live denies on the same snapshot even when that permit is absent.
-            _principal_path, grants, paths = engine.grants(
-                principal, [resource for _action, resource in guards], snapshot=snapshot)
-            now = engine.clock()
-            for index, (action, resource) in enumerate(items):
-                if (action, resource) not in guards:
-                    continue
-                actions, resources = set(engine.a_path(action)), set(paths[resource])
-                denial = next((entry for entry in grants.entries
-                               if entry.effect == DENY and entry.live(now)
-                               and entry.a in actions and entry.r in resources), None)
-                decisions[index] = Decision(denial is None, deny=denial)
+        guards = deny_only() if deny_only is not None else frozenset()
+        decisions = engine.decide(principal, items, snapshot=snapshot, deny_only=guards)
         return scheme, items, decisions
 
     # -- entry checks -------------------------------------------------------------------
@@ -186,7 +170,14 @@ class PARPermissions:
             return [None] * len(arguments)
         errors: list[Any] = [None] * len(arguments)
         per_call: list[list[Request]] = []
-        flat: list[Request] = []
+        # A scoped veto and an ordinary positive requirement can name the same
+        # action and resource. Keep those decisions separate. Presentation and
+        # error targets remain per call even when the decision is shared.
+        flat: dict[tuple[str, str, bool], int] = {}
+
+        def key(request: Request):
+            return request.action, request.resource, request.deny_only
+
 
         def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
             errors[:] = [None] * len(arguments)
@@ -211,18 +202,19 @@ class PARPermissions:
                 except (PermissionError, ValueError, KeyError) as exc:
                     errors[index] = normalize_error(exc)
                     per_call.append([])
-            flat[:] = list(dict.fromkeys(request for items in per_call for request in items))
-            return [(request.action, request.resource) for request in flat]
+            for items in per_call:
+                for request in items:
+                    flat.setdefault(key(request), len(flat))
+            return [(action, resource) for action, resource, _ in flat]
 
         scheme, _items, decisions = self._decide_built(
             context.caller, build,
-            deny_only=lambda: {(request.action, request.resource) for request in flat if request.deny_only})
+            deny_only=lambda: frozenset(index for (_, _, guard), index in flat.items() if guard))
         if not flat:
             return errors
-        by_request = dict(zip(flat, decisions))
         for index, items in enumerate(per_call):
             for request in items:
-                decision = by_request[request]
+                decision = decisions[flat[key(request)]]
                 if decision.allowed:
                     continue
                 errors[index] = self._denied(declaration, request, decision, scheme)
@@ -332,41 +324,41 @@ class PARPermissions:
             for resource_id in resource_ids:
                 yield resource_id, allowed
             return
+        from . import resource_scopes
+
         resource_ids = list(resource_ids)
-        try:
-            self.schemes.require_current_declaration(instruction)
-        except PermissionError:
-            yield from ((item, False) for item in resource_ids)
-            return
         for start in range(0, len(resource_ids), batch):
             chunk = resource_ids[start:start + batch]
-            from . import resource_scopes
             if any(resource_scopes.resource_id(instruction, {parameter: item}) for item in chunk):
-                from management_portal.tools.tool_contracts import permission_declaration
-                from management_portal.hatg.contracts import InstructionContext
-                errors = self._check(permission_declaration(instruction),
-                                     [{parameter: item} for item in chunk],
-                                     InstructionContext(caller=principal.id, entry="web"), log=False)
-                yield from ((item, error is None) for item, error in zip(chunk, errors))
-                continue
-            shape: dict[str, int] = {}
+                # The scoped path binds and checks the declaration in _check.
+                allowed = self.allows_calls(principal.id, instruction, [{parameter: item} for item in chunk])
+                yield from zip(chunk, allowed, strict=True)
+            else:
+                yield from self._permitted_chunk(principal.id, instruction, parameter, chunk)
 
-            def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
-                slots = scheme.slots(instruction)
-                # Requests that are the same for every resource: fixed R nodes, or the unmapped request.
-                fixed = ([(slot.element, slot.resource) for slot in slots if slot.resource] if slots
-                         else [(instruction, scheme.unmapped_resource)])
-                elements = [slot.element for slot in slots if slot.argument == parameter and not slot.via and not slot.place]
-                shape.update(fixed=len(fixed), elements=len(elements))
-                return fixed + [(element, resource_id) for resource_id in chunk for element in elements]
+    def _permitted_chunk(self, principal, instruction, parameter, chunk):
+        shape = {}
 
-            _scheme, _items, decisions = self._decide_built(principal.id, build)
-            fixed_allowed = all(decision.allowed for decision in decisions[:shape["fixed"]])
-            answers = decisions[shape["fixed"]:]
-            width = shape["elements"]
-            for offset, resource_id in enumerate(chunk):
-                yield resource_id, fixed_allowed and all(
-                    decision.allowed for decision in answers[offset * width:(offset + 1) * width])
+        def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
+            self.schemes.require_current_declaration(instruction)
+            slots = scheme.slots(instruction)
+            fixed = ([(slot.element, slot.resource) for slot in slots if slot.resource] if slots
+                     else [(instruction, scheme.unmapped_resource)])
+            elements = [slot.element for slot in slots if slot.argument == parameter and not slot.via and not slot.place]
+            shape.update(fixed=len(fixed), elements=len(elements))
+            return fixed + [(element, resource_id) for resource_id in chunk for element in elements]
+
+        try:
+            _scheme, _items, decisions = self._decide_built(principal, build)
+        except PermissionError:
+            yield from ((item, False) for item in chunk)
+            return
+        fixed_allowed = all(decision.allowed for decision in decisions[:shape["fixed"]])
+        answers = decisions[shape["fixed"]:]
+        width = shape["elements"]
+        for offset, resource_id in enumerate(chunk):
+            yield resource_id, fixed_allowed and all(
+                decision.allowed for decision in answers[offset * width:(offset + 1) * width])
 
     def users_permitted(self, instruction: str, parameter: str, resource_id: str) -> list[str]:
         """Active Users whose own enabled permits reach every element deciding ``parameter`` on the resource or an ancestor.

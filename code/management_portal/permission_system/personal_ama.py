@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from .engine import DENY, PERMIT, Engine, Entry, Grants
+from .engine import PERMIT, Engine
 from .runtime_ports import ResidentDescriptors, resource_facts
 
 _DESCRIPTORS: ResidentDescriptors | None = None
@@ -169,22 +169,18 @@ def delegated_ids(engine: Engine, *, principal: str, owners: Mapping[str, str], 
         return set()
 
     _path, grants, paths = engine.grants(principal, owners)
-    now = engine.clock()
     recipients = {principal, owner_of(principal)} - {""}
+    a_path = engine.a_path(action)
     candidates = [entry for entry in grants.entries
-                  if entry.effect == PERMIT and entry.expires_at is not None and not entry.disabled
-                  and entry.live(now) and entry.issued_by and entry.p in recipients and entry.r in owners]
+                  if entry.effect == PERMIT and entry.temporary and entry.issued_by
+                  and entry.p in recipients and entry.r in owners and entry.a in a_path]
     if not candidates:
         return set()
     issuers = owners_of(entry.issued_by for entry in candidates)
-    loans: dict[str, list[Entry]] = {}
-    for entry in candidates:
-        if (issuers.get(entry.issued_by) or entry.issued_by).casefold() == owners[entry.r].casefold():
-            loans.setdefault(entry.r, []).append(entry)
-    denies = [entry for entry in grants.entries if entry.effect == DENY and not entry.disabled]
-    a_path = engine.a_path(action)
-    # Even in a batch containing both parent and child, a loan for the parent
-    # must not open the child. Resource ancestry is still used for deny rows.
-    return {resource for resource, entries in loans.items()
-            if Grants([*entries, *denies], engine.a_path)
-            .decide(a_path, paths[resource], now).allowed}
+    # Owner resolution can block. Evaluate expiry after all reads. Never use a
+    # parent loan for a child, even when the batch includes both. Denials still
+    # follow the full resource path and use the same grants and decision time.
+    now = engine.clock()
+    loans = {entry.r for entry in candidates if entry.live(now)
+             and (issuers.get(entry.issued_by) or entry.issued_by).casefold() == owners[entry.r].casefold()}
+    return {resource for resource in loans if grants.denial(a_path, paths[resource], now) is None}

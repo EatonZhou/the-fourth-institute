@@ -17,7 +17,7 @@ const job = status => ({ id: 'job_owned', workbench_id: 'workbench_owned', statu
 
 async function fixture({ saved = true, existing = true, request, mount } = {}) {
   const dom = new JSDOM('<div class="projectionHeading"><h1 id="pageTitle"></h1><p id="pageDescription"></p></div><div id="projectionContent"></div><div id="projectionError" hidden></div>', {
-    url: 'https://portal.test/workbenches?panel=settings' + (existing ? '&id=workbench_owned' : ''), runScripts: 'outside-only',
+    url: 'https://portal.test/workbenches?panel=settings' + (existing ? '&id=workbench_owned' : ''), runScripts: 'outside-only', pretendToBeVisual: true,
   });
   const w = dom.window, calls = [], timers = new Map(); let timerId = 0;
   if (saved) w.sessionStorage.setItem('portal.projection.generation', JSON.stringify({ id: 'job_owned', workbench_id: 'workbench_owned' }));
@@ -36,6 +36,7 @@ async function fixture({ saved = true, existing = true, request, mount } = {}) {
     setTimeout(callback, delay) { timers.set(++timerId, { callback, delay }); return timerId; },
     clearTimeout(id) { timers.delete(id); },
   });
+  w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_refresh_coordinator.js'), 'utf8'));
   w.eval(source); await tick();
   return { w, timers, calls, get: id => w.document.getElementById(id),
     leave() { w.dispatchEvent(new w.Event('pagehide')); },
@@ -124,7 +125,77 @@ test('Workbench task hint refreshes the original generation', async () => {
     }}));
     const [id, timer] = [...f.timers][0];
     assert.equal(timer.delay, 100);
-    f.timers.delete(id); await timer.callback();
+    f.timers.delete(id); await timer.callback(); await tick();
     assert.deepEqual(f.calls.slice(before).map(item => item.name), ['GetWorkbenchGeneration']);
+  } finally { f.close(); }
+});
+
+test('Workbench pauses hidden reads and merges hints received during a slow read', async () => {
+  const pending = deferred();
+  let reads = 0;
+  const f = await fixture({request: async name => {
+    if (name === 'GetWorkbenchDefinition') return app();
+    return ++reads === 2 ? pending.promise : job('running');
+  }});
+  const visibility = hidden => {
+    Object.defineProperty(f.w.document, 'hidden', {value: hidden, configurable: true});
+    f.w.document.dispatchEvent(new f.w.Event('visibilitychange'));
+  };
+  const hint = () => f.w.dispatchEvent(new f.w.CustomEvent('portal:change', {detail: {snapshot_required: true}}));
+  const fire = async () => {
+    assert.equal(f.timers.size, 1);
+    const [id, item] = f.timers.entries().next().value;
+    f.timers.delete(id); item.callback(); await tick();
+  };
+  try {
+    visibility(true); hint(); hint();
+    assert.equal(f.timers.size, 0);
+    visibility(false);
+    await fire();
+    hint(); hint();
+    assert.equal(f.timers.size, 0);
+    assert.equal(reads, 2);
+    pending.resolve(job('running')); await tick();
+    await fire();
+    assert.equal(reads, 3);
+    assert.equal(f.timers.size, 1);
+  } finally { f.close(); }
+});
+
+test('a transient completion detail failure keeps the original generation recoverable', async () => {
+  let definitions = 0;
+  const f = await fixture({request: async name => {
+    if (name === 'GetWorkbenchDefinition') {
+      if (++definitions === 2) throw Object.assign(new Error('restart'), {status: 503});
+      return app();
+    }
+    return job('completed');
+  }});
+  try {
+    assert.match(f.get('projectionError').textContent, /restart/);
+    await f.fire();
+    assert.equal(definitions, 3);
+    assert.equal(f.get('projectionError').textContent, '');
+    assert.equal(f.w.sessionStorage.getItem('portal.projection.generation'), null);
+    assert.equal(f.timers.size, 0);
+  } finally { f.close(); }
+});
+
+test('a denied task stops automatic reads but permits an explicit retry without re-enabling writes', async () => {
+  let reads = 0;
+  const f = await fixture({request: async name => {
+    if (name === 'GetWorkbenchDefinition') return {...app(), allows: {UpdateResource: false}};
+    if (++reads === 2) throw Object.assign(new Error('denied'), {status: 403});
+    return job(reads === 1 ? 'running' : 'completed');
+  }});
+  try {
+    await f.fire();
+    f.w.dispatchEvent(new f.w.CustomEvent('portal:events-ready', {detail: {snapshot_required: true}}));
+    assert.equal(f.timers.size, 0);
+    f.get('generationStatus').querySelector('button').click();
+    await tick();
+    assert.equal(reads, 3);
+    assert.equal(f.get('generate').disabled, true);
+    assert.equal(f.timers.size, 0);
   } finally { f.close(); }
 });

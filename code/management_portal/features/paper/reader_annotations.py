@@ -41,6 +41,24 @@ class Conflict(ValueError):
     status = 409
 
 
+def validate_selector(selector):
+    if type(selector) is not dict or set(selector) != {'paper_id', 'attachment_id', 'attachment_version'}:
+        raise ValueError('exact attachment selector required')
+    if any(type(v) is not str or not v or len(v) > 512 or '\x00' in v for v in selector.values()):
+        raise ValueError('invalid attachment selector')
+
+
+def _check_snapshot_size(db, scope_id):
+    # Tombstones are part of the recovery snapshot too. Never acknowledge a
+    # batch that would make the next open impossible.
+    count, size = db.execute("""
+        SELECT count(*), COALESCE(sum(octet_length(COALESCE(value::text,'')) +
+                                      octet_length(annotation_id) + 64), 0)
+        FROM reader_annotations WHERE scope_id=%s""", (scope_id,)).fetchone()
+    if count > MAX_READ_ROWS or size > MAX_READ_BYTES:
+        raise ValueError('annotation read limit exceeded; no partial snapshot returned')
+
+
 def _geometry(value):
     if value['type'] not in ('highlight', 'note'):
         return
@@ -114,10 +132,7 @@ class AnnotationStore:
         actor = self.authenticate(context)
         if not isinstance(actor, str) or not actor or len(actor) > 512:
             raise PermissionError('authenticated principal required')
-        if set(selector) != {'paper_id', 'attachment_id', 'attachment_version'}:
-            raise ValueError('exact attachment selector required')
-        if any(type(v) is not str or not v or len(v) > 512 for v in selector.values()):
-            raise ValueError('invalid attachment selector')
+        validate_selector(selector)
         descriptor = self.resolve_attachment(context, dict(selector))
         if not isinstance(descriptor, Attachment) or asdict(descriptor) != selector:
             raise Conflict('attachment descriptor mismatch')
@@ -136,9 +151,7 @@ class AnnotationStore:
             if not row:
                 return {'document': asdict(descriptor), 'revision': '0', 'annotations': [], 'deleted_annotations': []}
             scope_id, revision = row
-            count, size = db.execute("SELECT count(*),COALESCE(sum(octet_length(COALESCE(value::text,''))+octet_length(annotation_id)+64),0) FROM reader_annotations WHERE scope_id=%s", (scope_id,)).fetchone()
-            if count > MAX_READ_ROWS or size > MAX_READ_BYTES:
-                raise ValueError('annotation read limit exceeded; no partial snapshot returned')
+            _check_snapshot_size(db, scope_id)
             rows = db.execute('SELECT annotation_id,value,revision FROM reader_annotations WHERE scope_id=%s ORDER BY annotation_id LIMIT %s', (scope_id, MAX_READ_ROWS + 1)).fetchall()
             if len(rows) > MAX_READ_ROWS or sum(len(json.dumps(r[1], ensure_ascii=False).encode()) + len(r[0]) + 64 for r in rows) > MAX_READ_BYTES:
                 raise ValueError('annotation read limit exceeded; no partial snapshot returned')
@@ -185,8 +198,15 @@ class AnnotationStore:
             if str(revision) != expected:
                 raise Conflict('revision conflict')
             revision += 1
-            for identity, value in [(i, None) for i in deletes] + [(v['id'], v) for v in upserts]:
-                db.execute('INSERT INTO reader_annotations(scope_id,annotation_id,value,revision) VALUES (%s,%s,%s,%s) ON CONFLICT(scope_id,annotation_id) DO UPDATE SET value=excluded.value,revision=excluded.revision', (scope_id, identity, Jsonb(value) if value is not None else None, revision))
+            changes = [{'id': i} for i in deletes] + [{'id': v['id'], 'value': v} for v in upserts]
+            db.execute("""
+                INSERT INTO reader_annotations(scope_id,annotation_id,value,revision)
+                SELECT %s, change.id, change.value, %s
+                FROM jsonb_to_recordset(%s) AS change(id text, value jsonb)
+                ON CONFLICT(scope_id,annotation_id) DO UPDATE
+                    SET value=excluded.value, revision=excluded.revision
+            """, (scope_id, revision, Jsonb(changes)))
+            _check_snapshot_size(db, scope_id)
             db.execute('UPDATE reader_annotation_scopes SET revision=%s WHERE id=%s', (revision, scope_id))
             response = {'document': asdict(descriptor), 'revision': str(revision), 'acknowledged_operation_id': operation, 'saved_ids': [v['id'] for v in upserts], 'deleted_ids': deletes}
         return response

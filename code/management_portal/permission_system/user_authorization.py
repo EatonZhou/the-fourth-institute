@@ -117,7 +117,6 @@ def authorize(
         }
         grants = Grants(
             store.entries(connection, where="p_node=ANY(%s) AND NOT disabled", parameters=(list(path),)),
-            scheme.trees["A"].element_path,
         )
         resource_paths = store.paths(
             "R",

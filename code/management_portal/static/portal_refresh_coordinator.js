@@ -17,12 +17,14 @@
     let identityRevision = 0;
     let invalidatedAt = 0;
 
-    window.addEventListener(window.PortalIdentity?.eventName || "portal:identity-changed", () => {
+    function invalidateIdentity() {
       identityRevision += 1;
       invalidatedAt = Date.now();
       cache.clear();
       localInflight.clear();
-    });
+    }
+    window.addEventListener(window.PortalIdentity?.eventName || "portal:identity-changed", invalidateIdentity);
+    window.addEventListener("portal:permissions-changed", invalidateIdentity);
 
     function handleChannelMessage(event) {
       const message = event.data;
@@ -61,12 +63,16 @@
     }
 
     async function runFetch(key, fetcher, context) {
-      if (localInflight.has(key)) return localInflight.get(key);
+      const active = localInflight.get(key);
+      if (active && active.fetchedAt >= context.freshAfter) return active.request;
       const fetchedAt = Date.now();
       const request = Promise.resolve()
         .then(() => context.isCurrent() ? fetcher() : undefined)
         .then(value => {
           if (!context.isCurrent()) return undefined;
+          if (localInflight.get(key)?.request !== request || fetchedAt < (cache.get(key)?.fetchedAt || 0)) {
+            return value;
+          }
           cache.set(key, { value, fetchedAt });
           try {
             if (context.actor) channel?.postMessage({ type: "refresh-result", actor: context.actor, key: context.key, value, fetchedAt });
@@ -75,8 +81,8 @@
           }
           return value;
         })
-        .finally(() => { if (localInflight.get(key) === request) localInflight.delete(key); });
-      localInflight.set(key, request);
+        .finally(() => { if (localInflight.get(key)?.request === request) localInflight.delete(key); });
+      localInflight.set(key, { request, fetchedAt });
       return request;
     }
 
@@ -89,6 +95,7 @@
       const context = {
         actor: requestActor,
         key: requestKey,
+        freshAfter: Math.max(0, Number(options.freshAfter || 0)),
         isCurrent: () => revision === identityRevision && requestActor === actor(),
       };
       const maxAgeMs = Math.max(0, Number(options.maxAgeMs || 0));
@@ -96,7 +103,7 @@
         maxAgeMs,
         Number(options.dedupeWindowMs ?? 1500)
       );
-      const freshAfter = Math.max(0, Number(options.freshAfter || 0));
+      const { freshAfter } = context;
       const cached = freshValue(key, maxAgeMs, freshAfter);
       if (cached !== undefined) return cached;
 
@@ -173,11 +180,13 @@
       // Owners with a stricter freshness contract may request a shorter repair
       // interval even while their event subscription is connected.
       const delay = Math.max(250, Number(options.repairInterval || 300000));
+      const currentSubscription = subscriptionGeneration;
       repairTimer = setTimeout(() => {
         repairTimer = null;
+        if (pendingInvalidation) return scheduleRepair();
         refresh()
           .catch(() => {})
-          .finally(scheduleRepair);
+          .finally(() => { if (currentSubscription === subscriptionGeneration) scheduleRepair(); });
       }, delay);
     };
     const initialDelay = () => Math.max(0, Number(
@@ -362,6 +371,7 @@
           },
           onUpdate: update => {
             if (!isCurrent()) return;
+            if (!streamOpened) scheduleRepair();
             streamOpened = true;
             resetReconnectBudget();
             if (streamConnectTimer) clearTimeout(streamConnectTimer);

@@ -116,17 +116,55 @@ def get_post(conn, post_id):
     return post
 
 
-def mention_posts(conn):
-    # Keep the original case folding and mention timestamps. Only legacy posts
-    # without a stored mention map need their body parsed again.
-    rows = conn.execute("""SELECT post_id,title,author,created_at,edited_at,mentions,
-                          CASE WHEN jsonb_typeof(mentions) IS DISTINCT FROM 'object' THEN content END AS content
-                          FROM posts""")
+def mention_posts(conn, actor_key):
+    """Project candidate events, never the bodies, in the caller's snapshot.
+
+    Stored maps preserve the time of the first mention across edits. For
+    older posts and replies use the mailbox trigger's token parser. The
+    literal check is only a prefilter, not the mention boundary rule.
+    """
+    needle = "@" + actor_key
+    rows = conn.execute("""
+        SELECT post_id,title,author,created_at,edited_at,mentions
+        FROM posts WHERE CASE WHEN jsonb_typeof(mentions)='object' THEN
+            EXISTS (SELECT FROM jsonb_object_keys(mentions) AS k
+                    WHERE lower(k COLLATE "C")=%s OR octet_length(k)<>length(k))
+        ELSE strpos(lower(content COLLATE "C"), %s)>0
+             AND %s IN (SELECT notice_mentions(content, '')) END
+        """, (actor_key, needle, actor_key))
     posts = {r["post_id"]: dict(decode_times(r, TIME_FIELDS["posts"]), replies=[]) for r in rows}
-    for reply in conn.execute("""SELECT post_id,reply_id,author,created_at,content FROM replies
-                                 WHERE strpos(content, '@') > 0 ORDER BY post_id,position"""):
-        posts[reply["post_id"]]["replies"].append(decode_times(reply, TIME_FIELDS["replies"]))
+    # Mention tokens are ASCII. Python casefold can also map a non-ASCII
+    # author to such a token. Keep those authors separate until the final
+    # self-mention check so they cannot hide an earlier reply from someone else.
+    rows = conn.execute("""
+        WITH candidates AS (
+            SELECT post_id,reply_id,author,created_at,position,
+                   CASE WHEN octet_length(author)<>length(author) THEN author END AS unicode_author
+            FROM replies
+            WHERE strpos(content, '@')>0 AND strpos(lower(content COLLATE "C"), %s)>0
+              AND %s IN (SELECT notice_mentions(content, ''))
+              AND lower(coalesce(nullif(author,''),'anonymous') COLLATE "C")<>%s
+        ), latest AS (
+            SELECT DISTINCT ON (post_id,unicode_author) * FROM candidates
+            ORDER BY post_id,unicode_author,created_at DESC NULLS LAST,position
+        )
+        SELECT r.post_id,p.title,r.reply_id,r.author,r.created_at
+        FROM latest r JOIN posts p USING(post_id) ORDER BY r.post_id,r.position
+        """, (needle, actor_key, actor_key))
+    for reply in rows:
+        post = posts.setdefault(reply["post_id"], {"post_id": reply["post_id"], "title": reply["title"],
+                                                    "mentions": {}, "replies": []})
+        post["replies"].append(decode_times(reply, TIME_FIELDS["replies"]))
     return list(posts.values())
+
+
+def reply_target(conn, post_id):
+    row = conn.execute("""SELECT post_id,notification_revision,
+                                 (SELECT count(*) FROM replies r WHERE r.post_id=p.post_id) AS reply_count
+                          FROM posts p WHERE post_id=%s""", (post_id,)).fetchone()
+    if row is None:
+        raise KeyError("notice board post not found")
+    return dict(row)
 
 
 def insert_post(conn, post, limit):

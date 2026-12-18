@@ -90,13 +90,15 @@ class NoticeBoardBackend:
         self.stale_after_days = max(1, int(stale_after_days))
         self._thread_lock = threading.RLock()
 
-    def list_posts(self, actor: str) -> dict[str, Any]:
+    def list_posts(self, actor: str, *, category=None) -> dict[str, Any]:
         clean_actor = self._require_actor(actor)
         with store.database().database.snapshot() as connection:
             rows = store.summaries(connection, clean_actor)
         posts = []
         for row in rows:
             summary = self._post_summary(row)
+            if category and summary["category"] != category:
+                continue
             read_revision = row["read_position"]
             summary["unread"] = read_revision < summary["notification_revision"]
             summary["unread_kind"] = (
@@ -142,15 +144,18 @@ class NoticeBoardBackend:
             return store.unread_count(connection, self._require_actor(actor))
 
     def mention_events(self, actor: str) -> list[dict[str, Any]]:
-        clean_actor = self._require_actor(actor)
-        actor_key = clean_actor.casefold()
-        record = self._load_record()
+        actor_key = self._require_actor(actor).casefold()
+        with store.database().database.snapshot() as connection:
+            rows = store.mention_posts(connection, actor_key)
         events: list[dict[str, Any]] = []
-        for post in record["posts"]:
+        for row in rows:
+            if not isinstance(row["mentions"], dict):
+                row["mentions"] = {actor_key: {"mentioned_at": row["edited_at"] or row["created_at"]}}
+            post = self._normalize_post(row)
             candidates: list[dict[str, Any]] = []
             if (
                 actor_key in post["mentions"]
-                and clean_actor.casefold() != str(post["author"]).casefold()
+                and actor_key != post["author"].casefold()
             ):
                 occurred_at = str(
                     (post["mentions"].get(actor_key) or {}).get("mentioned_at")
@@ -165,10 +170,7 @@ class NoticeBoardBackend:
                     "occurred_at": occurred_at,
                 })
             for reply in post["replies"]:
-                if (
-                    actor_key in self._mentions_in_text(reply["content"])
-                    and clean_actor.casefold() != str(reply["author"]).casefold()
-                ):
+                if actor_key != reply["author"].casefold():
                     candidates.append({
                         "event_id": f"{post['post_id']}:reply:{reply['reply_id']}",
                         "post_id": post["post_id"],
@@ -283,44 +285,30 @@ class NoticeBoardBackend:
         }
 
     def add_reply(self, actor: str, post_id: str, content: str, *,
-                  expected_revision: object | None = None) -> dict[str, Any]:
+                  expected_revision: object | None = None, include_post: bool = True) -> dict[str, Any]:
         clean_actor = self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)
-        clean_content = self._clean_text(
-            content,
-            field="reply content",
-            max_chars=MAX_REPLY_CHARS,
-        )
-        created_at = _now_iso()
+        clean_content = self._clean_text(content, field="reply content", max_chars=MAX_REPLY_CHARS)
+        reply = {"reply_id": f"reply_{secrets.token_hex(8)}", "author": clean_actor,
+                 "content": clean_content, "created_at": _now_iso()}
         with self._thread_lock, self.posts.transaction() as connection:
-            post = self._get_post(connection, clean_post_id)
+            post = (self._get_post(connection, clean_post_id) if include_post else
+                    self._post_summary(store.reply_target(connection, clean_post_id)))
             _require_post_revision(post, expected_revision)
-            replies = post["replies"]
-            if len(replies) >= MAX_REPLIES_PER_POST:
+            if post["reply_count"] >= MAX_REPLIES_PER_POST:
                 raise ValueError("this post has reached its reply limit")
-            replies.append(
-                {
-                    "reply_id": f"reply_{secrets.token_hex(8)}",
-                    "author": clean_actor,
-                    "content": clean_content,
-                    "created_at": created_at,
-                }
-            )
             post["notification_revision"] += 1
-            post["updated_at"] = created_at
-            reads.set_position(connection, clean_actor, mailbox_key(post["post_id"]), post["notification_revision"])
-            store.insert_reply(connection, clean_post_id, replies[-1])
+            post["updated_at"] = reply["created_at"]
+            reads.set_position(connection, clean_actor, mailbox_key(clean_post_id), post["notification_revision"])
+            store.insert_reply(connection, clean_post_id, reply)
             store.update_activity(connection, post)
             mentioned = self._mentions_in_text(clean_content) - {clean_actor.casefold()}
-            self._alert_mentions(connection, post, mentioned, f"reply:{replies[-1]['reply_id']}")
+            self._alert_mentions(connection, post, mentioned, f"reply:{reply['reply_id']}")
         self._publish_mentions_changed(clean_post_id, mentioned)
-        return {
-            "reply": dict(replies[-1]),
-            "post": self._public_post(
-                post,
-                actor=actor,
-            ),
-        }
+        if not include_post:
+            return {"reply": reply, "notification_revision": post["notification_revision"]}
+        post["replies"].append(reply)
+        return {"reply": dict(reply), "post": self._public_post(post, actor=actor)}
 
     def update_marks(
         self, actor: str, post_id: str, *,
@@ -399,7 +387,8 @@ class NoticeBoardBackend:
             key = mailbox_key(clean_post_id)
             previous = reads.get_position(connection, clean_actor, key)
             saved_revision = max(post["read_baseline"] if previous is None else previous, accepted_revision)
-            reads.set_position(connection, clean_actor, key, saved_revision)
+            if previous != saved_revision:
+                reads.set_position(connection, clean_actor, key, saved_revision)
         if previous != saved_revision:
             self._publish_mentions_changed(clean_post_id, {clean_actor}, private=True)
         return {
@@ -421,7 +410,8 @@ class NoticeBoardBackend:
             revision = max(0, current_revision - 1)
             key = mailbox_key(clean_post_id)
             previous = reads.get_position(connection, clean_actor, key)
-            reads.set_position(connection, clean_actor, key, revision)
+            if previous != revision:
+                reads.set_position(connection, clean_actor, key, revision)
         if previous != revision:
             self._publish_mentions_changed(clean_post_id, {clean_actor}, private=True)
         return {
@@ -512,12 +502,6 @@ class NoticeBoardBackend:
             fields=["notice-board-mentions"],
             details={"source": "notice-board"}, actors=sorted(actors),
         ))
-
-    def _load_record(self) -> dict[str, Any]:
-        """Mailbox candidates, including mention times stored before the latest edit."""
-        with store.database().database.snapshot() as connection:
-            posts = store.mention_posts(connection)
-        return {"posts": [self._normalize_post(post) for post in posts]}
 
     def _get_post(self, connection, post_id):
         return self._normalize_post(store.get_post(connection, post_id))

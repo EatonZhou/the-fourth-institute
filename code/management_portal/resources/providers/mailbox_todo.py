@@ -1,5 +1,7 @@
 """Generic resource adapters for the single Mailbox Todo domain owner."""
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from management_portal.resources import mailbox_todos as owner
 
 
@@ -42,19 +44,48 @@ def query_resources(*, actor, user_id, q, limit, offset, readable_ids):
             "pending_count": result["pending_count"], "next_cursor": result["next_cursor"]}
 
 
+_reference_roots = ContextVar("todo_reference_roots", default=None)
+
+
+@contextmanager
+def reference_roots(service, ids, actor):
+    """Share owner reads only while resolving this actor's bare Todo references."""
+    service.resource_types.require(owner.RESOURCE_TYPE)
+    owners = permission_users(ids)
+    readable = {rid for rid in owners if service._access.can_read({"resource_id": rid}, actor=actor)}
+    items, denied = owner.reference_items(actor, owners, readable)
+    token = _reference_roots.set((service, actor, ids, items, denied))
+    try:
+        yield
+    finally:
+        _reference_roots.reset(token)
+        ids.clear()
+        items.clear()
+        denied.clear()
+
+
 def install_resolver(service):
     def resolve(address, *, actor="", **_context):
-        item = owner.get(actor, address)
+        batch = _reference_roots.get()
+        if batch and batch[0] is service and batch[1] == actor and address in batch[2]:
+            if address in batch[4]:
+                raise PermissionError("Todo access denied")
+            item = batch[3][address]
+        else:
+            item = owner.get(actor, address)
         return {"address": address, "root_id": address, "resource_type": "mailbox_todo",
                 "target_kind": "mailbox_todo", "record": owner.resource_record(item),
                 "detail": item, "content_kind": "json", "exists": True}
 
     def read(resolved, *, actor="", max_bytes=4 * 1024 * 1024, **_context):
-        current = resolve(resolved["address"], actor=actor)
-        data = json.dumps(current["detail"], ensure_ascii=False).encode()
+        # ResourceService pins this resolver and authorizes the current row
+        # before this call. Serialize exactly the version that it checked.
+        # Recheck the domain role at delivery even for an already supplied row.
+        owner.authorize(actor, resolved["detail"]["user_id"])
+        data = json.dumps(resolved["detail"], ensure_ascii=False).encode()
         if len(data) > max_bytes:
             raise ValueError("Todo content exceeds byte limit")
-        return data, "application/json", current
+        return data, "application/json", resolved
 
     service.register_resolver("mailbox_todo", resolve, read_content=read, query=query_resources)
 

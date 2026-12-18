@@ -60,6 +60,81 @@ test('browser identities survive malformed deployment mappings without a format 
     assert.equal(api.schemaMatches, undefined);
   }
 });
+test('a replaced identity request cannot overwrite a newer account or re-open a cleared one', async t => {
+  const w = fixture(t);
+  const requests = [], events = [];
+  w.PortalAPI = {get: () => new Promise((resolve, reject) => requests.push({resolve, reject}))};
+  w.eval(source('portal_state.js'));
+  w.eval(source('portal_identity.js'));
+  const identity = w.PortalIdentity;
+  w.addEventListener(identity.eventName, () => events.push(identity.username()));
+  const old = identity.load();
+  const failed = identity.load({force: true});
+  const current = identity.load({force: true});
+  requests[2].resolve({username: 'current'});
+  await current;
+  requests[1].reject(new Error('superseded'));
+  await assert.rejects(failed, /superseded/);
+  requests[0].resolve({username: 'old'});
+  assert.equal((await old).username, 'current');
+  assert.equal((await identity.load()).username, 'current');
+  assert.equal(requests.length, 3);
+  const last = identity.load({force: true});
+  identity.clear();
+  requests[3].resolve({username: 'current'});
+  await assert.rejects(last, {name: 'AbortError'});
+  assert.deepEqual(events, ['current', '']);
+});
+
+test('account changes cancel queued preferences and isolate late reads and writes', async t => {
+  const w = fixture(t);
+  const operations = [];
+  let username = 'first';
+  w.PortalAPI = {get: async () => ({username, preferences: {owner: username}})};
+  w.PortalInstructionClient = {execute: name => new Promise(resolve => operations.push({name, resolve}))};
+  w.PortalUIPrimitives = {randomUUID: () => 'preference-write'};
+  w.eval(source('portal_state.js'));
+  w.eval(source('portal_identity.js'));
+  const identity = w.PortalIdentity;
+  await identity.load();
+  const read = identity.loadPreferences({force: true});
+  await new Promise(setImmediate);
+  const save = identity.savePreferences({theme: 'dark'}, {immediate: true});
+  const queued = identity.savePreferences({theme: 'light'});
+  const cancelled = Promise.all([read, save, queued].map(task => assert.rejects(task, {name: 'AbortError'})));
+  username = 'second';
+  await identity.load({force: true});
+  for (const op of operations) op.resolve({preferences: {owner: 'first'}});
+  await cancelled;
+  assert.deepEqual(operations.map(op => op.name), ['GetPortalPreferences', 'UpdatePortalPreferences']);
+  assert.deepEqual(json(identity.preferences()), {owner: 'second'});
+  assert.equal((await identity.savePreferences({})).owner, 'second');
+});
+
+test('shared reads without locks respect freshAfter and permission changes', async t => {
+  const w = fixture(t);
+  w.PortalIdentity = {username: () => 'operator'};
+  let now = 5;
+  w.Date.now = () => now;
+  w.eval(source('portal_refresh_coordinator.js'));
+  const shared = w.PortalRefreshCoordinator.createSharedFetcher('views');
+  let end;
+  const stale = shared.fetch('index', () => new Promise(resolve => { end = resolve; }));
+  await Promise.resolve();
+  now++;
+  const latest = shared.fetch('index', () => 'new', {freshAfter: now});
+  end('old');
+  await stale;
+  assert.equal(await latest, 'new');
+  assert.equal(await shared.fetch('index', () => 'unexpected', {maxAgeMs: 100}), 'new');
+  const inflight = shared.fetch('private', () => new Promise(resolve => { end = resolve; }));
+  await Promise.resolve();
+  w.dispatchEvent(new w.Event('portal:permissions-changed'));
+  end('previous');
+  assert.equal(await inflight, undefined);
+  assert.equal(await shared.fetch('index', () => 'revalidated', {maxAgeMs: 100}), 'revalidated');
+});
+
 test('refresh channels and locks use canonical identifiers even with external old mappings', async t => {
   const w=fixture(t);w.eval(source('portal_state.js'));
   const channels=[],locks=[];

@@ -30,5 +30,10 @@ class NotificationNatsClient(Client):
 
 async def connect_notifications(**options: Any) -> NotificationNatsClient:
     client = NotificationNatsClient()
-    await client.connect(**options)
+    try:
+        await client.connect(**options)
+    except BaseException:
+        # Timeout cancellation may arrive after TCP connect but before INFO.
+        await client.close_transport()
+        raise
     return client

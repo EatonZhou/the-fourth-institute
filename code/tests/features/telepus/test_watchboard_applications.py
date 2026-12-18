@@ -151,6 +151,15 @@ def test_broken_application_projection_preserves_generic_dashboard(application, 
     assert projected["manifest"] == application.payload["watchboard"]["manifest"]
 
 
+@pytest.mark.parametrize("invalid_value", [float("nan"), object()])
+def test_invalid_projection_cannot_corrupt_generic_response(application, monkeypatch, invalid_value):
+    monkeypatch.setattr(NoteApplication, "project", Mock(return_value={"enabled": False, "notes": invalid_value}))
+    projected = service.read(RESIDENT_ID, "alice")["watchboard"]
+    assert projected["enabled"] is True and projected["application_error"]
+    assert "notes" not in projected and "application_id" not in projected
+    json.dumps(projected, allow_nan=False)
+
+
 def test_telepus_follows_installed_view_instead_of_bridge_resident(application):
     """Telepus 应用由宿主的视图清单选择，迁到门面后原成员不会继续显示。"""
     facade = "resident_bbbbbbbbbbbb"
@@ -269,7 +278,7 @@ def test_application_http_transport_preserves_identity_and_error_contract(monkey
                 # Exercise this surface's registered native route and real principal
                 # boundary without booting unrelated public/static route owners.
                 adapter = AgentWorkbenchHttp()
-                monkeypatch.setattr("management_portal.web.http_request_body._read_bounded_json_object", lambda *args, **kwargs: payload)
+                monkeypatch.setattr("management_portal.web.http_request_body._read_bounded_json_object", Mock(return_value=payload))
                 monkeypatch.setattr("management_portal.watchboards.service.action", invoke)
                 monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "alice")
                 monkeypatch.setattr(http_responses, "_serve_json", lambda handler, code, body: (code, body))

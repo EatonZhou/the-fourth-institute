@@ -104,6 +104,88 @@ def test_prompt_lookup_decodes_only_matching_transcript_items(decoded_bodies):
     assert sorted(decoded_bodies) == ["default", "explicit", "human", "user"]
 
 
+def test_tool_capture_is_atomic_and_replay_never_decodes_results(monkeypatch, decoded_bodies):
+    """工具完成和位置一起提交。重放保留首次观测并拒绝正文冲突。"""
+    from management_portal.execution.agent_data.data_output_capture import live_tool_segment_id
+    from management_portal.execution.agent_data import data_trace_edits, data_traces
+
+    store = AgentDataStore()
+    request = _turn_request("resident_tool_atomic")
+    session = _runtime_session(request, "tool-session")
+    projection = AgentDataProjector(store)
+    at = "2026-10-07T07:49:48.595Z"
+    projection.begin(request, session, created_at=at)
+    projection.observe_invocation(request.execution_id, _invocation(request, session))
+    trace = store.trace_sequence_id(request.agent_id)
+    before = store.sequence_segment_ids(trace)
+    tool_id = live_tool_segment_id(request.execution_id, "command-1")
+    output = "large result" * 10000
+
+    def observe(text, exit_code):
+        projection.observe(provider="codex", backend_route_id="zero", backend_session_id="tool-session",
+                           execution_id=request.execution_id, event={"method": "item/completed", "params": {
+                               "turnId": "tool-turn", "item": {"id": "command-1", "type": "commandExecution",
+                               "command": "example", "aggregatedOutput": text, "exitCode": exit_code}}})
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("unavailable trace")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "append_agent_segments", fail)
+        with pytest.raises(RuntimeError, match="unavailable trace"):
+            observe(output, 0)
+    assert not store.has_segment(tool_id)
+    decoded_bodies.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(data_trace_edits, "refresh_final_reply", fail)
+        patch.setattr(data_traces.chat_position_index, "upsert_segments", fail)
+        observe(output, 0)
+        observe(output, 1)
+        projection.discard(request.execution_id)
+        projection.begin(request, session, created_at=at, recovery=True)
+        observe(output, 1)
+        with pytest.raises(data_segments.SegmentIdentityConflict):
+            observe("different", 0)
+    assert decoded_bodies == []
+    assert store.sequence_segment_ids(trace) == [*before, tool_id]
+    segment = store.segment(tool_id)
+    assert segment["metadata"]["provider_observation"]["exit_code"] == 0
+    assert segment["content"]["result"]["aggregatedOutput"] == output
+
+
+def test_input_transform_and_context_receipts_need_no_old_bodies(decoded_bodies):
+    """输入替换只用位置和元数据，接收回执按原顺序校验且重放不推进修订。"""
+    store = AgentDataStore()
+    agent = "resident_input_position"
+    message = "msg_" + "a" * 32
+    store.project_chat_message(agent, {"message_id": message, "role": "user", "author_id": "sample_admin",
+                                       "content_parts": [{"type": "text", "text": "inspect the code"}]})
+    request = replace(_turn_request(agent), metadata={"user_message_id": message})
+    session = _runtime_session(request, "receipt-session")
+    projection = AgentDataProjector(store)
+    decoded_bodies.clear()
+    projection.begin(request, session)
+    projection.observe_invocation(request.execution_id, _invocation(request, session))
+    trace = store.trace_sequence_id(agent)
+    extra = store.put_segment(segment_type="model", content="context")
+    store.append_agent_segments(agent, [extra], actor_ref="test")
+    ids = store.sequence_segment_ids(trace)
+    assert ids == [stable_segment_id("execution-input", request.execution_id), extra]
+    ref = store.execution(request.execution_id)["provider_session_ref"]
+
+    def revision():
+        with store.database.read() as c:
+            return c.execute("SELECT chat_revision FROM sequences WHERE sequence_id=%s", (trace,)).fetchone()[0]
+
+    for invalid in (ids[::-1], [*ids, extra]):
+        with pytest.raises(ValueError, match="order"):
+            store.record_context_received(agent, ref, invalid, actor_ref="test")
+    receipt = store.record_context_received(agent, ref, ids, actor_ref="test")
+    current = revision()
+    assert store.record_context_received(agent, ref, ids, actor_ref="test") == receipt
+    assert revision() == current and decoded_bodies == []
+
+
 def test_chat_delivers_captured_item_with_normalized_whitespace():
     store = AgentDataStore()
     agent_id = "resident_aaaaaaaaaaaa"
@@ -710,8 +792,9 @@ def test_pre_turn_compaction_replaces_context_before_new_input_is_bound(
     assert execution["status"] == "completed"
 
 
+@pytest.mark.parametrize("recover", [False, True])
 def test_initial_fork_compact_projects_inherited_window_then_replacement(
-    tmp_path: Path, decoded_bodies,
+    tmp_path: Path, decoded_bodies, recover,
 ) -> None:
     """Fork 首轮前压缩时会话记录依次为继承上下文和压缩结果，上下文只含压缩结果"""
     store = AgentDataStore()
@@ -741,7 +824,8 @@ def test_initial_fork_compact_projects_inherited_window_then_replacement(
     )
     session = _runtime_session(request, "compacted-child-session")
     projector = AgentDataProjector(store)
-    projector.begin(request, session)
+    at = "2026-10-07T07:49:48.595Z"
+    projector.begin(request, session, created_at=at)
     projector.observe_compaction(
         execution_id=request.execution_id,
         provider="codex",
@@ -749,6 +833,11 @@ def test_initial_fork_compact_projects_inherited_window_then_replacement(
         backend_route_id="zero",
         content={"replacement_history": ["compressed summary"]},
     )
+    if recover:
+        projector.discard(request.execution_id)
+        projector.begin(request, session, created_at=at, recovery=True)
+        assert store.execution_compaction(agent_id, "another-execution") == ""
+        assert decoded_bodies == []
     compacted = projector.complete(
         execution_id=request.execution_id,
         backend_session_id="compacted-child-session",

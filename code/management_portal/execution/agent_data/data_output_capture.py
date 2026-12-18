@@ -135,15 +135,6 @@ def model_timing(value: object, completed_at: str) -> dict[str, str]:
             "finished_at": finish.isoformat() if finish else ""}
 
 
-def _provider_observation_metadata(recorded, observed):
-    # Replays preserve immutable history, including an old record's lack of
-    # native evidence. Only first capture records facts from this event.
-    if recorded is not None:
-        metadata = recorded["metadata"]
-        return {"provider_observation": metadata["provider_observation"]} if "provider_observation" in metadata else {}
-    return {"provider_observation": observed} if observed else {}
-
-
 def _tool_status(event: Mapping[str, Any], tool: Mapping[str, Any]) -> str:
     raw = canonical_status_spelling(str(tool.get("status") or "").strip().casefold())
     method = str(event.get("method") or "").strip().casefold()
@@ -284,14 +275,13 @@ class OutputCapture:
                     segment_id = stable_segment_id("provider-input", self._output_scope(projection), item["id"])
                     self._put_output_segment(
                         projection, segment_id=segment_id,
-                        segment_type="input", content=content,
+                        segment_type="input", content=content, trace_actor=projection.request.provider,
                         content_type="application/json" if not isinstance(content, str) else "text/plain",
                         started_at=created_at, created_by_actor_ref=projection.request.identity.principal.id,
                         performed_by_actor_ref=projection.request.identity.principal.id,
                         created_by_agent_id=projection.agent_id, execution_id=projection.request.execution_id,
                         metadata={"role": item.get("role") or "user", "source": f"{projection.request.provider}_input"},
                     )
-                    self._append_output(projection, segment_id, projection.request.provider)
             return
         reasoning = provider_reasoning(event)
         request_timing = params.get("request_timing") or event.get("request_timing")
@@ -353,11 +343,23 @@ class OutputCapture:
         projection: ExecutionProjection,
         *,
         metadata: Mapping[str, Any],
+        trace_actor: str | None,
         **fields: Any,
     ) -> str:
         if projection.trace_key:
             metadata = {**metadata, "subagent": projection.subagent}
-        return self.store.put_segment(metadata=metadata, **fields)
+
+        def capture(_connection):
+            segment_id = self.store.put_segment(metadata=metadata, **fields)
+            # Resident model messages enter the trace through the ordered
+            # Conversation consumer. Other items commit with their position.
+            if trace_actor is not None and segment_id not in projection.persisted_segments:
+                self._append_output(projection, segment_id, trace_actor)
+            return segment_id
+
+        segment_id = self.store.database.write(capture)
+        projection.persisted_segments.add(segment_id)
+        return segment_id
 
     @staticmethod
     def _output_scope(projection: ExecutionProjection) -> str:
@@ -389,6 +391,7 @@ class OutputCapture:
             projection,
             segment_id=segment_id,
             segment_type="model",
+            trace_actor=projection.request.provider,
             content=reasoning.native_content if reasoning.native_content is not None else reasoning.content,
             content_type="application/json",
             **model_timing(request_timing, created_at),
@@ -409,8 +412,6 @@ class OutputCapture:
             created_by_agent_id=projection.agent_id,
             execution_id=projection.request.execution_id,
         )
-        self._append_output(projection, segment_id, projection.request.provider)
-        projection.persisted_segments.add(segment_id)
         return segment_id
 
     def persist_model_message(
@@ -434,6 +435,8 @@ class OutputCapture:
             segment_id=segment_id,
             segment_type="model",
             replay_model_item=True,
+            trace_actor=(projection.request.provider if projection.trace_key
+                         or not projection.agent_id.startswith("resident_") else None),
             content=text,
             **model_timing(request_timing, created_at),
             status="completed",
@@ -462,12 +465,6 @@ class OutputCapture:
             created_by_agent_id=projection.agent_id,
             execution_id=projection.request.execution_id,
         )
-        # Resident Chat has one delivery path: its ordered Execution event
-        # consumer appends this captured Segment and publishes the Conversation
-        # event before processing the next visible message.
-        if not projection.agent_id.startswith("resident_") or projection.trace_key:
-            self._append_output(projection, segment_id, projection.request.provider)
-        projection.persisted_segments.add(segment_id)
         return segment_id
 
     def _observe_tool(
@@ -499,15 +496,21 @@ class OutputCapture:
             # where long command output is cut short. A tool the live events
             # already recorded keeps that record.
             segment_id = live_tool_segment_id(self._output_scope(projection), call_id)
+            if segment_id in projection.persisted_segments:
+                return
             if self.store.has_segment(segment_id):
                 self._append_output(projection, segment_id, projection.request.provider)
                 projection.persisted_segments.add(segment_id)
                 return
+        # Retain start fields for partial completions and the call ID for
+        # subagent ancestry. Terminal result bodies belong to AgentData.
+        status = _tool_status(event, tool)
         state = projection.tools.setdefault(call_id, {})
+        if status in TERMINAL_STATUSES:
+            state = state.copy()
         state.update(json_safe(tool))
         state["tool_type"] = tool_type
         state["turn_id"] = turn_id
-        status = _tool_status(event, tool)
         state["status"] = status
         params = event.get("params") if isinstance(event.get("params"), Mapping) else {}
         if status == "running":
@@ -557,14 +560,12 @@ class OutputCapture:
                 observation["command_sha256"] = hashlib.sha256(state["command"].encode()).hexdigest()
             if type(state.get("exitCode")) is int:
                 observation["exit_code"] = state["exitCode"]
-        try:
-            recorded = self.store.segment(segment_id)
-        except KeyError:
-            recorded = None
         self._put_output_segment(
             projection,
             segment_id=segment_id,
             segment_type="tool",
+            trace_actor=tool_name,
+            replay_tool_item=True,
             content=content,
             content_type="application/json",
             started_at=str(state.get("started_at") or ""),
@@ -574,7 +575,7 @@ class OutputCapture:
             performed_by_actor_ref=projection.request.identity.principal.id,
             metadata={
                 "tool_name": tool_name,
-                **_provider_observation_metadata(recorded, observation),
+                **({"provider_observation": observation} if observation else {}),
                 "tool_namespace": namespace,
                 "source": "provider_tool",
                 "kind": "tool",
@@ -583,6 +584,4 @@ class OutputCapture:
             created_by_agent_id=projection.agent_id,
             execution_id=projection.request.execution_id,
         )
-        self._append_output(projection, segment_id, tool_name)
-        projection.persisted_segments.add(segment_id)
         return segment_id

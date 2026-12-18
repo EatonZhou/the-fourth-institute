@@ -223,8 +223,8 @@ def test_retraction_failure_rolls_back_reactions_feed_and_room_summary(lineage, 
     rooms.react_message(BOB, room, original['message_id'], '❤️', active=True)
     cursor = rooms.list_messages(BOB, room)['change_cursor']
     save = chatroom_store.ChatroomState.save
-    def fail_after_save(self, chatroom_id, value, previous):
-        save(self, chatroom_id, value, previous)
+    def fail_after_save(self, chatroom_id, value, previous, **kwargs):
+        save(self, chatroom_id, value, previous, **kwargs)
         raise RuntimeError('metadata failure')
     monkeypatch.setattr(chatroom_store.ChatroomState, 'save', fail_after_save)
     with pytest.raises(RuntimeError):
@@ -236,3 +236,69 @@ def test_retraction_failure_rolls_back_reactions_feed_and_room_summary(lineage, 
     assert message['reactions'][0]['emoji'] == '❤️'
     assert current['change_cursor'] == cursor
     assert rooms.get_chatroom(BOB, room)['last_message']['preview'] == '保留正文'
+
+
+def test_room_views_read_only_their_viewer_and_needed_intents(lineage, monkeypatch):
+    room = rooms.create_chatroom(ALICE, [BOB, DAVE])["chatroom_id"]
+    other = rooms.create_chatroom(ALICE, [DAVE])["chatroom_id"]
+    monkeypatch.setattr(rooms, "_deliver", lambda *_: None)
+    rooms.post_message(ALICE, room, text(f"@bob @{HELPER}"))
+    rooms.post_message(ALICE, other, text(f"@dave @{REVIEWER}"))
+    read = chatroom_store.conversation_receipt_store.viewer_positions
+    reads = []
+
+    def positions(conn, keys, actor=None):
+        reads.append((keys, actor))
+        return read(conn, keys, actor)
+
+    monkeypatch.setattr(chatroom_store.conversation_receipt_store, "viewer_positions", positions)
+    selected, = rooms._store().list(actor=BOB)
+    assert selected["chatroom_id"] == room and not selected["deliveries"]
+    assert set(selected["read_through"]) == {BOB.casefold()}
+    listed, = rooms.list_chatrooms(BOB)
+    assert listed["unread_mention_count"] == 1
+    assert rooms.inbox_entries(BOB)[0]["unread_count"] == listed["unread_count"] > 0
+    assert rooms.get_chatroom(BOB, room)["active_deliveries"][0]["resident_id"] == HELPER
+    assert reads == [(["chatroom:" + room], BOB)] * 4
+    assert rooms.resource_summary(room)["members"] == selected["members"]
+    assert rooms.in_mailbox(room, BOB) and not rooms.in_mailbox(other, BOB)
+    assert rooms.list_messages(BOB, room)["messages"]
+    assert rooms.search_messages(BOB, room, "@bob")["messages"]
+    assert len(reads) == 4
+
+
+def test_permissions_read_one_bridge_snapshot_for_all_rooms(lineage, monkeypatch):
+    from management_portal.features.telepus import configuration
+
+    first, second = [rooms.create_chatroom(ALICE, [BOB])["chatroom_id"] for _ in range(2)]
+    calls = []
+
+    def snapshot():
+        calls.append(1)
+        return {"groups": {"policies": {"a": {"authorized": True, "bridge": HELPER},
+                                       "b": {"authorized": False, "bridge": REVIEWER}},
+                           "chatrooms": {"a": first, "b": second}}}
+
+    monkeypatch.setattr(configuration, "snapshot", snapshot)
+    for read_only in (False, True):
+        calls.clear()
+        records = {item["resource_id"]: item["members"] for item in rooms.resource_records(read_only=read_only)}
+        assert HELPER in records[first] and HELPER not in records[second]
+        assert REVIEWER not in records[second] and len(calls) == 1
+
+
+def test_post_and_edit_keep_open_calls_and_evict_only_old_completed_calls(lineage, monkeypatch):
+    room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]
+    monkeypatch.setattr(rooms, "DELIVERY_HISTORY_LIMIT", 2)
+    monkeypatch.setattr(rooms, "_deliver", lambda *_: None)
+    for num in range(2):
+        rooms.post_message(ALICE, room, text(f"@{HELPER} {num}"))
+    with rooms._Transaction(room) as records:
+        first, second = records[room]["deliveries"]
+        first["status"] = "replied"
+    last = rooms.post_message(ALICE, room, text(f"@{REVIEWER} next"))["message"]
+    rooms.edit_message(ALICE, room, last["message_id"], "edited", expected_version=last["version"])
+    remaining, new = rooms._store().get(room)["deliveries"]
+    assert remaining == second and new["trigger_segment_id"] == last["version"]
+    rooms.post_message(ALICE, room, text(f"@{REVIEWER} overflow"))
+    assert len(rooms._store().get(room)["deliveries"]) == 3

@@ -417,7 +417,6 @@ def test_prune_continues_over_several_batches_and_frees_stale_recovery_holds(ker
     ))
     now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     # The first sweep frees the holds nobody acknowledged; the records then expire in batches.
-    kernel.store._next_long_lived = 0.0  # the long-lived sweep already ran once on the first request
     kernel.store.prune(now=now)
     assert kernel.store.prune(now=now) == 5
     with kernel.store.database.read() as connection:

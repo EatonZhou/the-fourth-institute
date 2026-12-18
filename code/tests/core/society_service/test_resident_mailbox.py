@@ -432,6 +432,48 @@ def test_cancel_input_ends_an_input_nothing_holds_and_leaves_held_ones(team):
     assert _waiting(resident_id) == []
 
 
+def test_missing_waiting_positions_do_not_orphan_group_members(team):
+    """A displaced group must still be recoverable after CancelInput on a member."""
+    rid, (head, a, b) = _queue(team, 3)
+    repo = resident_conversation_stream.get_repository()
+    merged = instruction(team, "MergeMailboxItems", {"resident_id": rid, "message_ids": [a, b]})
+    group = merged.raise_for_error()["group_message_id"]
+    # A pre-fix queue rewrite kept the envelopes and group ownership only.
+    repo.state_store.database.write(lambda c: c.execute(
+        "UPDATE resident_mailbox SET place='pending' WHERE resident_id=%s AND message_id=ANY(%s)",
+        (rid, [group, a, b])))
+    assert not _waiting(rid)
+    attempted = instruction(team, "CancelInput", {"resident_id": rid, "message_id": a})
+    assert attempted.status != "committed"
+    assert all(repo.input_status(rid, mid)["state"] == "queued" for mid in [a, b, group])
+    restored = instruction(team, "RequeueMessage", {"resident_id": rid, "message_id": group})
+    assert restored.status == "committed", restored.error
+    job = resident_execution_work.read(resident_record_domain.find_resident(rid))
+    assert job["user_message_id"] == head
+    assert [item["user_message_id"] for item in job["queue"]] == [group]
+    assert [item["user_message_id"] for item in job["queue"][0]["mailbox_members"]] == [a, b]
+
+
+def test_restored_append_control_is_not_a_lost_or_requeueable_input(team):
+    rid, (head,) = _queue(team, 1)
+    repo = resident_conversation_stream.get_repository()
+    record = resident_record_domain.find_resident(rid)
+    mid = "msg_" + uuid.uuid4().hex
+    repo.set_input_state(rid, mid, "queued")
+    job = resident_execution_work.read(record)
+    job["pending_active_turn_inputs"] = [
+        {"message_id": mid, "control_id": "resident-input:" + mid, "actor": ACTOR,
+         "input": [{"type": "text", "text": "待确认追加"}]},
+    ]
+    resident_execution_work.write(record, job)
+    for command in ("CancelInput", "RequeueMessage"):
+        assert instruction(team, command, {"resident_id": rid, "message_id": mid}).status != "committed"
+    assert repo.input_status(rid, mid)["state"] == "queued"
+    current = resident_execution_work.read(record)
+    assert current["user_message_id"] == head
+    assert current["pending_active_turn_inputs"] == job["pending_active_turn_inputs"]
+
+
 def test_cancel_input_leaves_a_finished_run_to_its_own_outcome(team, monkeypatch):
     """CancelInput 不把已有 Execution 的输入记成丢失
 

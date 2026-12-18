@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from management_portal.permission_system.access.identity_store import IdentityState
+from management_portal.permission_system.access.identity_store import IdentityState, two_factor_summary
 from management_common.site.config import site_name
 
 
@@ -162,14 +162,7 @@ class PortalTwoFactorStore:
         return hmac.new(key, b"recovery\0" + normalized.encode("ascii"), hashlib.sha256).hexdigest()
 
     def status(self, username: str) -> dict:
-        record = self._load()["users"].get(str(username or "").strip())
-        if not isinstance(record, dict):
-            return {"enabled": False, "enabled_at": None, "recovery_codes_remaining": 0}
-        return {
-            "enabled": True,
-            "enabled_at": record.get("enabled_at"),
-            "recovery_codes_remaining": len(record.get("recovery_code_digests") or []),
-        }
+        return two_factor_summary(str(username or "").strip())
 
     def enabled(self, username: str) -> bool:
         return self.status(username)["enabled"] is True

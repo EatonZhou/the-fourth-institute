@@ -2,13 +2,14 @@
 from datetime import datetime
 from urllib.parse import quote
 
+from management_portal.resources.resource_views import _query_all
 from . import registry, build_results
 
 
 def list_articles(actor, *, resource_service):
     # Filter before reading build results: PDF existence is private metadata too.
     visible = {str(item.get("resource_id") or "") for item in
-               resource_service.query(resource_types=["article"], actor=actor, limit=5000).get("resources") or []}
+               _query_all(resource_service, resource_types=["article"], actor=actor)["resources"]}
     articles = []
     for record in registry.load_article_records():
         article_id = str(record.get("id") or "")

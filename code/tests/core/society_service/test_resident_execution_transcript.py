@@ -219,7 +219,8 @@ def test_execution_message_callbacks_do_not_hydrate_resources(resident_record, m
     """
     resident_id = str(resident_record["resident_id"])
     job_id, execution_id = "callback-job", "execution-" + "b" * 24
-    resident_execution_work.write(resident_record, { "actor": "CASE-A", "execution_id": execution_id, "actor": "CASE-A", "submitted_at": "2026-10-14T00:00:00Z"})
+    resident_execution_work.write(resident_record, {"actor": "CASE-A", "execution_id": execution_id,
+                                                    "submitted_at": "2026-10-14T00:00:00Z"})
 
     def forbidden(*_args, **_kwargs):
         raise AssertionError("execution message callbacks must not hydrate resources")
@@ -447,8 +448,8 @@ def test_execution_display_batch_allows_stop_before_recovery_finishes(resident_r
     resident_id = str(resident_record["resident_id"])
     message_id = "msg_" + "e" * 32
     job_id, execution_id = "incremental-stop", "execution-" + "e" * 24
-    resident_execution_work.write(resident_record, { "actor": "CASE-A", "execution_id": execution_id,
-                                         "actor": "CASE-A", "user_message_id": message_id, "submitted_at": "2026-10-14T00:00:00Z"})
+    resident_execution_work.write(resident_record, {"actor": "CASE-A", "execution_id": execution_id,
+                                                    "user_message_id": message_id, "submitted_at": "2026-10-14T00:00:00Z"})
     stopped = threading.Event()
     errors = []
 

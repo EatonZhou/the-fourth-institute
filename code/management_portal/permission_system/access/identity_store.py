@@ -73,6 +73,13 @@ def database():
     return _database(portal_database_url(), configuration().database_namespace)
 
 
+def forget_account_reads():
+    """Discard account snapshots when the backing instance is reset or reinstalled."""
+    _session_account_at.cache_clear()
+    _revision_reader.cache_clear()
+    _database.cache_clear()
+
+
 def install():
     """Install current owner tables explicitly before serving requests."""
     database().install()
@@ -279,16 +286,101 @@ def _revision_reader(db):
     return VersionReader(db.database, "account", read_revision)
 
 
+_PUBLIC_TOKEN_FIELDS = "credential_id,username,name,created_at,expires_at,status"
+
+
+def _public_token(row):
+    return {**dict(row), "created_at": epoch_seconds(row["created_at"]),
+            "expires_at": epoch_seconds(row["expires_at"])}
+
+
+def insert_user_token(connection, row):
+    inserted = connection.execute(
+        """INSERT INTO user_access_tokens
+           (credential_id,username,name,secret_sha256,created_at,expires_at,status)
+           VALUES (%s,%s,%s,%s,%s,%s,%s)
+           ON CONFLICT (secret_sha256) DO NOTHING RETURNING credential_id""",
+        (row["credential_id"], row["username"], row["name"], row["secret_sha256"],
+         instant(row["created_at"]), instant(row["expires_at"]), row["status"]),
+    ).fetchone()
+    if inserted is None:
+        raise ValueError("Generate a new credential secret")
+
+
+def user_tokens(username):
+    with database().read() as connection:
+        return [_public_token(row) for row in connection.execute(
+            f"SELECT {_PUBLIC_TOKEN_FIELDS} FROM user_access_tokens WHERE username=%s", (username,))]
+
+
+def user_token_candidate(digest):
+    """Read credential and account status in the same statement, including local revocations."""
+    with database().read() as connection:
+        row = connection.execute(
+            """SELECT t.username,t.secret_sha256,t.expires_at
+               FROM user_access_tokens t JOIN user_accounts u ON u.username=t.username
+               WHERE t.secret_sha256=%s AND t.status='active' AND u.status='active'""", (digest,)
+        ).fetchone()
+    return {**dict(row), "expires_at": epoch_seconds(row["expires_at"])} if row else None
+
+
+def revoke_user_token(connection, username, credential_id):
+    row = connection.execute(
+        f"""UPDATE user_access_tokens SET status='revoked'
+            WHERE username=%s AND credential_id=%s RETURNING {_PUBLIC_TOKEN_FIELDS}""",
+        (username, credential_id),
+    ).fetchone()
+    if row is None:
+        raise KeyError("Credential not found")
+    return _public_token(row)
+
+
 def revoke_user_tokens(username):
     """Persist revocation independently of the browser session version."""
-    state = IdentityState("user_enrollment")
-    with state.transaction():
-        payload = state.read({"invitations": {}, "tokens": {}})
-        changed = 0
-        for row in payload["tokens"].values():
-            if row["username"] == username and row["status"] == "active":
-                row["status"] = "revoked"
-                changed += 1
-        if changed:
-            state.replace(payload)
-        return changed
+    with IdentityState("user_enrollment").transaction() as connection:
+        return connection.execute(
+            "UPDATE user_access_tokens SET status='revoked' WHERE username=%s AND status='active'",
+            (username,),
+        ).rowcount
+
+
+def two_factor_summary(username):
+    """Settings need counts only. No seed, counter or recovery digest leaves storage."""
+    with database().read() as connection:
+        row = connection.execute(
+            """SELECT enabled_at, cardinality(recovery_code_digests) AS remaining
+               FROM two_factor_users WHERE username=%s""", (username,),
+        ).fetchone()
+    return {"enabled": row is not None,
+            "enabled_at": epoch_seconds(row["enabled_at"]) if row else None,
+            "recovery_codes_remaining": row["remaining"] if row else 0}
+
+
+def passkey_summaries(username):
+    with database().read() as connection:
+        rows = connection.execute(
+            """SELECT credential_id,name,created_at,last_used_at,device_type,backed_up,transports
+               FROM passkey_credentials WHERE username=%s ORDER BY credential_id COLLATE "C" """,
+            (username,),
+        )
+        return [_passkey_record(row) for row in rows]
+
+
+def passkey_by_id(credential_id):
+    """Read the verification material together with the registered user's handle."""
+    with database().read() as connection:
+        row = connection.execute(
+            """SELECT c.credential_id,c.username,c.name,c.public_key,c.sign_count,c.transports,
+                      c.device_type,c.backed_up,c.created_at,c.last_used_at,u.user_handle
+               FROM passkey_credentials c JOIN passkey_users u USING (username)
+               WHERE c.credential_id=%s""", (credential_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    record = _passkey_record(row)
+    return record.pop("username"), record
+
+
+def _passkey_record(row):
+    return {**dict(row), "created_at": epoch_seconds(row["created_at"]),
+            "last_used_at": epoch_seconds(row["last_used_at"]) or 0}

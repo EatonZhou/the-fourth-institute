@@ -363,12 +363,17 @@ class InstructionResult:
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "InstructionResult":
+        return cls.from_owned_payload(copy.deepcopy(dict(payload)))
+
+    @classmethod
+    def from_owned_payload(cls, payload: Mapping[str, Any]) -> "InstructionResult":
+        """Take ownership of a freshly decoded reply, including its nested values."""
         return cls(
             instruction_id=str(payload.get("instruction_id") or ""),
             instruction=str(payload.get("instruction") or ""),
             status=str(payload.get("status") or ""),
-            result=copy.deepcopy(payload.get("result")),
-            error=copy.deepcopy(payload.get("error")),
+            result=payload.get("result"),
+            error=payload.get("error"),
             replayed=bool(payload.get("replayed")),
         )
 

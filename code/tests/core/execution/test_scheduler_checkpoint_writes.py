@@ -39,6 +39,5 @@ def test_checkpoint_retry_preserves_the_state_row_and_records_each_receipt():
     assert checkpoint(1) == first
     # PostgreSQL JSON distinguishes a boolean from a number.
     assert checkpoint(True) != first
-    with scheduler.changes.connect() as connection:
-        events = scheduler.changes.events(connection, request.execution_id)
+    events = scheduler.snapshot(request.execution_id)["events"]
     assert sum(e["type"] == "checkpointed" for e in events) == 3

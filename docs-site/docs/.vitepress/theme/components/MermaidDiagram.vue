@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useData } from 'vitepress'
 
 const props = defineProps<{
@@ -23,21 +23,24 @@ const decodedCode = computed(() => {
 
 async function renderDiagram() {
   if (typeof window === 'undefined') return
+  const seq = ++renderSeq
   const source = decodedCode.value.trim()
+  errorMessage.value = ''
+  svg.value = ''
   if (!source) return
   try {
-    errorMessage.value = ''
     const { default: mermaid } = await import('mermaid')
+    if (seq !== renderSeq) return
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'loose',
       theme: isDark.value ? 'dark' : 'default',
       fontFamily: 'var(--vp-font-family-base)'
     })
-    renderSeq += 1
-    const result = await mermaid.render(`${renderId}-${renderSeq}`, source)
-    svg.value = result.svg
+    const result = await mermaid.render(`${renderId}-${seq}`, source)
+    if (seq === renderSeq) svg.value = result.svg
   } catch (err) {
+    if (seq !== renderSeq) return
     errorMessage.value = err instanceof Error ? err.message : String(err)
   }
 }
@@ -45,6 +48,8 @@ async function renderDiagram() {
 onMounted(() => {
   renderDiagram()
 })
+
+onUnmounted(() => { renderSeq += 1 })
 
 watch([isDark, decodedCode], () => {
   renderDiagram()
@@ -61,7 +66,7 @@ watch([isDark, decodedCode], () => {
       </div>
       <pre><code>{{ decodedCode }}</code></pre>
     </div>
-    <div v-else class="tfi-mermaid-loading">
+    <div v-else-if="decodedCode.trim()" class="tfi-mermaid-loading">
       {{ isEn ? 'Rendering diagram…' : '正在渲染架构图…' }}
     </div>
   </div>

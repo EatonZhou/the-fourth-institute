@@ -88,7 +88,12 @@
       }
       // An invalidation detached this read. Its successor may have already
       // finished. Do not override it or force an extra refresh.
-      if (inFlight.get(key) !== request) return load(key);
+      if (inFlight.get(key) !== request) {
+        // A late automatic read must not start another transport after its
+        // owner paused. The invalidation already queued the next generation.
+        if (options.notification && (hidden() || !subscribers.has(key))) throw new DOMException("Projection paused", "AbortError");
+        return load(key);
+      }
       clearRetry(key);
       touch(key, { value });
       return value;
@@ -123,6 +128,12 @@
     }
   }
 
+  const hidden = () => window.document?.visibilityState === "hidden";
+  window.document?.addEventListener("visibilitychange", () => {
+    if (hidden()) return;
+    for (const [key, notification] of pendingNotifications) deliver(key, notification);
+  });
+
   function scheduleNotification(key, reason = "transient_retry") {
     if (!subscribers.has(key)) return;
     const allowed = new Set(["explicit_invalidate", "identity", "session_restart", "unbound_runtime",
@@ -136,7 +147,12 @@
     }
     const notification = { id: `projection-notify-${++notificationSequence}`, triggers: [trigger], omitted: 0 };
     pendingNotifications.set(key, notification);
+    if (!hidden()) deliver(key, notification);
+  }
+
+  function deliver(key, notification) {
     queueMicrotask(async () => {
+      if (pendingNotifications.get(key) !== notification || hidden()) return;
       pendingNotifications.delete(key);
       if (!subscribers.has(key)) return;
       const actor = actorRevision;
@@ -173,6 +189,7 @@
       listeners?.delete(listener);
       if (!listeners?.size) {
         subscribers.delete(key);
+        pendingNotifications.delete(key);
         clearRetry(key);
       }
     };
@@ -199,10 +216,9 @@
   window.addEventListener("portal:events-ready", event => {
     if (event?.detail?.reconnected) invalidate(undefined, "reconnected");
   });
-  window.addEventListener(
-    window.PortalIdentity?.eventName || "portal:identity-changed",
-    () => { actorRevision++; invalidate(undefined, "identity_changed"); },
-  );
+  const resetAccess = () => { actorRevision++; invalidate(undefined, "identity_changed"); };
+  window.addEventListener(window.PortalIdentity?.eventName || "portal:identity-changed", resetAccess);
+  window.addEventListener("portal:permissions-changed", resetAccess);
 
   window.PortalResidentProjection = { load, peek, invalidate, subscribe };
 })();

@@ -69,22 +69,46 @@ def declaration_line(entrypoint: str, root: Path = ROOT) -> int | None:
                  if javascript_title(match) == name), None)
 
 
-def source_digests(case_id: str, implementation: dict[str, Any], root: Path = ROOT) -> dict[str, str]:
-    """Freeze the source file and, for declarative TAU, the selected case's semantics."""
-    source = str(implementation['source'])
-    path = (root / source).resolve(strict=False)
-    if root.resolve() not in path.parents or not path.is_file():
-        raise CatalogError(f"测试实现源码不可用：{source}")
-    try:
+class SourceBatch:
+    """One planning or admission pass. Never share across a slot wait or a second run."""
+
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self._files = {}
+
+    def read(self, source: str, *, declarative: bool):
+        key = source, declarative
+        if key in self._files:
+            return self._files[key]
+        path = (self.root / source).resolve(strict=False)
+        if self.root not in path.parents or not path.is_file():
+            raise CatalogError(f"测试实现源码不可用：{source}")
         content = path.read_bytes()
-        digests = {'source_sha256': hashlib.sha256(content).hexdigest()}
-        if implementation.get('runner') != 'tau' or path.suffix != '.json':
+        digest = hashlib.sha256(content).hexdigest()
+        header, cases = None, {}
+        if declarative and path.suffix == '.json':
+            document = json.loads(content)
+            if (path.parent != case_data_root(self.root) or path.name not in DECLARATIVE_TAU_SOURCES
+                    or not isinstance(document, dict) or not isinstance(document.get('cases'), list)):
+                raise ValueError('invalid declarative TAU source')
+            header = {key: value for key, value in document.items() if key != 'cases'}
+            for case in document['cases']:
+                cases.setdefault(case['id'], []).append(case)
+        result = digest, header, cases
+        self._files[key] = result
+        return result
+
+
+def source_digests(case_id: str, implementation: dict[str, Any], root: Path = ROOT,
+                   batch: SourceBatch | None = None) -> dict[str, str]:
+    """Freeze one source file and, for declarative TAU, the selected case's semantics."""
+    source = str(implementation['source'])
+    try:
+        digest, header, cases = (batch or SourceBatch(root)).read(source, declarative=implementation.get('runner') == 'tau')
+        digests = {'source_sha256': digest}
+        if header is None:
             return digests
-        document = json.loads(content)
-        if (path.parent != case_data_root(root.resolve()) or path.name not in DECLARATIVE_TAU_SOURCES
-                or not isinstance(document, dict) or not isinstance(document.get('cases'), list)):
-            raise ValueError('invalid declarative TAU source')
-        matches = [case for case in document['cases'] if case['id'] == case_id]
+        matches = cases.get(case_id, ())
         if len(matches) != 1:
             raise ValueError('TAU case must have one declaration')
         case = matches[0]
@@ -96,8 +120,7 @@ def source_digests(case_id: str, implementation: dict[str, Any], root: Path = RO
         case = {**case, 'implementations': [
             {key: value for key, value in item.items() if key != 'line'} for item in implementations
         ]}
-        snapshot = {key: value for key, value in document.items() if key != 'cases'}
-        snapshot['cases'] = [case]
+        snapshot = {**header, 'cases': [case]}
         encoded = canonical_json(snapshot).encode()
         digests['source_case_sha256'] = hashlib.sha256(encoded).hexdigest()
         return digests
@@ -105,18 +128,17 @@ def source_digests(case_id: str, implementation: dict[str, Any], root: Path = RO
         raise CatalogError(f"测试实现源码声明不可用或与目录不一致：{source} / {case_id}") from exc
 
 
-def planned_source_changed(item: dict[str, Any], root: Path = ROOT) -> bool:
+def planned_source_changed(item: dict[str, Any], root: Path = ROOT, batch: SourceBatch | None = None) -> bool:
     """Check the plan's recorded scope; old plans retain their whole-file contract."""
     implementation = item['implementation']
-    if 'source_case_sha256' in item:
-        try:
-            actual = source_digests(item['case_id'], implementation, root)
-        except CatalogError:
-            return True
-        return actual.get('source_case_sha256') != item['source_case_sha256']
-    path = (root / str(implementation['source'])).resolve(strict=False)
-    actual = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and root.resolve() in path.parents else ''
-    return actual != item.get('source_sha256')
+    try:
+        if 'source_case_sha256' in item:
+            actual = source_digests(item['case_id'], implementation, root, batch)
+            return actual.get('source_case_sha256') != item['source_case_sha256']
+        digest, _, _ = (batch or SourceBatch(root)).read(str(implementation['source']), declarative=False)
+        return digest != item.get('source_sha256')
+    except (OSError, ValueError, RuntimeError):
+        return True
 
 
 class CatalogRepository:

@@ -44,6 +44,18 @@ def completed(store, key, *, recovery_key="", error=None):
     return record["instruction_id"]
 
 
+def test_first_request_leaves_expiry_to_owner_maintenance(store):
+    """An idle owner's next request never performs a history sweep."""
+    ident = completed(store, "eligible")
+    owner = ExecutionStore(store.database)
+    assert begin(owner, "independent", now=AFTER)[1] is False
+    assert owner.get(ident)["status"] == "committed"
+    assert owner.prune(now=AFTER) == 1
+    assert owner.get(ident) is None
+    with pytest.raises(InstructionError, match="恢复窗口"):
+        begin(owner, "eligible", now=AFTER)
+
+
 def test_busy_scope_cannot_evict_unexpired_requests(store):
     """高频 ISA 调用不提前淘汰恢复窗口内记录
 

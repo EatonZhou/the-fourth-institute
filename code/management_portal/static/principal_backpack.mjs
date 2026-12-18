@@ -285,9 +285,11 @@ export default (() => {
       if (!state.requestedPrincipal) await loadDetail(result.principal);
     } catch (error) { if (!lifetime.signal.aborted && sequence === state.catalogRequest) { notice("backpackStatus", error.message, true); $("backpackRetry").hidden = false; } }
   }
+  let pendingRefresh = false;
   async function loadDetail(principal, { force = false } = {}) {
     if (lifetime.signal.aborted) return false;
     if (!force && state.requestedPrincipal === principal && state.detailReady) return true;
+    pendingRefresh = false;
     if (state.requestedPrincipal !== principal) {
       releasePrincipalEvents?.();
       releasePrincipalEvents = String(principal || "").startsWith("resident_")
@@ -382,14 +384,26 @@ export default (() => {
     const id = String(principalId || state.requestedPrincipal).trim();
     return loadDetail(id, { force: true });
   }
+  function invalidateDetail() {
+    if (pendingRefresh || !state.requestedPrincipal) return;
+    pendingRefresh = true;
+    queueMicrotask(flushRefresh);
+  }
+  function flushRefresh() {
+    if (pendingRefresh && !document.hidden) void refresh();
+  }
+  document.addEventListener("visibilitychange", flushRefresh, { signal: lifetime.signal });
   window.addEventListener("portal:change", event => {
     const detail = event.detail || {};
     const scopes = detail.resident_changes?.[state.requestedPrincipal] || [];
     if (state.requestedPrincipal && (detail.snapshot_required
-        || scopes.includes("identity") || scopes.includes("workspace"))) void refresh();
+        || scopes.includes("identity") || scopes.includes("workspace"))) invalidateDetail();
   }, { signal: lifetime.signal });
   window.addEventListener("portal:events-ready", event => {
-    if (state.requestedPrincipal && event.detail?.reconnected) void refresh();
+    if (event.detail?.reconnected || event.detail?.snapshot_required) invalidateDetail();
+  }, { signal: lifetime.signal });
+  window.addEventListener("portal:events-resubscribed", event => {
+    if (event.detail?.added_resident_ids?.includes(state.requestedPrincipal)) invalidateDetail();
   }, { signal: lifetime.signal });
   return { root, mode, managementView, dialog, destroy, getPrincipalId: () => state.requestedPrincipal, setPrincipalId: principalId => {
     const id = String(principalId || "").trim();

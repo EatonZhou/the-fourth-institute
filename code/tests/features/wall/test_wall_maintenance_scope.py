@@ -46,3 +46,54 @@ def test_project_contention_returns_busy_and_releases_lock(wall_project, monkeyp
         assert wall._state_store().read_job(job["id"])["message_id"] == "input"
     assert wall._run_job(job["id"]) is None
     assert wall._state_store().read_job(job["id"])["status"] == "completed"
+
+
+def test_view_and_mutations_do_not_materialize_other_projects_or_viewers(wall_project, monkeypatch):
+    from management_common.postgres.database import PostgresConnection
+    from management_portal.features.wall import replay_views
+
+    wall._scan(wall.project("portal", "owner"), "owner")
+    point = wall.board("portal", "owner")["blocks"][0]
+    binding = wall._discussion_key("portal", point["id"], "owner")
+
+    def seed(data):
+        data["projects"]["other"] = {**data["projects"]["portal"], "id": "other"}
+        data["discussions"].update({binding: {"resident_id": "own"},
+                                    "unrelated": {"resident_id": "elsewhere", "project": "other"}})
+        for key, actor in [("other", "owner"), ("portal", "bob")]:
+            data["jobs"][actor] = {"actor": actor, "project": key, "block": "", "action": "verify",
+                                   "status": "running", "message": "private"}
+
+    wall._change(seed)
+    execute = PostgresConnection.execute
+    jobs, discussions, projects = [], [], []
+
+    def measure(self, *args, **kwargs):
+        result = execute(self, *args, **kwargs)
+        fields = {col.name for col in result.description or ()}
+        if {"action", "block", "message"} <= fields:
+            jobs.append(result.rowcount)
+        if "binding_key" in fields:
+            discussions.append(result.rowcount)
+        if {"schedules", "root"} <= fields:
+            projects.append(result.rowcount)
+        return result
+
+    monkeypatch.setattr(PostgresConnection, "execute", measure)
+    with monkeypatch.context() as stable:
+        stable.setattr(wall.reading_state, "lock_data", lambda *_: pytest.fail("stable refresh tried to write"))
+        board = wall.board("portal", "owner")
+        assert not board["jobs"] and board["blocks"][0]["resident_id"] == "own"
+        assert wall.board("portal", "owner", known_signature=board["signature"])["unchanged"]
+        assert wall.block("portal", point["id"], "owner")["block"]["resident_id"] == "own"
+    assert jobs == [0, 0, 0] and discussions == [1, 1, 1]
+    wall.automation({"enabled": False}, "owner")
+    assert len(jobs) == 3 and len(discussions) == 3
+    args = {"project": "portal", "action": "verify"}
+    receipt = wall.action(args, "owner")
+    assert wall.action(args, "owner")["job"]["id"] == receipt["job"]["id"]
+    assert replay_views.view("ApplyWallAction", receipt, "owner", args)["job"]["id"] == receipt["job"]["id"]
+    assert jobs[-3:] == [0, 1, 1]
+    assert max(projects) == 1 and len(discussions) == 3
+    assert wall._state_store().read_job("bob")["message"] == "private"
+    assert wall._state_store().read_job("owner")["message"] == "private"

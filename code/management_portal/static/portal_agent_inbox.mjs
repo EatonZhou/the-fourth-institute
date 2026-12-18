@@ -44,6 +44,7 @@ export default (function () {
   let assistantChat = null;
   let assistantMount = null;
   let assistantRefresh = null;
+  let deferredAssistant = null;
   let assistantUser = null;
   let assistantRetryTimer = 0;
   const assistantInteractions = new Set();
@@ -152,6 +153,7 @@ export default (function () {
   function resetAssistantRefresh() {
     window.clearTimeout(assistantRetryTimer);
     assistantRefresh = null;
+    deferredAssistant = null;
   }
 
   function refreshAssistant() {
@@ -171,6 +173,11 @@ export default (function () {
   function readAssistant(username, { firstLookup = false, attempt = 0 }) {
     if (assistantRefresh) return assistantRefresh;
     window.clearTimeout(assistantRetryTimer);
+    if (document.visibilityState === "hidden") {
+      deferredAssistant ??= { firstLookup, attempt };
+      return;
+    }
+    deferredAssistant = null;
     const signal = state.listenerController.signal;
     const retry = delay => {
       assistantRetryTimer = window.setTimeout(() => readAssistant(username, { attempt: attempt + 1 }), delay);
@@ -194,9 +201,19 @@ export default (function () {
       }
       // A failed read says nothing about the binding. Keep the live chat and cache.
       if (attempt < 3) retry(1000 * (2 ** attempt));
-    }).finally(() => { if (assistantRefresh === request) assistantRefresh = null; });
+    }).finally(() => {
+      if (assistantRefresh !== request) return;
+      assistantRefresh = null;
+      resumeAssistant();
+    });
     assistantRefresh = request;
     return request;
+  }
+
+  function resumeAssistant() {
+    if (!deferredAssistant || document.visibilityState === "hidden") return;
+    if (assistantUser !== window.PortalIdentity.username()) return refreshAssistant();
+    return readAssistant(assistantUser, deferredAssistant);
   }
 
   function cancelAssistantMount() {
@@ -944,8 +961,11 @@ export default (function () {
     window.addEventListener("focus", refreshAssistant, { signal });
     window.addEventListener("online", refreshAssistant, { signal });
     window.addEventListener("portal:history-restored", refreshAssistant, { signal });
+    document.addEventListener("visibilitychange", resumeAssistant, { signal });
     window.addEventListener("portal:change", event => {
-      if ((event.detail?.changed?.lineage || []).includes(state.assistant?.lineage_id)) void refreshAssistant();
+      if (!(event.detail?.changed?.lineage || []).includes(state.assistant?.lineage_id)) return;
+      if (assistantRefresh) deferredAssistant = {};
+      else void refreshAssistant();
     }, { signal });
     const loadMore = document.createElement("button");
     loadMore.type = "button";
@@ -1148,7 +1168,6 @@ export default (function () {
     layoutObserver = null;
     window.cancelAnimationFrame(positionFrame);
     positionFrame = 0;
-    document.removeEventListener("DOMContentLoaded", mount);
     state.listenerController?.abort();
     state.listenerController = null;
     state.unsubscribe?.();
@@ -1180,7 +1199,4 @@ export default (function () {
     markRead: key => store()?.markRead?.(key),
     entries: () => store()?.entries?.() || [],
   });
-
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true });
-  else mount();
 }());

@@ -8,7 +8,7 @@ export default (() => {
   "use strict";
   const content = document.getElementById("projectionContent");
   if (!content || content.hasAttribute("data-portal-studio-mounted")) return;
-  const read = (name, args = {}) => window.PortalInstructionClient.execute(name, args, {signal: viewAbort.signal});
+  const read = (name, args = {}, signal = viewAbort.signal) => window.PortalInstructionClient.execute(name, args, {signal});
   const write = (name, args) => window.PortalInstructionClient.execute(name, args, {
     signal: viewAbort.signal, idempotencyKey: args.request_id || globalThis.PortalUIPrimitives.randomUUID(),
   });
@@ -24,9 +24,8 @@ export default (() => {
   const settingsUrl = id => `/workbenches?panel=settings&id=${encodeURIComponent(id)}`;
   const escape = value => window.PortalUIPrimitives.escapeHtml(value);
   const lineageLinks = bindings => Object.entries(bindings || {}).map(([alias, binding]) => window.PortalI18n.html`<a href="/lineage?lineage=${encodeURIComponent(binding.lineage_id)}">${escape(alias)} · ${escape(binding.lineage_id)}</a>`).join(" · ") || window.PortalI18n.markup('<span>尚无已授权的业务团队；不会创建空团队占位。</span>');
-  let app, frame, directory, polling, previewAbort, disposed = false, generating = false, writing = false;
+  let app, frame, directory, previewAbort, disposed = false, generating = false, writing = false;
   const viewAbort = new AbortController();
-  let observationRevision = 0;
   let deleteCheckId = "", deletedId = "", deleteContext = 0;
   function showError(error) { errorBox.hidden = !error; errorBox.textContent = error?.message || ""; }
   // Changing a workbench asks for UpdateResource (detail allows); others see its settings read-only.
@@ -56,7 +55,7 @@ export default (() => {
     showError(null);
     try { await action(); } catch (error) { showError(error); } finally {
       if (sharedWrite) { writing = false; refreshWriteControls(); }
-      else button.disabled = button.id === "generate" && generating;
+      else button.disabled = button.id === "generate" && (generating || readOnly());
     }
   }
 
@@ -307,40 +306,62 @@ export default (() => {
     details.append(summary, output);
     status.append(description, target, steps, page, details);
   }
+  let generationReader = null;
   let observedGeneration = null;
+  function stopObservation() {
+    generationReader?.destroy();
+    generationReader = null;
+    observedGeneration = null;
+  }
+  function trackGeneration(job) {
+    if (generationReader && observedGeneration.id === job.id) return generationReader;
+    stopObservation();
+    observedGeneration = job;
+    // One owner for task hints, delayed reconciliation and manual refresh.
+    // Read the saved definition in the same generation as its completion.
+    generationReader = window.PortalRefreshCoordinator.create({
+      key: job.id, initialDelay: 120000, interval: 120000,
+      fetch: async context => {
+        const snapshot = await read("GetWorkbenchGeneration", {job_id: job.id}, context.signal);
+        if (!context.isCurrent()) return null;
+        const definition = needsDefinition(snapshot)
+          ? await read("GetWorkbenchDefinition", {workbench_id: snapshot.workbench_id}, context.signal) : null;
+        return {snapshot, definition};
+      },
+      apply: ({snapshot, definition}) => {
+        showError(null);
+        return observe(snapshot, definition).catch(error => {
+          if (!disposed && !generationReader) showError(error);
+          else throw error;
+        });
+      },
+      onError: error => {
+        if ([401, 403, 404].includes(error?.status)) generationReader.stop();
+        showError(error);
+      },
+    });
+    generationReader.start();
+    return generationReader;
+  }
+  function needsDefinition(job) {
+    return job.status === "completed" && (job.kind !== "reverse" || (job.applied && job.page_revision));
+  }
   function invalidateGeneration(event) {
-    const job = observedGeneration;
-    if (!job || disposed) return;
+    if (!observedGeneration || disposed) return;
     if (event.detail?.snapshot_required || event.detail?.task_changes?.some(
-      change => change.kind === "workbench.generation" && change.task_id === job.id
-    )) {
-      clearTimeout(polling);
-      polling = setTimeout(() => refreshGeneration(job), 100);
-    }
+      change => change.kind === "workbench.generation" && change.task_id === observedGeneration.id
+    )) generationReader.invalidate({delay: 100});
   }
   window.addEventListener("portal:change", invalidateGeneration, {signal: viewAbort.signal});
   window.addEventListener("portal:events-ready", invalidateGeneration, {signal: viewAbort.signal});
-  async function refreshGeneration(job) {
-    clearTimeout(polling);
+  async function observe(job, definition) {
     if (disposed) return;
-    const revision = ++observationRevision;
-    try {
-      const snapshot = await read("GetWorkbenchGeneration", {job_id: job.id});
-      if (disposed || revision !== observationRevision) return;
-      showError(null);
-      await observe(snapshot);
-    } catch (error) {
-      if (!disposed && revision === observationRevision) {
-        if ([401, 403, 404].includes(error?.status)) observedGeneration = null;
-        showError(error);
-      }
+    const active = ["running", "submitting"].includes(job.status);
+    if (!active) stopObservation();
+    if (!definition && needsDefinition(job)) {
+      definition = await read("GetWorkbenchDefinition", {workbench_id: job.workbench_id});
+      if (disposed) return;
     }
-  }
-  async function observe(job) {
-    if (disposed) return;
-    observationRevision += 1;
-    observedGeneration = ["running", "submitting"].includes(job.status) ? job : null;
-    clearTimeout(polling);
     const status = element("generationStatus");
     status.hidden = false;
     status.innerHTML = window.PortalI18n.html`<strong>${({ running: window.PortalI18n.t("设计师正在实现工作台"), submitting: window.PortalI18n.t("正在提交实现任务"), completed: window.PortalI18n.t("修改已保存，请预览并发布"), failed: window.PortalI18n.t("实现未完成"), conflict: window.PortalI18n.t("页面在实现期间被修改，请重新协作"), cancelled: window.PortalI18n.t("实现已停止") })[job.status] || escape(job.status)}</strong><p><a href="/lineage?lineage=${encodeURIComponent(job.lineage_id)}&resident=${encodeURIComponent(job.resident_id)}">打开设计师对话</a></p>${job.error ? window.PortalI18n.html`<p>${escape(job.error)}</p>` : ""}`;
@@ -357,11 +378,11 @@ export default (() => {
       generating = false;
       if (job.kind === "reverse") {
         if (job.applied && job.page_revision) {
-          app = await read("GetWorkbenchDefinition", {workbench_id: job.workbench_id});
+          app = definition;
           refreshEditor(); await preview();
         }
         sessionStorage.removeItem("portal.projection.generation");
-        element("generate").disabled = false;
+        element("generate").disabled = readOnly();
         refreshWriteControls();
         // An earlier applied plan says nothing about bindings that broke since.
         const broken = app?.workbench_id === job.workbench_id && app.binding_issues?.length;
@@ -383,17 +404,17 @@ export default (() => {
       // Completion acknowledges a saved page, not the copy already in this
       // editor. Read its current revision even when the baseline is omitted
       // or the local copy has changed since generation began.
-      app = await read("GetWorkbenchDefinition", {workbench_id: job.workbench_id});
+      app = definition;
       history.replaceState(null, "", settingsUrl(app.workbench_id));
       sessionStorage.removeItem("portal.projection.generation");
-      refreshEditor(); await preview(); element("generate").disabled = false;
+      refreshEditor(); await preview(); element("generate").disabled = readOnly();
       return;
     }
     if (["failed", "cancelled", "conflict"].includes(job.status)) {
       generating = false;
       refreshWriteControls();
       sessionStorage.removeItem("portal.projection.generation");
-      element("generate").disabled = false;
+      element("generate").disabled = readOnly();
       if (job.response) {
         const details = document.createElement("details");
         const summary = document.createElement("summary"); summary.textContent = window.PortalI18n.t("查看设计师回复");
@@ -418,10 +439,13 @@ export default (() => {
     refresh.type = "button";
     refresh.className = "portalButton";
     refresh.textContent = window.PortalI18n.t("刷新当前请求状态");
-    refresh.onclick = event => busy(event.currentTarget, () => refreshGeneration(job));
+    const reader = trackGeneration(job);
+    refresh.onclick = event => busy(event.currentTarget, () => {
+      reader.start();
+      return reader.refresh({force: true});
+    });
     status.append(notice, refresh);
     sessionStorage.setItem("portal.projection.generation", JSON.stringify({ id: job.id, workbench_id: job.workbench_id }));
-    polling = setTimeout(() => refreshGeneration(job), 120000);
   }
   function planEditor(container, job, applyButton) {
     const details = document.createElement("details");
@@ -614,7 +638,7 @@ export default (() => {
     if (disposed) return;
     let saved;
     try { saved = JSON.parse(sessionStorage.getItem("portal.projection.generation") || "null"); } catch { sessionStorage.removeItem("portal.projection.generation"); }
-    if (saved && app?.workbench_id === saved.workbench_id) await observe(await read("GetWorkbenchGeneration", {job_id: saved.id}));
+    if (saved?.id && app?.workbench_id === saved.workbench_id) await trackGeneration(saved).refresh();
     else if (app?.latest_generation) await observe(app.latest_generation);
   }
   async function view() {
@@ -654,7 +678,7 @@ export default (() => {
     content.removeAttribute("data-portal-studio-mounted");
     viewAbort.abort();
     previewAbort?.abort();
-    clearTimeout(polling);
+    stopObservation();
     frame?.destroy();
     directory?.destroy();
   });

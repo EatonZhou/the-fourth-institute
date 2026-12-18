@@ -28,7 +28,7 @@ def work_queries():
                         if AGENT_PROVIDERS.declaration(name).implicit_account_route)
     queries = {
         "society.residents_missing_route": f"""
-            SELECT count(*) FROM {society}.residents WHERE coalesce(backend_route_id,'')=''
+            SELECT count(*) FROM {society}.residents WHERE coalesce(backend_route_id,'') !~ '[^[:space:]]'
               AND coalesce(backend,'')<>'' AND backend<>ALL(ARRAY[{implicit}]::text[])""",
         "society.delivery_without_input": f"""
             SELECT count(*) FROM {society}.lineage_program_work p

@@ -501,10 +501,10 @@ class PaperStore:
             metadata.save_manifest(self.root, path, manifest, connection=writer.connection)
             return self.manifest_to_paper(manifest, path)
 
-    def has_creation_operation(self, payload, actor, operation_id):
+    def creation_paper_id(self, payload, actor, operation_id):
         from ...resources.registration import ResourceRegistrationStore
         return ResourceRegistrationStore().existing(
-            'paper', payload, actor=actor, operation_id=operation_id) is not None
+            'paper', payload, actor=actor, operation_id=operation_id)
 
     def register(self, payload: dict, actor: str, *, operation_id: str = '', on_registered=None) -> dict:
         from ...resources.creation import Creation, creation_operation_id

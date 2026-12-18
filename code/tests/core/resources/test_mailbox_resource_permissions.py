@@ -159,3 +159,45 @@ def test_create_instruction_deny_without_any_generic_permit(scoped, permissions)
     assert result.error["code"] == "instruction.forbidden"
     assert result.error["details"]["reason"] == "denied"
     assert todos.search_resources("CASE-A", user_id="CASE-A")["items"] == []
+
+
+def test_mixed_batch_preserves_positive_requirements_and_per_item_errors(scoped, permissions, monkeypatch):
+    """The ordinary User target and a Todo's veto on that User have different semantics."""
+    from unittest.mock import Mock
+
+    ids = [todos.create("CASE-A", str(i), user_id="CASE-A")["resource_id"] for i in range(5)]
+    impl = permissions.implementation
+    engine = impl.current()[1]
+    grants = Mock(wraps=engine.grants)
+    monkeypatch.setattr(engine, "grants", grants)
+    targets = ["CASE-A", *ids, ids[0]]
+    checks = [{"resource_id": rid, "changes": {"completed": True}} for rid in targets]
+
+    def run():
+        return permission_system.allows_calls(R, "UpdateResource", checks)
+
+    # A Resident without contributor has no ordinary update on the User.
+    assert permission_system.allows_calls(R, "UpdateResource", checks[:1]) == [False]
+    grants.reset_mock()
+    assert not any(run())
+    assert grants.call_count == 1
+    permissions.grant(R, "CASE-A", "@admin")
+    permissions.deny(R, ids[2], "UpdateResource")
+    assert run() == [True, True, True, False, True, True, True]
+    permissions.deny(R, "CASE-A", "@admin")
+    assert not any(run())
+
+
+def test_reference_batch_scopes_items_and_rechecks_after_revoke(scoped, permissions):
+    service, _ = scoped
+    ids = [todos.create("CASE-A", str(i), user_id="CASE-A")["resource_id"] for i in range(3)]
+    foreign = todos.create("CASE-B", "private", user_id="CASE-B")["resource_id"]
+    permissions.grant(R, "CASE-A", "@admin")
+    permissions.deny(R, ids[1], "ResolveResource")
+    addresses = [*ids, foreign, ids[0], "mailbox_todo_000000000000"]
+    items = service.references(addresses, actor=R)["items"]
+    assert [item["status"] for item in items] == ["available", "denied", "available", "denied", "available", "missing"]
+    assert [item["reference"]["title"] for item in items if "reference" in item] == ["0", "2", "0"]
+    assert service.references(addresses, actor="CASE-A")["items"][3] == {"status": "missing"}
+    permissions.deny(R, "CASE-A", "@admin")
+    assert service.references(ids, actor=R)["items"] == [{"status": "denied"}] * len(ids)

@@ -222,11 +222,24 @@ export default (() => {
     return { references, observed_at };
   }
   function invalidateObservation(record) {
+    if (record.observation || record.refreshTimer != null) record.refreshPending = true;
     record.observation = null;
     clearTimeout(record.refreshTimer);
+    record.refreshTimer = null;
+  }
+  function scheduleObservation(record) {
+    if (!record.visible || record.destroyed) return;
+    record.refreshPending = true;
+    if (document.hidden || record.pendingWatch || record.refreshTimer != null) return;
+    record.refreshTimer = setTimeout(() => {
+      record.refreshTimer = null;
+      void observe(record);
+    }, 150);
   }
   async function observe(record) {
-    if (!record.visible || record.destroyed || !record.refs?.length || record.pendingWatch) return;
+    if (!record.visible || record.destroyed || !record.refs?.length) return;
+    if (document.hidden || record.pendingWatch) { record.refreshPending = true; return; }
+    record.refreshPending = false;
     if (record.observation) { record.observation.again = true; return; }
     const observation = record.observation = { again: false };
     const isCurrent = () => !record.destroyed && record.visible && record.observation === observation;
@@ -243,12 +256,19 @@ export default (() => {
     }
   }
   function setObservationVisibility(record, visible) {
-    if (record.visible !== visible) record.visibilityRevision += 1;
+    if (record.visible === visible) return;
+    record.visibilityRevision += 1;
     record.visible = visible;
     if (!visible) { record.pendingOperation?.abort(); record.pendingExternal?.abort(); cancelFeedback(record, "反馈功能区已隐藏，请返回并重新检查后发送"); invalidateObservation(record); }
     post(record, "visibility", { visible });
     if (visible) void observe(record);
   }
+  document.addEventListener("visibilitychange", () => {
+    for (const record of active.values()) {
+      if (document.hidden) invalidateObservation(record);
+      else if (record.refreshPending && record.refs.length) scheduleObservation(record);
+    }
+  });
   function refreshObservers(event) {
     // Portal SSE exposes an authorized projection of notifications, not the
     // internal bus subject. Unrelated execution/chat traffic is not a change
@@ -263,15 +283,21 @@ export default (() => {
       || (ids(detail.domains).includes("resource") && resources.length === 0 && partitions.length === 0);
     if (!fullSnapshot && !partitions.length && !targets.size) return;
     for (const record of active.values()) {
-      if (!record.visible || !record.refs?.length) continue;
+      if (!record.visible) continue;
+      // A hint can arrive between authorization batches, before the new
+      // root IDs are installed. Remember it without publishing partial data.
+      if (record.pendingWatch && (fullSnapshot || partitions.length ||
+          ids(record.pendingWatch.refs).some(ref => targets.has(ref.split(/[/#]/, 1)[0])))) {
+        record.pendingWatch.dirty = true;
+      }
+      if (!record.refs.length) continue;
       const snapshot = fullSnapshot || partitions.some(partition => {
         const types = ids(detail.resource_projection_snapshot_types?.[partition]);
         return !types.length || record.references?.some(item => !item.root_type || types.includes(item.root_type));
       });
       if (!snapshot && !record.references?.some(item => targets.has(item.root_id))) continue;
       cancelFeedback(record, snapshot ? "资源观察需要重新核对，请等待更新后再发送" : "所观察资源收到更新通知，请重新检查后发送");
-      clearTimeout(record.refreshTimer);
-      record.refreshTimer = setTimeout(() => observe(record), 150);
+      scheduleObservation(record);
     }
   }
   addEventListener("portal:change", refreshObservers);
@@ -908,15 +934,20 @@ export default (() => {
         }
       }
       else if (message.method === "watch") {
-        const revision = record.watchRevision = (record.watchRevision || 0) + 1;
-        record.pendingWatch = revision;
+        const watch = record.pendingWatch = { refs: payload.refs, dirty: false };
         invalidateObservation(record);
         try {
-          const result = await observeReferences(record, payload.refs, () => !record.destroyed && revision === record.watchRevision);
+          const result = await observeReferences(record, payload.refs, () => !record.destroyed && record.pendingWatch === watch);
           record.refs = result.references.map(item => item.ref);
           record.references = result.references;
+          record.refreshPending = watch.dirty;
           reply.result = result;
-        } finally { if (record.pendingWatch === revision) record.pendingWatch = null; }
+        } finally {
+          if (record.pendingWatch === watch) {
+            record.pendingWatch = null;
+            if (record.refreshPending && record.refs.length) scheduleObservation(record);
+          }
+        }
       }
       else if (message.method === "cancel-feedback") reply.result = { cancelled: cancelFeedback(record) };
       else if (message.method === "feedback") {

@@ -194,7 +194,10 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         "ON CONFLICT(execution_id) DO NOTHING",
         (execution_id, *identity, row["created_at"]),
     )
-    current = connection.execute(f"SELECT * FROM {table} WHERE execution_id=%s FOR UPDATE", (execution_id,)).fetchone()
+    current = connection.execute(
+        f"SELECT agent_id,actor_ref,provider,status,usage_json FROM {table} WHERE execution_id=%s FOR UPDATE",
+        (execution_id,),
+    ).fetchone()
     if (current["agent_id"], current["actor_ref"], current["provider"]) != identity:
         raise ValueError("Execution identity refers to different immutable provenance")
     if event_type == "queued":

@@ -5,6 +5,69 @@ import time
 from management_portal.notifications import content_files as files
 
 
+def test_watcher_recovers_callback_failure_and_observes_symlink_entry(tmp_path):
+    import sys
+    import pytest
+    if not sys.platform.startswith("linux"):
+        pytest.skip("requires inotify")
+
+    observed = []
+    recovered = []
+
+    def changed(path):
+        if not observed:
+            observed.append(path)
+            raise OSError("projection store unavailable")
+        observed.append(path)
+
+    watcher = files.RecursiveFileChangeWatcher([tmp_path], changed, lambda: recovered.append(True))
+    watcher.start()
+    try:
+        wait_until(lambda: watcher.status()["ready"])
+        (tmp_path / "initial").touch()
+        wait_until(lambda: recovered)
+        cycle = tmp_path / "self"
+        cycle.symlink_to(cycle.name)
+        wait_until(lambda: str(cycle) in observed)
+        assert watcher.status()["ready"]
+    finally:
+        watcher.stop()
+    assert not watcher.status()["ready"]
+
+
+def test_watcher_handles_descriptor_above_select_limit(monkeypatch):
+    import os
+    import sys
+    import threading
+    from types import SimpleNamespace
+    import pytest
+    if not sys.platform.startswith("linux"):
+        pytest.skip("requires inotify")
+    import fcntl
+    import resource
+    from management_portal.notifications import file_watch
+
+    if resource.getrlimit(resource.RLIMIT_NOFILE)[0] <= 1024:
+        pytest.skip("low process descriptor limit")
+    read_fd, write_fd = os.pipe()
+    try:
+        def init(flags):
+            return fcntl.fcntl(read_fd, fcntl.F_DUPFD_CLOEXEC, 1024)
+        monkeypatch.setattr(file_watch.ctypes, "CDLL", lambda *a, **kw: SimpleNamespace(
+            inotify_init1=init, inotify_add_watch=lambda *args: 1))
+        refresh = threading.Event()
+        watcher = files.RecursiveFileChangeWatcher([], lambda path: None, refresh.set)
+        watcher.start()
+        try:
+            os.write(write_fd, watcher._EVENT.pack(-1, watcher._IN_Q_OVERFLOW, 0, 0))
+            assert refresh.wait(2), watcher.status()
+        finally:
+            watcher.stop()
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+
+
 def wait_until(condition):
     deadline = time.monotonic() + 4
     while not condition():
@@ -49,6 +112,22 @@ def test_watch_policy_follows_open_repo_and_new_directories(tmp_path):
     changes.clear()
     watcher._change(deep / "external")
     assert changes == ["repo_b"]
+
+
+def test_cancelled_fallback_scan_never_publishes_partial_digest(tmp_path):
+    import threading
+
+    changes = []
+    watcher = files.SourceWatcher({tmp_path: {"article_a"}}, {}, {tmp_path}, changes.append,
+                                  lambda: None, lambda: None, limit=1)
+    stop = threading.Event()
+    def interrupted(path, root):
+        yield path, []
+        stop.set()
+        yield path, ["unfinished"]
+    watcher._directories = interrupted
+    watcher.scan_unwatched(stop=stop)
+    assert not changes and not watcher.snapshots
 
 
 def test_scan_covers_capped_nested_files_without_repeat_invalidations(tmp_path):

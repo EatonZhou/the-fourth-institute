@@ -168,7 +168,7 @@ def _validate_recovery_infos(
             predecessor = str((entry.get('item') or {}).get('retry_of_execution_id') or '')
             if (predecessor and previous.get('execution_id') == predecessor
                     and previous.get('status') in REQUEUEABLE_STATES
-                    and repository.input_state(resident_id, root_id)['state'] == 'queued'):
+                    and repository.input_status(resident_id, root_id)['state'] == 'queued'):
                 if _failed_predecessor(repository, resident_id, root_id, predecessor):
                     return []
         raise MailboxConflict("恢复检查点缺少原 Execution 附带身份")
@@ -272,7 +272,7 @@ def _restore_round(resident_id, organizer, message_id, portal_reason, automatic,
         if family_facade.is_facade(record):
             raise MailboxConflict("Family 门面不执行，没有可以放回的一轮")
         try:
-            previous = repository.input_state(resident_id, message_id)
+            previous = repository.input_status(resident_id, message_id)
         except KeyError as exc:
             raise MailboxConflict("这一轮的输入记录已不在，不能放回队列") from exc
         job = resident_execution_work.read(record)
@@ -320,6 +320,16 @@ def _restore_round(resident_id, organizer, message_id, portal_reason, automatic,
         predecessor = item.pop("retry_of_execution_id", "")
         predecessor = str(entry.get("execution_id") or predecessor or "")
         verified = _failed_predecessor(repository, resident_id, message_id, predecessor)
+        if predecessor and not verified:
+            raise MailboxConflict("原执行尚未失败或取消，不能放回队列")
+        # A displaced queued receipt needs additional evidence that no
+        # newer round owns it. For a terminal retry the exact checkpoint
+        # is authoritative: creation timestamps can tie or arrive out of
+        # order across repeated failed preparations.
+        if status == "queued" and entry.get("execution_id"):
+            latest = repository.agent_data.latest_input_execution(resident_id, message_id) or {}
+            if latest.get("execution_id") != verified:
+                raise MailboxConflict("这条消息已有其他执行，不能恢复旧轮次")
         if verified:
             item['retry_of_execution_id'] = verified
         item["enqueued_at"] = now
@@ -338,10 +348,10 @@ def _restore_round(resident_id, organizer, message_id, portal_reason, automatic,
         members = [str(value["user_message_id"]) for value in item.get("mailbox_members") or []]
         for value in resident_execution_work.input_items(item):
             repository.accept_user_message(resident_id, value["input_message"])
-        for reopened in [message_id, *members]:
-            repository.reopen_input(resident_id, reopened)
-        for info in infos:
-            repository.reopen_input(resident_id, info["message_id"])
+        # Restore all receipts in the same transaction. No caller consumes
+        # an intermediate projection before the queue has been rebuilt.
+        for reopened in [message_id, *members, *(info["message_id"] for info in infos)]:
+            repository.inputs.reopen_input_status(resident_id, reopened)
         resident_held_infos.restore(record, infos, repository=repository)
         # Delete only the previous round's checkpoint. Reserving a new round
         # below captures its own original preparation in the same transaction.
@@ -399,25 +409,27 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
     from . import access as resident_access, record_domain as resident_record_domain
 
     target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
-    record = resident_record_domain.find_resident(target.resident_id) or {"resident_id": target.resident_id}
+    record = target.record
+    resident_id = target.resident_id
     try:
         in_lineage = bool(resident_lineage.lineage_id(record))
     except (KeyError, ValueError):
         in_lineage = False
     repository = resident_conversation_stream.get_repository()
 
-    projection = repository.current_projection(target.resident_id)
-    state = repository.current_state(target.resident_id)
-    job = resident_execution_work.read(record) if in_lineage else {}
-    waiting_items = resident_execution_work.normalized_queue(job)
-    if resident_execution_work.is_active(job):
-        waiting_items.append(job)
+    # One revision owns both the head and its queue. A second read across
+    # promotion can show a message twice (or omit it). The active ID only
+    # needs Society progress, not a scheduler snapshot or the running prompt.
+    job = repository.state_store.executions.queue_publication(resident_id)["state"]
+    state = resident_execution_work.conversation_state(
+        job, intake_state=resident_record_domain.resident_intake_state(record),
+    )
+    visible_queue = resident_execution_work.public_waiting_items(repository, resident_id, job)
     groups = {
         str(item.get("user_message_id") or ""): list(item.get("mailbox_members") or [])
-        for item in waiting_items if item.get("mailbox_members")
+        for item in job.get("queue") or [] if item.get("mailbox_members")
     }
     pending: list[dict[str, Any]] = []
-    visible_queue = list((projection.get("queue") or {}).get("items") or [])
     from . import initialization as resident_initialization
     if resident_initialization.blocked(record):
         seen = {str(i.get('message_id') or '') for i in visible_queue}
@@ -427,9 +439,7 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
                 visible_queue.append({'message_id': mid, 'author_id': waiting.get('actor', ''),
                                       'enqueued_at': waiting.get('enqueued_at', '')})
                 seen.add(mid)
-    visible_queue = [item for item in visible_queue if isinstance(item, Mapping)]
     held_infos = resident_held_infos.peek(record) if in_lineage and not family_facade.is_facade(record) else []
-    resident_id = target.resident_id
     missing_groups = [
         (resident_id, str(item["message_id"])) for item in visible_queue
         if item.get("author_id") == "mailbox" and item.get("message_id") and item["message_id"] not in groups
@@ -442,16 +452,22 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
     # Use one current receipt query, without the replies and execution work
     # that input_state would load for every historical round.
     active_id = str(state.get("active_message_id") or "")
+    # Requeue preserves the message ID. Only the newest round owns its
+    # current receipt. An older round's infos must not follow the retry.
     recorded = resident_input_checkpoints.recent_executions(resident_id)
-    statuses = repository.input_statuses_by_id([
-        (resident_id, mid) for entry in recorded
-        if (mid := str(entry.get("message_id") or "")) and mid != active_id
-    ], fresh=True)
-    active_entry = next((item for item in recorded if item.get("message_id") == active_id), {})
-    recent_entries = []
-    rounds = [(active_id, active_entry)] if active_id else []
+    latest = {}
+    active_entry = {}
     for entry in reversed(recorded):
         mid = str(entry.get("message_id") or "")
+        if mid == active_id:
+            if active_id and entry.get("execution_id") == job.get("execution_id"):
+                active_entry = entry
+        elif mid:
+            latest.setdefault(mid, entry)
+    statuses = repository.input_statuses_by_id([(resident_id, mid) for mid in latest], fresh=True)
+    recent_entries = []
+    rounds = [(active_id, active_entry)] if active_id else []
+    for mid, entry in latest.items():
         receipt = statuses.get((resident_id, mid))
         if receipt and receipt.get("state") in resident_input_checkpoints.FINISHED_STATES:
             recent_entries.append((mid, entry, receipt))
@@ -513,10 +529,12 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
             "held_at": str(held.get("held_at") or ""),
         })
 
+    needs_checkpoint = any(receipt["state"] in REQUEUEABLE_STATES and not isinstance(entry.get("item"), dict)
+                           for _, entry, receipt in recent_entries)
     requeueable = {
         (str(item.get("message_id") or ""), str(item.get("execution_id") or "")): item.get("item")
         for item in resident_input_checkpoints.checkpoints(record)
-    }
+    } if needs_checkpoint else {}
 
     def round_infos(entry: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [

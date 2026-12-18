@@ -2,6 +2,44 @@
 import re
 
 
+def require_resource(resource_id, actor):
+    from management_portal.web import web_resources
+    return web_resources._require_resource(resource_id, actor)
+
+
+def require_update(actor, *identifiers):
+    from management_portal import permission_system
+
+    targets = set(identifiers)
+    if not actor or not targets or not all(targets) or not targets.issubset(
+            permission_system.permitted_ids(actor, "UpdateResource", "resource_id", sorted(targets))):
+        raise PermissionError("Contributor permission required")
+
+
+def require_record_update(payload, record, actor):
+    paper_id = str(record.get("paper_id") or "").strip()
+    require_update(actor, paper_id)
+    requested = str(payload.get("paper_id") or "").strip()
+    if requested and requested != paper_id:
+        raise ValueError("Record belongs to another paper")
+
+
+def readable_ids(actor, identifiers):
+    from management_portal import permission_system
+
+    return permission_system.permitted_ids(actor, "ReadResource", "address", identifiers)
+
+
+def require_read(actor, paper_id):
+    if not actor or not paper_id or paper_id not in readable_ids(actor, [paper_id]):
+        raise PermissionError("Paper viewer required")
+
+
+def readable_papers(actor, papers):
+    visible = readable_ids(actor, [p["id"] for p in papers])
+    return [p for p in papers if p["id"] in visible]
+
+
 def payload_project_ids(payload: dict) -> list[str]:
     values: list[object] = []
     raw_project_ids = payload.get("project_ids")

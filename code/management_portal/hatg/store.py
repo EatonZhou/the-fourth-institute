@@ -11,8 +11,6 @@ from __future__ import annotations
 
 from management_common.canonical_json import canonical_json_digest
 import hashlib
-import logging
-import threading
 import time
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
@@ -120,8 +118,6 @@ class ExecutionStore:
 
     def __init__(self, database: Any) -> None:
         self.database = database
-        self._prune_lock = threading.Lock()
-        self._next_prune = 0.0
         self._next_long_lived = 0.0
         self._interrupted_cursor = ""
 
@@ -220,17 +216,8 @@ class ExecutionStore:
 
         request_key = call.idempotency_key
         print_ = fingerprint(call, declaration)
-        # Maintenance never shares a transaction with a new request's lock.
-        # Bound its frequency and batch size rather than deleting recent work
-        # merely because this scope is busy.
-        if time.monotonic() >= self._next_prune and self._prune_lock.acquire(blocking=False):
-            try:
-                self._next_prune = time.monotonic() + 60
-                self.prune(now=now)
-            except Exception:
-                logging.getLogger(__name__).exception("Instruction recovery-window maintenance failed")
-            finally:
-                self._prune_lock.release()
+        # Each owner runs InstructionMaintenance. A reservation must not also
+        # sweep unrelated receipts while holding the owner's execution scope.
 
         def reserve(connection: Any) -> tuple[dict[str, Any], bool]:
             if request_key:
@@ -377,7 +364,7 @@ class ExecutionStore:
         for _ in range(PRUNE_MAX_BATCHES):
             removed, fetched = self.database.write(remove)
             total += removed
-            if fetched < PRUNE_BATCH_SIZE:
+            if fetched < PRUNE_BATCH_SIZE or not removed:
                 break
         self._prune_long_lived(now=now)
         return total

@@ -45,10 +45,6 @@ def _all_reviews(review_id: str = "") -> list[dict]:
     return paper_state_store.records("reviews")
 
 
-def _all_review_jobs() -> list[dict]:
-    return paper_state_store.records("review_jobs")
-
-
 def _announce_review_changes(path: Path, review_id: str = "") -> None:
     """Notify after commit so the worker reads the matching database row."""
     try:
@@ -96,26 +92,10 @@ def start_review(payload: dict, actor: str) -> dict:
         if not paper:
             raise KeyError("paper not found")
         with paper_state_store.locked("review_jobs") as connection:
-            active = next(
-                (
-                    item
-                    for item in reversed(paper_state_store.records("review_jobs", paper_id=paper_id))
-                    if str(item.get("created_by") or "") == clean_actor
-                    and str(item.get("status") or "")
-                    in {"queued", "running"}
-                ),
-                None,
-            )
+            active = paper_state_store.latest_review_job(paper_id, clean_actor, active_only=True)
             if active is not None:
                 return _review_job_response(active)
-            known_ids = [
-                item.get("review_id")
-                for item in _all_reviews()
-            ]
-            known_ids.extend(
-                item.get("review_id")
-                for item in _all_review_jobs()
-            )
+            known_ids = paper_state_store.reserved_review_ids(connection)
             review_id = get_resource_service().new_id(
                 "review",
                 known_ids,
@@ -148,7 +128,8 @@ def _run_review_job(job_id: str) -> dict:
     })
     try:
         paper_id = str(job.get("paper_id") or "")
-        papers = [dict(item) for item in _all_papers()]
+        from .page_access import readable_papers
+        papers = readable_papers(str(job.get("created_by") or ""), _all_papers())
         paper = next(
             (item for item in papers if item["id"] == paper_id),
             None,
@@ -183,29 +164,29 @@ def _run_review_job(job_id: str) -> dict:
         return {}
 
 
-def review_job_paper_id(job_id: str) -> str:
-    """The paper a review job belongs to, so a read by job_id is checked against that paper."""
-    job = _review_job_by_id(job_id)
-    if not job:
-        raise KeyError("Paper review job not found")
-    return str(job.get("paper_id") or "")
-
-
-def get_review_status(*, actor: str, job_id: str = "", paper_id: str = "") -> dict:
+def get_review_status(*, actor: str, job_id: str = "", paper_id: str = "", require_resource=None) -> dict:
+    if not is_user_or_resident(actor):
+        raise PermissionError("Paper review job needs a User or Resident")
     if job_id:
         job = _review_job_by_id(job_id)
         if not job:
             raise KeyError("Paper review job not found")
+        target = str(job.get("paper_id") or "").strip()
     elif paper_id:
-        job = next((item for item in reversed(paper_state_store.records("review_jobs", paper_id=paper_id))
-                    if str(item.get("created_by") or "") == str(actor or "")), None)
+        target = str(paper_id).strip()
     else:
         raise ValueError("paper_id or job_id required")
-    if job:
-        if not is_user_or_resident(actor):
-            raise PermissionError("Paper review job needs a User or Resident")
-        if paper_id and str(job.get("paper_id") or "") != paper_id:
-            raise ValueError("Paper review job belongs to another paper")
+    if not target:
+        raise KeyError("Paper review job has no paper")
+    if require_resource is None:
+        from .page_access import require_read
+        require_read(actor, target)
+    else:
+        require_resource(target, actor)
+    if paper_id and target != paper_id:
+        raise ValueError("Paper review job belongs to another paper")
+    if not job_id:
+        job = paper_state_store.latest_review_job(target, actor)
     return {"job": _review_job_response(job)}
 
 
@@ -475,7 +456,17 @@ def list_reviews(paper_id: str = "") -> dict:
     return {"reviews": sorted(reviews, key=lambda item: int(item.get("created_at") or 0), reverse=True)}
 
 
+def delete_review_from_page(payload: dict, actor: str) -> dict:
+    from .page_access import require_record_update
+    return _delete_review(payload, actor, authorize=require_record_update)
+
+
 def delete_review(payload: dict, actor: str) -> dict:
+    """The resource provider has already authorized UnregisterResource on the Review."""
+    return _delete_review(payload, actor, authorize=None)
+
+
+def _delete_review(payload, actor, *, authorize):
     review_id = str(payload.get("review_id") or "").strip()
     if not review_id:
         raise ValueError("review_id required")
@@ -483,6 +474,10 @@ def delete_review(payload: dict, actor: str) -> dict:
         target = paper_state_store.get("reviews", review_id)
         if not target:
             raise KeyError("review not found")
+        if authorize is not None:
+            authorize(payload, target, actor)
+            if paper_state_store.review_in_progress(review_id):
+                raise RuntimeError(f"{review_id}: 评审生成尚未结束")
         from ...workbench.resource_lifecycle import release_resource
         release_resource(review_id, actor=actor)
         path = _review_markdown_path(target)

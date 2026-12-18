@@ -526,3 +526,45 @@ def test_reply_alert_failure_rolls_back_reply_revision_and_read_position(monkeyp
     assert board.get_post("bob", post_id)["post"]["replies"] == []
     assert board.revision("bob", post_id) == 1
     assert board.unread_count("bob") == 1
+
+
+def test_mailbox_and_reply_receipt_do_not_transfer_post_or_reply_bodies(monkeypatch):
+    from types import SimpleNamespace
+    from management_common.postgres.database import PostgresConnection
+    from management_portal.features.notice_board import web_isa
+
+    board = NoticeBoardBackend()
+    monkeypatch.setattr(web_isa, "_board", lambda: board)
+    main = board.create_post("alice", "Target", "@Ann.lee please", "bug")["post"]["post_id"]
+    legacy = board.create_post("alice", "Legacy", "@Ann.Lee", "request")["post"]["post_id"]
+    other = board.create_post("alice", "Unrelated", "@Ann.lee.other", "bug")["post"]["post_id"]
+    board.add_reply("someone", other, "x@ann.lee @@ann.lee @ann.lee+more")
+    board.add_reply("someone", main, "@ann.lee question")
+    with database().transaction() as conn:
+        conn.execute("UPDATE posts SET mentions=NULL,notification_revision=NULL WHERE post_id=%s", (legacy,))
+    execute = PostgresConnection.execute
+    bodies = []
+
+    def measure(self, *args, **kwargs):
+        result = execute(self, *args, **kwargs)
+        if "content" in {column.name for column in result.description or ()}:
+            bodies.append(result.rowcount)
+        return result
+
+    monkeypatch.setattr(PostgresConnection, "execute", measure)
+    inv = SimpleNamespace(caller="Charlie", argument={"post_id": main, "content": "@ANN.LEE last",
+                                                    "category": "bug"}.get, expected_version_for=lambda _: 2)
+    saved = web_isa.create_reply(inv)
+    assert saved["notification_revision"] == 3 and set(saved) == {"reply", "notification_revision"}
+    board.add_reply("Ann.Lee", main, "@Ann.Lee myself", include_post=False)
+    board.add_reply("other", main, "@ss", include_post=False)
+    board.add_reply("ß", main, "@SS", include_post=False)
+    assert board.mention_events("ss")[0]["author"] == "other"
+    events = {event["post_id"]: event for event in board.mention_events("Ann.Lee")}
+    assert set(events) == {main, legacy}
+    assert events[legacy]["context"] == "post"
+    assert events[main]["event_id"].endswith(saved["reply"]["reply_id"])
+    selected = web_isa.list_posts(inv)
+    assert selected["post_count"] == 2
+    assert selected["content_signature"] != board.list_posts("Charlie")["content_signature"]
+    assert not bodies

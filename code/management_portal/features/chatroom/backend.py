@@ -34,7 +34,7 @@ from management_common.message_identity import derived_message_identity
 from management_common.postgres.database import atomic_transaction
 
 from ...hatg.contracts import InstructionError
-from .store import INBOX_KEY_PREFIX, SCHEMA, ChatroomState
+from .store import INBOX_KEY_PREFIX, OPEN_DELIVERY_STATES, SCHEMA, ChatroomState
 from management_common.state.reads import VersionConflict
 from ...web.views.mailbox_sources import MailboxSource
 from . import store as chatroom_store
@@ -62,7 +62,6 @@ DELIVERY_HISTORY_LIMIT = 100
 PORTAL_AUTHOR = "portal"
 REACTION_EMOJIS = ("👍", "❤️", "😂", "🎉", "👀", "✅")
 MEDIA_TYPES = frozenset({"image", "file"})
-OPEN_DELIVERY_STATES = frozenset({"queued", "delivered"})
 # A queued intent younger than this is still being sent by the request that posted it.
 QUEUED_RETRY_AFTER_SECONDS = 30
 DELIVERY_CHECK_SECONDS = 30
@@ -142,7 +141,7 @@ def can_read(chatroom_id: object, actor: object) -> bool:
     """Whether the actor may read the Chatroom and the attachments sent to it."""
 
     try:
-        room = _store().get(_chatroom_id(chatroom_id))
+        room = _store().metadata(_chatroom_id(chatroom_id))
         _require_reader(room, canonical_actor_id(actor))
     except (KeyError, ValueError):
         return False
@@ -153,7 +152,8 @@ def in_mailbox(chatroom_id: object, actor: object) -> bool:
     """A Chatroom is in its members' Mailboxes; checked without assembling one."""
 
     try:
-        room = _store().get(_chatroom_id(chatroom_id), viewer=_actor(actor), delivery_ids=())
+        actor = _actor(actor)
+        room = _store().metadata(_chatroom_id(chatroom_id))
     except (PermissionError, ValueError):
         return False
     return room is not None and _is_member(room, actor)
@@ -281,7 +281,7 @@ def resource_summary(chatroom_id: object) -> dict[str, Any]:
     """Canonical Chatroom summary; the calling ISA instruction owns authorization."""
 
     clean_id = _chatroom_id(chatroom_id)
-    room = _store().get(clean_id)
+    room = _store().metadata(clean_id)
     if room is None:
         raise KeyError(f"聊天室不存在：{clean_id}")
     return _resource_summary(room)
@@ -289,29 +289,29 @@ def resource_summary(chatroom_id: object) -> dict[str, Any]:
 
 def resource_records(*, read_only: bool = False):
     """Every Chatroom as the permission system places it (``permission.records`` hook)."""
-    if read_only:
-        from .store import permission_rooms_readonly
-        rooms = permission_rooms_readonly()
-    else:
-        rooms = _store().list()
-    return [_permission_record(room) for room in rooms if room.get("chatroom_id")]
+    rooms = chatroom_store.permission_rooms(read_only=read_only)
+    return _permission_records(rooms)
 
 
 def refresh_bridge_permissions(chatroom_id):
     """Reproject a changed service binding without adding a human mailbox."""
     with chatroom_store.database().transaction('room:' + chatroom_id) as connection:
-        room = _store().get(chatroom_id, delivery_ids=())
+        room = _store().metadata(chatroom_id)
         if room:
             _sync_permissions(room, deleted=False, connection=connection)
 
 
-def _permission_record(room):
+def _permission_records(rooms):
     from management_portal.features.registry import contributions
-    members = list(room.get("members") or [])
-    for _, principals in contributions("chatroom.bridge_members"):
-        members.extend(principals(room["chatroom_id"]))
-    return {"resource_id": room["chatroom_id"], "resource_type": "chatroom",
-            "created_by": room.get("created_by"), "members": members}
+
+    records = {room["chatroom_id"]: {"resource_id": room["chatroom_id"], "resource_type": "chatroom",
+               "created_by": room.get("created_by"), "members": list(room.get("members") or [])}
+               for room in rooms if room.get("chatroom_id")}
+    if records:
+        for _, principals in contributions("chatroom.bridge_members"):
+            for room_id, members in principals(frozenset(records)).items():
+                records[room_id]["members"].extend(members)
+    return list(records.values())
 
 
 def _resource_summary(room):
@@ -404,7 +404,7 @@ def inbox_entries(actor: object) -> list[dict[str, Any]]:
         author = str(last.get("author_id") or "")
         preview = str(last.get("preview") or "")
         at = str(last.get("created_at") or room.get("updated_at") or "")
-        unread_count = _unread_count(room, viewer)
+        state = _viewer_state(room, viewer)
         entries.append({
             "key": f"{INBOX_KEY_PREFIX}{chatroom_id}",
             "kind": "chatroom",
@@ -423,8 +423,8 @@ def inbox_entries(actor: object) -> list[dict[str, Any]]:
                 "input_message_id": "",
                 "completed_at": at,
             }),
-            "unread": unread_count > 0,
-            **_viewer_state(room, viewer),
+            "unread": state["unread_count"] > 0,
+            **state,
         })
     return entries
 
@@ -534,7 +534,7 @@ def _Transaction(chatroom_id, *, viewer=None, delivery_ids=None, permissions=Fal
             yield rooms
             if set(rooms) - {chatroom_id}:
                 raise ValueError("A Chatroom transaction may only write its own room")
-            store.save(chatroom_id, rooms.get(chatroom_id), previous)
+            store.save(chatroom_id, rooms.get(chatroom_id), previous, connection=connection)
             if previous and chatroom_id not in rooms:
                 from management_common.directory.retention import RetentionStore
                 RetentionStore().release_owner(chatroom_id, connection=connection)
@@ -610,7 +610,7 @@ def list_chatrooms(actor: object) -> list[dict[str, Any]]:
 
 def get_chatroom(actor: object, chatroom_id: object) -> dict[str, Any]:
     viewer = _actor(actor)
-    room = _require_reader(_store().get(_chatroom_id(chatroom_id)), viewer)
+    room = _require_reader(_store().get(_chatroom_id(chatroom_id), viewer=viewer, open_only=True), viewer)
     return {**_public_room(room, viewer), "active_deliveries": _active_deliveries(room)}
 
 
@@ -693,7 +693,7 @@ def update_chatroom(actor: object, chatroom_id: object, *, title: object = None,
     additions = _validated_users(add_members if isinstance(add_members, list) else [])
     clean_title = _clean_title(title) if title is not None else None
     personal_only = muted is not None and title is None and add_members is None
-    with _Transaction(clean_id, viewer=viewer if personal_only else None, delivery_ids=() if personal_only else None,
+    with _Transaction(clean_id, viewer=viewer if personal_only else None, delivery_ids=(),
                       permissions=not personal_only) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
         if muted is not None:
@@ -719,7 +719,7 @@ def update_chatroom(actor: object, chatroom_id: object, *, title: object = None,
 def leave_chatroom(actor: object, chatroom_id: object) -> dict[str, Any]:
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    with _Transaction(clean_id, permissions=True) as rooms:
+    with _Transaction(clean_id, delivery_ids=(), permissions=True) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
         notified = dict(room)
         member = _member_id(room, viewer)
@@ -744,7 +744,7 @@ def delete_chatroom(actor: object, chatroom_id: object) -> dict[str, Any]:
 
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    with _Transaction(clean_id, permissions=True) as rooms:
+    with _Transaction(clean_id, delivery_ids=(), permissions=True) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
         rooms.pop(clean_id)
     _agent_data().clear_chat(clean_id, actor_ref=viewer)
@@ -759,7 +759,7 @@ def _sync_permissions(room, *, deleted, connection):
     chatroom_id = room["chatroom_id"]
     if deleted:
         return permission_system.unregister_resources([chatroom_id], connection=connection)
-    return permission_system.sync_resource(_permission_record(room), resource_type="chatroom", connection=connection)
+    return permission_system.sync_resource(_permission_records([room])[0], resource_type="chatroom", connection=connection)
 
 
 def forward_source(actor: object, chatroom_id: object, message_id: object) -> dict[str, str]:
@@ -767,7 +767,7 @@ def forward_source(actor: object, chatroom_id: object, message_id: object) -> di
 
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    room = _require_reader(_store().get(clean_id), viewer)
+    room = _require_reader(_store().metadata(clean_id), viewer)
     clean_message = str(message_id or "").strip()
     stored = _agent_data().chat_message(clean_id, clean_message) if clean_message else None
     if stored is None:
@@ -839,13 +839,13 @@ def _project_messages(chatroom_id, viewer, messages, *, current=None):
 def list_messages(actor, chatroom_id, *, before="", after=0, limit=100, change_cursor=None):
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    _require_reader(_store().get(clean_id, delivery_ids=()), viewer)
     boundary = int(str(before).strip()) if str(before or "").strip() else None
     if change_cursor is not None and int(change_cursor or 0) < 0:
         raise ValueError("change_cursor 不能为负数")
     # The cursor and current versions are one snapshot: a mutation cannot be
     # acknowledged by the cursor before its content was read.
     with _store().transaction(clean_id):
+        _require_reader(_store().metadata(clean_id), viewer)
         store = _agent_data()
         page = store.read_chat_message_page(clean_id, before_ordinal=boundary,
             after_ordinal=max(0, int(after or 0)), limit=max(1, min(MAX_PAGE_SIZE, int(limit or 100))))
@@ -874,7 +874,7 @@ def input_history(actor, chatroom_id, *, before="", limit=50):
     """
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    _require_reader(_store().get(clean_id), viewer)
+    _require_reader(_store().metadata(clean_id), viewer)
     boundary = int(str(before).strip()) if str(before or "").strip() else None
     page = _agent_data().read_input_history(clean_id, viewer, before_ordinal=boundary,
         limit=max(1, min(MAX_PAGE_SIZE, int(limit or 50))))
@@ -886,7 +886,7 @@ def input_history(actor, chatroom_id, *, before="", limit=50):
 def search_messages(actor, chatroom_id, q, *, before="", limit=50):
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    _require_reader(_store().get(clean_id), viewer)
+    _require_reader(_store().metadata(clean_id), viewer)
     query = str(q or "").strip().casefold()
     if not query or len(query) > 200:
         raise ValueError("搜索关键词需要 1 到 200 个字符")
@@ -931,9 +931,7 @@ def _save_message_change(room, viewer, previous, current):
     room_id, message_id = room["chatroom_id"], previous["message_id"]
     # Pin pre-existing delivery intents before the first editable version is
     # created, including intents accepted before version pinning was introduced.
-    for delivery in room.get("deliveries", []):
-        if delivery.get("trigger_message_id") == message_id:
-            delivery.setdefault("trigger_segment_id", previous["segment_id"])
+    chatroom_store.pin_trigger(room_id, message_id, previous["segment_id"])
     ordinal = _agent_data().chat_message_ordinal(room_id, message_id)
     stored = _agent_data().update_chat_message(room_id, message_id, current)
     # Edits remove obsolete mentions but do not send new notifications or tasks.
@@ -952,7 +950,7 @@ def edit_message(actor, chatroom_id, message_id, content, *, expected_version):
     viewer, clean_id = _actor(actor), _chatroom_id(chatroom_id)
     if not isinstance(content, str) or len(content) > MAX_MESSAGE_CHARS:
         raise ValueError(f"消息正文最多 {MAX_MESSAGE_CHARS} 个字符")
-    with _Transaction(clean_id) as rooms:
+    with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
         previous = _owned_message(viewer, clean_id, message_id, expected_version)
         media = [p for p in previous["content_parts"] if p.get("type") in MEDIA_TYPES]
@@ -967,7 +965,7 @@ def edit_message(actor, chatroom_id, message_id, content, *, expected_version):
 
 def retract_message(actor, chatroom_id, message_id, *, expected_version):
     viewer, clean_id = _actor(actor), _chatroom_id(chatroom_id)
-    with _Transaction(clean_id) as rooms:
+    with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), viewer)
         previous = _owned_message(viewer, clean_id, message_id, expected_version)
         current = {**previous, "content_parts": [], "retracted_at": _now()}
@@ -984,7 +982,7 @@ def react_message(actor, chatroom_id, message_id, emoji, *, active):
     if emoji not in REACTION_EMOJIS or not isinstance(active, bool):
         raise ValueError("请选择支持的表情并指定 active")
     with _store().transaction(clean_id):
-        room = _require_member(_store().get(clean_id), viewer)
+        room = _require_member(_store().metadata(clean_id), viewer)
         message = _trigger_message(clean_id, str(message_id or ""))
         if message.get("retracted_at") or message.get("role") not in {"user", "agent"}:
             raise ValueError("这条消息不能添加表情回应")
@@ -1084,7 +1082,7 @@ def post_message(
     author = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
     parts = _validated_parts(content_parts, clean_id, author)
-    with _Transaction(clean_id) as rooms:
+    with _Transaction(clean_id, delivery_ids=()) as rooms:
         room = _require_member(rooms.get(clean_id), author)
         member = _member_id(room, author) or author
         new_id = message_id or derived_message_identity("chatroom-message", clean_id, member, _now(), secrets.token_hex(8))
@@ -1169,11 +1167,10 @@ def _record_mentions(room: dict[str, Any], message: Mapping[str, Any], *, sender
     """
 
     mentioned = list(dict.fromkeys(MENTION_RE.findall(_mention_text(message.get("content_parts") or []))))[:MAX_MENTIONS]
-    created = []
-    for resident_id in mentioned:
-        delivery_id = derived_message_identity("chatroom-delivery", room["chatroom_id"], message["message_id"], resident_id)
-        if any(item.get("id") == delivery_id for item in room.get("deliveries") or []):
-            continue
+    candidates = {derived_message_identity("chatroom-delivery", room["chatroom_id"], message["message_id"], rid): rid
+                  for rid in mentioned}
+    fresh = chatroom_store.reserve_deliveries(room["chatroom_id"], candidates, DELIVERY_HISTORY_LIMIT)
+    for delivery_id, resident_id in fresh.items():
         now = _now()
         room.setdefault("deliveries", []).append({
             "id": delivery_id,
@@ -1189,18 +1186,7 @@ def _record_mentions(room: dict[str, Any], message: Mapping[str, Any], *, sender
         })
         if resident_id not in _called_residents(room):
             room["called_residents"] = [*_called_residents(room), resident_id]
-        created.append(delivery_id)
-    _prune_deliveries(room)
-    return created
-
-
-def _prune_deliveries(room: dict[str, Any]) -> None:
-    deliveries = list(room.get("deliveries") or [])
-    open_items = [item for item in deliveries if item.get("status") in OPEN_DELIVERY_STATES]
-    closed = [item for item in deliveries if item.get("status") not in OPEN_DELIVERY_STATES]
-    keep = max(0, DELIVERY_HISTORY_LIMIT - len(open_items))
-    kept_closed = closed[-keep:] if keep else []
-    room["deliveries"] = [item for item in deliveries if item in open_items or item in kept_closed]
+    return list(fresh)
 
 
 def _open_deliveries(room: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1272,13 +1258,16 @@ def _update_delivery(chatroom_id: str, delivery_id: str, change: Callable[[dict[
         return dict(delivery)
 
 
-def _deliver(chatroom_id: str, delivery_id: str) -> dict[str, Any] | None:
+def _deliver(chatroom_id: str, delivery_id: str, delivery=None) -> dict[str, Any] | None:
     """Send one queued delivery intent; replaying it delivers the same input at most once."""
 
-    room = _store().get(chatroom_id, delivery_ids=(delivery_id,))
-    delivery = next((item for item in (room or {}).get("deliveries") or [] if item.get("id") == delivery_id), None)
-    if room is None or delivery is None or delivery.get("status") != "queued":
+    if delivery is None:
+        delivery = _store().delivery(chatroom_id, delivery_id)
+    if delivery is None or delivery.get("status") != "queued":
         return delivery
+    room = _store().metadata(chatroom_id)
+    if room is None:
+        return None
     try:
         trigger = _trigger_message(chatroom_id, delivery["trigger_message_id"], delivery.get("trigger_segment_id", ""))
         _execute(
@@ -1418,12 +1407,11 @@ def expire_delivery(task_id, payload, reason):
 
 def run_delivery(task_id, payload):
     chatroom_id = payload["chatroom_id"]
-    room = _store().get(chatroom_id, delivery_ids=(task_id,))
-    current = next(iter((room or {}).get("deliveries", [])), None)
+    current = _store().delivery(chatroom_id, task_id)
     if current and current["status"] == "queued":
         if not _settled(current):
             return DELIVERY_CHECK_SECONDS
-        current = _deliver(chatroom_id, task_id)
+        current = _deliver(chatroom_id, task_id, current)
         if current and current["status"] == "queued":
             return DELIVERY_CHECK_SECONDS
     if current and current["status"] == "delivered":
@@ -1450,12 +1438,11 @@ def handle_resident_progress(*, business_ref: object, resident_id: object, messa
     chatroom_id = str(business_ref or "").strip().lower().split("/", 1)[0]
     if not CHATROOM_ID_RE.fullmatch(chatroom_id):
         return {}
-    room = _store().get(chatroom_id) or {}
-    if not any(
-        item.get("status") in OPEN_DELIVERY_STATES
-        and item.get("resident_id") == str(resident_id or "") and item.get("input_message_id") == str(message_id or "")
-        for item in room.get("deliveries") or []
-    ):
+    delivery = _store().delivery_for_input(chatroom_id, str(resident_id or ""), str(message_id or ""))
+    if not delivery or delivery["status"] not in OPEN_DELIVERY_STATES:
+        return {}
+    room = _store().metadata(chatroom_id)
+    if not room:
         return {}
     _publish(room, fields=["progress"], inbox=False)
     return {"chatroom_id": chatroom_id}
@@ -1467,9 +1454,8 @@ def handle_resident_terminal(*, business_ref: object, resident_id: object, messa
     chatroom_id = str(business_ref or "").strip().lower().split("/", 1)[0]
     if not CHATROOM_ID_RE.fullmatch(chatroom_id):
         return {}
-    room = _store().get(chatroom_id) or {}
-    for delivery in room.get("deliveries") or []:
-        if (delivery["resident_id"] == resident_id and delivery["input_message_id"] == message_id):
-            run_delivery(delivery["id"], {"chatroom_id": chatroom_id})
-            return {"chatroom_id": chatroom_id}
-    return {}
+    delivery = _store().delivery_for_input(chatroom_id, resident_id, message_id)
+    if not delivery:
+        return {}
+    run_delivery(delivery["id"], {"chatroom_id": chatroom_id})
+    return {"chatroom_id": chatroom_id}

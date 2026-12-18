@@ -341,6 +341,21 @@ def test_grouped_then_exact_retry_preserves_ancestry_and_late_graph_source(team)
         resident_mailbox.expand([group], [group["user_message_id"]])
 
 
+@pytest.mark.parametrize("outcome", ["running", "completed"])
+def test_stale_queued_receipt_cannot_replay_an_owned_round(team, outcome):
+    rid = team.target["resident_id"]
+    mid, _ = _round(rid, state=outcome)
+    store = get_lineage_data_store()
+    # Simulate a lost final projection after the Job has left Society.
+    store.database.write(lambda c: c.execute(
+        "UPDATE conversation_input_states SET state='queued' WHERE resident_id=%s AND message_id=%s",
+        (rid, mid)))
+    result = instruction(team, "RequeueMessage", {"resident_id": rid, "message_id": mid})
+    assert result.status != "committed" and result.error["code"] == "instruction.conflict"
+    assert not resident_execution_work.read(_record(rid))
+    assert execution_inputs.latest(get_agent_data_store(), rid, mid)["status"] == outcome
+
+
 def test_completed_running_or_missing_inputs_cannot_go_back(team):
     """已完成、进行中或缺失输入不能放回
 
@@ -677,14 +692,24 @@ def test_the_mailbox_lists_what_waits_what_runs_and_the_recent_rounds(team, monk
     resident_execution_work.write(record, job)
     info = _info(resident_id, STEWARD, "等待中的 info")
     repository = resident_conversation_stream.get_repository()
-    projection = repository.current_projection(resident_id)
-    monkeypatch.setattr(repository, "current_state", lambda _resident_id: {
-        **dict(projection.get("state") or {}), "active_message_id": head,
-    })
+    def unexpected(*args, **kwargs):
+        pytest.fail("Mailbox must use the same head and waiting items without loading the active prompt")
+
+    monkeypatch.setattr(repository, "current_projection", unexpected)
+    monkeypatch.setattr(repository, "current_state", unexpected)
+    monkeypatch.setattr(resident_execution_work, "read", unexpected)
+    recorded = resident_input_checkpoints.recent_executions(resident_id)
+    # A requeue creates a new execution of the same input. The old rounds
+    # neither own its receipt nor supply the active round's carried infos.
+    prior = [{"message_id": mid, "execution_id": "old-" + mid, "infos": [{"message_id": "old-info"}]}
+             for mid in (head, stopped)]
+    monkeypatch.setattr(resident_input_checkpoints, "recent_executions", lambda _: prior + recorded)
 
     from unittest.mock import patch
 
-    with (patch.object(repository.inputs, "_input_statuses", wraps=repository.inputs._input_statuses) as receipts,
+    executions = repository.state_store.executions
+    with (patch.object(executions, "queue_publication", wraps=executions.queue_publication) as queue_read,
+          patch.object(repository.inputs, "_input_statuses", wraps=repository.inputs._input_statuses) as receipts,
           patch.object(repository, "message", wraps=repository.message) as single,
           patch.object(repository.messages, "stored_messages_many",
                        wraps=repository.messages.stored_messages_many) as batches):
@@ -700,6 +725,7 @@ def test_the_mailbox_lists_what_waits_what_runs_and_the_recent_rounds(team, monk
     assert [(item["author_id"], item["preview"]) for item in view["recent"][0]["infos"]] == [(STEWARD, "随停止的一轮送达")]
     assert view["can_organize"] is True and view["revision"].startswith("queue-")
     assert (receipts.call_count, single.call_count, batches.call_count) == (1, 0, 1)
+    queue_read.assert_called_once_with(resident_id)
     assert set(receipts.call_args.args[0]) == {(resident_id, stopped), (resident_id, finished)}
     assert {head, waiting, stopped, finished, info, running_info} <= {mid for _, mid in batches.call_args.args[0]}
 

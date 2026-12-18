@@ -7,6 +7,7 @@ from .providers.catalog import AGENT_PROVIDERS
 
 import logging
 import threading
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
@@ -21,6 +22,7 @@ from .session.manager import SessionManager
 from .agent_data.data_store import utc_now
 from .agent_data.data_projection import AgentDataProjector
 from management_common.message_identity import derived_message_identity
+from management_common.database.time import instant
 from .turn_continuation import ProviderTurnEnded
 from .recovery_messages import RECOVERY_INPUT_EVENT, stamp_recovery_input
 
@@ -207,7 +209,7 @@ class ExecutionRuntime:
             recovery_checkpoint=recovery_checkpoint,
         )
         with self._lock:
-            self._active[request.execution_id] = attempt.active_state()
+            self._active[request.execution_id] = attempt.state
         try:
             return attempt.run()
         except ExecutionRecoveryDeferred:
@@ -217,20 +219,23 @@ class ExecutionRuntime:
             raise
         except BaseException as exc:
             if not context.is_handover():
-                self._interrupt_kept_turn(request, context, exc)
+                if not attempt.provider_completed:
+                    self._interrupt_kept_turn(request, context, exc)
                 self._bind_started_session(
                     request,
                     session,
                     context_attached=attempt.context_attached_now,
                     context_injected_at=attempt.injected_at,
+                    context_fingerprint=attempt.injection.fingerprint,
+                    harness_tool_names=attempt.completed_tool_names,
                     continuing=isinstance(exc, ProviderTurnEnded),
                     on_failure=attempt.checkpoint_binding_failure,
                 )
             raise
         finally:
-            self.agent_data_projector.discard(request.execution_id)
             with self._lock:
                 self._active.pop(request.execution_id, None)
+            self.agent_data_projector.discard(request.execution_id)
 
     def _service(self, request: ExecutionRequest) -> ExecutionServiceAdapter:
         try:
@@ -257,6 +262,12 @@ class ExecutionRuntime:
             raise ValueError(
                 "execution checkpoint belongs to another provider"
             )
+        if recovery_checkpoint.get("operation", request.operation) != request.operation:
+            raise ValueError("execution checkpoint belongs to another operation")
+        if request.operation == "fork" and recovery_checkpoint.get("provider_completed"):
+            # prepare() resolved the source binding. The completed result
+            # identifies the destination, not the source of inherited context.
+            return session
         recovered_session_id = str(
             recovery_checkpoint.get("backend_session_id") or ""
         )
@@ -278,6 +289,8 @@ class ExecutionRuntime:
         *,
         context_attached: bool,
         context_injected_at: str = "",
+        context_fingerprint: str = "",
+        harness_tool_names: tuple[str, ...] = (),
         continuing: bool = False,
         on_failure=None,
     ) -> None:
@@ -313,6 +326,8 @@ class ExecutionRuntime:
                 backend_route_id=backend_route_id,
                 context_attached=context_attached,
                 context_injected_at=context_injected_at,
+                context_fingerprint=context_fingerprint,
+                harness_tool_names=harness_tool_names,
             )
         except Exception:  # noqa: BLE001
             if on_failure:
@@ -488,6 +503,11 @@ class _ExecutionAttempt:
         self.service = service
         self.session = session
         self.recovery = recovery_checkpoint
+        # Serialize snapshot construction *and* persistence per attempt. Worker
+        # transport serialization alone cannot order two callers before send.
+        self._checkpoint_lock = threading.Lock()
+        self._checkpoint_pending = False
+        self._completed = recovery_checkpoint if recovery_checkpoint.get("provider_completed") else None
         self.injection, self.injected_at = self._plan_injection()
         # Any due part, system or prompt, counts as this session's injection.
         self.context_attached_now = self.injection.attached
@@ -508,7 +528,17 @@ class _ExecutionAttempt:
             ),
         )
 
-    def active_state(self) -> _ActiveExecution:
+        self.state = self._active_state()
+
+    @property
+    def provider_completed(self) -> bool:
+        return self._completed is not None
+
+    @property
+    def completed_tool_names(self) -> tuple[str, ...]:
+        return tuple((self._completed or {}).get("available_harness_tool_names") or ())
+
+    def _active_state(self) -> _ActiveExecution:
         recovery = self.recovery
         return _ActiveExecution(
             service=self.service,
@@ -569,7 +599,10 @@ class _ExecutionAttempt:
             result = self._recovered_result()
         else:
             result = self.service.execute(self.invocation, self._backend_context())
-            self.context.checkpoint(self._completed_checkpoint(result))
+            with self._checkpoint_lock:
+                completed = self._completed_checkpoint(result)
+                self.context.checkpoint(completed)
+                self._completed = completed
         if self.context.is_handover():
             raise ExecutionRecoveryDeferred(
                 "worker handover deferred terminal reconciliation"
@@ -587,6 +620,12 @@ class _ExecutionAttempt:
         )
         if self.context.is_cancelled():
             raise ExecutionCancelled("execution cancelled during Backend call")
+        # A Worker can leave after the binding commit but before reporting
+        # completion. Compare instants because PostgreSQL normalizes precision.
+        already_recorded = bool(
+            self.recovery.get("context_injected_at")
+            and instant(self.injected_at) == instant(self.session.context_injected_at)
+        )
         runtime.sessions.complete(
             request,
             self.session,
@@ -597,8 +636,7 @@ class _ExecutionAttempt:
                 or str(self.recovery.get("context_fingerprint") or "")
             ),
             context_attached=(
-                self.context_attached_now
-                or bool(self.recovery.get("context_attached"))
+                (self.context_attached_now or bool(self.recovery.get("context_attached"))) and not already_recorded
             ),
             context_injected_at=self.injected_at,
             harness_tool_names=result.available_harness_tool_names,
@@ -696,7 +734,7 @@ class _ExecutionAttempt:
         self._checkpoint_change(change)
 
     def set_provider_recovery_state(self, state: dict[str, Any]) -> None:
-        normalized = dict(state or {})
+        normalized = deepcopy(state or {})
 
         def change(active: _ActiveExecution) -> bool:
             if active.provider_recovery_state == normalized:
@@ -768,7 +806,9 @@ class _ExecutionAttempt:
             )
             else ""
         )
-        injected_at = utc_now()
+        # A compaction during a reclaimed turn still follows its original
+        # injection. Using reclaim time would hide that compaction next turn.
+        injected_at = str(self.recovery.get("context_injected_at") or utc_now())
         provider = AGENT_PROVIDERS.get(request.provider)
         return plan_injection(
             injection_parts,
@@ -961,6 +1001,8 @@ class _ExecutionAttempt:
         }
         if child_gaps:
             checkpoint["provider_recovery_state"] = {"incomplete_child_turns": dict(child_gaps)}
+        if checkpoint["context_attached"]:
+            checkpoint["context_injected_at"] = self.injected_at
         if live_context_usage:
             checkpoint["context_usage"] = live_context_usage
             checkpoint["context_usage_at"] = live_context_usage_at
@@ -983,28 +1025,31 @@ class _ExecutionAttempt:
         """
 
         runtime = self._runtime
-        with runtime._lock:
-            active = runtime._active.get(self.request.execution_id)
-            if active is None:
-                if ended_error:
-                    raise RuntimeError(ended_error)
-                return
-            if not change(active):
-                return
-            checkpoint = self._checkpoint_payload(active)
-        self.context.checkpoint(checkpoint)
+        with self._checkpoint_lock:
+            with runtime._lock:
+                active = runtime._active.get(self.request.execution_id)
+                if active is not self.state or self._completed is not None:
+                    if ended_error:
+                        raise RuntimeError(ended_error)
+                    return
+                if not change(active) and not self._checkpoint_pending:
+                    return
+                self._checkpoint_pending = True
+                checkpoint = self._checkpoint_payload(active)
+            self.context.checkpoint(checkpoint)
+            self._checkpoint_pending = False
 
     def checkpoint_binding_failure(self) -> None:
-        with self._runtime._lock:
-            active = self._runtime._active[self.request.execution_id]
-            payload = self._checkpoint_payload(active)
-        payload["pending_session_binding"] = {
-            "context_injection_count": self.session.context_injection_count + int(self.context_attached_now),
-            "context_injected_at": self.injected_at if self.context_attached_now else self.session.context_injected_at,
-            "context_fingerprint": payload["context_fingerprint"],
-            "harness_tool_names": list(self.session.harness_tool_names),
-        }
-        self.context.checkpoint(payload)
+        with self._checkpoint_lock:
+            with self._runtime._lock:
+                payload = dict(self._completed) if self._completed is not None else self._checkpoint_payload(self.state)
+            payload["pending_session_binding"] = {
+                "context_injection_count": self.session.context_injection_count + int(self.context_attached_now),
+                "context_injected_at": self.injected_at if self.context_attached_now else self.session.context_injected_at,
+                "context_fingerprint": payload["context_fingerprint"],
+                "harness_tool_names": sorted(set(self.session.harness_tool_names).union(self.completed_tool_names)),
+            }
+            self.context.checkpoint(payload)
 
     def _checkpoint_payload(self, active: _ActiveExecution) -> dict[str, Any]:
         request = self.request
@@ -1041,6 +1086,8 @@ class _ExecutionAttempt:
                 == "thread_writer_busy"
             ),
         }
+        if payload["context_attached"]:
+            payload["context_injected_at"] = self.injected_at
         if active.context_usage:
             payload["context_usage"] = dict(active.context_usage)
             payload["context_usage_at"] = active.context_usage_at

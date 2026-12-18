@@ -4,7 +4,7 @@ from management_common.state import deletions
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from . import access_audit_store
-from .identity_store import IdentityState, revoke_user_tokens, session_account
+from .identity_store import IdentityState, database as identity_database, revoke_user_tokens, session_account
 
 import copy
 import hashlib
@@ -90,7 +90,7 @@ class PortalAccessStore:
 
     def __init__(self) -> None:
         self.state = IdentityState("access")
-        self._cached: tuple[int, dict[str, Any]] | None = None
+        self._cached: tuple[tuple[object, int], dict[str, Any]] | None = None
 
 
 
@@ -156,7 +156,8 @@ class PortalAccessStore:
         """The cached state; shared, so callers copy what they hand out."""
         if self.state.in_transaction():
             return self._read_uncached()
-        signature = self._revision()
+        # Independent account stores can have the same numeric revision.
+        signature = identity_database(), self._revision()
         cached = self._cached
         if cached is not None and signature == cached[0]:
             return cached[1]

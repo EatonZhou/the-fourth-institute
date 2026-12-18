@@ -13,6 +13,7 @@ from management_common.database.time import instant, iso_time
 
 SCHEMA = "tfi.chatroom"
 INBOX_KEY_PREFIX = "chatroom:"
+OPEN_DELIVERY_STATES = frozenset({"queued", "delivered"})
 
 FIELDS=('title','created_by','created_at','updated_at','last_ordinal','last_message','called_residents')
 DDL="""
@@ -43,9 +44,10 @@ def install():
         changes.install_sources(connection, STATE, "chatrooms", store.database.schema)
 
 
-def permission_rooms_readonly():
+def permission_rooms(*, read_only):
     """Current room authors/members; no messages, receipt reads or bootstrap."""
-    with database().database.readonly_snapshot() as c:
+    db = database().database
+    with (db.readonly_snapshot() if read_only else db.snapshot()) as c:
         rooms = {row['chatroom_id']: {**dict(row), 'members': []}
                  for row in c.execute('SELECT chatroom_id,created_by FROM rooms ORDER BY chatroom_id')}
         for row in c.execute('SELECT chatroom_id,actor FROM members ORDER BY chatroom_id,actor'):
@@ -108,7 +110,7 @@ def _save_relations(connection, chatroom_id, previous, room):
 
         for delivery_id in after.keys() - before.keys():
             delivery = after[delivery_id]
-            if delivery.get('status') in ('queued', 'delivered'):
+            if delivery.get('status') in OPEN_DELIVERY_STATES:
                 enqueue_delivery(connection, chatroom_id, delivery_id, delivery['created_at'],
                                  actor=delivery.get('delivered_by') or '')
 
@@ -120,6 +122,36 @@ def enqueue_delivery(connection, chatroom_id, delivery_id, created_at, *, actor=
     task_store.enqueue(connection, kind=DELIVERY_TASK, task_id=delivery_id,
                            subject=chatroom_id, actor=actor, payload={'chatroom_id': chatroom_id},
                            deadline_at=datetime.fromisoformat(created_at) + timedelta(days=7))
+
+
+def pin_trigger(chatroom_id, message_id, segment_id):
+    """Pin only legacy intents for this message, inside its edit transaction."""
+    with database().transaction() as c:
+        c.execute("""UPDATE deliveries SET delivery_json=delivery_json || %s
+                     WHERE chatroom_id=%s AND delivery_json->>'trigger_message_id'=%s
+                       AND NOT (delivery_json ? 'trigger_segment_id')""",
+                  (Jsonb({"trigger_segment_id": segment_id}), chatroom_id, message_id))
+
+
+def reserve_deliveries(chatroom_id, candidates, history_limit):
+    """Under the room lock, deduplicate retries and make space for new open calls.
+
+    Only a post can add intents. Read the ordered identities and states, not
+    prior trigger versions or delivery payloads. Never evict an open call.
+    """
+    with database().transaction() as c:
+        rows = c.execute("""SELECT id,delivery_json->>'status' AS status FROM deliveries
+                            WHERE chatroom_id=%s ORDER BY delivery_json->>'created_at',id""",
+                         (chatroom_id,))
+        existing = {row["id"]: row["status"] for row in rows}
+        fresh = {key: resident for key, resident in candidates.items() if key not in existing}
+        overflow = len(existing) + len(fresh) - history_limit
+        if overflow > 0:
+            closed = [key for key, status in existing.items() if status not in OPEN_DELIVERY_STATES]
+            if closed:
+                c.execute("DELETE FROM deliveries WHERE chatroom_id=%s AND id=ANY(%s)",
+                          (chatroom_id, closed[:overflow]))
+        return fresh
 
 
 def _viewer_states(room):
@@ -134,7 +166,7 @@ def _inbox_key(chatroom_id):
     return INBOX_KEY_PREFIX + chatroom_id
 
 
-def _hydrate(c, rows, *, viewer=None, delivery_ids=None):
+def _hydrate(c, rows, *, viewer=None, delivery_ids=None, open_only=False):
     rooms = {}
     for row in rows:
         record = dict(row)
@@ -157,12 +189,18 @@ def _hydrate(c, rows, *, viewer=None, delivery_ids=None):
         room['read_through'][row['actor']] = int(row['read_position'])
         room['muted_by'][row['actor']] = bool(row['muted'])
         room['user_mentions'][row['actor']] = list(row['mentions'] or [])
-    if delivery_ids is None or delivery_ids:
-        delivery_where = "" if delivery_ids is None else " AND id=ANY(%s)"
-        delivery_params = (ids,) if delivery_ids is None else (ids, list(delivery_ids))
-        for row in c.execute("SELECT * FROM deliveries WHERE chatroom_id=ANY(%s)" + delivery_where
-                             + " ORDER BY delivery_json->>'created_at',id", delivery_params):
-            rooms[row['chatroom_id']]['deliveries'].append({'id': row['id'], **row['delivery_json']})
+    if open_only:
+        delivery_where = " AND delivery_json->>'status'=ANY(%s)"
+        delivery_params = (ids, sorted(OPEN_DELIVERY_STATES))
+    elif delivery_ids is None:
+        delivery_where, delivery_params = "", (ids,)
+    elif delivery_ids:
+        delivery_where, delivery_params = " AND id=ANY(%s)", (ids, list(delivery_ids))
+    else:
+        return rooms
+    for row in c.execute("SELECT * FROM deliveries WHERE chatroom_id=ANY(%s)" + delivery_where
+                         + " ORDER BY delivery_json->>'created_at',id", delivery_params):
+        rooms[row['chatroom_id']]['deliveries'].append({'id': row['id'], **row['delivery_json']})
     return rooms
 
 
@@ -170,20 +208,44 @@ class ChatroomState:
     def transaction(self, chatroom_id):
         return database().transaction('room:' + chatroom_id)
 
-    def get(self, chatroom_id, *, viewer=None, delivery_ids=None):
+    def metadata(self, chatroom_id):
+        """Room identity and audience without message previews, receipts or intents."""
         with database().read() as c:
-            return _hydrate(c, c.execute('SELECT * FROM rooms WHERE chatroom_id=%s', (chatroom_id,)),
-                            viewer=viewer, delivery_ids=delivery_ids).get(chatroom_id)
+            row = c.execute("""SELECT chatroom_id,title,created_by,created_at,updated_at,
+                               ARRAY(SELECT actor FROM members m WHERE m.chatroom_id=r.chatroom_id
+                                     ORDER BY actor) AS members
+                               FROM rooms r WHERE chatroom_id=%s""", (chatroom_id,)).fetchone()
+        if row is None:
+            return None
+        return {**row, "created_at": iso_time(row["created_at"]), "updated_at": iso_time(row["updated_at"])}
 
-    def list(self, *, actor=None):
+    def delivery(self, chatroom_id, delivery_id):
         with database().read() as c:
-            if actor is None:
-                rows = c.execute('SELECT * FROM rooms ORDER BY chatroom_id')
-            else:
-                rows = c.execute(
-                    'SELECT r.* FROM rooms r JOIN members m USING(chatroom_id) '
-                    'WHERE lower(m.actor)=%s ORDER BY r.chatroom_id', (actor.casefold(),))
-            return list(_hydrate(c, rows).values())
+            row = c.execute("SELECT delivery_json FROM deliveries WHERE chatroom_id=%s AND id=%s",
+                            (chatroom_id, delivery_id)).fetchone()
+        return {"id": delivery_id, **row["delivery_json"]} if row else None
+
+    def delivery_for_input(self, chatroom_id, resident_id, message_id):
+        with database().read() as c:
+            return c.execute("""SELECT id,delivery_json->>'status' AS status FROM deliveries
+                                WHERE chatroom_id=%s AND delivery_json->>'resident_id'=%s
+                                  AND delivery_json->>'input_message_id'=%s
+                                ORDER BY delivery_json->>'created_at',id LIMIT 1""",
+                             (chatroom_id, resident_id, message_id)).fetchone()
+
+    def get(self, chatroom_id, *, viewer=None, delivery_ids=None, open_only=False):
+        # Within a writer this reuses the room transaction, otherwise all
+        # relations must correspond to the same room generation.
+        with database().database.snapshot() as c:
+            return _hydrate(c, c.execute('SELECT * FROM rooms WHERE chatroom_id=%s', (chatroom_id,)),
+                            viewer=viewer, delivery_ids=delivery_ids, open_only=open_only).get(chatroom_id)
+
+    def list(self, *, actor):
+        with database().database.snapshot() as c:
+            rows = c.execute(
+                'SELECT r.* FROM rooms r JOIN members m USING(chatroom_id) '
+                'WHERE lower(m.actor)=%s ORDER BY r.chatroom_id', (actor.casefold(),))
+            return list(_hydrate(c, rows, viewer=actor, delivery_ids=()).values())
 
     def save(self, chatroom_id, room, previous, *, connection=None):
         """Write only changed rows of the locked room; no collection replacement."""

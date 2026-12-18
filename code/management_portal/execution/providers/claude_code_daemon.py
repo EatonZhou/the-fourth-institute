@@ -365,14 +365,15 @@ class TurnConnection:
     delivered_model_events: list[dict[str, Any]] = field(default_factory=list)
     dropped: int = 0
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    _attached: asyncio.Event = field(default_factory=asyncio.Event)
+    _tool_ready: asyncio.Event = field(default_factory=asyncio.Event)
 
     def __post_init__(self) -> None:
-        self._attached.set()
+        if self.dispatch_tool is not None and not self.detached:
+            self._tool_ready.set()
 
     def _detach(self) -> None:
         self.detached = True
-        self._attached.clear()
+        self._tool_ready.clear()
 
     @staticmethod
     def _is_model_completion(event: dict[str, Any]) -> bool:
@@ -411,6 +412,9 @@ class TurnConnection:
         """Make a new Worker connection current, after the events it missed."""
 
         async with self._lock:
+            # Retire the old transport before replay. If replay is interrupted,
+            # keep the undelivered suffix and wait for another attachment.
+            self._detach()
             try:
                 # A socket write can precede the old Worker's durable capture.
                 for event in self.delivered_model_events:
@@ -423,11 +427,12 @@ class TurnConnection:
                     del self.held[0]
             except Exception:
                 LOGGER.warning("Attaching Worker connection lost; %d events stay held", len(self.held), exc_info=True)
-                return
+                raise
             self.emit = emit
             self.dispatch_tool = dispatch_tool
             self.detached = False
-            self._attached.set()
+            if dispatch_tool is not None:
+                self._tool_ready.set()
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         deadline = time.monotonic() + DETACHED_TOOL_WAIT_SECONDS
@@ -444,7 +449,7 @@ class TurnConnection:
             if remaining <= 0:
                 raise RuntimeError("No Worker connection for Claude Harness tool")
             try:
-                await asyncio.wait_for(self._attached.wait(), remaining)
+                await asyncio.wait_for(self._tool_ready.wait(), remaining)
             except asyncio.TimeoutError:
                 raise RuntimeError("No Worker connection for Claude Harness tool") from None
 
@@ -1217,6 +1222,7 @@ class ClaudeCodeDaemon:
         self._turn_connections: dict[tuple[str, str], TurnConnection] = {}
         self._turn_boundaries: dict[tuple[str, str], asyncio.Future] = {}
         self._turn_tasks_lock = asyncio.Lock()
+        self._turn_cleanups: set[asyncio.Task[None]] = set()
         self.account_usage = ClaudeAccountUsage()
 
     @staticmethod
@@ -1368,6 +1374,7 @@ class ClaudeCodeDaemon:
             raise ValueError("session_key and turn_id are required")
         key = (session_key, turn_id)
 
+        replay = None
         async with self._turn_tasks_lock:
             task = self._turn_tasks.get(key)
             if task is None:
@@ -1403,12 +1410,18 @@ class ClaudeCodeDaemon:
                                 self._turn_connections.pop(finished_key, None)
                                 self._turn_boundaries.pop(finished_key, None)
 
-                asyncio.create_task(discard_later())
+                cleanup = asyncio.create_task(discard_later())
+                self._turn_cleanups.add(cleanup)
+                cleanup.add_done_callback(self._turn_cleanups.discard)
             elif key in self._turn_connections:
                 # A Worker handover leaves the turn running: the next Worker
                 # attaches to it and receives the events it missed first.
-                await self._turn_connections[key].attach(emit, params.get("_tool_dispatch"))
+                replay = self._turn_connections[key]
             boundary = self._turn_boundaries[key]
+        # A slow Worker socket must not block unrelated turns, successor
+        # creation, or cleanup. The stream itself serializes attach and emit.
+        if replay is not None:
+            await replay.attach(emit, params.get("_tool_dispatch"))
         await asyncio.wait((boundary, task), return_when=asyncio.FIRST_COMPLETED)
         return boundary.result() if boundary.done() else task.result()
 

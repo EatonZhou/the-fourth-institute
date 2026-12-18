@@ -13,6 +13,7 @@ from .errors import ResourceVersionConflict
 from .collaboration_registry import RESOURCE_TYPES as COLLABORATION_TYPES
 from .registry_store import get_registry_store
 from .registry_directory_records import locations
+from .access import root_read
 from .address import ResourceAddress
 from .content_payload import resolved_media_type
 from .contracts import normalize_resolution
@@ -45,15 +46,16 @@ def _resolve_parsed(service, parsed, actor, **options):
         return _resolve_file(service, parsed, actor=actor)
     service._ensure_resolvers(parsed.resource_type)
     resolver = service._resolvers.resolver_for(parsed.resource_type)
-    resolved = normalize_resolution(
-        parsed,
-        resolver.resolve(
-            parsed.value,
-            actor=str(actor or ""),
-            **options,
-        ),
-    )
-    service._access.authorize_read(resolved, actor=str(actor or ""))
+    with root_read(service, actor, parsed.root_id):
+        resolved = normalize_resolution(
+            parsed,
+            resolver.resolve(
+                parsed.value,
+                actor=str(actor or ""),
+                **options,
+            ),
+        )
+        service._access.authorize_read(resolved, actor=str(actor or ""))
     if not parsed.suffix:
         canonical_url = service.portal_url_for_resource(
             parsed.root_id,
@@ -272,23 +274,21 @@ def reference(
     if upload_files.file_reference(address) is not None:
         return upload_files.reference(address, actor=actor)
     parsed = service.parse_address(address)
-    resolved = service.resolve(
-        address,
-        actor=actor,
-    )
-    if resolved.get("exists") is False:
-        raise KeyError(parsed.value)
-
-    if (not parsed.suffix and parsed.resource_type in RESOLVER_RECORD_TYPES) or (
-        parsed.resource_type in COLLABORATION_TYPES and (not parsed.suffix or parsed.suffix[0] == "file")
-    ):
-        # These resolutions already carry the authorized root returned by get().
-        indexed = resolved["record"]
-    else:
-        try:
-            indexed = service.get(parsed.root_id, actor=actor)
-        except (KeyError, RuntimeError, ValueError):
-            indexed = {}
+    with root_read(service, actor, parsed.root_id) as current:
+        resolved = service.resolve(address, actor=actor)
+        if resolved.get("exists") is False:
+            raise KeyError(parsed.value)
+        if current.indexed is not None:
+            indexed = current.indexed
+        elif (not parsed.suffix and parsed.resource_type in RESOLVER_RECORD_TYPES) or (
+            parsed.resource_type in COLLABORATION_TYPES and (not parsed.suffix or parsed.suffix[0] == "file")
+        ):
+            indexed = resolved["record"]
+        else:
+            try:
+                indexed = service.get(parsed.root_id, actor=actor)
+            except (KeyError, RuntimeError, ValueError):
+                indexed = {}
     return _reference_payload(service, parsed, resolved, indexed, actor)
 
 

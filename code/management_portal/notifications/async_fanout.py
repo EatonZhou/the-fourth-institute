@@ -43,6 +43,8 @@ class AsyncNotificationSubscription:
         self._snapshot_pending = False
 
     async def wait(self, timeout: float) -> AsyncNotificationBatch | None:
+        if self._closed:
+            return AsyncNotificationBatch(closed=True)
         try:
             first = await asyncio.wait_for(
                 self._queue.get(),
@@ -50,7 +52,7 @@ class AsyncNotificationSubscription:
             )
         except asyncio.TimeoutError:
             return None
-        if first is _CLOSED:
+        if self._closed or first is _CLOSED:
             return AsyncNotificationBatch(closed=True)
         if first is _SNAPSHOT_REQUIRED:
             self._snapshot_pending = False
@@ -63,8 +65,7 @@ class AsyncNotificationSubscription:
             except asyncio.QueueEmpty:
                 break
             if item is _CLOSED:
-                self._closed = True
-                break
+                return AsyncNotificationBatch(closed=True)
             if item is _SNAPSHOT_REQUIRED:
                 self._snapshot_pending = False
                 return AsyncNotificationBatch(snapshot_required=True)
@@ -74,7 +75,7 @@ class AsyncNotificationSubscription:
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
+        self._close_from_fanout()
         self._fanout._unsubscribe(self._subscription_id)
 
     def _offer(self, notification: Notification) -> None:
@@ -84,7 +85,8 @@ class AsyncNotificationSubscription:
             if not self._predicate(notification):
                 return
         except Exception:
-            LOGGER.warning("Notification filter failed; this subscriber misses the notification", exc_info=True)
+            LOGGER.warning("Notification filter failed; this subscriber needs a snapshot", exc_info=True)
+            self._require_snapshot()
             return
         try:
             self._queue.put_nowait(notification)

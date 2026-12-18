@@ -121,13 +121,13 @@ class SessionCapture:
             projection.native_route_id = str(backend_route_id)
         route = (projection.native_route_id or projection.backend_route_id
                  or projection.session.backend_route_id)
-        if not projection.native_account_checked:
+        if projection.native_account_route != route and not projection.native_account_id:
             from ..accounts.registrations import registrations
             account = next((row for row in registrations(request.provider)
                             if (row.get("route_id") or row.get("account_id")) == route), None)
             if account and account.get("kind") == "subscription_login":
                 projection.native_account_id = str(account["account_id"])
-            projection.native_account_checked = True
+            projection.native_account_route = route
         if not projection.native_account_id:
             return
         session_id = str(backend_session_id or "").strip()
@@ -187,21 +187,29 @@ class SessionCapture:
             context_agent_id=str(projection.request.metadata.get("resident_id") or ""),
 
         )
-        projection.provider_session_ref = str(session["provider_session_ref"])
+        session_ref = str(session["provider_session_ref"])
+        self.store.bind_execution_provider_session(
+            projection.request.execution_id, provider_session_ref=session_ref,
+        )
+        projection.provider_session_ref = session_ref
         projection.provider = provider
         projection.backend_session_id = clean_session
         projection.backend_route_id = backend_route_id
-        self.store.bind_execution_provider_session(
-            projection.request.execution_id,
-            provider_session_ref=projection.provider_session_ref,
-        )
+        try:
+            self._record_session_context(projection)
+        except BaseException:
+            # An observed session is reusable only with its delivery receipts.
+            # The committed binding can be safely rechecked on the next event.
+            projection.provider_session_ref = ""
+            raise
+
+    def _record_session_context(self, projection: ExecutionProjection) -> None:
         operation = projection.request.operation
         if operation not in {"turn", "generate", "compact"}:
             return
-        if operation != "compact" and projection.pending_compactions:
-            pending = list(projection.pending_compactions)
-            projection.pending_compactions.clear()
-            for content, created_at, options in pending:
+        if operation != "compact":
+            while projection.pending_compactions:
+                content, created_at, options = projection.pending_compactions[0]
                 # Compacted before the Provider took this turn's input: the
                 # turn's records stay after the compaction in the trace.
                 self.persist_compaction(
@@ -211,6 +219,7 @@ class SessionCapture:
                     kept_execution_id=projection.request.execution_id,
                     **options,
                 )
+                projection.pending_compactions.pop(0)
         # The receipt needs only the validated seed identities. The trace
         # owner checks membership under lock when placing the receipt.
         references = context_seed(projection.request).get("segments")

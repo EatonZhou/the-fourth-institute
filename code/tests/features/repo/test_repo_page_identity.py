@@ -75,7 +75,9 @@ def test_reader_cannot_write_or_read_saved_git_credentials(entry, monkeypatch):
     monkeypatch.setattr(http_repo.repo_workspace_operations, 'commit_repo_changes', mutation)
     monkeypatch.setattr(http_repo.repo_workspace_network, 'list_repo_credentials', credentials)
     assert entry.call(f'/api/repos/{REPO}/workspace/commit', 'POST')[0] == 403
+    entry.required.reset_mock()
     assert entry.call(f'/api/repos/{REPO}/workspace/credentials')[0] == 403
+    entry.required.assert_called_once_with(REPO, RESIDENT)
     mutation.assert_not_called()
     credentials.assert_not_called()
 
@@ -174,3 +176,14 @@ def test_repo_catalog_dependencies_preserve_principal(entry, monkeypatch, actor)
         assert call('/api/resource-semantic-search/' + name, 'POST')[0] == 401
     service.assert_not_called()
     assert service.method_calls == []
+
+
+def test_automation_selection_checks_later_pages_and_keeps_request_order(entry, monkeypatch):
+    later = 'repo_bbbbbbbbbbbb'
+    query = Mock(side_effect=[{'total': 2, 'resources': [{'resource_id': key}]} for key in (REPO, later)])
+    monkeypatch.setattr(http_repo, 'get_resource_service', lambda: SimpleNamespace(query=query))
+    overview = Mock(return_value={'status': 'ok'})
+    monkeypatch.setattr(http_repo.repo_workspace_overview, 'repo_automation_status', overview)
+    assert entry.call(f'/api/repos/automation/status?repo_id={later},repo_aaaaaaaaaaaa,{REPO},{later}')[0] == 200
+    assert [(call.kwargs['actor'], call.kwargs['offset']) for call in query.call_args_list] == [(RESIDENT, 0), (RESIDENT, 1)]
+    overview.assert_called_once_with([later, REPO])

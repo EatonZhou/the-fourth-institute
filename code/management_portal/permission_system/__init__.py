@@ -90,7 +90,10 @@ def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> di
 
 def forget_implementation() -> None:
     """Load the PAR implementation afresh at the next question (tests, process store resets)."""
+    from .access.identity_store import forget_account_reads
+
     global _IMPLEMENTATION, _defaults
+    forget_account_reads()
     _IMPLEMENTATION = None
     _defaults = {}
 

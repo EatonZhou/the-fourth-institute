@@ -14,6 +14,26 @@ import pytest
 from management_portal.features.paper import ccf_enrichment as paper_ccf_enrichment, reviews as paper_reviews, state_store as paper_state_store, store as paper_store, summaries as paper_summaries
 
 
+def test_status_checks_stored_subject_once_even_with_both_selectors(monkeypatch):
+    from management_portal.features.paper import page_tools
+    from management_portal.web import web_resources
+
+    lookup = mock.Mock(return_value={"paper_id": "paper_hidden", "job_id": "selected"})
+    monkeypatch.setattr(paper_reviews, "_review_job_by_id", lookup)
+    require = mock.Mock(side_effect=PermissionError("hidden"))
+    monkeypatch.setattr(web_resources, "_require_resource", require)
+    with pytest.raises(PermissionError, match="hidden"):
+        page_tools.get_paper_review_status({"paper_id": "paper_visible", "job_id": "selected"}, "alice")
+    lookup.assert_called_once_with("selected")
+    require.assert_called_once_with("paper_hidden", "alice")
+    require.reset_mock()
+    lookup.reset_mock()
+    require.side_effect = None
+    page_tools.get_paper_review_status({"job_id": "selected"}, "alice")
+    lookup.assert_called_once_with("selected")
+    require.assert_called_once_with("paper_hidden", "alice")
+
+
 def test_review_status_summarizes_quota_failure_without_rewriting_diagnostics():
     """公开评审状态解释余额前提，持久原错误仍可用于诊断。"""
     raw = 'Provider kimi_primary HTTP 429: insufficient balance for upstream-account-example'
@@ -92,7 +112,8 @@ def test_review_status_recovers_latest_current_actor_job_contracts(subtests, iso
         other = {'job_id': 'other', 'paper_id': 'paper_one', 'created_by': 'bob', 'status': 'queued', 'created_at': 3}
         for job in (older, current, other):
             paper_state_store.append('review_jobs', job)
-        public = paper_reviews.get_review_status(paper_id='paper_one', actor='alice')['job']
+        with mock.patch.object(paper_state_store, "records", side_effect=AssertionError("full history")):
+            public = paper_reviews.get_review_status(paper_id='paper_one', actor='alice')['job']
         assert {key: public[key] for key in current} == current
         assert public['can_retry'] is False and public['diagnostics'] == {'error': '', 'step': ''}
         assert paper_reviews.get_review_status(paper_id='paper_two', actor='alice') == {'job': None}

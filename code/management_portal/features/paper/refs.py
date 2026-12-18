@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from . import metadata as paper_metadata
+from .page_access import readable_papers, require_read
 
 from .job_records import effect_guard
 from management_portal.features.paper.detail import get_paper_detail
@@ -33,7 +34,7 @@ def extract_refs(payload: dict, actor: str) -> dict:
     if not paper_id:
         raise ValueError("paper_id required")
     with LOCK:
-        papers = _all_papers()
+        papers = readable_papers(actor, _all_papers())
         paper = next((item for item in papers if str(item.get("id") or "") == paper_id), None)
         if not paper:
             raise KeyError("paper not found")
@@ -41,7 +42,7 @@ def extract_refs(payload: dict, actor: str) -> dict:
     text = _extract_pdf_text_raw(_local_pdf_for_paper(paper), paper_id=paper_id)
     parsed = _parse_references_from_text(text)
     refs = []
-    for idx, raw in enumerate(parsed, start=1):
+    for raw in parsed:
         raw = _trim_reference_entry(raw)
         if _looks_like_reference_fragment(raw):
             continue
@@ -80,18 +81,24 @@ def register_ref(payload: dict, actor: str) -> dict:
         raise ValueError("ref_id required")
     with LOCK:
         source_paper, ref, refs = _ref_context(ref_id, source_paper_id)
-        papers = _all_papers()
         existing_id = str(ref.get("registered_paper_id") or "").strip()
-        existing = next((paper for paper in papers if str(paper.get("id") or "") == existing_id), None)
+        existing = next((paper for paper in _all_papers() if paper["id"] == existing_id), None) if existing_id else None
         if existing:
+            require_read(actor, existing["id"])
             return {"ref": ref, "paper": _paper_public(existing), "detail": get_paper_detail(existing["id"])}
     metadata = _lookup_ref_metadata(ref)
     if not metadata:
         raise ValueError("Could not locate this reference on arXiv")
     with LOCK:
+        # Another lookup may have committed while the metadata request ran.
+        # Update the latest list, and never attach a result to a reused index.
+        source_paper, current, refs = _ref_context(ref_id, source_paper_id)
+        if current != ref:
+            raise ValueError("Reference changed during registration")
         papers = _all_papers()
         existing = _find_existing_paper_for_ref(metadata, papers)
         if existing:
+            require_read(actor, existing["id"])
             paper = existing
         else:
             paper = PAPER_STORE.register(_paper_payload_from_ref_metadata(metadata), actor)

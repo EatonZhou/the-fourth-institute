@@ -135,3 +135,19 @@ def test_empty_or_owner_only_checks_do_not_load_the_permission_engine(monkeypatc
     assert personal_ama.reaches("owner", "owner", AMA)
     assert personal_ama.reaches("portal", "owner", AMA)
     assert not personal_ama.reaches(CALLER, "owner")
+
+
+def test_loan_expiring_while_resolving_issuer_is_not_used(world, monkeypatch):
+    engine = world.implementation.current()[1]
+    loan = lend(world, seconds=60)
+    now = [loan["expires_at"] - 1]
+    monkeypatch.setattr(engine, "clock", lambda: now[0])
+    resolve = personal_ama.owners_of
+
+    def owners(issuers):
+        result = resolve(issuers)
+        now[0] = loan["expires_at"]
+        return result
+
+    monkeypatch.setattr(personal_ama, "owners_of", owners)
+    assert not personal_ama.reaches(CALLER, "owner", AMA)

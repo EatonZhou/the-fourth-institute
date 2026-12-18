@@ -42,9 +42,13 @@ def initialize_execution_store(connection: Any) -> None:
 
 def install_activity_tables(connection: Any) -> None:
     connection.executescript("""
-        CREATE TABLE IF NOT EXISTS execution_activity (
-            execution_id TEXT PRIMARY KEY REFERENCES executions ON DELETE CASCADE,
-            details JSONB NOT NULL
+        CREATE TABLE IF NOT EXISTS execution_activity_cards (
+            execution_id TEXT NOT NULL REFERENCES executions ON DELETE CASCADE,
+            position BIGINT NOT NULL,
+            card_key JSONB NOT NULL,
+            pinned BOOLEAN NOT NULL,
+            detail JSONB NOT NULL,
+            PRIMARY KEY (execution_id, position)
         );
         CREATE TABLE IF NOT EXISTS execution_pending_outputs (
             execution_id TEXT NOT NULL REFERENCES executions ON DELETE CASCADE,

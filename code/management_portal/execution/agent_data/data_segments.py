@@ -104,6 +104,7 @@ def insert_segment(
     execution_id: str,
     compressed_source_ids: Sequence[str] | None = None,
     replay_model_item: bool = False,
+    replay_tool_item: bool = False,
 ) -> str:
     if segment_type not in SEGMENT_TYPES:
         raise ValueError(f"invalid Segment type: {segment_type}")
@@ -120,7 +121,7 @@ def insert_segment(
     metadata_json = json_document(dict(metadata))
     if compressed_source_ids is not None and segment_type != "compaction":
         raise ValueError("Only compactions have compressed sources")
-    if replay_model_item or compressed_source_ids is not None:
+    if replay_model_item or replay_tool_item or compressed_source_ids is not None:
         # A second observer may see the same item while the first is committing.
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (clean_id,))
     existing = connection.execute(
@@ -133,17 +134,27 @@ def insert_segment(
                     or existing["created_by_agent_id"] != created_by_agent_id or existing["execution_id"] != execution_id):
                 raise SegmentIdentityConflict(clean_id)
             return clean_id
+        recorded = located_record(existing["metadata_json"])
+        incoming = json_value(metadata_json)
+        if replay_tool_item:
+            if (segment_type != "tool" or existing["execution_id"] != execution_id
+                    or existing["created_by_agent_id"] != created_by_agent_id):
+                raise SegmentIdentityConflict(clean_id)
+            # Preserve the first native observation, including its absence.
+            # Compare every other fact and the digest without reading the body.
+            recorded.pop("provider_observation", None)
+            incoming.pop("provider_observation", None)
         content_identity = (
             str(existing["segment_type"]),
             str(existing["content_ref"]),
             str(existing["content_type"]),
-            located_record(existing["metadata_json"]),
+            recorded,
         )
         if content_identity != (
             segment_type,
             payload_ref,
             clean_content_type,
-            json_value(metadata_json),
+            incoming,
         ):
             raise SegmentIdentityConflict(clean_id)
         return clean_id
@@ -330,6 +341,7 @@ class SegmentRecords:
         execution_id: str = "",
         compressed_source_ids: Sequence[str] | None = None,
         replay_model_item: bool = False,
+        replay_tool_item: bool = False,
     ) -> str:
         resolved_id = str(segment_id or new_identifier("segment"))
         return self.database.write(
@@ -348,6 +360,7 @@ class SegmentRecords:
                 created_by_agent_id=created_by_agent_id,
                 execution_id=execution_id,
                 compressed_source_ids=compressed_source_ids, replay_model_item=replay_model_item,
+                replay_tool_item=replay_tool_item,
             )
         )
 

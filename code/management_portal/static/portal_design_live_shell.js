@@ -195,7 +195,7 @@
       target = stage("刷新中的新变化：合并读取并保留后续更新");
     }
     if (step.capability === "shell.inbox-closed") {
-      await until(() => global.PortalAgentInbox?.entries && document.querySelector("[data-agent-conversation-trigger]"), signal, "Inbox 未就绪");
+      await until(() => global.PortalConversationStore?.entries && document.querySelector("[data-agent-conversation-trigger]"), signal, "Inbox 未就绪");
       // Hydrate the read-only ISA state before commit installs its POST guard.
       target = await inboxClosed(signal);
     }
@@ -367,7 +367,7 @@
       runtime.inboxToggled = true;
     }
     const entries = await until(() => {
-      const entries = global.PortalAgentInbox.entries();
+      const entries = global.PortalConversationStore.entries();
       if (!entries.some(entry => entry.intake_state === "closed")) return false;
       // Store notifications schedule rendering; data arrival precedes DOM ready.
       return entries.every(entry => {
@@ -382,9 +382,10 @@
       const badge = card.querySelector(".portalAgentInboxStatus.closed");
       verify(!!badge === (entry.intake_state === "closed"), "closed 标记与接收状态不一致");
       if (!badge) continue;
-      verify(badge.textContent.trim() === "closed" && badge.getAttribute("aria-label") === "消息接收已关闭", "closed 标记缺少明确文字或辅助阅读语义");
+      verify(badge.textContent.trim() === global.PortalI18n.t("closed")
+        && badge.getAttribute("aria-label") === global.PortalI18n.t("消息接收已关闭"), "closed 标记缺少明确文字或辅助阅读语义");
       verify(!card.disabled && card.dataset.status !== "closed", "接收状态覆盖工作状态或使历史入口不可用");
-      if (entry.unread) verify(card.querySelector(".portalAgentInboxUnreadDot"), "closed 卡片丢失未读提示");
+      if (entry.unread) verify(card.querySelector(".portalAgentInboxUnreadDot, .portalAgentInboxUnreadCount"), "closed 卡片丢失未读提示");
       target = card;
     }
     target.scrollIntoView({ block: "nearest" });

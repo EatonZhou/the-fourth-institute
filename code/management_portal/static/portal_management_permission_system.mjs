@@ -36,23 +36,32 @@ export default (function () {
           return option;
         }));
         schemeSelect.disabled = !schemes.length;
-        readNotes.schemes = "";
+        if (readNotes.schemes) showReadNote("schemes", "");
       }).catch(error => { if (!panelState.destroyed) showReadNote("schemes", error.message); });
     };
     // The 授权差 of an activation (b820 §5.12), as rows of the confirmation: the scheme page's wording, with
     // the A levels titled from the scheme's rules when they can be read. It only informs.
     const authDiffRows = async (schemeId, report) => {
       if (!report) return [];
+      const t = window.PortalI18n.t;
       try {
         const { default: schemes } = await import("/static/portal_permission_schemes.mjs");
+        if (panelState.destroyed) return [];
+        // Preview and rule access are independent. The preview already
+        // carries the identifiers needed when the rules cannot be read.
+        const rules = report.groups?.items?.length || report.remapped?.items?.length
+          ? await window.PortalInstructionClient.execute("GetPermissionScheme", {scheme_id: schemeId})
+            .then(result => result.rules, () => undefined)
+          : undefined;
         const parts = schemes.authDiffParts(report, rules);
-        const t = window.PortalI18n.t;
         return [
           {label: t("授权差"), value: parts.head}, {label: t("未算完"), value: parts.incomplete},
           ...parts.groups.map(item => ({label: item.kindLabel, value: item.text})), {label: t("其余"), value: parts.more},
           ...parts.remapped.map(item => ({label: t("归类改变"), value: `${item.instruction}：${item.lines.join(t("；"))}`})), {label: t("其余"), value: parts.remappedMore},
         ];
-      } catch (_error) { return []; }
+      } catch (_error) {
+        return [{label: t("授权差"), value: JSON.stringify(report)}];
+      }
     };
     schemeSelect.addEventListener("change", async () => {
       const schemeId = schemeSelect.value;

@@ -1359,7 +1359,7 @@
     return request;
   }
 
-  function resetActor() {
+  function resetActor(event) {
     indexRefresh.stop();
     indexRetryAttempts = 0;
     residentStateCollection?.destroy();
@@ -1399,7 +1399,7 @@
     state.pinRequests.clear();
     state.pinReads.clear();
     state.muteRequests.clear();
-    restoreSnapshot();
+    if (event.type !== "portal:permissions-changed") restoreSnapshot();
     restoreRecent();
     emit("identity");
     if (!pageSuspended && !document.hidden) refresh({ force: true }).catch(() => {});
@@ -1409,6 +1409,7 @@
   restoreSnapshot();
   restoreRecent();
   window.addEventListener(window.PortalIdentity?.eventName || "portal:identity-changed", resetActor);
+  window.addEventListener("portal:permissions-changed", resetActor);
   window.addEventListener("portal:change", event => {
     handleResidentEvents(event?.detail?.resident_events);
     handleResidentProjectionChanges(event?.detail?.resident_changes);

@@ -296,10 +296,11 @@ def _new_direction_id(connection) -> str:
             return candidate
 
 
-def _map_row(connection, project_id: str, *, lock: bool = False) -> dict[str, Any] | None:
+def _map_row(connection, project_id: str, *, lock: bool = False, revision=None) -> dict[str, Any] | None:
     row = connection.execute(
-        "SELECT revision, document, layout, layout_revision, updated_at, updated_by FROM maps WHERE project_id=%s"
-        + (" FOR UPDATE" if lock else ""), (project_id,)).fetchone()
+        "SELECT revision, CASE WHEN revision=coalesce(%s,revision) THEN document END AS document,"
+        " layout, layout_revision, updated_at, updated_by FROM maps WHERE project_id=%s"
+        + (" FOR UPDATE" if lock else ""), (revision, project_id)).fetchone()
     return dict(row) if row else None
 
 
@@ -325,8 +326,8 @@ def _notes(connection, project_id: str, *, revision: int | None = None) -> list[
 
 def read(project_id: str, *, revision: int | None = None, goal: str = "") -> dict[str, Any]:
     """The map now, or as it was at ``revision``; a Project without a map has revision 0."""
-    with database().read() as connection:
-        current = _map_row(connection, project_id)
+    with database().database.snapshot() as connection:
+        current = _map_row(connection, project_id, revision=revision)
         if current is None:
             if revision not in (None, 0):
                 raise LookupError(f"研究地图没有修订 {revision}")
@@ -334,7 +335,7 @@ def read(project_id: str, *, revision: int | None = None, goal: str = "") -> dic
                     "layout": {}, "layout_revision": 0, "notes": []}
         document, changed_at, changed_by = current["document"], current["updated_at"], current["updated_by"]
         if revision is not None and revision != current["revision"]:
-            rows = _versions(connection, project_id, until=revision)
+            rows = _versions(connection, project_id, after=revision - 1, until=revision)
             row = next((item for item in rows if item["revision"] == revision), None)
             if row is None:
                 raise LookupError(f"研究地图没有修订 {revision}")
@@ -347,24 +348,27 @@ def read(project_id: str, *, revision: int | None = None, goal: str = "") -> dic
 
 
 def _versions(connection, project_id, *, after=0, until=None, limit=None):
-    rows = connection.execute(
-        "SELECT revision, changed_at, changed_by, changes, delta FROM revisions WHERE project_id=%s"
-        " AND (%s::bigint IS NULL OR revision <= %s) ORDER BY revision",
-        (project_id, until, until))
+    # Reconstruct from the prefix of deltas. Return change details only for
+    # the requested page, including when revision numbers have gaps.
+    rows = connection.execute("""
+        WITH page AS (
+            SELECT revision FROM revisions WHERE project_id=%s AND revision>%s
+              AND (%s::bigint IS NULL OR revision<=%s) ORDER BY revision LIMIT %s
+        )
+        SELECT revision, changed_at, changed_by, CASE WHEN revision>%s THEN changes END AS changes, delta
+        FROM revisions WHERE project_id=%s AND revision <= (SELECT max(revision) FROM page)
+        ORDER BY revision
+        """, (project_id, after, until, until, limit, after, project_id))
     document = empty_document()
-    returned = 0
     for row in rows:
         document = replay(document, row["delta"])
         if row["revision"] > after:
             yield {**dict(row), "document": document}
-            returned += 1
-            if limit is not None and returned >= limit:
-                break
 
 
 def history(project_id: str, *, after: int = 0, limit: int = 100, through: int | None = None) -> list[dict[str, Any]]:
     """Revisions after ``after`` in order: who changed what, and the directions as they then stood."""
-    with database().read() as connection:
+    with database().database.snapshot() as connection:
         rows = list(_versions(connection, project_id, after=after, until=through, limit=limit)) if limit else []
         note_ids = [change["note_id"] for row in rows for change in row["changes"] if change.get("note_id")]
         notes = {row["note_id"]: dict(row) for row in connection.execute(

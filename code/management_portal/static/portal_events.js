@@ -86,7 +86,6 @@
   let terminalSubscriptionUrl = "";
   let recoveryTimer = null;
   let recoveryProbe = null;
-  let lockPending = false;
   let lockAbort = null;
   let releaseLeadership = null;
   let reconnectAttempts = 0;
@@ -476,47 +475,47 @@
     return created;
   }
 
-  function surrenderLeadership() {
+  function surrenderLeadership(reason = "leadership_released") {
     lockAbort?.abort();
     lockAbort = null;
-    releaseLeadership?.();
+    // Withdraw synchronously. A visible page can request the next lock
+    // before the previous lock callback returns.
+    const release = releaseLeadership;
     releaseLeadership = null;
-    lockPending = false;
-    if (!sharedLeadership) {
-      leader = false;
-      closeSource("leadership_released");
-    }
+    leader = false;
+    closeSource(reason);
+    release?.();
   }
 
   function seekLeadership() {
     if (stopped || document.hidden) return;
-    if (!sharedLeadership) {
+    if (!sharedLeadership || leader) {
       leader = true;
       openSource();
       return;
     }
-    if (leader || lockPending) return;
-    lockPending = true;
-    lockAbort = new AbortController();
+    if (lockAbort) return;
+    const request = lockAbort = new AbortController();
     navigator.locks.request(
       window.PortalCompatibility.identifier("events_leader_lock"),
-      { mode: "exclusive", signal: lockAbort.signal },
+      { mode: "exclusive", signal: request.signal },
       async () => {
-        lockPending = false;
+        if (lockAbort !== request) return;
         lockAbort = null;
         if (stopped || document.hidden) return;
         leader = true;
         post({ type: "presence" });
-        openSource();
-        await new Promise(resolve => {
-          releaseLeadership = resolve;
-        });
-        releaseLeadership = null;
-        leader = false;
-        closeSource("leadership_released");
+        try {
+          openSource();
+          await new Promise(resolve => { releaseLeadership = resolve; });
+        } catch (error) {
+          leader = false;
+          closeSource("leadership_released");
+          dispatch("portal:events-error", {});
+        }
       }
     ).catch(error => {
-      lockPending = false;
+      if (lockAbort !== request) return;
       lockAbort = null;
       if (error?.name !== "AbortError") dispatch("portal:events-error", {});
     });
@@ -525,6 +524,7 @@
   function connect() {
     stopped = false;
     openChannel();
+    if (document.hidden) return;
     publishInterests();
     if (sharedLeadership && presenceTimer === null) {
       presenceTimer = window.setInterval(() => {
@@ -536,23 +536,25 @@
     post({ type: "presence" });
   }
 
-  function close() {
-    stopped = true;
+  function withdraw() {
     publishInterests();
     if (presenceTimer !== null) window.clearInterval(presenceTimer);
     presenceTimer = null;
+  }
+
+  function close() {
+    stopped = true;
+    withdraw();
     peerInterests.clear();
-    // Closed here, before leadership goes, so that the stream says why.
-    closeSource("page_closed");
-    surrenderLeadership();
-    stopWatchdog();
+    surrenderLeadership("page_closed");
     closeChannel();
   }
 
   function handleChannelMessage(event) {
     const message = event.data || {};
-    if (!message || message.sender === clientId) return;
+    if (stopped || !message || message.sender === clientId) return;
     if (message.type === "presence") {
+      if (document.hidden) return;
       if (leader) publishState();
       publishInterests();
       return;
@@ -570,11 +572,16 @@
       return;
     }
     if (message.type === "state") {
-      if (!leader) connected = !!message.connected;
+      if (leader) return;
+      const opened = !connected && message.connected;
+      connected = !!message.connected;
       if (message.connected) hasConnected = true;
+      // A newly joined tab may have missed the leader's original open.
+      if (opened) dispatch("portal:events-open", {});
       return;
     }
     if (message.type !== "event" || leader) return;
+    if (message.name === "portal:events-open" && connected) return;
     if (message.name === "portal:events-ready" || message.name === "portal:events-open") {
       connected = true;
       hasConnected = true;
@@ -585,17 +592,22 @@
   }
 
   document.addEventListener("visibilitychange", () => {
+    if (stopped) return;
     if (document.hidden) {
-      publishInterests();
+      withdraw();
       surrenderLeadership();
-      if (!leader) connected = false;
     } else {
       connect();
     }
   });
-  window.addEventListener("pagehide", close);
+  let restoreConnection = false;
+  window.addEventListener("pagehide", event => {
+    restoreConnection = event.persisted && !stopped;
+    close();
+  });
   window.addEventListener("pageshow", event => {
-    if (event.persisted) connect();
+    if (event.persisted && restoreConnection) connect();
+    restoreConnection = false;
   });
 
   window.PortalEvents = {

@@ -1685,22 +1685,28 @@ def _end_lost_input(resident_id: str, message_id: str) -> dict[str, Any] | None:
     looks held by nothing.
     """
     from management_portal.execution import transaction_facts
+    from .. import invariant_locks
     from . import domain_common as resident_domain_common, record_domain as resident_record_domain
     from ..state_store import get_lineage_data_store
 
-    with resident_record_domain.state_lock(resident_id):
+    with (resident_record_domain.state_lock(resident_id),
+          invariant_locks.resident_conversation_lock(resident_id)):
         record = resident_record_domain.find_resident(resident_id)
         if not record or family_facade.is_facade(record):
             return None
         repository = resident_conversation_stream.get_repository()
         if repository.input_status(resident_id, message_id)["state"] not in {"queued", "running"}:
             return None
-        if resident_execution_work.input_location(resident_id, message_id, resident_execution_work.read(record)) is not None:
+        # The group's retained envelope can still restore all its members
+        # after the waiting positions were lost. Never terminalize just one.
+        if resident_mailbox.group_of(record, message_id):
             return None
-        # input_location includes the active turn and every queued group member.
+        if resident_execution_work.job_input(message_id, resident_execution_work.read(record)) is not None:
+            return None
+        # Check the Mailbox once, including held info outside the job.
         store = get_lineage_data_store()
         entry = store.mailbox_entry(resident_id, message_id)
-        if entry is not None and entry["place"] != "pending":
+        if entry is not None and (entry["place"] != "pending" or entry["group_id"]):
             return None
         with store.database.read_current() as connection:
             if transaction_facts.has_input_execution(connection, resident_id, message_id):

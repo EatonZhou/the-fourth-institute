@@ -8,6 +8,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from itertools import islice
 from typing import Any, Callable
 
 from .config import nats_client_name, nats_enabled, nats_url
@@ -102,20 +103,24 @@ class NotificationHub:
     ) -> tuple[list[Notification], int]:
         cursor = max(0, int(after_sequence))
         deadline = time.monotonic() + max(0.0, float(timeout))
-        with self._condition:
-            while True:
-                matches = [
-                    item
-                    for item in self._items
-                    if item.sequence > cursor
-                    and (predicate is None or predicate(item))
-                ]
-                if matches:
-                    return matches, self._sequence
+        while True:
+            with self._condition:
+                head = self._sequence
+                # Sequences are contiguous. Only copy the unseen tail, keeping
+                # the cursor at the same snapshot even if a filter publishes.
+                unseen = min(len(self._items), max(0, head - cursor))
+                items = list(islice(reversed(self._items), unseen))
+            items.reverse()
+            matches = items if predicate is None else [item for item in items if predicate(item)]
+            if matches:
+                return matches, head
+            cursor = max(cursor, head)
+            with self._condition:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    return [], self._sequence
-                self._condition.wait(remaining)
+                    return [], head
+                if self._sequence == head:
+                    self._condition.wait(remaining)
 
 
 class _NotificationWorker:
@@ -162,14 +167,16 @@ class _NotificationWorker:
     async def _connect(self):
         from .nats_client import connect_notifications
 
-        return await connect_notifications(
+        # nats-py can cycle through the server pool indefinitely even
+        # during the initial connect. The worker owns retry and shutdown.
+        return await asyncio.wait_for(connect_notifications(
             servers=[nats_url()],
             name=nats_client_name(self.component),
             connect_timeout=3,
-            allow_reconnect=True,
-            max_reconnect_attempts=-1,
+            allow_reconnect=False,
+            max_reconnect_attempts=1,
             reconnect_time_wait=1,
-        )
+        ), timeout=3)
 
 
 class NatsNotificationPublisher(_NotificationWorker):
@@ -259,7 +266,7 @@ class NatsNotificationPublisher(_NotificationWorker):
                 client = None
         if client is not None:
             try:
-                await client.drain()
+                await asyncio.wait_for(client.drain(), timeout=3)
             except Exception as error:
                 LOGGER.warning("_run_async failed (%s)", type(error).__name__)
                 await client.close_transport()
@@ -301,6 +308,8 @@ class NatsNotificationListener(_NotificationWorker):
                         self._received += 1
 
                 await client.subscribe(self.subject, cb=receive)
+                # Ensure the server has installed SUB before readers refresh.
+                await client.flush(timeout=3)
                 with self._lock:
                     self._connected = True
                     self._last_error = ""

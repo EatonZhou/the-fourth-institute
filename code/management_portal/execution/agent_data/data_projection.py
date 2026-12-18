@@ -88,6 +88,12 @@ class AgentDataProjector:
                 started_at=accepted_at,
             )
             execution_started = True
+            if recovery and request.operation == "compact":
+                # The completed checkpoint skips the Provider. Its compaction
+                # may already be in the trace even though complete() never ran.
+                projection.compaction_segment_id = self.store.execution_compaction(
+                    agent_id, request.execution_id,
+                )
             if not has_provider_input:
                 return
             self.inputs.record_provider_input(projection, request, agent_id=agent_id,
@@ -175,10 +181,13 @@ class AgentDataProjector:
                     or projection.session.backend_route_id
                 ),
             )
-            self.store.record_input_acceptance(
-                execution_id, agent_id=projection.agent_id,
-                provider_turn_id=projection.turn_id,
-            )
+            receipt = projection.provider_session_ref, projection.turn_id
+            if receipt != projection.accepted_input:
+                self.store.record_input_acceptance(
+                    execution_id, agent_id=projection.agent_id,
+                    provider_turn_id=projection.turn_id,
+                )
+                projection.accepted_input = receipt
         elif event_type == HARNESS_CONTROL_EVENT:
             self.inputs.record_harness_control(projection, execution_id, details)
         elif event_type == RECOVERY_INPUT_EVENT:
@@ -288,6 +297,10 @@ class AgentDataProjector:
         operation = projection.request.operation
         if operation not in {"turn", "generate", "compact"}:
             return
+        turn_id = event_turn_id(event) or projection.turn_id
+        if operation == "turn" and projection.turn_id and turn_id != projection.turn_id:
+            # A successor's notification cannot bind this execution's session.
+            return
         resolved_backend_session_id = (
             backend_session_id or projection.session.backend_session_id
         )
@@ -303,11 +316,6 @@ class AgentDataProjector:
                 backend_session_id=resolved_backend_session_id,
                 backend_route_id=backend_route_id or projection.session.backend_route_id,
             )
-        turn_id = event_turn_id(event) or projection.turn_id
-        if operation == "turn" and projection.turn_id and turn_id != projection.turn_id:
-            # Thread notifications may already describe the successor. Its own
-            # execution replays those items from the Provider snapshot.
-            return
         if turn_id:
             projection.turn_id = turn_id
         if operation in {"turn", "generate"}:
@@ -568,16 +576,16 @@ class AgentDataProjector:
 
     def discard(self, execution_id: str) -> None:
         with self._lock:
-            projection = self._active.get(str(execution_id or ""))
-        if projection is not None and projection.held_subagents:
+            projection = self._active.pop(str(execution_id or ""), None)
+        if projection is None:
+            return
+        if projection.held_subagents:
             # The stream ended: the root is the proven ancestor of what it still holds.
             try:
                 self._release_held_subagents(projection, provider=projection.provider or projection.request.provider,
                                              final=True)
             except Exception:
                 LOGGER.exception("Could not record held subagent events of %s", execution_id)
-        with self._lock:
-            projection = self._active.get(str(execution_id or ""))
-            if projection is not None:
-                self.sessions.record_subscription_native_link(projection, final=True)
-            self._active.pop(str(execution_id or ""), None)
+        # Slow or failed receipt writes must not hold the projector registry
+        # lock or keep the next claim from starting. Surface the write error.
+        self.sessions.record_subscription_native_link(projection, final=True)

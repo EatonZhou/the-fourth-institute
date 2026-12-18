@@ -1,7 +1,7 @@
 """Process-local evidence for the instruction currently inside its owner."""
 import os
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -14,6 +14,7 @@ class Observation:
 
 
 _active = ContextVar("owner_commit_observations", default=())
+_XID = "SELECT pg_catalog.pg_current_xact_id_if_assigned() IS NOT NULL"
 
 
 # Guard Python operations outside PostgreSQL that can outlive an exception.
@@ -49,6 +50,22 @@ def observe():
         _active.reset(token)
 
 
+def needs_commit_evidence():
+    # A confirmed commit is permanent for that observer. A nested instruction
+    # still starts empty, and an external effect alone cannot prove a DB commit.
+    observers = _active.get()
+    # A commit seen by the innermost observer was seen by all of its parents.
+    return bool(observers) and not observers[-1].committed
+
+
+def _commit_failed(observers, exc):
+    sqlstate = getattr(exc, "sqlstate", None) or ""
+    if sqlstate.startswith("23") or (sqlstate.startswith("40") and sqlstate != "40003"):
+        return
+    for observer in observers:
+        observer.commit_unconfirmed = True
+
+
 @contextmanager
 def transaction_exit(raw, boundary):
     """Observe a physical commit, including a lost acknowledgement.
@@ -58,22 +75,19 @@ def transaction_exit(raw, boundary):
     a commit. Report each outcome to every active observer.
     """
     observers = _active.get()
-    if not observers:
-        with boundary:
-            yield
-        return
     assigned = False
     try:
-        with boundary:
-            yield
-            if raw.info.transaction_status.name == "INTRANS":
-                assigned = raw.execute("SELECT pg_current_xact_id_if_assigned() IS NOT NULL").fetchone()[0]
+        with boundary as transaction:
+            yield transaction
+            if needs_commit_evidence() and raw.info.transaction_status.name == "INTRANS":
+                # Independent borrowers may use dict or custom row factories.
+                from psycopg.rows import tuple_row
+                cursor = raw.execute(_XID)
+                cursor.row_factory = tuple_row
+                assigned = cursor.fetchone()[0]
     except BaseException as exc:
-        sqlstate = getattr(exc, "sqlstate", None) or ""
-        rolled_back = sqlstate.startswith("23") or (sqlstate.startswith("40") and sqlstate != "40003")
-        if assigned and not rolled_back:
-            for observer in observers:
-                observer.commit_unconfirmed = True
+        if assigned:
+            _commit_failed(observers, exc)
         raise
     if assigned:
         for observer in observers:
@@ -98,24 +112,58 @@ def external_effect_possible():
         observer.external_possible = True
 
 
-@contextmanager
-def observe_autocommit(raw, *, batch=False):
-    """Observe a writable single statement, including writes hidden in functions.
+def execute_statement(raw, statement, parameters, prepare):
+    """Observe a single write-capable autocommit, including function calls."""
+    if (not raw.autocommit or not needs_commit_evidence() or raw.domain_read_only
+            or raw.info.transaction_status.name != "IDLE"):
+        return raw.execute(statement, parameters, prepare=prepare)
+    import psycopg
+    if not raw.can_pipeline_statement:
+        with raw.transaction():
+            return raw.execute(statement, parameters, prepare=prepare)
 
-    The server enforces standalone reads. Scripts and batches retain their
-    native autocommit boundaries and may commit before a later failure.
-    """
+    # All four commands are independent of prior results. Keep explicit
+    # BEGIN/COMMIT: errors on deferred constraints must be delivered as a
+    # COMMIT result, not as an error during the pipeline's final Sync.
     observers = _active.get()
-    if not observers or not raw.autocommit or raw.info.transaction_status.name != "IDLE":
-        yield
-        return
-    if not batch:
-        if getattr(raw, "domain_read_only", False) is True:
-            yield
-        else:
-            with transaction_exit(raw, raw.transaction()):
-                yield
-        return
+    committing = False
+    try:
+        with raw.pipeline():
+            raw.execute("BEGIN")
+            result = raw.execute(statement, parameters, prepare=prepare)
+            probe = raw.execute(_XID)
+            committing = True
+            raw.execute("COMMIT")
+        if probe.fetchone()[0]:
+            for observer in observers:
+                observer.committed = True
+    except BaseException as exc:
+        # A statement error aborts the transaction and skips all commands
+        # through Sync. A lost response after dispatch may hide a commit.
+        status = raw.pgconn.transaction_status
+        if committing and status != psycopg.pq.TransactionStatus.INERROR:
+            _commit_failed(observers, exc)
+        if status in (psycopg.pq.TransactionStatus.INERROR, psycopg.pq.TransactionStatus.INTRANS):
+            try:
+                raw.rollback()
+            except Exception:
+                raw.close()
+        elif status != psycopg.pq.TransactionStatus.IDLE:
+            raw.close()
+        raise
+    result.check_status(statement)
+    return result
+
+
+def observe_batch(raw):
+    """Scripts and batches may commit before a later failure."""
+    if not raw.autocommit or not needs_commit_evidence() or raw.info.transaction_status.name != "IDLE":
+        return nullcontext()
+    return _observe_batch(_active.get())
+
+
+@contextmanager
+def _observe_batch(observers):
     try:
         yield
     except BaseException:

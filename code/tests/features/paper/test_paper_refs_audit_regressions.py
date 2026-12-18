@@ -70,6 +70,29 @@ def test_nested_typographic_quotes_keep_full_title():
     assert paper_references._guess_ref_title(raw) == 'Next Generation “Zen 5” Core'
 
 
+def test_register_ref_does_not_open_hidden_paper_or_replace_newer_list(monkeypatch):
+    from management_portal import permission_system
+
+    source = {"id": "paper_0123456789ab"}
+    other = {"id": "paper_0123456789ac", "title": "Private"}
+    ref = {"ref_id": "ref1", "registered_paper_id": other["id"]}
+    monkeypatch.setattr(paper_refs, "_all_papers", lambda: [source, other])
+    monkeypatch.setattr(paper_refs, "_ref_context", lambda *_: (source, ref, [ref]))
+    monkeypatch.setattr(paper_refs, "get_paper_detail", lambda *_: pytest.fail("hidden detail"))
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda *args: {source["id"]})
+    payload = {"ref_id": "ref1", "paper_id": source["id"]}
+    with pytest.raises(PermissionError):
+        paper_refs.register_ref(payload, "reader")
+    ref = {"ref_id": "ref1", "title": "old"}
+    def changed(_):
+        nonlocal ref
+        ref = {"ref_id": "ref1", "title": "new"}
+        return {"title": "old"}
+    monkeypatch.setattr(paper_refs, "_lookup_ref_metadata", changed)
+    with pytest.raises(ValueError, match="Reference changed"):
+        paper_refs.register_ref(payload, "reader")
+
+
 def test_extract_refs_persists_correct_short_bibliography(tmp_path, monkeypatch):
     """提取参考文献持久化短列表及正确标题"""
     from management_portal.features.paper import metadata

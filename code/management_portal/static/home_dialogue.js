@@ -325,7 +325,6 @@
         entry.status = "读取失败"; entry.notice.textContent = error.message || String(error); entry.notice.hidden = false; entry.retry.hidden = false;
         refresh(); return {accepted:true,error};
       }
-      refresh();
     }
     async function navigate(value, manual = false, allowed = true, provenance = {}) {
       if (destroyed) return;

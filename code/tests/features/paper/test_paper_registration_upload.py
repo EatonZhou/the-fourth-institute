@@ -25,6 +25,74 @@ def _draft_store(tmp_path: Path) -> paper_store.PaperStore:
     return store
 
 
+def test_registration_checks_associated_projects_and_held_paper_before_mutating(monkeypatch):
+    from management_portal import permission_system
+
+    checked = []
+    def allowed(actor, instruction, parameter, ids):
+        checked.append((actor, instruction, parameter, ids))
+        return {"Visible"}
+    monkeypatch.setattr(permission_system, "permitted_ids", allowed)
+    store = paper_registration.PAPER_STORE
+    monkeypatch.setattr(store, "creation_paper_id", lambda *_: None)
+    held = "paper_0123456789ab"
+    monkeypatch.setattr(store, "find_existing_id", lambda _: held)
+    relate = mock.Mock()
+    monkeypatch.setattr(store, "relate_existing", relate)
+    with pytest.raises(PermissionError):
+        paper_registration.register_paper({"project_ids": ["Visible"],
+            "relations": {"projects": [{"project_id": "Hidden"}]}}, "alice")
+    assert checked == [("alice", "UpdateResource", "resource_id", ["Hidden", "Visible"])]
+    with pytest.raises(PermissionError):
+        paper_registration.register_paper({"title": "Already held"}, "alice")
+    assert checked[-1] == ("alice", "UpdateResource", "resource_id", [held])
+    relate.assert_not_called()
+
+
+def test_pdf_replacement_preserves_open_stream_and_protects_derived_paths(tmp_path, monkeypatch):
+    from management_portal import permission_system
+    from management_portal.features.paper import reader_documents
+    from management_portal.features.paper.reader_annotations import Conflict
+
+    store = _draft_store(tmp_path)
+    paper_id = "paper_0123456789ab"
+    folder = store.items_root / paper_id
+    folder.mkdir(parents=True)
+    target = folder / "paper.pdf"
+    target.write_bytes(b"%PDF-original")
+    monkeypatch.setattr(paper_registration, "PAPER_STORE", store)
+    monkeypatch.setattr(store, "manifest_for_paper_id", lambda _: (folder, {"root": str(folder)}))
+    monkeypatch.setattr(paper_registration, "_update_paper_fields", lambda pid, fields: {"id": pid})
+    monkeypatch.setattr(paper_registration, "get_paper_detail", lambda pid: {"id": pid})
+    start = mock.Mock()
+    monkeypatch.setattr(paper_registration, "_start_assets_task", start)
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, *args: {paper_id} if actor == "alice" else set())
+    reader = reader_documents.ReaderService(locate=lambda _: (folder, target),
+        authorize=lambda *_: None, deleted=lambda _: False)
+    document = reader.open("alice", paper_id)["document"]
+    payload = {"paper_id": paper_id, "data_bytes": b"%PDF-new"}
+    with reader.pdf("alice", document) as stream:
+        for operation in (paper_registration.upload_paper_pdf, paper_registration.delete_paper_pdf):
+            with pytest.raises(PermissionError):
+                operation(payload, "bob")
+        outside = tmp_path / "pdf.raw.txt"
+        outside.write_bytes(b"untouched")
+        (folder / "text").symlink_to(tmp_path, target_is_directory=True)
+        for operation in (paper_registration.upload_paper_pdf, paper_registration.delete_paper_pdf):
+            with pytest.raises(ValueError, match="linked"):
+                operation(payload, "alice")
+        assert outside.read_bytes() == b"untouched" and target.read_bytes() == b"%PDF-original"
+        (folder / "text").unlink()
+        paper_registration.upload_paper_pdf(payload, "alice")
+        assert stream.read() == b"%PDF-original"
+    start.assert_called_once_with(paper_id, actor="alice")
+    assert target.read_bytes() == b"%PDF-new"
+    with pytest.raises(Conflict):
+        reader.read("alice", document)
+    paper_registration.delete_paper_pdf(payload, "alice")
+    assert not target.exists()
+
+
 @pytest.mark.parametrize("outside_allowed_root", [False, True])
 def test_registration_rejects_unavailable_local_pdf_before_creating_paper(tmp_path, outside_allowed_root):
     """无效的本地 PDF 不创建论文，也不启动摘要或消费上传草稿。"""
@@ -95,8 +163,14 @@ def test_registration_pdf_upload_creates_owned_background_draft_contracts(tmp_pa
             assert 'actor' not in draft
             assert paper_registration._paper_registration_draft_pdf(draft['upload_id']).read_bytes().startswith(b'%PDF')
             start.assert_called_once()
-            # ISA admission governs access; the draft retains its original identity.
-            assert paper_registration.get_paper_registration_draft(draft['upload_id'], 'bob') == draft
+            assert paper_registration.get_paper_registration_draft(draft['upload_id'], 'alice') == draft
+            with pytest.raises(PermissionError):
+                paper_registration.get_paper_registration_draft(draft['upload_id'], 'bob')
+            with pytest.raises(PermissionError):
+                paper_registration.register_paper({'registration_upload_id': draft['upload_id'], 'actor': 'alice'}, 'bob')
+            for key in ("pdf_path", "analysis_path"):
+                with mock.patch.object(paper_store, "ALLOWED_FILE_ROOTS", [store.root]), pytest.raises(PermissionError):
+                    paper_registration.register_paper({key: str(paper_registration._paper_registration_draft_pdf(draft['upload_id']))}, 'bob')
     with subtests.test(contract='test_registration_metadata_uses_body_title_and_filename_arxiv_id'), isolated_portal_case() as case_path:
         tmp_path = case_path
         pdf_path = tmp_path / 'paper.pdf'
@@ -223,7 +297,15 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
                 payload = {"registration_upload_id": upload_id}
                 if author_value != "omitted":
                     payload.update(authors=author_value, tags=[], doi="", abstract="")
-                detail = paper_registration.register_paper(payload, "alice")
+                detail = paper_registration.register_paper(payload, "alice", operation_id="register-upload")
+                with mock.patch("management_portal.permission_system.permitted_ids", return_value=set()), pytest.raises(PermissionError):
+                    paper_registration.register_paper(payload, "alice", operation_id="register-upload")
+                with mock.patch("management_portal.permission_system.permitted_ids", return_value={detail["paper"]["id"]}) as permitted:
+                    again = paper_registration.register_paper(payload, "alice", operation_id="register-upload")
+                    assert again["paper"]["id"] == detail["paper"]["id"]
+                    permitted.assert_called_once_with("alice", "ReadResource", "address", [detail["paper"]["id"]])
+                with pytest.raises(ValueError, match="already consumed"):
+                    paper_registration.register_paper({**payload, "title": "Other Paper"}, "alice")
 
             paper = detail["paper"]
             assert re.fullmatch(r"paper_[0-9a-f]{12}", paper["id"])

@@ -97,13 +97,15 @@ def test_runtime_counts_follow_declared_route_and_deleted_identity(monkeypatch):
         }.items():
             db.execute(f'CREATE TEMP TABLE {table} ({fields}) ON COMMIT DROP')
         db.execute("""INSERT INTO residents VALUES ('explicit','codex','account',true),
-                     ('missing','codex','',false),('implicit','kimi','',true),('facade','','',false)""")
+                     ('missing','codex','',false),('implicit','kimi','',true),('facade','','',false),
+                     ('blank','codex','  \t',true),('unset','codex',NULL,true)""")
         db.execute("INSERT INTO tasks VALUES ('society.family_input_duty','f','queued')")
         db.execute("INSERT INTO family_residents VALUES ('f','missing','steward'),('other','facade','steward')")
         db.execute("INSERT INTO generations VALUES ('present'),('removed'),('unknown')")
         db.execute("INSERT INTO apps VALUES ('present')")
         db.execute("INSERT INTO removed VALUES ('workbench','removed'),('resident','unknown')")
-        for key in ('society.residents_missing_route','society.closed_stewards_with_duty',
+        assert db.execute(queries['society.residents_missing_route']).fetchone()[0]==3
+        for key in ('society.closed_stewards_with_duty',
                     'workbenches.generation_target_unknown'):
             assert db.execute(queries[key]).fetchone()[0]==1
 

@@ -154,6 +154,32 @@ def get(kind, record_id):
         return decode(kind, row) if row else None
 
 
+def latest_review_job(paper_id, actor, *, active_only=False):
+    """Only hydrate the result belonging to the chosen job."""
+    active = "AND status IN ('queued','running')" if active_only else ""
+    with database().read() as connection:
+        row = connection.execute(
+            f"SELECT * FROM {jobs.relation('review_jobs')} WHERE paper_id=%s AND created_by=%s {active} "
+            "ORDER BY created_at DESC NULLS LAST, job_id DESC LIMIT 1", (paper_id, actor),
+        ).fetchone()
+        return decode("review_jobs", row) if row else None
+
+
+def reserved_review_ids(connection):
+    rows = connection.execute(f"""
+        SELECT review_id FROM reviews UNION
+        SELECT review_id FROM {jobs.relation('review_jobs')} WHERE review_id IS NOT NULL""")
+    return [row[0] for row in rows]
+
+
+def review_in_progress(review_id):
+    with database().read() as connection:
+        return connection.execute(
+            f"SELECT 1 FROM {jobs.relation('review_jobs')} "
+            "WHERE review_id=%s AND status IN ('queued','running') LIMIT 1", (review_id,),
+        ).fetchone() is not None
+
+
 def latest(kind, *, paper_id):
     """Select one record without materializing the Paper's complete history."""
     identity, fields = _kind(kind)

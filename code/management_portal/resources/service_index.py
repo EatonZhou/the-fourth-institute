@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Iterable
 
+from .access import root_read
 from .changes import ResourceChange
 from .collaboration_registry import (
     RESOURCE_TYPES as COLLABORATION_RESOURCE_TYPES,
@@ -59,17 +60,18 @@ def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
         if parsed is not None:
             if parsed.resource_type == "mailbox_todo" or parsed.resource_type not in enabled_types:
                 return query_records((), query, exact_address=True)
-            try:
-                if parsed.resource_type == "tool" and not parsed.suffix:
-                    from .providers.tool import ToolRegistryProjection
-                    record = service.get(parsed.root_id, actor=query.actor)
-                    reference = ToolRegistryProjection().project(record, adapter="resource_registry")
-                else:
-                    # reference parses the address itself. Keep literal percent escapes intact.
-                    reference = service.reference(query.q, actor=query.actor)
-            except (KeyError, FileNotFoundError):
-                return query_records((), query, exact_address=True)
-            return query_records((reference,), query, exact_address=True)
+            with root_read(service, query.actor, parsed.root_id):
+                try:
+                    if parsed.resource_type == "tool" and not parsed.suffix:
+                        from .providers.tool import ToolRegistryProjection
+                        record = service.get(parsed.root_id, actor=query.actor)
+                        reference = ToolRegistryProjection().project(record, adapter="resource_registry")
+                    else:
+                        # reference parses the address itself. Keep literal percent escapes intact.
+                        reference = service.reference(query.q, actor=query.actor)
+                except (KeyError, FileNotFoundError):
+                    return query_records((), query, exact_address=True)
+                return query_records((reference,), query, exact_address=True)
     # Private Todos are discovered only with an explicit owner scope, even in
     # open permission mode; broad catalog queries never expose their snippets.
     if not query.resource_types:
@@ -181,25 +183,27 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
                 raise
         else:
             return _visible_collaboration(service, [descriptor_resource_record(descriptor)], actor)[resource_id]
-    record = service._index().get_resource(
-        resource_id,
-        resource_types=resource_types,
-        actor=actor,
-    )
-    # Project names share the ID-exception namespace with Users. The index
-    # can disambiguate that type, but cannot replace an unavailable Project
-    # authority after its optional contribution has been removed.
-    if record.get("resource_type") == "project" or record.get("resource_type") in authorities:
-        raise KeyError(resource_id)
-    service._identity.validate(resource_id, str(record.get("resource_type") or ""))
-    record = service._with_collaboration_descriptor(record)
-    if record.get("resource_type") == "family":
-        current = society().project_resources([record])
-        if not current or society().hidden_private_ids(actor, current):
+    with root_read(service, actor, resource_id) as read:
+        record = service._index().get_resource(
+            resource_id,
+            resource_types=resource_types,
+            actor=actor,
+        )
+        # Project names share the ID-exception namespace with Users. The index
+        # can disambiguate that type, but cannot replace an unavailable Project
+        # authority after its optional contribution has been removed.
+        if record.get("resource_type") == "project" or record.get("resource_type") in authorities:
             raise KeyError(resource_id)
-        record, = current
-    service._access.authorize_read(record, actor=str(actor or ""))
-    return record
+        service._identity.validate(resource_id, str(record.get("resource_type") or ""))
+        record = service._with_collaboration_descriptor(record)
+        if record.get("resource_type") == "family":
+            current = society().project_resources([record])
+            if not current or society().hidden_private_ids(actor, current):
+                raise KeyError(resource_id)
+            record, = current
+        service._access.authorize_read(record, actor=str(actor or ""))
+        read.indexed = record
+        return record
 
 
 def with_collaboration_descriptors(

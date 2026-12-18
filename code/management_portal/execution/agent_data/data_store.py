@@ -80,6 +80,7 @@ class AgentDataStore:
         execution_id: str = "",
         compressed_source_ids: Sequence[str] | None = None,
         replay_model_item: bool = False,
+        replay_tool_item: bool = False,
     ) -> str:
         return self.segments.put_segment(
             segment_id=segment_id, segment_type=segment_type, content=content,
@@ -88,6 +89,7 @@ class AgentDataStore:
             performed_by_actor_ref=performed_by_actor_ref, content_type=content_type,
             metadata=metadata, created_by_agent_id=created_by_agent_id, execution_id=execution_id,
             compressed_source_ids=compressed_source_ids, replay_model_item=replay_model_item,
+            replay_tool_item=replay_tool_item,
         )
 
     def has_segment(self, segment_id: str) -> bool:
@@ -451,6 +453,9 @@ class AgentDataStore:
 
     def session_context_ids(self, provider_session_ref: str, *, agent_id: str = "") -> list[str]:
         return self.contexts.session_context_ids(provider_session_ref, agent_id=agent_id)
+
+    def execution_compaction(self, agent_id: str, execution_id: str) -> str:
+        return self.contexts.execution_compaction(agent_id, execution_id)
 
     def session_compaction(
         self, provider_session_ref: str, provider_compaction_ref: str, *, agent_id: str = "",

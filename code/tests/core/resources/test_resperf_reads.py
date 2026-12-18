@@ -97,3 +97,49 @@ def test_large_directory_filters_names_before_paging_without_reparsing_ordinary_
     for bad in ("C:relative", "z:/absolute", r"\\server\share\file", "//server/share/file", "../secrets"):
         with pytest.raises(ValueError):
             file_references.portable_parts(bad)
+
+
+def test_indexed_references_share_one_root_and_recheck_the_next_request(monkeypatch):
+    from contextvars import copy_context
+    from management_portal.resources.providers import indexed
+    from management_portal.resources.index_runtime import ResourceIndexRuntime
+
+    ids = ["skill_123456789abc", "skill_123456789def"]
+    store = IndexStore()
+    store.publish_snapshot("sample", [
+        resource_record(resource_id=rid, resource_type="skill", title=rid, adapter="sample",
+                        attributes={"version": 2}) for rid in ids
+    ], {})
+    adapter = SimpleNamespace(resource_types={"skill"})
+    runtime = ResourceIndexRuntime(store=store, adapters=[adapter],
+                                   adapter_layer_factory=lambda *args, **kwargs: SimpleNamespace(adapters={"sample": adapter}))
+    service = ResourceService(index_provider=runtime)
+    indexed.install_resolver(service)
+    granted = set(ids)
+    decisions = []
+    contexts = []
+
+    def permit(actor, instruction, parameter, identifiers):
+        assert (instruction, parameter) == ("ResolveResource", "address")
+        decisions.append((actor, set(identifiers)))
+        contexts.append(copy_context())
+        return granted.intersection(identifiers) if actor == "alice" else set()
+
+    lookup = Mock(wraps=store.get)
+    monkeypatch.setattr(store, "get", lookup)
+    monkeypatch.setattr(permission_system, "permitted_ids", permit)
+    result = service.query(actor="alice", q=ids[0])
+    assert result["total"] == 1 and result["resources"][0]["resource_id"] == ids[0]
+    assert lookup.call_count == 1
+    assert decisions == [("alice", {ids[0]})]
+    decisions.clear()
+    lookup.reset_mock()
+    assert [r["status"] for r in service.references([*ids, ids[0]], actor="alice")["items"]] == ["available"] * 3
+    assert lookup.call_count == 2 and decisions == [("alice", set(ids))]
+    granted.remove(ids[0])
+    assert service.query(actor="alice", q=ids[0])["total"] == 0
+    with pytest.raises(KeyError):
+        contexts[0].run(service.reference, ids[0], actor="alice")
+    with pytest.raises(KeyError):
+        service.reference(ids[1], actor="bob")
+    assert service.reference(ids[1], actor="alice")["title"] == ids[1]

@@ -27,7 +27,7 @@ from typing import Any, Protocol
 from management_common.code_environment import environment_directory
 from management_common.process import runtime as process_runtime
 from management_portal.features.test_framework import slots
-from management_portal.features.test_framework.catalog import ROOT, planned_source_changed
+from management_portal.features.test_framework.catalog import ROOT, SourceBatch, planned_source_changed
 from management_portal.features.test_framework.catalog_source import parse_source
 
 
@@ -202,9 +202,10 @@ class PytestGroup:
     def run(self, ctx: GroupContext) -> dict[str, Any]:
         """Run the group; return group-level facts (error text, isolation holes)."""
         items: list[tuple[int, dict[str, Any]]] = []
+        sources = SourceBatch(self.root)
         for item_index in self.group.get("item_indexes") or []:
             item = self.selected[int(item_index)]
-            if planned_source_changed(item, self.root):
+            if planned_source_changed(item, self.root, sources):
                 self.report(ctx, int(item_index), "error", None, {
                     "summary": f"运行计划对应的源码已变化：{item['implementation']['source']}",
                 })
@@ -229,8 +230,9 @@ class PytestGroup:
             return {}
         try:
             ready = []
+            sources = SourceBatch(self.root)
             for item_index, item in items:
-                if planned_source_changed(item, self.root):
+                if planned_source_changed(item, self.root, sources):
                     self.report(ctx, item_index, "error", None, {
                         "summary": f"等待并发名额期间源码已变化：{item['implementation']['source']}",
                     })

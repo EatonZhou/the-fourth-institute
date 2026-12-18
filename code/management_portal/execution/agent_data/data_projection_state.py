@@ -29,7 +29,8 @@ class ExecutionProjection:
     backend_session_id: str = ""
     backend_route_id: str = ""
     turn_id: str = ""
-    native_account_checked: bool = False
+    accepted_input: tuple[str, str] | None = None
+    native_account_route: str | None = None
     native_account_id: str = ""
     native_session_id: str = ""
     native_turn_id: str = ""

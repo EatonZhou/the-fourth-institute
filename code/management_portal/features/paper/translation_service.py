@@ -134,6 +134,8 @@ class ReaderTranslationService:
         lineage = context.get("lineage_id", "") if isinstance(context, dict) else ""
         value = self.cache.request(context, operation_id=operation_id, request=request, refresh=refresh,
                                    lineage_id=lineage)
+        if value['status'] in ('succeeded', 'failed', 'cancelled'):
+            return self._present(value, cache=value['cache'])
         result = self._drive(context, value['task_id'], cache=value['cache'], allow_start=True)
         return {**result, 'cache': value['cache']}
 
@@ -154,11 +156,6 @@ class ReaderTranslationService:
             job_records.lock_attempt(db, token)
             task_store.record(db, "paper-translation", task, merge={"progress": progress or {}, "payload": facts or {}})
 
-    def _cancelled(self, context, task):
-        if self.cache.get(context, task)["status"] in {"succeeded", "failed", "cancelled"}:
-            return True
-        return self._state(task)['cancel']
-
     def _complete(self, context, task, token, *, text=None, error=None, outcome=None):
         # Serialize cancel acceptance with terminal publication; lock stays local
         # to this owner and surrounds only its own short database operation.
@@ -168,6 +165,9 @@ class ReaderTranslationService:
             elapsed = db.execute(f"""SELECT EXTRACT(EPOCH FROM clock_timestamp()-created_at)*1000
                 FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s""", (task,)).fetchone()[0]
             outcome = dict(outcome or {})
+            # Only the result column owns translated text, including when a
+            # cancellation wins the race with a successful provider response.
+            outcome.pop("text", None)
             if state["previous_request"]:
                 outcome['fallback'] = {'from':'deepseek', 'to':'kimi',
                     'reason':self._failure_chain(state["fallback_reason"])[-1]['reason'],
@@ -175,15 +175,17 @@ class ReaderTranslationService:
             outcome.update(google_request_ms=state["google_request_ms"], total_ms=float(elapsed))
             if state["cancel"]: error = {'code': 'cancelled', 'message': 'Translation cancelled'}
             outcome['error'] = error
-            self.cache.finish(context, task, token, result=text, error=True if error else None, outcome=outcome)
-        return self.view(context, task)
+            value = self.cache.finish(context, task, token, result=text, error=True if error else None, outcome=outcome)
+        return self._present(value)
 
     def _drive(self, context, task, *, cache='operation', allow_start=False):
         current = self.cache.get(context, task)
-        if current['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task, cache=cache)
-        state = self._state(task)
-        if state['phase'] == 'new' and not allow_start and not state['cancel']:
-            return self.view(context, task, cache=cache)
+        if current['status'] in ('succeeded', 'failed', 'cancelled'):
+            return self._present(current, cache=cache)
+        if not allow_start:
+            state = self._state(task)
+            if state['phase'] == 'new' and not state['cancel']:
+                return self._present(current, cache=cache)
         claimed = self.cache.claim(context, task, lease_seconds=360)
         if not claimed: return self.view(context, task, cache=cache)
         token, payload = claimed
@@ -199,6 +201,7 @@ class ReaderTranslationService:
         return result if result is not None else self.view(context, task, cache=cache)
 
     def _drive_claimed(self, context, task, token, payload, allow_start, cache):
+        mode = payload['model']['model']
         try:
             state = self._state(task)
             if state['cancel']:
@@ -206,7 +209,6 @@ class ReaderTranslationService:
                     with job_records.effect_guard(token, database=self.database):
                         self.execution.cancel(state['request']['execution_id'], actor=self.authenticate(context), reason='Reader translation cancelled')
                 return self._complete(context, task, token, error={'code':'cancelled', 'message':'翻译已取消。'})
-            mode = payload['model']['model']
             if state['phase'] == 'google':
                 # A crashed HTTP request is not a proven timeout. Never invent a
                 # timeout or charge the fallback on recovery.
@@ -214,26 +216,32 @@ class ReaderTranslationService:
             if state['phase'] == 'new' and mode not in ('deepseek', 'kimi'):
                 self._save(task, token, progress={"phase": "google"})
                 if self.before_google: self.before_google()
+                if self.cache.stopped(context, task):
+                    raise InterruptedError('cancelled')
                 with job_records.effect_guard(token, database=self.database):
                     pass
                 try:
                     result = self.google.translate(payload, timeout=self.google_timeout,
-                        cancelled=lambda: self._cancelled(context, task))
+                        cancelled=lambda: self.cache.stopped(context, task))
+                except (OwnershipLost, PermissionError, Conflict, InterruptedError):
+                    raise
                 except Exception as exc:
                     reason = self._google_rejection(exc)
-                    if isinstance(exc, GoogleTimeout):
-                        self._save(task, token, progress={"google_request_ms": exc.elapsed_ms})
+                    timing = {"google_request_ms": exc.elapsed_ms} if isinstance(exc, GoogleTimeout) else {}
                     if mode != 'auto' or not reason:
                         if isinstance(exc, GoogleTimeout):
+                            self._save(task, token, progress=timing)
                             return self._complete(context, task, token, error={'code':'google_timeout', 'message':'Google请求超时，请稍后重试翻译。'})
                         raise
-                    self._record_failure(task, token, 'google', reason)
+                    # Save proven rejection and the next stage together. Recovery
+                    # must neither resend Google nor infer a timeout from a crash.
+                    self._save(task, token, progress={"phase": "deepseek", **timing},
+                               facts={"fallback_reason": json.dumps([{"source": "google", "reason": reason}])})
                 else:
                     self._save(task, token, progress={"google_request_ms": result["google_request_ms"]})
                     return self._complete(context, task, token, text=result['text'], outcome=result)
-            if self._cancelled(context, task): raise InterruptedError('cancelled')
             for _stage in range(2):
-                if self._cancelled(context, task): raise InterruptedError('cancelled')
+                if self.cache.stopped(context, task): raise InterruptedError('cancelled')
                 state = self._state(task)
                 if not state['request']:
                     request = self._plan(context, task, payload)
@@ -242,7 +250,7 @@ class ReaderTranslationService:
                 from management_portal.execution.contracts import ExecutionRequest
                 request = ExecutionRequest.from_payload(state['request'])
                 if not state['submitted'] and allow_start:
-                    if self._cancelled(context, task): raise InterruptedError('cancelled')
+                    if self.cache.stopped(context, task): raise InterruptedError('cancelled')
                     # ExecutionService owns persistent idempotence on this exact
                     # saved execution_id, including accepted-before-receipt crashes.
                     with job_records.effect_guard(token, database=self.database):
@@ -270,21 +278,23 @@ class ReaderTranslationService:
                     if (mode == 'auto' and payload['prompt']['version'] == AUTO_RECIPE
                             and state['phase'] == 'deepseek' and reason):
                         if not allow_start: break
-                        if self._cancelled(context, task): raise InterruptedError('cancelled')
-                        self._record_failure(task, token, 'deepseek', reason)
+                        if self.cache.stopped(context, task): raise InterruptedError('cancelled')
+                        chain = self._failure_chain(state['fallback_reason']) + [{'source': 'deepseek', 'reason': reason}]
                         config = payload['model']['settings'].get('kimi_fallback')
                         if config is None:
+                            self._save(task, token, facts={"fallback_reason": json.dumps(chain)})
                             return self._complete(context, task, token, error={'code':'kimi_unavailable', 'message':self._failure_message(task, 'kimi', 'configuration_unavailable')})
                         next_payload = deepcopy(payload)
                         next_payload['model'] = {'model':'kimi', 'settings':config}
                         next_payload['prompt']['version'] = DIRECTION_KIMI_RECIPE
                         following = self._plan(context, task + ':kimi-fallback', next_payload)
                         self._save(task, token, progress={"phase": "kimi", "submitted": False},
-                                       facts={"previous_request": state["request"], "request": following})
+                                       facts={"previous_request": state["request"], "request": following,
+                                              "fallback_reason": json.dumps(chain)})
                         continue
                     return self._complete(context, task, token, error={'code':('kimi_failed' if state['phase'] == 'kimi' else 'deepseek_failed'), 'message':self._failure_message(task, state['phase'], self._terminal_reason(snapshot))})
                 break
-        except (OwnershipLost, PermissionError):
+        except (OwnershipLost, PermissionError, Conflict):
             # Never publish or observe through a privileged identity after revoke.
             raise
         except InterruptedError:
@@ -311,10 +321,6 @@ class ReaderTranslationService:
             if isinstance(result, list): return result
         except (ValueError, TypeError): pass
         return [{'source':'deepseek', 'reason':str(value)}]
-
-    def _record_failure(self, task, token, source, reason):
-        chain = self._failure_chain(self._state(task)["fallback_reason"]) + [{"source": source, "reason": reason}]
-        self._save(task, token, facts={"fallback_reason": json.dumps(chain)})
 
     def _failure_message(self, task, source, reason):
         chain = self._failure_chain(self._state(task)["fallback_reason"]) + [{'source':source,'reason':reason}]
@@ -385,7 +391,10 @@ class ReaderTranslationService:
                 parameters=config['parameters'] if kimi else {'thinking': {'type':'disabled'}, 'max_tokens':4096})).validate().to_payload()
 
     def view(self, context, task, *, cache='operation'):
-        value = self.cache.get(context, task)
+        return self._present(self.cache.get(context, task), cache=cache)
+
+    @staticmethod
+    def _present(value, *, cache='operation'):
         outcome = value.pop('outcome', {})
         error = outcome.get('error')
         if value['status'] == 'failed' and not error:
@@ -400,9 +409,8 @@ class ReaderTranslationService:
     def get(self, context, task): return self.view(context, task)
 
     def cancel(self, context, task):
-        self.cache.require_execution_owner(context, task)
-        value = self.cache.get(context, task)
-        if value['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task)
+        value = self.cache.require_execution_owner(context, task)
+        if value['status'] in ('succeeded', 'failed', 'cancelled'): return self._present(value)
         with self.database.transaction() as db:
             task_store.record(db, "paper-translation", task, match=task_store.Match(states=task_store.OPEN_STATES), cancelled_at=task_store.NOW, touch=False)
         return self._drive(context, task)
@@ -454,7 +462,7 @@ def authorize_translation_document(actor, document):
             raise Conflict('Compiled Article PDF changed')
     else:
         from .reader_service import production_service as reader_service
-        reader_service().read(actor, document)
+        reader_service().resolve_attachment(actor, document)
 
 
 def production_service():

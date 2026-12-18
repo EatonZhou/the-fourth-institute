@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from management_common.principal.principal_core import actor_principal
 from management_portal.hatg.contracts import InstructionError
 from management_portal.web import page_api_auth
-from .page_access import authorize_write, payload_project_ids
+from .page_access import authorize_write, payload_project_ids, require_resource
 
 
 def caller_auth(inv):
@@ -92,14 +92,10 @@ def list_paper_research_chats(data, actor):
 
 @page_operation("GetPaperReviewStatus")
 def get_paper_review_status(data, actor):
-    from management_portal.web import web_resources
     from . import reviews
 
-    job = data.get("job_id", "")
-    paper = data.get("paper_id") or (reviews.review_job_paper_id(job) if job else "")
-    if paper or job:
-        web_resources._require_resource(paper, actor)
-    return reviews.get_review_status(actor=actor, job_id=job, paper_id=paper)
+    return reviews.get_review_status(actor=actor, job_id=data.get("job_id", ""),
+                                     paper_id=data.get("paper_id", ""), require_resource=require_resource)
 
 
 @page_operation("ListPaperCollectionJobs", collector=True)

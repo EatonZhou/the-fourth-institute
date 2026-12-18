@@ -22,7 +22,7 @@ from tests.support import permission_test_support
 
 
 
-@pytest.mark.parametrize("lost_response", ["empty", "timeout", "malformed"])
+@pytest.mark.parametrize("lost_response", ["empty", "timeout", "malformed", "incomplete", "wrong_call", "invalid_status"])
 def test_lost_owner_response_retains_queryable_execution_without_replay(kernel, fake, monkeypatch, lost_response):
     """owner 已提交而回执丢失时，入口返回原执行 ID，查询不重放写入。"""
     connection = MagicMock()
@@ -35,6 +35,15 @@ def test_lost_owner_response_retains_queryable_execution_without_replay(kernel, 
         sent.append(payload)
         socket_server.serve(payload["params"], payload["id"], owner_responses.append,
                          owner="execution", verified_caller="alice")
+        if lost_response in {"incomplete", "wrong_call", "invalid_status"}:
+            damaged = deepcopy(owner_responses[0])
+            if lost_response == "incomplete":
+                damaged["result"].pop("result")
+            elif lost_response == "wrong_call":
+                damaged["result"]["instruction"] = "GetResident"
+            else:
+                damaged["ok"] = "false"
+            stream.readline.return_value = json.dumps(damaged).encode() + b"\n"
 
     connection.sendall.side_effect = send
     if lost_response == "timeout":
@@ -56,6 +65,45 @@ def test_lost_owner_response_retains_queryable_execution_without_replay(kernel, 
     assert record["status"] == "committed"
     assert lookup({"instruction_id": result.instruction_id}, "outsider").error["code"] == "instruction.not_found"
     assert len(fake.calls) == 1
+
+
+def test_transport_deadline_before_send_keeps_unsent_receipt(monkeypatch):
+    connection = MagicMock()
+    clock = MagicMock()
+    clock.monotonic.side_effect = [100, 102]
+    monkeypatch.setattr(socket_rpc, "time", clock)
+    monkeypatch.setattr(socket_rpc, "connect_service", lambda *a, **k: (connection, "test.sock"))
+    monkeypatch.setattr(socket_rpc, "_signed", lambda *a: {})
+    result = socket_rpc.call_remote("execution", scheduler_call(), InstructionContext("alice", "web"), timeout=1)
+    assert result.error["code"] == "instruction.owner_unavailable"
+    assert result.error["commit_state"] == "not_committed" and result.error["retryable"]
+    connection.sendall.assert_not_called()
+    connection.close.assert_called_once()
+
+
+def test_remote_execution_lookup_respects_timeout_and_fragmented_reply(monkeypatch):
+    connection = MagicMock()
+    observed = []
+    def connect(path, **options):
+        observed.append(options)
+        return connection, "test.sock"
+
+    def send(encoded):
+        request = json.loads(encoded)
+        value = {"status": "committed", "instruction": "GetInstructionExecution",
+                 "instruction_id": "inst_ent_" + "c" * 20, "result": {"text": "消息" * 40000}}
+        reply = json.dumps({"id": request["id"], "ok": True, "result": value}, ensure_ascii=False).encode()
+        connection.recv.side_effect = [reply[i:i+4096] for i in range(0, len(reply), 4096)] + [b"\nignored"]
+
+    monkeypatch.setattr(routing, "kernel_for", lambda *a, **k: None)
+    monkeypatch.setattr(socket_rpc, "connect_service", connect)
+    monkeypatch.setattr(socket_rpc, "_signed", lambda *a: {})
+    connection.sendall.side_effect = send
+    call = InstructionCall("GetInstructionExecution", {"instruction_id": "inst_exe_" + "c" * 20})
+    result = routing.execute(call, InstructionContext("alice", "web"), timeout=5)
+    assert observed == [{"timeout": 5, "restart_wait": 0}]
+    assert result.raise_for_error() == {"text": "消息" * 40000}
+    assert connection.sendall.call_count == 1
 
 
 @pytest.mark.parametrize("stage", ["connect", "sendall", "makefile"])

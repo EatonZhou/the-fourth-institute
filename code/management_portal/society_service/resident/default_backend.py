@@ -34,7 +34,7 @@ def selection_mode(record):
 
 
 def _needs_account_route(record):
-    if record.get("backend_route_id"):
+    if str(record.get("backend_route_id") or "").strip():
         return False
     definition = AGENT_PROVIDERS.declaration(record.get("backend"))
     return not (definition and definition.implicit_account_route)

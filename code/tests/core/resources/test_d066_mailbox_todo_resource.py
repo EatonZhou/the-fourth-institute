@@ -238,11 +238,14 @@ def test_todo_references_use_one_authorized_row_and_recheck_revocation(active_us
     service = create_local_resource_service()
     ids = [new(text=f"item {i}")["resource_id"] for i in range(8)]
     active_users.add((ACTOR, (("@admin", "alice"),)))
-    get = Mock(wraps=todos.get)
-    monkeypatch.setattr(todos, "get", get)
+    batch = Mock(wraps=todos._items_by_owner)
+    authorize = Mock(wraps=todos.authorize)
+    monkeypatch.setattr(todos, "_items_by_owner", batch)
+    monkeypatch.setattr(todos, "authorize", authorize)
     rows = service.references([*ids, ids[0]], actor=ACTOR)["items"]
     assert [row["reference"]["title"] for row in rows] == [f"item {i}" for i in range(8)] + ["item 0"]
-    assert get.call_count == len(ids)
+    assert batch.call_count == authorize.call_count == 1
+    assert set(batch.call_args.args[1]) == set(ids)
     active_users.clear()
     assert service.references(ids, actor=ACTOR)["items"] == [{"status": "denied"}] * len(ids)
 
@@ -449,3 +452,89 @@ def test_user_todos_projection_follows_committed_owner_writes(active_users):
             assert event.payload == {"kind": "changed", "actor": "alice", "fields": ["items"]}
     finally:
         stop()
+
+
+def test_todo_content_and_search_materialize_only_the_returned_rows(active_users, monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.resources.runtime import create_local_resource_service
+
+    service = create_local_resource_service()
+    items = [new(text=f"Straße {i}") for i in range(12)]
+    body = Mock(wraps=todos._body)
+    monkeypatch.setattr(todos, "_body", body)
+    for q in ("", "STRASSE"):
+        body.reset_mock()
+        result = service.query(resource_types=["mailbox_todo"], actor="alice", user_id="alice", q=q, limit=2, offset=4)
+        assert result["total"] == result["pending_count"] == len(items)
+        assert result["next_cursor"] == "6"
+        assert [r["attributes"] for r in result["resources"]] == items[4:6]
+        assert body.call_count == 2
+    body.reset_mock()
+    rid = items[0]["resource_id"]
+    active_users.add((ACTOR, (("@admin", "alice"),)))
+    data, _, result = service.read_content(rid, actor=ACTOR)
+    assert json.loads(data) == result["detail"] == items[0]
+    assert body.call_count == 1
+    with pytest.raises(ValueError, match="byte limit"):
+        service.read_content(rid, actor=ACTOR, max_bytes=1)
+    active_users.clear()
+    with pytest.raises(PermissionError):
+        service.read_content(rid, actor=ACTOR)
+
+
+def test_delivery_retry_cannot_read_later_private_edits(active_users):
+    identifier = "mailbox_todo_faaaaaaaaaaa"
+    original = new(ACTOR, resource_id=identifier)
+    assert new(ACTOR, resource_id=identifier) == original
+    changed = todos.update("alice", identifier, {"text": "private edit"}, expected_version=1)
+    with pytest.raises(PermissionError):
+        new(ACTOR, resource_id=identifier)
+    assert todos.get("alice", identifier) == changed
+
+
+def test_bulk_todo_failure_rechecks_each_reader(active_users, monkeypatch):
+    from management_portal.resources.runtime import create_local_resource_service
+    from management_portal.resources.providers import mailbox_todo
+
+    service = create_local_resource_service()
+    ids = [new(text="one")["resource_id"], new(text="two")["resource_id"]]
+    active_users.add((ACTOR, (("@admin", "alice"),)))
+    resolved = service.resolve(ids[0], actor=ACTOR)
+    reader = service._resolvers.resolver_for("mailbox_todo").read_content
+
+    def fail(_ids):
+        raise RuntimeError("owner projection unavailable")
+
+    monkeypatch.setattr(mailbox_todo, "permission_users", fail)
+    rows = service.references(ids, actor=ACTOR)["items"]
+    assert [row["reference"]["title"] for row in rows] == ["one", "two"]
+    active_users.clear()
+    assert service.references(ids, actor=ACTOR)["items"] == [{"status": "denied"}] * 2
+    with pytest.raises(PermissionError):
+        reader(resolved, actor=ACTOR)
+
+
+def test_todo_index_revision_tracks_changes_without_loading_text(active_users, monkeypatch):
+    from management_portal.workbench.integration.resource_index_registries import MailboxTodoAdapter
+
+    adapter = MailboxTodoAdapter()
+
+    def revision():
+        with monkeypatch.context() as m:
+            m.setattr(todos, "_body", lambda _: pytest.fail("fingerprint loaded private content"))
+            return adapter.fingerprint()
+
+    empty = revision()
+    one, two = new(), new()
+    created = revision()
+    assert empty != created == revision()
+    two = todos.update("alice", two["resource_id"], {"order": {"direction": "up"}}, expected_version=1)
+    moved = revision()
+    assert moved != created
+    todos.update("alice", two["resource_id"], {"text": "edited"}, expected_version=two["version"])
+    edited = revision()
+    assert edited != moved
+    todos.delete("alice", one["resource_id"])
+    assert revision() != edited
+    todos.delete("alice", two["resource_id"])
+    assert revision() == empty

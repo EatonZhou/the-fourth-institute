@@ -195,10 +195,10 @@ async function completeBatchContract(options) {
     assert.deepEqual(state.calls.flatMap(call => call.refs), largeRefs, 'deduplicated complete group');
     assert.ok(state.calls.every(call => call.workbench_id === 'workbench_111111111111' && call.preview === false));
     assert.equal(registered, false, 'no registration before the last batch completes');
+    h.refresh(largeRefs[0].split('/')[0]);
     state.release();
     await registration;
-    h.refresh(largeRefs.at(-1).split(/[\/#]/)[0]);
-    await until(() => changes.length === 1, 'one complete refreshed group');
+    await until(() => changes.length === 1, 'a hint for an earlier batch survives registration');
     assert.deepEqual(changes[0].refs, largeRefs);
     assert.equal(changes[0].observed_at, 'observation-10', 'last completed batch owns observation time');
     assert.deepEqual(state.calls.slice(5).map(call => call.refs.length), [128, 128, 128, 128, 72]);
@@ -276,8 +276,17 @@ async function inflightContract(options) {
   try {
     const changes = [];
     const stopWatch = await sdk.watch(largeRefs, event => changes.push(plain(event)));
-    state.holdAt = state.calls.length + 2;
+    const visible = value => {
+      Object.defineProperty(window.document, 'hidden', {value: !value, configurable: true});
+      window.document.dispatchEvent(new window.Event('visibilitychange'));
+    };
     h.refresh();
+    visible(false);
+    h.refresh(); h.refresh();
+    await pause(220);
+    assert.equal(state.calls.length, 5, 'hidden document suspends scheduled and new refreshes');
+    state.holdAt = state.calls.length + 2;
+    visible(true);
     await until(() => state.calls.length === state.holdAt, 'refresh second batch held');
     assert.equal(host.workbench.focusPanel('progress'), true);
     state.release();

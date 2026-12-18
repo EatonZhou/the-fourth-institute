@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import copy
 import json
 import secrets
 import threading
@@ -22,7 +21,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from management_portal.permission_system.access.identity_store import IdentityState
+from management_portal.permission_system.access.identity_store import IdentityState, passkey_by_id, passkey_summaries
 from management_common.site.config import site_name
 
 
@@ -69,9 +68,7 @@ class PortalPasskeyStore:
 
     def status(self, username: str) -> dict:
         clean_username = str(username or "").strip()
-        with self._locked():
-            user = self._load()["users"].get(clean_username)
-        credentials = list(user.get("credentials") or []) if isinstance(user, dict) else []
+        credentials = passkey_summaries(clean_username)
         return {
             "enabled": bool(credentials),
             "count": len(credentials),
@@ -93,9 +90,7 @@ class PortalPasskeyStore:
 
     def credential_descriptors(self, username: str) -> list[PublicKeyCredentialDescriptor]:
         clean_username = str(username or "").strip()
-        with self._locked():
-            user = self._load()["users"].get(clean_username)
-        records = list(user.get("credentials") or []) if isinstance(user, dict) else []
+        records = passkey_summaries(clean_username)
         output: list[PublicKeyCredentialDescriptor] = []
         for record in records:
             transports = []
@@ -112,15 +107,7 @@ class PortalPasskeyStore:
 
     def credential(self, credential_id: str) -> tuple[str, dict] | None:
         clean_id = str(credential_id or "").strip()
-        with self._locked():
-            users = self._load()["users"]
-        for username, user in users.items():
-            for record in user.get("credentials") or []:
-                if secrets.compare_digest(str(record.get("credential_id") or ""), clean_id):
-                    result = copy.deepcopy(record)
-                    result["user_handle"] = str(user.get("user_handle") or "")
-                    return str(username), result
-        return None
+        return passkey_by_id(clean_id)
 
     def add(
         self,

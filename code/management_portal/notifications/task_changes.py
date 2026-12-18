@@ -22,7 +22,7 @@ def forward(hub, payload):
         return
     try:
         key = json.loads(identity)
-    except ValueError:
+    except (ValueError, RecursionError):
         return
     if isinstance(key, list) and len(key) == 2 and all(isinstance(v, str) and v for v in key):
         hub.publish("portal.task.changed.identity", {"kind": key[0], "task_id": key[1]})
@@ -42,7 +42,9 @@ def start_task_listener():
                     while not stop.is_set():
                         for hint in schema_payloads(conn, schema, timeout=0.5):
                             forward(hub, hint)
-            except psycopg.Error:
+            except (psycopg.Error, OSError, ValueError):
+                # The local subscription socket may disappear before the
+                # PostgreSQL listener can deliver an OperationalError.
                 logging.getLogger(__name__).warning("Task notification subscription interrupted", exc_info=True)
                 stop.wait(1)
 

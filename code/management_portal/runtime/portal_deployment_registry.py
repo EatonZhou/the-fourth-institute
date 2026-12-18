@@ -150,13 +150,16 @@ class PortalDeploymentRegistry:
         try:
             stat = self.path.stat()
             signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
-        except FileNotFoundError as exc:
+        except OSError as exc:
             snapshot = (None, previous[1], str(exc))
         else:
             if signature == previous[0]:
                 return previous
             try:
                 snapshot = (signature, self._read(), "")
+            except OSError as exc:
+                # Retry transient I/O failures even if the revision stays unchanged.
+                snapshot = (None, previous[1], str(exc))
             except Exception as exc:
                 snapshot = (signature, previous[1], str(exc))
         if self._snapshot is previous:

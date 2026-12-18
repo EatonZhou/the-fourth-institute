@@ -6,6 +6,7 @@ from urllib.parse import parse_qs
 from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources; from management_portal import permission_system; from management_portal.features.repo import workspace_ai as repo_workspace_ai, workspace_auto_commit as repo_workspace_auto_commit, workspace_descriptions as repo_workspace_descriptions, workspace_files as repo_workspace_files, workspace_operations as repo_workspace_operations, workspace_overview as repo_workspace_overview, workspace_statistics as repo_workspace_statistics, workspace_latex as repo_workspace_latex; from management_portal.resources.git import checkout as repo_workspace_checkout, git as repo_workspace_git, history as repo_workspace_history, network as repo_workspace_network
 from management_portal.web.http_routes import ROUTE_NOT_FOUND
 from management_portal.resources import get_resource_service
+from management_portal.resources.resource_views import _query_all
 
 
 
@@ -28,11 +29,16 @@ class RepoHttp:
         qs = parse_qs(parsed.query)
         actor = route_actor
         repo_ids = [value for raw in qs.get('repo_id') or [] for value in str(raw).split(',') if value]
+        service = self.resource_service()
         if not repo_ids:
-            repo_ids = [str(item.get('resource_id') or '') for item in self.resource_service().query(resource_types=['repo'], actor=actor, limit=5000).get('resources') or []]
-        elif actor:
-            visible_repo_ids = {str(item.get('resource_id') or '') for item in self.resource_service().query(resource_types=['repo'], actor=actor, limit=5000).get('resources') or []}
-            repo_ids = [repo_id for repo_id in repo_ids if repo_id in visible_repo_ids]
+            # The overview can only display its first bounded batch.
+            page = service.query(resource_types=['repo'], actor=actor,
+                                 limit=repo_workspace_overview.AUTOMATION_STATUS_LIMIT)
+            repo_ids = [row['resource_id'] for row in page['resources']]
+        else:
+            visible = _query_all(service, resource_types=['repo'], actor=actor)
+            allowed = {row['resource_id'] for row in visible['resources']}
+            repo_ids = [repo_id for repo_id in dict.fromkeys(repo_ids) if repo_id in allowed]
         return self.respond(request, 200, repo_workspace_overview.repo_automation_status(repo_ids))
 
     def workspace_get(self, request, parsed, route_actor, params):
@@ -43,9 +49,10 @@ class RepoHttp:
         qs = parse_qs(parsed.query)
         actor = route_actor
         try:
-            self.require_resource(repo_id, actor)
             if action == 'credentials':
                 self.require_write(repo_id, actor)
+            else:
+                self.require_resource(repo_id, actor)
             if not action:
                 result = repo_workspace_overview.repo_overview(repo_id)
             elif action in {'latex', 'latex-pdf'}:

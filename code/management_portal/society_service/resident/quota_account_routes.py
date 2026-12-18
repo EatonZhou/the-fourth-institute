@@ -3,6 +3,7 @@ from typing import Any, Callable, Iterable, Mapping
 from management_portal.execution.accounts.quota import MAX_SAMPLE_AGE_SECONDS, finite_number
 from ..domain_ports import execution_port
 from . import backend as resident_backend
+from .default_backend import awaits_account_choice
 
 
 def _execution_account_routes(
@@ -42,8 +43,14 @@ def _resident_quota_account_resolver(
         if not provider:
             return ""
         route_id = resident_backend.execution_account_route(record, binding)
+        # Keep exact matches, including an empty native route for API and
+        # service accounts. A missing required route is not a selector.
         if route_id or (provider, route_id) in account_routes:
             return str(account_routes.get((provider, route_id)) or "")
+        # Asking Execution to select a default would charge the Resident to
+        # an unrelated account and can close intake or initiate a migration.
+        if awaits_account_choice(record):
+            return ""
 
         configuration = record.get("backend_binding") or {}
         provider_profile = str(

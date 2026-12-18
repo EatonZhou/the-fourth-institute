@@ -30,6 +30,31 @@ def test_threshold_evidence(changes, expected):
     assert observer._observed_intake(account, time.time()) == expected
 
 
+def test_unassigned_resident_does_not_inherit_default_quota_or_migration(catalog, monkeypatch):
+    new, automatic, manual, rejected, assigned = populate(5, routes=[("codex", "")] * 4 + [("codex", "one")])
+    owner = resident_catalog.get_catalog()
+    store = owner.state_store
+    for rid, token in [(automatic, "quota:old"), (manual, "manual"), (rejected, "quota:rejected:old")]:
+        record = store.resident_record(rid)
+        record.update(intake_open=False, intake_transition_id=token)
+        store.put_resident_record(rid, record, commit_intake=True)
+    service = SimpleNamespace(accounts=lambda: {"accounts": [observation()]})
+    monkeypatch.setattr(observer.execution_port, "service", lambda: service)
+    wakes, rejections = [], []
+    monkeypatch.setattr(observer, "wake_execution_binding", wakes.append)
+    from management_portal.society_service.resident import quota_rejection
+    monkeypatch.setattr(quota_rejection, "wake_on_observation", lambda _, r: rejections.append(r["resident_id"]))
+
+    observer.reconcile_quota_intake()
+    assert owner.get(new)["intake_open"]
+    assert owner.get(automatic)["intake_open"]
+    assert wakes == [automatic]
+    assert owner.get(manual)["intake_open"] is False
+    assert owner.get(rejected)["intake_transition_id"] == "quota:rejected:old"
+    assert rejections == [rejected]
+    assert owner.get(assigned)["intake_open"] is False
+
+
 def test_observe_close_manual_takeover_and_recovery(catalog, monkeypatch):
     first, second, released, other = populate(4, routes=[("codex", "one")] * 3 + [("codex", "two")])
     accounts = [observation(), {**observation(), "account_id": "codex_two", "backend_route_id": "two",

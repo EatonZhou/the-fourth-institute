@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from tests.support.permission_test_support import Fact, permissions  # noqa: F401
 
 from management_portal.features.paper import detail as paper_detail, resources as paper_resources, state_store as paper_state_store, store as paper_store
 
@@ -63,6 +64,53 @@ def test_detail_loads_figures_only_when_requested(monkeypatch):
     result = paper_detail.get_paper_detail(paper["id"], sections="figures")
     assert result["figures"][0]["explanation_status"] == "running"
     assert observed == [paper["id"]]
+
+
+def test_record_removal_checks_current_contributor_on_actual_paper(permissions):
+    from management_portal.features.paper import notes, page_access
+
+    target = "paper_0123456789ab"
+    permissions.users("alice", category="intern")
+    permissions.place(Fact("project", "Lab"), Fact("paper", target, {"project": "Lab"}))
+    paper_state_store.append("notes", {"note_id": "note-example", "paper_id": target})
+    assert page_access.readable_papers("alice", [{"id": target}]) == [{"id": target}]
+    with pytest.raises(PermissionError):
+        notes.delete_note({"note_id": "note-example"}, "alice")
+    assert paper_state_store.get("notes", "note-example")["paper_id"] == target
+    permissions.grant("alice", target, "@contributor")
+    page_access.require_update("alice", target)
+    permissions.deny("alice", target, "@viewer")
+    assert page_access.readable_papers("alice", [{"id": target}]) == []
+
+
+def test_record_mutations_require_stored_paper_and_rollback_failed_note(monkeypatch, tmp_path):
+    from management_portal import permission_system
+    from management_portal.features.paper import notes, reviews, state_store
+
+    paper = "paper_0123456789ab"
+    other = "paper_000000000000"
+    grants = {other}
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda *args: grants)
+    for kind, rid, remove in (("note", "note-fixture", notes.delete_note),
+                              ("review", "review_0123456789ab", reviews.delete_review_from_page)):
+        key = kind + "_id"
+        state_store.append(kind + "s", {key: rid, "paper_id": paper})
+        for payload in ({key: rid}, {key: rid, "paper_id": other}):
+            with pytest.raises(PermissionError):
+                remove(payload, "alice")
+        grants.add(paper)
+        with pytest.raises(ValueError, match="another paper"):
+            remove({key: rid, "paper_id": other}, "alice")
+        assert state_store.get(kind + "s", rid)["paper_id"] == paper
+        grants.remove(paper)
+    grants.add(paper)
+    monkeypatch.setattr(notes, "_all_papers", lambda: pytest.fail("library scan"))
+    monkeypatch.setattr(notes, "_paper_by_id", lambda pid: {"id": pid})
+    monkeypatch.setattr(notes, "_paper_store_file", lambda *_: tmp_path / "notes")
+    (tmp_path / "notes").write_text("cannot make a directory")
+    with pytest.raises(OSError):
+        notes.create_note({"paper_id": paper, "body": "example"}, "alice")
+    assert [n["note_id"] for n in state_store.records("notes")] == ["note-fixture"]
 
 
 def test_delete_queries_only_target_reviews_and_preserves_other_paper(monkeypatch, isolated_portal_case):

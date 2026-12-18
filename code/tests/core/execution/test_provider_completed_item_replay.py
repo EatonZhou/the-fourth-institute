@@ -87,6 +87,47 @@ def test_claude_completion_only_emits_observed_assistant_text():
     assert [call.args[0]["method"] for call in turn.emit.await_args_list] == ["turn/completed"]
 
 
+def test_claude_failed_replay_keeps_items_and_does_not_block_other_turns():
+    import asyncio
+    import pytest
+    from unittest.mock import AsyncMock
+    from tests.support.claude_sdk_support import load_claude_module
+
+    module = load_claude_module("claude_code_daemon")
+
+    async def scenario():
+        daemon = module.ClaudeCodeDaemon()
+        item = {"method": "item/completed", "params": {"item": {
+            "type": "agentMessage", "id": "item", "text": "answer"}}}
+
+        async def run(params, emit):
+            await emit(item)
+            return {"turn_id": params["turn_id"]}
+
+        daemon._run_turn_once = run
+        original = {"session_key": "first", "turn_id": "turn"}
+        await daemon.run_turn(original, AsyncMock())
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow(event):
+            entered.set()
+            await release.wait()
+            raise ConnectionError("replay interrupted")
+
+        retry = asyncio.create_task(daemon.run_turn(original, slow))
+        await asyncio.wait_for(entered.wait(), 2)
+        other = await asyncio.wait_for(daemon.run_turn(dict(original, session_key="other"), AsyncMock()), 2)
+        assert other["turn_id"] == "turn"
+        release.set()
+        with pytest.raises(ConnectionError, match="replay interrupted"):
+            await retry
+        replacement = AsyncMock()
+        assert await daemon.run_turn(original, replacement) == {"turn_id": "turn"}
+        replacement.assert_awaited_once_with(item)
+
+    asyncio.run(scenario())
+
+
 def test_claude_attach_replays_model_items_even_when_previous_socket_accepted_them():
     import asyncio
     from unittest.mock import AsyncMock

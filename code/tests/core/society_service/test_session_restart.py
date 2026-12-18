@@ -139,6 +139,39 @@ def test_prepared_session_replacement_is_atomic_contracts(tmp_path, subtests, is
         assert store.provider_binding('resident:resident_source')['backend_session_id'] == 'thread_old'
 
 
+@pytest.mark.parametrize("missing_column", [False, True])
+def test_first_route_selection_keeps_the_unsubmitted_input(monkeypatch, missing_column):
+    from management_portal.society_service.resident import execution_work
+
+    active = execution_work.is_active
+    record, operations, saved = _restart_domain(monkeypatch)
+    if missing_column:
+        record.pop("backend_route_id")
+    else:
+        record["backend_route_id"] = ""
+    job = {"execution_id": "execution-" + "a" * 24, "user_message_id": "msg_router",
+           "activation_policy": "enqueue_and_trigger", "queue": []}
+    monkeypatch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(resident_backend, "execution_account",
+                        lambda *_args, **_kwargs: pytest.fail("no source account to select"))
+    monkeypatch.setattr(execution_work, "is_active", active)
+    monkeypatch.setattr(execution_work, "read", lambda _: dict(job))
+    monkeypatch.setattr(execution_work, "write", lambda *_args, **_kwargs: pytest.fail("must not replay the input"))
+    payload = {"operation": "switch_account", "target_provider": "codex", "target_account": "one", "context_strategy": "preserve",
+               "active_execution_policy": "wait", "idempotency_key": "assign-first-route"}
+    from management_portal.execution.accounts import backends
+    monkeypatch.setattr(backends, "may_use", lambda *_: (False, {}))
+    with pytest.raises(PermissionError, match="目标账号"):
+        resident_domain.restart_resident_session(record["resident_id"], "alice", payload)
+    assert not saved and not operations
+    monkeypatch.setattr(backends, "may_use", lambda *_: (True, {}))
+    result = resident_domain.restart_resident_session(record["resident_id"], "alice", payload)
+    assert result["status"] == "completed" and result["configuration_only"]
+    assert saved[-1]["backend_route_id"] == "one" and not operations
+    assert resident_domain.restart_resident_session(record["resident_id"], "alice", payload) == result
+    assert len(saved) == 1
+
+
 def test_account_selection_without_session_saves_only_configuration(monkeypatch, subtests, isolated_portal_case):
     """尚无会话时选择账号仅保存配置且保持幂等"""
     for provider, account, backend, model in [

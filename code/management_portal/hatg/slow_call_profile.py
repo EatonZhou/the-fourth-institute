@@ -92,8 +92,8 @@ def _finish(call, ended):
         line = "HATG slow instruction profile: " + json.dumps({
             "owner": owner, "instruction": instruction, "scope": scope, "seconds": round(seconds, 3),
             "samples": call["samples"], "interval": INTERVAL, "sampled_after": SAMPLE_AFTER,
-            "frames": call["inclusive"].most_common(16),
-            "innermost": call["innermost"].most_common(6),
+            "frames": call["inclusive"].most_common(16) if call["samples"] else [],
+            "innermost": call["innermost"].most_common(6) if call["samples"] else [],
         }, ensure_ascii=False, separators=(",", ":"))
         try:
             print(line, file=sys.stderr, flush=True)
@@ -128,6 +128,8 @@ def _sample():
                 if key in _detail_after:
                     continue
                 _detail_after[key] = float("inf")
+                call["inclusive"] = collections.Counter()
+                call["innermost"] = collections.Counter()
                 call["selected"] = True
             due.append(call)
         if due:
@@ -150,7 +152,6 @@ def track(owner: str, instruction: str, *, scope: str = "handler") -> Iterator[N
     call = {
         "key": (owner, instruction, scope), "selected": False,
         "thread_id": threading.get_ident(), "started": time.monotonic(), "samples": 0,
-        "inclusive": collections.Counter(), "innermost": collections.Counter(),
     }
     _events.put((call, None))
     try:

@@ -50,14 +50,14 @@ class Engine:
         # A rolled-back revision can later be committed with different entries.
         # The transaction reads its own grants without publishing them to readers.
         if self.store.database._current_connection() is not None:
-            return Grants(self.store.entries_for(list(path)), self.a_path)
+            return Grants(self.store.entries_for(list(path)))
         cache = self._cache
         slot = hash(principal) % max(1, self._cache_size)
         key = (version, principal, path)
         cached = cache.get(slot)
         if cached is not None and cached[0] == key:
             return cached[1]
-        grants = Grants(self.store.entries_for(list(path)), self.a_path)
+        grants = Grants(self.store.entries_for(list(path)))
         if self._cache_size:
             cache[slot] = (key, grants)
         return grants
@@ -91,13 +91,15 @@ class Engine:
 
     # -- questions -------------------------------------------------------------------
 
-    def decide(self, principal: str, requests: Sequence[tuple[str, str]], *, snapshot: Snapshot | None = None) -> list[Decision]:
+    def decide(self, principal: str, requests: Sequence[tuple[str, str]], *,
+               snapshot: Snapshot | None = None, deny_only: frozenset[int] = frozenset()) -> list[Decision]:
         """One decision per ``(action, resource)`` for the principal."""
         if not requests:
             return []
         _path, grants, paths = self.grants(principal, [resource for _action, resource in requests], snapshot=snapshot)
         now = self.clock()
-        return [grants.decide(self.a_path(action), paths[resource], now) for action, resource in requests]
+        return [grants.decide(self.a_path(action), paths[resource], now, deny_only=index in deny_only)
+                for index, (action, resource) in enumerate(requests)]
 
     def coverage(self, principal: str, action: str) -> Coverage:
         _path, grants, _paths = self.grants(principal)

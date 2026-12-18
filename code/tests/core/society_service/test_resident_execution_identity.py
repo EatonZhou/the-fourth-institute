@@ -148,6 +148,25 @@ def test_invalid_preparation_rolls_back_execution_and_inputs(resident_record):
     assert execution_inputs.latest(store, resident_record["resident_id"], "msg_primary") is None
 
 
+@pytest.mark.parametrize("role", ["router", "steward"])
+def test_missing_operating_account_keeps_one_preparation(resident_record, monkeypatch, role):
+    from management_portal.society_service.resident import backend, execution_domain as domain
+    from management_portal.society_service.family.availability import availability_reason
+
+    job = preparation()
+    work.write(resident_record, job)
+    record = {**resident_record, "backend_route_id": "", "intake_open": True, "family": {"role": role}}
+    monkeypatch.setattr(backend, "session_record", lambda _: {})
+    assert availability_reason(record, operating_role=True)[0] == "account_unconfigured"
+    for _ in range(2):
+        assert domain._prepare_resident_continuation(record) is None
+    current = work.read(record)
+    assert current["execution_id"] == job["execution_id"]
+    assert current["user_message_id"] == job["user_message_id"]
+    assert work.can_preserve_for_session_restart(current)
+    assert get_agent_data_store().execution(job["execution_id"])["status"] == "preparing"
+
+
 def test_unconfigured_preparation_ends_while_temporarily_unavailable_account_can_retry(resident_record, monkeypatch):
     from management_portal.society_service.resident import execution_domain as domain
     from management_portal.society_service.resident.default_backend import AccountChoiceRequired

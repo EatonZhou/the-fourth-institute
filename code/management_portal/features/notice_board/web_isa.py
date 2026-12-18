@@ -53,18 +53,7 @@ def list_mention_users(inv: Invocation) -> dict[str, Any]:
 
 
 def list_posts(inv: Invocation) -> dict[str, Any]:
-    result = _board().list_posts(inv.caller)
-    posts = list(result.get("posts") or [])
-    category = inv.argument("category")
-    if category:
-        posts = [post for post in posts if post.get("category") == category]
-    return {
-        **result,
-        "posts": posts,
-        "post_count": len(posts),
-        "featured_count": sum(1 for post in posts if post.get("featured")),
-        "unread_count": sum(1 for post in posts if post.get("unread")),
-    }
+    return _board().list_posts(inv.caller, category=inv.argument("category"))
 
 
 def get_post(inv: Invocation) -> dict[str, Any]:
@@ -111,13 +100,8 @@ def delete_post(inv: Invocation) -> dict[str, Any]:
 
 def create_reply(inv: Invocation) -> dict[str, Any]:
     with _version_conflict(inv):
-        result = _board().add_reply(inv.caller, inv.argument("post_id"), inv.argument("content"),
-                                    expected_revision=_expected(inv))
-    post = result.get("post") or {}
-    return {
-        "reply": result.get("reply") or {},
-        "notification_revision": int(post.get("notification_revision") or result.get("notification_revision") or 0),
-    }
+        return _board().add_reply(inv.caller, inv.argument("post_id"), inv.argument("content"),
+                                  expected_revision=_expected(inv), include_post=False)
 
 
 def delete_reply(inv: Invocation) -> dict[str, Any]:

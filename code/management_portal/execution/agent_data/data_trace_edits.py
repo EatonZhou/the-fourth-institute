@@ -5,9 +5,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from .data_executions import refresh_final_reply
-from .data_segments import insert_segment, read_segment
+from management_common.location_records import located_record
+from .data_segments import insert_segment
 from .record_values import json_document, stable_segment_id, utc_now
-from .data_traces import agent_trace, append_locked_sequence_ids, ensure_agent_row, insert_trace_member, lock_sequence, locked_trace, place_operation, remove_trace_member, touch_sequence
+from .data_traces import agent_trace, append_locked_segments, ensure_agent_row, insert_trace_member, lock_sequence, locked_trace, place_operation, remove_trace_member, touch_sequence
 from .operations import next_position, put_operation
 from ..chat import position_index as chat_position_index
 
@@ -38,17 +39,20 @@ class TraceEdits:
             sequence_id = agent["trace_sequence_id"]
             if not lock_sequence(c, sequence_id):
                 raise KeyError(sequence_id)
+            added = append_locked_segments(c, sequence_id, requested, actor_ref)
+            messages = [sid for sid, execution in added.items() if execution is not None]
+            if not messages:
+                return
             # A UI snapshot can arrive before the completed provider event.
             # Replace that projection position, never append the text twice.
             notices = c.execute("""
-                SELECT p.operation_id,p.ordinal,s.segment_id FROM segments s
-                CROSS JOIN LATERAL (SELECT operation_id FROM agent_artifacts
+                SELECT p.operation_id,p.ordinal,s.segment_id,n.execution_id FROM segments s
+                CROSS JOIN LATERAL (SELECT operation_id,execution_id FROM agent_artifacts
                     WHERE kind='notice' AND metadata#>>'{message,message_id}'=s.metadata_json#>>'{message,message_id}'
                     OFFSET 0) n
                 JOIN operation_positions p ON p.operation_id=n.operation_id
                 WHERE s.segment_id=ANY(%s) AND p.sequence_key=(SELECT sequence_key_of(%s)) AND p.source_kind='notice'
-                """, (requested, sequence_id)).fetchall()
-            append_locked_sequence_ids(c, sequence_id, requested, actor_ref)
+                """, (messages, sequence_id)).fetchall()
             for notice in notices:
                 c.execute("""UPDATE segments s SET chat_display=n.chat_display FROM agent_artifacts n
                     WHERE s.segment_id=%s AND n.operation_id=%s
@@ -58,14 +62,10 @@ class TraceEdits:
                 c.execute("UPDATE sequence_segments SET ordinal=%s WHERE sequence_id=%s AND segment_id=%s", (notice["ordinal"],sequence_id,notice["segment_id"]))
             if notices:
                 chat_position_index.refresh_sequence(c, sequence_id)
-            if requested:
-                executions = c.execute(
-                    "SELECT DISTINCT execution_id FROM segments WHERE segment_id=ANY(%s) "
-                    "AND execution_id<>'' ORDER BY execution_id",
-                    (requested,),
-                ).fetchall()
-                for row in executions:
-                    refresh_final_reply(c, str(row["execution_id"]))
+            executions = {added[sid] for sid in messages if added[sid]}
+            executions.update(row["execution_id"] for row in notices if row["execution_id"])
+            for execution_id in sorted(executions):
+                refresh_final_reply(c, execution_id)
         self.database.write(write)
 
     def transform_agent_segments(
@@ -103,8 +103,11 @@ class TraceEdits:
                 raise ValueError("Transformation sources are outside the current trace")
             if len(members) != len(sources):
                 raise ValueError("Transformation must consume all its current sources")
-            first = read_segment(connection, members[0]["segment_id"])
-            facts = {**first["metadata"], **dict(metadata or {})}
+            first = connection.execute(
+                "SELECT metadata_json, created_by_actor_ref, execution_id FROM segments WHERE segment_id=%s",
+                (members[0]["segment_id"],),
+            ).fetchone()
+            facts = {**located_record(first["metadata_json"]), **dict(metadata or {})}
             # Message identity is attached to the occurrence, not its old text.
             at = str(created_at or utc_now())
             insert_segment(
