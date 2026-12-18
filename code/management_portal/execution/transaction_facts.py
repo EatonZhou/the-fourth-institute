@@ -75,6 +75,13 @@ class InputFacts:
     def has_message(self, resident_id, mid):
         return bool(self._read_message(resident_id, mid, include_sources=True))
 
+    def segment(self, segment_id: str):
+        """Read the immutable input segment on the caller's transaction, without an execution RPC."""
+        from .agent_data.data_segments import read_segment
+        from .execution_lifecycle import _agent_transaction
+        with _agent_transaction(self.connection) as agent:
+            return read_segment(agent, segment_id)
+
     def _read_message(self, resident_id, mid, *, include_sources=False):
         row = self.chat.admission_member_in(self.connection, resident_id, mid, include_sources=include_sources)
         if row is None or not (row["behind"] or row["segment_id"] or row["possible_source"]):

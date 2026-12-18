@@ -519,10 +519,13 @@ def test_persisted_family_relay_chain_reaches_exact_original_user(active, depth,
     assert active.calls[0]["bound_input_message_id"] == MESSAGE
 
 
-def test_execution_initiator_requires_a_live_unchanged_verified_family_copy(active):
+def test_execution_initiator_requires_a_live_unchanged_verified_family_copy(active, monkeypatch):
     """A relay chain authenticates its original user only for the delivered execution."""
     facade, source = family_chain(active, depth=3)
     active.repository.set_input_state(facade, source, "queued")
+    # The standalone resource worker has neither a cached conversation nor an execution port.
+    monkeypatch.setattr(resident_conversation_stream, "_REPOSITORIES", {})
+    monkeypatch.setattr(resident_conversation_stream, "execution_port", None)
     assert work_origin.execution_initiator(active.resident, EXECUTION) == "lender"
     assert work_origin.execution_initiator(active.resident, "stale-execution") == ""
     copy = active.job["input_message"]

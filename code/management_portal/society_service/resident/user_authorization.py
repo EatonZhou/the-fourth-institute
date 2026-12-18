@@ -153,16 +153,25 @@ def verified_relay_user(caller: str, execution_id: str, job: Mapping, message: M
     sender = message["origin"]["sender"]
     if sender["kind"] != "user" or sender["id"] != message.get("author_id"):
         return ""
-    repository = resident_conversation_stream.get_repository()
+    store = get_lineage_data_store()
     try:
-        with get_lineage_data_store().database.transaction() as connection:
+        with store.database.transaction() as connection:
+            # ResourceService does not host ExecutionService. Keep relay references,
+            # original segments and cancellation checks on the same transaction.
+            repository = resident_conversation_stream.ResidentConversationRepository(
+                store, transaction_facts.InputFacts(connection),
+            )
             source, mid, original, actor = _resolve_source(
                 connection, repository, caller, execution_id, job, bound,
             )
             if (source, mid) == (caller, bound) or original.get("content_parts") != message.get("content_parts"):
                 return ""
             issuer, _ = _source_proof(original, mid, actor=actor)
-            if issuer != sender["id"] or repository.input_state(source, mid).get("state") == "cancelled":
+            state = connection.execute(
+                "SELECT state FROM conversation_input_states WHERE resident_id=%s AND message_id=%s",
+                (source, mid),
+            ).fetchone()
+            if issuer != sender["id"] or not state or state["state"] == "cancelled":
                 return ""
             return issuer
     except (PermissionError, KeyError, ValueError):
