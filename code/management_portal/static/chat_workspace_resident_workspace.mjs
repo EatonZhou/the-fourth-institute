@@ -314,6 +314,9 @@ export default (() => {
         return {
           ...residentChatChrome(options),
           draftNamespace: "resident-session",
+          // The no-target sentinel distinguishes an empty view from a real
+          // conversation. It must never restore or persist a shared draft.
+          transientDraftScope: residentSessionScope(),
           historyScope: () => this.inputHistoryScope(),
           composerInputHeight: Number(options.composerInputHeight || 72),
           composerMinHeight: Number(options.composerMinHeight || 66),

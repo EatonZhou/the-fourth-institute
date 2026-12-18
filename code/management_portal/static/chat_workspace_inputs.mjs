@@ -370,6 +370,7 @@ export default (() => {
         return String(value || "anonymous").trim() || "anonymous";
       };
       const storageKey = scope => {
+        if (scope && scope === options.transientScope) return "";
         if (typeof options.storageKey === "function") return String(options.storageKey(scope, owner()) || "");
         return ["portal.chatDraft.v1", owner(), namespace, String(scope || "default")]
           .map(part => encodeURIComponent(part))

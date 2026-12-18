@@ -231,7 +231,13 @@ async function residentChat() {
     w.PortalResidentService.inputHistory = async () => ({entries: []});
     w.PortalAPI = {get: async () => ({config: {}, restart: null})};
     w.PortalInstructionClient = {execute: async () => ({entries: [], items: []})};
-    const panel = chat.panelPackage.create({root, id: 'quotePanel', autoLoad: false,
+    const owner = 'empty-lineage-test';
+    const drafts = chat.createDraftStore({owner, namespace: 'resident-session'});
+    const unbound = chat.residentSessionScope({});
+    const oldReference = {id: 'orphan', kind: 'file', name: 'background.tex L18', path: 'background.tex',
+      reference_text: 'Previous selection', preview_selection: {line: 18}};
+    drafts.write(unbound, {text: 'Orphaned draft', attachments: [oldReference]});
+    const panel = chat.panelPackage.create({root, id: 'quotePanel', autoLoad: false, draftOwner: owner,
       target: {resident_id: 'resident_111111111111', lineage_id: 'lineage_111111111111'},
       onError: error => failures.push(error.message)});
     const snapshot = {messages: [
@@ -327,6 +333,22 @@ async function residentChat() {
       await settle();
       assert.equal(panel.workspace.draftText(), 'Earlier personal input', 'Up loads the newly selected Resident history from an empty draft');
       assert.deepEqual(historyCalls, [nextTarget.resident_id]);
+
+      panel.workspace.setAttachments([{...oldReference, id: 'mine', name: 'my.tex L4', path: 'my.tex'}]);
+      const beforeLeaving = panel.workspace.draftText();
+      await panel.closeSurface();
+      panel.showEmpty();
+      assert.equal(panel.workspace.target().resident_id, '');
+      assert.deepEqual([...panel.workspace.attachments()], [], 'no file references in an empty Lineage');
+      assert.equal(panel.workspace.draftText(), '');
+      assert.ok(!root.textContent.includes('background.tex'));
+      panel.workspace.setDraftText('late change without a target');
+      panel.workspace.saveDraft({immediate: true});
+      assert.equal(drafts.read(unbound).text, 'Orphaned draft', 'leave older local data untouched');
+      panel.workspace.setTarget(nextTarget);
+      panel.workspace.setComposer({can_send: true, queue: {items: []}});
+      assert.equal(panel.workspace.draftText(), beforeLeaving);
+      assert.deepEqual([...panel.workspace.attachments()].map(item => item.id), ['mine']);
     } finally { panel.destroy(); w.removeEventListener('error', onError); }
   } finally {
     observers.forEach(observer => observer.disconnect());

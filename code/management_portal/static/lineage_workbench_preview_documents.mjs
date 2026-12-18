@@ -264,16 +264,21 @@ export default (() => {
       });
       previewState.previewTabsController.render();
       previewState.previewSelectionController?.destroy?.();
+      const selectionWorkspace = () => {
+        const workspace = currentAgentChatWorkspace();
+        if (!workspace?.target()?.resident_id || workspace.isLoading() || workspace.state.composer?.can_edit === false) return null;
+        return workspace;
+      };
       previewState.previewSelectionController = previewRuntime.createPreviewSelectionController({
         root: "#previewBox",
         toolbar: "#previewSelectionToolbar",
         payload: () => activePreviewPayload(),
         path: payload => String(payload?.path || $id("previewPath")?.textContent || "").trim(),
         title: payload => previewTitleForPayload(payload || {}) || window.PortalI18n.t("预览"),
-        chatWorkspace: () => currentAgentChatWorkspace(),
+        chatWorkspace: selectionWorkspace,
         selection: () => previewState.previewCodeEditor?.selection?.() || null,
         clearSelection: () => previewState.previewCodeEditor?.clearSelection?.(),
-        disabled: payload => !payload,
+        disabled: payload => !payload || !selectionWorkspace(),
         label: window.PortalI18n.t("添加到当前聊天"),
         ariaLabel: window.PortalI18n.t("把选中的文件内容添加到当前 Chat Workspace"),
         onAdd: (_selection, attachment) => window.PortalUI?.toast?.(

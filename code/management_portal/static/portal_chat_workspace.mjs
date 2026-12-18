@@ -730,6 +730,7 @@ export default (function () {
     const drafts = PortalChatWorkspaceComposerDrafts.createComposerDrafts({
       store: options.draftStore || createDraftStore({
         namespace: String(options.draftNamespace || id), owner: options.draftOwner || "anonymous",
+        transientScope: options.transientDraftScope,
         delay: options.draftSaveDelay || 180,
       }),
       normalizeWorkspaceDraft, workspaceDraftHasContent,
