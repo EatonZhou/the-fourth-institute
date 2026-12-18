@@ -96,7 +96,10 @@ def test_notice_mention_read_cursor_and_failed_delivery_are_independent(tmp_path
     monkeypatch.setattr(notice_board_backend, "publish_projection_change", reject)
     with pytest.raises(RuntimeError, match="offline delivery failure"):
         board.create_post("alice", "Persisted despite notification failure", "@bob")
-    assert any(item["title"] == "Persisted despite notification failure" for item in board._load_record()["posts"])
+    posts = notice_board_backend.NoticeBoardBackend().list_posts("bob")["posts"]
+    assert any(item["title"] == "Persisted despite notification failure" for item in posts)
+
+
 def test_notice_backend_has_no_eight_image_post_limit(tmp_path, monkeypatch):
     """公告帖子可引用 9 张以上图片，内容原样保存"""
     monkeypatch.setattr(notice_board_backend, "publish_projection_change", lambda *args, **kwargs: None)
