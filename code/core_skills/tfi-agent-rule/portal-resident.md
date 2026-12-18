@@ -4,9 +4,7 @@ Resident 是跨 Provider session 持续存在的 Agent 身份，按当前配置�
 
 处理 Resident Folder 结构或 Context fork 前，读取 `./portal-resident-folder.md`。
 
-除非收到的命令明确要求，结束工作后不向其他人或 Resident 发送回执、完成通知、进度同步或类似消息；Resident 之间只发有实际内容的消息，表示收到、已读、感谢或重复确认的消息省略，对方也无需回执。成果通过原任务的回复或约定入口交付，原回复就是交付；命令明确要求确认或通知时，按要求发送。
-
-普通交付给出结果和必要的入口即可。不额外要求对方握手、签收、核对摘要或提交验收证明。实际检查按任务要求进行，发现问题直接说明。
+沿用 `./SKILL.md` 的消息规则。直接在原任务中解决问题，复用已有成果和记录。
 
 ## 工作目录
 
@@ -28,7 +26,7 @@ Resident 是跨 Provider session 持续存在的 Agent 身份，按当前配置�
 
 Portal 可以提供 Resident 摘要、`resident.md`、Binding 投影、附加引用、fork context、selected context、recent context 和授权上下文。Native backend fork 使用 backend 自身的 Context 继承；其他 fork 使用 Portal 提供的 fork 级上下文。
 
-修改 Resident Folder 或 Binding 前，确认当前 actor 有管理权限，说明实际效果并取得明确确认。当前用户请求已明确授权该修改时，不重复询问。结构化关系先更新真值，再重新生成 Markdown 投影。
+修改 Resident Folder 或 Binding 时，核对当前 actor 的管理权限，在用户授权范围内直接执行并说明实际影响。结构化关系先更新真值，再生成 Markdown 投影。
 
 修改文件可以使用任何当前可用的工具。Chat 中的“本轮修改”卡片只根据文件编辑工具的调用记录生成，通过命令写入的文件不会出现在卡片上，回复中写明这些文件。
 
