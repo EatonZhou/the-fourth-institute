@@ -33,12 +33,21 @@ _ACCESS = {
 }
 _NAME = {"type": _TEXT_TYPES, "description": "设备名称；文本转换并去首尾空白后必须非空。",
          "pattern": r"\S", "not": {"enum": [None, False, 0, [], {}]}}
+_USE_SCOPE = {
+    "type": "object", "additionalProperties": False, "required": ["mode"],
+    "description": "使用范围。all 沿用方案，personal 仅本人和个人 Agent，selected 额外授权指定用户或 Resident。受限设备要求当前任务由获准用户发起。",
+    "properties": {
+        "mode": {"type": "string", "enum": ["all", "personal", "selected"]},
+        "principals": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    },
+}
 REGISTER_CONTRACT = {
     "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
     "description": "登记设备及 GPU server 的完整库存；拓扑唯一性和连接约束由设备领域在事务中检查。",
     "required": ["name"], "additionalProperties": False,
     "properties": {
         "name": _NAME,
+        "use_scope": _USE_SCOPE,
         "device_kind": {"type": _TEXT_TYPES, "description": "设备种类，默认 device；不能单独登记 gpu。",
                         "pattern": r"^\s*(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)*)?\s*$",
                         "not": {"type": "string", "pattern": r"^\s*gpu\s*$"}},
@@ -73,9 +82,9 @@ REGISTER_CONTRACT = {
 }
 UPDATE_CONTRACT = {
     "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
-    "description": "更新名称或 SSH 参数；保留设备领域的拓扑、路径和事务检查。",
+    "description": "更新名称、SSH 参数或使用范围。使用范围由设备管理员设置，子设备继承父设备范围。",
     "minProperties": 1, "additionalProperties": False,
-    "properties": {"name": _NAME, "access_methods": _ACCESS},
+    "properties": {"name": _NAME, "access_methods": _ACCESS, "use_scope": _USE_SCOPE},
 }
 
 
@@ -99,9 +108,9 @@ def install_mutation_provider(service: "ResourceService") -> None:
         actor: str = "",
         automatic: bool = False,
     ) -> dict[str, Any]:
-        del actor, automatic
+        del automatic
         record = device_identity_backend.register_device(
-            payload,
+            payload, actor=actor,
         )
         return canonical_record(str(record.get("device_id") or ""), record)
 
@@ -110,7 +119,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
         *,
         actor: str = "",
     ) -> dict[str, Any]:
-        del actor
+        device_identity_backend.require_device_scope(actor, resource_id, manage=True)
         result = device_identity_backend.unregister_device(
             resource_id,
         )
@@ -122,8 +131,8 @@ def install_mutation_provider(service: "ResourceService") -> None:
         update_contract=UPDATE_CONTRACT,
         register=register,
         unregister=unregister,
-        update=lambda resource_id, payload, **context: canonical_record(
-            resource_id, device_identity_backend.update_device(resource_id, payload)),
+        update=lambda resource_id, payload, *, actor, **context: canonical_record(
+            resource_id, device_identity_backend.update_device(resource_id, payload, actor=actor)),
     )
 
 
@@ -133,6 +142,7 @@ def check_device_ssh(service, resource_id, *, actor, timeout_seconds=15):
     from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="CheckDeviceSsh")
+    device_identity_backend.require_device_scope(actor, resource_id)
     report = device_identity_backend.test_ssh_connection(resource_id, timeout_seconds=timeout_seconds)
     # The SSH domain report carries diagnostics; the public instruction has the
     # existing ok/error contract, independent of the device implementation.
@@ -146,6 +156,7 @@ def update_device_ssh_credential(service, resource_id, password, *, actor):
     from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="UpdateDeviceSshCredential")
+    device_identity_backend.require_device_scope(actor, resource_id, manage=True)
     access = device_identity_backend.effective_ssh_access(resource_id)
     via_resource_id = str(access["via_resource_id"])
     result = device_identity_backend.save_device_ssh_password(via_resource_id, password)
@@ -157,6 +168,7 @@ def delete_device_ssh_credential(service, resource_id, *, actor):
     from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="DeleteDeviceSshCredential")
+    device_identity_backend.require_device_scope(actor, resource_id, manage=True)
     access = device_identity_backend.effective_ssh_access(resource_id)
     via_resource_id = str(access["via_resource_id"])
     result = device_identity_backend.delete_device_ssh_password(via_resource_id)
@@ -164,19 +176,23 @@ def delete_device_ssh_credential(service, resource_id, *, actor):
             "credential_saved": bool(result["credential_saved"]), "deleted": bool(result["deleted"])}
 
 
-def authorize_ssh_host(host, hostname="", *, actor):
+def authorize_ssh_host(host, hostname="", *, actor, port=None):
     """Whether ``actor`` may ssh to ``host``: the "使用设备" of every registered device it names.
 
     A device names a target by its SSH alias or the host name that alias
     resolves to; a target no device names is not Portal's to judge.
     """
-    from management_portal.resources import device_identity_backend; from management_portal import permission_system
+    from management_portal.resources import device_identity_backend
     names = {str(item).strip().lower() for item in (host, hostname) if isinstance(item, str) and item.strip()}
     if not names:
         raise ValueError("Provide the ssh target host")
-    matched = device_identity_backend.devices_for_ssh_names(names)
+    matched = device_identity_backend.devices_for_ssh_names(names, port)
     for device_id in matched:
-        if not permission_system.allows(actor, "RunDeviceCommand", {"resource_id": device_id}):
+        if not device_identity_backend.allows_device_ssh(actor, device_id):
+            return {"allowed": False, "device_id": device_id}
+        try:
+            device_identity_backend.require_device_scope(actor, device_id)
+        except PermissionError:
             return {"allowed": False, "device_id": device_id}
     return {"allowed": True, "device_id": matched[0] if matched else ""}
 
@@ -185,4 +201,5 @@ def run_device_command(service, resource_id, command, *, actor):
     from management_portal.resources import device_identity_backend
     resource_id = service._named_operation_target(resource_id, {"device"}, actor=actor,
                                                    instruction="RunDeviceCommand")
+    device_identity_backend.require_device_scope(actor, resource_id)
     return device_identity_backend.run_device_ssh(resource_id, command)

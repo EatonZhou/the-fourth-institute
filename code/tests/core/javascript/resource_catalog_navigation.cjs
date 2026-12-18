@@ -16,7 +16,7 @@ const record = id => ({resource_id: id, resource_type: 'skill', title: id});
 async function check(name) {
   const withList = name.startsWith('list-');
   const queryActions = name.startsWith('query-actions-');
-  const category = queryActions ? name.slice('query-actions-'.length) : 'skill';
+  const category = name === "device-scope" ? "device" : queryActions ? name.slice('query-actions-'.length) : 'skill';
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'management_portal/web/templates/resource_catalog.html'), 'utf8'),
     {url: 'http://fixture/resource/' + category + (withList ? '?item=' + A : ''), runScripts: 'outside-only'});
   const w = dom.window, pending = new Map(), opened = [], toasts = [];
@@ -78,12 +78,75 @@ async function check(name) {
       : () => ({acceptCurrent() {}, replace() {}, open() {}, close() {}}),
     createFrameHost: host, createLocalHost: host,
   };
+  let localHost;
+  const writes = [];
+  if (category === 'device') {
+    w.PortalResourceDetail.createLocalHost = options => {
+      localHost = options;
+      return {markChanged() {}, snapshot: () => ({status: 'empty'})};
+    };
+    w.PortalUIPrimitives.randomUUID = () => "test";
+    w.PortalUI.runMutation = async options => { const result = await options.run(); await options.onSuccess?.(result); };
+    w.PortalInstructionClient.execute = async (action, args) => { writes.push([action, args]); return {}; };
+    w.PortalResourceRegistrationService = {register: async fields => {
+      writes.push(['register', fields]); return {resource_id: 'device_111111111111'};
+    }};
+  }
   const navigate = id => {
     w.history.replaceState({}, '', '/resource/skill' + (id ? '?item=' + id : ''));
     w.dispatchEvent(new w.PopStateEvent('popstate'));
   };
   try {
     w.eval(fs.readFileSync(path.join(root, 'management_portal/static/resource_catalog.js'), 'utf8'));
+    if (category === 'device') {
+      const id = "device_111111111111";
+      const doc = w.document;
+      const register = doc.getElementById("deviceRegisterForm");
+      const choose = (form, mode) => {
+        const field = form.elements.scope_mode;
+        field.value = mode;
+        field.dispatchEvent(new w.Event("change", {bubbles: true}));
+      };
+      assert.equal(register.elements.scope_mode.value, "all");
+      choose(register, "personal");
+      register.elements.namedItem("name").value = "lab";
+      register.dispatchEvent(new w.Event("submit", {cancelable: true, bubbles: true}));
+      await tick();
+      assert.equal(writes[0][1].use_scope.mode, "personal");
+      const resource = {resource_id: id, name: "lab", device_kind: "device", scope_owner: "alice",
+                        use_scope: {mode: "personal"}};
+      w.PortalInstructionClient.execute = async (action, args) => {
+        if (action === "ResolveResource") {
+          assert.equal(args.address, id);
+          return {resource, target: {device_id: id, in_use_scope: true, can_manage_scope: true}};
+        }
+        writes.push([action, args]);
+        resource.use_scope = args.changes.use_scope;
+        return resource;
+      };
+      localHost.onLoading({resourceId: id, payload: resource});
+      const present = allowed => localHost.present({record: resource, resolution: {record: resource,
+        in_use_scope: allowed, can_manage_scope: allowed, access_methods: {ssh: {host: "lab"}}}});
+      present(true);
+      const edit = doc.querySelector("[data-device-scope]");
+      assert.equal(edit.elements.scope_mode.value, "personal");
+      choose(edit, "selected");
+      assert.ok(edit.elements.scope_members.required);
+      assert.ok(!edit.elements.scope_members.closest("label").hidden);
+      edit.elements.scope_members.value = "bob，resident_111111111111\nbob";
+      edit.dispatchEvent(new w.Event("submit", {cancelable: true, bubbles: true}));
+      await tick();
+      assert.deepEqual(JSON.parse(JSON.stringify(writes.at(-1))), ["UpdateResource", {
+        resource_id: id, changes: {use_scope: {mode: "selected", principals: ["bob", "resident_111111111111"]}},
+      }]);
+      const refreshed = doc.querySelector("[data-device-scope]");
+      assert.notEqual(refreshed, edit);
+      assert.equal(refreshed.elements.scope_mode.value, "selected");
+      assert.equal(refreshed.elements.scope_members.value, "bob\nresident_111111111111");
+      present(false);
+      assert.equal(doc.querySelector("[data-device-scope], [data-device-ssh-test], [data-device-terminal-open]"), null);
+      return;
+    }
     if (queryActions) {
       const doc = w.document, field = doc.getElementById('resourceQuery');
       const select = () => {

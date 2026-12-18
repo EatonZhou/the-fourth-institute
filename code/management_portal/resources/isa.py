@@ -418,7 +418,7 @@ def delete_device_ssh_credential(inv: Invocation) -> dict[str, Any]:
 
 def authorize_ssh_host(inv: Invocation) -> dict[str, Any]:
     from .providers.device import authorize_ssh_host as authorize
-    return authorize(inv.argument("host"), inv.argument("hostname") or "", actor=inv.caller)
+    return authorize(inv.argument("host"), inv.argument("hostname") or "", actor=inv.caller, port=inv.argument("port"))
 
 
 def run_device_command(inv: Invocation) -> dict[str, Any]:

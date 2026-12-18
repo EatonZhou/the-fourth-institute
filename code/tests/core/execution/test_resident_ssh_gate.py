@@ -7,10 +7,10 @@
 """
 from __future__ import annotations
 
-import json
+import runpy
 import os
 import subprocess
-import time
+import pytest
 from pathlib import Path
 
 from management_portal.execution.resident import shell_environment as shell
@@ -24,7 +24,7 @@ def _fake_ssh(tmp_path: Path) -> Path:
     directory = tmp_path / "bin"
     directory.mkdir(exist_ok=True)
     fake = directory / "ssh"
-    fake.write_text("#!/bin/sh\nif [ \"$1\" = -G ]; then echo \"host $2\"; echo 'hostname 10.0.0.5'; exit 0; fi\n"
+    fake.write_text("#!/bin/sh\nif [ \"$1\" = -G ]; then echo \"host $2\"; echo 'hostname 10.0.0.5'; echo 'port 23173'; exit 0; fi\n"
                     "echo \"real $*\"\n")
     fake.chmod(0o755)
     return directory
@@ -54,16 +54,25 @@ def test_human_shell_runs_the_real_ssh_unchanged(tmp_path):
     assert result.returncode == 0 and result.stdout == "real gpu-a hostname\n"
 
 
-def test_a_cached_refusal_stops_the_connection(tmp_path):
-    """本次执行内缓存的拒绝结果直接拦下连接，打印一行原因，退出码 255"""
-    cache = tmp_path / "run" / "portal-ssh-gate" / f"{RESIDENT}.json"
-    cache.parent.mkdir(parents=True)
-    cache.write_text(json.dumps({"scope": "exec-1", "gpu-a\n10.0.0.5": {
-        "allowed": False, "device_id": "device_0123456789ab", "at": time.time()}}))
-    refused = _run(tmp_path, "gpu-a", "hostname", resident=RESIDENT, execution="exec-1")
-    assert refused.returncode == 255 and "device_0123456789ab" in refused.stderr and refused.stdout == ""
-    # A cached permit lets the same target through without asking Portal again.
-    cache.write_text(json.dumps({"scope": "exec-1", "gpu-a\n10.0.0.5": {
-        "allowed": True, "device_id": "device_0123456789ab", "at": time.time()}}))
-    allowed = _run(tmp_path, "gpu-a", "hostname", resident=RESIDENT, execution="exec-1")
-    assert allowed.returncode == 0 and allowed.stdout == "real gpu-a hostname\n"
+def test_connection_uses_current_permission_and_target_port(tmp_path, monkeypatch):
+    gate = runpy.run_path(str(GATE))["main"]
+    monkeypatch.setenv("PORTAL_RESIDENT_ID", RESIDENT)
+    monkeypatch.setenv("PATH", str(_fake_ssh(tmp_path)) + os.pathsep + "/usr/bin:/bin")
+    monkeypatch.setattr("sys.argv", [str(GATE), "gpu-a", "hostname"])
+    opened = []
+    monkeypatch.setattr(os, "execv", lambda path, args: opened.append(args))
+    decisions = iter([True, False])
+    seen = []
+
+    def decide(*args):
+        seen.append(args)
+        return {"allowed": next(decisions)}
+
+    monkeypatch.setitem(gate.__globals__, "decide", decide)
+    gate()
+    for _ in range(2):  # revoked, then no response
+        with pytest.raises(SystemExit) as error:
+            gate()
+        assert error.value.code == 255
+    assert seen == [(RESIDENT, "gpu-a", "10.0.0.5", 23173)] * 3
+    assert len(opened) == 1

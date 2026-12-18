@@ -284,6 +284,7 @@ def open_terminal(
     if device_id:
         from management_portal.resources import device_identity_backend as devices
 
+        devices.require_device_scope(actor, device_id)
         profile = devices.managed_ssh_profile(device_id)
         if profile is not None:
             if not devices.allows_device_ssh(actor, device_id):
@@ -379,6 +380,7 @@ def control_terminal(
             if session.credential_resource_id:
                 from management_portal.resources import device_identity_backend
 
+                device_identity_backend.require_device_scope(actor_id, session.credential_resource_id)
                 password = device_identity_backend.read_device_ssh_password(
                     session.credential_resource_id
                 )
