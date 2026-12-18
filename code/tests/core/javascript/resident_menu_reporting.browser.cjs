@@ -317,7 +317,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       const api = PortalChatWorkspaceRuntimeSettings;
       const editor = api.createRuntimeSettingsEditor({menu: true});
       editor.open({model: 'fixture-model'}, {catalog: {models: ['fixture-model'], runtime_capabilities: {
-        settings: ['model'], harness_capabilities: ['subagents'], permission_presets: ['full-access'],
+        settings: ['model'], harness_capabilities: ['subagents'], permission_presets: ['full-access'], sleep_tool: true,
       }}});
       document.getElementById('nodeMemoryPanel').hidden = true;
       document.getElementById('nodeDisplayPanel').hidden = false;
@@ -328,11 +328,13 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     });
     for (const width of [1280, 390]) {
       await page.setViewportSize({width, height: 900});
-      const row = page.locator('.portalRuntimeSubagents');
-      const title = await row.locator('.chatSessionSwitchText').boundingBox();
-      const track = await row.locator('.chatSessionSwitchTrack').boundingBox();
-      assert.ok(title && track && Math.abs(title.y + title.height / 2 - track.y - track.height / 2) < 2);
-      assert.ok(track.x >= title.x + title.width);
+      for (const key of ['allow_subagents', 'sleep_tool']) {
+        const row = page.locator(`#nodeMenuRuntime label:has([data-runtime-setting="${key}"])`);
+        const title = await row.locator('.chatSessionSwitchText').boundingBox();
+        const track = await row.locator('.chatSessionSwitchTrack').boundingBox();
+        assert.ok(title && track && Math.abs(title.y + title.height / 2 - track.y - track.height / 2) < 2);
+        assert.ok(track.x >= title.x + title.width && track.x + track.width <= width);
+      }
       if (evidence) await page.locator('.nodeSettingsSurface').screenshot({path: path.join(evidence, `runtime-${width}.png`)});
     }
     assert.deepEqual(errors, []);

@@ -62,6 +62,13 @@ def normalize_prompt_context(value: object) -> dict[str, Any]:
 
 
 def normalize_backend_options(value: object, backend: str) -> dict[str, Any]:
+    # A Codex settings snapshot can also be normalized without an attached
+    # route. Writes are validated again with the concrete Provider.
+    if backend in ("codex", ""):
+        options = _object(value, {"sleep_tool"}, "backend_options")
+        if "sleep_tool" in options and not isinstance(options["sleep_tool"], bool):
+            raise ValueError("backend_options.sleep_tool must be a boolean")
+        return options
     options = _object(value, {"parameters", "timeout_seconds", "max_retries"} if backend == "provider_api" else set(), "backend_options")
     if backend != "provider_api":
         return options

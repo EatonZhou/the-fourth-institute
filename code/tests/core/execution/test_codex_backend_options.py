@@ -844,6 +844,44 @@ def test_new_codex_session_moves_capacity_when_backend_falls_back(
         _close(server, thread)
 
 
+def test_codex_sleep_is_opt_in_per_resident_and_reversible_on_resume():
+    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from management_portal.execution.providers.codex_app_server_protocol import config_fingerprint
+    from management_portal.execution.resident.runtime_settings import merge_settings
+    from management_portal.society_service.resident.settings_contract import split_runtime_settings, runtime_settings_from_parts
+
+    codex = AGENT_PROVIDERS["codex"]
+    adapter = codex.runtime_adapter()
+    assert codex.runtime_capabilities()["sleep_tool"] is True
+    other = AGENT_PROVIDERS["antigravity"]
+    assert not other.runtime_capabilities().get("sleep_tool")
+    with pytest.raises(ValueError, match="sleep_tool"):
+        other.runtime_adapter().validate_updates(other, "one", {}, {"backend_options": {"sleep_tool": True}})
+    with pytest.raises(ValueError, match="sleep_tool"):
+        adapter.validate_updates(codex, "one", {}, {"backend_options": {"sleep_tool": "false"}})
+
+    current = adapter.defaults(codex, {})
+    fingerprints = []
+    for enabled in (None, True, False):
+        if enabled is not None:
+            changes = adapter.validate_updates(codex, "one", current, {"backend_options": {"sleep_tool": enabled}})
+            current = merge_settings(current, changes, backend="codex")
+        parts = split_runtime_settings(current, backend="codex")
+        current = runtime_settings_from_parts(*parts, backend="codex")
+        request = ExecutionRequest.new(
+            actor="test", prompt="hello", service_type="agent_session", provider="codex", operation="turn",
+            cwd="/tmp", runtime_options={"runtime_settings": current},
+        )
+        session = RuntimeSession("persistent", "test:sleep", "existing" if enabled is not None else "", enabled is None, "one")
+        invocation = BackendInvocation(request, session, "hello", "", False, enabled is None)
+        options = adapter.prepare(invocation).request.runtime_options
+        config = codex_backend.CodexBackend._thread_config(options)
+        assert config["features"]["sleep_tool"] is (enabled is True)
+        assert codex_backend.CodexBackend._read_neutral_config(config)
+        fingerprints.append(config_fingerprint(config))
+    assert fingerprints[0] == fingerprints[2] != fingerprints[1]
+
+
 def test_managed_threads_disable_native_sleep_without_changing_other_tools():
     """普通和目标 会话均关闭原生等待，保留调用方的其他配置。"""
     for opts in ({}, {"goal": {}}):

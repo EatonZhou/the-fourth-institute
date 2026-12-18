@@ -44251,6 +44251,14 @@
     "en": "Allow Subagents",
     "zh-CN": "允许子 Agent"
   },
+  "允许 Codex 休眠": {
+    "en": "Allow Codex to sleep",
+    "zh-CN": "允许 Codex 休眠"
+  },
+  "开启后，Codex 可调用 clock.sleep，普通消息可能要等到下一轮。": {
+    "en": "Codex can call clock.sleep. Regular messages may wait until the next turn.",
+    "zh-CN": "开启后，Codex 可调用 clock.sleep，普通消息可能要等到下一轮。"
+  },
   "协作模式": {
     "en": "Collaboration Mode",
     "zh-CN": "协作模式"

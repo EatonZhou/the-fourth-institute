@@ -200,6 +200,9 @@ class ClaudeOptions(NativeOptions):
 
 
 class CodexOptions(NativeOptions):
+    def capabilities(self, definition):
+        return {**super().capabilities(definition), "sleep_tool": True}
+
     def continuation_process_ready(self, route):
         from ..providers.codex_app_server_host import connect_transport
         from ..accounts.adapters import CodexRoutes
@@ -356,6 +359,7 @@ class CodexOptions(NativeOptions):
                 agent_harness=raw.get("agent_harness"),
             )
             options.update(raw)
+            options["sleep_tool"] = settings.get("backend_options", {}).get("sleep_tool", False)
             options = self.workspace_write_policy(options, scope)
         if environment:
             overrides = dict(options.get("config_overrides") or {})

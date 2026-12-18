@@ -95,7 +95,7 @@ class CodexBackend:
             "agents.enabled": boolean,
             "agents.interrupt_message": boolean,
             "features.goals": boolean,
-            "features.sleep_tool": lambda value: value is False,
+            "features.sleep_tool": boolean,
             "compact_prompt": lambda value: value == _CODEX_COMPACTION_PROMPT,
             "project_doc_max_bytes": lambda value: type(value) is int and value == 0,
             "shell_environment_policy.set.PORTAL_RESIDENT_ID": text,
@@ -409,14 +409,17 @@ class CodexBackend:
         raw_features = config.get("features")
         if raw_features is not None and not isinstance(raw_features, dict):
             raise ValueError("Codex config_overrides.features must be an object")
-        # Portal queues ordinary messages between turns. A native clock.sleep
-        # would hold that queue, so never advertise it on a managed thread.
+        # Only the current Resident's explicit choice can enable clock.sleep.
+        # Drop alternative spellings from lower-level configuration overrides.
+        sleep_tool = options.get("sleep_tool", False)
+        if not isinstance(sleep_tool, bool):
+            raise ValueError("Codex sleep_tool must be a boolean")
         for key in list(config):
             if key == "features.sleep_tool" or key.startswith("features.sleep_tool."):
                 del config[key]
         features = {key: value for key, value in (raw_features or {}).items()
                     if not key.startswith("sleep_tool.")}
-        features["sleep_tool"] = False
+        features["sleep_tool"] = sleep_tool
         # Keep the same native feature set for goals and projected MCP threads.
         if isinstance(options.get("goal"), dict):
             features["goals"] = True

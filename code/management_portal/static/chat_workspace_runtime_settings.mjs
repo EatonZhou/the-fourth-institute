@@ -152,9 +152,13 @@ export default (() => {
         grid.querySelector(`[data-runtime-setting="${key}"]`).previousElementSibling.textContent = window.PortalI18n.t(label);
       }
       const subagents = document.createElement("label");
-      subagents.className = "portalRuntimeSettingsField chatSessionSwitch portalRuntimeSubagents";
+      subagents.className = "portalRuntimeSettingsField chatSessionSwitch portalRuntimeToolSwitch";
       subagents.innerHTML = window.PortalI18n.html`<span class="chatSessionSwitchText">允许子 Agent</span><input type="checkbox" role="switch" data-runtime-setting="allow_subagents"><span class="chatSessionSwitchTrack" aria-hidden="true"></span>`;
-      grid.append(subagents);
+      const sleep = document.createElement("label");
+      sleep.className = subagents.className;
+      sleep.hidden = true;
+      sleep.innerHTML = window.PortalI18n.html`<span class="chatSessionSwitchText"><strong>允许 Codex 休眠</strong><small>开启后，Codex 可调用 clock.sleep，普通消息可能要等到下一轮。</small></span><input type="checkbox" role="switch" data-runtime-setting="sleep_tool"><span class="chatSessionSwitchTrack" aria-hidden="true"></span>`;
+      grid.append(subagents, sleep);
       const permission = grid.querySelector('[data-runtime-setting="permission_preset"]');
       permission.setAttribute("aria-label", window.PortalI18n.t("运行权限"));
       permission.previousElementSibling.remove();
@@ -172,6 +176,7 @@ export default (() => {
     const tier = element.querySelector('[data-runtime-setting="service_tier"]');
     const permissions = element.querySelector('[data-runtime-setting="permission_preset"]');
     const subagents = element.querySelector('[data-runtime-setting="allow_subagents"]');
+    const sleep = element.querySelector('[data-runtime-setting="sleep_tool"]');
     const setOptions = (select, values, current, defaultLabel) => {
       const choices = [...new Set(["", ...values, current].filter(value => value !== undefined && value !== null).map(value => String(value)))];
       select.innerHTML = choices.map(value => window.PortalI18n.html`<option value="${escapeHtml(value)}">${escapeHtml(value || defaultLabel)}</option>`).join("");
@@ -274,6 +279,9 @@ export default (() => {
         if (subagents && !subagents.closest("label").hidden && subagents.checked !== Boolean(initialSettings.allow_subagents)) {
           selected.allow_subagents = subagents.checked;
         }
+        if (sleep && !sleep.closest("label").hidden && sleep.checked !== (initialSettings.backend_options?.sleep_tool === true)) {
+          selected.backend_options = {...initialSettings.backend_options, sleep_tool: sleep.checked};
+        }
         if (initialApiRoute && apiAccount.value !== initialApiRoute) selected.backend_route_id = apiAccount.value;
         return selected;
       },
@@ -315,6 +323,10 @@ export default (() => {
         if (subagents) {
           subagents.closest("label").hidden = dialogOptions.switching || !providerCatalog?.runtime_capabilities?.harness_capabilities?.includes("subagents");
           subagents.checked = !!currentSettings.allow_subagents;
+        }
+        if (sleep) {
+          sleep.closest("label").hidden = !!dialogOptions.switching || permissionCapabilities.sleep_tool !== true;
+          sleep.checked = currentSettings.backend_options?.sleep_tool === true;
         }
         const fields = providerCatalog?.runtime_capabilities?.settings || [];
         for (const [control, field] of [[mode, "collaboration_mode"], [effort, "reasoning_effort"], [tier, "service_tier"], [permissions, "permission_preset"]]) {

@@ -18,7 +18,7 @@ Resident 选择 Codex 作为 Provider 时，实际的模型对话由 Codex App S
 
 ## 设计点
 
-- **Portal 托管的 Codex 线程关闭原生 `clock.sleep`。** 普通消息默认等当前轮结束才投递。为了避免模型在本轮反复定时等待而占住队列，创建、恢复和 Fork 的线程配置统一固定 `features.sleep_tool = false`。后台命令、子 Agent、定时任务、Shell 的 `sleep` 和当前轮追加输入继续按原协议处理。已经开始的轮次不强制中断。
+- **Codex 原生 `clock.sleep` 默认关闭。** 普通消息默认等当前轮结束才投递。Resident 菜单中的「允许 Codex 休眠」按 Resident 保存布尔值 `backend_options.sleep_tool`，缺省为关闭。设置从下一轮生效，已开始的轮次不受影响。Portal 在创建、恢复和 Fork 线程时按本次执行的设置传入 `features.sleep_tool`，同一账号上的其他 Resident 保持各自的设置。后台命令、子 Agent、定时任务、Shell 的 `sleep` 和当前轮追加输入继续按原协议处理。
 
 - **每个进程内，同一账号的会话共用一个连接。** Dev、Release 和各 Worker 进程分别持有自己的客户端。每个进程的账号路由对应一条长连接，已加载的 thread 在其中复用；不同账号的 socket、连接、锁和登录状态互相隔离。
 - **新会话先创建持久 thread；已有会话恢复原来的 thread。** 会话记录中的 thread 不在当前客户端里时，Portal 调用 `thread/resume` 加载同一个 thread，不会悄悄换成新对话。

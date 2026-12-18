@@ -33,7 +33,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       window.requests = []; window.saves = []; window.backgroundClicks = 0; window.hostSubmits = 0;
       document.getElementById('background').onclick = () => backgroundClicks++;
       document.getElementById('hostForm').addEventListener('submit', event => {event.preventDefault(); hostSubmits++;});
-      const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {m: ['low', 'high'], m2: ['low', 'high']}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'reasoning_effort', 'permission_preset', 'collaboration_mode'], permission_presets: ['full-access']}};
+      const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {m: ['low', 'high'], m2: ['low', 'high']}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'reasoning_effort', 'permission_preset', 'collaboration_mode'], permission_presets: ['full-access'], sleep_tool: true}};
       const choices = [{id: 'preserve', enabled: true, description: '摘要重组'}];
       window.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtimeCatalog: async () => catalog, observeSessionRestart: () => () => {}, refreshSessionRestart: async () => ({})};
       PortalUI.toast = message => {throw new Error(message);};
@@ -155,6 +155,16 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.equal(await inlinePanel.locator('[data-runtime-panel-reset]').isDisabled(), true, 'saved changes are the new baseline');
     assert.equal(await page.evaluate(() => inlineDone), 0, 'autosave keeps the panel open');
     assert.equal(await page.evaluate(() => hostSubmits), 0, 'the panel does not submit the host form');
+    const sleep = inlinePanel.locator('[data-runtime-editor="current"] [data-runtime-setting="sleep_tool"]');
+    assert.equal(await sleep.isChecked(), false);
+    assert.equal(await page.evaluate(() => saves[1].backend_options), undefined);
+    for (const enabled of [true, false]) {
+      await sleep.locator('..').click();
+      await page.waitForFunction(value => saves.at(-1)?.backend_options?.sleep_tool === value, enabled);
+      await page.waitForFunction(() => document.querySelector('#inlineHost [data-runtime-panel-reset]').disabled);
+      assert.equal(await sleep.isChecked(), enabled);
+      assert.equal(await page.evaluate(() => saves.at(-1).model), 'm2');
+    }
     // Backend is the catalog owner even before an account is selected.
     await page.evaluate(() => {
       inline.destroy();
@@ -202,8 +212,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.evaluate(() => openSettings(selectionConfig()));
     await page.selectOption('[data-session-policy]', 'auto');
     await page.click('[data-session-restart-submit]');
-    await page.waitForFunction(() => saves.length === 3);
-    assert.equal(await page.evaluate(() => saves[2].account_selection), 'auto');
+    await page.waitForFunction(() => saves.length === 5);
+    assert.equal(await page.evaluate(() => saves[4].account_selection), 'auto');
+    assert.equal(await sleep.locator('..').isVisible(), false);
     assert.equal(await page.evaluate(() => requests.length), 3);
     // Returning to fixed mode requires an explicit target and preserves the chosen model.
     await page.evaluate(() => openSettings(selectionConfig('auto')));
