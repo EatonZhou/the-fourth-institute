@@ -15,7 +15,7 @@ def test_failed_turn_recovers_provider_receipts_and_session_from_the_committed_c
     scheduler = _scheduler()
     request = ExecutionRequest.new(
         actor="sample_admin", prompt="start", provider="codex", service_type="agent_session", operation="turn",
-        agent_id="resident_333333333333", session=SessionOptions(mode="persistent", binding_id="test:recover"),
+        agent_id="resident_333333333333", session=SessionOptions(mode="persistent", binding_id="test:recover", backend_route_id="one"),
     )
     scheduler.submit(request)
     claim = scheduler.claim(worker_id=WORKER_ID, capabilities=["agent_session:codex"])

@@ -30,6 +30,7 @@ def request(operation="turn"):
         service_type="agent_session", provider="codex", operation=operation,
         metadata={"message_id": "msg_untrusted_metadata", "private": SECRET},
         session=SessionOptions(mode="persistent" if native else "stateless",
+                               backend_route_id="one",
                                binding_id="fixture:target" if native else "",
                                context_source_binding_id="fixture:source" if operation == "fork" else ""))
 

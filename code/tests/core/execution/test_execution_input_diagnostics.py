@@ -12,7 +12,7 @@ import pytest
 from management_portal.execution.service import ExecutionService
 from management_portal.execution.service_rpc import execution_input_diagnostics
 from management_portal.execution.scheduler.service import Scheduler
-from management_portal.execution.contracts import ExecutionRequest
+from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.execution import execution_inputs
 
@@ -21,7 +21,8 @@ from management_portal.execution import execution_inputs
 def admitted_execution():
     store = get_agent_data_store()
     request = ExecutionRequest.new(actor='original', agent_id='resident_target', prompt='private prompt',
-                                   service_type='agent_session', provider='codex', operation='turn')
+                                   service_type='agent_session', provider='codex', operation='turn',
+                                   session=SessionOptions(backend_route_id='zero'))
     store.reserve_execution(execution_id=request.execution_id, agent_id=request.agent_id,
                             actor_ref=request.actor, provider=request.provider)
     execution_inputs.attach(store, request.execution_id, [{'message_id': 'input', 'role': 'primary'}])
@@ -157,7 +158,8 @@ def test_scheduler_whitelist_does_not_expose_checkpoint_body_or_mutate_work(comp
     """隔离调度恢复点只暴露已记录布尔事实且读取不改变运行。"""
     scheduler = Scheduler()
     request = ExecutionRequest.new(actor="original", agent_id="resident_target", prompt="private prompt",
-                                   service_type="agent_session", provider="codex", operation="turn")
+                                   service_type="agent_session", provider="codex", operation="turn",
+                                   session=SessionOptions(backend_route_id="one"))
     scheduler.submit(request)
     checkpoint = {"provider_completed": completed, "resumable": True, "turn_id": "private-turn",
                   "output": {"text": "private output"}, "credentials": "private credentials",
@@ -189,7 +191,8 @@ def test_diagnostics_includes_only_registered_owner_worker_observation():
     """只读关联的Worker状态和心跳，不泄露进程、构建或领取令牌。"""
     scheduler = Scheduler()
     request = ExecutionRequest.new(actor="original", agent_id="resident_target", prompt="private",
-                                   service_type="agent_session", provider="codex", operation="turn")
+                                   service_type="agent_session", provider="codex", operation="turn",
+                                   session=SessionOptions(backend_route_id="one"))
     scheduler.submit(request)
     scheduler.register_worker(worker_id='diagnostic-worker', build_id='private-build',
                               capabilities=['agent_session:codex'], state='active')
