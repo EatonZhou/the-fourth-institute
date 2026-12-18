@@ -33,7 +33,7 @@ def test_conversation_accounts_use_visible_residents_and_bulk_canonical_routes(m
         "resident:resident_000000000001": {"backend_route_id": "four"},
         "resident:resident_000000000004": {"backend_route_id": "two"},
     })
-    accounts = Mock(side_effect=lambda provider, route, runtime_options: {
+    accounts = Mock(side_effect=lambda provider, route, runtime_options, *, bound: {
         "account_id": f"{provider}_{route or 'one'}",
     })
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: catalog)
@@ -52,6 +52,7 @@ def test_conversation_accounts_use_visible_residents_and_bulk_canonical_routes(m
     assert [item["resident_id"] for item in result] == [item["resident_id"] for item in records[:-1]]
     routes.assert_called_once_with([f"resident:{item['resident_id']}" for item in records[:-1]])
     assert accounts.call_count == 3
+    assert {call.args[1]: call.kwargs["bound"] for call in accounts.call_args_list} == {"four": True, "one": False, "two": True}
     assert "project_agent" not in accounts.call_args_list[2].kwargs["runtime_options"]
 
 
