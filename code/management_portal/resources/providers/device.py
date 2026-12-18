@@ -37,8 +37,10 @@ _USE_SCOPE = {
     "type": "object", "additionalProperties": False, "required": ["mode"],
     "description": "使用范围。all 沿用方案，personal 仅本人和个人 Agent，selected 额外授权指定用户或 Resident。受限设备要求当前任务由获准用户发起。",
     "properties": {
-        "mode": {"type": "string", "enum": ["all", "personal", "selected"]},
-        "principals": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "mode": {"type": "string", "enum": ["all", "personal", "selected"],
+                 "description": "all 沿用方案，personal 限本人和个人 Agent，selected 额外授权指定对象。"},
+        "principals": {"type": "array", "items": {"type": "string", "minLength": 1},
+                       "description": "额外授权的用户名或 Resident ID 列表。selected 模式至少填一项，其他模式须为空或省略。"},
     },
 }
 REGISTER_CONTRACT = {
