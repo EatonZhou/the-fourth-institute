@@ -42,11 +42,16 @@ def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history)
             ledger.setdefault('links', {})[f'msg_unrelated_{index}'] = {
                 'resident_id': MEMBER, 'message_id': f'msg_other_{index}'}
     queries, edges = [], []
+    links_for = store.family_relays.links_for
+
+    def selected(requests_by_facade):
+        edges.append({owner: set(ids) for owner, ids in requests_by_facade.items()})
+        return links_for(requests_by_facade)
+
+    monkeypatch.setattr(store.family_relays, 'links_for', selected)
     original = PostgresConnection.execute
     def counted(self, statement, parameters=None, **kwargs):
         queries.append(statement)
-        if 'JOIN family_relay_entries relay' in statement:
-            edges.append(parameters)
         return original(self, statement, parameters, **kwargs)
     monkeypatch.setattr(PostgresConnection, 'execute', counted)
     monkeypatch.setattr(family_facade, 'relay_links', lambda *_: pytest.fail('full ledger read'))
@@ -56,8 +61,9 @@ def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history)
     assert set(found) == set(identities)
     assert {item['request_message_id'] for item in found.values()} == set(requests)
     assert len(queries) < 100
-    assert len(edges) == 1
-    assert set(edges[0][1]) == set(requests)
+    # The first input has no relay mark. Its inverse lookup validates the
+    # edge already. Only marked requests need the forward batch.
+    assert edges == [{facade['resident_id']: set(requests[1:])}]
     print(f'SELECTED_EDGES history={history} selected=3 sql={len(queries)} edge_queries={len(edges)} ms={elapsed_ms:.2f}')
 
 

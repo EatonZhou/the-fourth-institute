@@ -13,7 +13,7 @@ import shutil
 import pytest
 
 from management_common.directory.move_store import DirectoryMoveStore
-from management_portal.execution.contracts import ExecutionRequest
+from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.service import ExecutionService
 from management_portal.society_service import directory_execution_admission as admission, execution_client; from management_portal.society_service.lineage import aggregate as lineage_aggregate; from management_portal.society_service.resident import catalog as resident_catalog, domain as resident_domain, execution_engine_domain as engine, execution_work as work, lifecycle_domain as lifecycle, record_domain as resident_record_domain
@@ -66,7 +66,8 @@ def resident_attempt(world, *, resume=False, cwd=None):
     record = world.outside
     request = ExecutionRequest.new(actor='bob', agent_id=record['resident_id'],
         prompt='isolated admission', cwd=str(cwd or world.source),
-        service_type='agent_session', provider='codex', operation='turn')
+        service_type='agent_session', provider='codex', operation='turn',
+        session=SessionOptions(backend_route_id='one'))
     # The durable input and request keep the same identity, as recovery does.
     request = request.__class__.from_payload({**request.to_payload(), 'correlation_id': request.execution_id})
     job = {'execution_id': request.execution_id, 'actor': 'bob', 'intake_admitted_at': scripts.now(),
