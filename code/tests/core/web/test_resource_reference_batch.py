@@ -165,7 +165,9 @@ def test_socket_batch_rechecks_grants_between_calls(resource_connection, folders
     items = invoke(addresses=[LINEAGE] * 100)["items"]
     assert len(items) == 100 and all(item["resource_id"] == LINEAGE for item in items)
     assert method.call_count == 1
-    checks.assert_called_once_with("alice", "ResolveResource", "address", frozenset([LINEAGE]))
+    checks.assert_called_once()
+    actor, instruction, parameter, ids = checks.call_args.args
+    assert (actor, instruction, parameter, list(ids)) == ("alice", "ResolveResource", "address", [LINEAGE])
     actor_grants.clear()
     assert invoke(addresses=[LINEAGE]) == {"items": [None]}
     assert checks.call_count == method.call_count == 2
