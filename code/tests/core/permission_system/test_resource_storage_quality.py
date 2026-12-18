@@ -11,6 +11,7 @@ import pytest
 from knowledge_board_lan import knowledge_source
 from management_portal.permission_system import personal_ama, temporary
 from management_portal.permission_system.engine import Entry, PERMIT
+from management_portal.permission_system.engine.decision import Grants
 from management_portal.resources.providers import folder_files
 
 
@@ -30,7 +31,7 @@ def test_private_delegation_does_not_rescan_all_loans_per_resource(monkeypatch, 
                for i, resource in enumerate(owners)]
     action_path = lambda action: ("@actions", "@viewer", "ReadResource") if action == "ReadResource" else ("@actions", action)
     engine = SimpleNamespace(
-        grants=lambda principal, ids: ((), SimpleNamespace(entries=entries),
+        grants=lambda principal, ids: ((), Grants(entries),
                                       {resource: ("@portal", resource) for resource in ids}),
         clock=lambda: 50, a_path=action_path,
     )
