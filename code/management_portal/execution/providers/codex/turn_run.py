@@ -742,9 +742,11 @@ class CodexTurnRun:
                 raise RuntimeError(f"Cannot safely replay the rejected Codex import turn: {failure}") from failure
         _, window = _live_context_usage(self.latest_token_usage)
         try:
-            delivery.compact_prefix(window or session.context_window_tokens(),
-                                    lambda prefix: compact_import_prefix(session, self.backend, prefix),
-                                    attempt_id=turn_id or self.request.execution_id)
+            window = window or session.context_window_tokens()
+            delivery.compact_prefix(
+                window, lambda prefix: compact_import_prefix(
+                    session, self.backend, prefix, target_tokens=max(1, min(192 * 1024, window // 2))),
+                attempt_id=turn_id or self.request.execution_id)
         except (ExecutionControlSignal, ExecutionClaimOwnershipLost, InterruptedError):
             raise
         except Exception as exc:

@@ -22,7 +22,7 @@ def effective_segments(segments):
 def _prefix(segments, budget):
     """Choose a whole-segment prefix, keeping tool requests with their results."""
     length = 0
-    end = 0
+    boundaries = []
     calls = set()
     for index, segment in enumerate(segments, 1):
         items = response_items_from_segments([segment])
@@ -32,13 +32,20 @@ def _prefix(segments, budget):
                 calls.add(item["call_id"])
             elif item["type"] in {"function_call_output", "custom_tool_call_output"}:
                 calls.discard(item["call_id"])
-        if end and length > budget:
-            break
         if not calls:
-            end = index
-    if not end:
+            boundaries.append((index, length))
+    if not boundaries:
         raise ValueError("Cannot compact an incomplete tool exchange")
-    return segments[:end]
+    # Reserve half the usable window for the native checkpoint and estimation
+    # error. Never send a multi-window suffix back through a new execution.
+    if length > budget:
+        for end, cost in boundaries:
+            if end == 1 and segments[0]["segment_type"] == "compaction":
+                continue
+            if length - cost <= budget // 2:
+                return segments[:end]
+        raise ValueError("Cannot compact an incomplete tool exchange")
+    return segments[:boundaries[-1][0]]
 
 
 class CodexHistoryDelivery:
@@ -158,7 +165,7 @@ class CodexHistoryDelivery:
             generation += 1
         segments = effective_segments(self.store.fork_context_segments(refs))
         if not segments or len(segments) == 1 and segments[0]["segment_type"] == "compaction":
-            raise ValueError("Codex rejected a window containing only the latest checkpoint")
+            raise ValueError("Codex overflow recovery cannot advance with only the latest checkpoint")
         prefix = _prefix(segments, max(1, window_tokens * 9 // 10 - self.input_tokens))
         if len(prefix) == 1 and prefix[0]["segment_type"] == "compaction":
             raise ValueError("Codex overflow recovery cannot advance beyond the latest checkpoint")

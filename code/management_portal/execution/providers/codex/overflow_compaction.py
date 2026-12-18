@@ -209,25 +209,28 @@ def matches_carry(compaction, proof):
 
 def _compaction_windows(items, *, target_tokens=192 * 1024):
     """Compact complete exchanges even when a long turn has no further user message."""
-    window = []
+    window, exchange = [], []
     size = 0
     pending = set()
     for item in items:
         kind = item.get("type")
-        # A single imported turn can contain many tool exchanges. A completed
-        # exchange is also a safe boundary, including between parallel batches.
-        new_user_turn = kind == "message" and item.get("role") == "user"
-        after_tool_result = window and window[-1].get("type") in {"function_call_output", "custom_tool_call_output"}
-        if size >= target_tokens and not pending and (new_user_turn or after_tool_result):
-            yield window
-            window = []
-            size = 0
         if kind in {"function_call", "custom_tool_call"}:
             pending.add(item.get("call_id"))
         elif kind in {"function_call_output", "custom_tool_call_output"}:
             pending.discard(item.get("call_id"))
-        window.append(item)
-        size += approximate_value_tokens(item)
+        exchange.append(item)
+        if pending:
+            continue
+        cost = sum(approximate_value_tokens(part) for part in exchange)
+        if window and size + cost > target_tokens:
+            yield window
+            window = []
+            size = 0
+        window.extend(exchange)
+        size += cost
+        exchange = []
+    if exchange:
+        raise ValueError("Cannot compact an incomplete tool exchange")
     if window:
         yield window
 
@@ -250,7 +253,7 @@ def _compact_windows(session, backend, scratch, source, *, target_tokens=192 * 1
             client.compact_thread(scratch, cancellation_requested=cancel, **options)
         client.unload_for_compaction_config(scratch, cancel)
         compact = backend._latest_compaction(session.route, scratch)
-        if not compact:
+        if not compact or not compact.replacement_history:
             raise RuntimeError("Provider did not persist the staged compaction")
         carry = _carry_items(source, compact.replacement_history)
     except Exception:
@@ -262,8 +265,8 @@ def _compact_windows(session, backend, scratch, source, *, target_tokens=192 * 1
     return carry
 
 
-def compact_import_prefix(session, backend, items):
-    """Send the selected prefix to one native compaction on an independent thread."""
+def compact_import_prefix(session, backend, items, *, target_tokens=192 * 1024):
+    """Accumulate all batches on one isolated thread before committing the prefix."""
     client, cancel = session.client, session.provider_cancelled
     model = session.request.runtime_options.get("model")
     scratch = client.start_thread({
@@ -273,24 +276,10 @@ def compact_import_prefix(session, backend, items):
     if not scratch or scratch == session.thread_id:
         raise RuntimeError("Provider did not create an independent compaction thread")
 
-    def progress(status):
-        session.context.emit("history_compaction", {"batch": 1, "total": 1, "status": status})
-
     try:
-        progress("running")
-        for offset in range(0, len(items), 16):
-            client.request("thread/inject_items", {"threadId": scratch, "items": items[offset:offset + 16]},
-                           cancellation_requested=cancel)
-        client.compact_thread(scratch, cancellation_requested=cancel, **backend._compaction_wait_options())
-        client.unload_for_compaction_config(scratch, cancel)
-        compact = backend._latest_compaction(session.route, scratch)
-        if not compact or not compact.replacement_history:
-            raise RuntimeError("Provider did not persist the prefix compaction")
-        progress("completed")
-        return list(compact.replacement_history)
-    except Exception:
-        progress("failed")
-        raise
+        # Only project scratch input. The Agent trace and recent suffix stay intact.
+        source = project_append_edits(items, include_replacements=True)
+        return _compact_windows(session, backend, scratch, source, target_tokens=target_tokens)
     finally:
         try:
             client.request("thread/archive", {"threadId": scratch})

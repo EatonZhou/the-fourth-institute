@@ -75,7 +75,7 @@ def test_staged_windows_accept_complete_history_without_large_tool_outputs(tmp_p
     messages = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": str(i) * 2000}]}
                 for i in range(4)]
     source.write_text("".join(json.dumps({"type": "response_item", "payload": item}) + "\n" for item in messages))
-    assert list(_compaction_windows(projected_items(source), target_tokens=750)) == [messages[:2], messages[2:]]
+    assert list(_compaction_windows(projected_items(source), target_tokens=1200)) == [messages[:2], messages[2:]]
 
 
 def test_compaction_waiter_receives_its_failed_terminal_turn():
@@ -235,3 +235,26 @@ def test_historical_replace_projects_only_shared_prefix_and_suffix():
     assert len(reduced["arguments"]) < 2000
     assert "removed" in pair["old_string"]
     assert pair["old_string"].replace("removed", "inserted") == pair["new_string"]
+
+def test_import_batches_accumulate_before_returning_checkpoint():
+    from unittest.mock import Mock
+    from management_portal.execution.providers.codex.overflow_compaction import compact_import_prefix
+
+    client, backend, session = Mock(), Mock(), Mock()
+    session.client = client
+    client.start_thread.return_value = {"thread": {"id": "scratch"}}
+    backend._compaction_wait_options.return_value = {}
+    checkpoint = {"type": "compaction", "encrypted_content": "final"}
+    backend._latest_compaction.return_value = SimpleNamespace(replacement_history=[checkpoint])
+    items = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": str(i)*2000}]}
+             for i in range(4)]
+    assert compact_import_prefix(session, backend, items, target_tokens=750) == [checkpoint]
+    assert client.compact_thread.call_count == 4
+    assert [c.args[1]["items"] for c in client.request.call_args_list[:-1]] == [[i] for i in items]
+    assert [c.args[1]["batch"] for c in session.context.emit.call_args_list] == [1, 2, 3, 4, 4]
+    assert session.context.emit.call_args.args[1] == {"batch": 4, "total": 4, "status": "completed"}
+    client.compact_thread.side_effect = [None, RuntimeError("interrupted")]
+    with pytest.raises(RuntimeError, match="interrupted"):
+        compact_import_prefix(session, backend, items, target_tokens=750)
+    assert client.request.call_args.args == ("thread/archive", {"threadId": "scratch"})
+    backend._latest_compaction.assert_called_once()

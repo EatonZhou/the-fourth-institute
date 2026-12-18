@@ -176,7 +176,7 @@ def test_import_source_model_comes_from_last_producing_execution():
     assert store.contexts.source_model(refs[:1]) == ("codex", "original")
 
 
-def test_full_window_first_then_one_prefix_per_native_overflow():
+def test_full_window_first_then_reduce_to_bounded_suffix_on_overflow():
     store = AgentDataStore()
     source = [store.put_segment(segment_type="input", content=f"turn-{i} " * 1000) for i in range(5)]
     tail = store.put_segment(segment_type="input", content="new question")
@@ -197,6 +197,7 @@ def test_full_window_first_then_one_prefix_per_native_overflow():
     assert len(checkpoints) == 1
     assert result == [{"type":"compaction","encrypted_content":"new-1"}, *sent[0][len(checkpoints[0]):]]
     remaining = delivery.remaining_references
+    assert remaining[1:] == refs[-1:]
     assert response_items_from_segments(store.fork_context_segments(remaining)) == result
     delivery.remaining_references = []
     assert result == delivery.compact_prefix(4600, compact, attempt_id="turn-1")
