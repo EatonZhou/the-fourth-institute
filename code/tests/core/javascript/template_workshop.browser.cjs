@@ -270,7 +270,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       chat.destroy();workshop.destroy();
       document.body.innerHTML='<main id="cardWorkbench" style="height:100vh"></main>';
       PortalIdentity.peek=()=>({});
-      window.PortalInstructionClient={execute};
+      await import("/static/portal_instruction_client.js");
+      window.PortalInstructionClient={...window.PortalInstructionClient,execute};
       const deps=Object.fromEntries(PortalLineageWorkbenchEditors.dependencies.map(key=>[key,()=>{}]));
       const editors=PortalLineageWorkbenchEditors.createEditors({...deps,currentNavigation:()=>({lineageId:sourceLineageId,residentId:''}),state:{chatTarget:{lineage_id:sourceLineageId}},lineageSidebarRoots:new Map()});
       PortalWorkbench.registerPanelPackage({type:'workshop-source-fixture',version:1,
