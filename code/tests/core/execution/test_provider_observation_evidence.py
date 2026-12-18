@@ -12,7 +12,7 @@ import pytest
 from management_portal.execution.agent_data import data_contexts as agent_data_contexts, data_trace_edits as agent_data_trace_edits
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
-from management_portal.execution.contracts import ExecutionRequest, ExecutionResult
+from management_portal.execution.contracts import ExecutionRequest, ExecutionResult, SessionOptions
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.session.manager import RuntimeSession
 from management_portal.society_service.resident import context_evidence as evidence
@@ -73,7 +73,7 @@ def test_immediate_input_preparation_is_recorded_atomically_and_read_through_con
         "content_parts": [{"type": "text", "text": "private-original"}]})["segment_id"]
     req = ExecutionRequest.new(actor="test-actor", agent_id=agent, provider="codex",
         service_type="agent_session", operation="turn", prompt="private-original",
-        metadata={"user_message_id": "msg_actual_input"})
+        session=SessionOptions(backend_route_id="one"), metadata={"user_message_id": "msg_actual_input"})
     scheduler = Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     scheduler.submit(req)
     scheduler.register_worker(worker_id="evidence-worker", build_id="fixture", capabilities=[req.capability], state="standby")
