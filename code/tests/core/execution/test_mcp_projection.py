@@ -71,13 +71,14 @@ def test_latest_native_status_filters_secrets_and_scopes_the_read(monkeypatch):
     from management_portal import permission_system
     from management_portal.execution import execution_inputs; from management_portal.execution.resident import mcp_observations
     from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.execution.contracts import ExecutionRequest
+    from management_portal.execution.contracts import ExecutionRequest, SessionOptions
     from management_portal.execution.scheduler.service import Scheduler
     from management_portal.execution.service_rpc import execution_tool_observations
 
     store, scheduler = get_agent_data_store(), Scheduler()
     request = ExecutionRequest.new(actor="synthetic-user", agent_id=ACTOR, prompt="test",
-                                   service_type="agent_session", provider="codex", operation="turn")
+                                   service_type="agent_session", provider="codex", operation="turn",
+                                   session=SessionOptions(backend_route_id="one"))
     store.reserve_execution(execution_id=request.execution_id, agent_id=ACTOR,
                             actor_ref=request.actor, provider=request.provider)
     execution_inputs.attach(store, request.execution_id, [{"role": "primary", "message_id": "msg_fixture"}])
