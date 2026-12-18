@@ -3441,6 +3441,7 @@ modules:
   - management_portal/features/paper/business_history.py
   - management_portal/features/paper/ccf.py
   - management_portal/features/paper/ccf_enrichment.py
+  - management_portal/features/paper/ccf_matching.py
   - management_portal/features/paper/chat_context.py
   - management_portal/features/paper/chat_research.py
   - management_portal/features/paper/collection_jobs.py
