@@ -4,7 +4,7 @@
 
 Antigravity 是独立的 Agent Backend，使用 Google 官方 Antigravity ACP 运行时。Google 负责模型推理、工具循环与原生会话存储；Portal 负责账号路由、执行调度、工具授权、上下文注入和事件归一化。订阅登录走官方个人 Google OAuth，是否可用以及模型额度由 Google 账号权益决定，不将订阅转换为通用 Gemini API Key。
 
-Provider 按统一能力协议声明 create、turn、compact、release、模型选择、权限预设、Portal 工具、原生工具事件及上下文用量。compact 向已有会话发送原生 `/compact`，只有该会话宣告了这条命令、且原生会话记录里出现新的上下文检查点时才算完成，并经 `record_native_compaction` 记录。支持经 Portal 接收并暂存的图片；未验证的 fork、运行中追加输入、原生子代理、音频与视频入口不对外声明。模型目录从当前账号的原生会话响应发现并短时缓存，不维护模型名称白名单；模型变体使用原生 ID，不虚构独立推理 effort。
+Provider 按统一能力协议声明 create、turn、compact、release、模型选择、权限预设、Portal 工具、原生工具事件及上下文用量。compact 向已有会话发送原生 `/compact`，只有该会话宣告了这条命令、且原生会话记录里出现新的上下文检查点时才算完成，并经 `record_native_compaction` 记录。支持经 Portal 接收并暂存的图片。启用会话控制时支持运行中追加输入。未验证的 fork、原生子代理、音频与视频入口不对外声明。模型目录从当前账号的原生会话响应发现并短时缓存，不维护模型名称白名单；模型变体使用原生 ID，不虚构独立推理 effort。
 
 普通轮次与手动压缩共用原生检查点读取路径。发送 prompt 前记录本会话的最后一步索引；收到用量更新和 prompt 结束（包括中断）时，按索引取得新增且已提交的 Cortex checkpoint。每条原生摘要按其时间写入 Agent trace，之后的片段保留在摘要之后。会话 ID 和步骤索引共同标识检查点，同一轮内摘要文字相同的两次压缩仍各有一条记录。
 
@@ -36,7 +36,7 @@ Antigravity 适配器将原生结构化分组或 ACP 报告 Quota Limits 中的�
 
 账号服务只允许持有当前会话的连接追加输入。Google 运行时收到下一条 session/prompt 时可以结束上一条请求，后台工作流仍会继续。只要还有原生请求执行中，账号服务就允许继续追加。收到取消或最后一个请求结束后关闭入口，在所有追加请求的回执发出后才释放主请求。同步工具仍可能在返回后才处理新输入。
 
-ACP 的 session/load 只恢复原生会话，不能接回另一个进程正在执行的 session/prompt。未完成轮次即使已有 session ID 和 turn ID 也不声明可交接；正常 Worker 滚动换代时由原 Worker 在原资格下继续运行并提交结果；只要此轮仍持有有效租约，就保留旧 Worker，不按普通排空时长截断。资格丢失、租约到期、显式进程退出、Manager 自身退出及整站停止仍受统一的隔离与退出预算约束。已持久化完成回执可由新 Worker 补交，不能因此重发 prompt。prompt 发出后的 stdio 断开与旧 prompt_sent 恢复拒绝统一返回 provider_outcome_unknown，界面说明“模型执行结果不确定，未自动重试”；明确的 ACP 错误响应、用户取消和执行资格错误仍保留各自分类。
+ACP 的 session/load 只恢复原生会话，不能接回另一个进程正在执行的 session/prompt。未完成轮次即使已有 session ID 和 turn ID 也不声明可交接；正常滚动换代时，原 Worker 在有效租约下运行到本轮结束并提交结果，不受普通排空时长限制。原 Worker 停止领取新任务后仍接收本轮的追加输入，包括换代前已排队和换代期间提交的 Inject。收到取消请求或失去执行资格后停止领取轮内输入。资格丢失、租约到期、显式进程退出、Manager 自身退出及整站停止仍受统一的隔离与退出预算约束。已持久化完成回执可由新 Worker 补交，不能因此重发 prompt。prompt 发出后的 stdio 断开与旧 prompt_sent 恢复拒绝统一返回 provider_outcome_unknown，界面说明“模型执行结果不确定，未自动重试”；明确的 ACP 错误响应、用户取消和执行资格错误仍保留各自分类。
 
 宿主回收原生进程并等待传输任务结束后关闭各管道。子进程已经关闭读端时，写端清理遇到 BrokenPipe 仍继续关闭剩余句柄。
 

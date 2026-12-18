@@ -614,6 +614,7 @@ def inject_queued_input_into_active_turn(
         # Persist one control per admission. Retries reuse that intent, but a
         # refused message can be explicitly sent again, even in the same turn.
         selected["activation_policy"] = "enqueue_and_trigger"
+        selected.pop("injection_failed", None)
         selected["active_turn_input"] = {
             "control_id": f"control-{secrets.token_hex(12)}", "actor": actor_id,
         }
@@ -723,6 +724,7 @@ def reconcile_queued_turn_inputs(
             else:
                 next_turn = dict(item)
                 next_turn.pop("active_turn_input")
+                next_turn["injection_failed"] = True
                 current["queue"] = [next_turn, *resident_execution_work.normalized_queue(current)]
             legacy = current.pop("pending_active_turn_inputs", [])
             remaining = [value for value in legacy

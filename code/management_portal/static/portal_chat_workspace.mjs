@@ -1882,6 +1882,9 @@ export default (function () {
         });
         if (withdraw) noticeQueueWithdrawn(result);
         if (command === "injectInput" && revision === this.targetRevision) {
+          if (result?.scheduled_next_turn || result?.status === "next_turn") {
+            window.PortalUI?.toast?.(window.PortalI18n.t("当前轮次无法接收，已排到下一轮"), "warning");
+          }
           await this.protocol?.load({ force: true });
         }
         return result;

@@ -530,7 +530,7 @@ def test_draining_worker_cannot_receive_new_input_before_handover(
         timeout_seconds=0.1,
     )
     assert old_control["handover_requested"] is True
-    assert "input_controls" not in old_control
+    assert "turn_controls" not in old_control
 
     scheduler.handover_worker(old_worker_id)
     new_claim = scheduler.claim(

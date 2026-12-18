@@ -120,6 +120,9 @@ function tokens() {
   assert.equal(footer({ id: 't', role: 'assistant', token_usage: {} }).querySelector('.messageTokenNote'), null);
   assert.deepEqual([0, -1, 999, 1000, 'x'].map(chat.formatTokenCount), ['0', '0', '999', '1.0K', '0']);
 
+  assert.equal(words(footer({role: 'user', input_delivery: 'queued'})), '排队中');
+  assert.equal(words(footer({role: 'user', input_delivery: 'queued', injection_failed: true})), '注入失败，已退回队列');
+  assert.equal(words(footer({role: 'user', input_delivery: 'delivered'})), '已送达');
   for (const usage of [{}, {total_tokens: 10}]) {
     const input = footer({role: 'user', input_delivery: 'accepted', token_usage: usage,
       input_execution_usage: {total: usage, executions: [{execution_id: 'first', usage}]}});

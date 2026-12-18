@@ -4,6 +4,25 @@ from unittest.mock import Mock
 from management_portal.execution import worker
 
 
+def test_draining_owner_forwards_pending_inject_once_until_handover():
+    host = Mock()
+    host.shutdown_requested.return_value = True
+    host.scheduler.prepare_handover.return_value = {"ready": False}
+    host.scheduler.wait_for_control.return_value = {
+        "handover_requested": True, "turn_controls": [{"control_id": "correction"}],
+    }
+    active = worker._ClaimedExecution(host, {"execution": {"execution_id": "exec"}, "claim_token": "owner"},
+                                      lease_seconds=12)
+    active.heartbeat_stop.wait = Mock(return_value=False)
+    assert not active._heartbeat_once(4)
+    assert active._next_turn_control() == {"control_id": "correction"}
+    assert not active._heartbeat_once(4)
+    assert active._next_turn_control() is None
+    host.scheduler.prepare_handover.return_value = {"ready": True, "interrupt_required": False}
+    assert active._heartbeat_once(4)
+    assert active._next_turn_control() is None
+
+
 def test_controls_wake_worker_without_renewing_its_lease(monkeypatch):
     clock = [100.]
     monkeypatch.setattr(worker.time, "monotonic", lambda: clock[0])

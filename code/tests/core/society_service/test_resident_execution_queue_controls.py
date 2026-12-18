@@ -447,6 +447,10 @@ def test_a_send_now_input_the_execution_refuses_waits_for_the_next_turn(
     assert not resident_execution_work.send_now_inputs(job)
     assert [entry["user_message_id"] for entry in job["queue"]] == [message_id]
 
+    public = resident_execution_work.public_queue(resident_conversation_stream.get_repository(), resident_id, job)
+    assert public["items"][0]["injection_failed"] is True
+    assert not public.get("receiving")
+
     # An input an earlier refusal left outside the queue is settled the same way.
     stranded = {**item, "active_turn_input": {"control_id": "control-stranded", "actor": "CASE-A"}}
     resident_execution_work.write(resident_record, {**running, "send_now_inputs": [stranded]})

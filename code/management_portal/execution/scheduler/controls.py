@@ -8,6 +8,7 @@ from typing import Any
 from management_common.database.time import iso_time
 
 from ..contracts import turn_control_kind, ExecutionInputControl, ExecutionTurnSettingsControl, execution_timestamp
+from ..providers.declarations import DECLARATIONS
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
 from .rows import ACTIVE_STATUSES, assert_owner, compact_json, json_object, lock_claim
 
@@ -206,12 +207,17 @@ class TurnControls:
                 with self.changes.connect() as connection:
                     row = assert_owner(connection.execute(
                         """SELECT e.owner_worker_id, e.claim_token, e.lease_expires_at, e.status, e.cancel_requested,
-                                  e.checkpoint_json->'accepted_control_ids' AS accepted, w.state AS owner_worker_state
+                                  e.checkpoint_json->'accepted_control_ids' AS accepted, w.state AS owner_worker_state,
+                                  CASE WHEN w.state = 'draining' THEN e.request_json->>'provider' END AS draining_provider
                            FROM executions e LEFT JOIN execution_workers w ON w.worker_id = e.owner_worker_id
                            WHERE e.execution_id = %s""", (execution_id,),
                     ).fetchone(), worker_id=worker_id, claim_token=claim_token)
                     handover_requested = row["owner_worker_state"] != "active"
-                    controls = [] if handover_requested else connection.execute(
+                    # A non-reattachable turn stays with its lease holder until
+                    # completion. No successor can consume its pending inputs.
+                    provider = DECLARATIONS.get(row["draining_provider"])
+                    retained = provider is not None and not provider.handover_keeps_turn
+                    controls = [] if row["cancel_requested"] or (handover_requested and not retained) else connection.execute(
                         """SELECT * FROM execution_input_controls
                            WHERE execution_id = %s AND status = 'pending'
                            ORDER BY created_at ASC, control_id ASC""", (execution_id,),

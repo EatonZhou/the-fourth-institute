@@ -298,6 +298,7 @@ def _conversation_queue_item(
         "author_id": str(message.get("author_id") or ""),
         "content_preview": content_preview,
         "content_parts": parts,
+        **({"injection_failed": True} if item.get("injection_failed") else {}),
         "enqueued_at": str(item.get("enqueued_at") or message.get("created_at") or ""),
     }
 

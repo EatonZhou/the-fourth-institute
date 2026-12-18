@@ -10,7 +10,7 @@ import threading
 import pytest
 
 from management_portal.execution.prompt.agent_prompt_context import portal_system_instructions
-from management_portal.execution.contracts import ExecutionRequest, ExecutionResult, SessionOptions
+from management_portal.execution.contracts import ExecutionInputControl, ExecutionRequest, ExecutionResult, SessionOptions
 from management_portal.execution.runtime import _ActiveExecution, _ExecutionAttempt
 from management_portal.execution.scheduler.service import Scheduler
 
@@ -55,6 +55,29 @@ def running_execution(provider="antigravity", *, completed=False, checkpoint_pro
     scheduler.checkpoint(request.execution_id, worker_id="old", claim_token=token, checkpoint=checkpoint)
     scheduler.set_worker_state("old", "draining")
     return scheduler, request, token
+
+
+def test_draining_owner_delivers_pending_and_new_injections(monkeypatch):
+    """A running ACP prompt cannot hand off, so its owner still receives inputs."""
+    from management_portal.execution.providers import edition
+    monkeypatch.setattr(edition, "session_features_enabled", lambda provider: True)
+    scheduler, request, token = running_execution(checkpoint_provider=False)
+    eid = request.execution_id
+    owner = dict(worker_id="old", claim_token=token)
+    assert not scheduler.prepare_handover(eid, **owner)["ready"]
+    ids = []
+    for text in ["first correction", "second correction", "pause for review"]:
+        control = ExecutionInputControl.new(execution_id=eid, actor="sample_admin",
+            input=[{"type": "text", "text": text}], expected_turn_id=eid)
+        scheduler.submit_input_control(control)
+        status = scheduler.wait_for_worker_control(eid, **owner, held_control_ids=tuple(ids), timeout_seconds=0.1)
+        assert status["handover_requested"] is True
+        assert [x["control_id"] for x in status["turn_controls"]] == [control.control_id]
+        ids.append(control.control_id)
+    for key in ids:
+        scheduler.complete_input_control(key, **owner, execution_id=eid, delivered=True)
+        assert scheduler.input_control(key)["status"] == "delivered"
+    assert not scheduler.wait_for_worker_control(eid, **owner, timeout_seconds=0.1).get("turn_controls")
 
 
 def test_unfinished_acp_ids_do_not_assert_recovery():
@@ -120,21 +143,40 @@ def test_expired_legacy_acp_checkpoint_only_schedules_cleanup():
 
 
 @pytest.mark.parametrize("cancel", [False, True])
-def test_draining_acp_worker_finishes_original_call(tmp_path, cancel):
+def test_draining_acp_worker_finishes_original_call(tmp_path, cancel, monkeypatch):
+    from management_portal.execution.providers import edition
     from management_portal.execution.backend_contracts import BackendResult
     from management_portal.execution.scheduler.service import SchedulerClient
     from management_portal.execution.worker import ExecutionWorker
     from tests.support.execution_layer_test_support import _stack, _close
 
+    monkeypatch.setattr(edition, "session_features_enabled", lambda provider: True)
     scheduler, server, server_thread, client, service = _stack(tmp_path)
     started, draining, prepared, release = (threading.Event() for _ in range(4))
     outcome = {}
 
     class Runtime:
         def execute(self, request, context):
-            context.checkpoint(runtime_checkpoint())
+            server.agent_data.begin_execution(
+                execution_id=request.execution_id, agent_id=request.agent_id, actor_ref=request.actor,
+                provider=request.provider, started_at=context.accepted_at)
+            session = server.agent_data.ensure_provider_session(
+                provider="antigravity", backend_route_id="one", backend_session_id="session-1",
+                agent_id=request.agent_id, actor_ref=request.actor)
+            server.agent_data.bind_execution_provider_session(
+                request.execution_id, provider_session_ref=session["provider_session_ref"])
+            server.agent_data.record_input_acceptance(
+                request.execution_id, agent_id=request.agent_id, provider_turn_id=request.execution_id)
+            context.checkpoint({**runtime_checkpoint(), "turn_id": request.execution_id})
             started.set()
-            assert release.wait(5)
+            if cancel:
+                assert release.wait(5)
+            else:
+                while not release.wait(0.02):
+                    control = context.turn_control_provider()
+                    if control:
+                        context.turn_control_result_callback(control, True, "")
+                        release.set()
             if context.is_cancelled():
                 raise InterruptedError("Antigravity turn cancelled")
             assert not context.is_handover()
@@ -161,12 +203,13 @@ def test_draining_acp_worker_finishes_original_call(tmp_path, cancel):
     try:
         worker.register()
         request = ExecutionRequest.new(actor="sample_admin", prompt="isolated worker test", service_type="agent_session",
+                                       agent_id="resident_333333333333",
                                        provider="antigravity", operation="turn", session=SessionOptions(mode="stateless", backend_route_id="one"))
         scheduler.submit(request)
         claim = worker.claim(wait_seconds=0)
         runner = threading.Thread(target=lambda: outcome.update(worker.execute_claim(claim, lease_seconds=30)))
         runner.start()
-        assert started.wait(3)
+        assert started.wait(3), outcome.get("result", {}).get("error")
         draining.set()
         scheduler.set_worker_state("old", "draining")
         assert prepared.wait(3)
@@ -175,7 +218,23 @@ def test_draining_acp_worker_finishes_original_call(tmp_path, cancel):
             scheduler.cancel(request.execution_id, actor="sample_admin")
             cancel_committed.set()
         else:
-            release.set()
+            message_id = "msg_" + "b" * 32
+            server.agent_data.display_chat_message(request.agent_id, {
+                "message_id": message_id, "role": "user", "author_id": request.actor,
+                "content_parts": [{"type": "text", "text": "reply before finishing"}],
+                "created_at": "2026-09-11T00:00:01Z",
+            })
+            source = server.agent_data.chat_message_provenance(request.agent_id, message_id)
+            control = ExecutionInputControl.new(
+                execution_id=request.execution_id, actor="sample_admin",
+                input=[{"type": "text", "text": "reply before finishing"}],
+                source_segment_id=source["segment_id"],
+            )
+            scheduler.submit_input_control(control)
+            assert release.wait(4), outcome.get("result", {}).get("error")
+            assert scheduler.input_control(control.control_id)["status"] == "delivered"
+            assert server.agent_data.chat_message_provenance(
+                request.agent_id, message_id)["provider_turn_id"] == request.execution_id
         runner.join(5)
         assert not runner.is_alive()
         snapshot = scheduler.snapshot(request.execution_id)

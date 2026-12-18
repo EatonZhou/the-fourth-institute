@@ -267,13 +267,16 @@ export default (() => {
         }
       }
       const ordered = orderRequestBlocks(projected);
-      const waiting = new Set((snapshot.queue?.items || []).map(item => item.message_id));
+      const waiting = new Map((snapshot.queue?.items || []).map(item => [item.message_id, item]));
       const receiving = new Set((snapshot.queue?.receiving || []).map(item => item.message_id));
       const inputStates = new Map((snapshot.input_states || []).map(item => [item.message_id, item]));
       for (const message of ordered) {
         const input = inputStates.get(message.id);
         if (receiving.has(message.id)) message.input_delivery = "pending";
-        else if (waiting.has(message.id)) message.input_delivery = "queued";
+        else if (waiting.has(message.id)) {
+          message.input_delivery = "queued";
+          if (waiting.get(message.id).injection_failed) message.injection_failed = true;
+        }
         else if (input?.work?.delivery === "delivered") message.input_delivery = "delivered";
       }
       return facade ? withFamilyRequestStatus(ordered, inputStates) : ordered;

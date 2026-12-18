@@ -284,8 +284,12 @@ export default (() => {
           ${failed || unconfirmed ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-portal-message-action="submission-retry">${window.PortalI18n.t("重试")}</button><button type="button" class="portalButton is-compact" data-portal-message-action="submission-dismiss">${window.PortalI18n.t("移除")}</button>`
             : ""}
         </div>` : "";
+      const deliveryLabel = item.input_delivery === "queued"
+        ? (item.injection_failed ? "注入失败，已退回队列" : "排队中")
+        : item.input_delivery === "pending" ? "正在注入，等待接收"
+        : item.input_delivery === "delivered" ? "已送达" : "已接收";
       const inputStatus = item.input_delivery
-        ? window.PortalI18n.html`<div class="messageDeliveryStatus" data-input-delivery="${escapeHtml(item.input_delivery)}" role="status">${escapeHtml(window.PortalI18n.t(item.input_delivery === "queued" ? "排队中" : item.input_delivery === "pending" ? "等待接收" : "已接收"))}</div>` : "";
+        ? window.PortalI18n.html`<div class="messageDeliveryStatus" data-input-delivery="${escapeHtml(item.input_delivery)}" role="status">${escapeHtml(window.PortalI18n.t(deliveryLabel))}</div>` : "";
       return localStatus + inputStatus + attachedInfosFooter(item) + mailboxFooter(item) + heldInfoFooter(item) + familyReplyFooter(item, index, items)
         + recipientsFooter(item) + residentTokenFooter(item);
     }

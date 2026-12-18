@@ -462,7 +462,9 @@ class _ClaimedExecution:
         if not self.cancelled.is_set() and (worker.shutdown_requested() or status.get("handover_requested")):
             if self._prepare_handover():
                 return True
-        elif not self.cancelled.is_set():
+        # A refused handover leaves this claim responsible for live input.
+        # A successful handover returns above, before touching the controls.
+        if not self.cancelled.is_set() and not self.ownership_lost.is_set():
             self._enqueue_turn_controls(status.get("turn_controls"))
         if time.monotonic() >= self.lease_deadline:
             self.fence()
