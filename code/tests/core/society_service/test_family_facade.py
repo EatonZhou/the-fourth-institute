@@ -1537,9 +1537,13 @@ def test_withdrawing_or_stopping_a_relayed_request_reaches_the_member_doing_the_
     monkeypatch.setattr('management_portal.society_service.resident.record_domain.find_resident',
                         lambda resident_id: {"resident_id": resident_id, "lineage_id": "lineage_000000000001"})
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", resident_record_domain.find_resident)
-    monkeypatch.setattr(relay_ledger, "is_facade", lambda record: (record or {}).get("resident_id") in links)
-    monkeypatch.setattr(relay_ledger, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
-    monkeypatch.setattr(family_facade, "is_facade", relay_ledger.is_facade)
+    monkeypatch.setattr(family_facade, "is_facade", lambda record: record["resident_id"] in links)
+    monkeypatch.setattr(relay_ledger.resident_catalog.get_catalog(), "get_identity_records",
+                        lambda ids: [resident_record_domain.find_resident(rid) for rid in ids])
+    monkeypatch.setattr(relay_ledger, "facade_ids", lambda records: set(records).intersection(links))
+    monkeypatch.setattr(relay_ledger.get_lineage_data_store().family_relays, "links_for",
+                        lambda requested: {rid: {mid: links[rid][mid] for mid in ids if mid in links[rid]}
+                                           for rid, ids in requested.items()})
     monkeypatch.setattr(execution, "lineage_of_resident", lambda _: "lineage_000000000001")
     monkeypatch.setattr(execution, "lineage_resident_controls", lambda: SimpleNamespace(
         cancel_lineage_resident_execution=cancel,
