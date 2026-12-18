@@ -722,7 +722,9 @@ class CodexTurnRun:
         else:
             provider, model = delivery.source_model()
         target = self.options.get("model") or ""
-        if not provider or (model and model == target) or (provider == "codex" and (not target or not model)):
+        # Older Resident submissions did not persist the model. A confirmed
+        # import overflow can still be compacted using the known target window.
+        if not provider or (model and model == target) or (provider == "codex" and not target):
             raise RuntimeError(
                 f"Portal history import overflow from {provider or 'unknown'}/{model or 'unknown'} "
                 f"to codex/{target or 'unknown'}: {failure}"

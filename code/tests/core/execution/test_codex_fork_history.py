@@ -176,6 +176,25 @@ def test_import_source_model_comes_from_last_producing_execution():
     assert store.contexts.source_model(refs[:1]) == ("codex", "original")
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+def test_import_source_records_resident_settings_at_admission(explicit):
+    from management_portal.execution.agent_data.data_executions import record_execution_submission_in
+
+    options = {"runtime_settings": {"model": "nested", "reasoning_effort": "medium"}}
+    if explicit:
+        options.update(model="override", reasoning_effort="high")
+    request = replace(_turn_request("parent"), runtime_options=options)
+    store = AgentDataStore()
+    store.reserve_execution(execution_id=request.execution_id, agent_id=request.agent_id,
+                            actor_ref=request.actor, provider=request.provider)
+    with store.database.transaction() as connection:
+        record_execution_submission_in(connection, request, request_digest="0" * 64,
+                                       submitted_at="2026-01-01T00:00:00Z")
+    sid = store.put_segment(segment_type="model", content="answer", execution_id=request.execution_id)
+    assert store.contexts.source_model([sid]) == ("codex", "override" if explicit else "nested")
+    assert store.execution(request.execution_id)["reasoning_effort"] == ("high" if explicit else "medium")
+
+
 def test_full_window_first_then_reduce_to_bounded_suffix_on_overflow():
     store = AgentDataStore()
     source = [store.put_segment(segment_type="input", content=f"turn-{i} " * 1000) for i in range(5)]

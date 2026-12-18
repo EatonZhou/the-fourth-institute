@@ -93,8 +93,13 @@ def record_execution_submission_in(connection: Any, request: Any, *, request_dig
                         "service_type": request.service_type, "operation": request.operation,
                         "request_digest": request_digest})
 
-    model = request.runtime_options.get("model") or None
-    effort = request.runtime_options.get("reasoning_effort") or None
+    # Resident requests are admitted before the provider expands runtime_settings.
+    options = request.runtime_options
+    settings = options.get("runtime_settings")
+    if not isinstance(settings, Mapping):
+        settings = {}
+    model = options.get("model") or settings.get("model") or None
+    effort = options.get("reasoning_effort") or settings.get("reasoning_effort") or None
     if model or effort:
         connection.execute(
             "UPDATE executions SET model=COALESCE(model,%s), reasoning_effort=COALESCE(reasoning_effort,%s) "
