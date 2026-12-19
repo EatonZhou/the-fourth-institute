@@ -1135,20 +1135,41 @@ def test_missing_reply_ends_execution_before_same_session_continuation(agent, mo
     assert result.output["message"] == "continue"
 
 
-@pytest.mark.parametrize("new_error", [True, False])
+@pytest.mark.parametrize("new_error", ["quota", "generation", "report", "delayed", "stale"])
 def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_error):
 
     store = agent / "antigravity-acp" / "conversations"
     store.mkdir(parents=True)
     sid = "google-session-1"
+    detail = b"INVALID_ARGUMENT (code 400): sensitive provider data"
+    public_400 = bytes([18, len(detail)]) + detail
+    report = bytes([26, len(public_400)]) + public_400
+    error = bytes([194, 1, len(report)]) + report
     with sqlite3.connect(store / f"{sid}.db") as db:
         db.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)")
-        db.execute("INSERT INTO steps VALUES (4, 17, 3, NULL)")
+        db.execute("INSERT INTO steps VALUES (4, 17, 3, ?)", (error,))
     original = AcpClient.call
+
+    def commit_error():
+        with sqlite3.connect(store / f"{sid}.db") as db:
+            db.execute("INSERT INTO steps VALUES (5, 17, 3, ?)", (error,))
 
     def call(client, method, params, **kwargs):
         result = original(client, method, params, **kwargs)
-        if method == "session/prompt" and new_error:
+        if method != "session/prompt":
+            return result
+        if new_error == "report":
+            commit_error()
+        elif new_error == "delayed":
+            from management_portal.execution.providers.antigravity import cli_backend
+            from types import SimpleNamespace
+            monkeypatch.setattr(cli_backend, "time", SimpleNamespace(sleep=lambda _: commit_error()))
+        elif new_error == "generation":
+            details = public_400 + b"\x38\x90\x03"
+            payload = bytes([250, 1, len(details)]) + details
+            with sqlite3.connect(store / f"{sid}.db") as db:
+                db.execute("INSERT INTO steps VALUES (5, 15, 7, ?)", (payload,))
+        elif new_error == "quota":
             with sqlite3.connect(store / f"{sid}.db") as db:
                 detail = b"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 85h35m0s."
                 public = bytes([18, len(detail)]) + detail
@@ -1160,9 +1181,13 @@ def test_only_current_native_error_overrides_acp_final(agent, monkeypatch, new_e
     monkeypatch.setattr(AcpClient, "call", call)
     warning = "⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument."
     backend = AntigravityBackend()
-    if new_error:
+    if new_error == "quota":
         with pytest.raises(RuntimeError, match=r"account quota exhausted .*429.*85h35m0s"):
             backend.execute(invocation(agent, warning, sid=sid), context()[0])
+    elif new_error != "stale":
+        with pytest.raises(RuntimeError, match=r"INVALID_ARGUMENT .*HTTP 400") as exc:
+            backend.execute(invocation(agent, warning, sid=sid), context()[0])
+        assert "sensitive provider data" not in str(exc.value)
     else:
         result = backend.execute(invocation(agent, warning, sid=sid), context()[0])
         assert result.output["message"] == warning

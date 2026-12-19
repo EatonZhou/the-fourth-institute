@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager, suppress
 import re
 import tempfile
 import threading
+import time
 
 from management_common.terminal_status import canonical_status_spelling
 from management_common.file.permissions import atomic_write_private_bytes
@@ -487,6 +488,16 @@ class AntigravityCliBackend:
             if canonical_status_spelling(str(result.get("stopReason") or "")) == "cancelled" or turn.context.is_cancelled():
                 raise InterruptedError("Antigravity turn cancelled")
             tail = _native_tail(turn.env, turn.sid)
+            # ACP can return end_turn before SQLite publishes the failure.
+            # A warning only triggers a recheck. Quoted errors are valid text.
+            if "".join(turn.text_parts).strip().startswith("⚠ INVALID_ARGUMENT (code 400):"):
+                for delay in (0.05, 0.1, 0.2, 0.4, 0.8):
+                    if tail and tail[0] > baseline[0] and tail[1]:
+                        break
+                    if turn.context.is_cancelled():
+                        raise InterruptedError("Antigravity turn cancelled")
+                    time.sleep(delay)
+                    tail = _native_tail(turn.env, turn.sid)
             if tail is not None and tail[0] > baseline[0] and tail[1]:
                 turn.accept()
                 raise RuntimeError(tail[1])

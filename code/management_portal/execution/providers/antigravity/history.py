@@ -94,12 +94,26 @@ def _read_steps(env, sid, after_idx=-1):
     return int(rows[-1][0]), steps
 
 
-def _native_error_message(payload):
+_INVALID_ARGUMENT = b"INVALID_ARGUMENT (code 400):"
+_BAD_REQUEST_MESSAGE = "Antigravity INVALID_ARGUMENT (HTTP 400): Google rejected the model request."
+
+
+def _native_error_message(payload, *, generation=False):
     def field(data, number):
         return next((v for k, w, v in _pb_fields(data) if k == number and w == 2), b"")
 
+    # A failed generation can be committed before its separate error report.
+    # Read only the status code and signature, never expose transport details.
+    if generation:
+        details = field(payload or b"", 31)
+        code = next((v for k, wire, v in _pb_fields(details) if k == 7 and wire == 0), None)
+        if code == 400 and _INVALID_ARGUMENT in field(details, 2):
+            return _BAD_REQUEST_MESSAGE
+        return None
     # Cortex error report -> public diagnostic -> provider status text.
     diagnostic = field(field(field(payload or b"", 24), 3), 2)
+    if diagnostic.startswith(_INVALID_ARGUMENT):
+        return _BAD_REQUEST_MESSAGE
     if diagnostic.startswith(b"RESOURCE_EXHAUSTED (code 429): Individual quota reached"):
         message = "Antigravity account quota exhausted (HTTP 429)"
         reset = re.search(rb"Resets in ([0-9hms]{1,20})\.", diagnostic)
@@ -117,12 +131,16 @@ def _native_tail(env, sid):
         return (-1, False)
     try:
         with closing(sqlite3.connect(db.absolute().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
-            row = conn.execute("SELECT idx, step_type, status, CASE WHEN step_type=17 AND status=3 THEN step_payload END FROM steps ORDER BY idx DESC LIMIT 1").fetchone()
+            row = conn.execute("""SELECT idx, step_type, status,
+                CASE WHEN (step_type=17 AND status=3) OR (step_type=15 AND status=7)
+                     THEN step_payload END FROM steps ORDER BY idx DESC LIMIT 1""").fetchone()
     except sqlite3.Error:
         return None
     # Cortex error-report step (17), committed (3).
     if not row:
         return (-1, None)
+    if row[1:3] == (15, 7):
+        return row[0], _native_error_message(row[3], generation=True)
     return row[0], _native_error_message(row[3]) if row[1:3] == (17, 3) else None
 
 
