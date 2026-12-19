@@ -193,15 +193,19 @@ class ResidentDomainHost:
         """Whether an absolute path may be read (or written): the object holding it decides (decision_b820faf42218 §5.5).
 
         The path belongs to the deepest live Workspace or personal AMA folder
-        holding it, else to the shared collaboration folder it is in; reading
-        asks ReadResource and writing UpdateWorkspaceFile on that object.
+        holding it, else to the shared collaboration folder it is in. A file
+        outside those folders is read-only under the scheme's R default.
         """
         from ..lineage.access_policy import file_reaches, path_resource
         from ..workspace_domain import SHARED_COLLABORATION_ROOTS
 
         found = path_resource(str(path), shared_roots=SHARED_COLLABORATION_ROOTS)
         if found is None:
-            raise PermissionError("actor has no accessible Workspace for link path")
+            # Use the resolved absolute name as an unplaced R element, as
+            # host directory browsing does. It is never a Workspace address.
+            if write or not path.is_absolute() or not file_reaches(actor, str(path), write=False):
+                raise PermissionError("actor cannot read linked file")
+            return {"root": path.parent, "can_write": False, "source": "unregistered"}
         root, resource_id, owner = found
         if not file_reaches(actor, resource_id, write=write, owner=owner):
             raise PermissionError("actor has no accessible Workspace for link path")

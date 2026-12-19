@@ -59,8 +59,12 @@ def _check_source_size(size: int) -> None:
 
 def read_office_document(path: Path) -> bytes:
     with path.open("rb") as stream:
-        _check_source_size(os.fstat(stream.fileno()).st_size)
-        data = stream.read(MAX_SOURCE_BYTES + 1)
+        return read_office_stream(stream)
+
+
+def read_office_stream(stream) -> bytes:
+    _check_source_size(os.fstat(stream.fileno()).st_size)
+    data = stream.read(MAX_SOURCE_BYTES + 1)
     _check_source_size(len(data))
     return data
 

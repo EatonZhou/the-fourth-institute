@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from management_portal.web import http_responses
 from management_portal.web.http_media_range import plan_media_response
-from management_common.filesystem_paths import filesystem_path
+from management_common.filesystem_paths import logical_path
 
 
 def _society_service_resolved_path(value: object, label: str) -> Path:
@@ -20,7 +20,26 @@ def _society_service_resolved_path(value: object, label: str) -> Path:
     raw_value = os.fspath(value)
     if not isinstance(raw_value, str) or not raw_value.strip():
         raise ValueError(f"SocietyService returned an empty {label}")
-    return filesystem_path(Path(raw_value).expanduser()).resolve(strict=False)
+    # Society authorized this exact canonical path. Re-resolving it here
+    # would follow a link installed after authorization.
+    path = logical_path(raw_value)
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError(f"SocietyService returned an invalid {label}")
+    return path
+
+
+def _serve_linked_file(handler, path: Path, *, download: bool):
+    from management_portal.resources.workspace.files import open_linked_file
+
+    if download:
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    else:
+        content_type = _media_content_type(path)
+        if not content_type:
+            return http_responses._send_empty(handler, 415)
+    with open_linked_file(path) as stream:
+        return serve_open_media(handler, stream, os.fstat(stream.fileno()), content_type,
+                                download=download, filename=path.name)
 
 
 def _serve_media_file(handler: SimpleHTTPRequestHandler, path: Path, content_type: str) -> None:

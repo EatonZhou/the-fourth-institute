@@ -44,7 +44,7 @@ _MISSING = (KeyError, 404, None)
 
 def read_link_file(raw_path, actor, *, meta_only):
     result = web_clients.workspace_api.get_workspace_link_file(raw_path, actor, meta_only=meta_only, allow_outside_roots=False)
-    if not meta_only and str(result.get('kind') or '') == 'markdown' and (str(result.get('access_source') or '') != 'shared'):
+    if not meta_only and result.get('kind') == 'markdown' and result.get('access_source') not in ('shared', 'unregistered'):
         try:
             item = knowledge_backend.item_metadata_for_path(str(result.get('path') or ''))
             kb_id = str(item.get('kb_id') or '')
@@ -251,16 +251,14 @@ class AgentWorkbenchHttp:
             media_path = http_files._society_service_resolved_path(web_clients.workspace_api.resolve_workspace_link_file_path(raw_path, allow_outside_roots=False, actor=actor), 'Lineage Workbench link file path')
             if media_path.is_dir():
                 return http_responses._send_empty(request, 415)
-            if download:
-                return http_files._serve_download_file(request, media_path)
-            if (qs.get('preview') or [''])[0] == 'pdf':
-                from ..resources.office_preview import office_pdf, read_office_document
-                converted = office_pdf(read_office_document(media_path), media_path.name)
+            if not download and (qs.get('preview') or [''])[0] == 'pdf':
+                from ..resources.office_preview import office_pdf, read_office_stream
+                from ..resources.workspace.files import open_linked_file
+                with open_linked_file(media_path) as stream:
+                    data = read_office_stream(stream)
+                converted = office_pdf(data, media_path.name)
                 return http_files._serve_media_file(request, converted, 'application/pdf')
-            content_type = http_files._media_content_type(media_path)
-            if not content_type:
-                return http_responses._send_empty(request, 415)
-            return http_files._serve_media_file(request, media_path, content_type)
+            return http_files._serve_linked_file(request, media_path, download=download)
         except PermissionError:
             return http_responses._serve_link_file_permission_denied(request)
         except Exception as exc:

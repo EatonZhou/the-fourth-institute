@@ -89,6 +89,51 @@ def test_workspace_link_requires_actor_bound_workspace_contracts(monkeypatch, tm
                 workspace_domain.resolve_workspace_link_file_path(str(outgoing), actor='reader')
 
 
+def test_unregistered_file_is_read_only_and_does_not_override_a_workspace(tmp_path, monkeypatch):
+    """绝对路径读取使用真实对象，登记目录、私密状态和写入不能借用未登记文件的权限。"""
+    target = tmp_path / 'preview.txt'
+    target.write_text('temporary', encoding='utf-8')
+    checks = []
+
+    def permitted(actor, instruction, parameter, ids, **_options):
+        checks.append((actor, instruction, parameter, list(ids)))
+        return [(item, not item.startswith('workspace_')) for item in ids]
+
+    monkeypatch.setattr('management_portal.permission_system.permitted', permitted)
+    result = workspace_domain.get_workspace_link_file(f'file://{target}:1:2', 'reader')
+    assert result['content'] == 'temporary' and result['file_address'] == ''
+    assert result['allows'] == {'UpdateWorkspaceFile': False}
+    assert checks == [('reader', 'ReadResource', 'address', [str(target.resolve())])]
+    with pytest.raises(PermissionError):
+        resident_domain_host.ResidentDomainHost.authorize_workspace_path(target, 'reader', write=True)
+    with pytest.raises(PermissionError):
+        workspace_domain.resolve_workspace_link_file_path(str(target), actor='')
+    with pytest.raises(FileNotFoundError):
+        workspace_domain.get_workspace_link_file(str(tmp_path / 'missing.txt'), 'reader')
+
+    private = tmp_path / '.env'
+    private.write_text('fixture')
+    state = tmp_path / 'instance-data'
+    state.mkdir()
+    internal = state / 'internal.txt'
+    internal.write_text('fixture')
+    portal_path = workspace_domain.portal_path
+    monkeypatch.setattr(workspace_domain, 'portal_path', lambda key: state if key == 'database' else portal_path(key))
+    registered = tmp_path / 'workspace'
+    registered.mkdir()
+    _resident_owning(registered)
+    note = registered / 'note.txt'
+    note.write_text('protected')
+    alias = tmp_path / 'alias.txt'
+    alias.symlink_to(note)
+    for path in (tmp_path, private, internal, alias):
+        with pytest.raises(PermissionError):
+            workspace_domain.get_workspace_link_file(str(path), 'reader')
+        with pytest.raises(PermissionError):
+            workspace_domain.resolve_workspace_link_file_path(str(path), actor='reader')
+    assert checks[-1][-1] == ['workspace_5ec000000001']
+
+
 def test_an_absolute_path_belongs_to_the_deepest_workspace_or_shared_folder_holding_it(isolated_portal_case, monkeypatch):
     """绝对路径归属于包含它的最深一层已登记 Workspace；不在任何 Workspace 内时归属共享协作目录
 

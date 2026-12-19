@@ -31,6 +31,68 @@ class _ResponseHarness:
         return
 
 
+def test_unregistered_image_uses_default_resource_permissions_on_every_read(tmp_path, monkeypatch):
+    """未登记图片按 R 默认节点预览和下载，撤销后旧地址同样拒绝。"""
+    import pytest
+    from management_portal import permission_system
+    from management_portal.society_service import workspace_domain
+    from management_portal.web import native_view_isa
+    from tests.support.permission_test_support import enable
+
+    target = tmp_path / "ref_teaser-1.png"
+    data = b"\x89PNG\r\n\x1a\npreview"
+    target.write_bytes(data)
+    monkeypatch.setattr(web_clients, "workspace_api", workspace_domain)
+    permissions = enable(monkeypatch)
+    try:
+        permissions.users("reader")
+        default = permissions.scheme.trees["R"].default_parent
+        # The default scheme already grants viewer on its R default.
+        invocation = SimpleNamespace(caller="reader", argument={"path": str(target)}.get)
+        result = native_view_isa.linked_file(invocation)
+        assert result["kind"] == "image" and result["access_source"] == "unregistered"
+        assert result["file_address"] == "" and result["allows"] == {"UpdateWorkspaceFile": False}
+        raw = result["raw_url"]
+
+        def fetch(url):
+            handler = _ResponseHarness()
+            serve_management_portal._AGENT_WORKBENCH_HTTP.get_link_file_raw(handler, urlparse(url), "reader")
+            return handler
+
+        for url in (raw, raw + "&download=1"):
+            response = fetch(url)
+            assert response.status == 200 and response.wfile.getvalue() == data
+        permissions.deny("reader", default, "@viewer")
+        invocation.argument = {"path": str(target), "meta_only": True}.get
+        with pytest.raises(PermissionError, match="file access denied"):
+            native_view_isa.linked_file(invocation)
+        for url in (raw, raw + "&download=1"):
+            response = fetch(url)
+            assert response.status == 403 and data not in response.wfile.getvalue()
+    finally:
+        permission_system.forget_implementation()
+
+
+def test_authorized_path_cannot_be_redirected_before_download(tmp_path, monkeypatch):
+    """鉴权后替换的链接不能改变下载目标。"""
+    target = tmp_path / "image.png"
+    target.write_bytes(b"original")
+    other = tmp_path / "private.png"
+    other.write_bytes(b"private-data")
+
+    def resolve(*args, **kwargs):
+        authorized = target.resolve(strict=True)
+        target.unlink()
+        target.symlink_to(other)
+        return str(authorized)
+
+    monkeypatch.setattr(web_clients, "workspace_api", SimpleNamespace(resolve_workspace_link_file_path=resolve))
+    handler = _ResponseHarness()
+    url = urlparse("/api/agent-workbench/link-file-raw?path=image.png&download=1")
+    serve_management_portal._AGENT_WORKBENCH_HTTP.get_link_file_raw(handler, url, "reader")
+    assert handler.status == 403 and b"private-data" not in handler.wfile.getvalue()
+
+
 def test_remote_workspace_image_path_is_restored_after_transport_contracts(monkeypatch, tmp_path, subtests, isolated_portal_case):
     """Agent Workbench 文件链接预览在远程传输后恢复图片路径
 
@@ -122,7 +184,7 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
                 SimpleNamespace(resolve_workspace_link_file_path=resolver),
             )
             monkeypatch.setattr(http_files, "_serve_media_file", serve_media)
-            monkeypatch.setattr(http_files, "_serve_download_file", serve_download)
+            monkeypatch.setattr(http_files, "_serve_linked_file", serve_download)
             handler = _ResponseHarness()
 
             serve_management_portal._AGENT_WORKBENCH_HTTP.get_link_file_raw(handler, urlparse('/api/agent-workbench/link-file-raw?path=controlled.txt'), '')

@@ -98,10 +98,10 @@ def test_society_page_catalog_and_file_download_keep_principal(entry, monkeypatc
     e.workspace.resolve_workspace_link_file_path.return_value = path
     monkeypatch.setattr('management_portal.web.http_files._society_service_resolved_path', lambda value, label: value)
     download = Mock(return_value=(200, 'download'))
-    monkeypatch.setattr('management_portal.web.http_files._serve_download_file', download)
+    monkeypatch.setattr('management_portal.web.http_files._serve_linked_file', download)
     assert e.call('/api/agent-workbench/link-file-raw?path=release.zip&download=1') == (200, 'download')
     e.workspace.resolve_workspace_link_file_path.assert_called_once_with('release.zip', allow_outside_roots=False, actor=principal)
-    download.assert_called_once_with(e.request, path)
+    download.assert_called_once_with(e.request, path, download=True)
     e.workspace.resolve_workspace_link_file_path.side_effect = PermissionError('outside access scope')
     download.reset_mock()
     assert e.call('/api/agent-workbench/link-file-raw?path=private.zip&download=1')[0] == 403

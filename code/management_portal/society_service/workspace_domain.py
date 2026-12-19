@@ -29,7 +29,7 @@ from .workspace_contracts import (
 
 
 def _link_preview_roots() -> tuple[Path, ...]:
-    # Authorization comes from registered Workspaces. Areas only determine the
+    # Authorization comes from the permission engine. Areas only determine the
     # presentation root; an authorized external file uses its own parent.
     return tuple(portal_path(area) for area in ("projects", "lineages", "skills", "papers", "uploads", "features"))
 
@@ -251,11 +251,29 @@ def _authorize_link_path(path: Path, actor: str) -> _LinkFileAuthorization:
         return _LinkFileAuthorization(root=root, can_write=False, source="attachment")
 
     authorization = resident_domain_port.authorize_workspace_path(path, actor_id)
+    if authorization["source"] == "unregistered":
+        _require_linked_document(path)
     return _LinkFileAuthorization(
         root=authorization["root"],
         can_write=bool(authorization["can_write"]),
         source=str(authorization["source"]),
     )
+
+
+def _require_linked_document(path: Path) -> None:
+    """Default R reads concern documents, not directory listings or private service state."""
+    from management_common.instance.manifest import FIXED_DIRECTORIES
+    from management_portal.resources.workspace.files import hidden_workspace_name
+
+    # Chat uploads have already taken the attachment-specific route. Never
+    # interpret an internal storage file or a kernel pseudo-file as a document.
+    private = (*FIXED_DIRECTORIES, "provider-state", "uploads")
+    if (
+        any(hidden_workspace_name(part) for part in path.parts)
+        or (path.anchor == "/" and len(path.parts) > 1 and path.parts[1] in {"proc", "sys", "dev", "run", "etc"})
+        or any(path.is_relative_to(portal_path(area).resolve(strict=False)) for area in private)
+    ):
+        raise PermissionError("not a previewable document")
 
 
 def _resolve_authorized_link_file_path(
@@ -268,6 +286,8 @@ def _resolve_authorized_link_file_path(
         raise FileNotFoundError("file not found")
     if logical_path(filesystem_path(path).resolve(strict=True)) != path:
         raise PermissionError("preview target changed during authorization")
+    if authorization.source == "unregistered" and not filesystem_path(path).is_file():
+        raise PermissionError("linked document must be a regular file")
     return path, authorization
 
 
@@ -402,7 +422,7 @@ def _workspace_link_file_payload(
     }
     if meta_only:
         return {**common, "kind": _file_kind(path), "meta_only": True}
-    if filesystem_path(path).is_dir():
+    if authorization.source != "unregistered" and filesystem_path(path).is_dir():
         children = []
         for child in sorted(
             filesystem_path(path).iterdir(), key=lambda item: (not item.is_dir(), item.name.lower())
@@ -420,7 +440,9 @@ def _workspace_link_file_payload(
     if kind == "binary" or kind in MEDIA_KINDS:
         data = b""
     else:
-        with filesystem_path(path).open("rb") as stream:
+        from management_portal.resources.workspace.files import open_linked_file
+
+        with open_linked_file(path) as stream:
             data = stream.read(FILE_PREVIEW_MAX_BYTES + 1)
     truncated = len(data) > FILE_PREVIEW_MAX_BYTES
     if truncated:

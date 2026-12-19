@@ -121,7 +121,7 @@ def file_reaches(actor: object, resource_id: str, *, write: bool, owner: str = "
     """Whether ReadResource (or, ``write``, UpdateWorkspaceFile) would pass on the object holding a file.
 
     ``resource_id`` is a Workspace, a personal AMA Lineage whose folder holds
-    the file, or an unregistered shared folder (its path, which the scheme
+    the file, or an unregistered file or shared folder (its path, which the scheme
     places under its R default node).  ``owner`` is the personal AMA owner
     of a file inside a personal AMA's folder: only that owner and the
     owner's AMA Residents reach it (``personal_ama``).

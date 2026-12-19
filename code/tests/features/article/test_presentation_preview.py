@@ -273,7 +273,8 @@ def test_local_file_permission_checked_before_conversion(tmp_path, monkeypatch, 
     monkeypatch.setattr("management_portal.web.http_files._society_service_resolved_path", lambda value, _description: Path(value))
     monkeypatch.setattr("management_portal.web.http_responses._serve_link_file_permission_denied", lambda request: 'denied')
     monkeypatch.setattr("management_portal.web.http_responses._serve_agent_workbench_error", lambda request, error: error)
-    monkeypatch.setattr("management_portal.web.http_files._serve_download_file", Mock(return_value='original'))
+    download = Mock(return_value='original')
+    monkeypatch.setattr("management_portal.web.http_files._serve_linked_file", download)
     monkeypatch.setattr("management_portal.web.http_files._serve_media_file", Mock(return_value='pdf'))
     original = tmp_path / filename
     original.write_bytes(b'original')
@@ -284,6 +285,7 @@ def test_local_file_permission_checked_before_conversion(tmp_path, monkeypatch, 
     assert handler.get_link_file_raw(None, url, 'viewer') == 'pdf'
     api.resolve_workspace_link_file_path.assert_called_once_with('/' + filename, allow_outside_roots=False, actor='viewer')
     assert handler.get_link_file_raw(None, urlsplit(url.geturl() + '&download=1'), 'viewer') == 'original'
+    download.assert_called_once_with(None, original, download=True)
     api.resolve_workspace_link_file_path.side_effect = PermissionError('denied')
     assert handler.get_link_file_raw(None, url, 'viewer') == 'denied'
     assert convert.call_count == 1
