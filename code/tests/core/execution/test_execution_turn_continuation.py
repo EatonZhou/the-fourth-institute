@@ -8,9 +8,29 @@ import pytest
 
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
+from management_portal.execution.continuation_policy import successor_request
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.worker import _failed_result
+
+
+@pytest.mark.usefixtures("registered_execution_defaults")
+def test_codex_resident_missing_answer_recovers_without_reissuing_work():
+    first = ExecutionRequest.new(
+        actor="sample_admin", agent_id="resident_aaaaaaaaaaaa", prompt="领取批次",
+        service_type="agent_session", provider="codex", operation="turn",
+        session=SessionOptions(mode="persistent", backend_route_id="zero", binding_id="resident:resident_aaaaaaaaaaaa"),
+        metadata={"business_type": "resident", "user_message_id": "original"},
+    )
+    facts = ProviderTurnEnded("missing_final_response", input_received=True).error_details
+    second = successor_request(first, facts)
+    assert "沿用已有工具结果" in second.prompt and "不调用消息投递工具" in second.prompt
+    assert first.prompt not in second.prompt and second.metadata["user_message_id"] == "original"
+    third = successor_request(second, facts)
+    assert third.prompt == second.prompt and successor_request(third, facts) is None
+    assert successor_request(first, {**facts, "input_received": False}).prompt == first.prompt
+    assert successor_request(first, {**facts, "reason": "turn_interrupted"}).prompt == "continue"
+    assert successor_request(first, {**facts, "successor_turn_id": "native"}).prompt == "continue"
 
 
 @pytest.mark.usefixtures("registered_execution_defaults")

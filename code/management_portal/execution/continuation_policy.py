@@ -71,8 +71,17 @@ def successor_request(request, facts):
     elif received or successor:
         for name in ("input_variants", "fork_context_input", "resident_carried_infos"):
             metadata.pop(name, None)
+    prompt = "continue" if received else request.prompt
+    if (received and not successor and reason == "missing_final_response"
+            and request.provider == "codex" and metadata.get("business_type") == "resident"):
+        prompt = (
+            "上一轮已结束，Portal 未收到最终答复。沿用已有工具结果，只继续未完成的工作。"
+            "不要因本次恢复重复领取任务、执行已完成的操作或发送消息。"
+            "若已完成或已确认无事可做，请用本轮最终答复简短记录结果。"
+            "原任务要求不另行回信或通知时，保持该要求，不调用消息投递工具。"
+        )
     return replace(request, execution_id=identity, correlation_id=identity, runtime_options=options,
-                   metadata=metadata, prompt="continue" if received else request.prompt,
+                   metadata=metadata, prompt=prompt,
                    input_media=() if received or successor else request.input_media).validate()
 
 

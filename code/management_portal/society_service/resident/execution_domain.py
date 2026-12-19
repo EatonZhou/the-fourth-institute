@@ -7,6 +7,7 @@ from management_portal.execution.accounts.selection_contract import QUOTA_SETTIN
 
 import logging
 import secrets
+import time
 from copy import deepcopy
 
 from .. import invariant_locks
@@ -1072,7 +1073,12 @@ def _can_promote_waiting_input(record, job) -> bool:
     return not job.get("execution_id") and bool(job.get("queue")) and record.get("intake_open") is not False
 
 
-def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | None:
+ACCOUNT_RECHECK_SECONDS = 60
+
+
+def _prepare_resident_continuation(
+    record: dict[str, Any], *, retry_times: dict[str, float] | None = None,
+) -> tuple[str, str] | None:
     resident_id = str(record.get("resident_id") or "")
     if not resident_id:
         return None
@@ -1108,6 +1114,10 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
             # Start a waiter to recheck the configuration and finalize this exact input.
             pass
         except DefaultAccountUnavailable:
+            # Account grants and observations can change without another input.
+            # Recheck this Resident through the coordinator, never resubmit the message.
+            if retry_times is not None:
+                retry_times[resident_id] = time.time() + ACCOUNT_RECHECK_SECONDS
             return None
         else:
             job = resident_execution_work.read(record)
@@ -1174,7 +1184,10 @@ def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int | float
         if record is None:
             raise KeyError("resident not found")
         # Ordinary inputs keep their current session, regardless of tool metadata.
-        job = _prepare_resident_continuation(record)
+        retry_times = {}
+        job = _prepare_resident_continuation(record, retry_times=retry_times)
+        if target_id in retry_times:
+            started["retry_at"] = retry_times[target_id]
     if job:
         current_id, continuation_id = job
         start_resident_continuation(
@@ -1252,7 +1265,10 @@ def resume_pending_resident_executions() -> dict[str, Any]:
             ):
                 with resident_record_domain.state_lock(resident_id):
                     current_record = resident_record_domain.find_resident(resident_id) or {}
-                    prepared = _prepare_resident_continuation(current_record)
+                    retries = {}
+                    prepared = _prepare_resident_continuation(current_record, retry_times=retries)
+                    if retries:
+                        started.setdefault("retry_times", {}).update(retries)
                     if prepared:
                         jobs.append(prepared)
         except Exception as exc:

@@ -117,3 +117,35 @@ def test_missing_compatible_account_keeps_original_input_pending(pending, monkey
     monkeypatch.setattr(resident_execution_domain, 'bind_before_execution', waiting)
     assert resident_execution_domain._prepare_resident_continuation(record) is None
     assert resident_execution_work.read(record) == before
+
+
+def test_account_wait_rechecks_original_input_on_wake_and_restart(pending, monkeypatch):
+    import time
+    from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
+    from management_portal.society_service import background_handlers
+
+    domain = resident_execution_domain
+    rid = pending["resident_id"]
+    original = resident_execution_work.read(pending)
+    starts = []
+    monkeypatch.setattr(domain, "start_resident_continuation", lambda *args: starts.append(args))
+    monkeypatch.setattr(resident_execution_work, "pending_records", lambda: [pending])
+
+    def unavailable(*args):
+        raise DefaultAccountUnavailable("no compatible account")
+
+    monkeypatch.setattr(domain, "bind_before_execution", unavailable)
+    now = time.time()
+    assert domain.resume_resident_execution(rid)["retry_at"] > now
+    assert background_handlers.resume_input(original["execution_id"], {"resident_id": rid}) > 0
+    assert domain.resume_pending_resident_executions()["retry_times"][rid] > now
+    assert not starts
+    assert resident_execution_work.read(pending) == original
+
+    monkeypatch.setattr(domain, "bind_before_execution", lambda *_: None)
+    result = domain.resume_resident_execution(rid)
+    assert "retry_at" not in result
+    current = resident_execution_work.read(pending)
+    assert len(starts) == 1 and starts[0][1] == current["continuation_id"]
+    for key in ("execution_id", "user_message_id", "raw_message", "queue"):
+        assert current.get(key) == original.get(key)
