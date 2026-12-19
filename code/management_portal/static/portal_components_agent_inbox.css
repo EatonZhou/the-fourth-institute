@@ -102,6 +102,7 @@ body.portalAgentInboxMounted:has(> .portalAgentInbox[data-dock-side="left"]) {
   --portal-agent-inbox-right-clearance: 0px;
 }
 .portalAgentInbox {
+  box-sizing: border-box;
   position: fixed;
   z-index: calc(var(--portal-layer-popover, 400) - 10);
   top: var(--portal-agent-inbox-top, calc(100vh - 44px - clamp(72px, 10vh, 96px)));
@@ -123,6 +124,7 @@ body.portalAgentInboxMounted:has(> .portalAgentInbox[data-dock-side="left"]) {
 }
 
 .portalAgentInboxTrigger {
+  box-sizing: border-box;
   appearance: none;
   position: relative;
   flex: 0 0 auto;
@@ -167,6 +169,7 @@ body.portalAgentInboxMounted:has(> .portalAgentInbox[data-dock-side="left"]) {
 
 .portalAgentInboxTriggerCount,
 .portalAgentInboxHeaderCount {
+  box-sizing: border-box;
   display: inline-grid;
   min-width: 16px;
   height: 16px;
@@ -193,6 +196,7 @@ body.portalAgentInboxMounted:has(> .portalAgentInbox[data-dock-side="left"]) {
 }
 
 .portalAgentInboxPanel {
+  box-sizing: border-box;
   position: absolute;
   top: auto;
   bottom: 0;
