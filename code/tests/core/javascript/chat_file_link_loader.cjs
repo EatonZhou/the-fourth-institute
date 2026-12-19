@@ -103,6 +103,24 @@ test('file links and Workspace preview share local-file metadata and content req
   assert.equal(preview.canEdit(result), false, 'shared URL ownership must not grant write access');
 });
 
+test('a denied preview identifies only the requested path and never retries through another reader', async () => {
+  const file = '/tmp/example-figure-1.png';
+  const denied = Object.assign(new Error('file access denied'), {code: 'instruction.forbidden', status: 403});
+  const calls = [];
+  const window = { PortalI18n: { t: value => value }, PortalInstructionClient: {
+    execute: async (name, args) => { calls.push([name, args.path]); throw denied; },
+  } };
+  const context = vm.createContext({window, URL, URLSearchParams});
+  vm.runInContext(fixtureScript(fixtureStaticPath('portal_file_links.js')), context);
+  await assert.rejects(window.PortalFileLinks.load(file), error =>
+    error === denied && error.status === 403 && error.message.includes(file) && error.message.includes('工作区链接'));
+  assert.deepEqual(calls, [['ReadLinkedWorkspaceFile', file]]);
+  const missing = Object.assign(new Error('file not found'), {code: 'instruction.not_found', status: 404});
+  window.PortalInstructionClient.execute = async () => { throw missing; };
+  await assert.rejects(window.PortalFileLinks.load(file), error =>
+    error === missing && error.message.includes(file) && error.message.includes('找不到'));
+});
+
 test('Windows markdown paths reach permission-checked Preview without allowing arbitrary schemes', async () => {
   const root = path.resolve(__dirname, '../../../management_portal/static');
   const escapeHtml = text => String(text).replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));

@@ -1659,6 +1659,10 @@
     "zh-CN": "关闭此展示",
     "en": "Close this display"
   },
+  "当前账号无法预览这个路径。若是临时文件，请让生成它的 Agent 将文件保存到你可读的工作区，再打开工作区链接。": {
+    "zh-CN": "当前账号无法预览这个路径。若是临时文件，请让生成它的 Agent 将文件保存到你可读的工作区，再打开工作区链接。",
+    "en": "Your account cannot preview this path. For a temporary file, ask the agent that created it to save it in a workspace you can read, then open the workspace link."
+  },
   "暂时无法访问此文件": {
     "zh-CN": "暂时无法访问此文件",
     "en": "This file is currently inaccessible"

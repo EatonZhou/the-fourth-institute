@@ -342,9 +342,21 @@
     const target = clean(path);
     if (!target) throw new Error("文件路径不能为空");
     if (invalidUploadPath(target) || /^(?:https?:|\/\/)/i.test(target)) throw new Error("无效的文件引用");
-    return global.PortalInstructionClient.execute("ReadLinkedWorkspaceFile", {path: target, meta_only: !!options.meta}, {
-      signal: options.signal,
-    });
+    try {
+      return await global.PortalInstructionClient.execute("ReadLinkedWorkspaceFile", {path: target, meta_only: !!options.meta}, {
+        signal: options.signal,
+      });
+    } catch (error) {
+      // A failed tab switch leaves the previous document visible. Identify
+      // the attempted link, never a server-side resolved or private path.
+      if (error?.code === "instruction.forbidden" || error?.code === "instruction.not_found") {
+        const reason = error.code === "instruction.forbidden"
+          ? global.PortalI18n.t("当前账号无法预览这个路径。若是临时文件，请让生成它的 Agent 将文件保存到你可读的工作区，再打开工作区链接。")
+          : global.PortalI18n.t("找不到这个文件");
+        error.message = `${target} — ${reason}`;
+      }
+      throw error;
+    }
   }
 
   function downloadUrl(path) {
