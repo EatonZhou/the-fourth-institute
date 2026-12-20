@@ -163,6 +163,33 @@ def test_default_scheme_rules(store, default):
     assert all(decision.allowed for decision in engine.decide("someone", [("GetPortalStatus", "@shared"), ("UpdateMailboxItem", "@portal")]))
 
 
+def test_project_residents_can_form_teams_unless_explicitly_denied(store, default):
+    member = "resident_444444444444"
+    build(default, store, [*portal_facts(), Fact("resident", member, {"lineage": LINEAGE})])
+    actions = [(name, LINEAGE) for name in ("GetLineage", "CreateResident", "ForkResident:lineage_id", "Familize")]
+
+    def check_membership():
+        engine = engine_for(default, store)
+        for principal in (RESIDENT, member):
+            assert all(item.allowed for item in engine.decide(principal, actions))
+        assert [item.allowed for item in engine.decide(OTHER, actions)] == [True, False, False, False]
+
+    check_membership()
+    block = Entry(new_entry_id(), DENY, "@residents", "@actions", PROJECT)
+    loan = Entry(new_entry_id(), PERMIT, member, "@contributor", LINEAGE,
+                 issued_by="alice", issued_at=time.time(), expires_at=time.time() + 600)
+    with store.transaction() as connection:
+        store.add(connection, [block, loan])
+    engine = engine_for(default, store)
+    assert not any(item.allowed for item in engine.decide(OTHER, actions))
+    for principal in (RESIDENT, member):
+        assert all(item.deny and item.deny.entry_id == block.entry_id for item in engine.decide(principal, actions))
+    with store.transaction() as connection:
+        store.update(connection, block.entry_id, expected_version=1, effect=DENY,
+                     p=block.p, a=block.a, r=block.r, disabled=True)
+    check_membership()
+
+
 def test_everyone_may_message_shared_residents(store, default):
     """默认方案允许所有主体给共享区的 Resident 发消息
 

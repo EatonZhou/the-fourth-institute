@@ -163,6 +163,8 @@ Portal 管理员可以在“Portal 管理 → 执行设置 → 权限系统”�
 
 实例中的每一行表项都可以直接增加、修改、停用和删除，不论它最初是规则生成的还是后来加的，例如让某位 User 管理所有 Project，或让某人修改一个不属于任何 Project 的工作台。让某人管理所有 Project 只需要一条表项：主体是这位 User，动作为 @admin，资源是“全部 Project”；以后新建的 Project 也在这个节点下，不需要再加表项。写入只检查节点存在，不检查表项之间是否矛盾。在“权限表项”分栏操作，对应指令为 `CreatePermissionEntry`、`UpdatePermissionEntry`、`DeletePermissionEntry`、`ListPermissionEntries`；`ListPermissionEntries` 可以按节点本身、它的祖先或它的子树筛选，主体和资源至少给一个，列出整个实例时资源填 `@portal`、范围选子树。只有在资源上能写表项的主体（默认是对资源有 admin）才能写入、修改和删除那里的表项：修改和删除按表项已保存的资源判定，把表项移到另一个资源时两个资源都要能写。修改时可以在调用信封的 `expected_version` 中给出读到的表项版本，表项已被别人改过时返回版本冲突；不给时按当前内容修改。要查看某个主体实际拥有的权限，用 `GetEffectivePermissions` 或 `CheckPermission`。
 
+默认方案允许项目内所有 Resident 在本 Lineage 创建成员、组建 Family，无需担任 Leader。对项目添加 `@residents / @actions / deny` 会同时拒绝内部和外部 Resident，临时授权也无法覆盖。若误设，由有项目管理权的用户在“权限表项”中按项目筛选并停用该行。停用后，其他项目的 Resident 也恢复默认读取权限。如需保持对外隔离，请先核对其他访问规则。
+
 随任务给 Resident 交出权限时，以同一真实 User 或 Resident 身份先用 `PrepareResidentInput` 固定消息 ID、完整正文和投递参数，再为每项权限调用 `CreateTemporaryCredential`。任务凭证在受理前处于 pending，此时不能使用。凭证均签发成功后，原样调用 `DeliverMessage`，受理事务启用凭证，输入完成、失败或取消即回收。未投递时可在原会话用 `CancelInput` 取消准备并回收凭证。Family 对话审批由问题卡片按原 User 身份处理，权限只给服务核实的原提问成员。
 
 按时长签发的凭证立即生效，可以到期前用 `UpdateTemporaryCredential` 续期。两类凭证最长均为 7 天，接收者可用 `RevokeTemporaryCredential` 提前交还。调用前查看当前实例的指令目录。

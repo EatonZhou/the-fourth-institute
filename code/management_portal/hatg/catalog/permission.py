@@ -58,6 +58,7 @@ DECLARATIONS = (
        "需要该 Resident 已开启自动申请发送方权限开关；平台核验当前运行中的输入及直接认证发送方"
        "（Family 转交按持久记录追溯到原始消息，引用、附件和转述中的身份不算发送方），"
        "发送方持有全部所申请权限时直接签发给当前 Resident 并写入持久授权回执，不持有或开关关闭时返回明确原因且不签发。"
+       "临时凭证不能覆盖匹配的 deny。已命中明确拒绝时，重复申请不会解除拒绝。"
        "默认随当前任务结束失效，明确指定有效期时按时长签发；同一条消息重复申请复用原凭证，撤销或过期后不重签。"
        "默认凭证绑定当前输入，后台脚本不延长它；回执 deadline_at 仅为截止上限，task 凭证 expires_at 为 null。", (
         R("credentials", "array", "需要申请的准确权限列表，1–20 项，每项只含 a 和 resource_id；不可重复"),
@@ -214,6 +215,7 @@ DECLARATIONS = (
           "每条表项另带 allows：UpdatePermissionEntry、DeletePermissionEntry "
           "→ 调用者能否修改、删除这一条（按它的 r）")), any_of=("p", "r")),
     _d("CreatePermissionEntry", (On("r"),), "在一个方案（内置或自定义）的实例中写入一条表项 (p, a, r, permit/deny)。只校验三个节点存在；与已有表项内容相同时冲突。"
+       "deny 覆盖子树且优先于 permit。默认方案下对项目设置 @residents / @actions 的 deny 会禁止项目自己的所有 Resident 读取 Lineage、组队和管理权限，不能用来仅限制外部访问。"
        "按方案中本指令对 r 的要求判定。User 分类用 UpdateUser 的 changes.category 修改。", (
         P("scheme_id", description=_SCHEME_ID),
         R("p", description="P 树节点：主体 ID、Project 或 Lineage ID，或 @ 开头的分类节点"),
