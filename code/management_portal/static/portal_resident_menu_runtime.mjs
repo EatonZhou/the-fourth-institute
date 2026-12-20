@@ -4,6 +4,7 @@ export default (() => {
 
 
   // Resident runtime settings and separately owned reporting policy.
+  const orderKey = settings => JSON.stringify([settings.quota_account_order, settings.quota_model_order]);
 
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "esc", "menuState", "nodeMenuNotice",
@@ -73,6 +74,8 @@ export default (() => {
         context.runtimePanelHost.className = "residentMenuRuntimePanel";
         context.runtimeExtras = document.createElement("div");
         context.runtimeExtras.className = "residentMenuRuntimeExtras";
+        // The containing model editor also auto-submits checkbox changes.
+        context.runtimeExtras.addEventListener("change", event => event.stopPropagation());
         root.replaceChildren(context.runtimePanelHost, context.runtimeExtras);
         context.runtimeController = window.PortalResidentRuntimeController.bind(context.residentId, {
           readOnlySettings: true,
@@ -80,10 +83,10 @@ export default (() => {
           onState: view => {
             if (menuState.nodeMenuContext !== context) return;
             context.runtimeBusy = view.loading;
-            context.runtimeSaving = view.busy;
-            context.saving = view.busy || context.reportingSaving;
+            context.runtimeSaving = view.busy || context.orderSaving;
+            context.saving = context.runtimeSaving || context.reportingSaving;
             const extras = context.runtimeExtras;
-            extras.inert = view.busy;
+            extras.inert = view.busy && !context.orderSaving;
             if (view.loading || view.busy) return;
             const disabled = !view.canEdit || ["accepted", "submitting", "confirming", "cancelling"].includes(view.restart?.status);
             const showMessages = !context.family && view.runtimeSettingsResidentId === context.residentId;
@@ -96,11 +99,11 @@ export default (() => {
               detail?.execution_account?.backend_route_id, detail?.execution_account?.provider,
               detail?.provider_session?.provider, detail?.provider_session?.account_id, detail?.resident?.backend,
               settings.model, settings.switch_on_quota_close, settings.auto_switch_on_quota, settings.emergency_switch_on_quota,
-              settings.quota_alert_percent, settings.quota_candidate_percent, settings.quota_account_order,
-              settings.quota_model_order,
+              settings.quota_alert_percent, settings.quota_candidate_percent,
             ] : null);
-            if (key === context.runtimeExtrasKey) return;
+            if (key === context.runtimeExtrasKey && (context.orderSaving || context.quotaOrderKey === orderKey(settings))) return;
             context.runtimeExtrasKey = key;
+            context.quotaOrderKey = orderKey(settings);
             extras.replaceChildren();
             if (showMessages || showQuota) {
               renderRuntimeExtras(extras, context, view, disabled, {showMessages, showQuota});
@@ -219,6 +222,39 @@ export default (() => {
       const backups = document.createElement("section");
       if (settings.emergency_switch_on_quota) root.append(backups);
 
+      // Keep both lists interactive. Each edit supplies a complete ordering, so
+      // only the latest value per field needs to follow an in-flight write.
+      let pending, retryBatch;
+      async function saveOrder(changes) {
+        if (changes) pending = {...pending, ...changes};
+        if (context.orderSaving) return;
+        context.orderSaving = context.saving = context.runtimeSaving = true;
+        const others = [...root.children].filter(child => child !== peers && child !== backups);
+        for (const child of others) child.inert = true;
+        context.extrasSaveState = {message: t("保存中")};
+        paintStatus();
+        try {
+          while ((retryBatch || pending) && root.contains(peers) && menuState.nodeMenuContext === context) {
+            if (!retryBatch) {
+              retryBatch = pending;
+              pending = null;
+            }
+            // Retry an uncertain write with its original payload and idempotency key.
+            const result = await context.runtimeController.saveSettings(retryBatch);
+            retryBatch = null;
+            context.quotaOrderKey = orderKey(result.settings);
+          }
+          context.extrasSaveState = {message: t("已保存")};
+        } catch (error) {
+          context.extrasSaveState = {message: error.message, retry: () => saveOrder()};
+        } finally {
+          context.orderSaving = context.runtimeSaving = false;
+          context.saving = context.reportingSaving;
+          for (const child of others) child.inert = false;
+          context.paintExtrasStatus?.();
+        }
+      }
+
       function orderedList(host, title, field, entries) {
         const list = document.createElement("ol");
         list.className = "residentQuotaOrder";
@@ -234,17 +270,27 @@ export default (() => {
         const key = value => typeof value === "string" ? value : JSON.stringify([value.kind, value.model]);
         const byKey = new Map(entries.map(entry => [key(entry.value), entry]));
         const order = [...new Set([...saved.map(key), ...byKey.keys()])].filter(id => byKey.has(id));
-        function persist(next, changedId, selection) {
+        function persist() {
           // Keep preferences for other account types and temporarily absent routes.
-          const visible = next.map(id => id === changedId ? selection : byKey.get(id).value);
-          const merged = saved.map(value => byKey.has(key(value)) ? visible.shift() : value);
-          save({[field]: [...merged, ...visible]});
+          const visible = order.map(id => byKey.get(id).value);
+          let index = 0;
+          const merged = saved.map(value => byKey.has(key(value)) ? visible[index++] : value);
+          saveOrder({[field]: [...merged, ...visible.slice(index)]});
         }
-        function move(from, to) {
-          if (disabled || from === to) return;
-          const next = [...order];
-          next.splice(to, 0, ...next.splice(from, 1));
-          persist(next);
+        function move(from, to, focus) {
+          if (disabled || from === to || to < 0 || to >= order.length) return;
+          const item = list.children[from];
+          const anchor = list.children[to + (from < to ? 1 : 0)] || null;
+          order.splice(to, 0, ...order.splice(from, 1));
+          list.insertBefore(item, anchor);
+          // The moved row and the old/new endpoints can change arrow availability.
+          for (const index of new Set([0, 1, order.length - 2, order.length - 1, to])) {
+            const [up, down] = list.children[index].querySelectorAll("button");
+            up.disabled = index === 0;
+            down.disabled = index === order.length - 1;
+          }
+          if (focus) (focus.disabled ? item.querySelector("button:enabled") : focus)?.focus({preventScroll: true});
+          persist();
         }
         let dragging = null;
         for (const [index, id] of order.entries()) {
@@ -256,7 +302,10 @@ export default (() => {
             check.setAttribute("aria-label", name);
             check.checked = value.enabled !== false;
             check.disabled = disabled;
-            check.onchange = () => persist(order, id, {...value, enabled: check.checked});
+            check.onchange = () => {
+              byKey.get(id).value = {...value, enabled: check.checked};
+              persist();
+            };
             item.append(check);
           }
           const caption = document.createElement("span");
@@ -265,7 +314,7 @@ export default (() => {
           item.append(caption);
           item.draggable = !disabled && order.length > 1;
           item.ondragstart = event => {
-            dragging = index;
+            dragging = id;
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData("text/plain", name);
           };
@@ -274,7 +323,7 @@ export default (() => {
           item.ondrop = event => {
             if (dragging === null) return;
             event.preventDefault();
-            move(dragging, index);
+            move(order.indexOf(dragging), order.indexOf(id));
             dragging = null;
           };
           for (const [offset, glyph, direction] of [[-1, "↑", "上移"], [1, "↓", "下移"]]) {
@@ -285,21 +334,14 @@ export default (() => {
             button.setAttribute("aria-label", t(direction) + " " + name);
             button.disabled = disabled || index + offset < 0 || index + offset >= order.length;
             button.onclick = () => {
-              context.quotaFocus = {field, id, offset};
-              move(index, index + offset);
+              const from = order.indexOf(id);
+              move(from, from + offset, button);
             };
             item.append(button);
           }
           list.append(item);
         }
         host.append(list);
-        const focus = context.quotaFocus;
-        if (!disabled && focus?.field === field && order.includes(focus.id)) {
-          const buttons = list.children[order.indexOf(focus.id)].querySelectorAll("button");
-          const preferred = buttons[focus.offset < 0 ? 0 : 1];
-          (preferred.disabled ? [...buttons].find(button => !button.disabled) : preferred)?.focus();
-          context.quotaFocus = null;
-        }
       }
       const detail = view.runtimeDetail;
       const bound = detail?.execution_account || {};

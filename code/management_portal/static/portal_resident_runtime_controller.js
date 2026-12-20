@@ -177,9 +177,26 @@
           try {
             const result = await service().updateRuntimeSettings(target, changes, e.pendingSave.key, e.pendingSave.revision);
             e.pendingSave = null;
+            if (b.inlineVersion?.residentId === target && b.inlineVersion.revision === revision) {
+              b.inlineVersion.revision = result.runtime_settings_revision;
+            }
             version.revision = result.runtime_settings_revision;
+            // Priority edits don't change the active model, session or catalog.
+            // Keep the save receipt local; don't refresh the surrounding page.
+            if (Object.keys(changes).every(k => ["quota_account_order", "quota_model_order", "emergency_switch_on_quota"].includes(k))) {
+              if (e.valid && !e.loading && e.settingsRevision === revision && e.runtimeSettingsResidentId === target
+                  && result.settings && result.runtime_settings_revision) {
+                e.settings = clone(result.settings);
+                e.settingsRevision = result.runtime_settings_revision;
+                e.application = result.application;
+              } else {
+                invalidate(id);
+                await load(e);
+              }
+              return result;
+            }
             invalidate(id); await load(e).catch(() => {}); changed(e, result);
-            if (Object.keys(changes).every(key => ["auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order", "quota_account_order", "quota_model_order",
+            if (Object.keys(changes).every(key => ["auto_switch_on_quota", "emergency_switch_order",
               "switch_on_quota_close", "quota_alert_percent", "quota_candidate_percent"].includes(key))) {
               window.PortalUI.toast(window.PortalI18n.t("额度自动切换设置已保存。"));
             } else window.PortalChatWorkspace?.notifyRuntimeSettingsSaved?.(result);
@@ -197,6 +214,7 @@
         const identity = identityRevision, route = routeKey(e.detail);
         const version = {residentId: e.runtimeSettingsResidentId, revision: e.settingsRevision,
           route: routeKey(e.runtimeDetail)};
+        b.inlineVersion = kind === "inline" ? version : null;
         const onClose = () => {
           b.generation++;
           if (e.presentation === b) e.presentation = null;
