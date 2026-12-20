@@ -635,8 +635,6 @@ class Media(PackageReader):
         state = self._state(ctx, actor)
         if not state:
             return None
-        if state.get('generation_actor') != actor:
-            raise PermissionError('仅原请求者可取消生成')
         if state.get('status') == 'generating':
             self._save(ctx, actor, {**state, 'status': 'cancelled'})
         elif state.get('authoring', {}).get('id'):

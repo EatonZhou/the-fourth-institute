@@ -732,10 +732,14 @@ def complete_upload(upload_id: str, data: bytes, *, actor: str) -> dict[str, Any
 def _complete_upload_locked(upload_id: str, data: bytes, *, actor: str) -> dict[str, Any]:
 
     meta = read_upload(upload_id)
-    # Authentication supplies stable principal IDs; recheck ownership under the
-    # write lock, including recovery after bytes were written but not published.
-    if not isinstance(actor, str) or not actor or actor != meta.get("created_by"):
-        raise InstructionError("instruction.forbidden", "只有创建上传的人能写入字节")
+    from management_portal import permission_system
+    creator = meta.get("created_by")
+    if not isinstance(creator, str) or not creator or not isinstance(actor, str) or not actor:
+        raise InstructionError("instruction.forbidden", "上传缺少有效身份")
+    if not permission_system.allows(actor, "CreateUpload", meta):
+        raise InstructionError("instruction.forbidden", "没有上传权限")
+    if meta.get("target"):
+        _check_target(meta["target"], actor)
     if meta.get("ready") or meta.get("source_address"):
         raise InstructionError("instruction.conflict", "这个上传已经完成")
     if meta.get("expires_at") and meta["expires_at"] < _iso(_now()):

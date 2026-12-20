@@ -32,8 +32,8 @@ def endpoint(operation):
         if (not actor or actor != http_auth._get_session_username(request)
                 or request.headers.get('X-Telepus') != '1'
                 or request.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin'
-                or operation is manage and permission_system.user_category(actor) != 'portal_admin'):
-            return respond(request, 403, {'error': '需要本人登录，站点配置仅限 Portal 管理员'})
+                or operation is manage and not permission_system.allows(actor, 'SetTelepusEnabled', {})):
+            return respond(request, 403, {'error': '需要有效登录和相应的 Telepus 操作权限'})
         try:
             body = http_request_body._read_bounded_json_object(request, max_bytes=16384)
             result = operation(current_instance(), body, actor)

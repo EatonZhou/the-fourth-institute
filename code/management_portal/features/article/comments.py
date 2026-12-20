@@ -113,8 +113,7 @@ def mutate(article_id, actor, payload):
             item = next((m for m in thread['messages'] if m['id'] == payload.get('message_id')), None)
             if not item or item.get('deleted'):
                 raise FileNotFoundError('评论消息不存在')
-            if item['author'] != actor:
-                raise PermissionError('只能编辑或删除自己的评论')
+            item['edited_by'] = actor
             item['text'] = _text(payload.get('text')) if action == 'edit' else ''
             item['deleted'] = action == 'delete'
             item['edited_at'] = now

@@ -24,15 +24,13 @@ JOB_FIELDS = ("id", "workbench_id", "resident_id", "lineage_id", "event_source_i
 
 
 def submission_payload(job: dict, *, actor: str, store) -> dict:
-    """Derive the request from the saved job under the actual initiating actor.
+    """Derive the request from the saved job under the authenticated submitting actor.
 
     Call after persisting the job and while holding its existing submission
     lock. Page input cannot supply issuer, grant items, recipient or message ID.
     Recovery observes the old receipt instead of constructing another request.
     """
     saved = store.job(job["id"], actor)
-    if saved.get("created_by") != actor:
-        raise PermissionError("只有原发起人可以提交投影任务")
     if any(saved.get(key) != job.get(key) for key in JOB_FIELDS):
         raise ValueError("投影提交与已保存任务绑定不一致")
     if job.get("receipt"):

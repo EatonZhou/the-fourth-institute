@@ -111,8 +111,6 @@ def reconcile(items, previous, actor, *, key='id', reviewed_effect_id=None):
             draft = shape(config['script_draft'])
             requester = pending['requested_by'] if pending else actor
             confirmer = draft.get('confirm_by') or (pending or {}).get('confirm_by') or requester
-            if pending and confirmer != pending['confirm_by'] and actor != requester:
-                raise ValueError('只有发起者可以更换确认人')
             draft.update(requested_by=requester, confirm_by=confirmer)
             draft['hash'] = digest(draft)
             config['script_draft'] = draft
@@ -148,9 +146,6 @@ def review_config(config, actor, expected_hash, decision):
     draft = config.get('script_draft')
     if not draft or digest(draft) != expected_hash:
         raise InstructionError('instruction.conflict', '候选脚本已变化，请重新读取并确认')
-    allowed = {draft['confirm_by']} if decision == 'confirm' else {draft['confirm_by'], draft['requested_by']}
-    if actor not in allowed:
-        raise InstructionError('instruction.forbidden', '当前调用者不是指定确认人')
     result = deepcopy(config)
     if decision == 'confirm':
         if not draft['script'].strip():

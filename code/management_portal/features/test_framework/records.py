@@ -652,12 +652,13 @@ class RunCoordinator:
             record = self.records.get(run_id)
         if is_tau_run(record):
             record["usage_summary"] = report_counts(record.get("results") or [])
-        return record
+        from management_portal import permission_system
+        return {**record, "can_cancel": permission_system.allows(actor, "CancelTestRun", {"run_id": run_id})}
 
     def cancel(self, run_id: str, actor: str) -> dict[str, Any]:
         record = self.get(run_id, actor)
-        if record.get("created_by") != actor:
-            raise PermissionError("只有运行发起者可以取消测试运行")
+        if not record["can_cancel"]:
+            raise PermissionError("无权取消测试运行")
         if record.get("status") in TERMINAL:
             return record
         # The executor sees the persisted request and stops its work.

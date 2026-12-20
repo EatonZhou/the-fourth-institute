@@ -23,7 +23,7 @@
     const $ = id => document.getElementById(id);
     const panel = $('articleComments'), list = $('articleCommentList'), form = $('articleCommentForm');
     const input = $('articleCommentText'), quoteBox = $('articleCommentQuote'), status = $('articleCommentStatus');
-    let articleId = '', threads = [], actor = '', writable = false, generation = 0, pending = null;
+    let articleId = '', threads = [], writable = false, generation = 0, pending = null;
     let unconfirmed = null;
     let busy = false, loading = null, model = null, decorationIds = [], changedTimer = null;
     const events = new AbortController();
@@ -92,7 +92,7 @@
           const message = node('div', null, 'articleCommentMessage');
           const date = new Date(m.created_at).toLocaleString();
           message.append(node('small', `${m.author} · ${date}${m.edited_at && !m.deleted ? ' · 已编辑' : ''}`), node('p', m.deleted ? '此评论已删除' : m.text));
-          if (writable && m.author === actor && !m.deleted) {
+          if (writable && !m.deleted) {
             const edit = button('编辑', () => compose({ action: 'edit', thread_id: t.id, message_id: m.id, version: t.version }, m.text));
             const del = button('删除', () => { if (window.confirm('删除这条评论？')) void send({ action: 'delete', thread_id: t.id, message_id: m.id, version: t.version }); });
             edit.disabled = del.disabled = busy; message.append(edit, del);
@@ -118,7 +118,7 @@
         try {
           const result = await readInstruction("ListArticleComments", { article_id: id });
           if (gen !== generation) return;
-          threads = result.threads; writable = result.can_write; actor = result.actor;
+          threads = result.threads; writable = result.can_write;
           status.textContent = writable ? '' : '只读：需要文稿编辑权限才能评论'; render();
         } catch (e) { if (gen === generation) status.textContent = `加载评论失败：${e.message || e}`; }
         finally { if (gen === generation) loading = null; }
@@ -156,7 +156,7 @@
       finally { if (gen === generation) { busy = false; $('articleCommentSubmit').disabled = false; render(); } }
     }
     function selectArticle() {
-      generation++; articleId = state.selectedId; threads = []; writable = false; actor = ''; busy = false; loading = null;
+      generation++; articleId = state.selectedId; threads = []; writable = false; busy = false; loading = null;
       cancelCompose(); clearMarks(); status.textContent = ''; $('articleCommentSubmit').disabled = false; render();
       if (!panel.hidden) void refresh();
     }

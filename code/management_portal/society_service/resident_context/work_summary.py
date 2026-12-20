@@ -175,8 +175,8 @@ def update_resident_work_summary(actor: str, resident_id: str,
                                  summary: Any = None, message_ids: list[str] | None = None) -> dict:
     from ..resident import conversation_stream as resident_conversation_stream; from ..family import facade as family_facade
     record = _visible(actor, resident_id)
-    if actor != resident_id or family_facade.is_facade(record):
-        raise PermissionError("工作摘要只能由 Resident 本人写入")
+    if family_facade.is_facade(record):
+        raise ValueError("门面请使用整体汇总指令")
     ids = list(dict.fromkeys(message_ids or []))
     if not ids:
         raise ValueError("必须提供本次摘要覆盖的 message_ids")
@@ -200,8 +200,8 @@ def update_resident_summary_consolidation(actor: str, resident_id: str, consolid
     if family_facade.is_facade(record):
         raise ValueError("门面由本 Family Steward 整体汇总，不归纳门面时间层")
     _, roles = _family(record)
-    if actor not in roles["steward"] or resident_id not in roles["member"]:
-        raise PermissionError("只有本 Family Steward 可以归纳业务成员摘要")
+    if resident_id not in roles["member"]:
+        raise ValueError("归纳目标须为业务成员")
     if not isinstance(consolidation, dict):
         raise ValueError("consolidation 必须是 JSON object")
     return resident_context().store.write_work_summary(
@@ -219,8 +219,8 @@ def update_facade_summary(actor: str, resident_id: str, summary: Any, source_ver
     from ..family import facade as family_facade
     facade = _visible(actor, resident_id)
     _, roles = _facade_family(facade)
-    if resident_id not in roles["facade"] or actor not in roles["steward"] or not family_facade.is_facade(facade):
-        raise PermissionError("门面工作摘要只能由本 Family 的 Steward 写入")
+    if resident_id not in roles["facade"] or not family_facade.is_facade(facade):
+        raise ValueError("目标须为 Family 门面")
     if not isinstance(source_versions, dict) or not source_versions:
         raise ValueError("门面汇总必须保存 GetFacadeSummaryStatus 返回的 source_versions")
     return resident_context().store.write_work_summary(
@@ -250,26 +250,19 @@ def _rollup_delivery(facade_id: str, steward_id: str, message_id: str) -> dict:
 
 
 def get_facade_summary_inputs(actor: str, resident_id: str, *, overview_only: bool = False) -> dict:
-    from management_portal import permission_system
     from ..family import facade as family_facade
     facade = _visible(actor, resident_id)
     family, roles = _facade_family(facade)
-    owns_family_summary = resident_id in roles["facade"] and actor in roles["facade"] + roles["steward"]
-    if actor != resident_id and not owns_family_summary and not permission_system.allows_roles(
-        actor, [("@admin", resident_id)],
-    ):
-        raise PermissionError("需要门面本人、本 Family Steward 或门面管理权限")
     relay_targets = family_facade.relay_target_ids(facade)
     if not relay_targets:
         raise ValueError("Resident 未登记为门面")
     context = resident_context()
-    family_members = set(roles["member"]) if owns_family_summary else set()
+    family_members = set(roles["member"])
     operating_roles = set(roles["steward"] + roles.get("router", []))
     member_ids = [rid for rid in relay_targets if rid not in operating_roles]
-    other_members = [rid for rid in member_ids if rid not in family_members]
-    if other_members:
-        visible = set(context.source.authorized_resident_ids(actor, other_members))
-        member_ids = [rid for rid in member_ids if rid in family_members or rid in visible]
+    if member_ids:
+        visible = set(context.source.authorized_resident_ids(actor, member_ids))
+        member_ids = [rid for rid in member_ids if rid in visible]
     title = family.get("title") or str(facade.get("title") or resident_id)
     goal = family.get("goal", "")
     members = []

@@ -38,8 +38,7 @@ def test_coverage_is_per_input_and_no_change_does_not_advance_content(setup_work
     assert not work.maintenance_view(A, A)["missing_message_ids"]
     with pytest.raises(ValueError, match="输入"):
         work.update_resident_work_summary(A, A, message_ids=["failed"])
-    with pytest.raises(PermissionError):
-        work.update_resident_work_summary(B, A, summary=SUMMARY, message_ids=["two"])
+    work.update_resident_work_summary(B, A, summary=SUMMARY, message_ids=["two"])
 
 
 def test_completed_work_registration_is_idempotent_and_excludes_non_work(setup_work):
@@ -75,9 +74,8 @@ def test_family_rollup_changes_only_when_material_changes_and_has_one_writer(set
     work.update_resident_work_summary(A, A, summary={**SUMMARY, "recent_results": ["完成隔离"]}, message_ids=["two"])
     work.update_facade_summary(steward, C, summary=SUMMARY, source_versions=inputs["source_versions"])
     assert work.get_facade_summary_inputs(C, C)["needs_update"]
-    with pytest.raises(PermissionError):
-        work.update_facade_summary(A, C, summary=SUMMARY, source_versions=inputs["source_versions"])
-    with pytest.raises(PermissionError):
+    work.update_facade_summary(A, C, summary=SUMMARY, source_versions=inputs["source_versions"])
+    with pytest.raises(ValueError):
         work.update_resident_work_summary(C, C, summary=SUMMARY, message_ids=["one"])
     with pytest.raises(ValueError, match="source_versions"):
         work.update_facade_summary(steward, C, summary=SUMMARY, source_versions={})
@@ -96,12 +94,11 @@ def test_standalone_facade_reads_visible_member_summaries_without_family(setup_w
     assert [member["resident_id"] for member in result["members"]] == [A]
     assert result["members"][0]["summary"]["current_focus"] == SUMMARY["current_focus"]
     assert B not in result["source_versions"]
-    with pytest.raises(PermissionError):
-        work.get_facade_summary_inputs(A, C)
+    assert work.get_facade_summary_inputs(A, C) == result
     assert work.get_facade_summary_inputs("case-admin", C) == result
-    with pytest.raises(PermissionError):
+    with pytest.raises(ValueError):
         work.update_facade_summary(C, C, SUMMARY, result["source_versions"])
-    with pytest.raises(PermissionError):
+    with pytest.raises(ValueError):
         work.update_facade_summary("case-admin", C, SUMMARY, result["source_versions"])
 
 
@@ -151,7 +148,7 @@ def test_internal_roles_do_not_receive_summary_reminders_or_consolidation_work(s
         return original(rid)
     monkeypatch.setattr(context.store, "work_summary", only_members)
     work.get_facade_summary_inputs(C, C, overview_only=True)
-    with pytest.raises(PermissionError):
+    with pytest.raises(ValueError):
         work.update_resident_summary_consolidation(roles["steward"][0], router,
                                          consolidation={"phase": SUMMARY})
 

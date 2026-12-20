@@ -153,6 +153,7 @@ def test_user_reads_authors_fixed_quality_and_video_task_returns_to_author(excha
     user = 'isolated_reader'
     permissions.place(Fact('user', user))
     permissions.grant(user, SOURCE)
+    permissions.deny(user, PROOF)
     manifest = put(SOURCE, 'selected/manifest.json', json.dumps({
         'schema': 'portal-explanation/v1', 'quality': 'high',
         'interaction': subject['assets'][0], 'summary': 'Show the actual fixed button'

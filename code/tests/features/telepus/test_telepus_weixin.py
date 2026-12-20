@@ -119,6 +119,8 @@ def test_two_users_bind_on_same_watchboard_and_reach_their_own_amas(telepus_sche
 
     store = RouterStore(telepus_schema)
     store.init_schema()
+    from management_portal import permission_system
+    monkeypatch.setattr(permission_system, 'allows', lambda actor, name, args: actor == args.get('user_id', actor))
     actors = ('alice', 'bob')
     facades = dict(zip(actors, (FACADE, 'resident_bbbbbbbbbbbb')))
     accounts = {actor: {**ACCOUNT, 'portal_actor': actor, 'ilink_bot_id': f'bot-{actor}',
@@ -145,7 +147,7 @@ def test_two_users_bind_on_same_watchboard_and_reach_their_own_amas(telepus_sche
     assert sessions['alice'] != sessions['bob']
     # A caller cannot confirm or replace someone else's QR session.
     assert telepus.act(contexts['bob'], 'weixin-get', {'session_id': sessions['alice']})['binding']['status'] == 'expired'
-    with pytest.raises(PermissionError, match='管理员'):
+    with pytest.raises(PermissionError, match='PAR'):
         telepus.act(contexts['bob'], 'weixin-unbind', {'user_id': 'alice'})
     for actor in actors:
         login.statuses.append(dict(status='confirmed', **accounts[actor]))

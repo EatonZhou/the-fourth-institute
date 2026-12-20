@@ -128,7 +128,7 @@ def permission_users(resource_ids):
 
 
 def creation_user(caller, fields):
-    """Recipient validity and domain privacy are checked before the ISA ledger."""
-    recipient = owner.authorize(caller, fields.get("user_id"), operation="create")
+    """Supply facts to PAR without recursively asking it for authorization."""
+    recipient = owner.validate_user_id(fields.get("user_id"))
     owner._require_active_user(recipient)
     return recipient

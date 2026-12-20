@@ -276,8 +276,9 @@ class TauCampaignExecutor:
 
         def read_scope():
             record = self.records.get(run_id)
-            if not actor or record.get("created_by") != actor:
-                raise PermissionError("只有原运行发起者可以结算 TAU 投递失败")
+            from management_portal import permission_system
+            if not actor or not permission_system.allows(actor, "CancelTestRun", {"run_id": run_id}):
+                raise PermissionError("无权处置此测试运行")
             group = next((item for item in record["groups"] if item["group_id"] == group_id), None)
             if not group or group.get("runner") != TAU_RUNNER_ID:
                 raise KeyError(f"未知 TAU 模块组：{group_id}")
@@ -389,8 +390,9 @@ class TauCampaignExecutor:
         """Recover one terminal group's own team journal without resuming its cases."""
         def read_scope():
             record = self.records.get(run_id)
-            if not actor or record.get("created_by") != actor:
-                raise PermissionError("只有原运行发起者可以重试 TAU 团队清理")
+            from management_portal import permission_system
+            if not actor or not permission_system.allows(actor, "CancelTestRun", {"run_id": run_id}):
+                raise PermissionError("无权处置此测试运行")
             spec = next((item for item in record["plan"].get("execution", {}).get("groups", [])
                          if item["group_id"] == group_id and item.get("runner") == TAU_RUNNER_ID), None)
             group = next((item for item in record.get("groups") or [] if item["group_id"] == group_id), None)

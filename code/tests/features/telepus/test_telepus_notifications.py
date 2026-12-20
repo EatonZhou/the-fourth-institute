@@ -40,7 +40,7 @@ def test_defaults_command_and_self_admin_permissions(reminder, monkeypatch):
         return r.portal
     monkeypatch.setattr(portal_client, 'PortalClient', client)
     monkeypatch.setattr(contact_access, 'contact_user', lambda name, **kw: name)
-    monkeypatch.setattr(permission_system, 'user_category', lambda actor: 'portal_admin' if actor == 'admin' else 'user')
+    monkeypatch.setattr(permission_system, 'allows', lambda actor, name, args: actor in (ACTOR, 'admin'))
     assert settings(ACTOR, changes={'mention': True})['mention']
     with pytest.raises(PermissionError):
         settings('bob', ACTOR, {'question': True})

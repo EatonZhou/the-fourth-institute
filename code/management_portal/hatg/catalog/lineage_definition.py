@@ -40,7 +40,7 @@ LINEAGE_CHANGES_RESULT = (
 )
 
 DECLARATIONS = (
-    _d('ConfirmComponentScript', '由指定确认人采纳 Effect 候选脚本，须携带 Lineage expected_version。',
+    _d('ConfirmComponentScript', '按指令权限采纳 Effect 候选脚本，须携带 Lineage expected_version。',
         SCRIPT_REVIEW_TARGET, SCRIPT_REVIEW_RESULT, mutates=True),
     _d('CancelComponentScriptDraft', '由确认人或发起者撤销 Effect 候选脚本草稿，须携带 Lineage expected_version。',
         SCRIPT_REVIEW_TARGET, SCRIPT_REVIEW_RESULT, mutates=True),

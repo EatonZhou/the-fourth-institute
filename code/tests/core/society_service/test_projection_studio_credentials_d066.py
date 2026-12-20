@@ -94,8 +94,7 @@ def test_payload_only_saved_job_scope_and_actual_caller():
     assert request["resident_id"] == RESIDENT
     assert "issuer" not in request and "actor" not in request and "temporary_credentials" not in request
     assert subject.submission_payload(saved, actor=saved["created_by"], store=store(saved)) == payload
-    with pytest.raises(PermissionError):
-        subject.submission_payload(saved, actor="somebody-else", store=store(saved))
+    assert subject.submission_payload(saved, actor="somebody-else", store=store(saved))["studio_request"]
     for field in subject.JOB_FIELDS:
         with pytest.raises(ValueError):
             subject.submission_payload({**saved, field: "forged"}, actor=saved["created_by"], store=store(saved))
@@ -400,7 +399,7 @@ def test_generation_uses_saved_store_and_actual_trigger_event(prepared_runtime, 
     assert [row["message_id"] for row in runtime.repository.input_states(runtime.recipient)] == [request["message_id"]]
 
 
-def test_generation_rejects_missing_store_foreign_actor_and_changed_receipt(monkeypatch):
+def test_generation_rejects_missing_store_and_changed_receipt(monkeypatch):
     from management_portal.workbench import generation_submission
     def no_dispatch(*args, **kwargs):
         pytest.fail("rejected binding must not dispatch")
@@ -409,8 +408,6 @@ def test_generation_rejects_missing_store_foreign_actor_and_changed_receipt(monk
     generation_submission.prepare(candidate)
     generation_submission.advance(candidate, actor=candidate["created_by"], submit=True)
     assert candidate["status"] == "submitting" and "Store" in candidate["error"]
-    generation_submission.advance(candidate, actor="forged-user", submit=True, store=store(job()))
-    assert "原发起人" in candidate["error"]
     candidate["receipt"]["effect_id"] = "effect_222222222222"
     generation_submission.advance(candidate, actor=candidate["created_by"], submit=True, store=store(job()))
     assert "回执" in candidate["error"] and not candidate.get("message_id")

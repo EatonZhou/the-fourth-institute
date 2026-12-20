@@ -701,8 +701,7 @@ def test_run_coordinator_executes_a_fixed_plan_and_records_result(
     assert coordinator.get(created["run_id"], "bob")["created_by"] == "alice"
     with pytest.raises(PermissionError, match="需要已认证用户"):
         coordinator.get(created["run_id"], "")
-    with pytest.raises(PermissionError, match="只有运行发起者"):
-        coordinator.cancel(created["run_id"], "bob")
+    assert coordinator.cancel(created["run_id"], "bob")["created_by"] == "alice"
 
     service = FrameworkService(state_root=tmp_path / "service")
     shared_run = service.records.create({"executable": True, "selected": []}, "test-actor")
@@ -1620,7 +1619,6 @@ def test_tau_retries_team_cleanup_for_one_terminal_group_without_resuming_campai
                            exception_response=lambda _, exc: pytest.fail(str(exc)),
                            serve_bytes=None, unavailable_response=None)
 
-    assert http.retry_tau_team_cleanup(None, None, "bob")[0] == 403
     other_run = records.create(plan, "alice")["run_id"]
     records.update_group(other_run, group_id, {"active_invocation": {"message_id": "reserved"}})
     assert http.retry_tau_team_cleanup(None, None, "alice")[0] == 400
@@ -1635,7 +1633,7 @@ def test_tau_retries_team_cleanup_for_one_terminal_group_without_resuming_campai
     assert not calls
     save_case(case_dir, cleanup={"complete": True})
 
-    code, failed = http.retry_tau_team_cleanup(None, None, "alice")
+    code, failed = http.retry_tau_team_cleanup(None, None, "bob")
     assert code == 200 and failed["status"] == "error"
     assert failed["modules"][module_id]["error"] == "lifecycle holder still active"
     code, complete = http.retry_tau_team_cleanup(None, None, "alice")

@@ -14,29 +14,10 @@ from management_portal.society_service.shared import portal_feature_switches
 from . import web_accounts
 
 
-_DIRECTORY_OPERATIONS = frozenset({"BrowseProviderAccountDirectories", "DiscoverProviderAccountDirectories"})
-
-
 def authorize(declaration, arguments, context, *, instruction_id=""):
-    if declaration.name not in HANDLERS:
-        return permission_system.authorize_instruction(
-            declaration, arguments, context, instruction_id=instruction_id,
-        )
-    actor = context.caller
-    if declaration.name in _DIRECTORY_OPERATIONS:
-        if not permission_system.allows(actor, declaration.name, {}):
-            raise InstructionError("instruction.forbidden", "没有浏览主机账号目录的权限。")
-    elif declaration.name == "GetKnowledgeTagsBinding":
-        if not permission_system.allows_roles(actor, [("@viewer", "@shared")]):
-            raise InstructionError("instruction.forbidden", "当前身份没有读取知识标签的权限")
-    else:
-        is_admin = web_accounts._PORTAL_ACCESS.user(actor).get("category") == "portal_admin"
-        delegated_user_management = (
-            not is_admin and declaration.name == "GetPortalAccessControl"
-            and permission_system.allows(actor, "CreateUser", {})
-        )
-        if not is_admin and not delegated_user_management:
-            raise InstructionError("instruction.forbidden", "Portal administrator account required")
+    return permission_system.authorize_instruction(
+        declaration, arguments, context, instruction_id=instruction_id,
+    )
 
 
 def _result(handler=None, *, unavailable=False, failure_message=None, bad_input=False, invalid_message=None, paged=False):

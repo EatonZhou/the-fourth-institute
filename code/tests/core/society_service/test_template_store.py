@@ -55,8 +55,7 @@ def test_snapshot_install_update_conflicts_and_unpublish(lineage, users):
     ok('UpdateTemplate', {'template_id':new_id,'description':'personal'}, actor='store-reader')
     overwritten = ok('UpdateInstalledTemplate', {'store_id':identity,'target_template_id':new_id}, actor='store-reader')['template']
     assert not overwritten['store_status']['locally_modified']
-    assert run('UnpublishTemplate', {'store_id':identity}, actor='store-reader').status == 'failed'
-    ok('UnpublishTemplate', {'store_id':identity}, actor='store-admin')
+    ok('UnpublishTemplate', {'store_id':identity}, actor='store-reader')
     assert not ok('ListTemplateStore', {}, actor='store-reader')['items']
     assert run('GetTemplateStoreItem', {'store_id':identity}, actor='store-reader').status == 'failed'
     assert not ok('GetTemplate', {'template_id':new_id}, actor='store-reader')['template']['store_status']['has_update']
@@ -84,7 +83,7 @@ def test_publish_kinds_and_instruction_summary(lineage, users, kind, body, group
     source = create(kind=kind,body=body)
     item = ok('PublishTemplate', {'template_id':source['template_id']}, actor='store-author')['item']
     assert item['group'] == group and item['instructions_used'] == used
-    assert run('PublishTemplate', {'template_id':source['template_id']}, actor='store-reader').status == 'failed'
+    ok('PublishTemplate', {'template_id':source['template_id']}, actor='store-reader')
 
 
 def test_builtin_ownership_and_save_as(lineage, users):
@@ -94,7 +93,7 @@ def test_builtin_ownership_and_save_as(lineage, users):
     source = create()
     item = ok('PublishTemplate', {'template_id':source['template_id']}, actor='store-author')['item']
     installed = ok('InstallStoreTemplate', {'store_id':item['store_id']}, actor='store-reader')['template']
-    assert run('UpdateInstalledTemplate', {'store_id':item['store_id'],'target_template_id':installed['template_id']}, actor='store-author').status == 'failed'
+    ok('UpdateInstalledTemplate', {'store_id':item['store_id'],'target_template_id':installed['template_id']}, actor='store-author')
     copied = ok('CreateTemplate', {'template':{key:installed[key] for key in ('kind','category','title','description','targets','parameters','body')}}, actor='store-reader')['template']
     assert copied['store_status'] is None and copied['installed_from_store_id'] is None
 
@@ -105,7 +104,6 @@ def test_admin_publishes_resident_source_and_preserves_publisher(isolated_instru
     creator = 'resident_0123456789ab'
     source = templates.create({'kind':'prompt','title':'Resident source','body':{'message':'Review carefully'}}, creator)
     args = {'template_id':source['template_id']}
-    assert run('PublishTemplate', args, actor='store-reader').status == 'failed'
     first = ok('PublishTemplate', args, actor='store-admin')['item']
     assert first['publisher'] == creator and first['version'] == 1
     installed = ok('InstallStoreTemplate', {'store_id':first['store_id']}, actor='store-reader')['template']
@@ -120,23 +118,21 @@ def test_admin_publishes_resident_source_and_preserves_publisher(isolated_instru
     assert status['has_update'] and status['publisher'] == creator
 
 
-def test_admin_cannot_publish_human_personal_template(lineage, users):
+def test_admin_can_publish_human_personal_template(lineage, users):
     source = create()
     args = {'template_id':source['template_id']}
-    assert run('PublishTemplate', args, actor='store-admin').status == 'failed'
-    assert ok('GetTemplate', args, actor='store-author')['template']['published_store'] is None
     item = ok('PublishTemplate', args, actor='store-author')['item']
     assert item['publisher'] == 'store-author'
-    assert run('PublishTemplate', args, actor='store-admin').status == 'failed'
+    ok('PublishTemplate', args, actor='store-admin')
 
 
-def test_admin_cannot_publish_resident_installed_copy(lineage, users):
+def test_admin_can_publish_resident_installed_copy(lineage, users):
     from management_portal.society_service.templates import marketplace
 
     source = create()
     item = ok('PublishTemplate', {'template_id':source['template_id']}, actor='store-author')['item']
     installed = marketplace.install(item['store_id'], 'resident_0123456789ab')['template']
-    assert run('PublishTemplate', {'template_id':installed['template_id']}, actor='store-admin').status == 'failed'
+    ok('PublishTemplate', {'template_id':installed['template_id']}, actor='store-admin')
 
 
 def test_structure_effect_and_rewrite_instruction_summary():

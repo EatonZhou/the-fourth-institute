@@ -67,7 +67,10 @@ def act(context, operation: str, arguments: dict) -> dict:
         allowed = {"user_id", "session_id", "pin"} if operation == "weixin-get" else {"user_id"}
         if operation not in {"weixin-start", "weixin-get", "weixin-unbind"} or set(arguments) - allowed:
             raise ValueError("Unsupported Weixin binding operation")
-        actor = binding.target(context.actor, arguments.get("user_id", ""), require_active=operation != "weixin-unbind")
+        instruction = {"weixin-start": "StartTelepusWeixinBinding", "weixin-unbind": "UnbindTelepusWeixin",
+                       "weixin-get": "SubmitTelepusWeixinPin" if arguments.get("pin") else "GetTelepusWeixinBinding"}[operation]
+        actor = binding.target(context.actor, arguments.get("user_id", ""), require_active=operation != "weixin-unbind",
+                               instruction=instruction)
         if operation == "weixin-start":
             return {"binding": binding.start(actor)}
         if operation == "weixin-unbind":

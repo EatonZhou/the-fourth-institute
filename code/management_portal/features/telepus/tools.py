@@ -7,24 +7,24 @@ from management_portal.hatg.kernel import Invocation
 OWNER = "web"
 
 
-def _require_admin(inv: Invocation) -> None:
+def _require_service_permission(inv: Invocation) -> None:
     from management_portal import permission_system
 
-    if permission_system.user_category(inv.caller) != "portal_admin":
-        raise InstructionError("instruction.forbidden", "只有 Portal 管理员可以管理 Telepus 服务")
+    if not permission_system.allows(inv.caller, inv.name, {}):
+        raise InstructionError("instruction.forbidden", "无权执行此 Telepus 服务操作")
 
 
 def get_telepus_status(inv: Invocation) -> dict[str, Any]:
     from management_portal.features.telepus.runtime import TelepusRuntime
 
-    _require_admin(inv)
+    _require_service_permission(inv)
     return {"status": TelepusRuntime().status()}
 
 
 def set_telepus_enabled(inv: Invocation) -> dict[str, Any]:
     from management_portal.features.telepus.runtime import TelepusRuntime
 
-    _require_admin(inv)
+    _require_service_permission(inv)
     return {"status": TelepusRuntime().set_enabled(inv.argument("enabled"))}
 
 
@@ -45,7 +45,7 @@ def weixin_binding(inv: Invocation) -> dict[str, Any]:
     from .weixin_binding import WeixinBinding
     binding = WeixinBinding()
     name = inv.name
-    actor = binding.target(inv.caller, inv.argument("user_id", ""), require_active=name != "UnbindTelepusWeixin")
+    actor = binding.target(inv.caller, inv.argument("user_id", ""), require_active=name != "UnbindTelepusWeixin", instruction=name)
     if name == "StartTelepusWeixinBinding":
         result = binding.start(actor)
     elif name == "UnbindTelepusWeixin":

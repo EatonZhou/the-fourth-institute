@@ -135,12 +135,12 @@ def test_tau_admission_route_passes_revision_and_boolean_to_domain(test_api):
     test_api.api.set_tau_admission.assert_called_once_with(True, 7, actor=RESIDENT_ID)
 
 
-def test_tau_admission_application_enforces_portal_admin(monkeypatch):
+def test_tau_admission_application_enforces_par(monkeypatch):
     from management_portal.features.test_framework import api
-    from management_portal.permission_system import administrators
+    from management_portal import permission_system
     from management_portal.society_service import application_target_configuration as target
 
-    monkeypatch.setattr(administrators, "is_administrator", lambda actor: actor == "admin")
+    monkeypatch.setattr(permission_system, "allows", lambda actor, op, args: actor == "admin" and op == "SetTestAdmission")
     update = mock.Mock(return_value={"admission_state": "paused", "revision": 8})
     monkeypatch.setattr(target, "update", update)
     with pytest.raises(PermissionError):

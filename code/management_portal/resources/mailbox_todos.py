@@ -80,19 +80,24 @@ def _require_active_user(user_id):
         raise ValueError("待办接收用户已停用")
 
 
-def authorize(caller, user_id, *, operation="read"):
-    """Domain privacy also applies when the generic permission system is open."""
+def authorize(caller, user_id, *, operation="read", resource_id=None):
+    """Delegate to the existing scoped PAR instruction, including explicit denies."""
     from management_portal import permission_system
-    principal = actor_principal(caller)
     user_id = validate_user_id(user_id)
-    if principal.kind == "user" and principal.id == user_id:
-        return user_id
-    if principal.kind == "resident":
-        if operation == "create":
-            return user_id
-        if operation in {"read", "update"} and permission_system.allows_roles(caller, [("@admin", user_id)]):
-            return user_id
-    raise PermissionError("只能管理本人待办；Resident 读取或修改须用户 admin，禁止删除和调序")
+    if operation == "create":
+        name, args = "RegisterResource", {"resource_type": "mailbox_todo", "fields": {"user_id": user_id}}
+    elif not resource_id:
+        name, args = "SearchResources", {"resource_type": "mailbox_todo", "user_id": user_id}
+    elif operation == "read":
+        name, args = "ReadResource", {"address": resource_id}
+    elif operation == "delete":
+        name, args = "UnregisterResource", {"resource_id": resource_id}
+    else:
+        name = "UpdateResource"
+        args = {"resource_id": resource_id, "changes": {"order": {}} if operation == "order" else {}}
+    if not permission_system.allows(caller, name, args):
+        raise PermissionError("PAR 拒绝待办操作")
+    return user_id
 
 
 def _text(value):
@@ -129,7 +134,7 @@ def _row(connection, resource_id):
 def _authorized(connection, resource_id, caller, operation):
     row = _row(connection, resource_id)
     try:
-        authorize(caller, row["user_id"], operation=operation)
+        authorize(caller, row["user_id"], operation=operation, resource_id=resource_id)
     except PermissionError:
         if actor_principal(caller).kind == "user":
             raise KeyError(resource_id) from None

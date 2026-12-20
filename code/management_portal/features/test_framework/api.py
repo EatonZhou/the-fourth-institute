@@ -40,20 +40,20 @@ def start_runtime() -> None:
 
 def tau_admission(*, actor: str) -> dict[str, Any]:
     """Read the Society-owned TAU admission fence for the Test workbench."""
-    from management_portal.permission_system.administrators import is_administrator
+    from management_portal import permission_system
     from management_portal.society_service import application_target_configuration
 
     return {"configuration": application_target_configuration.get("tau"),
-            "can_manage": is_administrator(actor)}
+            "can_manage": permission_system.allows(actor, "SetTestAdmission", {})}
 
 
 def set_tau_admission(paused: bool, expected_revision: int, *, actor: str) -> dict[str, Any]:
-    """Only Portal administrators may pause or resume acceptance of new campaigns."""
-    from management_portal.permission_system.administrators import is_administrator
+    """Apply the configured SetTestAdmission policy to HTTP and ISA callers."""
+    from management_portal import permission_system
     from management_portal.society_service import application_target_configuration
 
-    if not is_administrator(actor):
-        raise PermissionError("需要 Portal 管理员身份")
+    if not permission_system.allows(actor, "SetTestAdmission", {}):
+        raise PermissionError("无权更改测试受理状态")
     if type(paused) is not bool:
         raise ValueError("paused must be a boolean")
     return {"configuration": application_target_configuration.update(

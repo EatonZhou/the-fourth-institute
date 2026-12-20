@@ -271,10 +271,10 @@ class ReviewService:
         if requester or record.get('feedback_audience') == 'artifact_readers':
             result.update({k: record[k] for k in ('feedback', 'error') if k in record})
         result.update(status=status, digest=record['subject']['digest'],
-                      capabilities={'can_cancel': requester and status not in self.TERMINAL,
-                          'can_resume': requester and not record.get('cancelled_at') and
+                      capabilities={'can_cancel': status not in self.TERMINAL,
+                          'can_resume': not record.get('cancelled_at') and
                               (status == 'blocked' or status in {'submitted', 'submission_failed'} and expired),
-                          'can_retry': requester and status == 'submission_failed',
+                          'can_retry': status == 'submission_failed',
                           'can_read_evidence': requester})
         if requester and record.get('handoff', {}).get('evidence'):
             result['handoff'] = {'evidence': record['handoff']['evidence']}
@@ -295,10 +295,14 @@ class ReviewService:
                     return {**record, 'status': 'invalidated', 'error': '固定产物摘要已变化，原通过结论不再适用。'}
         return record
 
-    @staticmethod
-    def _access(record, actor, *, assets=False):
-        if not actor or actor not in {record['requested_by'], record.get('reviewer')}:
-            raise PermissionError('仅本次请求者和指定检查者可读审查交接')
+    def _access(self, record, actor, *, assets=False):
+        if not actor:
+            raise PermissionError('需要认证')
+        if actor not in {record['requested_by'], record.get('reviewer')}:
+            self._authorize(record['subject'], actor, verify=True)
+            for item in record.get('evidence', []):
+                self._verify(item, actor)
+            return
         if actor == record['requested_by']:
             return  # The submitter retains audit access, including after closure.
         handoff = record.get('handoff', {})
@@ -353,8 +357,6 @@ class ReviewService:
                 raise ValueError('相同审核身份不能扩展或替换资产清单；请提交新固定版')
             if record and (record['status'] in self.TERMINAL or record['status'] == 'submitted'):
                 return self.current(identifier, actor)
-            if record and record['requested_by'] != actor:
-                raise PermissionError('仅原请求者可重试审核')
             previous = self.read(subject['previous_review_id'], actor) if subject.get('previous_review_id') else None
             if subject.get('previous_review_id') and not previous:
                 raise ValueError('原审核记录不存在，不能作为复审依据')
@@ -422,8 +424,7 @@ class ReviewService:
             previous = self._load(review_id)
             if not previous:
                 raise FileNotFoundError('原审核不存在')
-            if actor != previous['requested_by']:
-                raise PermissionError('仅原请求者可续审')
+            self._authorize(previous['subject'], actor)
             if previous.get('cancelled_at'):
                 raise ValueError('审查已显式取消，不能续审或恢复读取授权')
             if previous.get('continuation_review_id'):
@@ -553,8 +554,7 @@ class ReviewService:
             record = self._load(review_id)
             if not record:
                 raise FileNotFoundError('审核不存在')
-            if actor != record['requested_by']:
-                raise PermissionError('仅原请求者可取消')
+            self._authorize(record['subject'], actor)
             if record.get('continuation_review_id'):
                 self.cancel(record['continuation_review_id'], actor)
             if record['status'] not in self.TERMINAL:
@@ -563,7 +563,7 @@ class ReviewService:
                 record['handoff']['revoked_at'] = time.time()
             record['cancelled_at'] = time.time()
             self._save(record)
-            return record
+            return {key: record[key] for key in ('id', 'status', 'cancelled_at')}
 
 
 class AuthoringService(ReviewService):
@@ -604,16 +604,12 @@ class AuthoringService(ReviewService):
         self._authorize(subject, actor, verify=True)
         identifier = self.identifier(subject)
         existing = self._load(identifier)
-        if existing and existing['requested_by'] != actor:
-            raise PermissionError('仅原请求者可重试创作任务')
         if existing and existing['status'] in {'submitted', 'cancelled'}:
             return existing
         if not subject['responsible_resident_id'] and subject['kind'] == 'explanation_video':
             subject['responsible_resident_id'] = self._registered_responsible(subject, actor)
         with self._lock(identifier):
             record = self._load(identifier)
-            if record and record['requested_by'] != actor:
-                raise PermissionError('仅原请求者可重试创作任务')
             if record and record['status'] in {'submitted', 'cancelled'}:
                 return record
             record = record or {'id': identifier, 'subject': subject, 'requested_by': actor, 'attempts': 0}

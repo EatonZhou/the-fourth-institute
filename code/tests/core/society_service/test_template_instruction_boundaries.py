@@ -38,7 +38,6 @@ def test_template_previews_do_not_refresh_or_write(lineage, monkeypatch):
 
 
 def test_template_store_install_update_and_detach_are_distinct(lineage, monkeypatch):
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     source = templates.create(
         {"kind": "prompt", "title": "Store recipe", "body": {"message": "First"}}, ACTOR
     )
@@ -58,11 +57,10 @@ def test_template_store_install_update_and_detach_are_distinct(lineage, monkeypa
         assert repeated["installed_store_version"] == 1
         assert repeated["store_status"]["locally_modified"] is modified
 
-    with pytest.raises(templates.TemplateError, match="只能更新自己"):
-        marketplace.update_installed(identity, ACTOR, target_template_id=target)
-    with pytest.raises(templates.TemplateError, match="只能更新自己"):
-        marketplace.install_as_new(identity, ACTOR, target_template_id=target)
-    updated = marketplace.update_installed(identity, installer, target_template_id=target)["template"]
+    with pytest.raises(templates.TemplateError, match="不匹配"):
+        marketplace.install_as_new(identity, ACTOR, target_template_id="missing")
+    updated = marketplace.update_installed(identity, ACTOR, target_template_id=target)["template"]
+    assert updated["created_by"] == installer
     assert updated["template_id"] == target and updated["installed_store_version"] == 2
     templates.update(target, {"title": "Keep this edit"}, installer)
     detached = marketplace.install_as_new(identity, installer, target_template_id=target)
@@ -77,7 +75,6 @@ def test_template_store_install_update_and_detach_are_distinct(lineage, monkeypa
 
 
 def test_template_instruction_split_is_bound(lineage, monkeypatch):
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     raw = {"kind": "prompt", "title": "ISA recipe", "body": {"message": "Check this"}}
     assert ok("GetTemplateCreatePreview", {"template": raw})["template"]["title"] == raw["title"]
     assert run("CreateTemplate", {"template": raw, "dry_run": True}).status == "failed"
@@ -114,15 +111,13 @@ def test_template_review_actions_keep_distinct_authority(lineage):
 
     version, args = draft()
     assert run("ReviewTemplateScript", {**args, "decision": "confirm"}, version=version).error["code"] == "instruction.unknown"
-    assert run("ConfirmTemplateScript", args, version=version).error["code"] == "instruction.forbidden"
-    assert run("CancelTemplateScriptDraft", args, version=version, actor="other-user").error["code"] == "instruction.forbidden"
-    cancelled = ok("CancelTemplateScriptDraft", args, version=version)["template"]
+    cancelled = ok("CancelTemplateScriptDraft", args, version=version, actor="other-user")["template"]
     config = cancelled["body"]["components"][0]["config"]
     assert config["script"] == "" and "script_draft" not in config
 
     version, args = draft()
     assert run("ConfirmTemplateScript", args, version=version + 1, actor=confirmer).error["code"] == "instruction.conflict"
-    approved = ok("ConfirmTemplateScript", args, version=version, actor=confirmer)["template"]
+    approved = ok("ConfirmTemplateScript", args, version=version)["template"]
     config = approved["body"]["components"][0]["config"]
     assert config["script"] == script and "script_draft" not in config
 
@@ -142,7 +137,6 @@ def test_structure_recent_fork_requires_a_positive_integer(rounds):
 
 
 def test_template_fork_migration_preserves_store_versions_and_installation(lineage, monkeypatch):
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     source = templates.create(
         {"kind": "structure", "title": "Fork recipe", "body": {"roles": [
             {"key": "source", "from": "target"},

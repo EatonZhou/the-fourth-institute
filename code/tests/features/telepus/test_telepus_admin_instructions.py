@@ -65,22 +65,25 @@ def test_telepus_switch_requires_admin_and_uses_feature_runtime(enabled_runtime,
     assert result["status"]["enabled"] is True and observed == [True]
 
 
-def test_weixin_instructions_are_self_service_and_reject_residents(enabled_runtime, permissions, monkeypatch):
+def test_weixin_instructions_allow_par_authorized_target(enabled_runtime, permissions, monkeypatch):
     from management_portal.features.telepus.weixin_binding import WeixinBinding
     permissions.users('bob')
     observed = []
     monkeypatch.setattr(WeixinBinding, 'start', lambda self, actor: observed.append(actor) or {'status': 'wait'})
     result = call(enabled_runtime, 'StartTelepusWeixinBinding', 'bob').raise_for_error()
     assert result['binding']['status'] == 'wait' and observed == ['bob']
-    assert call(enabled_runtime, 'StartTelepusWeixinBinding', 'bob', user_id='alice').status == 'failed'
+    call(enabled_runtime, 'StartTelepusWeixinBinding', 'bob', user_id='alice').raise_for_error()
     assert call(enabled_runtime, 'StartTelepusWeixinBinding', R).status == 'failed'
-    assert observed == ['bob']
+    assert observed == ['bob', 'alice']
 
 
-def test_weixin_public_list_and_owner_or_admin_operations(enabled_runtime, contacts, permissions, monkeypatch):
+def test_weixin_public_list_and_par_operations(enabled_runtime, contacts, permissions, monkeypatch):
     from management_portal import permission_system
     from management_portal.features.telepus.weixin_binding import WeixinBinding
 
+    delegated = {'alice'}
+    monkeypatch.setattr(permission_system, 'allows',
+                        lambda actor, name, args: actor in delegated or actor == args.get('user_id'))
     permissions.users('bob', 'carol')
     contacts.users.append(dict(username='carol', configured=True, status='active'))
     binding = WeixinBinding()
@@ -112,7 +115,7 @@ def test_weixin_public_list_and_owner_or_admin_operations(enabled_runtime, conta
     for name, operation, arguments in pairs:
         denied = call(enabled_runtime, name, 'carol', user_id='bob', **arguments)
         assert denied.status == 'failed'
-        with pytest.raises(PermissionError, match='管理员'):
+        with pytest.raises(PermissionError, match='PAR'):
             telepus.act(SimpleNamespace(actor='carol'), operation, {'user_id': 'bob', **arguments})
     assert observed == [] and binding.store.account('bob')
 
@@ -122,12 +125,12 @@ def test_weixin_public_list_and_owner_or_admin_operations(enabled_runtime, conta
     assert observed == [('start', 'bob'), ('start', 'bob'), ('get', 'bob', 'session', ''),
                         ('get', 'bob', 'session', ''), ('get', 'bob', 'session', '1234'),
                         ('get', 'bob', 'session', '1234')]
-    permissions.administrator('alice', False)
+    delegated.clear()
     assert call(enabled_runtime, 'UnbindTelepusWeixin', 'alice', user_id='bob').status == 'failed'
     with pytest.raises(PermissionError):
         telepus.act(SimpleNamespace(actor='alice'), 'weixin-unbind', {'user_id': 'bob'})
     assert binding.store.account('bob')
-    permissions.administrator('alice')
+    delegated.add('alice')
     telepus.act(SimpleNamespace(actor='alice'), 'weixin-unbind', {'user_id': 'bob'})
     assert not binding.store.account('bob') and binding.store.account('alice')
     call(enabled_runtime, 'UnbindTelepusWeixin', 'alice').raise_for_error()
@@ -231,7 +234,7 @@ def test_site_secret_never_read_for_unauthorized_browser(monkeypatch):
     from management_portal.features.telepus import http
     request = SimpleNamespace(headers={'X-Telepus': '1'})
     monkeypatch.setattr(http.http_auth, '_get_session_username', lambda req: 'bob')
-    monkeypatch.setattr(http.permission_system, 'user_category', lambda actor: 'member')
+    monkeypatch.setattr(http.permission_system, 'allows', lambda actor, name, args: False)
     monkeypatch.setattr(http.http_request_body, '_read_bounded_json_object', lambda *a, **k: pytest.fail('read body'))
     monkeypatch.setattr(http.http_responses, '_serve_json', lambda request, code, payload: code)
     for caller in ('bob', 'alice', R):

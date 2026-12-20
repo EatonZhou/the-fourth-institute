@@ -38,7 +38,6 @@ def test_workshop_draft_semantics():
 def test_workshop_browser_with_real_instructions(lineage, script, monkeypatch):
     from management_portal.society_service.templates import marketplace
     # Exercise the publisher and reader paths with ordinary template owners.
-    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     from management_portal.society_service import principal_hierarchy_domain; from management_portal.society_service.lineage import reads as lineage_reads
     without_personal = lineage_reads.list_lineages('sample_admin')
     assert not any(row['lineage_membership'] == 'personal' for row in without_personal['lineages'])

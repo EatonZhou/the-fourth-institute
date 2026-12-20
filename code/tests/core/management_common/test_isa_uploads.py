@@ -58,8 +58,8 @@ def create(purpose: str, data: bytes, *, caller: str = "alice", target: str = ""
 
 
 @pytest.mark.parametrize('creator', ['alice', 'resident_123456789abc'])
-def test_bytes_complete_an_upload_once_and_only_by_its_creator(creator, monkeypatch):
-    """创建者身份锁内核验，拒绝不写；中断后同身份同字节可续办，完成后冲突。"""
+def test_bytes_complete_an_upload_once_under_par(creator, monkeypatch):
+    """锁内核验 PAR，拒绝不写；中断后同身份同字节可续办，完成后冲突。"""
     data = png_bytes()
     upload_id = create("conversation_attachment", data, caller=creator)
     meta_path = upload_records.upload_root() / upload_id / "meta.json"
@@ -67,6 +67,8 @@ def test_bytes_complete_an_upload_once_and_only_by_its_creator(creator, monkeypa
     meta = resource_isa.read_upload(upload_id)
     assert meta["created_by"] == creator
     payload = Path(meta["path"])
+    from management_portal import permission_system
+    monkeypatch.setattr(permission_system, "allows", lambda actor, name, args: actor == creator and name == "CreateUpload")
     for actor in ("bob", "", "user:" + creator):
         with pytest.raises(InstructionError) as denied:
             resource_isa.complete_upload(upload_id, data, actor=actor)
@@ -108,9 +110,10 @@ def test_bytes_complete_an_upload_once_and_only_by_its_creator(creator, monkeypa
         resource_isa.complete_upload(upload_id, b'x' * len(data), actor=creator)
     assert changed_retry.value.code == "instruction.conflict"
     assert payload.read_bytes() == data and meta_path.read_bytes() == original_meta
-    assert resource_isa.complete_upload(upload_id, data, actor=creator)["ready"] is True
+    monkeypatch.setattr(permission_system, "allows", lambda actor, name, args: name == "CreateUpload")
+    assert resource_isa.complete_upload(upload_id, data, actor="bob")["ready"] is True
     completed_meta = meta_path.read_bytes()
-    for actor, code in (("bob", "instruction.forbidden"), (creator, "instruction.conflict")):
+    for actor, code in (("bob", "instruction.conflict"), (creator, "instruction.conflict")):
         with pytest.raises(InstructionError) as again:
             resource_isa.complete_upload(upload_id, data, actor=actor)
         assert again.value.code == code

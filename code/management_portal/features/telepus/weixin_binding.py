@@ -52,21 +52,17 @@ class WeixinBinding:
         return {'status': account['status'], 'last_error': account['last_error']} if account else {'status': 'unbound'}
 
     @staticmethod
-    def can_manage(actor, target):
-        from management_common.actor_identity import same_actor
-        from management_common.principal.principal_core import actor_principal
+    def can_manage(actor, target, instruction='StartTelepusWeixinBinding'):
         from management_portal import permission_system
+        return permission_system.allows(actor, instruction, {'user_id': target})
 
-        return actor_principal(actor).kind == 'user' and (
-            same_actor(actor, target) or permission_system.user_category(actor) == 'portal_admin')
-
-    def target(self, caller, user_id='', *, require_active=True):
+    def target(self, caller, user_id='', *, require_active=True, instruction):
         from management_common.actor_identity import canonical_actor_id
 
-        actor = self.user(caller)
+        actor = canonical_actor_id(caller)
         target = canonical_actor_id(user_id or actor)
-        if not self.can_manage(actor, target):
-            raise PermissionError('只有本人或 Portal 管理员可以操作微信绑定')
+        if not self.can_manage(actor, target, instruction):
+            raise PermissionError('PAR 拒绝微信绑定操作')
         return contact_access.contact_user(target, require_active=require_active)
 
     def catalog(self, caller):

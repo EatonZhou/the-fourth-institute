@@ -75,8 +75,9 @@ def _replay_run(inv, references):
     actor = authorized_actor(inv)
     # A receipt lookup has no reason to relaunch an unclaimed executor.
     run = api.service().records.get(references["run"]["run_id"])
-    if inv.name == "CancelTestRun" and run.get("created_by") != actor:
-        raise PermissionError("只有运行发起者可以取消测试运行")
+    from management_portal import permission_system
+    if inv.name == "CancelTestRun" and not permission_system.allows(actor, inv.name, {"run_id": run["run_id"]}):
+        raise PermissionError("无权取消测试运行")
     return {"run": run}
 
 
@@ -88,7 +89,7 @@ def _replay_receipt(inv, result):
 def _replay_admission(inv, _references):
     current = admission(inv)
     if not current["admission"]["can_manage"]:
-        raise PermissionError("需要 Portal 管理员身份")
+        raise PermissionError("无权更改测试受理状态")
     return current
 
 

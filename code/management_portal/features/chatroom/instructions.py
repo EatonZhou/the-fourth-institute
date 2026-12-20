@@ -70,12 +70,12 @@ DECLARATIONS = (
         R("updated_messages", "array", "change_cursor 之后被编辑、撤回或改了回应的消息；未给 change_cursor 时为空"),
         R("change_cursor", description="最新的消息变更游标，下次读取时交回")),
        target="chatroom_id"),
-    _d("UpdateChatroomMessage", FIXED, "作者编辑自己的消息正文，保留附件与不可变历史版本；不重新触发提及或 Resident 投递。"
+    _d("UpdateChatroomMessage", FIXED, "编辑用户消息正文，保留附件与不可变历史版本；不重新触发提及或 Resident 投递。"
        "调用信封的 expected_version 写读取消息返回的 version，防止覆盖并发修改。", (
         R("chatroom_id", description="聊天室 ID"), R("message_id", description="聊天室中的消息 ID"),
         R("content", description="新的正文，替换原有文字", max_length=8000),
     ), (R("message", "object", "编辑后的消息：message_id、content_parts、edited_at、version…"),), mutates=True, target="message_id"),
-    _d("RetractChatroomMessage", FIXED, "作者撤回自己的消息，保留位置和撤回标记；不取消已经交给 Resident 的工作。"
+    _d("RetractChatroomMessage", FIXED, "撤回用户消息，保留位置和撤回标记；不取消已经交给 Resident 的工作。"
        "调用信封的 expected_version 写读取消息返回的 version。", (
         R("chatroom_id", description="聊天室 ID"), R("message_id", description="聊天室中的消息 ID"),
     ), (R("message", "object", "撤回后的消息：message_id、retracted_at、version…"),), mutates=True, target="message_id"),

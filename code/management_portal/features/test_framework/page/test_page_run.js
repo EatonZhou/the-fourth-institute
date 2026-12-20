@@ -108,7 +108,7 @@
       const count = status => results.filter(item => item.status === status).length;
       const problems = T.isTauRun(run) ? results.reduce((count, item) => count + (item.details?.issues || []).filter(issue => issue.category === "product").length, 0) : results.filter(item => T.problemStatuses.has(item.status)).length;
       const active = results.filter(item => T.activeStatuses.has(item.status)).length;
-      const canCancel = Boolean(run.created_by && run.created_by === T.access().actor) && !T.terminalStatuses.has(run.status);
+      const canCancel = run.can_cancel !== false && !T.terminalStatuses.has(run.status);
       const deletable = T.canOperate() && T.terminalStatuses.has(run.status);
       const implementation = run.plan?.request?.implementation || {};
       const execution = run.report?.execution || {};

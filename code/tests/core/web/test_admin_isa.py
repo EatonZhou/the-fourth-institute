@@ -43,6 +43,11 @@ def portal(tmp_path, monkeypatch):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(web_accounts._PORTAL_ACCESS, "user",
                         lambda actor: {"category": "portal_admin" if actor == "admin" else "member"})
+    def authorize(declaration, arguments, context, **kwargs):
+        if context.caller != "admin" and not admin_isa.permission_system.allows(context.caller, declaration.name, arguments):
+            raise admin_isa.InstructionError("instruction.forbidden", "PAR denied")
+    monkeypatch.setattr(admin_isa.permission_system, "allows", lambda *args: False)
+    monkeypatch.setattr(admin_isa.permission_system, "authorize_instruction", authorize)
     kernel = web_isa.build_kernel()
     monkeypatch.setattr(routing, "kernel_for", lambda owner: kernel if owner == "web" else None)
     app = Starlette(routes=[Route(PATH, asgi.instruction_execute, methods=["POST"])])
@@ -156,12 +161,12 @@ def test_existing_grants_and_fixed_binding(portal, monkeypatch):
     assert browser("GetPortalAccessControl", session="member").status_code == 403
     assert browser("BrowseProviderAccountDirectories", {"path": str(root)}, session="member").status_code == 403
     assert browser("GetKnowledgeTagsBinding", session="member").status_code == 403
-    grants.add(("member", "CreateUser"))
+    grants.add(("member", "GetPortalAccessControl"))
     assert output(browser("GetPortalAccessControl", session="member"))["audit"] == []
     assert browser("GetPortalNetworkSettings", session="member").status_code == 403
     assert browser("BrowseProviderAccountDirectories", {"path": str(root)}, session="member").status_code == 403
     grants.update({("member", "DiscoverProviderAccountDirectories"), ("member", "BrowseProviderAccountDirectories"),
-                   ("member", "@viewer", "@shared")})
+                   ("member", "GetKnowledgeTagsBinding")})
     from management_portal.web import http_account_directories
     monkeypatch.setattr(http_account_directories, "discover", lambda provider: {"provider": provider})
     assert output(browser("DiscoverProviderAccountDirectories", {"provider": "codex"}, session="member")) == {

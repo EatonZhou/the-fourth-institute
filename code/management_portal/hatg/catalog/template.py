@@ -40,7 +40,7 @@ SCRIPT_REVIEW_TARGET = (
 SCRIPT_REVIEW_RESULT = (R('template', 'object', '处理草稿后的模板及当前版本'),)
 STORE_INSTALL_TARGET = (
     R("store_id", description="商店条目 store-<12hex>"),
-    R("target_template_id", description="本人从该条目安装的原模板"),
+    R("target_template_id", description="从该条目安装的原模板"),
 )
 TEMPLATE_CREATE_SCOPE = (Fixed("@public"), On("from_selection.lineage_id", "lineage", optional=True))
 CREATE_TEMPLATE_ARGS = (
@@ -98,7 +98,7 @@ APPLY_TEMPLATE_RESULT = (
 
 
 DECLARATIONS = (
-    _d('ConfirmTemplateScript', FIXED, '由指定确认人采纳模板中 Effect 的候选脚本，须携带模板 expected_version。',
+    _d('ConfirmTemplateScript', FIXED, '按指令权限采纳模板中 Effect 的候选脚本，须携带模板 expected_version。',
        SCRIPT_REVIEW_TARGET, SCRIPT_REVIEW_RESULT, mutates=True),
     _d('CancelTemplateScriptDraft', FIXED, '由确认人或发起者撤销模板中 Effect 的候选脚本，须携带模板 expected_version。',
        SCRIPT_REVIEW_TARGET, SCRIPT_REVIEW_RESULT, mutates=True),
@@ -109,8 +109,8 @@ DECLARATIONS = (
     _d("GetTemplateStoreItem", FIXED, "读取已上架的单个模板及当前调用者的安装状态。",
        (R("store_id", description="商店条目 store-<12hex>"),),
        (R("item", "object", "发布快照、施加指令、版本历史与安装状态"),), target="store_id"),
-    _d("PublishTemplate", FIXED, "发布本人创建的非内置模板快照；公共内容管理员也可发布 Resident 创建的非安装件源模板，保留原发布者归属；再次发布递增版本并恢复上架。",
-       (R("template_id", description="本人创建的非内置模板，或由公共内容管理员发布的 Resident 自建源模板（不含安装副本）；人类个人模板仅本人可发布"), P("release_note", description="可选的一句版本说明")),
+    _d("PublishTemplate", FIXED, "按 PAR 发布非内置模板快照，保留原发布者归属；再次发布递增版本并恢复上架。",
+       (R("template_id", description="非内置源模板"), P("release_note", description="可选的一句版本说明")),
        (R("item", "object", "发布后的商店条目"), *TEMPLATE), mutates=True),
     _d("InstallStoreTemplate", FIXED, "把上架快照安装到个人工具箱，已安装时返回已有模板。",
        (R("store_id", description="商店条目 store-<12hex>"),), TEMPLATE, mutates=True, target="store_id"),
@@ -119,7 +119,7 @@ DECLARATIONS = (
     _d("InstallStoreTemplateAsNew", FIXED, "解除原安装件关联，另装最新快照。",
        STORE_INSTALL_TARGET, (*TEMPLATE, R("detached_template_id", description="保留并解除关联的旧模板")),
        mutates=True, target="store_id"),
-    _d("UnpublishTemplate", FIXED, "发布者或公共内容管理员下架条目，已安装副本保留。",
+    _d("UnpublishTemplate", FIXED, "按 PAR 下架条目，已安装副本保留。",
        (R("store_id", description="要下架的商店条目"),),
        (R("store_id", description="已下架条目"), R("active", "boolean", "固定为 false")), mutates=True, target="store_id"),
     _d(

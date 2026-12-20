@@ -414,11 +414,8 @@ def _set_user_category(inv: Invocation, username: str, category: Any) -> bool:
 
 
 def open_terminal(inv: Invocation) -> dict[str, Any]:
-    from management_common.principal.principal_core import actor_principal
     from management_portal.web import local_terminal_backend
 
-    if actor_principal(inv.caller).kind != "user":
-        raise InstructionError("instruction.forbidden", "Terminal 由 User 在 Portal 页面中使用，Resident 不能打开")
     try:
         result = local_terminal_backend.open_terminal(
             inv.caller, device_id=inv.argument("device_id") or "", cols=inv.argument("cols"),
@@ -506,16 +503,8 @@ def update_user(inv: Invocation) -> dict[str, Any]:
             "category_changed": False}
 
 
-def _require_account_administrator(caller: str) -> None:
-    from management_portal.permission_system.administrators import is_administrator
-
-    web("web_accounts")._require_authenticated_actor(caller)
-    if not is_administrator(caller):
-        raise InstructionError("instruction.forbidden", "修改用户状态或分类需要 Portal 管理员")
-
-
 def update_user_status(inv: Invocation) -> dict[str, Any]:
-    _require_account_administrator(inv.caller)
+    web("web_accounts")._require_authenticated_actor(inv.caller)
     username, status = inv.argument("user_id"), inv.argument("status")
     if status not in {"active", "disabled"}:
         raise invalid("status 须为 active 或 disabled")
@@ -531,7 +520,7 @@ def update_user_status(inv: Invocation) -> dict[str, Any]:
 def update_user_category(inv: Invocation) -> dict[str, Any]:
     from management_portal import permission_system
 
-    _require_account_administrator(inv.caller)
+    web("web_accounts")._require_authenticated_actor(inv.caller)
     username = inv.argument("user_id")
     with _user_version_conflict(inv):
         changed = _set_user_category(inv, username, inv.argument("category"))

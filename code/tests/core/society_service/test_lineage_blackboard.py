@@ -88,17 +88,17 @@ def test_attach_wire_rules(lineage):
     assert unknown.error is not None
 
 
-def test_connected_access_decides_who_reads_and_writes(lineage):
-    """连接 read 的 Resident 不能写，未连接的 Resident 不能读写，write 连线不能读"""
+def test_par_access_is_independent_of_wires(lineage):
+    """连线不覆盖 PAR 授权"""
     reader, writer, only_write, stranger = (resident(lineage, name) for name in ("R", "W", "O", "S"))
     board = make_board(lineage, attach={reader: "read", writer: "read_write", only_write: "write"})
     assert write(lineage, board, "hello", actor=writer).error is None
-    assert write(lineage, board, "nope", actor=reader).error is not None
-    assert write(lineage, board, "nope", actor=stranger).error is not None
-    assert read(lineage, board, actor=stranger).error is not None
-    assert read(lineage, board, actor=only_write).error is not None
+    assert write(lineage, board, "reader", actor=reader).error is None
+    assert write(lineage, board, "stranger", actor=stranger).error is None
+    assert read(lineage, board, actor=stranger).error is None
+    assert read(lineage, board, actor=only_write).error is None
     listing = read(lineage, board, actor=reader).raise_for_error()
-    assert [e["text"] for e in listing["entries"]] == ["hello"]
+    assert [e["text"] for e in listing["entries"]] == ["hello", "reader", "stranger"]
     assert listing["entries"][0]["author_id"] == writer
 
 
@@ -141,8 +141,8 @@ def _in_a_minute() -> str:
     return (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
 
 
-def test_retraction_keeps_the_sequence_and_the_author_rule(lineage):
-    """撤回清空正文、data 和 refs 并保留序号；Lineage 内写连线的 Resident 可撤回任何条目，其他调用者只能撤回自己的"""
+def test_retraction_keeps_the_sequence_across_authors(lineage):
+    """撤回清空正文、data 和 refs 并保留序号"""
     first, second = resident(lineage, "First"), resident(lineage, "Second")
     board = make_board(lineage, attach={first: "read_write", second: "read_write"})
     entry = write(lineage, board, "secret", actor=first, data={"a": 1}, refs=["article_a"]).raise_for_error()["entry"]
@@ -152,12 +152,11 @@ def test_retraction_keeps_the_sequence_and_the_author_rule(lineage):
     assert retracted["retracted"] is True
     body = retracted["entry"]
     assert (body["seq"], body["text"], body["data"], body["refs"], body["retracted"]) == (1, "", None, [], True)
-    # A user outside the Lineage's Residents may only retract what they wrote.
     assert run("DeleteBoardEntry", {"lineage_id": lineage, "board_id": board, "entry_id": own["entry_id"]}).error is None
     other = write(lineage, board, "first's", actor=first).raise_for_error()["entry"]
-    assert run("DeleteBoardEntry", {"lineage_id": lineage, "board_id": board, "entry_id": other["entry_id"]}).error is not None
+    assert run("DeleteBoardEntry", {"lineage_id": lineage, "board_id": board, "entry_id": other["entry_id"]}).error is None
     listing = read(lineage, board, actor=first).raise_for_error()
-    assert [(e["seq"], e["retracted"]) for e in listing["entries"]] == [(1, True), (2, True), (3, False)]
+    assert [(e["seq"], e["retracted"]) for e in listing["entries"]] == [(1, True), (2, True), (3, True)]
 
 
 def test_idempotent_retries_do_not_duplicate_entries(lineage):

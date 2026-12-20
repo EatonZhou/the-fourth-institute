@@ -11,29 +11,29 @@ def _d(name, description, parameters=(), result=(), *, mutates=False, target="")
 
 
 DECLARATIONS = (
-    _d('GetTelepusWeixinNotifications', '读取本人或由 Portal 管理员读取指定用户的微信提醒开关。', (
-        P('user_id', description='目标用户名；省略为本人，操作他人须为 Portal 管理员'),
+    _d('GetTelepusWeixinNotifications', '读取指定用户的微信提醒开关。', (
+        P('user_id', description='目标用户名；省略为本人，权限由 PAR 判定'),
     ), (R('preferences', 'object', 'mention 布尔开关；question 为 each、digest 或 off；lineage_failure 布尔开关（默认开）'),)),
-    _d('UpdateTelepusWeixinNotifications', '本人或 Portal 管理员修改微信提醒开关；开启后先建立旧项基线。', (
-        P('user_id', description='目标用户名；省略为本人，操作他人须为 Portal 管理员'),
+    _d('UpdateTelepusWeixinNotifications', '按指令权限修改微信提醒开关；开启后先建立旧项基线。', (
+        P('user_id', description='目标用户名；省略为本人，权限由 PAR 判定'),
         P('mention', 'boolean', '是否提醒聊天室 @ 我'),
         P('question', description='待我回答：each 逐条提醒，digest 每 30 分钟最多一条摘要，off 关闭', enum=('each', 'digest', 'off')),
         P('lineage_failure', 'boolean', '是否推送 Lineage 自动执行失败通知'),
     ), (R('preferences', 'object', '修改后的 mention、question、lineage_failure', replay=True),), mutates=True),
     _d("StartTelepusWeixinBinding", "为本人或由 Portal 管理员为指定 User 开始微信扫码绑定。", (
-        P("user_id", description="目标用户名；省略为本人，操作他人须为 Portal 管理员"),
+        P("user_id", description="目标用户名；省略为本人，权限由 PAR 判定"),
     ),
        (R("binding", "object", "二维码图像、会话 ID 与状态；不含凭证", replay=True),), mutates=True),
-    _d("GetTelepusWeixinBinding", "读取本人或由 Portal 管理员读取指定用户的绑定、轮询扫码会话。", (
-        P("user_id", description="目标用户名；省略为本人，操作他人须为 Portal 管理员"),
+    _d("GetTelepusWeixinBinding", "读取指定用户的绑定、轮询扫码会话。", (
+        P("user_id", description="目标用户名；省略为本人，权限由 PAR 判定"),
         P("session_id", description="目标用户的扫码会话；留空读取当前绑定"),
     ), (R("binding", "object", "绑定状态", replay=True),), mutates=True),
-    _d("SubmitTelepusWeixinPin", "本人或 Portal 管理员提交手机显示的数字，继续目标用户的扫码绑定。", (
-        P("user_id", description="目标用户名；省略为本人，操作他人须为 Portal 管理员"),
+    _d("SubmitTelepusWeixinPin", "按指令权限提交手机显示的数字，继续目标用户的扫码绑定。", (
+        P("user_id", description="目标用户名；省略为本人，权限由 PAR 判定"),
         R("session_id", description="目标用户的扫码会话"), R("pin", description="手机显示的数字"),
     ), (R("binding", "object", "扫码状态", replay=True),), mutates=True),
-    _d("UnbindTelepusWeixin", "本人或 Portal 管理员解除目标用户的微信绑定。", (
-        P("user_id", description="目标用户名；省略为本人，操作他人须为 Portal 管理员"),
+    _d("UnbindTelepusWeixin", "按指令权限解除目标用户的微信绑定。", (
+        P("user_id", description="目标用户名；省略为本人，权限由 PAR 判定"),
     ),
        (R("binding", "object", "解除后的状态", replay=True),), mutates=True),
     _d("GetTelepusStatus", "读取 Telepus 的三个用户服务的启用和运行状态。", (),

@@ -421,7 +421,7 @@ def settings(caller, user_id='', changes=None):
     """Shared Web/Watchboard authorization boundary; unrelated readers cannot mutate."""
     from .weixin_binding import WeixinBinding
     binding = WeixinBinding()
-    actor = binding.target(caller, user_id)
+    actor = binding.target(caller, user_id, instruction='GetTelepusWeixinNotifications' if changes is None else 'UpdateTelepusWeixinNotifications')
     notifications = Notifications(binding.store.router)
     with binding.store.lock(actor):
         return notifications.settings_view(actor) if changes is None else notifications.update(actor, **changes)

@@ -30,8 +30,8 @@ def test_shared_threads_concurrency_authorship_and_versions():
         list(pool.map(lambda n: comments.mutate(article, 'bob', {'action': 'reply', 'thread_id': t['id'], 'text': f'reply {n}'}), range(4)))
     t = comments.list_threads(article)[0]
     assert len(t['messages']) == 5 and t['version'] == 5
-    with pytest.raises(PermissionError):
-        comments.mutate(article, 'bob', {'action': 'edit', 'thread_id': t['id'], 'version': t['version'], 'message_id': t['messages'][0]['id'], 'text': 'forged'})
+    t = comments.mutate(article, 'bob', {'action': 'edit', 'thread_id': t['id'], 'version': t['version'], 'message_id': t['messages'][0]['id'], 'text': 'corrected'})
+    assert t['messages'][0]['author'] == 'alice' and t['messages'][0]['edited_by'] == 'bob'
     with pytest.raises(comments.CommentConflict):
         comments.mutate(article, 'alice', {'action': 'resolve', 'thread_id': t['id'], 'version': 1})
     t = comments.mutate(article, 'bob', {'action': 'resolve', 'thread_id': t['id'], 'version': t['version']})

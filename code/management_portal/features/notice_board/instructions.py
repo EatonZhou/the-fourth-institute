@@ -53,7 +53,7 @@ DECLARATIONS = (
         R("post_id", description="要回复的帖子"), R("content", description="回复正文", max_length=8000),
     ), (R("reply", "object", "新回复：reply_id、author、content、created_at"),
         R("notification_revision", "integer", "回复后帖子的通知版本")), mutates=True, target="post_id"),
-    _d("DeleteReply", FIXED, "由回复作者删除自己的回复。", (
+    _d("DeleteReply", FIXED, "按权限方案删除指定回复。", (
         R("post_id", description="回复所在的帖子"), R("reply_id", description="要删除的回复"),
     ), (POST,), mutates=True, target="post_id"),
     _d("UpdatePostMarks", FIXED, "设置或取消帖子的置顶和精华标记；未提供的标记不变。", (

@@ -445,10 +445,10 @@ class NoticeBoardBackend:
             )
             if reply is None:
                 raise KeyError("notice board reply not found")
-            from management_common.actor_identity import same_actor
+            from management_portal import permission_system
 
-            if not same_actor(reply["author"], clean_actor):
-                raise PermissionError("只有回复作者本人可以删除回复")
+            if not permission_system.allows(clean_actor, "DeleteReply", {"post_id": clean_post_id, "reply_id": clean_reply_id}):
+                raise PermissionError("无权删除此回复")
             mentioned_actors = self._mentions_in_text(reply["content"])
             post["replies"].remove(reply)
             post["updated_at"] = self._latest_activity_at(post)
@@ -577,8 +577,8 @@ class NoticeBoardBackend:
         *,
         actor: str,
     ) -> dict[str, Any]:
-        """The full post; post mutations follow the permission scheme, and replies belong to their authors."""
-        from management_common.actor_identity import same_actor
+        """The full post; post mutations follow the permission scheme, including reply deletion."""
+        from management_portal import permission_system
 
         result = cls._post_summary(post)
         result["content"] = post["content"]
@@ -588,7 +588,7 @@ class NoticeBoardBackend:
             {
                 **reply,
                 "floor": index,
-                "can_delete": same_actor(reply["author"], actor),
+                "can_delete": permission_system.allows(actor, "DeleteReply", {"post_id": post["post_id"], "reply_id": reply["reply_id"]}),
             }
             for index, reply in enumerate(post["replies"], start=1)
         ]

@@ -254,10 +254,10 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
         assert bob_list["posts"][0]["unread_kind"] == "reply"
 
 
-def test_post_changes_are_left_to_the_permission_system_and_only_reply_authors_delete_replies(tmp_path: Path) -> None:
+def test_post_and_reply_changes_follow_the_permission_system(tmp_path: Path) -> None:
     """帖子修改与删除交由权限系统判定，回复只允许原作者删除
 
-    公告板后端不另设帖子作者门槛；其他用户及帖子作者均不能删除他人的回复，原回复作者可以删除。
+    回复删除按 PAR 授权。
     """
     backend = NoticeBoardBackend()
     created = backend.create_post("alice", "Owned post", "Body")
@@ -270,18 +270,14 @@ def test_post_changes_are_left_to_the_permission_system_and_only_reply_authors_d
     alice_detail = backend.get_post("alice", post_id)["post"]
     assert alice_detail["can_delete"] is True
     assert [reply["can_delete"] for reply in alice_detail["replies"]] == [
-        False,
+        True,
         True,
     ]
     assert backend.get_post("reader", post_id)["post"]["can_delete"] is True
 
     remaining = backend.delete_reply("alice", post_id, alice_reply_id)["post"]
     assert [reply["reply_id"] for reply in remaining["replies"]] == [bob_reply_id]
-    for caller in ("alice", "admin", "resident_111111111111"):
-        with pytest.raises(PermissionError, match="回复作者"):
-            backend.delete_reply(caller, post_id, bob_reply_id)
-        assert backend.get_post(caller, post_id)["post"]["replies"][0]["reply_id"] == bob_reply_id
-    backend.delete_reply("bob", post_id, bob_reply_id)
+    backend.delete_reply("alice", post_id, bob_reply_id)
     deleted = backend.delete_post("bob", post_id)
     assert deleted == {"deleted": True, "post_id": post_id}
     assert backend.list_posts("reader")["post_count"] == 0

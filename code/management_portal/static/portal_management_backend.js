@@ -573,7 +573,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   // Registering one is open to everyone; choosing a host directory and site-wide settings are not.
   const canCreateApi = me.access?.allows?.CreateModelApi === true;
   const canRegister = me.access?.allows?.RegisterProviderAccount === true;
-  const canAdminister = me.access?.user_category === "portal_admin";
+  const canRefresh = me.access?.allows?.ListProviders === true;
   const canChooseDirectory = me.access?.allows?.BrowseProviderAccountDirectories === true;
   const manages = item => item?.aibackend?.manage === true;
   const execute = (name, args = {}, options = {}) => call(name, args, {...options, signal: abort.signal});
@@ -973,7 +973,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       if (!setup.runtime_ready && preparation.status === "unavailable") {
         throw new Error(preparation.message || t("无法读取运行环境准备状态，请重试。"));
       }
-      if (!setup.runtime_ready && canAdminister) {
+      if (!setup.runtime_ready) {
         if (["preparing", "pending"].includes(setup.preparation?.status)) {
           preparationRequested = true;
           schedulePoll(pollPreparation, 2000);
@@ -1141,7 +1141,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       kind.parentElement.hidden = kind.options.length < 2;
       renderFields();
     };
-    const shareAll = field(form, "所有人可用", "use_scope_everyone", "", {type: "checkbox"}); shareAll.checked = canAdminister;
+    const shareAll = field(form, "所有人可用", "use_scope_everyone", "", {type: "checkbox"}); shareAll.checked = me.access?.user_category === "portal_admin";
     hint(shareAll, "勾选后全系统的 User 和 Resident 都可以使用这个账号；不勾选时只有你和管理员可用，之后可在“使用范围”中调整。接入已有模型 API 的执行账号沿用该 API 的使用范围。");
     saveButton(form); id.addEventListener("input", syncDirectory); provider.addEventListener("change", renderKinds); kind.addEventListener("change", renderFields); renderKinds();
     form.addEventListener("submit", event => {
@@ -1505,7 +1505,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   const instructions = {providers: "ListProviders", accounts: "ListProviderAccounts", apis: "ListModelApis"};
   let versionPoll, versionRead = 0, requestingUpdate = false;
   function showVersionRefresh(active) {
-    checkUpdates.disabled = active || !canAdminister;
+    checkUpdates.disabled = active || !canRefresh;
     checkUpdates.textContent = t(active ? "刷新中…" : "检查更新");
   }
   async function refresh(key, args = {}) {
@@ -1544,7 +1544,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     }
   }
   management.prepend(addAccount);
-  const checkUpdates = button("检查更新", () => void refresh("providers", {refresh: true}), !canAdminister);
+  const checkUpdates = button("检查更新", () => void refresh("providers", {refresh: true}), !canRefresh);
   sections.providers.actions.append(checkUpdates);
   sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canCreateApi));
   for (const key of Object.keys(sections)) sections[key].actions.append(button("刷新", () => void refresh(key)));

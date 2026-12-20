@@ -34,7 +34,7 @@ def shells(monkeypatch):
 
 
 def test_device_and_host_shells_follow_their_own_permissions(permissions, shells, monkeypatch):  # noqa: F811
-    """设备终端服从设备权限，主机终端独立授权，Resident 不能使用网页终端指令。"""
+    """设备终端服从设备权限，主机终端独立授权，Resident 也须通过 CreateTerminal 权限检查。"""
     from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
     from management_portal.web.http_terminal import TerminalHttp
 
@@ -57,7 +57,7 @@ def test_device_and_host_shells_follow_their_own_permissions(permissions, shells
     assert shells == []
 
     permissions.administrator("bob")
-    with pytest.raises(InstructionError, match="Resident"):
+    with pytest.raises(InstructionError, match="CreateTerminal"):
         web_isa.open_terminal(SimpleNamespace(caller="resident_aaaaaaaaaaaa", argument=lambda *_args: None))
     result = web_isa.open_terminal(SimpleNamespace(caller="bob", argument=lambda *_args: None))
     assert result == {"session_id": "s1", "alive": True, "cwd": ""} and shells == [("host", "bob")]
@@ -84,9 +84,7 @@ def test_user_category_changes_are_audited_and_unchanged_ones_are_not_changes(mo
     monkeypatch.setattr(administrators, "is_administrator", lambda actor: actor in {"alice", "bob"})
     Permissions.account("alice")
     Permissions.account("bob")
-    with pytest.raises(InstructionError, match="Portal 管理员"):
-        change("alice", "intern", caller="carol")
-    result = change("alice", "intern")
+    result = change("alice", "intern", caller="carol")
     assert result["category_changed"] is True and result["user"]["category"] == "intern"
     assert change("alice", "intern")["category_changed"] is False
     assert change("bob", "intern", caller="alice")["category_changed"] is True

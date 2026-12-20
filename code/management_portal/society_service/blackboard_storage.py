@@ -373,8 +373,7 @@ def set_read_position(connection: Any, *, board_id: str, lineage_id: str, reader
     return {"read_seq": after, "previous_read_seq": before, "advanced": after > before, "latest_seq": latest}
 
 
-def retract_entry(connection: Any, *, board_id: str, lineage_id: str, entry_id: str, actor_id: str,
-                  any_author: bool, now: datetime | None = None) -> dict[str, Any]:
+def retract_entry(connection: Any, *, board_id: str, lineage_id: str, entry_id: str, now: datetime | None = None) -> dict[str, Any]:
     """Clear an entry's body, data and refs; the entry keeps its place in the sequence."""
 
     _board(connection, board_id, lineage_id)
@@ -383,8 +382,6 @@ def retract_entry(connection: Any, *, board_id: str, lineage_id: str, entry_id: 
         "SELECT * FROM blackboard_entries WHERE board_id=%s AND entry_id=%s", (board_id, entry_id)).fetchone()
     if row is None:
         raise KeyError(f"条目不存在或已被清理：{entry_id}")
-    if not any_author and row["author_id"] != actor_id:
-        raise PermissionError("只能撤回自己写的条目")
     if row["retracted"]:
         return {"entry": _entry_row(row), "retracted": False}
     when = now or utc_now()

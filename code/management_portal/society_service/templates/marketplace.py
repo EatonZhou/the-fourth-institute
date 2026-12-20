@@ -91,12 +91,6 @@ def get_template(template_id):
     return {**value, 'referenced_by':store.references(annotated['template_id'])}
 
 
-def is_admin(actor):
-    from management_portal import permission_system
-
-    return permission_system.manage("CheckPermission", {"principal_id": actor, "a": "@admin", "resource_id": "@public"}, actor=actor)["allowed"]
-
-
 def _installation_order(row):
     return (-row["installed_store_version"], row["category"], row["title"], row["template_id"])
 
@@ -116,7 +110,8 @@ def _store_inventory(connection, actor, records):
     return own, installed
 
 
-def _describe_item(item, actor, admin, own, installed):
+def _describe_item(item, actor, own, installed):
+    from management_portal import permission_system
     from ..resident.record_domain import find_resident
     publisher = find_resident(item['publisher']) if item['publisher'].startswith('resident_') else None
     local = installed.get(item["store_id"])
@@ -124,7 +119,7 @@ def _describe_item(item, actor, admin, own, installed):
     return {**describe(item), "group": group_for(item),
             'publisher_title': (publisher or {}).get('title') or ('Resident' if item['publisher'].startswith('resident_') else item['publisher']),
             "instructions_used": instructions_used(item), "is_publisher": item["publisher"] == actor,
-            "can_unpublish": item["publisher"] == actor or admin,
+            "can_unpublish": permission_system.allows(actor, "UnpublishTemplate", {"store_id": item["store_id"]}),
             "source_available": item["source_template_id"] in own,
             "installed_template_id": local["template_id"] if local else None,
             "installed_version": status.get("installed_version"),
@@ -132,7 +127,6 @@ def _describe_item(item, actor, admin, own, installed):
 
 
 def listing(actor, *, search="", group=None):
-    admin = is_admin(actor)
     with store.database().read() as connection:
         records = items(connection)
         own, installed = _store_inventory(connection, actor, records)
@@ -144,7 +138,7 @@ def listing(actor, *, search="", group=None):
             continue
         if search and search.casefold() not in " ".join(str(item[key]) for key in ("title", "description", "publisher")).casefold():
             continue
-        result.append(_describe_item(item, actor, admin, own, installed))
+        result.append(_describe_item(item, actor, own, installed))
     return sorted(result, key=lambda item: (item["title"], item["store_id"]))
 
 
@@ -157,11 +151,10 @@ def get_item(store_id, actor):
             raise KeyError(store_id)
         item = decode_times(row, TIMES)
         own, installed = _store_inventory(connection, actor, [item])
-    return _describe_item(item, actor, is_admin(actor), own, installed)
+    return _describe_item(item, actor, own, installed)
 
 
 def publish(template_id, actor, release_note=""):
-    admin = is_admin(actor)
     with store.database().transaction("templates") as connection:
         catalogue = {row["template_id"]:row for row in store.read_rows(connection,"templates")}
         template = catalogue.get(template_id)
@@ -171,9 +164,6 @@ def publish(template_id, actor, release_note=""):
             raise TemplateError("内置模板不能发布到商店")
         require_publishable(template)
         creator = str(template.get("created_by") or "")
-        resident_source = creator.startswith("resident_") and not template.get("installed_from_store_id")
-        if not (creator == actor or (resident_source and admin)):
-            raise TemplateError("只能发布自己创建的模板")
         rows = {row["source_template_id"]: row for row in items(connection)}
         previous = rows.get(template_id)
         version = previous["version"] + 1 if previous else 1
@@ -189,7 +179,7 @@ def publish(template_id, actor, release_note=""):
         _write(connection, rows.values())
         records = list(rows.values())
         own, installed = _store_inventory(connection, actor, records)
-    return {"item": _describe_item(item, actor, admin, own, installed),
+    return {"item": _describe_item(item, actor, own, installed),
             "template": describe(annotate([template], records)[0])}
 
 
@@ -204,10 +194,10 @@ def _installation(store_id):
         yield connection, item, rows, records
 
 
-def _owned_installation(item, rows, target_template_id, actor):
+def _matching_installation(item, rows, target_template_id):
     previous = rows.get(target_template_id)
-    if previous is None or previous["created_by"] != actor or previous["installed_from_store_id"] != item["store_id"]:
-        raise TemplateError("只能更新自己从该商店条目安装的模板")
+    if previous is None or previous["installed_from_store_id"] != item["store_id"]:
+        raise TemplateError("目标模板与商店条目不匹配")
     return previous
 
 
@@ -218,7 +208,7 @@ def _installed_snapshot(item, actor, rows, *, previous=None):
     value.update(
         template_id=previous["template_id"] if previous else "template_" + secrets.token_hex(6),
         builtin_key=None, builtin_source=None,
-        created_by=actor, created_at=previous["created_at"] if previous else stamp,
+        created_by=previous["created_by"] if previous else actor, created_at=previous["created_at"] if previous else stamp,
         updated_by=actor, updated_at=stamp, version=previous["version"] + 1 if previous else 1,
         installed_from_store_id=item["store_id"], installed_store_version=item["version"],
         installed_store_hash=store.content_hash(value),
@@ -240,7 +230,7 @@ def install(store_id, actor):
 
 def update_installed(store_id, actor, *, target_template_id):
     with _installation(store_id) as (connection, item, rows, records):
-        previous = _owned_installation(item, rows, target_template_id, actor)
+        previous = _matching_installation(item, rows, target_template_id)
         value = _installed_snapshot(item, actor, rows, previous=previous)
         rows[target_template_id] = value
         store._write(connection, rows.values())
@@ -249,7 +239,7 @@ def update_installed(store_id, actor, *, target_template_id):
 
 def install_as_new(store_id, actor, *, target_template_id):
     with _installation(store_id) as (connection, item, rows, records):
-        previous = _owned_installation(item, rows, target_template_id, actor)
+        previous = _matching_installation(item, rows, target_template_id)
         previous.update({key: None for key in INSTALL})
         value = _installed_snapshot(item, actor, rows)
         rows[value["template_id"]] = value
@@ -258,14 +248,11 @@ def install_as_new(store_id, actor, *, target_template_id):
 
 
 def unpublish(store_id, actor):
-    admin = is_admin(actor)
     with store.database().transaction("templates") as connection:
         rows = items(connection)
         item = next((row for row in rows if row["store_id"] == store_id), None)
         if item is None:
             raise KeyError(store_id)
-        if item["publisher"] != actor and not admin:
-            raise TemplateError("只有发布者或公共内容管理员可以下架模板")
         item.update(active=False, unpublished_at=now(), updated_at=now())
         _write(connection, rows)
     return {"store_id": store_id, "active": False}
