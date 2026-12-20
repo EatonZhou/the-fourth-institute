@@ -22,8 +22,10 @@ from management_portal.web import http_request_body, http_responses, web_account
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture
 
 
-def test_personal_ama_waits_for_explicit_account_choice(future_creation_store, monkeypatch):
-    """注册用户先取得 AMA 身份，明确选择后再绑定执行配置。"""
+def test_personal_ama_waits_without_available_subscription(future_creation_store, monkeypatch):
+    """无可用订阅时先保留 AMA 身份，稍后绑定仍保留个人设置。"""
+    from management_portal.execution.accounts import selection
+    monkeypatch.setattr(selection, "observations", lambda: [])
     from management_portal.execution.accounts import registrations as account_registrations
     from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
     from management_portal.society_service.resident import backend as resident_backend

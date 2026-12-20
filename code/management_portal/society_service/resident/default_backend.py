@@ -69,22 +69,18 @@ def selection_default(account):
     return (account.get("selection_catalog") or {}).get("default_model", "")
 
 
-def personal_assistant_default(record):
-    """Only the built-in workers of a personal Family start without a chosen route."""
-    family = record.get("family") or {}
-    return bool(
-        record.get("personal_owner_id") and family.get("personal_ama_id")
-        and record.get("backend") == "codex" and not record.get("backend_route_id")
-        and (family.get("role") in {"router", "steward"}
-             or record.get("resident_id") == family["personal_ama_id"])
-    )
+def uses_default_subscription(record):
+    """A new Resident without an explicit or implicit route can use a subscription."""
+    definition = AGENT_PROVIDERS.declaration(record.get("backend", ""))
+    return bool(record.get("resident_id") and definition and "subscription_login" in definition.account_kinds
+                and awaits_account_choice(record))
 
 
 def configuration(record, binding):
     if has_session_binding(binding):
         return None
-    personal = personal_assistant_default(record)
-    if not personal:
+    initial = uses_default_subscription(record)
+    if not initial:
         require_account_route(record.get("backend"), record.get("backend_route_id"))
         if selection_mode(record) != "auto":
             return None
@@ -102,15 +98,19 @@ def configuration(record, binding):
         if route_id and source is None:
             raise DefaultAccountUnavailable("The configured account scope no longer exists; waiting for configuration")
         anchor = source["account_id"] if source else ""
+        if initial and not any(row["kind"] == "subscription_login" and row.get("enabled") is not False for row in rows):
+            raise DefaultAccountUnavailable("暂无可用的订阅账号")
         samples = observations()
-        if personal:
+        if initial:
             # An unanchored selection uses subscriptions only. Do not bind a new
             # assistant to an account that would immediately close its intake.
             now = time.time()
-            samples = usable(record["personal_owner_id"], [
+            samples = [
                 a for a in samples if a.get("provider") == backend
                 and a.get("kind") == "subscription_login" and observed_intake(a, now) == "open"
-            ])
+            ]
+            if record.get("personal_owner_id"):
+                samples = usable(record["personal_owner_id"], samples)
         if record.get("resident_id"):
             samples = usable(record["resident_id"], samples)
         sample = next((a for a in samples if a["account_id"] == anchor), {})

@@ -19,7 +19,7 @@ def test_get_conversation_retains_history_without_default_or_selected_account(ca
     for row in account_registrations.registrations('codex'):
         account_registrations.delete_registration(row['account_id'])
     record = resident_catalog.get_catalog().get(rid)
-    expected_error = f'unknown Codex account route: {route}' if route else '尚未选择执行账号'
+    expected_error = f'unknown Codex account route: {route}' if route else '暂无可用的订阅账号'
     with pytest.raises(ValueError, match=expected_error):
         resident_backend.execution_account(record)
     repository = resident_conversation_stream.get_repository()

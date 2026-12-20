@@ -66,8 +66,7 @@ def test_unassigned_restart_requires_a_choice_before_resolving_accounts(monkeypa
     monkeypatch.setattr(resident_backend, "session_record", lambda *_args, **_kwargs: {})
     accounts = [{"account_id": "codex_one", "provider": "codex", "backend_route_id": "one"}]
     assert _resident_quota_account_resolver(accounts)(record, {}) == ""
-    with pytest.raises(AccountChoiceRequired):
-        resident_backend.execution_account(record, {})
+    # First execution may auto-bind, but explicit restart still needs a target.
     with pytest.raises(AccountChoiceRequired):
         resident_restart_domain.restart_resident_session(record["resident_id"], "alice", body)
     assert not operations and not saved

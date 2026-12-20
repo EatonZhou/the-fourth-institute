@@ -80,7 +80,6 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     if first_default == "codex":
         from management_portal.society_service.resident.default_backend import configuration
         from management_portal.execution.accounts import backends
-        from management_portal.execution.accounts.types import AccountChoiceRequired
 
         for key in ("blocked", "denied", "exhausted", "ready"):
             account_registrations.create_registration({
@@ -95,10 +94,20 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
         assert family_quota.role_availability(steward)["status"] == "available"
         assert configuration(steward, {"backend_session_id": "existing"}) is None
         assert configuration({**steward, "backend_route_id": "manual"}, {}) is None
-        with pytest.raises(AccountChoiceRequired):
-            configuration({**steward, "family": {}}, {})
-        with pytest.raises(AccountChoiceRequired):
-            configuration({**steward, "family": {**steward["family"], "role": "member"}}, {})
+        for group in ({}, {**steward["family"], "role": "member"}):
+            assert configuration({**steward, "family": group}, {})["backend_route_id"] == "ready"
+
+        project = resident_domain.register_resident({
+            "title": "Project assistant", "project_id": "project_test", "mode": "new_session",
+        }, "newcomer")
+        rid = project["resident_id"]
+        with monkeypatch.context() as project_patch:
+            project_patch.setattr(backends, "usable", lambda principal, rows: [
+                row for row in rows if principal == rid and row["account_id"] == "ready"])
+            resident_domain.deliver_resident_message_content(rid, "newcomer", "hello")
+            coordinator._recover_resident(rid)
+            assert starts[-1][0] == rid
+            assert resident_catalog.get_catalog().get(rid)["backend_route_id"] == "ready"
         coordinator._recover_resident(family["steward"])
         assert starts[-1][0] == family["steward"]
         assert resident_execution_work.read(steward)["user_message_id"] == job["user_message_id"]
