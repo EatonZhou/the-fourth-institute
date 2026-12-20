@@ -46,7 +46,7 @@ PLACEMENTS: dict[str, dict[str, str]] = {
     "family": {"lineage": "belongs"},
     # A Workbench names the Projects of the Lineages it binds; the first one places it.
     "workbench": {"project": "belongs", "lineage": "belongs"},
-    "workspace": {"resident": "belongs"},
+    "workspace": {"resident": "belongs", "lineage": "belongs", "project": "belongs"},
     "report": {"resident": "owner", PERSONAL_SPACE: "owner"},
     PERSONAL_SPACE: {"user": "owner"},
 }
@@ -66,6 +66,7 @@ RELATIONS: dict[str, dict] = {
     "owner": {"title": "所有者（个人空间属于的 User）", "types": (PERSONAL_SPACE,)},
     "belongs": {"title": "所属（属于该 Project 或 Lineage 的 Resident）", "types": ("project", "lineage")},
     "creator": {"title": "创建者", "types": "any"},
+    "personal_steward": {"title": "个人空间内的 Family steward", "types": ("lineage",)},
     "steward": {"title": "该 Lineage 中 Family 的 steward", "types": ("lineage",)},
     "members": {"title": "聊天室成员", "types": ("chatroom",)},
     "grantees": {"title": "AI 接入的使用范围", "types": ("aibackend",)},

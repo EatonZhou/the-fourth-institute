@@ -1,7 +1,7 @@
 """Derive permission rows and tree placements from an in-memory set of facts."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,7 +12,7 @@ from .scheme.vocabulary import EVERYONE, PERSONAL_SPACE
 
 # Relations an object can change after it is created (its steward, its members, its use scope): their rows are
 # swapped on change.
-CHANGING = ("steward", "members", "grantees")
+CHANGING = ("steward", "personal_steward", "members", "grantees")
 
 
 def fact_text(value: Any) -> str:
@@ -127,6 +127,18 @@ class FactProjection:
         return [(rule.effect, principal, rule.a, fact.id) for rule in self._object_rules if rule.r == r_pattern.node
                 for principal in self._principals_of(rule.relation, fact, made_by) if principal]
 
+    def object_relations(self, fact: Fact, personal: Callable[[str], bool]) -> frozenset[Relation]:
+        """Keep the scoped relationship in the applied facts so deletion and steward replacement work."""
+        relations = fact.relations()
+        if self._relation_rules["personal_steward"] and fact.kind == "family":
+            relations |= frozenset(("personal_steward", principal, target)
+                                   for name, principal, target in relations if name == "steward" and personal(target))
+        return relations
+
+    @staticmethod
+    def personal_lineages(facts: Iterable[Fact]) -> set[str]:
+        return {f.id for f in facts if f.kind == "lineage" and f.owners.get(PERSONAL_SPACE)}
+
     def relation_rows(self, relations: Iterable[Relation]) -> list[Content]:
         """The rows the steward, members and use scope rules give for these relations."""
         everyone = self.scheme.trees["P"].root
@@ -136,9 +148,11 @@ class FactProjection:
     def generated(self, facts: Iterable[Fact], creators: Mapping[str, Sequence[str]]) -> set[Content]:
         """Every row the rules give for ``facts`` (flattened, active ones), computed without touching the database."""
         rows = set(self.fixed())
+        facts = tuple(facts)
+        personal = self.personal_lineages(facts)
         for fact in facts:
             rows.update(self.derive(fact, creators.get(fact.id, ())))
-            rows.update(self.relation_rows(fact.relations()))
+            rows.update(self.relation_rows(self.object_relations(fact, personal.__contains__)))
         return rows
 
     # -- placement -------------------------------------------------------------------

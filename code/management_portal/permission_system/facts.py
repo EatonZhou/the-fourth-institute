@@ -96,7 +96,17 @@ def fact_from_record(record: Mapping[str, Any], kind: str) -> Fact:
     creator = principal_id(attributes.get("created_by") or record.get("created_by") or record.get("author"))
     created_for = principal_id(attributes.get("created_for") or record.get("created_for")) if creator else ""
     owners = {}
-    if kind == "report":
+    directory = attributes.get("directory") or record.get("directory")
+    if kind == "workspace" and isinstance(directory, Mapping) and directory.get("owner_id"):
+        # Directory ownership is authoritative. A self-owned workspace has no parent object.
+        from .requests import resource_type
+
+        owner_id = _text(directory["owner_id"])
+        if owner_id and owner_id != resource_id:
+            owner_kind = resource_type(owner_id, named="project")
+            if owner_kind in OWNERS["workspace"]:
+                owners[owner_kind] = owner_id
+    elif kind == "report":
         owners = creator_owners(creator)
     elif kind == "lineage" and _text(attributes.get("lineage_membership")).lower() == "personal":
         # A personal AMA belongs to its owner User, not to a Project.
@@ -196,7 +206,11 @@ class Instance(FactProjection):
             parent_path = self._parent_path(connection, tree, fact)
             if parent_path is not None and self.store.place(connection, tree, fact.id, parent_path, kind=fact.kind):
                 changed = True
-        relations = fact.relations()
+        def personal(lineage: str) -> bool:
+            path = self.store.paths("R", [lineage], connection).get(lineage, ())
+            return any(item.startswith(PERSONAL_SPACE + ":") for item in path)
+
+        relations = self.object_relations(fact, personal)
         if fact.id not in known:
             # A new object: the rules apply to it, and to nothing else.
             self.store.add_contents(connection, self.derive(fact, self._principals(connection, fact.creators))
@@ -263,7 +277,9 @@ class Instance(FactProjection):
             self.store.insert_nodes(connection, [(tree, element, *place) for (tree, element), place in targets.items()])
             rows = self.generated(active.values(), creators)
             self.store.add_contents(connection, rows)
-            self.store.set_objects(connection, {fact.id: fact.relations() for fact in active.values()})
+            personal = self.personal_lineages(active.values())
+            self.store.set_objects(connection, {fact.id: self.object_relations(fact, personal.__contains__)
+                                                for fact in active.values()})
             self._revise_all(connection)
             self.store.set_instance(connection, self.scheme.rules_digest, dict(self.scheme.source))
         return {"nodes": len(targets), "entries": len(rows)}
@@ -431,8 +447,9 @@ class Instance(FactProjection):
             adds: set[Content] = set()
             removals: set[Content] = set()
             objects: dict[str, frozenset[Relation]] = {}
+            personal = self.personal_lineages(active.values())
             for fact in active.values():
-                relations = fact.relations()
+                relations = self.object_relations(fact, personal.__contains__)
                 if fact.id not in known:
                     adds.update(self.derive(fact, creators.get(fact.id, ())))
                     adds.update(self.relation_rows(relations))
