@@ -38,8 +38,7 @@ def _prepared_inputs(work):
             if item.get("user_message_id")]
 
 
-def test_continue_preserves_the_actual_relayed_input_after_execution(family, monkeypatch):
-    """真实转交的接收封装进入 Conversation 后，失败恢复保留同一输入。"""
+def _failed_relay(family, monkeypatch):
     import copy
     from types import SimpleNamespace
     from management_portal.execution import execution_inputs
@@ -93,6 +92,58 @@ def test_continue_preserves_the_actual_relayed_input_after_execution(family, mon
     repository.set_input_state(member_id, member_message, "failed", error={"message": "provider timeout"})
 
     resident_execution_work.clear(record)
+    return root, member_message, original
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_reassignment_prevents_requeue_of_failed_previous_holder(family, monkeypatch, automatic):
+    """改派后，手动和后台恢复都不能把旧副本重新放回队列。"""
+    from management_portal.society_service.resident import input_recovery
+    from management_portal.society_service import outward_messages
+
+    root, old, _ = _failed_relay(family, monkeypatch)
+    previous, target = family["wrong"], family["right"]
+    move = {"resident_id": family["facade"], "message_id": root, "member_id": target}
+    if not automatic:
+        def interrupt(*args, **kwargs):
+            raise RuntimeError("interrupted before replacement intake")
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(outward_messages, "deliver_to_resident", interrupt)
+            failure = run("ReassignRequest", move, actor="sample_admin")
+            assert failure.error["details"]["reason"] == "family.reassignment_pending"
+        with pytest.raises(input_recovery.DisplacedInput):
+            input_recovery.requeue(previous, "sample_admin", old)
+    moved = run("ReassignRequest", move, actor="sample_admin").raise_for_error()
+    if automatic:
+        from management_portal.execution.providers import egress
+        from management_portal.society_service.resident import input_queue_domain, work_recovery
+
+        with pytest.raises(input_recovery.DisplacedInput):
+            input_recovery.requeue(previous, previous, old, portal_reason="session_restart_recovery", automatic=True)
+        input_queue_domain.commit_resident_intake_state(_find_resident(previous), "open")
+        repository = resident_conversation_stream.get_repository()
+        repository.set_input_state(previous, old, "failed", error={"code": "network", "message": "connection error"})
+        monkeypatch.setattr(egress, "provider_network_state", lambda *_: "allowed")
+        assert work_recovery.run_recovery("", {"key": [previous, old]}) is None
+        assert not work_recovery.recovery_entry(_find_resident(previous), old).get("attempts")
+    else:
+        result = run("RequeueMessage", {"resident_id": previous, "message_id": old}, actor="sample_admin")
+        assert result.status == "failed" and result.error["code"] == "instruction.conflict"
+    repository = resident_conversation_stream.get_repository()
+    assert repository.input_state(previous, old)["state"] == "failed"
+    assert not _prepared_inputs(resident_execution_work.read(_find_resident(previous)))
+    assert repository.input_state(target, moved["message_id"])["state"] == "queued"
+    recent = input_recovery.view(previous, "sample_admin")["recent"]
+    assert not next(row for row in recent if row["message_id"] == old)["can_requeue"]
+
+
+def test_continue_preserves_the_actual_relayed_input_after_execution(family, monkeypatch):
+    """真实转交的接收封装进入 Conversation 后，失败恢复保留同一输入。"""
+    _, member_message, original = _failed_relay(family, monkeypatch)
+    member_id = family["wrong"]
+    record, repository = _find_resident(member_id), resident_conversation_stream.get_repository()
+    current = repository.validate_message_identity(member_id, original)
     command = _send(family, "continue")
 
     assert _view(family, command)["status"] == "queued", _view(family, command)
@@ -527,3 +578,29 @@ def test_continue_does_not_reopen_a_failed_copy_during_reassignment(family):
     assert repo.input_state(family["wrong"], member_mid)["state"] == "failed"
     assert repo.input_state(owner, command)["state"] == "completed"
     assert family_recovery.arrival(_record(family), command) is None
+
+
+def test_outer_reassignment_only_displaces_exact_nested_copy(family, monkeypatch):
+    """外层改派只影响两层承接关系都吻合的副本，引用相同的其他输入仍可恢复。"""
+    from management_portal.society_service.family import relay_ledger
+    from tests.support.family_reassign_test_support import _register
+
+    outer, inner, target = family["facade"], family["wrong"], family["right"]
+    leaf = _register("实际承接成员")
+    set_role(inner, family_id="fbi_nestedretry1", actor="sample_admin")
+    root = family["ask"]("嵌套改派")
+    nested = family_facade.relay_links(_find_resident(outer))[root]["message_id"]
+    mid, _ = _round(leaf, state="failed")
+    relay_ledger.record_relay_link(_find_resident(inner), nested, leaf, mid)
+    mark = {"business_ref": family_facade.relay_mark(inner, nested)}
+    candidates = {(leaf, mid): mark, (target, mid): mark, (leaf, nested): mark}
+    assert not relay_ledger.displaced_inputs(candidates)
+
+    from types import SimpleNamespace
+    from management_portal.society_service.domain_ports import execution_port
+
+    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": []}))
+    run("ReassignRequest", {
+        "resident_id": outer, "message_id": root, "member_id": target,
+    }, actor="sample_admin").raise_for_error()
+    assert relay_ledger.displaced_inputs(candidates) == {(leaf, mid)}

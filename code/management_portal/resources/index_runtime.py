@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from .contracts import ResourceQuery
+from .contracts import query_values
 from .errors import ResourceServiceUnavailable
 from .timing import lap
 from management_common.text_values import stripped_text
@@ -79,11 +79,18 @@ class ResourceIndexRuntime:
             )
 
     def query(self, **kwargs: Any) -> dict[str, Any]:
-        query = ResourceQuery.from_kwargs(kwargs)
-        self._require_ready(self._target_adapters(query.resource_types))
+        # Only the type filter participates in readiness. Leave the other
+        # iterables for the store and reuse the same types for both steps.
+        kinds = query_values(kwargs.get("resource_types") or ())
+        self._require_ready(self._target_adapters(kinds))
+        if "resource_types" in kwargs:
+            kwargs["resource_types"] = kinds
         return self.store.query(**kwargs)
 
     def project_changes(self, projects: Iterable[str], **kwargs: Any) -> dict[str, str]:
+        projects = query_values(projects)
+        if not projects:
+            return {}
         self._require_ready(self._target_adapters())
         return self.store.project_changes(projects, **kwargs)
 

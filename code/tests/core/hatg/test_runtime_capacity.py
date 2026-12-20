@@ -138,6 +138,20 @@ def test_complete_snapshot_ordinary_database_slots_disks_and_queue_semantics(sou
     assert len(sources.queries) == 1
 
 
+def test_shared_survey_failure_preserves_measured_filesystems(sources, monkeypatch, caplog):
+    """共享依赖采集出错时仍保留已经取得的文件系统容量。"""
+    def unavailable():
+        raise OSError(PRIVATE_ERROR)
+
+    monkeypatch.setattr("management_portal.runtime.shared_storage_observation.observe_shared_storage", unavailable)
+    result = capacity.runtime_capacity()
+    disks = result["disks"]
+    assert disks["status"] == "ok"
+    assert [device["used_percent"] for device in disks["filesystems"]] == [80.0, 30.0]
+    assert disks["shared_dependencies"] == {"status": "unavailable", "devices": [], "errors": []}
+    assert PRIVATE_ERROR not in json.dumps(result) + caplog.text
+
+
 @pytest.mark.parametrize("source", ["database", "disks", "execution_queue"])
 def test_source_failure_is_independent_and_redacted(sources, source, caplog):
     """数据库、磁盘或执行队列任一来源失败只标记该项不可用，并隐去错误细节"""

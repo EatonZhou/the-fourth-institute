@@ -403,6 +403,32 @@ def test_get_post_instruction_reports_edit_and_delete_permissions(tmp_path: Path
     assert set(permissions("alice")) == {"can_edit", "can_delete"}
 
 
+def test_post_patch_rejects_non_text_fields_without_overwriting_or_bumping_activity(monkeypatch):
+    from types import SimpleNamespace
+
+    from management_portal.features.notice_board import web_isa
+    from management_portal.hatg.contracts import InstructionError
+
+    board = NoticeBoardBackend()
+    monkeypatch.setattr(web_isa, "_board", lambda: board)
+    assert board.list_posts("alice")["posts"] == []
+    original = board.create_post("alice", "Plan", "Keep this text")["post"]
+    post_id = original["post_id"]
+
+    def edit(changes):
+        return web_isa.update_post(SimpleNamespace(
+            caller="alice", argument={"post_id": post_id, "changes": changes}.get,
+            expected_version_for=lambda _: original["notification_revision"],
+        ))
+
+    for changes in ({"title": "New", "content": None}, {"title": ["list"]}, {"category": None}):
+        with pytest.raises(InstructionError):
+            edit(changes)
+        assert board.get_post("alice", post_id)["post"] == original
+    updated = edit({"category": "bug"})["post"]
+    assert (updated["category"], updated["title"], updated["content"]) == ("bug", "Plan", "Keep this text")
+
+
 def test_post_instructions_compare_the_token_in_the_write_transaction(tmp_path: Path, monkeypatch) -> None:
     """帖子指令在写事务内比较通知修订号，令牌已被回复推进后，用旧令牌的标记、编辑、已读位置和删除都以 version_conflict 失败且不写入"""
     from types import SimpleNamespace

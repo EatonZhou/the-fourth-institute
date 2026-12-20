@@ -157,6 +157,28 @@ def test_compiled_pdf_check_requires_current_access_before_inspecting_build(arti
     assert matches(actor='alice', **selection) is False
 
 
+def test_search_only_reports_truncation_if_another_line_matches(article):
+    identifier, root, _ = article
+    source = root / 'other.tex'
+    source.write_text('hit\n' * 200 + 'unrelated\n')
+    page = ok('SearchArticleFiles', article_id=identifier, query='hit')
+    assert len(page['results']) == 200
+    assert not page['truncated']
+    source.write_text('hit\n' * 201)
+    overflow = ok('SearchArticleFiles', article_id=identifier, query='hit')
+    assert overflow['results'] == page['results']
+    assert overflow['truncated']
+
+
+def test_search_columns_point_to_original_editor_text(article):
+    identifier, root, _ = article
+    (root / 'other.tex').write_text('Straße match\n📝 match\nSTRASSE MATCH\n')
+    page = ok('SearchArticleFiles', article_id=identifier, query='match')
+    assert [(row['line'], row['column']) for row in page['results']] == [(1, 8), (2, 4), (3, 9)]
+    page = ok('SearchArticleFiles', article_id=identifier, query='strasse')
+    assert [row['line'] for row in page['results']] == [1, 3]
+
+
 def test_tree_search_paging_primary_file_and_revocation(article):
     identifier, root, permissions = article
     build_store.save_settings(identifier, {'compiler': 'pdflatex', 'primary_file': 'other.tex',

@@ -17,8 +17,10 @@ async function check(routeScript, options = {}) {
   staticImports(window);
   const calls = [];
   let mode = 'rooms', finishForward, finishResidentLoad, residentOnlyBody;
-  window.PortalIdentity = { load: async () => ({ username: 'CASE-A' }), userId: async () => 'CASE-A' };
+  window.PortalIdentity = { username: () => 'CASE-A', load: async () => ({ username: 'CASE-A' }), userId: async () => 'CASE-A' };
   window.PortalInstructionClient = { execute: async (name, args, controls) => {
+    if (name === 'ListResidentForwardTargets') return {scopes:[]};
+    if (name === 'ListResidentInputHistory') return {entries:[]};
     if (name === 'ListChatrooms') {
       assert.deepEqual(plain(args), { user_id: 'CASE-A' });
       if (mode === 'error') throw new Error('聊天室暂不可用');
@@ -114,6 +116,87 @@ async function check(routeScript, options = {}) {
     await drain();
     assert.equal(residentOnlyBody.target_resident_id, 'resident_111111111111');
     assert.equal(residentOnlyBody.target_chatroom_id, undefined);
+
+    // A slow lookup must not replace a newer destination in the same dialog.
+    let releaseLineage, releaseDirect, releaseSend, rejectScope;
+    const scope = get('[data-resident-forward-scope]');
+    const lineage = get('[data-resident-forward-lineage]');
+    const target = get('[data-resident-forward-target]');
+    const direct = get('[data-resident-forward-direct-id]');
+    const locate = get('[data-resident-forward-direct-locate]');
+    const sent = [];
+    const reopen = () => window.PortalChatWorkspace.openResidentForwardDialog(items, {
+      loadTargets: async query => {
+        if (query.residentId) return new Promise(resolve => { releaseDirect = resolve; });
+        if (query.scopeId === 'outdated') return new Promise((_, reject) => { rejectScope = reject; });
+        if (query.scopeId) return {lineages:[{id:'first'}, {id:'slow'}, {id:'latest'}]};
+        if (query.lineageId === 'slow') return new Promise(resolve => { releaseLineage = resolve; });
+        if (query.lineageId) return {targets:[{resident_id:query.lineageId + '_resident'}]};
+        return {scopes:[{id:'scope'}, {id:'outdated'}]};
+      },
+      submit: body => {
+        sent.push([body.target_lineage_id, body.target_resident_id]);
+        return new Promise(resolve => { releaseSend = resolve; });
+      },
+    });
+    await reopen();
+    change(scope, 'outdated');
+    change(scope, 'scope');
+    await drain();
+    rejectScope(new Error('outdated scope'));
+    await drain();
+    assert.equal(target.value, 'first_resident', 'stale scope failure cannot clear the latest contacts');
+    change(lineage, 'slow');
+    change(lineage, 'latest');
+    await drain();
+    releaseLineage({targets:[{resident_id:'slow_resident'}]});
+    await drain();
+    const selected = target.value;
+    direct.value = 'resident_111111111111';
+    locate.click();
+    direct.value = 'resident_222222222222';
+    direct.dispatchEvent(new window.Event('input', {bubbles:true}));
+    releaseDirect({target:{resident_id:'resident_111111111111', lineage_id:'first'}});
+    await drain();
+    submit.click();
+    get('[data-resident-forward-cancel]').click();
+    await reopen();
+    const note = get('[data-resident-forward-message]');
+    note.value = 'new draft';
+    releaseSend({});
+    await drain();
+    assert.deepEqual({selected, sent, busy:submit.hasAttribute('aria-busy'), closed:overlay.hidden},
+      {selected:'latest_resident', sent:[['latest','latest_resident']], busy:false, closed:false});
+    app.display(overlay, 'shown');
+    assert.equal(note.value, 'new draft');
+    get('[data-resident-forward-cancel]').click();
+
+    // Closing during submission lets the user select messages in another chat.
+    const panel = window.PortalChatWorkspace.panelPackage.create({
+      root:window.document.body.appendChild(window.document.createElement('div')),
+      id:'forwardSource', autoLoad:false, target:{resident_id:items[0].resident_id},
+    });
+    try {
+      mode = 'rooms';
+      const selectMessage = item => {
+        panel.workspace.setMessages([{...item, id:item.message_id, role:'user'}]);
+        panel.workspace.toggleForwardSelection(item.message_id, true);
+        return panel.workspace.selectedForwardMessages();
+      };
+      await panel.workspace.options.onForward(selectMessage(items[0]));
+      change(destination, 'chatroom');
+      await drain();
+      submit.click();
+      await drain();
+      assert.equal(calls.length, 2);
+      get('[data-resident-forward-cancel]').click();
+      await panel.setResident(items[1].resident_id, {load:false});
+      assert.equal(selectMessage(items[1]).length, 1);
+      finishForward();
+      await drain();
+      assert.deepEqual(calls.at(-1).args.messages, [{resident_id:items[0].resident_id,message_id:'one'}]);
+      assert.equal(panel.workspace.selectedForwardMessages().length, 1, 'late success must preserve the new selection');
+    } finally { panel.destroy(); }
   } finally { await app.close(); }
 }
 

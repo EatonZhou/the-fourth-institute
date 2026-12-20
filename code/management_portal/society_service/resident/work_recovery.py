@@ -274,8 +274,13 @@ def run_recovery(task_id, payload):
         return
     if state != "failed" and not entry.get("provider_update"):
         return
-    _reconcile_failed_work([record], {"network": {}, "jobs": {rid: read_control(rid)["state"]},
-                                                   "message_id": mid})
+    from .input_recovery import DisplacedInput
+    try:
+        _reconcile_failed_work([record], {"network": {}, "jobs": {rid: read_control(rid)["state"]},
+                                          "message_id": mid})
+    except DisplacedInput:
+        # This task refers to the previous holder, never to its replacement.
+        return
     if get_repository().input_statuses_by_id([(rid, mid)]).get((rid, mid), {}).get("state") == "failed":
         error = get_repository().input_state(rid, mid).get("error") or {}
         if (is_network_failure(error) or is_egress_block_failure(error) or failure_code(error) in {"network", "timeout"}

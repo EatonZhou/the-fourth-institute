@@ -111,6 +111,27 @@ test('account changes cancel queued preferences and isolate late reads and write
   assert.equal((await identity.savePreferences({})).owner, 'second');
 });
 
+test('a late session snapshot cannot undo preferences saved while it was loading', async t => {
+  const w = fixture(t);
+  w.eval(source('portal_state.js'));
+  w.eval(source('portal_identity.js'));
+  const identity = w.PortalIdentity;
+  w.PortalAPI = {get: async () => ({username: 'same', preferences: {appearance: {language: 'en'}}})};
+  await identity.load();
+  let finish;
+  w.PortalAPI.get = () => new Promise(resolve => { finish = resolve; });
+  const restore = identity.load({force:true});
+  w.PortalUIPrimitives = {randomUUID: () => 'write'};
+  w.PortalInstructionClient = {execute: async (_, patch) => patch};
+  const saved = await identity.savePreferences({appearance:{language:'zh-CN'}}, {immediate:true});
+  let event;
+  w.addEventListener(identity.eventName, e => { event = e.detail.identity; });
+  finish({username:'same', display_name:'updated', preferences:{appearance:{language:'en'}}});
+  assert.equal((await restore).display_name, 'updated');
+  assert.deepEqual(json(identity.preferences()), json(saved));
+  assert.deepEqual(json(event.preferences), json(saved));
+});
+
 test('shared reads without locks respect freshAfter and permission changes', async t => {
   const w = fixture(t);
   w.PortalIdentity = {username: () => 'operator'};

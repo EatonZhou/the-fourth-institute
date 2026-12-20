@@ -105,6 +105,55 @@ def relayed_outcomes(request_ids: Mapping[str, list[str]]) -> dict[str, dict[str
     return outcomes
 
 
+def displaced_inputs(
+    messages: Mapping[tuple[str, str], Mapping[str, Any]], *, for_update: bool = False,
+) -> set[tuple[str, str]]:
+    """Return exact copies superseded by a handoff, including nested Family copies.
+
+    A business reference locates a candidate only. Require the recorded pair
+    in the handoff history or an unfinished withdrawal of that exact copy.
+    A retry locks the ledger until its queue transaction commits, so a new
+    handoff must see the restored holder before admitting its replacement.
+    """
+    blocked = set()
+    pending = {key: key for key in messages}
+    for depth in range(MAX_RELAY_HOPS):
+        sources = {}
+        for original, child in pending.items():
+            source = parse_relay_mark((messages.get(child) or {}).get("business_ref"))
+            if source:
+                sources.setdefault(source[0], []).append((source[1], child, original))
+        if not sources:
+            break
+        pending = {}
+        for owner, candidates in sorted(sources.items()):
+            ledger = get_lineage_data_store().family_relays.get(
+                None, owner, sections=["links", "reassignments"],
+                messages=[mid for mid, _, _ in candidates], for_update=for_update,
+            )
+            for mid, child, original in candidates:
+                link = ledger.get("links", {}).get(mid, {})
+                attempts = ledger.get("reassignments", {}).get(mid, [])
+                current = (link.get("resident_id"), link.get("message_id"))
+                if any((old["resident_id"], old["message_id"]) == child
+                       for old in link.get("reassigned_from") or []):
+                    blocked.add(original)
+                elif current == child:
+                    # Accepted replacement already owns the request even
+                    # while the Steward notification is being retried.
+                    last = attempts[-1] if attempts else {}
+                    if last.get("status") == "withdrawn" or (
+                        last.get("status") == "pending" and not last.get("accepted")
+                    ):
+                        blocked.add(original)
+                    else:
+                        pending[original] = (owner, mid)
+        if pending and depth + 1 < MAX_RELAY_HOPS:
+            messages = resident_conversation_stream.get_repository().messages.stored_messages_many(
+                list(pending.values()))
+    return blocked
+
+
 def relay_source_of(member_id: str, member_message_id: str) -> tuple[str, str] | None:
     """The facade message a member message carries, when the facade recorded that relay."""
 

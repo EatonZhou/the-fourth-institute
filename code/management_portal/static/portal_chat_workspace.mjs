@@ -1687,7 +1687,7 @@ export default (function () {
       this.surfaceBinding = new ResidentChatSurface(this);
       this.selectionController = null;
       this.selectionRoot = null;
-      this.actionInFlight = false;
+      this.busyActionScopes = new Set();
       this.targetRevision = 0;
       this.detail = null;
       this.residentProjection = null;
@@ -1721,13 +1721,22 @@ export default (function () {
         onQueueMailbox: () => this.openQueueMailbox(),
         onCompact: () => this.runAction(() => this.send({ text: "/compact", refs: [], attachments: [] }, { clear: false, focus: false, rememberHistory: false })),
         onResetContext: () => this.resetContext(),
-        onForward: items => openResidentForwardDialog(items, {
-          preferredLineageId: this.target().lineage_id,
-          loadTargets: query => window.PortalResidentService.forwardTargets(query),
-          loadChatrooms: () => window.PortalResidentService.forwardChatrooms(),
-          submit: body => window.PortalResidentService.forward({ ...body, source_resident_id: this.target().resident_id }),
-          onSuccess: () => this.workspace.clearForwardSelection(),
-        }),
+        onForward: items => {
+          const { target, isCurrent } = this.captureActionTarget();
+          return openResidentForwardDialog(items, {
+            preferredLineageId: target.lineage_id,
+            loadTargets: query => window.PortalResidentService.forwardTargets(query),
+            loadChatrooms: () => window.PortalResidentService.forwardChatrooms(),
+            submit: body => window.PortalResidentService.forward({ ...body, source_resident_id: target.resident_id }),
+            onSuccess: () => {
+              if (!isCurrent()) return;
+              const selected = this.workspace.selectedForwardMessages();
+              if (selected.length === items.length && selected.every((item, i) => item.message_id === items[i].message_id)) {
+                this.workspace.clearForwardSelection();
+              }
+            },
+          });
+        },
         attachmentUploadContext: controller => ({ resident_id: controller.target().resident_id }),
         previewUrlForPath: path => window.PortalFileLinks.imagePreviewUrl(path),
         renderMarkdown: (text, renderOptions) => window.MD?.render?.(text, renderOptions) || escapeHtml(text).replace(/\n/g, window.PortalI18n.markup("<br>")),
@@ -1819,18 +1828,34 @@ export default (function () {
       });
     }
 
-    async runAction(callback) {
-      if (this.actionInFlight) return null;
-      this.actionInFlight = true;
-      this.syncActions();
+    get actionInFlight() {
+      return this.busyActionScopes.has(this.workspace.sessionScope());
+    }
+
+    // A pending write still locks its Resident when the user switches back.
+    // Its dialog and feedback belong only to the view that started it.
+    captureActionTarget() {
+      const target = this.target();
+      const revision = this.targetRevision;
+      const isCurrent = () => !this.destroyed && revision === this.targetRevision
+        && residentSessionScope(target) === this.workspace.sessionScope();
+      return { target, isCurrent };
+    }
+
+    async runAction(callback, action) {
+      if (this.destroyed || this.actionInFlight || (action && !action.isCurrent())) return null;
+      const scope = this.workspace.sessionScope();
+      this.busyActionScopes.add(scope);
+      const mounted = () => !this.destroyed && scope === this.workspace.sessionScope();
       try {
+        this.syncActions();
         return await callback();
       } catch (error) {
-        this.reportError(error);
+        if (mounted() && (!action || action.isCurrent())) this.reportError(error);
         return null;
       } finally {
-        this.actionInFlight = false;
-        this.syncActions();
+        this.busyActionScopes.delete(scope);
+        if (mounted()) this.syncActions();
       }
     }
 
@@ -1897,23 +1922,32 @@ export default (function () {
     }
 
     queueAction(command, messageId, { withdraw = false } = {}) {
-      const target = this.target();
-      const revision = this.targetRevision;
+      const action = this.captureActionTarget();
+      const { target, isCurrent } = action;
       return this.runAction(async () => {
         const result = await window.PortalResidentProtocol[command]({
           resident_id: target.resident_id,
           lineage_id: target.lineage_id,
           message_id: messageId,
         });
+        if (!isCurrent()) return result;
         if (withdraw) noticeQueueWithdrawn(result);
-        if (command === "injectInput" && revision === this.targetRevision) {
+        if (command === "injectInput") {
           if (result?.scheduled_next_turn || result?.status === "next_turn") {
             window.PortalUI?.toast?.(window.PortalI18n.t("当前轮次无法接收，已排到下一轮"), "warning");
           }
-          await this.protocol?.load({ force: true });
+          await this.refreshAfterQueueAction(isCurrent);
         }
         return result;
-      });
+      }, action);
+    }
+
+    async refreshAfterQueueAction(isCurrent) {
+      try {
+        await this.protocol?.load({ force: true });
+      } catch (error) {
+        if (isCurrent()) window.PortalUI?.toast?.(window.PortalI18n.text`刷新失败：${error.message}`, "warning");
+      }
     }
 
     openQueueMailbox(residentId = this.target().resident_id) {
@@ -1926,10 +1960,8 @@ export default (function () {
     }
 
     mergeQueue() {
-      const target = this.target();
-      const revision = this.targetRevision;
-      const isCurrent = () => revision === this.targetRevision
-        && residentSessionScope(this.target()) === residentSessionScope(target);
+      const action = this.captureActionTarget();
+      const { target, isCurrent } = action;
       const queue = normalizeWorkspaceQueue(this.workspace.state.composer.queue);
       if (!target.resident_id || (queue.resident_id && queue.resident_id !== target.resident_id)) return null;
       // The visible top-level IDs guard against stale previews. The server
@@ -1955,20 +1987,14 @@ export default (function () {
         }
         if (!isCurrent()) return result;
         window.PortalUI?.toast?.(window.PortalI18n.t("已合并待处理请求和群体消息"), "success");
-        try {
-          await this.protocol?.load({ force: true });
-        } catch (error) {
-          if (isCurrent()) window.PortalUI?.toast?.(window.PortalI18n.text`刷新失败：${error.message}`, "warning");
-        }
+        await this.refreshAfterQueueAction(isCurrent);
         return result;
-      });
+      }, action);
     }
 
     clearQueue() {
-      const target = this.target();
-      const revision = this.targetRevision;
-      const isCurrent = () => revision === this.targetRevision
-        && residentSessionScope(this.target()) === residentSessionScope(target);
+      const action = this.captureActionTarget();
+      const { target, isCurrent } = action;
       return this.runAction(async () => {
         const confirmed = await window.PortalUI.confirm({
           title: window.PortalI18n.t("清除全部排队消息？"),
@@ -1984,7 +2010,7 @@ export default (function () {
         if (!isCurrent()) return result;
         noticeQueueCleared(result);
         return result;
-      });
+      }, action);
     }
 
     async resetContext() {
@@ -2004,7 +2030,8 @@ export default (function () {
     familyRequestAction(action, item) {
       if (action === "family-request-inject") return this.injectFamilyRequest(item);
       const messageId = String(item?.family_status?.request_message_id || "");
-      const target = this.target();
+      const owner = this.captureActionTarget();
+      const { target } = owner;
       if (!messageId || !target.resident_id) return null;
       return this.runAction(async () => {
         const result = await window.PortalResidentProtocol[FAMILY_REQUEST_ACTIONS[action]]({
@@ -2012,9 +2039,9 @@ export default (function () {
           resident_id: target.resident_id,
           message_id: messageId,
         });
-        if (action === "family-request-withdraw") noticeQueueWithdrawn(result);
+        if (owner.isCurrent() && action === "family-request-withdraw") noticeQueueWithdrawn(result);
         return result;
-      });
+      }, owner);
     }
 
     injectFamilyRequest(item) {
@@ -2022,9 +2049,9 @@ export default (function () {
       const residentId = String(status.resident_id || "");
       const messageId = String(status.message_id || "");
       const requestId = String(status.request_message_id || "");
-      const revision = this.targetRevision;
+      const action = this.captureActionTarget();
       if (status.state !== "queued" || !residentId || !messageId || !requestId) return null;
-      const isCurrent = () => revision === this.targetRevision && this.workspace.messages().some(message => {
+      const isCurrent = () => action.isCurrent() && this.workspace.messages().some(message => {
         const current = message.family_status;
         return current?.request_message_id === requestId && current.state === "queued"
           && current.resident_id === residentId && current.message_id === messageId;
@@ -2044,14 +2071,14 @@ export default (function () {
         // A state snapshot can lag completion, stopping or queue promotion.
         // The service decides current-turn delivery versus next-turn admission.
         const receipt = await window.PortalResidentProtocol.injectInput({ resident_id: residentId, message_id: messageId });
-        if (revision !== this.targetRevision) return receipt;
+        if (!action.isCurrent()) return receipt;
         const delivered = receipt.injected === true || receipt.status === "delivered";
         const nextTurn = receipt.scheduled_next_turn === true || receipt.status === "next_turn";
         window.PortalUI?.toast?.(window.PortalI18n.t(delivered ? "已交给承接成员当前的工作"
           : nextTurn ? "消息已排到下一轮；暂停接单时会等待恢复" : "已提交注入请求，等待承接成员当前的工作接收"), "success");
-        await this.protocol?.load({ force: true });
+        await this.refreshAfterQueueAction(action.isCurrent);
         return receipt;
-      });
+      }, action);
     }
 
     chooseFamilyRecovery(item, messageId) {
@@ -2063,10 +2090,10 @@ export default (function () {
     }
 
     async reassignFamilyRequest(item, memberId) {
-      const target = this.target();
+      const action = this.captureActionTarget();
       const member = (this.familyStatusFamily?.members || []).find(entry => entry?.resident_id === memberId);
       const messageId = String(item?.message_id || "");
-      if (!member || !messageId || !target.resident_id) return null;
+      if (!member || !messageId || !action.target.resident_id) return null;
       const name = member.title || memberId;
       const reason = await window.PortalUI.prompt({
         title: window.PortalI18n.text`改派给 ${name}`,
@@ -2076,16 +2103,17 @@ export default (function () {
         confirmLabel: "改派",
       });
       if (reason === null) return null;
-      return this.submitFamilyReassign(messageId, member, reason);
+      return this.submitFamilyReassign(action, messageId, member, reason);
     }
 
     // 纠正 Router on a queued request's progress: the user picks the member that
     // should take it and writes the correction, which the reassignment records for the Router.
     async correctFamilyRoute(item) {
+      const action = this.captureActionTarget();
       const status = item?.family_status || {};
       const messageId = String(status.request_message_id || "");
       const current = String(status.resident_id || "");
-      if (!messageId || !this.target().resident_id) return null;
+      if (!messageId || !action.target.resident_id) return null;
       const members = (this.familyStatusFamily?.members || []).filter(member => member?.resident_id && member.resident_id !== current);
       if (!members.length) {
         window.PortalUI?.toast?.(window.PortalI18n.t("这个 Family 没有其他成员可以改派"), "error");
@@ -2103,20 +2131,21 @@ export default (function () {
       });
       if (answer === null) return null;
       const member = members.find(entry => entry.resident_id === answer.choice);
-      return member ? this.submitFamilyReassign(messageId, member, answer.value) : null;
+      return member ? this.submitFamilyReassign(action, messageId, member, answer.value) : null;
     }
 
-    submitFamilyReassign(messageId, member, reason) {
-      const target = this.target();
+    submitFamilyReassign(action, messageId, member, reason) {
+      const { target } = action;
       const name = member.title || member.resident_id;
       return this.runAction(async () => {
         const result = await window.PortalResidentService.reassignFamilyRequest({
           resident_id: target.resident_id, message_id: messageId, member_id: member.resident_id, reason,
         });
+        if (!action.isCurrent()) return result;
         window.PortalUI?.toast?.(`已改派给 ${name}`, "success");
         await this.reload();
         return result;
-      });
+      }, action);
     }
 
     // Subagent cards (decision_b1ab45c4b3ec): a running card opens its run,
@@ -3301,7 +3330,8 @@ export default (function () {
     // points to each request's own Stop: each running request is stopped at its
     // member, each one being routed is withdrawn. Solo-hidden members keep working.
     async stopFamily() {
-      const target = this.target();
+      const action = this.captureActionTarget();
+      const { target } = action;
       const snapshot = this.protocol?.snapshot?.() || {};
       const { active, waiting } = familyExecution(snapshot);
       if (!target.resident_id || !active.length) return null;
@@ -3328,13 +3358,14 @@ export default (function () {
       return this.runAction(async () => {
         const results = await Promise.allSettled(active.map(request => window.PortalResidentProtocol.cancelInput(
           { lineage_id: target.lineage_id, resident_id: target.resident_id, message_id: request.message_id })));
+        if (!action.isCurrent()) return results;
         const failed = results.filter(result => result.status === "rejected");
         if (failed.length === results.length) throw failed[0].reason;
         if (failed.length) {
           window.PortalUI?.toast?.(`已停止 ${results.length - failed.length} 条，另有 ${failed.length} 条没有停止：${failed[0].reason?.message || failed[0].reason}`, "warning");
         }
         return results;
-      });
+      }, action);
     }
 
     async requestStop(target, pending, messageId) {

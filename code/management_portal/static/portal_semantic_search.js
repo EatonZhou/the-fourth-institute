@@ -39,6 +39,8 @@
     let jobs = [];
     let activeId = String(options.initialActiveId || "").trim();
     let starting = false;
+    let revision = 0;
+    const pending = { refresh: new Set(), remove: new Set() };
     let loadedAt = 0;
     let destroyed = false;
     const projectionScope = String(options.projectionScope || "").trim();
@@ -110,8 +112,8 @@
               ${meta ? window.PortalI18n.html`<span class="portalSemanticMeta">${esc(meta)}</span>` : ""}
             </button>
             <span class="portalSemanticActions">
-              <button class="portalSemanticAction" data-portal-icon="refresh" type="button" data-semantic-refresh="${esc(searchId)}" title="刷新语义搜索" aria-label="刷新语义搜索"></button>
-              <button class="portalSemanticAction danger" data-portal-icon="close" type="button" data-semantic-delete="${esc(searchId)}" title="删除语义搜索" aria-label="删除语义搜索"></button>
+              <button class="portalSemanticAction" data-portal-icon="refresh" type="button" data-semantic-refresh="${esc(searchId)}"${pending.refresh.has(searchId) ? " disabled" : ""} title="刷新语义搜索" aria-label="刷新语义搜索"></button>
+              <button class="portalSemanticAction danger" data-portal-icon="close" type="button" data-semantic-delete="${esc(searchId)}"${pending.remove.has(searchId) ? " disabled" : ""} title="删除语义搜索" aria-label="删除语义搜索"></button>
             </span>
           </div>`;
       }).join("");
@@ -146,8 +148,12 @@
     const coordinator = window.PortalRefreshCoordinator.create({
       key: () => projectionScope || urls.list,
       interval: 2000,
-      fetch: ({ signal }) => operations.list(signal, activeId),
-      apply(payload) {
+      fetch: async ({ signal }) => ({ atRevision: revision, payload: await operations.list(signal, activeId) }),
+      apply({ atRevision, payload }) {
+        if (atRevision !== revision) {
+          coordinator.invalidate();
+          return;
+        }
         jobs = Array.isArray(payload?.searches) ? payload.searches : [];
         loadedAt = Date.now();
         if (activeId) {
@@ -170,7 +176,7 @@
     function load({ fresh = false } = {}) {
       if (destroyed) return Promise.resolve({ searches: [] });
       coordinator.start();
-      return coordinator.refresh({ force: fresh });
+      return coordinator.refresh({ force: fresh }).then(update => update?.payload);
     }
 
     async function start() {
@@ -180,47 +186,46 @@
         window.PortalUI.toast(window.PortalI18n.t("请输入语义搜索内容。"), "warning");
         return;
       }
+      const selectedAtStart = activeId;
       starting = true;
-      setActiveId("", { notify: true });
-      options.onStart?.(query);
       render();
       try {
         const payload = { query, ...(options.startPayload?.() || {}) };
         const job = await operations.start(payload);
         if (destroyed) return;
+        revision += 1;
         jobs = [job, ...jobs.filter(item => item.search_id !== job.search_id)];
-        render();
+        if (input.value.trim() === query && activeId === selectedAtStart) {
+          setActiveId("", { notify: true });
+          options.onStart?.(query);
+        }
       } finally {
         starting = false;
         render();
       }
     }
 
-    async function refresh(searchId) {
-      if (activeId === searchId) setActiveId("", { notify: true });
-      const job = await operations.refresh({
-        search_id: searchId,
-        ...(options.actionPayload?.() || {}),
-      });
-      if (destroyed) return;
-      jobs = [job, ...jobs.filter(item => item.search_id !== job.search_id)];
-      if (activeId === searchId) setActiveId("", { notify: true });
+    async function changeJob(action, searchId) {
+      const current = jobs.find(item => item.search_id === searchId);
+      if (destroyed || !current || pending[action].has(searchId)) return;
+      pending[action].add(searchId);
       render();
-    }
-
-    async function remove(searchId) {
-      if (destroyed) return;
-      const job = jobs.find(item => String(item.search_id || "") === String(searchId || "")) || null;
-      if (options.confirmRemove && !await options.confirmRemove(searchId, job)) return;
-      if (destroyed) return;
-      await operations.remove({
-        search_id: searchId,
-        ...(options.actionPayload?.() || {}),
-      });
-      if (destroyed) return;
-      jobs = jobs.filter(item => item.search_id !== searchId);
-      if (activeId === searchId) setActiveId("", { notify: true });
-      render();
+      try {
+        if (action === "remove" && options.confirmRemove && !await options.confirmRemove(searchId, current)) return;
+        if (destroyed) return;
+        const updated = await operations[action]({
+          search_id: searchId,
+          ...(options.actionPayload?.() || {}),
+        });
+        if (destroyed || !jobs.some(item => item.search_id === searchId)) return;
+        revision += 1;
+        jobs = jobs.filter(item => item.search_id !== searchId);
+        if (action === "refresh") jobs.unshift(updated);
+        if (activeId === searchId) setActiveId("", { notify: true });
+      } finally {
+        pending[action].delete(searchId);
+        render();
+      }
     }
 
     function semanticProjectionMatches(detail) {
@@ -270,11 +275,11 @@
       }
       const refreshButton = event.target.closest("[data-semantic-refresh]");
       if (refreshButton) {
-        refresh(refreshButton.dataset.semanticRefresh || "").catch(reportError);
+        changeJob("refresh", refreshButton.dataset.semanticRefresh || "").catch(reportError);
         return;
       }
       const deleteButton = event.target.closest("[data-semantic-delete]");
-      if (deleteButton) remove(deleteButton.dataset.semanticDelete || "").catch(reportError);
+      if (deleteButton) changeJob("remove", deleteButton.dataset.semanticDelete || "").catch(reportError);
     };
     const handleStartClick = () => start().catch(reportError);
     panel?.addEventListener("click", handlePanelClick);

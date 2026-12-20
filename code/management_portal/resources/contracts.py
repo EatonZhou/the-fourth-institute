@@ -12,7 +12,8 @@ from management_common.text_values import stripped_text
 INDEX_ONLY_FIELDS = ("_paper_keyword_text", "_paper_identifiers")
 
 
-def _string_set(values: object) -> frozenset[str]:
+def query_values(values: object) -> frozenset[str]:
+    """Snapshot a query dimension, including a single-pass iterable, before routing it."""
     if values is None:
         candidates: Iterable[object] = ()
     elif isinstance(values, str):
@@ -45,7 +46,7 @@ class ResourceQuery:
             sorted(
                 (
                     stripped_text(key),
-                    _string_set(raw_values),
+                    query_values(raw_values),
                 )
                 for key, raw_values in filters.items()
                 if stripped_text(key)
@@ -54,10 +55,10 @@ class ResourceQuery:
         return cls(
             actor=stripped_text(values.get("actor")),
             q=stripped_text(values.get("q")),
-            resource_types=_string_set(values.get("resource_types") or ()),
-            facets=_string_set(values.get("facets") or ()),
-            projects=_string_set(values.get("projects") or ()),
-            statuses=_string_set(values.get("statuses") or ()),
+            resource_types=query_values(values.get("resource_types") or ()),
+            facets=query_values(values.get("facets") or ()),
+            projects=query_values(values.get("projects") or ()),
+            statuses=query_values(values.get("statuses") or ()),
             attribute_filters=normalized_filters,
             limit=max(1, min(int(values.get("limit") or 50), 5000)),
             offset=max(0, int(values.get("offset") or 0)),

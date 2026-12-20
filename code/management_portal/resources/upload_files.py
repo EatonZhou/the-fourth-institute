@@ -99,8 +99,11 @@ def read_content_range(address, *, actor, start, end):
     if type(start) is not int or type(end) is not int or start < 0 or end < start:
         raise ValueError("content range requires non-negative inclusive start and end")
     with _target(address, actor=actor, content=True) as (stream, resolved):
+        size = resolved["content_size"]
+        if start >= size:
+            return b"", resolved["media_type"], resolved
         stream.seek(start)
-        return stream.read(end - start + 1), resolved["media_type"], resolved
+        return stream.read(min(end + 1, size) - start), resolved["media_type"], resolved
 
 
 def remove_upload(upload_id: str) -> dict:

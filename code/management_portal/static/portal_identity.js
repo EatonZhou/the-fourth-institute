@@ -102,13 +102,16 @@
 
   function load(options = {}) {
     if (options.force === true || !identityPromise) {
+      const preferencesAtStart = preferencesRevision;
       const request = window.PortalAPI.get("/api/me", { cache: "no-store" })
         .then(identity => {
           if (identityPromise !== request) {
             if (identityPromise) return identityPromise;
             throw accountChanged();
           }
-          remember(identity);
+          const preservePreferences = preferencesAtStart !== preferencesRevision
+            && currentIdentity.username && currentIdentity.username === identity?.username;
+          remember(preservePreferences ? { ...identity, preferences: preferences() } : identity);
           return true;
         })
         .catch(error => {

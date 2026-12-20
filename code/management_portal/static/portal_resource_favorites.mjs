@@ -75,7 +75,7 @@ export default (() => {
     }).finally(() => {
       if (current !== revision) return;
       loading = null; render();
-      if (refreshAgain && (buttons.size || lists.size)) void refresh();
+      if (refreshAgain) invalidate();
     });
     syncButtons();
     return loading;
@@ -223,7 +223,8 @@ export default (() => {
   function invalidate() {
     // A read started before this change may return a valid but obsolete snapshot.
     if (loading) refreshAgain = true;
-    else reload();
+    else if (buttons.size || lists.size) void refresh();
+    else loaded = false;
   }
   channel?.addEventListener("message", invalidate);
   window.addEventListener("focus", reload);

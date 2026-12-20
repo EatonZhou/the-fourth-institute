@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import codecs
 import hashlib
 import json
 import os
@@ -240,16 +241,19 @@ def _read_file_summary(address: str, caller: str, limit: int, *, meta_only: bool
         result["truncated"] = size > limit
         result["binary"] = result["kind"] in _PREVIEW_BINARY_KINDS
         data = b""
-        if size and not result["binary"]:
-            data, _content_type, current = read_range(start=0, end=min(size, limit) - 1)
+        if not result["binary"]:
+            # The reader clamps the range to the opened file. Its size can
+            # change between resolution and open even with a preserved mtime.
+            data, _content_type, current = read_range(start=0, end=limit - 1)
+            size = int(current.get("content_size", size))
             if current.get("content_mtime_ns") != resolved.get("content_mtime_ns"):
-                result.update(_file_metadata(current), size=int(current.get("content_size") or 0))
-                result["truncated"] = result["size"] > limit
+                result.update(_file_metadata({**resolved, **current}))
+            result.update(size=size, truncated=size > len(data))
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        # A cut through the last character is still text.
-        text = data[:exc.start].decode("utf-8") if result["truncated"] and exc.start >= len(data) - 3 else None
+        # Only a valid, unfinished code point may straddle the preview limit.
+        text = codecs.getincrementaldecoder("utf-8")().decode(data, final=not result["truncated"])
+    except UnicodeDecodeError:
+        text = None
     if text is None or "\x00" in text[:2048]:
         result["binary"], text = True, ""
     result["text"] = text
@@ -821,7 +825,7 @@ def update_workspace_file(inv: Invocation) -> dict[str, Any]:
                 with os.fdopen(handle, "rb") as stream:
                     if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                         raise invalid("目标不是普通文件")
-                    current = hashlib.sha256(stream.read()).hexdigest()
+                    current = hashlib.file_digest(stream, "sha256").hexdigest()
         except FileNotFoundError:
             pass
         if expected and current != expected:

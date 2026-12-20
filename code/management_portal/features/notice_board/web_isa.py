@@ -80,12 +80,14 @@ def update_post(inv: Invocation) -> dict[str, Any]:
     unknown = sorted(set(changes) - {"title", "category", "content"})
     if unknown:
         raise invalid("changes 只能包含 title、category、content")
+    if any(not isinstance(value, str) for value in changes.values()):
+        raise invalid("changes 中的 title、category、content 必须是字符串")
     with _version_conflict(inv):
         result = _board().update_post(
             inv.caller,
             inv.argument("post_id"),
-            title=str(changes["title"]) if "title" in changes else None,
-            content=str(changes["content"]) if "content" in changes else None,
+            title=changes.get("title"),
+            content=changes.get("content"),
             category=changes.get("category"),
             expected_revision=_expected(inv),
         )

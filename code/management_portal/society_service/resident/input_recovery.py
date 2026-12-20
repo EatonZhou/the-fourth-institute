@@ -14,11 +14,16 @@ from typing import Any, Mapping
 
 from . import conversation_stream as resident_conversation_stream, input_checkpoints as resident_input_checkpoints, held_infos as resident_held_infos, execution_work as resident_execution_work, lineage as resident_lineage, mailbox as resident_mailbox, state as resident_state
 from .mailbox import MailboxConflict
+from ..family import relay_ledger
 from ..state_store import get_lineage_data_store
 from . import conversation_records as resident_conversation_records
 
 REQUEUEABLE_STATES = frozenset({"cancelled", "failed"})
 PREVIEW_CHARS = 200
+
+
+class DisplacedInput(MailboxConflict):
+    """The Family has handed this request to another member."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,7 @@ def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], 
     resident_id = resident_lineage.resident_id(record)
     root_id = str(item.get("user_message_id") or "")
     seen: set[str] = set()
+    messages = {}
     for value in resident_execution_work.input_items(item):
         message_id = str(value.get("user_message_id") or "")
         message = value.get("input_message") or {}
@@ -93,6 +99,7 @@ def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], 
                 or not value.get("actor")):
             raise MailboxConflict(f"缺少确切原消息或接收封装，不能恢复：{message_id or root_id}")
         seen.add(message_id)
+        messages[resident_id, message_id] = message
         if (value.get("operation") or resident_execution_work.is_compact(value)
                 or value.get("activation_policy") == "attach_to_next"
                 or resident_input_scope.get(resident_id, message_id)):
@@ -127,6 +134,9 @@ def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], 
         actual = [str(m.get("user_message_id") or "") for m in value.get("mailbox_members") or []]
         if expected != actual or (expected and message.get("author_id") != "mailbox"):
             raise MailboxConflict(f"群体原成员或顺序不一致：{message_id}")
+
+    if relay_ledger.displaced_inputs(messages, for_update=True):
+        raise DisplacedInput("原请求正在改派、已改派或已撤回，不能恢复旧副本")
 
 
 def _failed_predecessor(repository, resident_id, message_id, execution_id):
@@ -536,6 +546,13 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
         for item in resident_input_checkpoints.checkpoints(record)
     } if needs_checkpoint else {}
 
+    candidates = {
+        (resident_id, candidate): stored_messages.get((resident_id, candidate), {})
+        for mid, _, receipt in recent_entries if receipt["state"] in REQUEUEABLE_STATES
+        for candidate in [mid, *round_members.get((resident_id, mid), [])]
+    }
+    displaced = relay_ledger.displaced_inputs(candidates)
+
     def round_infos(entry: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [
             _summary(message(str(info.get("message_id") or "")), str(info.get("message_id") or ""),
@@ -565,7 +582,9 @@ def view(resident_id: str, actor: str) -> dict[str, Any]:
             "state": status,
             "finished_at": str(input_state.get("updated_at") or ""),
             "started_at": str(entry.get("started_at") or ""),
-            "can_requeue": status in REQUEUEABLE_STATES and (
+            "can_requeue": status in REQUEUEABLE_STATES and not any(
+                (resident_id, mid) in displaced for mid in [round_id, *round_members.get((resident_id, round_id), [])]
+            ) and (
                 isinstance(checkpoint, dict) or isinstance(entry.get("item"), dict)
             ),
         }

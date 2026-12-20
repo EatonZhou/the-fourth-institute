@@ -199,7 +199,8 @@ def read_content_range(resolved: dict[str, Any], root: PurePath, *, start: int, 
     with open_target(root, tuple(resolved["relative_path"].split("/"))) as (fd, info):
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("Only a file address has a byte range")
-        if start >= info.st_size:
+        # A prefix of an empty file is empty, including after a concurrent truncate.
+        if start > 0 and start >= info.st_size:
             raise ValueError("content range starts beyond the resource")
         remaining = min(end, info.st_size - 1) - start + 1
         os.lseek(fd, start, os.SEEK_SET)

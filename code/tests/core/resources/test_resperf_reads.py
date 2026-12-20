@@ -2,6 +2,8 @@
 
 :module: resource.service
 """
+import hashlib
+import os
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -14,6 +16,104 @@ from management_portal.resources.providers import folder_files
 from management_portal.resources.resource_index_records import resource_record
 from management_portal.society_service.shared.resource_index_store import IndexStore
 from tests.support.workspace_resource_content_test_support import ADDRESS, WORKSPACE, workspace
+
+
+@pytest.mark.parametrize("entry", ["service", "runtime"])
+def test_query_preserves_single_pass_filters_across_index_readiness(monkeypatch, isolated_portal_case, entry):
+    from management_portal.resources.index_runtime import ResourceIndexRuntime
+
+    with isolated_portal_case():
+        store = IndexStore()
+        records = []
+        for number, field in enumerate(("match", "type", "project", "status", "facet", "tag")):
+            kind = "decision" if field == "type" else "skill"
+            records.append(resource_record(
+                resource_id=f"{kind}_{number:012x}", resource_type=kind, title=field, adapter="sample",
+                facets=["other" if field == "facet" else "wanted"],
+                attributes={"project_ids": ["Q" if field == "project" else "P"],
+                            "status": "old" if field == "status" else "active",
+                            "tag": "blue" if field == "tag" else "red"},
+            ))
+        store.publish_snapshot("sample", records, {})
+        adapter = SimpleNamespace(resource_types={"skill", "decision"})
+        runtime = ResourceIndexRuntime(store=store, adapters=[adapter],
+                                       adapter_layer_factory=lambda *a, **kw: SimpleNamespace(adapters={"sample": adapter}))
+        owner = ResourceService(index_provider=runtime) if entry == "service" else runtime
+        monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, instr, param, ids: set(ids))
+        result = owner.query(actor="alice", resource_types=iter(["skill"]), projects=iter(["P"]),
+                             statuses=iter(["active"]), facets=iter(["wanted"]), attribute_filters={"tag": iter(["red"])})
+        assert [item["title"] for item in result["resources"]] == ["match"]
+        assert result["total"] == 1
+
+
+def test_empty_project_changes_skip_unavailable_index():
+    service = ResourceService(index_provider=None)
+    assert service.project_changes(iter(["", " "]), actor="alice") == {}
+
+
+@pytest.mark.parametrize("content,binary,text", [
+    (b"ok\xffMORE", True, ""),
+    (b"ok\xe2!MORE", True, ""),
+    ("ok中文".encode(), False, "ok"),
+])
+def test_preview_only_drops_incomplete_utf8_at_the_limit(workspace, monkeypatch, content, binary, text):
+    monkeypatch.setattr(isa, "_service", lambda: workspace.service)
+    workspace.file.write_bytes(content)
+    args = {"address": ADDRESS, "preview": True, "max_bytes": 4}
+    result = isa.read_resource(SimpleNamespace(caller="alice", argument=args.get))
+    assert (result["binary"], result["text"]) == (binary, text)
+    assert result["truncated"] and "version" not in result
+
+
+@pytest.mark.parametrize("initial,after,limit", [
+    (b"ab", b"abcdef", 4), (b"ab", b"abcdef", 16),
+    (b"", b"abcdef", 4), (b"ab", b"", 4), (b"", b"", 4),
+])
+def test_preview_uses_file_size_at_range_read_even_when_mtime_is_preserved(workspace, monkeypatch, initial, after, limit):
+    monkeypatch.setattr(isa, "_service", lambda: workspace.service)
+    workspace.file.write_bytes(initial)
+    original = folder_files.read_content_range
+
+    def resize(resolved, root, *, start, end):
+        workspace.file.write_bytes(after)
+        stamp = resolved["content_mtime_ns"]
+        os.utime(workspace.file, ns=(stamp, stamp))
+        return original(resolved, root, start=start, end=end)
+
+    monkeypatch.setattr(folder_files, "read_content_range", resize)
+    args = {"address": ADDRESS, "preview": True, "max_bytes": limit}
+    result = isa.read_resource(SimpleNamespace(caller="alice", argument=args.get))
+    assert (result["text"], result["size"], result["truncated"]) == (after[:limit].decode(), len(after), limit < len(after))
+    assert result.get("version") == (None if limit < len(after) else hashlib.sha256(after).hexdigest())
+
+
+def test_workspace_conflict_hashes_large_current_file_in_bounded_reads(workspace, monkeypatch):
+    from management_portal.hatg.contracts import InstructionError
+
+    monkeypatch.setattr(isa, "_service", lambda: workspace.service)
+    data = b"abc" * 500000
+    workspace.file.write_bytes(data)
+    fdopen = os.fdopen
+
+    def bounded(fd, mode="r", *args, **kwargs):
+        stream = fdopen(fd, mode, *args, **kwargs)
+        if mode == "rb" and os.fstat(fd).st_size == len(data):
+            read = stream.read
+
+            def read_chunk(size=-1):
+                assert 0 < size < len(data)
+                return read(size)
+
+            stream.read = read_chunk
+        return stream
+
+    monkeypatch.setattr(os, "fdopen", bounded)
+    args = {"address": ADDRESS, "content": "late"}
+    with pytest.raises(InstructionError) as error:
+        isa.update_workspace_file(SimpleNamespace(caller="alice", argument=args.get, expected_version="stale"))
+    assert error.value.code == "instruction.version_conflict"
+    assert error.value.details["current_version"] == hashlib.sha256(data).hexdigest()
+    assert workspace.file.read_bytes() == data
 
 
 def test_project_counts_skip_team_descriptors_and_recheck_resource_access(monkeypatch, isolated_portal_case):

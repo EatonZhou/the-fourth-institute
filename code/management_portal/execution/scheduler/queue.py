@@ -313,8 +313,16 @@ class ExecutionQueue:
             connection.execute("DELETE FROM execution_activity_cards WHERE execution_id=%s", (execution_id,))
             connection.execute("DELETE FROM execution_pending_outputs WHERE execution_id=%s", (execution_id,))
             acknowledged_at = (iso_time(row["acknowledged_at"]) or "") or execution_timestamp()
+            # Acknowledgement releases the body, not the pending binding.
+            # Keep just its indexed key until the deferred writer settles it.
             connection.execute(
-                "\n                UPDATE executions\n                SET request_json = '{}', checkpoint_json = '{}',\n                    acknowledged_at = %s, updated_at = %s\n                WHERE execution_id = %s\n                ",
+                """UPDATE executions
+                   SET request_json = CASE WHEN result_json->>'session_binding' = 'pending'
+                          THEN jsonb_build_object('session', jsonb_build_object(
+                              'binding_id', request_json->'session'->>'binding_id'))
+                          ELSE '{}'::jsonb END,
+                       checkpoint_json = '{}', acknowledged_at = %s, updated_at = %s
+                   WHERE execution_id = %s""",
                 (acknowledged_at, acknowledged_at, execution_id),
             )
             self.changes.event(

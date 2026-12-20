@@ -124,8 +124,19 @@ class RelayRepository:
             query + " ORDER BY section,message_id,ordinal", params
         ).fetchall()
 
-    def get(self, lineage, resident, *, sections=None, messages=None):
+    @staticmethod
+    def _lock(c, resident):
+        c.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':family-relay:'||%s,0))",
+            (resident,),
+        )
+
+    def get(self, lineage, resident, *, sections=None, messages=None, for_update=False):
         with self.database.read() as c:
+            if for_update:
+                if not c.in_transaction:
+                    raise RuntimeError("Family relay update requires a transaction")
+                self._lock(c, resident)
             return _document(self._rows(c, lineage, resident, sections, messages))
 
     def recoveries_for(self, resident, requests):
@@ -213,10 +224,7 @@ class RelayRepository:
     @contextmanager
     def transaction(self, lineage, resident, *, sections=None, messages=None):
         with self.database.transaction() as c:
-            c.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':family-relay:'||%s,0))",
-                (resident,),
-            )
+            self._lock(c, resident)
             rows = self._rows(c, lineage, resident, sections, messages)
             original = _document(rows)
             state = deepcopy(original)

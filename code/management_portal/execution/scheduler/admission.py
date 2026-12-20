@@ -13,6 +13,16 @@ from .rows import SCHEDULING_REQUEST_SQL, json_object
 from ..providers.activation import admitting_providers
 
 
+def pending_bindings(connection, binding_id: str = "") -> set[str]:
+    """A deferred Provider binding occupies its session, but no account slot."""
+    query = ("SELECT request_json->'session'->>'binding_id' AS binding_id FROM executions "
+             "WHERE result_json->>'session_binding'='pending'")
+    if binding_id:
+        query += " AND request_json->'session'->>'binding_id'=%s"
+    rows = connection.execute(query, (binding_id,) if binding_id else ()).fetchall()
+    return {row["binding_id"] for row in rows if row["binding_id"]}
+
+
 def _queue_reason(*, deferred, capacity, dispatch_wait, binding_busy):
     if deferred:
         return 'deferred'
@@ -76,6 +86,7 @@ class Admission:
             binding = str((request.get("session") or {}).get("binding_id") or "")
             if binding:
                 active_bindings.add(binding)
+        active_bindings.update(pending_bindings(connection))
         capacities = {self.capacity.capacity_key(request) for request in requests}
         settings = capacity_settings(connection)
         defaults = self.capacity.default_capacity_limits
@@ -159,6 +170,28 @@ class Admission:
                     rotation.append(actor)
         return ordered
 
+    def _queue_position(self, connection, execution_id, capacity_key, admission) -> int:
+        """Rank only comparable work. A task claimed during the read has no position."""
+        rows = connection.execute(
+            f"""SELECT execution_id, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at
+                FROM executions
+                WHERE status = 'queued' AND cancel_requested = '0' AND available_at <= %s
+                ORDER BY priority DESC, created_at ASC""",
+            (instant(admission["now"]),),
+        ).fetchall()
+        comparable = [
+            row for row in rows
+            if (row["scheduling_request"].get("session") or {}).get("binding_id") not in admission["active_bindings"]
+        ]
+        position = 0
+        for candidate in self.fair_queue_order(connection, comparable):
+            if self.capacity.capacity_key(candidate["scheduling_request"]) != capacity_key:
+                continue
+            position += 1
+            if candidate["execution_id"] == execution_id:
+                return position
+        return 0
+
     def queued_execution_state(
         self,
         connection: Any,
@@ -176,41 +209,12 @@ class Admission:
         admission = self.admission_snapshot(connection, [request])
         capacity_limit = admission["limits"][capacity_key]
         active_capacity_count = admission["active_counts"][capacity_key]
-        active_binding_ids = admission["active_bindings"]
-
-        queue_position = 0
+        available_at = epoch_seconds(row["available_at"]) or 0.0
         now_epoch = admission["now"]
-        queued_candidates = connection.execute(
-            f"\n            SELECT execution_id, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at\n            FROM executions\n            WHERE status = 'queued'\n              AND cancel_requested = '0'\n              AND available_at <= %s\n            ORDER BY priority DESC, created_at ASC\n            ",
-            (instant(now_epoch),),
-        ).fetchall()
-        eligible_candidates: list[Any] = []
-        for candidate in queued_candidates:
-            candidate_request = candidate["scheduling_request"]
-            candidate_session = (
-                candidate_request.get("session")
-                if isinstance(candidate_request.get("session"), dict)
-                else {}
-            )
-            candidate_binding_id = str(
-                candidate_session.get("binding_id") or ""
-            )
-            if (
-                candidate_binding_id
-                and candidate_binding_id in active_binding_ids
-            ):
-                continue
-            eligible_candidates.append(candidate)
-        for candidate in self.fair_queue_order(
-            connection,
-            eligible_candidates,
-        ):
-            candidate_request = candidate["scheduling_request"]
-            if self.capacity.capacity_key(json_object(candidate_request)) != capacity_key:
-                continue
-            queue_position += 1
-            if str(candidate["execution_id"]) == str(row["execution_id"]):
-                break
+        binding = (request.get("session") or {}).get("binding_id")
+        queue_position = 0
+        if not row["cancel_requested"] and available_at <= now_epoch and binding not in admission["active_bindings"]:
+            queue_position = self._queue_position(connection, row["execution_id"], capacity_key, admission)
 
         dispatch_state = admission["dispatch"].get(capacity_key, {
             "last_dispatched_at": 0.0, "next_dispatch_at": 0.0, "interval_seconds": 0.0,
@@ -221,10 +225,10 @@ class Admission:
         )
         retry_after_remaining_seconds = max(
             0.0,
-            (epoch_seconds(row["available_at"]) or 0.0) - now_epoch,
+            available_at - now_epoch,
         )
         reason = self.admission_reason(
-            request, epoch_seconds(row["available_at"]), admission, checkpoint=json_object(row["checkpoint_json"]),
+            request, available_at, admission, checkpoint=json_object(row["checkpoint_json"]),
         )
 
         return {

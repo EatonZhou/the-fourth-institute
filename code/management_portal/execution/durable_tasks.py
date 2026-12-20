@@ -65,7 +65,9 @@ def enqueue_binding(connection, execution_id, request, checkpoint):
 def _binding_outcome(connection, execution_id, state):
     from management_common.portal.database import _database_schema
     schema = _database_schema("execution_runtime")
-    connection.execute(f'UPDATE "{schema}".executions SET result_json=jsonb_set(result_json,'
+    connection.execute(f'UPDATE "{schema}".executions SET '
+                       "request_json=CASE WHEN acknowledged_at IS NULL THEN request_json ELSE '{}'::jsonb END, "
+                       "result_json=jsonb_set(result_json,"
                        "'{session_binding}',to_jsonb(%s::text)) WHERE execution_id=%s "
                        "AND result_json->>'session_binding'='pending'", (state, execution_id))
 

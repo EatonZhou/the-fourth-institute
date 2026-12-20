@@ -110,6 +110,13 @@ export default (() => {
       const loadVersion = Number(form.__residentForwardLoadVersion || 0) + 1;
       form.__residentForwardLoadVersion = loadVersion;
       const isCurrentLoad = () => Number(form.__residentForwardLoadVersion || 0) === loadVersion;
+      // The form is reused. Retire busy labels from a previous opening
+      // before installing this dialog's labels and initial disabled states.
+      window.PortalUI.setButtonBusy(submit, false);
+      window.PortalUI.setButtonBusy(directLocate, false);
+      let selectionVersion = 0;
+      let locateVersion = 0;
+      const currentSelection = version => isCurrentLoad() && version === selectionVersion;
       let currentTargets = [];
       let directTarget = null;
       let chatrooms = [];
@@ -154,13 +161,15 @@ export default (() => {
       };
 
       const clearDirectTarget = (clearInput = true) => {
+        locateVersion++;
+        window.PortalUI.setButtonBusy(directLocate, false);
         directTarget = null;
         if (clearInput) directId.value = "";
         directHint.textContent = window.PortalI18n.t("也可以跳过上方选择，直接输入你有权访问的 resident_id。");
         syncSubmit();
       };
 
-      const renderTargets = (targets, selectedId = "") => {
+      const renderTargets = targets => {
         currentTargets = Array.isArray(targets) ? targets : [];
         if (!currentTargets.length) {
           target.innerHTML = window.PortalI18n.markup('<option value="">该 Lineage 暂无可发送的 Resident</option>');
@@ -170,15 +179,12 @@ export default (() => {
           return;
         }
         target.innerHTML = currentTargets.map(item => window.PortalI18n.html`<option value="${escapeHtml(item.resident_id || "")}">${escapeHtml(item.title || item.resident_id || "Resident")}</option>`).join("");
-        if (selectedId && currentTargets.some(item => String(item?.resident_id || "") === selectedId)) {
-          target.value = selectedId;
-        }
         target.disabled = false;
         syncSubmit();
         targetHint.textContent = window.PortalI18n.text`${currentTargets.length} 个可发送的 Resident`;
       };
 
-      const loadLineageTargets = async (lineageId, selectedId = "") => {
+      const loadLineageTargets = async (lineageId, version) => {
         const cleanLineageId = String(lineageId || "").trim();
         target.disabled = true;
         target.innerHTML = window.PortalI18n.markup('<option value="">正在读取 Resident…</option>');
@@ -186,13 +192,13 @@ export default (() => {
         targetHint.textContent = cleanLineageId ? window.PortalI18n.t("正在读取这个 Lineage 的联系人…") : window.PortalI18n.t("请先选择 Lineage。");
         if (!cleanLineageId) return [];
         const payload = await options.loadTargets?.({ lineageId: cleanLineageId });
-        if (!isCurrentLoad()) return [];
+        if (!currentSelection(version)) return [];
         const targets = Array.isArray(payload?.targets) ? payload.targets : [];
-        renderTargets(targets, selectedId);
+        renderTargets(targets);
         return targets;
       };
 
-      const loadScopeLineages = async (scopeId, selectedLineageId = "") => {
+      const loadScopeLineages = async (scopeId, version, selectedLineageId = "") => {
         const cleanScopeId = String(scopeId || "").trim();
         lineage.disabled = true;
         lineage.innerHTML = window.PortalI18n.markup('<option value="">正在读取 Lineage…</option>');
@@ -202,7 +208,7 @@ export default (() => {
         syncSubmit();
         if (!cleanScopeId) return [];
         const payload = await options.loadTargets?.({ scopeId: cleanScopeId });
-        if (!isCurrentLoad()) return [];
+        if (!currentSelection(version)) return [];
         const lineages = Array.isArray(payload?.lineages) ? payload.lineages : [];
         if (!lineages.length) {
           lineage.innerHTML = window.PortalI18n.markup('<option value="">该范围暂无可发送的 Lineage</option>');
@@ -214,7 +220,7 @@ export default (() => {
           lineage.value = selectedLineageId;
         }
         lineage.disabled = false;
-        await loadLineageTargets(lineage.value);
+        await loadLineageTargets(lineage.value, version);
         return lineages;
       };
 
@@ -238,8 +244,9 @@ export default (() => {
       if (previousScopeChange) scope.removeEventListener("change", previousScopeChange);
       const handleScopeChange = () => {
         clearDirectTarget();
-        loadScopeLineages(scope.value).catch(error => {
-          if (!isCurrentLoad()) return;
+        const version = ++selectionVersion;
+        loadScopeLineages(scope.value, version).catch(error => {
+          if (!currentSelection(version)) return;
           lineage.innerHTML = window.PortalI18n.markup('<option value="">Lineage 加载失败</option>');
           lineage.disabled = true;
           renderTargets([]);
@@ -253,8 +260,9 @@ export default (() => {
       if (previousLineageChange) lineage.removeEventListener("change", previousLineageChange);
       const handleLineageChange = () => {
         clearDirectTarget();
-        loadLineageTargets(lineage.value).catch(error => {
-          if (!isCurrentLoad()) return;
+        const version = ++selectionVersion;
+        loadLineageTargets(lineage.value, version).catch(error => {
+          if (!currentSelection(version)) return;
           renderTargets([]);
           targetHint.textContent = window.PortalI18n.text`Resident 加载失败：${error?.message || error}`;
         });
@@ -277,22 +285,25 @@ export default (() => {
           directId.focus();
           return;
         }
+        const version = ++locateVersion;
+        const current = () => isCurrentLoad() && version === locateVersion;
         window.PortalUI.setButtonBusy(directLocate, true, "定位中…");
         directHint.textContent = window.PortalI18n.t("正在校验权限并定位 Resident…");
         try {
           const payload = await options.loadTargets?.({ residentId });
-          if (!isCurrentLoad()) return;
+          if (!current()) return;
           const resolved = payload?.target && typeof payload.target === "object" ? payload.target : null;
           if (!resolved?.resident_id) throw new Error("未找到可发送的 Resident");
           directTarget = resolved;
           directHint.textContent = window.PortalI18n.text`已定位并将发送至：${resolved.title || resolved.resident_id}`;
           syncSubmit();
         } catch (error) {
+          if (!current()) return;
           directTarget = null;
           syncSubmit();
-          if (isCurrentLoad()) directHint.textContent = window.PortalI18n.text`定位失败：${error?.message || error}`;
+          directHint.textContent = window.PortalI18n.text`定位失败：${error?.message || error}`;
         } finally {
-          window.PortalUI.setButtonBusy(directLocate, false);
+          if (current()) window.PortalUI.setButtonBusy(directLocate, false);
         }
       };
       form.__residentForwardDirectLocate = handleDirectLocate;
@@ -311,10 +322,9 @@ export default (() => {
       const previousDirectInput = form.__residentForwardDirectInput;
       if (previousDirectInput) directId.removeEventListener("input", previousDirectInput);
       const handleDirectInput = () => {
-        if (String(directTarget?.resident_id || "") === String(directId.value || "").trim()) return;
-        directTarget = null;
+        if (directTarget && directTarget.resident_id === directId.value.trim()) return;
+        clearDirectTarget(false);
         directHint.textContent = window.PortalI18n.t("点击“定位”校验这个 resident_id；不定位则仍使用上方选择。");
-        syncSubmit();
       };
       form.__residentForwardDirectInput = handleDirectInput;
       directId.addEventListener("input", handleDirectInput);
@@ -337,6 +347,7 @@ export default (() => {
             messages,
             message: String(message.value || ""),
           });
+          if (!isCurrentLoad()) return;
           const forwardedTarget = targetChatroomId ? chatrooms.find(room => room.chatroom_id === targetChatroomId)
             : directTarget || currentTargets.find(item => String(item?.resident_id || "") === targetResidentId);
           if (targetResidentId) window.PortalConversationStore?.remember?.({
@@ -348,7 +359,7 @@ export default (() => {
           options.onSuccess?.(result, forwardedTarget || null);
           window.PortalUI.toast(options.successMessage || window.PortalI18n.t("已转发。"), "success");
         } catch (error) {
-          window.PortalUI.toast(error?.message || String(error), "error");
+          if (isCurrentLoad()) window.PortalUI.toast(error?.message || String(error), "error");
         } finally {
           sending = false;
           if (isCurrentLoad()) {
@@ -359,10 +370,11 @@ export default (() => {
       };
       form.__residentForwardSubmit = handleSubmit;
       form.addEventListener("submit", handleSubmit);
+      const initialVersion = selectionVersion;
       try {
         const preferredLineageId = String(options.preferredLineageId || "").trim();
         const payload = await options.loadTargets?.({ preferredLineageId });
-        if (!isCurrentLoad()) return false;
+        if (!currentSelection(initialVersion)) return false;
         const scopes = Array.isArray(payload?.scopes) ? payload.scopes : [];
         if (!scopes.length) {
           scope.innerHTML = window.PortalI18n.markup('<option value="">暂无可发送的 Resident</option>');
@@ -375,10 +387,10 @@ export default (() => {
             scope.value = preferredScopeId;
           }
           scope.disabled = false;
-          await loadScopeLineages(scope.value, preferredLineageId);
+          await loadScopeLineages(scope.value, initialVersion, preferredLineageId);
         }
       } catch (error) {
-        if (!isCurrentLoad()) return false;
+        if (!currentSelection(initialVersion)) return false;
         scope.innerHTML = window.PortalI18n.markup('<option value="">联系人加载失败</option>');
         scope.disabled = true;
         renderTargets([]);

@@ -44,7 +44,11 @@ def _filter_paper_metadata(papers: list[dict], params: dict) -> list[dict]:
             continue
         if registered == "today":
             created_at = _coerce_timestamp(paper.get("created_at"), default=0)
-            if not created_at or datetime.fromtimestamp(created_at).date() != today:
+            try:
+                registered_on = datetime.fromtimestamp(created_at).date()
+            except (ValueError, OverflowError, OSError):
+                continue
+            if registered_on != today:
                 continue
         if tag:
             all_tags = []

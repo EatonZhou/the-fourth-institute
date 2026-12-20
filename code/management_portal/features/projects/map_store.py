@@ -247,9 +247,13 @@ def apply_changes(document: dict[str, Any], changes: Iterable[Any], *, actor: st
                 direction_id = direction_ref(change.get("direction_id"), "direction_id")
                 item = _index(document)[direction_id]
                 # Its sub-directions move up to its parent, in its place.
-                for child in _children(document, direction_id):
+                children = _children(document, direction_id)
+                remaining = [other for other in document["directions"] if other["parent_id"] != direction_id]
+                position_in_map = remaining.index(item)
+                for child in children:
                     child["parent_id"] = item["parent_id"]
-                document["directions"] = [other for other in document["directions"] if other is not item]
+                remaining[position_in_map:position_in_map + 1] = children
+                document["directions"] = remaining
                 document["relations"] = [relation for relation in document["relations"]
                                          if direction_id not in (relation["from"], relation["to"])]
                 removed.append(direction_id)

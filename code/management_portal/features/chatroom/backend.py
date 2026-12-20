@@ -910,9 +910,10 @@ def search_messages(actor, chatroom_id, q, *, before="", limit=50):
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
     _require_reader(_store().metadata(clean_id), viewer)
-    query = str(q or "").strip().casefold()
+    query = str(q or "").strip()
     if not query or len(query) > 200:
         raise ValueError("搜索关键词需要 1 到 200 个字符")
+    query = query.casefold()
     size = max(1, min(100, int(limit or 50)))
     boundary = int(before) if before else None
     matches = []

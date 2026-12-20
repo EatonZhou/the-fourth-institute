@@ -95,6 +95,99 @@ test('catalog requests personal history on entry and refresh, plus only the link
   assert.equal(f.window.document.querySelector('.portalSemanticItem'), null);
 });
 
+test('starting a search only clears the submitted query after acceptance', async t => {
+  const f = fixture();
+  const input = f.window.document.querySelector('#query');
+  const row = {search_id:'saved', status:'done', result_count:1};
+  let submit = async () => { throw Error('rejected'); };
+  const search = f.create({initialActiveId:'saved', onStart:() => { input.value = ''; }, operations:{
+    list: async () => ({searches:[row]}),
+    start: () => submit(),
+  }});
+  t.after(() => { search.destroy(); f.close(); });
+  assert.deepEqual((await search.load()).searches, [row]);
+  input.value = 'first';
+  await assert.rejects(search.start(), /rejected/);
+  assert.equal(search.activeId(), 'saved');
+  assert.equal(input.value, 'first');
+  let finish;
+  submit = () => new Promise(resolve => { finish = resolve; });
+  const pending = search.start();
+  input.value = 'second';
+  finish({search_id:'first', status:'queued'});
+  await pending;
+  assert.equal(input.value, 'second');
+  assert.equal(search.activeId(), 'saved');
+  submit = async () => ({search_id:'second', status:'queued'});
+  await search.start();
+  assert.equal(input.value, '');
+  assert.equal(search.activeId(), '');
+});
+
+test('rejected refresh preserves selected results and repeated clicks issue one request', async t => {
+  const f = fixture();
+  const row = {search_id:'saved', status:'done', result_count:1, results:[{resource_id:'r'}]};
+  let reject, requests = 0;
+  const search = f.create({initialActiveId:'saved', operations:{
+    list: async () => ({searches:[row]}),
+    refresh: () => new Promise((_, fail) => { ++requests; reject = fail; }),
+  }});
+  t.after(() => { search.destroy(); f.close(); });
+  await search.load();
+  const click = () => f.window.document.querySelector('[data-semantic-refresh]').click();
+  click(); click();
+  reject(Error('rejected'));
+  await flush();
+  assert.equal(search.activeId(), 'saved');
+  assert.equal(requests, 1);
+  assert.equal(f.notices.length, 1);
+  assert.equal(f.window.document.querySelector('[data-semantic-refresh]').disabled, false);
+});
+
+test('a list read begun before a committed change cannot revive a deletion or lose a new search', async t => {
+  const f = fixture();
+  const old = {search_id:'old', status:'done', result_count:1};
+  let list = async () => ({searches:[old]});
+  const search = f.create({operations:{
+    list: () => list(),
+    start: async () => ({search_id:'new', status:'queued'}),
+    remove: async () => ({}),
+  }});
+  t.after(() => { search.destroy(); f.close(); });
+  await search.load();
+  let reply;
+  list = () => new Promise(resolve => { reply = resolve; });
+  const pending = search.load({fresh:true});
+  await flush();
+  f.window.document.querySelector('[data-semantic-delete]').click();
+  await flush();
+  f.window.document.querySelector('#query').value = 'new';
+  await search.start();
+  reply({searches:[old]});
+  await pending;
+  assert.deepEqual(Array.from(search.jobs(), job => job.search_id), ['new']);
+});
+
+test('a deleted search stays deleted even if an earlier refresh finishes later', async t => {
+  const f = fixture();
+  const row = {search_id:'old', status:'done', result_count:1};
+  let finish;
+  const search = f.create({operations:{
+    list: async () => ({searches:[row]}),
+    refresh: () => new Promise(resolve => { finish = resolve; }),
+    remove: async () => ({}),
+  }});
+  t.after(() => { search.destroy(); f.close(); });
+  await search.load();
+  f.window.document.querySelector('[data-semantic-refresh]').click();
+  f.window.document.querySelector('[data-semantic-delete]').click();
+  await flush();
+  assert.equal(search.jobs().length, 0);
+  finish({...row, status:'queued'});
+  await flush();
+  assert.equal(search.jobs().length, 0);
+});
+
 test('destroy barrier prevents deletion after pending confirmation', async t => {
   const f = fixture();let confirm;
   const search = f.create({confirmRemove: () => new Promise(resolve => { confirm = resolve; })});

@@ -1472,9 +1472,9 @@ def test_scheduler_snapshot_does_not_count_binding_blocked_work_as_capacity(
         service.submit(blocked)
         service.submit(ready)
 
-        assert service.status(blocked.execution_id)["scheduler"][
-            "queue_reason"
-        ] == "session_binding"
+        blocked_state = service.status(blocked.execution_id)["scheduler"]
+        assert blocked_state["queue_reason"] == "session_binding"
+        assert blocked_state["queue_position"] == 0
         ready_status = service.status(ready.execution_id)
         assert ready_status["scheduler"]["queue_reason"] == "ready"
         assert ready_status["scheduler"]["queue_position"] == 1

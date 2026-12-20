@@ -7,6 +7,45 @@ import json
 from management_portal.features.pulse import portal_pulse_backend as pulse, publication_store as store
 
 
+def test_bad_weekly_metadata_does_not_break_daily_publication(tmp_path, monkeypatch):
+    monkeypatch.setattr(pulse, '_pulse_root', lambda: tmp_path)
+    (tmp_path / 'index.json').write_text(json.dumps({'latest': {'daily': 'today', 'weekly': 'week'}}))
+    for period, key, content in [
+        ('daily', 'today', {'user_private_updates': {'alice': {'items': [{'id': 'one', 'text': 'mine'}]}}}),
+        ('weekly', 'week', {'project_updates': [{'project': 'A', 'change_count': 'unknown'},
+                                               {'project': 'B', 'change_count': 2}]}),
+    ]:
+        path = tmp_path / 'summaries' / period / f'{key}.json'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({'period': period, 'key': key, 'content': content}))
+
+    source = {'source_period': 'daily', 'source_key': 'today', 'item_id': 'one'}
+    result = pulse.update_publication('alice', {'action': 'publish', **source})
+    assert result['periods']['daily']['mine']['items'][0]['published']
+    weekly = result['periods']['weekly']['public']['project_updates']
+    assert [(item['project'], item['change_count']) for item in weekly] == [('A', 0), ('B', 2)]
+    result = pulse.update_publication('alice', {'action': 'unpublish', **source})
+    assert not result['periods']['daily']['mine']['items'][0]['published']
+    assert result['publications'] == []
+
+
+def test_invalid_optional_lists_do_not_hide_the_rest_of_the_summary(tmp_path, monkeypatch):
+    monkeypatch.setattr(pulse, '_pulse_root', lambda: tmp_path)
+    (tmp_path / 'index.json').write_text(json.dumps({'latest': {'daily': 'today'}}))
+    path = tmp_path / 'summaries/daily/today.json'
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({'period': 'daily', 'key': 'today', 'content': {
+        'global_summary': 'Daily summary', 'route_changes': 'unknown',
+        'agent_updates': 3, 'project_updates': [{'project': 'A', 'route_changes': True}],
+        'user_private_updates': {'alice': {'summary': 'Personal summary', 'items': 1}},
+    }}))
+    day = pulse.get_home_payload('alice')['periods']['daily']
+    assert day['public']['global_summary'] == 'Daily summary'
+    assert day['public']['route_changes'] == day['public']['agent_updates'] == []
+    assert day['public']['project_updates'][0]['route_changes'] == []
+    assert day['mine'] == {'summary': 'Personal summary', 'items': []}
+
+
 def test_home_history_is_bounded_and_keeps_old_current_source_publication(tmp_path, monkeypatch):
     monkeypatch.setattr(pulse, '_pulse_root', lambda: tmp_path)
     (tmp_path/'index.json').write_text(json.dumps({'latest': {'daily': 'current'}}))

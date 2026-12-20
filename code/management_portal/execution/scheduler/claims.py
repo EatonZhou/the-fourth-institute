@@ -8,7 +8,7 @@ from typing import Any
 from management_common.database.time import epoch_seconds, instant
 
 from ..contracts import execution_timestamp
-from .admission import Admission, record_actor_dispatch
+from .admission import Admission, pending_bindings, record_actor_dispatch
 from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
 from .rows import ACCOUNT_CHECK_DEADLINE_SQL, PAYLOAD_FIELDS, SCHEDULING_CHECKPOINT_SQL, SCHEDULING_REQUEST_SQL, json_object, row_payload
@@ -54,10 +54,10 @@ class Claims:
                 for _execution_id, active in self.active_requests.scheduling_requests(connection)
             ):
                 return None
-            if connection.execute("SELECT 1 FROM executions WHERE result_json->>'session_binding'='pending' "
-                                  "AND request_json->'session'->>'binding_id'=%s LIMIT 1", (binding,)).fetchone():
+            if pending_bindings(connection, binding):
                 return None
-        # A row another claim is taking is skipped instead of waited for.
+        # A reroute or a claim/requeue cycle can leave the row queued with
+        # different admission inputs. Only claim the version we evaluated.
         return connection.execute(
             f"""
             UPDATE executions
@@ -66,13 +66,14 @@ class Claims:
                 attempts = attempts + 1, updated_at = %s
             WHERE execution_id = (
                 SELECT execution_id FROM executions
-                WHERE execution_id = %s AND status = 'queued' AND cancel_requested = '0'
+                WHERE execution_id = %s AND xmin::text = %s
+                  AND status = 'queued' AND cancel_requested = '0'
                   AND (jsonb_typeof(checkpoint_json->'abandoned') = 'object'
                        OR NOT {ACCOUNT_CHECK_DEADLINE_SQL})
                 FOR UPDATE SKIP LOCKED
             ) RETURNING {PAYLOAD_FIELDS}, checkpoint_json, result_json
             """,
-            (worker_id, token, lease_expires_at, now, str(row["execution_id"])),
+            (worker_id, token, lease_expires_at, now, str(row["execution_id"]), row["row_version"]),
         ).fetchone()
 
     def claim(
@@ -124,7 +125,8 @@ class Claims:
             )
             candidates = connection.execute(
                 f"""
-                SELECT execution_id, capability, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at,
+                SELECT execution_id, xmin::text AS row_version, capability, actor, priority,
+                       {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at,
                        {SCHEDULING_CHECKPOINT_SQL} AS checkpoint_json
                 FROM executions
                 WHERE status = 'queued' AND cancel_requested = '0'

@@ -318,6 +318,23 @@ def upload_article_file(
     }
 
 
+def _search_column(line: str, needle: str) -> int | None:
+    """Translate a case-folded match to the editor's one-based UTF-16 column."""
+    folded = line.casefold()
+    offset = folded.find(needle)
+    if offset < 0:
+        return None
+    if len(folded) != len(line):
+        # A single source character can cover multiple folded characters.
+        end = 0
+        for index, char in enumerate(line):
+            end += len(char.casefold())
+            if end > offset:
+                offset = index
+                break
+    return 1 + len(line[:offset].encode("utf-16-le")) // 2
+
+
 def search_article_files(
     article_id: str,
     query: str,
@@ -331,7 +348,7 @@ def search_article_files(
         raise ValueError("article search query is too long")
     lowered = needle.casefold()
     results: list[dict[str, Any]] = []
-    truncated = False
+    limit = max(1, min(int(limit), 500))
     for entry in _all_article_file_entries(article_id):
         if entry.get("type") != "file" or not entry.get("editable"):
             continue
@@ -346,25 +363,22 @@ def search_article_files(
         for line_number, line in enumerate(
             str(payload.get("content") or "").splitlines(), start=1
         ):
-            column = line.casefold().find(lowered)
-            if column < 0:
+            column = _search_column(line, lowered)
+            if column is None:
                 continue
+            if len(results) == limit:
+                return {"id": article_id, "query": needle, "results": results, "truncated": True}
             results.append(
                 {
                     "path": entry["path"],
                     "line": line_number,
-                    "column": column + 1,
+                    "column": column,
                     "preview": line.strip()[:320],
                 }
             )
-            if len(results) >= max(1, min(int(limit), 500)):
-                truncated = True
-                break
-        if truncated:
-            break
     return {
         "id": article_id,
         "query": needle,
         "results": results,
-        "truncated": truncated,
+        "truncated": False,
     }

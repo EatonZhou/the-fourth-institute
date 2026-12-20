@@ -7,7 +7,12 @@ from urllib.parse import quote
 
 
 from management_portal.resources import get_resource_service
+from management_portal.resources.portal import KNOWLEDGE_ENTRY_TYPES
 from management_common.text_values import stripped_text
+
+
+# The general knowledge view also includes the two specialized pages.
+_KNOWLEDGE_TYPES = KNOWLEDGE_ENTRY_TYPES | {"experiment", "skill"}
 
 
 def _json_value(value: object) -> Any:
@@ -93,14 +98,20 @@ def _knowledge_sort_key(record: dict[str, Any]) -> tuple:
     )
 
 
-def knowledge_query(*, actor: str, service: Any = None) -> dict[str, Any]:
+def knowledge_query(*, actor: str, service: Any = None, excluded_types: Iterable[str] = ()) -> dict[str, Any]:
     """Complete caller-visible Knowledge query, retaining index metadata.
 
     Index pages, global graphs and rooted item graphs share this pagination
     boundary. A query page limit must not become a graph's link lookup limit.
     """
+    # Readiness is checked by type before facet filtering. An empty type
+    # filter means all resources, so don't send one for an empty selection.
+    kinds = _KNOWLEDGE_TYPES.difference(excluded_types)
+    if not kinds:
+        return {"resources": [], "total": 0}
     service = service or get_resource_service()
-    return _query_all(service, facets=["knowledge"], actor=str(actor or ""), include_attributes=True)
+    return _query_all(service, resource_types=sorted(kinds), facets=["knowledge"],
+                      actor=str(actor or ""), include_attributes=True)
 
 
 def knowledge_graph_records(*, actor: str, limit: int, service: Any = None) -> list[dict]:
@@ -151,14 +162,8 @@ def knowledge_index(
             wait=bool(wait_seconds),
             timeout=wait_seconds or 180,
         )
-    payload = knowledge_query(actor=actor, service=service)
+    payload = knowledge_query(actor=actor, service=service, excluded_types=excluded_types)
     records = list(payload.get("resources") or [])
-    if excluded_types:
-        records = [
-            record
-            for record in records
-            if stripped_text(record.get("resource_type")) not in excluded_types
-        ]
     if active_only:
         records = [
             record
@@ -192,7 +197,6 @@ def knowledge_index(
                 )
             )
     state = service.projection_state("project_knowledge")
-    skill_state = service.projection_state("skill")
     visible_project_ids = {
         stripped_text((record.get("attributes") or {}).get("project_ids", [""])[0])
         for record in records
@@ -208,6 +212,7 @@ def knowledge_index(
         )
     ]
     if "skill" not in excluded_types:
+        skill_state = service.projection_state("skill")
         known_projects = {stripped_text(item.get("id")) for item in projects}
         projects.extend(
             dict(item)
@@ -363,6 +368,7 @@ def filter_resource_graph(payload: dict, actor: str, service) -> dict:
     page_size = 5000
     while target_ids - readable_ids:
         page = service.query(
+            resource_types=sorted(_KNOWLEDGE_TYPES),
             facets=["knowledge"],
             actor=str(actor or ""),
             limit=page_size,

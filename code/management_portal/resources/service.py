@@ -10,6 +10,7 @@ from .access import ResourceAccessPolicy
 from .address import AddressParser, ResourceAddress, ResolverRegistry
 from .changes import ResourceChange, ResourceChangeDispatcher
 from .collaboration_registry import RESOURCE_TYPES as COLLABORATION_RESOURCE_TYPES
+from .contracts import query_values
 from .errors import ResourceServiceUnavailable
 from .index import ResourceIndex
 from .mutation import MutationProviderRegistry
@@ -503,6 +504,9 @@ class ResourceService(SocietyFacts):
 
     def project_changes(self, project_ids: Iterable[str], *, actor: str = "") -> dict[str, str]:
         """Each Project's latest change among the resources the actor may read (ListProjects)."""
+        project_ids = query_values(project_ids)
+        if not project_ids:
+            return {}
         return self._index().project_changes(
             project_ids,
             actor=actor,

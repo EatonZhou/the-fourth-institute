@@ -74,10 +74,17 @@ def query(service: "ResourceService", **kwargs: Any) -> dict[str, Any]:
                 return query_records((reference,), query, exact_address=True)
     # Private Todos are discovered only with an explicit owner scope, even in
     # open permission mode; broad catalog queries never expose their snippets.
-    if not query.resource_types:
-        kwargs["resource_types"] = sorted(enabled_types - {"mailbox_todo"})
-        if not kwargs["resource_types"]:
-            return query_records((), query)
+    # Routing has already consumed any single-pass filters. Pass that same
+    # selection to the index, including the values of attribute filters.
+    kinds = query.resource_types.intersection(enabled_types) if query.resource_types else enabled_types - {"mailbox_todo"}
+    if not kinds:
+        return query_records((), query)
+    kwargs["resource_types"] = sorted(kinds)
+    for key in ("facets", "projects", "statuses"):
+        if key in kwargs:
+            kwargs[key] = getattr(query, key)
+    if "attribute_filters" in kwargs:
+        kwargs["attribute_filters"] = query.filters
     return service._index().query(
         records_projector=service._collaboration_descriptors,
         records_projector_types=COLLABORATION_RESOURCE_TYPES,

@@ -24611,6 +24611,10 @@
     "en": "The original request has completed",
     "zh-CN": "原请求已经完成"
   },
+  "原请求正在改派、已改派或已撤回，不能恢复旧副本": {
+    "en": "The original request is being reassigned, has been reassigned, or was withdrawn. The previous copy cannot be restored.",
+    "zh-CN": "原请求正在改派、已改派或已撤回，不能恢复旧副本"
+  },
   "原请求正在运行，无需重复启动": {
     "en": "The original request is already running",
     "zh-CN": "原请求正在运行，无需重复启动"

@@ -27,6 +27,7 @@ async function main() {
   const calls = [], errors = [], notices = [];
   let supported = true, workState = 'running', activeMessageId = 'msg_current', workPhase = '';
   let rejectInjection = false, holdState = null, injectionStatus = 'pending';
+  const pendingActions = new Map();
   w.CSS = { escape: value => String(value).replace(/[^a-zA-Z0-9_-]/g, c => `\\${c}`) };
   w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   w.matchMedia = media => Object.assign(new w.EventTarget(), { media, matches: false });
@@ -44,6 +45,8 @@ async function main() {
   // rendering, DOM click delegation and action locking use production code.
   w.PortalInstructionClient = { execute: async (instruction, args) => {
     calls.push({ instruction, args: JSON.parse(JSON.stringify(args)) });
+    if (pendingActions.has(args.message_id)) return pendingActions.get(args.message_id);
+    if (instruction === 'ReassignRequest') return { resident_id: args.resident_id };
     if (instruction === 'ListResidentInputHistory') return { entries: [] };
     if (instruction === 'ListResidentStates') {
       if (holdState) await holdState;
@@ -209,9 +212,112 @@ async function main() {
         queue: { items: [{ message_id: COPY, text: 'ordinary queued' }], active_turn_input_supported: true } } });
     panel.workspace.root.querySelector('[data-workspace-queue-inject]').click(); await tick();
     assert.deepEqual(injections().at(-1).args, { resident_id: MEMBER, message_id: COPY }, 'ordinary Resident queue still uses the same instruction');
+
+    const errorCount = errors.length;
+    panel.protocol.load = async () => { throw new Error('refresh unavailable'); };
+    const accepted = await panel.queueAction('injectInput', COPY);
+    assert.equal(accepted.accepted, true, 'retain the receipt when a subsequent refresh fails');
+    assert.equal(errors.length, errorCount);
+    assert.equal(notices.at(-1).kind, 'warning');
+    assert.match(notices.at(-1).text, /刷新.*refresh unavailable/);
+
+    // Switching the mounted panel must not carry over a busy button, a
+    // confirmation, or feedback from the previous Resident.
+    const select = async (resident_id, message_id) => {
+      await panel.setResident(resident_id, {load:false});
+      const composer = {queue:{resident_id, items:[{message_id}], active_turn_input_supported:true}};
+      panel.detail = {chat_workspace:{composer}};
+      panel.workspace.applyContract({schema:'portal.chat_workspace.v3', target:{kind:'resident',id:resident_id},
+        header:{title:resident_id}, messages:[], composer});
+      panel.syncActions();
+    };
+    const withdraw = () => panel.workspace.root.querySelector('[data-workspace-queue-delete]');
+    const activeFamily = {messages:[{role:'user',message_id:REQUEST,relay:{state:'running',resident_id:MEMBER}}]};
+    await select(FACADE, REQUEST);
+    panel.protocol = {snapshot:() => activeFamily, destroy() {}};
+    let confirm;
+    w.PortalUI.confirm = () => new Promise(resolve => { confirm = resolve; });
+    const stop = panel.stopFamily();
+    await select(MEMBER, COPY);
+    confirm(true);
+    await stop;
+    const cancellations = () => calls.filter(c => c.instruction === 'CancelInput').map(c => c.args);
+    assert.deepEqual(cancellations(), [], 'the previous view cannot stop work after switching');
+    await select(FACADE, REQUEST);
+    panel.protocol = {snapshot:() => activeFamily, destroy() {}};
+    w.PortalUI.confirm = async () => true;
+    await panel.stopFamily();
+    assert.deepEqual(cancellations(), [{resident_id:FACADE, message_id:REQUEST}]);
+    const start = calls.length;
+    let releaseOld, rejectCurrent;
+    pendingActions.set(REQUEST, new Promise(resolve => { releaseOld = resolve; }));
+    pendingActions.set(COPY, new Promise((_, reject) => { rejectCurrent = reject; }));
+    const beforeNotices = notices.length, beforeErrors = errors.length;
+    await select(FACADE, REQUEST);
+    withdraw().click();
+    await select(MEMBER, COPY);
+    assert.equal(withdraw().disabled, false, 'another Resident can withdraw immediately');
+    withdraw().click();
+    await select(FACADE, REQUEST);
+    assert.equal(withdraw().disabled, true, 'switching back keeps the original action locked');
+    withdraw().click();
+    await select(MEMBER, COPY);
+    releaseOld({cancelled:true});
+    await tick();
+    assert.equal(withdraw().disabled, true, 'the previous receipt cannot unlock the member action');
+    await select(FACADE, REQUEST);
+    rejectCurrent(new Error('late member error'));
+    pendingActions.clear();
+    await tick();
+    assert.deepEqual(calls.slice(start).filter(c => c.instruction === 'CancelInput').map(c => c.args), [
+      {resident_id:FACADE, message_id:REQUEST}, {resident_id:MEMBER, message_id:COPY},
+    ]);
+    assert.equal(notices.length, beforeNotices, 'stale withdrawal success is silent');
+    assert.equal(errors.length, beforeErrors, 'stale withdrawal failure is silent');
+
+    const other = 'resident_333333333333';
+    const item = {message_id:REQUEST, family_status:{request_message_id:REQUEST, resident_id:MEMBER}};
+    const reassignments = () => calls.filter(c => c.instruction === 'ReassignRequest');
+    const reloads = [];
+    panel.reload = async () => reloads.push(panel.target().resident_id);
+    for (const correct of [false, true]) {
+      await select(FACADE, REQUEST);
+      panel.familyStatusFamily = {members:[{resident_id:other}]};
+      let answer;
+      w.PortalUI.prompt = () => new Promise(resolve => { answer = resolve; });
+      const action = correct ? panel.correctFamilyRoute(item) : panel.reassignFamilyRequest(item, other);
+      await select(MEMBER, COPY);
+      if (correct) await select(FACADE, REQUEST);
+      answer(correct ? {choice:other, value:'reason'} : 'reason');
+      await action;
+    }
+    assert.deepEqual(reassignments(), [], 'stale prompts cannot submit, even after switching back');
+    assert.deepEqual(reloads, []);
+
+    panel.familyStatusFamily = {members:[{resident_id:other}]};
+    w.PortalUI.prompt = async () => ({choice:other, value:'reason'});
+    pendingActions.set(REQUEST, new Promise(resolve => { releaseOld = resolve; }));
+    const submitted = panel.correctFamilyRoute(item);
+    await tick();
+    assert.deepEqual(reassignments().at(-1).args,
+      {resident_id:FACADE, message_id:REQUEST, member_id:other, reason:'reason'});
+    await select(MEMBER, COPY);
+    releaseOld({resident_id:FACADE});
+    await submitted;
+    pendingActions.clear();
+    assert.deepEqual(reloads, [], 'old correction cannot reload the new chat');
+    assert.equal(notices.length,beforeNotices);
+    await select(FACADE, REQUEST);
+    panel.familyStatusFamily = {members:[{resident_id:other}]};
+    w.PortalUI.prompt = async () => 'reason';
+    await panel.reassignFamilyRequest(item, other);
+    assert.equal(reassignments().length,2);
+    assert.deepEqual(reloads,[FACADE]);
+    assert.equal(notices.at(-1).kind,'success');
     console.log(JSON.stringify({ status: 'passed', cases: ['queued-render', 'nested-member-copy', 'duplicate-click', 'pending-receipt',
       'unsupported', 'unknown-capability', 'idle', 'failure-retry', 'reroute-race', 'target-change', 'nonqueued', 'missing-id', 'readonly',
-      'waiting-active-turn', 'held-queue', 'stopping', 'missing-active-id', 'ordinary-queue'], calls }));
+      'waiting-active-turn', 'held-queue', 'stopping', 'missing-active-id', 'ordinary-queue', 'refresh-after-acceptance',
+      'stop-confirmation', 'per-resident-lock', 'stale-feedback', 'reassign-confirmation', 'reassign-receipt'], calls }));
   } finally { await tick(); panel.destroy(); for (const observer of observers) observer.disconnect(); await tick(); w.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

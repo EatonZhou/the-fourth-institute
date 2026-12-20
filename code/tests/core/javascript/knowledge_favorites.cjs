@@ -72,3 +72,50 @@ test('detail favorites replace the old observed container on switching and remov
     assert.equal(host.firstElementChild.dataset.resourceFavorite, 'plan_123456abcdef');
   } finally { dom.window.close(); }
 });
+
+test('favorites invalidated off screen are read once when the next star appears', async t => {
+  const {nativeScript} = require('../../support/native_fixture_modules.cjs');
+  const dom = new JSDOM('<div></div>', {runScripts: 'outside-only'});
+  const {window} = dom;
+  t.after(() => window.close());
+  const address = 'concept_123456789abc';
+  const host = window.document.querySelector('div');
+  let reads = 0, saved = false, release;
+  const flush = () => new Promise(setImmediate);
+  window.PortalResourceRoutes = {routes: [{resource_type:'concept', detail_kind:'knowledge'}]};
+  window.PortalResourceChips = {resourceTypeFromAddress: () => 'concept'};
+  window.PortalUIPrimitives = {registerEnhancer() {}};
+  window.PortalI18n = {t: value => value};
+  window.PortalInstructionClient = {execute: async () => {
+    ++reads;
+    const items = saved ? [{address}] : [];
+    if (reads === 3) await new Promise(resolve => { release = resolve; });
+    return {items};
+  }};
+  window.eval(nativeScript(fixtureStaticPath('portal_resource_favorites.mjs'), 'PortalResourceFavorites'));
+  const favorites = window.PortalResourceFavorites;
+  const invalidate = () => window.dispatchEvent(new window.Event('portal:user-navigation-changed'));
+  const selected = () => host.firstChild.getAttribute('aria-pressed');
+  const unmount = favorites.mountButton(host, address);
+  await flush();
+  assert.equal(selected(), 'false');
+  unmount();
+  saved = true;
+  invalidate(); invalidate();
+  assert.equal(reads, 1);
+  const leave = favorites.mountButton(host, address);
+  await flush();
+  assert.equal(reads, 2);
+  assert.equal(selected(), 'true');
+  const earlier = favorites.refresh();
+  leave();
+  saved = false;
+  invalidate();
+  release();
+  await earlier;
+  assert.equal(reads, 3);
+  favorites.mountButton(host, address);
+  await flush();
+  assert.equal(reads, 4);
+  assert.equal(selected(), 'false');
+});

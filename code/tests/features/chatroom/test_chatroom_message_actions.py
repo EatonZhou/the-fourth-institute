@@ -169,6 +169,18 @@ def test_search_reads_all_pages_with_literal_matches_and_room_isolation(lineage,
     assert rooms.list_messages(ALICE, room, before=str(first['ordinal'] + 1))['messages'][-1]['message_id'] == first['message_id']
 
 
+def test_search_length_limit_applies_to_input_before_casefold(lineage):
+    room = rooms.create_chatroom(ALICE, [BOB])['chatroom_id']
+    query = 'a' * 194 + 'Straße'
+    sent = rooms.post_message(ALICE, room, text(query.upper()))['message']
+    result = rooms.search_messages(BOB, room, query)
+    assert [row['message_id'] for row in result['messages']] == [sent['message_id']]
+    with pytest.raises(ValueError, match='200'):
+        rooms.search_messages(BOB, room, query + 'x')
+    with pytest.raises(ValueError):
+        rooms.search_messages(BOB, room, '   ')
+
+
 def test_chatroom_input_history_and_search_page_with_cursor(lineage):
     """ListChatroomInputHistory 与 SearchChatroomMessages 在 Web 执行，用 cursor 翻页，只在还有更多时返回 next_cursor"""
     from types import SimpleNamespace

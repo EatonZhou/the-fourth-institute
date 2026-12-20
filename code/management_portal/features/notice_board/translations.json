@@ -1,4 +1,8 @@
 {
+  "changes 中的 title、category、content 必须是字符串": {
+    "en": "Each provided field in changes (title, category, content) must be a string.",
+    "zh-CN": "changes 中的 title、category、content 必须是字符串"
+  },
   "featured must be a boolean": {
     "en": "featured must be a boolean",
     "zh-CN": "featured 必须是布尔值"

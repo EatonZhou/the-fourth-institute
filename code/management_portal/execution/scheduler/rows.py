@@ -78,7 +78,7 @@ def row_payload(
         "actor": str(row["actor"]),
         "priority": int(row["priority"]),
         "correlation_id": str(row["correlation_id"]),
-        "request": json_object(row["request_json"]),
+        "request": {} if row["acknowledged_at"] is not None else json_object(row["request_json"]),
         "status": str(row["status"]),
         "owner_worker_id": str(row["owner_worker_id"]),
         "lease_expires_at": (epoch_seconds(row["lease_expires_at"]) or 0.0),

@@ -2,6 +2,8 @@
 
 :module: execution.service
 """
+import pytest
+
 from management_portal.execution import durable_tasks
 from management_portal.execution.contracts import ExecutionInputControl, ExecutionRequest, ExecutionResult, SessionOptions
 from management_portal.execution.session.manager import SessionManager
@@ -10,7 +12,8 @@ from management_common.tasks import store as business_tasks_store
 from tests.support.execution_token_usage_test_support import WORKER_ID, _scheduler
 
 
-def test_failed_turn_recovers_provider_receipts_and_session_from_the_committed_checkpoint():
+@pytest.mark.parametrize("ack_first", [False, True])
+def test_failed_turn_recovers_provider_receipts_and_session_from_the_committed_checkpoint(ack_first):
     business_tasks_store.install()
     scheduler = _scheduler()
     request = ExecutionRequest.new(
@@ -42,9 +45,31 @@ def test_failed_turn_recovers_provider_receipts_and_session_from_the_committed_c
                                      session=request.session)
     scheduler.submit(successor)
     assert not scheduler.claim(worker_id=WORKER_ID, capabilities=["agent_session:codex"])["claimed"]
+    # The caller can acknowledge a failed result before the deferred binding
+    # has been committed. The next turn must still wait for that binding.
+    if ack_first:
+        scheduler.acknowledge(execution_id, actor=request.actor)
+        acknowledged = scheduler.acknowledge(execution_id, actor=request.actor)
+        assert acknowledged["request"] == {}
+        assert not scheduler.claim(worker_id=WORKER_ID, capabilities=["agent_session:codex"])["claimed"]
+        assert scheduler.snapshot(successor.execution_id)["scheduler"]["queue_reason"] == "session_binding"
+        with scheduler.changes.connect() as connection:
+            saved = connection.execute(
+                "SELECT request_json, checkpoint_json FROM executions WHERE execution_id=%s", (execution_id,),
+            ).fetchone()
+        assert saved["request_json"] == {"session": {"binding_id": request.session.binding_id}}
+        assert saved["checkpoint_json"] == {}
+    states = scheduler.states({successor.execution_id: request.actor})
+    assert states[successor.execution_id]["scheduler"]["queue_reason"] == "session_binding"
     durable_tasks.run_binding(execution_id, row["payload"])
     durable_tasks.run_binding(execution_id, row["payload"])
     assert scheduler.snapshot(execution_id)["result"]["session_binding"] == "completed"
+    if not ack_first:
+        assert scheduler.snapshot(execution_id)["request"]["prompt"] == "start"
+        scheduler.acknowledge(execution_id, actor=request.actor)
+    with scheduler.changes.connect() as connection:
+        assert connection.execute("SELECT request_json FROM executions WHERE execution_id=%s",
+                                  (execution_id,)).fetchone()["request_json"] == {}
     assert SessionManager().provider_binding("test:recover")["backend_session_id"] == "session-1"
     assert scheduler.claim(worker_id=WORKER_ID, capabilities=["agent_session:codex"])["claimed"]
 
@@ -52,7 +77,6 @@ def test_failed_turn_recovers_provider_receipts_and_session_from_the_committed_c
 def test_codex_child_projection_gap_replays_exact_native_turn():
     from types import SimpleNamespace
     from unittest.mock import Mock
-    import pytest
     from management_portal.execution.providers.codex.turn_run import CodexTurnRun
 
     run = object.__new__(CodexTurnRun)

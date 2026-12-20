@@ -141,6 +141,48 @@ def test_same_account_rechecks_stale_admission_before_dispatch(paced, monkeypatc
     assert paused.result == {"claimed": False, "reason": "dispatch_interval"}
 
 
+def test_rerouted_candidate_needs_new_admission_before_dispatch(paced, monkeypatch):
+    """改派排队任务后，旧候选不能绕过目标账号的冷却或消耗原账号的派发窗口。"""
+    scheduler, clock = paced
+    submit(scheduler, route="one")
+    assert claim(scheduler)["claimed"]
+    deadline = dispatch(scheduler, "codex:one")["next_dispatch_at"]
+    target = submit(scheduler)
+    with PausedClaim(scheduler, monkeypatch, "admission", "fair_queue_order") as paused:
+        scheduler.reassign_queued_route(target.execution_id, actor="alice", backend_route_id="one")
+    assert paused.result["claimed"] is False
+    assert scheduler.snapshot(target.execution_id)["scheduler"]["attempts"] == 0
+    assert claim(scheduler)["reason"] == "dispatch_interval"
+    assert not dispatch(scheduler)
+    assert dispatch(scheduler, "codex:one")["next_dispatch_at"] == deadline
+    clock[0] = deadline + 1
+    claimed = claim(scheduler)["execution"]
+    assert claimed["execution_id"] == target.execution_id
+    assert claimed["request"]["session"]["backend_route_id"] == "one"
+    assert claimed["attempts"] == 1
+
+
+def test_requeued_candidate_respects_new_recovery_delay(paced, monkeypatch):
+    """另一个 Worker 领取后延迟重排，旧候选不能提前接管恢复点。"""
+    scheduler, clock = paced
+    scheduler.configure_capacity("codex:zero", 10, 0, 0, actor="admin")
+    target = submit(scheduler)
+    with PausedClaim(scheduler, monkeypatch, "admission", "fair_queue_order") as paused:
+        first = claim(scheduler)
+        owner = {"worker_id": "worker-b", "claim_token": first["claim_token"]}
+        scheduler.start(target.execution_id, **owner)
+        scheduler.checkpoint(target.execution_id, **owner, checkpoint={
+            "resumable": True, "backend_session_id": "thread-existing", "turn_id": "turn-existing",
+        })
+        scheduler.requeue_claim(target.execution_id, **owner, reason="busy", retry_after_seconds=20)
+    assert paused.result == {"claimed": False, "reason": "deferred"}
+    assert scheduler.snapshot(target.execution_id)["scheduler"]["attempts"] == 1
+    clock[0] += 20
+    resumed = claim(scheduler)["execution"]
+    assert resumed["attempts"] == 2
+    assert resumed["checkpoint"]["turn_id"] == "turn-existing"
+
+
 def test_successful_claim_records_the_account_it_reserved(paced, monkeypatch):
     scheduler, _clock = paced
     submit(scheduler)

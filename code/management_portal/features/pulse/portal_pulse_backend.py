@@ -93,18 +93,26 @@ def _published_map(publications: dict) -> dict[tuple[str, str, str, str], dict]:
     return out
 
 
+def _summary_list(value: Any) -> list:
+    return value if isinstance(value, list) else []
+
+
 def _public_summary(summary: dict) -> dict:
     content = summary.get("content") if isinstance(summary.get("content"), dict) else {}
     projects = []
-    for item in content.get("project_updates") or []:
+    for item in _summary_list(content.get("project_updates")):
         if not isinstance(item, dict):
             continue
+        try:
+            change_count = int(item.get("change_count") or 0)
+        except (TypeError, ValueError, OverflowError):
+            change_count = 0
         projects.append(
             {
                 "project": _compact(item.get("project"), 80),
                 "summary": _compact(item.get("summary"), 420),
-                "change_count": int(item.get("change_count") or 0),
-                "route_changes": [_compact(x, 220) for x in item.get("route_changes") or [] if str(x).strip()][:8],
+                "change_count": change_count,
+                "route_changes": [_compact(x, 220) for x in _summary_list(item.get("route_changes")) if str(x).strip()][:8],
                 "evidence_paths": _safe_paths(item.get("evidence_paths")),
             }
         )
@@ -121,14 +129,14 @@ def _public_summary(summary: dict) -> dict:
             "evidence_paths": _safe_paths(urgent.get("evidence_paths") if isinstance(urgent, dict) else []),
         },
         "project_updates": projects[:12],
-        "route_changes": [_compact(x, 220) for x in content.get("route_changes") or [] if str(x).strip()][:12],
+        "route_changes": [_compact(x, 220) for x in _summary_list(content.get("route_changes")) if str(x).strip()][:12],
         "agent_updates": [
             {
                 "agent": _compact(item.get("agent"), 80),
                 "summary": _compact(item.get("summary"), 260),
                 "evidence_paths": _safe_paths(item.get("evidence_paths")),
             }
-            for item in content.get("agent_updates") or []
+            for item in _summary_list(content.get("agent_updates"))
             if isinstance(item, dict)
         ][:12],
         "change_stats": summary.get("change_stats") if isinstance(summary.get("change_stats"), dict) else {},
@@ -147,7 +155,7 @@ def _private_summary(summary: dict, actor: str, publications: dict) -> dict:
         section = {}
     published = _published_map(publications)
     items = []
-    for item in section.get("items") or []:
+    for item in _summary_list(section.get("items")):
         if not isinstance(item, dict):
             continue
         item_id = str(item.get("id") or "").strip()

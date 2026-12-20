@@ -1,7 +1,45 @@
 """:module: resource.index-search"""
+from types import SimpleNamespace
+
+import pytest
+
+from management_common.resource.identity import get_resource_type_registry
 from management_portal.resources import resource_views
 from management_portal.resources.contracts import ResourceQuery
+from management_portal.resources.errors import ResourceServiceUnavailable
+from management_portal.resources.index_runtime import ResourceIndexRuntime
 from management_portal.resources.query import query_records
+
+
+def test_knowledge_list_does_not_require_excluded_projections():
+    class Store:
+        def adapter_has_snapshot(self, name):
+            return name == "project_knowledge"
+
+        def query(self, **kwargs):
+            assert "experiment" not in kwargs["resource_types"]
+            records = [{"resource_id": "idea_0123456789ab", "resource_type": "idea",
+                        "title": "idea", "facets": ["knowledge"], "attributes": {"project_status": "active"}}]
+            return {"resources": [r for r in records if r["resource_type"] in kwargs["resource_types"]]}
+
+        def adapter_source_state(self, name):
+            assert name == "project_knowledge"
+            return {"allowed_types": ["idea", "experiment"]}
+
+    adapters = {name: SimpleNamespace(resource_types=kinds) for name, kinds in (
+        ("project_knowledge", {"idea", "experiment"}), ("skill", {"skill"}), ("paper", {"paper"}))}
+    service = ResourceIndexRuntime(
+        store=Store(), adapters=adapters.values(),
+        adapter_layer_factory=lambda *a, **kw: SimpleNamespace(adapters=adapters, status=lambda: {}),
+    )
+    page = resource_views.knowledge_index(actor="alice", service=service, excluded_resource_types=("skill", "experiment"))
+    assert [item["kb_id"] for item in page["items"]] == ["idea_0123456789ab"]
+    assert page["allowed_types"] == ["idea"]
+    empty = resource_views.knowledge_query(actor="alice", service=service,
+                                            excluded_types=get_resource_type_registry().declarations)
+    assert empty["resources"] == [] and empty["total"] == 0
+    with pytest.raises(ResourceServiceUnavailable, match="skill"):
+        resource_views.knowledge_index(actor="alice", service=service)
 
 
 class PagedService:

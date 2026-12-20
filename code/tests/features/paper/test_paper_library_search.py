@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 from unittest import mock
 
 from management_portal.features.paper import library as paper_library
@@ -76,6 +77,19 @@ def test_library_text_search_prioritizes_title_before_metadata_matches_contracts
             "paper_000000000002",
             "paper_000000000001",
         ]
+
+
+def test_registered_today_skips_unusable_dates_without_losing_valid_papers(monkeypatch):
+    now = int(datetime.now().timestamp())
+    valid = _paper("paper_000000000001", "Current", created_at=now)
+    papers = [valid, _paper("paper_000000000002", "Out of range", created_at=now * 1000),
+              _paper("paper_000000000003", "Unknown", created_at="unknown")]
+    monkeypatch.setattr(paper_library, "resource_index_papers", lambda *, actor: papers)
+    params = {"compact": "1", "rows_only": "1", "registered": "today"}
+    result = paper_library.list_library(params, actor="alice")
+    assert [paper["id"] for paper in result["papers"]] == [valid["id"]]
+    papers.remove(valid)
+    assert paper_library.list_library(params, actor="alice") == {"papers": []}
 
 
 def test_library_preview_keeps_tree_and_export_rows_then_hydrates_next_page(isolated_portal_case):

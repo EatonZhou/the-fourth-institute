@@ -46,6 +46,21 @@ def test_changes_build_a_tree_with_keys_order_and_default_stances():
     assert (rl["stance"], rl["proposed_by"], rl["proposal_reason"]) == ("candidate", "resident_aaaaaaaaaaaa", "faster approach")
 
 
+def test_removed_direction_is_replaced_in_place_by_its_ordered_children():
+    result = apply(store.empty_document(),
+                   {"op": "add_direction", "title": "First"},
+                   {"op": "add_direction", "title": "Middle", "key": "middle"},
+                   {"op": "add_direction", "title": "Last"},
+                   {"op": "add_direction", "title": "B", "key": "b", "parent_id": "$middle"},
+                   {"op": "add_direction", "title": "Leaf", "parent_id": "$b"},
+                   {"op": "add_direction", "title": "A", "parent_id": "$middle", "index": 0},
+                   {"op": "remove_direction", "direction_id": "$middle"})
+    directions = result["document"]["directions"]
+    assert [d["title"] for d in directions if not d["parent_id"]] == ["First", "A", "B", "Last"]
+    assert [(d["title"], d["parent_id"]) for d in directions if d["parent_id"]] == [
+        ("Leaf", result["created"]["b"])]
+
+
 def test_moves_removals_relations_and_notes_keep_the_map_consistent():
     """移动不能形成环；删除方向时子方向上移、相关关系一并去掉；关系与时间线只能指向图上的方向"""
     new_id = ids()

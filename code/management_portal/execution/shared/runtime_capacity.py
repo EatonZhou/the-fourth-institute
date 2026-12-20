@@ -134,7 +134,12 @@ def _disk_capacity() -> dict[str, Any]:
     if not filesystems:
         raise ValueError("no monitored filesystem")
     from ...runtime.shared_storage_observation import observe_shared_storage
-    return {"status": "ok", "filesystems": filesystems, "shared_dependencies": observe_shared_storage()}
+    try:
+        shared = observe_shared_storage()
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Shared storage survey unavailable (%s)", type(exc).__name__)
+        shared = {"status": "unavailable", "devices": [], "errors": []}
+    return {"status": "ok", "filesystems": filesystems, "shared_dependencies": shared}
 
 
 def _execution_capacity() -> dict[str, Any]:
