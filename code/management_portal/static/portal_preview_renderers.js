@@ -71,7 +71,15 @@
       preview.classList.add("portalPreviewSurface");
       content.replaceChildren(preview);
     };
-    const showText = payload => {
+    let sheetView;
+    target.addEventListener("pagehide", () => sheetView?.dispose(), {once:true});
+    const showDocument = payload => {
+      if (payload && window.PortalPreviewContract.sheetFormat(payload)) {
+        const node = targetDocument.createElement("div");
+        content.replaceChildren(node);
+        sheetView = renderSheet(node, { ...payload, previewRefreshId: window.PortalUIPrimitives.randomUUID() });
+        return;
+      }
       if (!payload || !window.PortalPreviewContract.isTextDocument(payload)) {
         throw new Error(window.PortalI18n.t("当前文件没有可用的预览地址。"));
       }
@@ -85,10 +93,11 @@
       refresh.textContent = window.PortalI18n.t("刷新");
       const read = async () => {
         refresh.disabled = true;
+        sheetView?.dispose();
         content.textContent = window.PortalI18n.t("正在加载文档预览…");
         try {
           const payload = await options.reload();
-          if (main.isConnected && !target.closed) showText(payload);
+          if (main.isConnected && !target.closed) showDocument(payload);
         } catch (error) {
           content.textContent = window.PortalI18n.text`预览失败：${error?.message || error}`;
         } finally {
@@ -101,7 +110,7 @@
       targetDocument.body.append(main);
       read();
     } else {
-      if (options.draft) showText(options.draft);
+      if (options.draft || options.sheet) showDocument(options.draft || options.sheet);
       else show(root);
       main.append(content);
       targetDocument.body.append(main);
@@ -713,6 +722,42 @@
       });
       return { promise, dispose() { controller.abort(); view?.dispose(); } };
     },
+  });
+
+  function renderSheet(root, document, context = {}) {
+    const controller = new AbortController();
+    const format = window.PortalPreviewContract.sheetFormat(document);
+    const inline = (format === "csv" || format === "tsv") && !document.binary && document.kind !== "binary";
+    root.className = "previewBox sheetPreview";
+    root.textContent = window.PortalI18n.t("正在加载文档预览…");
+    const owner = root.ownerDocument;
+    if (owner !== window.document && !owner.head.querySelector('link[href*="portal_sheet_preview.css"]')) {
+      const link = owner.createElement("link");
+      link.rel = "stylesheet";
+      link.href = new URL("/static/portal_sheet_preview.css", window.location.href).href;
+      owner.head.append(link);
+    }
+    const promise = Promise.all([
+      asset("portal_sheet_preview.js", "PortalSheetPreview"),
+      asset("portal_sheet_preview.css"),
+    ]).then(() => {
+      if (controller.signal.aborted) return;
+      window.PortalSheetPreview.mount(root, {
+        format, content: inline ? document.content : undefined,
+        url: versionedUrl(document.rawUrl || context.rawUrl?.(document) || document.downloadUrl, document),
+        truncated: inline && document.truncated, signal: controller.signal,
+      });
+    }).catch(() => {
+      if (!controller.signal.aborted) root.textContent = window.PortalI18n.t("无法读取表格，请下载原文件查看。");
+    });
+    return { promise, dispose() { controller.abort(); } };
+  }
+
+  register({
+    id: "sheet",
+    priority: 82,
+    accepts: document => Boolean(window.PortalPreviewContract.sheetFormat(document)),
+    render: renderSheet,
   });
 
   function renderText(root, document, context) {

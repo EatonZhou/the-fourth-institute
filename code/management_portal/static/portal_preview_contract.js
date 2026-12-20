@@ -92,6 +92,22 @@
       || (document.binary ? "binary" : "text");
   }
 
+  const sheetExtensions = new Set(["csv", "tsv", "xlsx", "xls", "xlsm", "xlsb", "xltx", "xltm", "xlt", "ods"]);
+  function sheetFormat(document = {}) {
+    if (document.source === "display" || ["directory", "symlink", "remote-link"].includes(document.contentKind || document.kind)) return "";
+    for (const name of [document.filename, document.name, document.path, document.rel_path, document.downloadName, document.title]) {
+      const ext = extension(name).slice(1);
+      if (sheetExtensions.has(ext)) return ext;
+    }
+    const type = String(document.mediaType || document.mime_type || document.content_type || "").split(";", 1)[0].trim().toLowerCase();
+    if (type === "text/csv" || type === "application/csv") return "csv";
+    if (type === "text/tab-separated-values") return "tsv";
+    if (type === "application/vnd.oasis.opendocument.spreadsheet") return "ods";
+    if (type === "application/vnd.ms-excel" || type.startsWith("application/vnd.ms-excel.")
+      || type.startsWith("application/vnd.openxmlformats-officedocument.spreadsheetml.")) return "xlsx";
+    return "";
+  }
+
   function supportsOfficePreview(document = {}) {
     const mediaType = String(document.mediaType || document.mime_type || document.content_type || "").split(";", 1)[0].trim().toLowerCase();
     return ["application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -198,6 +214,7 @@
     hasFileShape,
     kindFromPath,
     isTextDocument,
+    sheetFormat,
     supportsOfficePreview,
     normalizeDocument,
     normalizeKind,

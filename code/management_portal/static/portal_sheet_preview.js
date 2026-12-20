@@ -1,0 +1,190 @@
+(() => {
+  "use strict";
+  if (window.PortalSheetPreview) return;
+
+  const t = value => window.PortalI18n.t(value);
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const numeric = /^-?(?:0|[1-9]\d*)(?:\.\d+)?%?$/;
+  const columnName = index => index < 26 ? String.fromCharCode(65 + index)
+    : columnName(Math.floor(index / 26) - 1) + columnName(index % 26);
+
+  function draw(root, data, selectSheet) {
+    const { rows, cols, sheets, index, limited } = data;
+    const doc = root.ownerDocument;
+    const node = (tag, cls, text) => {
+      const element = doc.createElement(tag);
+      if (cls) element.className = cls;
+      if (text != null) element.textContent = text;
+      return element;
+    };
+    const button = (label, action) => {
+      const item = node("button", "", label);
+      item.type = "button";
+      item.onclick = action;
+      return item;
+    };
+    const bar = node("div", "sheetBar");
+    const dimensions = node("strong", "sheetDimensions", rows.length.toLocaleString() + " × " + cols);
+    dimensions.title = t("行数 × 列数");
+    const search = node("input", "sheetSearch");
+    search.type = "search";
+    search.placeholder = t("筛选当前表");
+    search.setAttribute("aria-label", search.placeholder);
+    const header = node("input");
+    header.type = "checkbox";
+    header.checked = rows.length > 1 && (!sheets.length || rows[0].filter(Boolean).length > 1);
+    const label = node("label");
+    label.append(header, t("首行作表头"));
+    bar.append(dimensions, label, search);
+    const viewport = node("div", "sheetGrid");
+    viewport.tabIndex = 0;
+    const table = node("table");
+    viewport.append(table);
+    const foot = node("div", "sheetFoot");
+    const tabs = node("div", "sheetTabs");
+    for (const [i, name] of sheets.entries()) {
+      const tab = button(name, () => { if (i !== index) selectSheet(i); });
+      tab.title = name;
+      tab.setAttribute("aria-pressed", String(i === index));
+      tabs.append(tab);
+    }
+    const range = node("span", "sheetRange");
+    range.setAttribute("aria-live", "polite");
+    const prev = button("‹", () => { page--; paint(); });
+    const next = button("›", () => { page++; paint(); });
+    prev.setAttribute("aria-label", t("上一页"));
+    next.setAttribute("aria-label", t("下一页"));
+    foot.append(tabs, range, prev, next);
+    const value = node("div", "sheetValue");
+    value.hidden = true;
+    root.replaceChildren(bar, viewport, value, foot);
+    if (limited) bar.after(node("div", "sheetLimit", t("仅显示部分数据，下载原文件可查看完整表格。")));
+    if (!rows.length) {
+      viewport.append(node("p", "sheetNotice", t("空表格")));
+      bar.hidden = prev.hidden = next.hidden = true;
+    }
+    const currentTab = tabs.children[index];
+    if (currentTab) tabs.scrollLeft = currentTab.offsetLeft - tabs.offsetLeft;
+    if (!rows.length) return;
+    // Keep the DOM bounded even for wide sheets. Filtering and sorting operate
+    // over all previewed rows, with row numbers referring to the source.
+    const pageSize = Math.min(100, Math.floor(6000 / cols));
+    let order, page = 0, sort = -1, direction = 1;
+    const widths = Array.from({ length: cols }, (_, c) => {
+      let width = 0;
+      for (let i = 0; i < Math.min(rows.length, 120); i++) {
+        const sample = (rows[i][c] || "").slice(0, 48);
+        width = Math.max(width, sample.replace(/[^\x00-\xff]/g, "aa").length);
+      }
+      return Math.max(68, Math.min(300, 18 + width * 6.5));
+    });
+    const gutter = rows.length > 9999 ? 62 : 48;
+    table.style.minWidth = (widths.reduce((sum, width) => sum + width, gutter)) + "px";
+    function paint() {
+      const start = page * pageSize;
+      const end = Math.min(start + pageSize, order.length);
+      prev.disabled = !page;
+      next.disabled = end >= order.length;
+      range.textContent = order.length ? (start + 1) + "–" + end + " / " + order.length.toLocaleString() : t("没有匹配结果");
+      value.hidden = true;
+      table.replaceChildren();
+      const head = table.createTHead().insertRow();
+      const corner = node("th", "", header.checked ? "1" : "#");
+      corner.style.width = gutter + "px";
+      head.append(corner);
+      for (let c = 0; c < cols; c++) {
+        const text = header.checked ? rows[0][c] : columnName(c);
+        const th = node("th");
+        th.scope = "col";
+        th.style.width = widths[c] + "px";
+        const item = button(text || "", () => {
+          if (sort !== c) { sort = c; direction = 1; }
+          else if (direction === 1) direction = -1;
+          else sort = -1;
+          update();
+          headButton(c)?.focus({preventScroll: true});
+        });
+        item.title = text || columnName(c);
+        if (!text) item.setAttribute("aria-label", columnName(c));
+        if (sort === c) th.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+        th.append(item);
+        head.append(th);
+      }
+      const body = table.createTBody();
+      for (const r of order.slice(start, end)) {
+        const tr = body.insertRow();
+        const id = node("th", "", r + 1);
+        id.scope = "row";
+        tr.append(id);
+        for (let c = 0; c < cols; c++) {
+          const text = rows[r][c] ?? "";
+          const td = tr.insertCell();
+          td.textContent = text.replace(/\r\n?|\n/g, " ↵ ");
+          td.title = text;
+          if (numeric.test(text)) td.className = "sheetNumber";
+        }
+      }
+      viewport.scrollTop = 0;
+    }
+    function headButton(c) {
+      return table.tHead.rows[0].cells[c + 1].firstChild;
+    }
+    function update() {
+      page = 0;
+      const query = search.value.trim().toLowerCase();
+      order = [];
+      for (let r = Number(header.checked); r < rows.length; r++) {
+        if (!query || rows[r].some(v => v.toLowerCase().includes(query))) order.push(r);
+      }
+      if (sort >= 0) order.sort((a, b) => {
+        const x = rows[a][sort] || "", y = rows[b][sort] || "";
+        return direction * (numeric.test(x) && numeric.test(y) && x.endsWith("%") === y.endsWith("%")
+          ? parseFloat(x) - parseFloat(y) : collator.compare(x, y));
+      });
+      paint();
+    }
+    table.onclick = event => {
+      const cell = event.target.closest("td");
+      if (!cell) return;
+      const selected = table.querySelector(".isSelected");
+      selected?.classList.remove("isSelected");
+      value.hidden = selected === cell;
+      if (value.hidden) return;
+      cell.classList.add("isSelected");
+      value.replaceChildren(node("b", "", columnName(cell.cellIndex - 1) + cell.parentElement.cells[0].textContent),
+        node("span", "", cell.title));
+    };
+    search.oninput = update;
+    header.onchange = update;
+    update();
+  }
+
+  function mount(root, { format, content, url, truncated, signal }) {
+    const worker = new Worker("/static/portal_sheet_worker.js");
+    let timer;
+    const stop = () => { clearTimeout(timer); worker.terminate(); };
+    signal.addEventListener("abort", stop, {once:true});
+    const fail = key => {
+      stop();
+      if (!signal.aborted) root.textContent = t(key === "size"
+        ? "表格超过预览大小限制，请下载原文件。"
+        : "无法读取表格，请下载原文件查看。");
+    };
+    function request(params) {
+      root.textContent = t("正在加载文档预览…");
+      timer = setTimeout(fail, 20000);
+      worker.postMessage(params);
+    }
+    worker.onerror = () => fail();
+    worker.onmessage = ({data}) => {
+      clearTimeout(timer);
+      if (signal.aborted) return;
+      if (data.error) return fail(data.error);
+      if (truncated) data.limited = true;
+      draw(root, data, index => request({index}));
+      if (data.sheets.length < 2) stop();
+    };
+    request({ format, content, url });
+  }
+  window.PortalSheetPreview = {mount};
+})();

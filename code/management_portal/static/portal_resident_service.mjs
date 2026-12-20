@@ -577,16 +577,18 @@ export default (function () {
       publicIdentity(residentId) {
         return execute("GetDisplayAvatar", { kind: "principal", id: required(residentId, "resident_id") });
       },
-      // The live-update subscription for activeAgents(): Resident events and
-      // changes to the active-agents projection, shared by every view of it.
+      // The overview lists runs and queue entries, not the messages or live
+      // progress inside a run. Both Home and the sidebar share this filter.
       activeAgentsSubscription() {
+        const runEvents = new Set(["resident.state.changed", "resident.input.state.changed",
+          "resident.queue.changed", "conversation.context.cleared"]);
         return window.PortalRefreshCoordinator.portalSubscription({
           domains: ["projection", "resident"],
           refreshOnAttach: false,
           debounceMs: 1500,
           matches: detail => {
             if (detail?.snapshot_required) return true;
-            if (Array.isArray(detail?.resident_events) && detail.resident_events.length > 0) return true;
+            if (detail?.resident_events?.some(event => !event.live && runEvents.has(event.event_type))) return true;
             const changes = detail?.projection_changes?.["active-agents"] || {};
             return changes && typeof changes === "object" && Object.keys(changes).length > 0;
           },

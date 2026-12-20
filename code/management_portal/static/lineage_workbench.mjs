@@ -560,6 +560,9 @@ export default (async () => {
         }),
         apply: ({ revision, target }) => {
           if (revision !== assistantRevision) return;
+          const previous = state.personalAssistant;
+          if (previous && target && ["resident_id", "lineage_id", "family_id", "title"]
+            .every(key => previous[key] === target[key])) return;
           state.personalAssistant = target;
           renderAgentList({ includeFavorites: true });
         },
@@ -1311,12 +1314,14 @@ export default (async () => {
         const assistant = state.personalAssistant;
         const changed = detail.changed || {};
         const scopes = detail.resident_changes?.[assistant?.resident_id];
-        // Conversation updates are delivered to Chat. The running indicator
-        // follows active agents independently of the shortcut's title and access.
-        const conversationOnly = Array.isArray(scopes) && scopes.length > 0
-          && scopes.every(scope => scope === "conversation");
-        if (detail.snapshot_required || changed.lineage?.includes(assistant?.lineage_id)
-          || (!conversationOnly && changed.resident?.includes(assistant?.resident_id))) {
+        // The shortcut only depends on the binding, title and access. Unknown
+        // or mixed notifications must still revalidate those fields.
+        const activityOnly = Array.isArray(scopes) && scopes.length > 0
+          && scopes.every(scope => ["conversation", "runtime", "projection", "runtime_settings", "session_restart"].includes(scope));
+        const lineageChanged = assistant && changed.lineage?.includes(assistant.lineage_id)
+          && !detail.runtime_only_lineages?.includes(assistant.lineage_id);
+        if (detail.snapshot_required || lineageChanged
+          || (!activityOnly && changed.resident?.includes(assistant?.resident_id))) {
           refreshPersonalAssistantShortcut();
         }
       });

@@ -122,6 +122,8 @@ export default (() => {
     }
     function applyRunningLineages(activity) {
       const running = window.PortalResidentService.runningLineageIds(activity);
+      const previous = state.runningLineageIds;
+      if (previous && previous.size === running.size && [...running].every(id => previous.has(id))) return;
       state.runningLineageIds = running;
       // The “运行中” range lists only running Lineages, so it is rebuilt.
       if (state.projectDisplayFilter === "running") {
@@ -141,6 +143,7 @@ export default (() => {
       if (runningRefresh || !window.PortalRefreshCoordinator?.create || !window.PortalResidentService?.activeAgents) return;
       runningRefresh = window.PortalRefreshCoordinator.create({
         key: () => `lineage-running:${window.PortalIdentity?.username?.() || "anonymous"}`,
+        keepInvalidationDeadline: true,
         interval: 300000,
         pauseWhenHidden: true,
         fetch: () => window.PortalResidentService.activeAgents(),

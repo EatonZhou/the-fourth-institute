@@ -1,0 +1,95 @@
+.previewBox.sheetPreview {
+  --sheet-bg: var(--panel, #fff);
+  --sheet-line: var(--border, #d9e0eb);
+  --sheet-accent: var(--accent, #345ed5);
+  --sheet-stripe: color-mix(in srgb, var(--sheet-accent) 3%, var(--sheet-bg));
+  --sheet-head: color-mix(in srgb, var(--sheet-accent) 8%, var(--sheet-bg));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  white-space: normal;
+  font: 13px/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--sheet-bg);
+  color: var(--text, inherit);
+}
+.portalPreviewLargeView .sheetPreview { height: calc(100dvh - 112px); }
+.sheetPreview [hidden] { display: none; }
+.sheetBar, .sheetFoot, .sheetValue {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-block-end: 1px solid var(--sheet-line);
+}
+.sheetBar { flex-wrap: wrap; }
+.sheetDimensions { font-weight: 600; }
+.sheetBar label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.sheetBar input[type=checkbox] { margin: 0; accent-color: var(--sheet-accent); }
+.sheetBar input.sheetSearch {
+  width: min(200px, 100%);
+  min-width: 0;
+  margin-inline-start: auto;
+  padding: 5px 10px;
+  font: inherit;
+  color: inherit;
+  border-radius: 6px;
+  border: 1px solid var(--sheet-line);
+  background: var(--sheet-stripe);
+}
+.sheetGrid { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.sheetGrid table { table-layout: fixed; border-collapse: separate; border-spacing: 0; width: 100%; font: inherit; color: inherit; }
+.sheetGrid :is(th,td) {
+  height: 32px;
+  padding: 5px 8px;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 0;
+  border-right: 1px solid var(--sheet-line);
+  border-bottom: 1px solid var(--sheet-line);
+  text-align: left;
+  background: var(--sheet-bg);
+}
+.sheetGrid td { cursor: text; user-select: text; }
+.sheetGrid td.sheetNumber { text-align: right; }
+.sheetGrid tbody tr:nth-child(even) td { background: var(--sheet-stripe); }
+.sheetGrid tbody tr:hover td { background: var(--sheet-head); }
+.sheetGrid td.isSelected { box-shadow: inset 0 0 0 2px var(--sheet-accent); }
+.sheetGrid th { position: sticky; z-index: 1; font-weight: 600; background: var(--sheet-head); }
+.sheetGrid th:first-child { left: 0; min-width: 42px; text-align: right; font-size: 12px; color: var(--muted); }
+.sheetGrid thead th { top: 0; z-index: 2; padding-block: 0; }
+.sheetGrid thead th:first-child { z-index: 3; }
+.sheetPreview button {
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.sheetPreview button:disabled { cursor: default; opacity: .38; }
+.sheetPreview button:enabled:hover { background: var(--sheet-head); color: var(--sheet-accent); }
+.sheetGrid th button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 8px 10px 8px 0; white-space: nowrap; }
+.sheetGrid th button::after { position: absolute; right: 5px; content: "↕"; opacity: .4; }
+.sheetGrid th[aria-sort] button::after { color: var(--sheet-accent); opacity: 1; }
+.sheetGrid th[aria-sort=ascending] button::after { content: "↑"; }
+.sheetGrid th[aria-sort=descending] button::after { content: "↓"; }
+.sheetFoot, .sheetValue { border-bottom: 0; border-top: 1px solid var(--sheet-line); gap: 6px; }
+.sheetFoot { padding: 4px 9px; }
+.sheetRange { white-space: nowrap; font-size: 12px; color: var(--muted); }
+.sheetFoot > button { font-size: 20px; line-height: 1; min-width: 26px; }
+.sheetTabs { position: relative; display: flex; flex: 1; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+.sheetTabs button { flex: none; max-width: 190px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sheetTabs [aria-pressed=true] { background: var(--sheet-head); color: var(--sheet-accent); font-weight: 600; }
+.sheetValue { align-items: baseline; max-height: 25%; overflow: auto; }
+.sheetValue b { color: var(--sheet-accent); padding-right: 8px; }
+.sheetValue span { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.sheetNotice, .sheetLimit { margin: 0; padding: 8px 12px; color: var(--muted); }

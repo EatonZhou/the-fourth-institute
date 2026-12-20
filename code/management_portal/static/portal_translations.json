@@ -1,4 +1,36 @@
 {
+  "行数 × 列数": {
+    "en": "Rows × columns",
+    "zh-CN": "行数 × 列数"
+  },
+  "筛选当前表": {
+    "en": "Filter this sheet",
+    "zh-CN": "筛选当前表"
+  },
+  "首行作表头": {
+    "en": "Use first row as header",
+    "zh-CN": "首行作表头"
+  },
+  "仅显示部分数据，下载原文件可查看完整表格。": {
+    "en": "Partial preview. Download the file to see all data.",
+    "zh-CN": "仅显示部分数据，下载原文件可查看完整表格。"
+  },
+  "空表格": {
+    "en": "Empty sheet",
+    "zh-CN": "空表格"
+  },
+  "没有匹配结果": {
+    "en": "No matching rows",
+    "zh-CN": "没有匹配结果"
+  },
+  "表格超过预览大小限制，请下载原文件。": {
+    "en": "This spreadsheet is too large to preview. Download the original file.",
+    "zh-CN": "表格超过预览大小限制，请下载原文件。"
+  },
+  "无法读取表格，请下载原文件查看。": {
+    "en": "Unable to read this spreadsheet. Download the original file to view it.",
+    "zh-CN": "无法读取表格，请下载原文件查看。"
+  },
   "当前没有可用的执行账号，请联系管理员检查账号配置和使用权限。": {
     "en": "No execution accounts are available. Ask an administrator to check the account settings and your access.",
     "zh-CN": "当前没有可用的执行账号，请联系管理员检查账号配置和使用权限。"
