@@ -46,7 +46,7 @@ def _legacy_actions():
     return builtin_documents()["default"]["mailbox_todo_actions"]
 
 
-def requests(instruction, arguments, caller, users, original, *, actions=None):
+def requests(instruction, arguments, caller, users, original, *, actions=None, scope="user"):
     creating = instruction == "RegisterResource" and arguments.get("resource_type") == "mailbox_todo"
     searching = instruction == "SearchResources" and arguments.get("resource_type") == "mailbox_todo"
     identifier = resource_id(instruction, arguments)
@@ -69,11 +69,16 @@ def requests(instruction, arguments, caller, users, original, *, actions=None):
             raise PermissionError("只能管理本人待办")
         raise RecordNotFound(identifier or user)
     role = (actions if actions is not None else _legacy_actions())[instruction]
-    result = [Request(role, user, Slot(element=role, a=role), display_resource=identifier or user)]
+    # Account administration and personal resources can be separate R subtrees.
+    # Old schemes still use the account, including their existing grants.
+    from .fact_projection import personal_space
+    target = personal_space(user) if scope == "personal_space" else user
+    result = [Request(role, target, Slot(element=role, a=role), display_resource=identifier or user)]
     # The positive policy comes from the private domain; a deny on the original
     # instruction, shared scope, saved User or item remains authoritative.
     result.extend(replace(request, deny_only=True) for request in original)
     for request in original:
-        result.append(Request(request.action, user, request.slot, deny_only=True,
-                              display_resource=identifier or user))
+        for resource in dict.fromkeys((target, user)):
+            result.append(Request(request.action, resource, request.slot, deny_only=True,
+                                  display_resource=identifier or user))
     return list(dict.fromkeys(result))

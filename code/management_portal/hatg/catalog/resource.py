@@ -24,7 +24,7 @@ DECLARATIONS = (
     _d("SearchResources", FIXED, "按关键词、类型、项目和状态查找调用者可以看到的资源。", (
         P("q", description="关键词"),
         P("resource_type", description="资源类型"),
-        P("user_id", description="mailbox_todo 搜索必填的所属 User；其他资源类型不得提供。User只查本人，Resident须获目标User的admin授权"),
+        P("user_id", description="mailbox_todo 搜索必填的所属 User；其他资源类型不得提供。User只查本人，Resident按当前方案对目标用户待办的授权判定"),
         P("project_id", description="所属项目 ID"),
         P("status", description="资源状态"),
         P("limit", "integer", "每页最多返回的条数，默认 50", minimum=1, maximum=500),

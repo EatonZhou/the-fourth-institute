@@ -76,8 +76,27 @@ class Management:
                 return {"principal_id": principal, "scheme_id": scheme.scheme_id, "allowed": True, "requests": [],
                         "portal_admin": True}
             try:
-                items = [(request.action, request.resource)
-                         for request in self.permissions._requests(scheme, instruction, call, caller=principal)]
+                from . import resource_scopes
+                if resource_scopes.applies(instruction, call):
+                    users = resource_scopes.targets(instruction, [call])
+                    guards = set()
+
+                    def scoped(current):
+                        original = self.permissions._requests(current, instruction, call, caller=principal)
+                        checks = resource_scopes.requests(
+                            instruction, call, principal, users, original,
+                            actions=current.source.get("mailbox_todo_actions"),
+                            scope=current.source.get("mailbox_todo_scope", "user"))
+                        guards.clear()
+                        guards.update(i for i, req in enumerate(checks) if req.deny_only)
+                        return [(req.action, req.resource) for req in checks]
+
+                    scheme, items, decisions = self.permissions._decide_built(
+                        principal, scoped, deny_only=lambda: frozenset(guards))
+                else:
+                    items = [(request.action, request.resource)
+                             for request in self.permissions._requests(scheme, instruction, call, caller=principal)]
+                    scheme, decisions = self.permissions._decide(principal, items)
             except Unresolved as exc:
                 raise ValueError(str(exc)) from exc
             except RecordNotFound as exc:
@@ -87,7 +106,7 @@ class Management:
             if a not in scheme.trees["A"].nodes:
                 raise ValueError(f"{a} 不是 A 树的节点")
             items = [(a, _text(arguments, "resource_id", required=True))]
-        scheme, decisions = self.permissions._decide(principal, items)
+            scheme, decisions = self.permissions._decide(principal, items)
         results = []
         for (action, resource), decision in zip(items, decisions):
             item = {"action": action, "resource": resource, "allowed": decision.allowed, "reason": decision.reason}

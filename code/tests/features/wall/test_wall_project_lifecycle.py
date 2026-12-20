@@ -240,6 +240,9 @@ def test_orphan_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
 
     _setup(monkeypatch, tmp_path, permissions)
     permissions.administrator('admin')
+    # The retry endpoint checks CancelTestRun in PAR, not the scheduler name.
+    permissions.users('wrong', 'scheduler', category='intern')
+    permissions.deny('wrong', '@portal', a='CancelTestRun')
     monkeypatch.setattr(tau_fixtures, 'TAU_ACTOR', 'alice')
     monkeypatch.setattr(paths, 'state_root', lambda: tmp_path)
     monkeypatch.setattr(tau_residents, 'TAU_ACTOR', 'alice')
@@ -268,6 +271,7 @@ def test_orphan_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     scope = lifecycle.open(str(case), actor='alice', run_id=run, case_id=case_id)
     with lifecycle_scope(scope, actor='alice'):
         record_allocation(key)
+    lifecycle.request_close(scope)
     with project_registry.mutate() as registry:
         registry['projects'] = [p for p in registry['projects'] if p['id'] != 'Example']
     monkeypatch.setattr(tau_fixtures, '_release_resource',

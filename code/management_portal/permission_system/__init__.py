@@ -142,6 +142,8 @@ def authorize_instruction(declaration: Any, arguments: Mapping[str, Any], contex
             raise PermissionError("仅 Portal 管理员可切换权限系统")
         return None
     if _open_for(context.caller):
+        if not administrators.when_disabled(context.caller, declaration.name):
+            raise PermissionError("权限系统关闭时，平台管理操作仅限 Portal 管理员")
         return None
     if administrators.passes(context.caller, declaration.name, arguments):
         return None
@@ -170,6 +172,10 @@ def authorize_reads(declaration: Any, arguments: list[Mapping[str, Any]], contex
                 results[index] = decision
         return results
     if _open_for(context.caller):
+        if not administrators.when_disabled(context.caller, declaration.name):
+            from management_portal.hatg.contracts import InstructionError
+            return [InstructionError("instruction.forbidden", "平台管理操作仅限 Portal 管理员")
+                    for _ in arguments]
         return [None] * len(arguments)
     return active(read_only=declaration.name in PREVIEW_INSTRUCTIONS).authorize_reads(declaration, arguments, context)
 
@@ -177,7 +183,7 @@ def authorize_reads(declaration: Any, arguments: list[Mapping[str, Any]], contex
 def readable_ids(instruction: str, parameter: str, identifiers: Iterable[str], *, actor: str, entry: str = "web") -> set[str]:
     """The identifiers whose exact read ``instruction`` would allow ``actor``."""
     if _open_for(actor):
-        return set(identifiers)
+        return set(identifiers) if administrators.when_disabled(actor, instruction) else set()
     return active().readable_ids(instruction, parameter, identifiers, actor=actor, entry=entry)
 
 
@@ -203,7 +209,7 @@ def allows(actor: str, instruction: str, arguments: Mapping[str, Any] | None = N
     if instruction == "SetPermissionSystemEnabled":
         return administrators.is_administrator(actor)
     if _open_for(actor):
-        return True
+        return administrators.when_disabled(actor, instruction)
     if administrators.passes(actor, instruction, arguments):
         return True
     return active(read_only=instruction in PREVIEW_INSTRUCTIONS).allows(actor, instruction, dict(arguments or {}))
@@ -227,7 +233,9 @@ def allows_elements(actor: str, requirements: Iterable[tuple[str, str]]) -> bool
     items = list(requirements)
     if not items or any(not action or action.startswith("@") or not resource for action, resource in items):
         return False
-    return _open_for(actor) or active().allows_elements(actor, items)
+    if _open_for(actor):
+        return all(administrators.when_disabled(actor, action) for action, _ in items)
+    return active().allows_elements(actor, items)
 
 
 def allows_calls(actor, instruction, arguments):
@@ -237,7 +245,7 @@ def allows_calls(actor, instruction, arguments):
     if instruction == "SetPermissionSystemEnabled":
         return [administrators.is_administrator(actor)] * len(arguments)
     if _open_for(actor):
-        return [True] * len(arguments)
+        return [administrators.when_disabled(actor, instruction)] * len(arguments)
     decisions = active().allows_calls(actor, instruction, arguments)
     if instruction in administrators.REQUIREMENTS:
         return [allowed or administrators.passes(actor, instruction, args)
@@ -250,7 +258,7 @@ def element_decisions(actor, pairs):
     if not pairs:
         return []
     if _open_for(actor):
-        return [True] * len(pairs)
+        return [administrators.when_disabled(actor, action) for action, _ in pairs]
     return active().element_decisions(actor, pairs)
 
 
@@ -271,8 +279,9 @@ def permitted(
     only the first answer stop iterating early.
     """
     if _open_for(actor):
+        allowed = administrators.when_disabled(actor, instruction)
         for resource_id in resource_ids:
-            yield resource_id, True
+            yield resource_id, allowed
         return
     yield from active().permitted(actor, instruction, parameter, list(resource_ids), batch=batch)
 
@@ -494,7 +503,7 @@ def manage(instruction: str, arguments: Mapping[str, Any], *, actor: str, collec
                            expected_version=expected_version, derive_arguments=derive_arguments)
 
 
-OFF_PROMPT_RULE = "权限系统当前关闭：调用不按权限方案检查；个人 AMA 归所有者等领域规则照常生效。"
+OFF_PROMPT_RULE = "权限系统当前关闭：业务操作不按权限方案检查，平台管理操作仅限 Portal 管理员；个人 AMA 归所有者等领域规则照常生效。"
 
 
 def prompt_rule() -> str:

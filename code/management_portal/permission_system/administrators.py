@@ -24,6 +24,33 @@ from typing import Any
 
 ADMINISTRATOR = "portal_admin"
 
+# When PAR is disabled there is no trusted scheme from which to infer a
+# platform operator. Keep governance available even with a broken scheme.
+# Ordinary business operations, including self-service, stay open.
+PLATFORM_OPERATIONS = frozenset("""
+SetPermissionSystemEnabled CreateUser DeleteUser UpdateUserStatus UpdateUserCategory ResetUserPassword
+RevokeUserSessions ListUserInvitations CreateUserInvitation RevokeUserInvitation
+CreatePermissionScheme UpdatePermissionScheme DeletePermissionScheme ActivatePermissionScheme
+GetPermissionSchemeCreatePreview GetPermissionSchemeUpdatePreview GetPermissionSchemeActivationPreview
+CreatePermissionEntry UpdatePermissionEntry DeletePermissionEntry
+ListPortalInstances GetPortalInstanceOperation SubmitPortalInstanceAction RestartPortal
+GetExecutionSettings UpdateExecutionSettings GetPortalNetworkSettings UpdatePortalNetworkProxy
+GetPortalFeatureSwitch SetPortalFeatureSwitch SetResourceTypeEnabled GetPortalWallScheduling
+GetPortalDataDirectories MeasurePortalDataDirectory SubmitPortalDataAreaMove
+GetPortalAccessControl SetResidentPaperArchiveCollaboration
+GetTelepusStatus SetTelepusEnabled BindTelepusContact UnbindTelepusContact
+BrowseProviderAccountDirectories DiscoverProviderAccountDirectories CreateTerminal
+""".split())
+
+
+def when_disabled(actor: Any, instruction: str) -> bool:
+    if instruction not in PLATFORM_OPERATIONS:
+        return True
+    from management_common.principal.principal_core import actor_principal
+    principal = actor_principal(actor)
+    return (principal.kind == "service" and principal.id == "portal") or is_administrator(actor)
+
+
 REQUIREMENTS = {
     "SetPermissionSystemEnabled": "仅 Portal 管理员可切换权限系统",
     "ListPermissionSchemes": "Portal 管理员永远可以读取方案列表，不问方案",

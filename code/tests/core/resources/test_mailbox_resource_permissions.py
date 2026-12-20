@@ -206,3 +206,32 @@ def test_user_todo_scope_even_without_par_filter(scoped, permissions, monkeypatc
     with pytest.raises(PermissionError):
         todos.authorize("CASE-B", "CASE-A")
     assert todos.authorize(R, "CASE-A") == "CASE-A"
+
+
+def test_personal_todo_authorization_is_separate_from_account_admin(scoped, permissions, monkeypatch):
+    _, call = scoped
+    from dataclasses import replace
+    impl = permissions.implementation
+    load = impl._load
+
+    def personal_scheme(*args, **kwargs):
+        current, engine, instance = load(*args, **kwargs)
+        return replace(current, source={**current.source, "mailbox_todo_scope": "personal_space"}), engine, instance
+
+    monkeypatch.setattr(impl, "_load", personal_scheme)
+    item = todos.create("CASE-A", "private", user_id="CASE-A")
+    args = {"address": item["resource_id"]}
+    permissions.grant(R, "CASE-A", "@admin")
+    def check():
+        return permission_system.manage("CheckInstructionPermission", {
+            "principal_id": R, "instruction": "ReadResource", "arguments": args,
+        }, actor="CASE-A")["allowed"]
+
+    assert not check()
+    assert not permission_system.allows(R, "ReadResource", args)
+    assert call(R, "ReadResource", args).status == "failed"
+    permissions.grant(R, "personal_space:CASE-A", "@admin")
+    assert check()
+    assert permission_system.allows(R, "ReadResource", args)
+    assert call(R, "ReadResource", args).status == "committed"
+    assert not permission_system.allows("CASE-B", "ReadResource", args)

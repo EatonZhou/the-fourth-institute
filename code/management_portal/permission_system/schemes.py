@@ -156,10 +156,11 @@ def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[s
     saved = context.store.scoped(scheme_id).instance()
     # One answer per button: each asks the instruction it calls.
     allows = {name: context.may(actor, name, {"scheme_id": scheme_id}) for name in EDITOR_INSTRUCTIONS}
-    allows.update(dict.fromkeys(ENTRY_INSTRUCTIONS, True))
-    from . import enforcement_enabled
+    from . import administrators, enforcement_enabled
+    enabled = enforcement_enabled()
+    allows.update(dict.fromkeys(ENTRY_INSTRUCTIONS, enabled or administrators.when_disabled(actor, "CreatePermissionEntry")))
 
-    return {"enabled": enforcement_enabled(),
+    return {"enabled": enabled,
             "scheme": {**compiled.summary(), "version": found["version"], "builtin": found["builtin"]},
             "instance": saved or {},
             "needs_regenerate": saved is None or saved["rules_digest"] != compiled.rules_digest,

@@ -193,7 +193,8 @@ class PARPermissions:
                 try:
                     original = make_requests(args)
                     per_call.append(resource_scopes.requests(declaration.name, args, context.caller, users, original,
-                                                             actions=scheme.source.get("mailbox_todo_actions")))
+                                                             actions=scheme.source.get("mailbox_todo_actions"),
+                                                             scope=scheme.source.get("mailbox_todo_scope", "user")))
                 except Unresolved as exc:
                     errors[index] = InstructionError("instruction.invalid_arguments", str(exc))
                     per_call.append([])
@@ -642,10 +643,12 @@ class PARPermissions:
         temporary.expire(self.store)
 
     def _may(self, actor: str, instruction: str, arguments: Mapping[str, Any] | None = None) -> bool:
-        """Editor and entry buttons: open to every signed-in caller while the switch is off."""
-        from . import _open_for
+        """Use the same platform identity checks for buttons and operations."""
+        from . import _open_for, administrators
 
-        return _open_for(actor) or self.passes(actor, instruction, arguments)
+        if _open_for(actor):
+            return administrators.when_disabled(actor, instruction)
+        return self.passes(actor, instruction, arguments)
 
     def passes(self, actor: str, instruction: str, arguments: Mapping[str, Any] | None = None) -> bool:
         """Whether ``actor`` passes ``instruction`` called with ``arguments`` under the active scheme."""

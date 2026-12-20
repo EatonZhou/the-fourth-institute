@@ -406,6 +406,9 @@ def _set_user_category(inv: Invocation, username: str, category: Any) -> bool:
         # A same-value request still answers to the version the caller expects.
         _access().require_revision(_user_token(inv))
         return False
+    if not permission_system.allows(inv.caller, "UpdateUserCategory",
+                                    {"user_id": username, "category": category}):
+        raise InstructionError("instruction.forbidden", "没有修改用户类别的权限")
     with _administrator_change(inv.caller, username, expected_revision=_user_token(inv), category=category):
         changed = permission_system.set_user_category(username, category, actor=inv.caller)
     if changed:

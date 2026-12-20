@@ -208,11 +208,11 @@ def _unregister(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     with project_lifecycle_lock(parent):
         if orphan is None:
             if not _parent_registered(parent):
-                raise PermissionError("父 Project 已不存在；共享域管理员可指定原 orphaned_project_id 清理此登记")
+                raise PermissionError("父 Project 已不存在；平台运维管理员可指定原 orphaned_project_id 清理此登记")
             _require_project_change(actor, parent)
         else:
             from management_portal import permission_system
-            if not permission_system.allows_roles(actor, [("@admin", "@shared")]):
+            if not permission_system.allows_roles(actor, [("@admin", "@operations")]):
                 raise PermissionError("清理父项目已不存在的 WALL 登记需要 Portal 管理权限")
         return _release_registration(record, actor, orphan=orphan is not None)
 

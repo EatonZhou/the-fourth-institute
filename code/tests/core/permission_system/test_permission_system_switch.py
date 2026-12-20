@@ -28,7 +28,14 @@ def test_admin_can_toggle_enforcement_for_signed_in_callers(monkeypatch):
     with pytest.raises(PermissionError):
         permission_system.set_enforcement("restricted", False)
     assert permission_system.set_enforcement("admin", False) == {"enabled": False}
-    assert permission_system.allows("restricted", "UpdateExecutionSettings")
+    assert not permission_system.allows("restricted", "UpdateExecutionSettings")
+    assert permission_system.allows("admin", "UpdateExecutionSettings")
+    assert permission_system.allows("restricted", "CreateProject")
+    with pytest.raises(PermissionError):
+        permission_system.authorize_instruction(catalog["CreateUser"], {},
+                                               InstructionContext(caller="restricted", entry="web"))
+    assert permission_system.authorize_reads(catalog["ListPortalInstances"], [{}],
+        InstructionContext(caller="restricted", entry="web"))[0].code == "instruction.forbidden"
     assert not permission_system.allows("restricted", "SetPermissionSystemEnabled")
     with pytest.raises(PermissionError):
         permission_system.set_enforcement("restricted", True)
@@ -57,12 +64,8 @@ def test_the_system_tells_which_editor_instructions_the_caller_passes(monkeypatc
         permission_system.forget_implementation()
 
 
-def test_switching_off_opens_every_decision_path_for_signed_in_callers(monkeypatch):
-    """关闭权限系统后，已登录主体在每条判定路径上都通过，按钮判定与之一致，开关只由 Portal 管理员切换
-
-    批量调用判定、A 元素判定、编辑器与表项按钮的 allows 都放行；GetPermissionSystem 报告开关状态；
-    每轮注入的权限说明随开关改变。重新开启后恢复按方案判定。
-    """
+def test_switching_off_keeps_platform_management_for_administrators(monkeypatch):
+    """关闭 PAR 时，业务操作放行，管理类指令和按钮仍按管理员身份判定。"""
     from tests.support.permission_test_support import Fact
 
     permissions = enable(monkeypatch)
@@ -80,11 +83,13 @@ def test_switching_off_opens_every_decision_path_for_signed_in_callers(monkeypat
         assert calls() == [False, False]
 
         assert permission_system.set_enforcement("admin", False) == {"enabled": False}
-        assert system("alice")["enabled"] is False and all(system("alice")["allows"].values())
-        assert entries()["allows"] == {"CreatePermissionEntry": True, "DeletePermissionEntry": True}
-        assert all(row["allows"]["DeletePermissionEntry"] for row in entries()["entries"])
-        assert calls() == [True, True]
-        assert permission_system.element_decisions("alice", [("UpdateExecutionSettings", "@portal")]) == [True]
+        assert system("alice")["enabled"] is False and not system("alice")["allows"]["ActivatePermissionScheme"]
+        assert all(system("admin")["allows"].values())
+        assert entries()["allows"] == {"CreatePermissionEntry": False, "DeletePermissionEntry": False}
+        assert not any(row["allows"]["DeletePermissionEntry"] for row in entries()["entries"])
+        assert calls() == [False, False]
+        assert permission_system.allows_calls("alice", "UpdateProject", [{}, {}]) == [True, True]
+        assert permission_system.element_decisions("alice", [("UpdateExecutionSettings", "@portal")]) == [False]
         assert permission_system.allows_calls("alice", "SetPermissionSystemEnabled", [{"enabled": True}]) == [False]
         assert permission_system.prompt_rule() == permission_system.OFF_PROMPT_RULE != on_rule
 

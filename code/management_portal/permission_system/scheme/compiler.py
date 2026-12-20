@@ -74,7 +74,7 @@ from . import vocabulary
 SCHEMA = "tfi.permission-scheme"
 _NODE_ID = re.compile(r"@[a-z][a-z0-9_]*")
 _SCHEME_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
-FIELDS = frozenset({"schema", "scheme_id", "title", "description", "trees", "entries", "instructions", "new_project_admins", "mailbox_todo_actions"})
+FIELDS = frozenset({"schema", "scheme_id", "title", "description", "trees", "entries", "instructions", "new_project_admins", "mailbox_todo_actions", "mailbox_todo_scope"})
 
 
 class SchemeError(ValueError):
@@ -527,6 +527,8 @@ def compile_scheme(source: Mapping[str, Any], *,
     if patterns["A"]:
         errors.add("trees.A", "A 树只有分类节点；指令通过 instructions 挂到分类节点下")
     user_categories = _user_categories(trees_value["P"].get("nodes") or [], trees["P"], errors)
+    if source.get("mailbox_todo_scope", "user") not in ("user", vocabulary.PERSONAL_SPACE):
+        errors.add("mailbox_todo_scope", "待办的授权目标必须为 user 或 personal_space")
     if "mailbox_todo_actions" in source:
         policy = source["mailbox_todo_actions"]
         if (not isinstance(policy, Mapping) or set(policy) != vocabulary.TODO_OPERATIONS or
