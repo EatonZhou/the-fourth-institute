@@ -417,6 +417,37 @@ class PARPermissions:
     def sync_resource(self, record: Mapping[str, Any], *, resource_type: str, connection=None) -> bool:
         return self.current()[2].sync([fact_from_record(record, resource_type)], connection=connection)
 
+    def register_project_permissions(self, record: Mapping[str, Any], users: list[str] | None, *, connection: Any) -> None:
+        """Snapshot initial user grants in the same transaction as project creation."""
+        scheme, _, instance = self.current()
+        fact = fact_from_record(record, "project")
+        instance.sync([fact], connection=connection)
+        if not scheme.source.get("new_project_admins"):
+            if users is not None:
+                raise ValueError("当前方案未开启项目初始授权")
+            return
+        store = instance.store
+        if users is None:
+            selected = set()
+            cursor = ""
+            while True:
+                page = store.children("P", scheme.user_categories["portal_admin"], after=cursor, connection=connection)
+                if not page:
+                    break
+                selected.update(row["id"] for row in page if row["kind"] == "user")
+                cursor = page[-1]["id"]
+            # Include the creating User, never a Resident of a different project.
+            paths = store.paths("P", fact.creators, connection)
+            selected.update(u for u, path in paths.items() if path[-2] in scheme.user_categories.values())
+        else:
+            if not isinstance(users, list) or any(not isinstance(u, str) or not u.strip() for u in users):
+                raise ValueError("project_users 必须是用户名数组")
+            selected = set(users)
+            paths = store.paths("P", selected, connection)
+            if selected != {u for u, path in paths.items() if path[-2] in scheme.user_categories.values()}:
+                raise ValueError("project_users 包含无效用户")
+        store.add_contents(connection, [("permit", user, "@admin", fact.id) for user in sorted(selected)])
+
     def unregister_resources(self, resource_ids: Iterable[str], *, connection=None) -> list[str]:
         from .requests import resource_type
 

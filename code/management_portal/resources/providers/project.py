@@ -305,7 +305,8 @@ def create_project(
         # The Project and its place in the permission trees commit together (decision_b820faf42218 §5.7).
         saved = next(item for item in document["projects"] if item.get("id") == project_id)
         with creation.registration(connection):
-            permission_system.sync_resource({**saved, "resource_id": project_id}, resource_type="project", connection=connection)
+            permission_system.register_project_permissions(
+                {**saved, "resource_id": project_id}, payload.get("project_users"), connection=connection)
             from management_portal.resources.workspace_seed import register_owned_workspace
             register_owned_workspace(project_id, PROJECTS_ROOT / project_id / "workspace", creation, connection)
 

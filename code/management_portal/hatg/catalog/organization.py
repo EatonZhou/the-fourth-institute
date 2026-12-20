@@ -24,6 +24,7 @@ DECLARATIONS = (
         P("status", description="项目状态，默认 active；配置了状态词表时须是其中之一"),
         P("ddl", description="截止日期"),
         P("tags", "array", "项目标签，重复项去除", items={"type": "string"}),
+        P("project_users", "array", "启用项目初始授权的方案下，指定完整初始用户名单，替代默认管理员与创建用户。", items={"type": "string"}),
         P("language", description="新项目种子文档的语言，默认 zh-CN；仅用于初始化，不改写既有正文", enum=("zh-CN", "en")),
     ), (PROJECT,), mutates=True, owner="resource"),
     _d("ListProjects", FIXED, "列出调用者能看到的全部 Project：登记信息，以及团队规模、正在运行的 Resident 数和最近一次变化的时间。", (), (

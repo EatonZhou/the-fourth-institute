@@ -202,7 +202,7 @@ def test_entries_are_listed_by_node_and_scope(off):
     """
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
     call("CreatePermissionEntry", scheme_id="team", p="carol", a="@contributor", r=LINEAGE)
-    assert contents("team", r=LINEAGE) == {("permit", "carol", "@contributor", LINEAGE)}
+    assert contents("team", r=LINEAGE) == {("permit", "carol", "@contributor", LINEAGE), ("permit", LINEAGE, "@admin", LINEAGE)}
     above = contents("team", r=LINEAGE, r_scope="ancestors")
     assert {("permit", "@members", "@admin", "@projects"), ("permit", "carol", "@contributor", LINEAGE),
             ("permit", PROJECT, "@admin", PROJECT)} <= above
@@ -856,3 +856,27 @@ def test_a_split_or_joined_instruction_names_its_elements_in_the_error(caplog):
         InstructionDeclaration(name="Twice", category="permission", owner="resource", description="",
                                decides=(Fixed("fixed"), On("fixed")))
 
+
+
+def test_new_project_admin_snapshot_and_explicit_members(off):
+    document = rules(new_project_admins=True)
+    document["entries"] = [e for e in document["entries"] if e["id"] != "project_creator"]
+    def people():
+        return [user_fact("alice", category="portal_admin"), user_fact("carol")]
+    call("CreatePermissionScheme", scheme_id="team", rules=document, objects=people)
+    call("ActivatePermissionScheme", scheme_id="team", objects=people)
+    def create(name, users=None):
+        with off.current()[2].store.transaction() as connection:
+            permission_system.register_project_permissions(
+                {"resource_id": name, "created_by": "carol"}, users, connection=connection)
+    create("ordinary")
+    create("private", ["carol"])
+    off.sync_user("carol", category="portal_admin")
+    off.sync_user("later", category="portal_admin")
+    create("new")
+    with pytest.raises(ValueError, match="project_users"):
+        create("invalid", ["missing"])
+    actual = contents("team")
+    for project, expected in [("ordinary", {"alice", "carol"}), ("private", {"carol"}),
+                              ("new", {"alice", "carol", "later"}), ("invalid", set())]:
+        assert {p for effect, p, a, r in actual if r == project and p != project} == expected

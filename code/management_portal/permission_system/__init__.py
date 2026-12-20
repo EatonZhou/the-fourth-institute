@@ -340,6 +340,11 @@ def sync_resource(record: Mapping[str, Any], *, resource_type: str, connection: 
     return active().sync_resource(record, resource_type=resource_type, connection=connection)
 
 
+def register_project_permissions(record: Mapping[str, Any], users: list[str] | None, *, connection: Any) -> None:
+    """Snapshot initial user grants in the same transaction as project creation."""
+    active().register_project_permissions(record, users, connection=connection)
+
+
 def on_behalf_of(actor: str) -> str:
     """The User whose input the running execution of Resident ``actor`` works on, or "".
 

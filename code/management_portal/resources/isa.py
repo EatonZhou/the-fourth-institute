@@ -945,7 +945,7 @@ def create_project(inv: Invocation) -> dict[str, Any]:
         "id": inv.argument("project_id"),
         "project_type": inv.argument("project_type"),
     }
-    for name in ("description", "status", "ddl", "tags", "language"):
+    for name in ("description", "status", "ddl", "tags", "language", "project_users"):
         if inv.argument(name) is not None:
             fields[name] = inv.argument(name)
     record = _register_resource("project", fields, inv.caller,

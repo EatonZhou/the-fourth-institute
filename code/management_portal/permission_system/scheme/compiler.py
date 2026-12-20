@@ -74,7 +74,7 @@ from . import vocabulary
 SCHEMA = "tfi.permission-scheme"
 _NODE_ID = re.compile(r"@[a-z][a-z0-9_]*")
 _SCHEME_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
-FIELDS = frozenset({"schema", "scheme_id", "title", "description", "trees", "entries", "instructions"})
+FIELDS = frozenset({"schema", "scheme_id", "title", "description", "trees", "entries", "instructions", "new_project_admins"})
 
 
 class SchemeError(ValueError):
@@ -523,6 +523,13 @@ def compile_scheme(source: Mapping[str, Any], *,
     if patterns["A"]:
         errors.add("trees.A", "A 树只有分类节点；指令通过 instructions 挂到分类节点下")
     user_categories = _user_categories(trees_value["P"].get("nodes") or [], trees["P"], errors)
+    # Creation defaults never regenerate historical entries.
+    if not isinstance(source.get("new_project_admins", False), bool):
+        errors.add("new_project_admins", "必须是布尔值")
+    if source.get("new_project_admins") and ("portal_admin" not in user_categories or
+                                             "@admin" not in trees["A"].nodes or
+                                             "project" not in patterns["R"]):
+        errors.add("new_project_admins", "需要管理员分类、@admin 和项目资源")
     mapped = _instructions(source.get("instructions") or {}, trees["A"].nodes, trees["R"].nodes,
                            declared_decisions() if instructions is None else instructions,
                            (trees["A"].default_parent, trees["R"].default_parent), errors, before=before)
