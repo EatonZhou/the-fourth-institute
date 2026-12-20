@@ -383,9 +383,13 @@ class Store:
             row = self.execute(connection, "SELECT version FROM {s}.state").fetchone()
         return int(row["version"]) if row is not None else 0
 
-    def entries_for(self, p_nodes: Sequence[str]) -> list[Entry]:
-        """The enabled rows on ``p_nodes``: what a decision for a principal on them reads."""
-        with self.read() as connection:
+    def entries_for(self, p_nodes: Sequence[str], *, recipient: str = "", connection=None) -> list[Entry]:
+        """Policy follows the effective path. Direct loans stay with their exact recipient."""
+        with self.read(connection) as connection:
+            if recipient and recipient not in p_nodes:
+                return self.entries(connection, where=(
+                    "NOT disabled AND (p_node = ANY(%s) OR (p_node = %s AND expires_at IS NOT NULL))"
+                ), parameters=(list(p_nodes), recipient))
             return self.entries(connection, where="p_node = ANY(%s) AND NOT disabled", parameters=(list(p_nodes),))
 
     def entries(self, connection, *, where: str = "TRUE", parameters: Sequence[Any] = (), limit: int | None = None,

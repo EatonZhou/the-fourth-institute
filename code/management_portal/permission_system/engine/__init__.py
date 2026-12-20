@@ -21,7 +21,7 @@ __all__ = ["Coverage", "DENY", "Decision", "Engine", "Entry", "Grants", "Node", 
 
 
 class Engine:
-    """``represents`` names the principal another one stands for ("" for none): its rows apply to both."""
+    """``represents`` names the principal another one stands for ("" for none): only the represented path supplies policy."""
 
     def __init__(self, trees: Mapping[str, Tree], store: Store, *,
                  clock: Callable[[], float] = time.time, cache_size: int = 4096,
@@ -50,14 +50,14 @@ class Engine:
         # A rolled-back revision can later be committed with different entries.
         # The transaction reads its own grants without publishing them to readers.
         if self.store.database._current_connection() is not None:
-            return Grants(self.store.entries_for(list(path)))
+            return Grants(self.store.entries_for(path, recipient=principal))
         cache = self._cache
         slot = hash(principal) % max(1, self._cache_size)
         key = (version, principal, path)
         cached = cache.get(slot)
         if cached is not None and cached[0] == key:
             return cached[1]
-        grants = Grants(self.store.entries_for(list(path)))
+        grants = Grants(self.store.entries_for(path, recipient=principal))
         if self._cache_size:
             cache[slot] = (key, grants)
         return grants
@@ -71,18 +71,20 @@ class Engine:
                snapshot: Snapshot | None = None) -> tuple[tuple[str, ...], Grants, dict[str, tuple[str, ...]]]:
         """The principal's path and Grants, plus the current paths of ``resources``, from one read.
 
-        ``snapshot`` is that read when the caller already made it.  A
-        principal standing for another (``represents``) also holds the rows
-        on that one's path, read in a second statement only when its own path
-        does not pass through it.
+        A representative uses the represented principal's policy path exclusively.
+        The original caller remains the recipient of its own temporary credentials.
         """
         resources = list(dict.fromkeys(resources))
+        owner = self.represents(principal) if self.represents else ""
+        subject = owner or principal
         if snapshot is None:
-            snapshot = self.snapshot(principal, resources)
-        path = self.path("P", principal, snapshot.principal)
-        other = self.represents(principal) if self.represents is not None else ""
-        if other and other not in path:
-            path = tuple(dict.fromkeys((*path, *self.path("P", other, self.store.paths("P", [other]).get(other)))))
+            snapshot = self.snapshot(subject, resources)
+            stored = snapshot.principal
+        elif subject != principal:
+            stored = self.store.paths("P", [subject]).get(subject)
+        else:
+            stored = snapshot.principal
+        path = self.path("P", subject, stored)
         grants = self._grants(principal, path, snapshot.version)
         return path, grants, {item: self.path("R", item, snapshot.resources.get(item)) for item in resources}
 

@@ -49,7 +49,7 @@ class Management:
             result["user_category"] = categories().of(principal)
         owner = engine.represents(principal) if engine.represents is not None else ""
         if owner:
-            # A personal AMA's Resident holds its owner's rows too; ``path`` lists both.
+            # The caller stays identifiable even though path describes the owner.
             result["represents"] = owner
         return result
 

@@ -107,17 +107,9 @@ def authorize(
     grants: Grants | None = None
     resource_paths: dict[str, list[str]] = {}
     if to_check:
-        owner = readonly_owners_of([issuer]).get(issuer)
-        principals = [issuer, owner] if owner else [issuer]
-        stored_paths = store.paths("P", principals, connection)
-        path = {
-            node
-            for principal in principals
-            for node in (stored_paths.get(principal) or scheme.trees["P"].element_path(principal))
-        }
-        grants = Grants(
-            store.entries(connection, where="p_node=ANY(%s) AND NOT disabled", parameters=(list(path),)),
-        )
+        subject = readonly_owners_of([issuer]).get(issuer) or issuer
+        path = store.paths("P", [subject], connection).get(subject) or scheme.trees["P"].element_path(subject)
+        grants = Grants(store.entries_for(path, recipient=issuer, connection=connection))
         resource_paths = store.paths(
             "R",
             [resource for _a, resource in to_check if resource not in scheme.trees["R"].nodes],

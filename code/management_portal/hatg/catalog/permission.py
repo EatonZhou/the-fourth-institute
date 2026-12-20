@@ -215,7 +215,7 @@ DECLARATIONS = (
           "每条表项另带 allows：UpdatePermissionEntry、DeletePermissionEntry "
           "→ 调用者能否修改、删除这一条（按它的 r）")), any_of=("p", "r")),
     _d("CreatePermissionEntry", (On("r"),), "在一个方案（内置或自定义）的实例中写入一条表项 (p, a, r, permit/deny)。只校验三个节点存在；与已有表项内容相同时冲突。"
-       "deny 覆盖子树且优先于 permit。默认方案下对项目设置 @residents / @actions 的 deny 会禁止项目自己的所有 Resident 读取 Lineage、组队和管理权限，不能用来仅限制外部访问。"
+       "deny 覆盖子树且优先于 permit。默认方案下对项目设置 @residents / @actions 的 deny 会禁止项目内外的普通 Resident 读取 Lineage、组队和管理权限，不能用来仅限制外部访问。个人 AMA 按所有者判定。"
        "按方案中本指令对 r 的要求判定。User 分类用 UpdateUser 的 changes.category 修改。", (
         P("scheme_id", description=_SCHEME_ID),
         R("p", description="P 树节点：主体 ID、Project 或 Lineage ID，或 @ 开头的分类节点"),

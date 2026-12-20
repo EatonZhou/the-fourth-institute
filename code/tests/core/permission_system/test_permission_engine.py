@@ -323,6 +323,40 @@ def test_steward_follows_the_family_record(store, default):
     assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "viewer"
 
 
+def test_ama_uses_only_owner_policy_and_its_own_temporary_loans(store, default):
+    ama = "lineage_888888888888"
+    member, router = "resident_aaaaaaaaaaaa", "resident_bbbbbbbbbbbb"
+    build(default, store, [
+        *portal_facts(), user_fact("carol"),
+        Fact("lineage", ama, {"personal_space": "personal_space:carol", "user": "carol"}),
+        Fact("resident", member, {"lineage": ama}), Fact("resident", router, {"lineage": ama}),
+    ], interns=["carol"])
+    engine = engine_for(default, store, represents=lambda p: "carol" if p in (member, router) else "")
+    with store.transaction() as connection:
+        store.add(connection, [
+            Entry(new_entry_id(), PERMIT, "carol", "@admin", PROJECT),
+            Entry(new_entry_id(), DENY, "@residents", "@actions", PROJECT),
+            Entry(new_entry_id(), PERMIT, member, "@admin", OTHER_PROJECT),
+        ])
+    for principal in (member, router):
+        assert engine.grants(principal)[0] == engine.grants("carol")[0]
+        assert engine.decide(principal, [("GetLineage", LINEAGE), ("CreateResident", LINEAGE)]) == (
+            engine.decide("carol", [("GetLineage", LINEAGE), ("CreateResident", LINEAGE)]))
+        assert engine.coverage(principal, "@viewer") == engine.coverage("carol", "@viewer")
+        assert levels(engine, default, principal, OTHER_PROJECT) == "viewer"
+    assert not engine.decide(RESIDENT, [("GetLineage", LINEAGE)])[0].allowed
+
+    with store.transaction() as connection:
+        store.add(connection, [
+            Entry(new_entry_id(), DENY, "carol", "@actions", LINEAGE),
+            Entry(new_entry_id(), PERMIT, member, "@admin", OTHER_PROJECT, issued_by="alice",
+                  issued_at=time.time(), expires_at=time.time() + 600),
+        ])
+    for principal in ("carol", member, router):
+        assert not engine.decide(principal, [("GetLineage", LINEAGE)])[0].allowed
+        assert levels(engine, default, principal, OTHER_PROJECT) == ("admin" if principal == member else "viewer")
+
+
 def test_personal_ama_holds_its_owners_permissions(store, default):
     """个人 AMA 的 Resident 拥有所有者的权限，位置由方案规则决定
 

@@ -74,10 +74,12 @@ _RELEVANT_SCOPE = """
 def _scope(scheme, engine, principal, connection):
     store = engine.store
     represented = engine.represents(principal) if engine.represents else ""
-    subjects = [principal, represented] if represented else [principal]
-    paths = store.paths("P", subjects, connection)
-    principals = list(dict.fromkeys(node for subject in subjects
-                                   for node in engine.path("P", subject, paths.get(subject))))
+    subject = represented or principal
+    paths = store.paths("P", [subject], connection)
+    principals = list(engine.path("P", subject, paths.get(subject)))
+    # Direct temporary loans also invalidate this caller's Paper list.
+    if principal not in principals:
+        principals.append(principal)
     slots = scheme.slots(INSTRUCTION)
     action_paths = sorted({engine.a_path(slot.element) for slot in slots
                            if slot.argument == "address" and not slot.via and not slot.place})

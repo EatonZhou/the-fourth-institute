@@ -63,6 +63,16 @@ def test_requested_grants_are_immediate_and_replay_does_not_renew(grants):
     assert all(r["evidence"] is None and r["source_digest"] == "original-source-digest" for r in receipts)
 
 
+def test_ama_sender_is_checked_as_owner(grants, monkeypatch):
+    from management_portal.permission_system import personal_ama
+
+    monkeypatch.setattr(personal_ama, "readonly_owners_of", lambda _: {SENDER_RESIDENT: "lender"})
+    grants.deny(SENDER_RESIDENT, RESOURCES[0], "@actions")
+    result = request_perm(grants, RESOURCES[:1], issuer=SENDER_RESIDENT)
+    assert result["credentials"][0]["issued_by"] == SENDER_RESIDENT
+    assert grants.holds(RESIDENT, "@contributor", RESOURCES[0])
+
+
 def test_resident_sender_issues_and_records_resident_issuer(grants):
     assert not grants.holds(RESIDENT, "@contributor", RESOURCES[0])
     result = request_perm(grants, RESOURCES[:1], issuer=SENDER_RESIDENT)
