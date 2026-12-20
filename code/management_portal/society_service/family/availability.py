@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from ..resident import backend, record_domain, recovery_status
-from ..resident.default_backend import awaits_account_choice, has_session_binding
+from ..resident.default_backend import (
+    DefaultAccountUnavailable, awaits_account_choice, configuration, has_session_binding,
+    personal_assistant_default,
+)
 
 
 def availability_reason(record, *, operating_role, execution_gate=None):
@@ -14,8 +17,14 @@ def availability_reason(record, *, operating_role, execution_gate=None):
         return "intake_closed", "接单已关闭", intake
     if operating_role:
         if awaits_account_choice(record) and not (execution_gate or {}).get("account_id"):
-            if not has_session_binding(backend.session_record(record)):
-                return "account_unconfigured", "尚未配置执行账号，原任务已保留", intake
+            binding = backend.session_record(record)
+            if not has_session_binding(binding):
+                if not personal_assistant_default(record):
+                    return "account_unconfigured", "尚未配置执行账号，原任务已保留", intake
+                try:
+                    configuration(record, binding)
+                except DefaultAccountUnavailable:
+                    return "account_unconfigured", "暂无可用的 Codex 订阅账号，请检查账号配置和使用权限，原任务已保留", intake
         failed = recovery_status.latest_failed_input(record)
         if failed:
             recovery = recovery_status.recovery_entry(record, failed["message_id"])

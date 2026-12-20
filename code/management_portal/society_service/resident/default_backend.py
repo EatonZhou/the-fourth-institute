@@ -65,12 +65,25 @@ def selection_default(account):
     return (account.get("selection_catalog") or {}).get("default_model", "")
 
 
+def personal_assistant_default(record):
+    """Only the built-in workers of a personal Family start without a chosen route."""
+    family = record.get("family") or {}
+    return bool(
+        record.get("personal_owner_id") and family.get("personal_ama_id")
+        and record.get("backend") == "codex" and not record.get("backend_route_id")
+        and (family.get("role") in {"router", "steward"}
+             or record.get("resident_id") == family["personal_ama_id"])
+    )
+
+
 def configuration(record, binding):
     if has_session_binding(binding):
         return None
-    require_account_route(record.get("backend"), record.get("backend_route_id"))
-    if selection_mode(record) != "auto":
-        return None
+    personal = personal_assistant_default(record)
+    if not personal:
+        require_account_route(record.get("backend"), record.get("backend_route_id"))
+        if selection_mode(record) != "auto":
+            return None
     backend = record["backend"]
     route_id = record.get("backend_route_id", "")
     runtime = dict(record.get("execution_settings") or {})
@@ -86,6 +99,17 @@ def configuration(record, binding):
             raise DefaultAccountUnavailable("The configured account scope no longer exists; waiting for configuration")
         anchor = source["account_id"] if source else ""
         samples = observations()
+        if personal:
+            import time
+            from .quota_account_routes import _observed_intake
+
+            # An unanchored selection uses subscriptions only. Do not bind a new
+            # assistant to an account that would immediately close its intake.
+            now = time.time()
+            samples = usable(record["personal_owner_id"], [
+                a for a in samples if a.get("provider") == backend
+                and a.get("kind") == "subscription_login" and _observed_intake(a, now) == "open"
+            ])
         if record.get("resident_id"):
             samples = usable(record["resident_id"], samples)
         sample = next((a for a in samples if a["account_id"] == anchor), {})

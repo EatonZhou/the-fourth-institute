@@ -19,9 +19,9 @@ from tests.support.personal_ama_provisioning_test_support import ui_state  # noq
 
 
 @pytest.mark.empty_execution_registrations
-@pytest.mark.parametrize("first_default", ["claude", "provider_api"])
+@pytest.mark.parametrize("first_default", ["codex", "claude", "provider_api"])
 def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_store, monkeypatch, capsys, first_default):
-    """首次注册完整个人 Family 不依赖 Codex 账号，执行账号由用户明确选择。"""
+    """个人 Family 先保留输入，随后自动绑定订阅或使用明确选择的其他账号。"""
     from management_portal.execution.accounts import registrations as account_registrations, selection as account_selection
     from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
     from management_portal.society_service.domain_ports import execution_port
@@ -76,6 +76,37 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     assert availability["status"] == "unavailable"
     assert "配置" in availability["reason"] and "原任务已保留" in availability["reason"]
     assert "coordinator failed" not in capsys.readouterr().err
+
+    if first_default == "codex":
+        from management_portal.society_service.resident.default_backend import configuration
+        from management_portal.execution.accounts import backends
+        from management_portal.execution.accounts.types import AccountChoiceRequired
+
+        for key in ("blocked", "denied", "exhausted", "ready"):
+            account_registrations.create_registration({
+                "account_id": key, "provider": "codex", "kind": "subscription_login",
+                "route_id": key, "config": {"account_dir": str(tmp_path / key)},
+            }, "newcomer")
+            accounts.append({"account_id": key, "provider": "codex", "backend_route_id": key,
+                             "kind": "subscription_login", "login_state": "logged_in",
+                             "quota_reserve": {"used_up": key == "exhausted"}})
+        monkeypatch.setattr(backends, "usable", lambda principal, rows: [
+            row for row in rows if row["account_id"] != ("blocked" if principal == "newcomer" else "denied")])
+        assert family_quota.role_availability(steward)["status"] == "available"
+        assert configuration(steward, {"backend_session_id": "existing"}) is None
+        assert configuration({**steward, "backend_route_id": "manual"}, {}) is None
+        with pytest.raises(AccountChoiceRequired):
+            configuration({**steward, "family": {}}, {})
+        with pytest.raises(AccountChoiceRequired):
+            configuration({**steward, "family": {**steward["family"], "role": "member"}}, {})
+        coordinator._recover_resident(family["steward"])
+        assert starts[-1][0] == family["steward"]
+        assert resident_execution_work.read(steward)["user_message_id"] == job["user_message_id"]
+        for rid in (family["router"], ama["resident_id"], family["steward"]):
+            record = resident_catalog.get_catalog().get(rid)
+            resident_execution_domain.bind_before_execution(record, "newcomer")
+            assert resident_catalog.get_catalog().get(rid)["backend_route_id"] == "ready"
+        return
 
     # A separately configured Lineage still resumes. These are isolated test
     # registrations and account observations, with no credentials or model IO.
