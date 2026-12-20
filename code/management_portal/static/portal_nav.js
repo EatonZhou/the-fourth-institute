@@ -1126,18 +1126,20 @@
   });
 
   const WELCOME_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+  let welcomeCard = null;
 
-  // A new account sees one welcome card pointing at the guide until it is dismissed;
-  // the guide stays in the account menu afterwards.
+  // Follow the signed-in account, including history restores, independently of
+  // the deployment chooser's slower request and its original identity snapshot.
   function renderWelcomeCallout(data = {}) {
+    const username = String(data.username || "").trim();
     const createdAt = Date.parse(String(data.access?.created_at || ""));
     const dismissed = data.preferences?.onboarding?.welcome_dismissed === true;
-    const existing = document.querySelector("[data-portal-welcome]");
-    if (dismissed || !Number.isFinite(createdAt) || Date.now() - createdAt > WELCOME_WINDOW_MS) {
-      existing?.remove();
+    if (!username || dismissed || !Number.isFinite(createdAt) || Date.now() - createdAt > WELCOME_WINDOW_MS) {
+      welcomeCard?.close();
       return;
     }
-    if (existing || !document.body) return;
+    if (welcomeCard?.username === username && welcomeCard.createdAt === createdAt) return;
+    welcomeCard?.close();
     const card = document.createElement("aside");
     card.className = "portalWelcomeCallout";
     card.dataset.portalWelcome = "";
@@ -1149,12 +1151,39 @@
         <a class="portalButton is-primary is-compact" href="/guide" target="_blank" rel="noopener" data-portal-welcome-open>${window.PortalI18n.t("打开 Guide")}</a>
         <button class="portalButton is-compact" type="button" data-portal-welcome-dismiss>${window.PortalI18n.t("知道了")}</button>
       </div>`;
-    const dismiss = () => {
+    const button = card.querySelector("[data-portal-welcome-dismiss]");
+    // Only live cards for the same account share the confirmation. A new
+    // document always uses the server preference, including on shared devices.
+    const channel = typeof BroadcastChannel === "function"
+      ? new BroadcastChannel(window.PortalState.storage.key(`portal-welcome:${username}:${createdAt}`))
+      : null;
+    const close = () => {
+      channel?.close();
       card.remove();
-      window.PortalIdentity?.savePreferences?.({ onboarding: { welcome_dismissed: true } }, { immediate: true }).catch(() => {});
+      welcomeCard = null;
+    };
+    welcomeCard = { username, createdAt, close };
+    channel?.addEventListener("message", close);
+    const dismiss = async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const saved = await window.PortalIdentity.savePreferences(
+          { onboarding: { welcome_dismissed: true } },
+          { immediate: true, keepalive: true },
+        );
+        if (!card.isConnected) return;
+        if (saved?.onboarding?.welcome_dismissed !== true) throw new Error("Welcome dismissal was not saved");
+        channel?.postMessage("dismissed");
+        close();
+      } catch {
+        if (!card.isConnected) return;
+        button.disabled = false;
+        window.PortalUI.toast(window.PortalI18n.t("关闭失败，请重试"), "error");
+      }
     };
     card.querySelector("[data-portal-welcome-open]").addEventListener("click", dismiss);
-    card.querySelector("[data-portal-welcome-dismiss]").addEventListener("click", dismiss);
+    button.addEventListener("click", dismiss);
     document.body.append(card);
   }
 
@@ -1187,7 +1216,6 @@
     userMenuQueryAll(menu, "[data-portal-admin-link]").forEach(link => {
       link.hidden = !canManage;
     });
-    renderWelcomeCallout(data);
     userMenuQueryAll(menu, "[data-portal-deployment]").forEach(button => {
       button.disabled = false;
     });
@@ -1380,6 +1408,10 @@
     document.querySelectorAll("[data-portal-nav]").forEach(render);
     ensureSecondaryPopover();
     document.querySelectorAll(".portalUser").forEach(renderUserMenu);
+    if (document.querySelector("[data-portal-user-menu]")) {
+      window.addEventListener("portal:identity-changed", event => renderWelcomeCallout(event.detail?.identity));
+      renderWelcomeCallout(window.PortalIdentity.peek());
+    }
     hydrateItemOrder().catch(console.error);
     void hydrateWorkbenches();
     // The navigation links and menu work without the favorites and inbox

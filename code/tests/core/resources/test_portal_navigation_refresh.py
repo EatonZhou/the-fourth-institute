@@ -10,9 +10,9 @@ import pytest
 from management_portal.resources.portal import portal_route_script
 
 
-@pytest.mark.parametrize("mode", ["interaction", "ordering", "secondary-pointer"])
+@pytest.mark.parametrize("mode", ["interaction", "ordering", "secondary-pointer", "welcome"])
 def test_navigation_hydration_preserves_click_and_keyboard_target(mode, tmp_path):
-    """导航目录异步返回时保留原生鼠标点击与键盘焦点。
+    """导航异步加载及恢复时保留点击、键盘焦点和当前账号的欢迎卡片关闭状态。
 
     :module: workbench.panels
     :design: decision_e486671af066

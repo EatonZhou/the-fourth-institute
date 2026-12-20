@@ -165,16 +165,23 @@ def test_preference_write_read_and_same_origin_at_the_browser_entry(monkeypatch)
 
     request = Request()
     request.body = {"instruction": "UpdatePortalPreferences",
-                    "arguments": {"preferences": {"appearance": {"motion": "reduced"}}},
+                    "arguments": {"preferences": {"onboarding": {"welcome_dismissed": True}}},
                     "idempotency_key": "native-page-prefs"}
     request.local = False
     assert asyncio.run(asgi.instruction_execute(request)).status_code == 403
     request.local = True
     saved = asyncio.run(asgi.instruction_execute(request))
     assert saved.status_code == 200, saved.body
+    assert json.loads(saved.body)["result"]["preferences"]["onboarding"]["welcome_dismissed"] is True
+    request.body = {"instruction": "UpdatePortalPreferences",
+                    "arguments": {"preferences": {"appearance": {"motion": "reduced"}}},
+                    "idempotency_key": "native-page-motion"}
+    assert asyncio.run(asgi.instruction_execute(request)).status_code == 200
     request.body = {"instruction": "GetPortalPreferences", "arguments": {}}
     received = asyncio.run(asgi.instruction_execute(request))
-    assert json.loads(received.body)["result"]["preferences"]["appearance"]["motion"] == "reduced"
+    preferences = json.loads(received.body)["result"]["preferences"]
+    assert preferences["appearance"]["motion"] == "reduced"
+    assert preferences["onboarding"]["welcome_dismissed"] is True
 
 
 @pytest.mark.parametrize("session_user,expected", [(None, 403), ("other", 403), ("alice", 200)])

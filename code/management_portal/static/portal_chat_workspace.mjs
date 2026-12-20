@@ -41,6 +41,30 @@ export default (function () {
   if (!resourceChips) throw new Error("PortalResourceChips must load before PortalChatWorkspace");
   const DEFAULT_RESIDENT_HISTORY_PAGE_SIZE = 50;
   const RESIDENT_INITIAL_LOAD_TIMEOUT_MS = 90_000;
+
+  // Only the two opening reads participate. Never replay composer actions.
+  // The panel's initial-load deadline bounds both reads, including backoff.
+  async function readOpeningPart(read, current, reconnecting) {
+    const actor = window.PortalIdentity?.username?.();
+    for (let delay = 600; ; delay = Math.min(delay * 2, 5000)) {
+      try {
+        return await read();
+      } catch (error) {
+        const status = Number(error?.status || error?.http_status || 0);
+        if (error?.name === "AbortError" || error?.code === "resident.deleted"
+          || window.PortalInstructionClient?.failureKind?.(error) === "rejected"
+          || (status >= 400 && status < 500)) throw error;
+        if (error?.code !== "instruction.owner_unavailable" && error?.code !== "rpc.unavailable"
+          && ![502, 503, 504].includes(status) && error?.name !== "NetworkError") throw error;
+        if (!current()) return null;
+        reconnecting();
+        await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (!current()) return null;
+        if (actor !== window.PortalIdentity?.username?.()) throw new DOMException("Identity changed", "AbortError");
+      }
+    }
+  }
+
   const RESIDENT_CHAT_WORKSPACE_SCHEMA = "portal.chat_workspace.v3";
 
   const {
@@ -2588,17 +2612,24 @@ export default (function () {
           { load: false, consumer: "chat", observationRoot: this.workspace.root },
         );
         this.pendingProtocol = stagedProtocol;
-        const detailRequest = this.requestDetail(target, options);
+        const currentLoad = () => revision === this.targetRevision && this.pendingProtocol === stagedProtocol;
+        let reconnecting = false;
+        const read = operation => readOpeningPart(operation, currentLoad, () => {
+          if (!reconnecting && !previousProtocol) {
+            this.workspace.setLoading(window.PortalI18n.t("正在重新连接"), target.title || target.resident_id);
+          }
+          reconnecting = true;
+        });
         const [detail, loadedSnapshot] = await Promise.race([
           Promise.all([
-            detailRequest,
-            stagedProtocol.load({
+            read(() => this.requestDetail(target, options)),
+            read(() => stagedProtocol.load({
               resume: true,
               force: options.force === true,
               historyLimit: Number(
                 this.options.historyLimit || RESIDENT_OPENING_MESSAGES,
               ),
-            }),
+            })),
           ]),
           new Promise((_resolve, reject) => {
             loadTimer = window.setTimeout(() => {
@@ -3025,7 +3056,7 @@ export default (function () {
         },
         composer: {
           placeholder: options.placeholder || window.PortalI18n.t("加载失败"),
-          meta: options.meta || "等待服务恢复…",
+          meta: options.meta || window.PortalI18n.t("请重试"),
           can_send: false,
           can_edit: options.canEdit !== false,
           can_stop: false,

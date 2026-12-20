@@ -8,9 +8,99 @@ const {chromium} = require("../../../management_portal/features/test_framework/t
 const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 
+async function checkWelcome(browser) {
+  const context = await browser.newContext();
+  const errors = [];
+  context.on('weberror', error => errors.push(error.error().message));
+  let username = 'alice', fail = false;
+  const dismissed = new Set();
+  const writes = [];
+  let resume;
+  const pending = new Promise(resolve => { resume = resolve; });
+  const created_at = new Date().toISOString();
+  const preferences = () => ({onboarding: {welcome_dismissed: dismissed.has(username)}});
+  const scripts = ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_theme',
+    'portal_api', 'portal_instruction_client', 'portal_ui_primitives', 'portal_overlay', 'portal_identity', 'portal_nav'];
+  await context.route('**/*', async route => {
+    const request = route.request();
+    const name = new URL(request.url()).pathname;
+    if (name === '/api/me') return route.fulfill({json: {username, access: {created_at}, preferences: preferences()}});
+    if (name === '/guide') return route.fulfill({contentType: 'text/html', body: 'Guide'});
+    if (name === '/__portal_router/preference') return route.fulfill({json: {}});
+    if (name === '/api/instructions/execute') {
+      const call = request.postDataJSON();
+      if (call.instruction === 'UpdatePortalPreferences') {
+        writes.push(call.arguments.preferences);
+        await pending;
+        if (fail) return route.fulfill({status: 503, json: {error: 'unavailable'}});
+        if (call.arguments.preferences.onboarding?.welcome_dismissed) dismissed.add(username);
+      }
+      return route.fulfill({json: {status: 'committed', result: {preferences: preferences()}}});
+    }
+    if (name.startsWith('/static/')) return route.fulfill({path: fixtureStaticPath(name.slice(8))});
+    return route.fulfill({contentType: 'text/html', body: `<!doctype html><body><div class="portalUser"></div>
+      <script>
+        window.requestIdleCallback = () => {};
+        window.PortalUI = { toast: message => window.saveError = message };
+        const send = window.fetch;
+        window.fetch = (url, options) => {
+          if (options?.body && JSON.parse(options.body).instruction === 'UpdatePortalPreferences')
+            window.keptAlive = options.keepalive;
+          return send(url, options);
+        };
+      </script>
+      ${scripts.map(name => `<script src="/static/${name}.js"></script>`).join('')}`});
+  });
+  const page = await context.newPage();
+  const other = await context.newPage();
+  const card = '[data-portal-welcome]';
+  const close = '[data-portal-welcome-dismiss]';
+  const ready = tab => tab.waitForFunction(user => document.querySelector('[data-portal-user-name]')?.textContent === user, username);
+  const restore = () => page.evaluate(() => new Promise(resolve => {
+    window.addEventListener('portal:history-restored', () => resolve(), {once: true});
+    window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+  }));
+  await page.goto('http://navigation.fixture.invalid/');
+  await other.goto('http://navigation.fixture.invalid/lineage');
+  await other.waitForSelector(card);
+  await page.click(close);
+  assert.equal(await page.locator(close).isDisabled(), true);
+  assert.equal(await other.locator(card).isVisible(), true);
+  resume();
+  await page.waitForFunction(() => PortalIdentity.preferences().onboarding.welcome_dismissed);
+  await other.waitForSelector(card, {state: 'detached', timeout: 2000});
+  assert.equal(await page.evaluate(() => window.keptAlive), true);
+  assert.deepEqual(writes, [{onboarding: {welcome_dismissed: true}}]);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.locator(card).count(), 0);
+  assert.equal(await page.locator('[data-portal-guide-link]').count(), 1);
+  username = 'bob';
+  await restore();
+  assert.equal(await page.locator(card).isVisible(), true);
+  username = 'alice';
+  await restore();
+  assert.equal(await page.locator(card).count(), 0);
+  username = 'bob';
+  await page.reload();
+  await ready(page);
+  fail = true;
+  await page.click(close);
+  await page.waitForFunction(() => !!window.saveError, null, {timeout: 2000});
+  assert.equal(await page.locator(close).isEnabled(), true);
+  fail = false;
+  const [guide] = await Promise.all([page.waitForEvent('popup'), page.click('[data-portal-welcome-open]')]);
+  assert.equal(new URL(guide.url()).pathname, '/guide');
+  await page.waitForSelector(card, {state: 'detached'});
+  assert.ok(dismissed.has('bob'));
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({headless: true});
   try {
+    if (process.argv[2] === 'welcome') return await checkWelcome(browser);
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     const errors = [], clicks = [];
     let pageCatalogRequests = 0;
