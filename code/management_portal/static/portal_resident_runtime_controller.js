@@ -227,6 +227,7 @@
         let submission = null;
         const initial = clone(e.settings);
         b.dialog.open({ ...config, runtime_settings: initial, runtime_catalog: e.catalog,
+          quotaEditor: kind === "inline" ? adapters.quotaEditor : null,
           settings_revision: e.settingsRevision, application: e.application,
           resident_id: id, choose_runtime_settings: true, read_only_settings: kind === "inline" && !canEditSettings(e),
           onSave: canEditSettings(e) ? async selected => {

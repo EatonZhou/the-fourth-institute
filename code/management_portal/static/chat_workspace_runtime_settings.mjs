@@ -571,6 +571,7 @@ export default (() => {
     const contextSelectable = () => targetContextOptions().filter(row => row.enabled).length > 1;
     const readEditor = () => { try { return JSON.stringify(readParameters()); } catch (_) { return "invalid"; } };
     const parametersChanged = () => Boolean(current.onSave) && readEditor() !== baseline;
+    const quotaChanged = () => Boolean(current.onSave && Object.keys(current.quotaEditor?.read() || {}).length);
     const renderContext = () => {
       const choice = contextChoice();
       const status = find("[data-switch-context-status]");
@@ -621,8 +622,8 @@ export default (() => {
       const contextDescription = find("[data-switch-context-description]");
       contextDescription.textContent = window.PortalI18n.t(switchingAccount && contextSelectable() ? choice?.description || "" : "");
       contextDescription.hidden = !contextDescription.textContent;
-      const changed = !switchingAccount && parametersChanged();
-      let label = "保存", disabled = locked || !changed;
+      const changed = !switchingAccount && (quotaChanged() || parametersChanged());
+      let label = "保存", disabled = locked || !changed || current.quotaEditor?.invalid();
       if (retry) { label = "重试同一请求"; disabled = submitting; }
       else if (init) { label = "继续当前初始化"; disabled = locked || !restart; }
       else if (switchingAccount) {
@@ -717,18 +718,21 @@ export default (() => {
       }
       if (event.target === target || event.target === backend || event.target === policy) {
         creditsConsent.checked = false; requestKey = requestId(); renderContext(); void loadTarget();
-        if (inline && event.target === policy && !switching() && !initializing()) void submitPanel();
+        if (inline && event.target === policy && !quotaChanged() && !switching() && !initializing()) void submitPanel();
         return;
       }
       if (event.target === creditsConsent) { requestKey = requestId(); return; }
       update();
-      if (inline && event.target.matches("select, input[type=checkbox]") && !switching() && !initializing()) {
+      if (inline && event.target.matches("select, input[type=checkbox]") && !quotaChanged() && !switching() && !initializing()) {
         void submitPanel();
       }
     });
     reset.addEventListener("click", () => {
       if (reset.disabled) return;
-      if (inline) panel.open(...lastOpen);
+      if (inline) {
+        current.quotaEditor?.clear({reset: true});
+        panel.open(...lastOpen);
+      }
       else done({source: "button"});
     });
     cancel.addEventListener("click", async () => {
@@ -793,12 +797,16 @@ export default (() => {
           if (result?.status === "completed") complete(result);
           return;
         }
-        const values = readParameters();
+        const values = quotaChanged()
+          ? {...(parametersChanged() ? readParameters() : {}), ...current.quotaEditor.read()}
+          : readParameters();
         submitting = true; update();
         if (inline) { menuStatus.hidden = false; menuStatus.textContent = window.PortalI18n.t("保存中"); }
         const result = await current.onSave(values);
         if (inline) {
           current.runtime_settings = {...current.runtime_settings, ...values, ...result?.settings};
+          lastOpen[0] = {...lastOpen[0], runtime_settings: current.runtime_settings};
+          current.quotaEditor?.clear();
           editor.open(current.runtime_settings, {catalog: current.runtime_catalog, showApiAccount: false, showAccountSelection: false, hint: ""});
           baseline = readEditor();
           menuStatus.textContent = window.PortalI18n.t("已保存");
@@ -829,6 +837,10 @@ export default (() => {
         lastOpen = [config, onRestart, onReload, onCancel];
         detach();
         current = {...config};
+        if (current.quotaEditor) current.quotaEditor.onChange = () => {
+          menuStatus.hidden = true;
+          update();
+        };
         restart = onRestart; cancelRestart = onCancel; requestKey = requestId();
         finished = false; submitting = false; tracking = sessionRestartActive(config.restart); restartView = {restart: config.restart};
         creditsConsent.checked = false;

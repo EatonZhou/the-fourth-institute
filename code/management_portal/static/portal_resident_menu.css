@@ -793,23 +793,12 @@
 
 #nodeMenuRuntime .residentQuotaPercent { display: flex; flex-wrap: nowrap; align-items: center; gap: .4rem; margin-block: .5rem; }
 .residentQuotaPercent input { flex: 0 0 5em; width: 5em; }
-.residentQuotaActions, .residentQuotaBulk {
+.residentQuotaBulk {
   display: flex;
   align-items: center;
   gap: .5rem;
   flex-wrap: wrap;
 }
-.residentQuotaActions {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
-  padding-block: .375rem;
-  justify-content: flex-end;
-  font-size: 12px;
-  color: var(--muted);
-}
-.residentQuotaActions span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .residentQuotaOrder {
   counter-reset: quota-rank;
   list-style: none;

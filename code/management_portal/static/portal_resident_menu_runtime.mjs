@@ -77,8 +77,18 @@ export default (() => {
         // The containing model editor also auto-submits checkbox changes.
         context.runtimeExtras.addEventListener("change", event => event.stopPropagation());
         root.replaceChildren(context.runtimePanelHost, context.runtimeExtras);
+        context.quotaEditor = {
+          read: () => context.quotaDraft || {},
+          invalid: () => !!context.runtimeExtras.querySelector("input:invalid"),
+          clear: ({reset = false} = {}) => {
+            context.quotaDraft = {};
+            if (reset) context.runtimeExtrasKey = null;
+            void context.runtimeController.load();
+          },
+        };
         context.runtimeController = window.PortalResidentRuntimeController.bind(context.residentId, {
           readOnlySettings: true,
+          quotaEditor: context.quotaEditor,
           readFreshProjection: id => window.PortalResidentProjection.load(id, {force: true}),
           onState: view => {
             if (menuState.nodeMenuContext !== context) return;
@@ -97,7 +107,6 @@ export default (() => {
             if (context.quotaScope !== scope) {
               context.quotaScope = scope;
               context.quotaDraft = {};
-              context.quotaStatus = "";
             }
             const settings = {...view.settings, ...context.quotaDraft};
             const key = JSON.stringify(showMessages || showQuota ? [
@@ -208,46 +217,11 @@ export default (() => {
       }
       if (!showQuota) return;
       heading("额度切换");
-      const actions = document.createElement("div");
-      actions.className = "residentQuotaActions";
-      const feedback = document.createElement("span");
-      feedback.setAttribute("role", "status");
-      const submit = document.createElement("button");
-      submit.type = "button";
-      submit.className = "portalButton is-compact";
-      submit.textContent = t("保存");
-      actions.append(feedback, submit);
-      root.append(actions);
-      const draft = context.quotaDraft;
-      function paintDraft() {
-        const dirty = Object.keys(draft).length > 0;
-        submit.disabled = disabled || !dirty || !!root.querySelector("input:invalid");
-        feedback.textContent = context.quotaStatus || (dirty ? t("未保存") : "");
-      }
       function stage(key, value) {
-        settings[key] = draft[key] = value;
+        settings[key] = context.quotaDraft[key] = value;
         context.quotaOrderKey = orderKey(settings);
-        context.quotaStatus = "";
-        paintDraft();
+        context.quotaEditor.onChange?.();
       }
-      submit.onclick = async () => {
-        if (submit.disabled || context.saving) return;
-        submit.disabled = true;
-        context.quotaStatus = feedback.textContent = t("保存中");
-        try {
-          await context.runtimeController.saveSettings({...draft});
-          if (context.quotaDraft !== draft) return;
-          for (const key of Object.keys(draft)) delete draft[key];
-          context.quotaStatus = t("已保存");
-          paintDraft();
-          await context.runtimeController.load();
-        } catch (error) {
-          if (context.quotaDraft !== draft) return;
-          context.quotaStatus = error.message;
-          paintDraft();
-        }
-      };
-      paintDraft();
       switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
       if (!settings.auto_switch_on_quota) return;
       switchRow("switch_on_quota_close", "因额度不足暂停接单时自动换号",
@@ -260,7 +234,7 @@ export default (() => {
           value: settings[key] ?? fallback, disabled});
         input.oninput = () => {
           if (input.validity.valid) stage(key, input.valueAsNumber);
-          else paintDraft();
+          else context.quotaEditor.onChange?.();
         };
         input.onchange = () => {
           if (input.reportValidity() && key === "quota_candidate_percent") refreshLists?.();
