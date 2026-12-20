@@ -3,19 +3,25 @@
 // Treat JSON lines as a table only when each record is an object. Keep original
 // line numbers and the source so a mixed or malformed stream is still readable.
 function records(text) {
+  // Keep the optional syntax-highlighted source within the normal text budget.
+  const raw = text.slice(0, 2 * 1024 * 1024).split("\n", MAX_ROWS).join("\n");
+  const rawLimited = raw.length < text.length;
+  const plain = {raw, rawLimited, plain:true};
   const columns = new Set(), objects = [], lineNumbers = [];
   let limited = false;
+  let chars = 0;
   const lines = text.replace(/^\uFEFF/, "").split("\n", MAX_ROWS * 2 + 1);
   for (const [i, line] of lines.entries()) {
-    if (i === MAX_ROWS * 2) { limited = true; break; }
+    chars += line.length;
+    if (i === MAX_ROWS * 2 || chars > MAX_CHARS) { limited = true; break; }
     if (!line.trim()) continue;
     let value;
     try {
       value = JSON.parse(line, (_key, item, context) =>
         typeof item === "number" && Number.isInteger(item) && !Number.isSafeInteger(item)
           ? (context?.source ?? String(item)) : item);
-    } catch { return {raw: text, plain: true}; }
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {raw: text, plain: true};
+    } catch { return plain; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return plain;
     const keys = Object.keys(value);
     for (const key of keys) {
       if (columns.has(key)) continue;
@@ -32,14 +38,14 @@ function records(text) {
     objects.push(value);
     lineNumbers.push(i + 1);
   }
-  if (!columns.size) return {raw: text, plain: true};
+  if (!columns.size) return plain;
   const names = [...columns];
   const rows = objects.map(obj => names.map(key => {
     if (!Object.hasOwn(obj, key)) return "";
     const value = obj[key];
     return typeof value === "string" ? value : JSON.stringify(value);
   }));
-  return {rows, cols: names.length, columns: names, lineNumbers, limited, raw: text};
+  return {rows, cols: names.length, columns: names, lineNumbers, limited, raw, rawLimited};
 }
 
 // Read just the central directory. File entries are never extracted or opened.

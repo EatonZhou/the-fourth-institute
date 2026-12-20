@@ -212,5 +212,13 @@ export default (() => {
     return subscriptions.get(root);
   }
 
-  return Object.freeze({ observe });
+  // A standalone file can be in a separate window, outside this document's
+  // viewport observer. Use the same queue, cleanup and sanitized SVG renderer.
+  function renderNow(block) {
+    mount(block);
+    visibility?.unobserve(block);
+    return renderBlock(block, states.get(block));
+  }
+
+  return Object.freeze({ observe, renderNow });
 })();

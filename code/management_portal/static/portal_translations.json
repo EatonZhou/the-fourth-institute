@@ -1,4 +1,88 @@
 {
+  "拖动调整列宽，双击适应本页内容": {
+    "en": "Drag to resize. Double-click to fit this page.",
+    "zh-CN": "拖动调整列宽，双击适应本页内容"
+  },
+  "适宽": {
+    "en": "Fit width",
+    "zh-CN": "适宽"
+  },
+  "数据表格": {
+    "en": "Data table",
+    "zh-CN": "数据表格"
+  },
+  "筛选文件路径": {
+    "en": "Filter file paths",
+    "zh-CN": "筛选文件路径"
+  },
+  "压缩包目录": {
+    "en": "Archive contents",
+    "zh-CN": "压缩包目录"
+  },
+  "原始字节数": {
+    "en": "Size (bytes)",
+    "zh-CN": "原始字节数"
+  },
+  "压缩字节数": {
+    "en": "Packed (bytes)",
+    "zh-CN": "压缩字节数"
+  },
+  "单元格": {
+    "en": "Cells",
+    "zh-CN": "单元格"
+  },
+  "单元格输出": {
+    "en": "Cell output",
+    "zh-CN": "单元格输出"
+  },
+  "空笔记本": {
+    "en": "Empty notebook",
+    "zh-CN": "空笔记本"
+  },
+  "此输出没有可显示的静态内容。": {
+    "en": "No static output available.",
+    "zh-CN": "此输出没有可显示的静态内容。"
+  },
+  "折叠代码": {
+    "en": "Hide code",
+    "zh-CN": "折叠代码"
+  },
+  "展开代码": {
+    "en": "Show code",
+    "zh-CN": "展开代码"
+  },
+  "外部图片": {
+    "en": "External image",
+    "zh-CN": "外部图片"
+  },
+  "补丁": {
+    "en": "Patch",
+    "zh-CN": "补丁"
+  },
+  "跳转到文件": {
+    "en": "Jump to file",
+    "zh-CN": "跳转到文件"
+  },
+  "查看原文": {
+    "en": "View source",
+    "zh-CN": "查看原文"
+  },
+  "查看表格": {
+    "en": "View table",
+    "zh-CN": "查看表格"
+  },
+  "文件超过预览大小限制，请下载原文件。": {
+    "en": "This file exceeds the preview limit. Download the original file.",
+    "zh-CN": "文件超过预览大小限制，请下载原文件。"
+  },
+  "无法读取预览，请下载原文件查看。": {
+    "en": "Unable to preview this file. Download the original file.",
+    "zh-CN": "无法读取预览，请下载原文件查看。"
+  },
+  "仅显示部分内容，请下载原文件查看全部。": {
+    "en": "Partial preview. Download the file to see all content.",
+    "zh-CN": "仅显示部分内容，请下载原文件查看全部。"
+  },
   "行数 × 列数": {
     "en": "Rows × columns",
     "zh-CN": "行数 × 列数"

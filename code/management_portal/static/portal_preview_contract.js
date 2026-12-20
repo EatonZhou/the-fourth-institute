@@ -109,6 +109,7 @@
   }
 
   const structuredExtensions = {
+    mmd: "mermaid", mermaid: "mermaid",
     ipynb: "notebook", diff: "patch", patch: "patch", jsonl: "jsonl", ndjson: "jsonl",
     zip: "zip", jar: "zip", whl: "zip",
   };
@@ -125,6 +126,7 @@
       if (Object.hasOwn(structuredExtensions, ext)) return structuredExtensions[ext];
     }
     const type = String(document.mediaType || document.mime_type || document.content_type || "").split(";", 1)[0].trim().toLowerCase();
+    if (type === "text/vnd.mermaid") return "mermaid";
     if (type === "application/x-ipynb+json") return "notebook";
     if (type === "text/x-diff" || type === "text/x-patch") return "patch";
     if (type === "application/zip" || type === "application/x-zip-compressed") return "zip";

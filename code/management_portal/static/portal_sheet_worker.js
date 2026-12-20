@@ -17,7 +17,10 @@ async function readBytes(url, range) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BYTES) throw Error("size");
+    if (size > MAX_BYTES) {
+      await reader.cancel();
+      throw Error("size");
+    }
     parts.push(value);
   }
   return new Uint8Array(await new Blob(parts).arrayBuffer());
@@ -109,7 +112,7 @@ self.onmessage = async ({data}) => {
       self.postMessage(await archive(url));
       return;
     }
-    if (["csv", "tsv", "jsonl", "patch", "notebook"].includes(format)) {
+    if (["csv", "tsv", "jsonl", "patch", "notebook", "mermaid"].includes(format)) {
       const text = content ?? decode(await readBytes(url));
       if (text.includes("\0")) throw Error("invalid");
       if (format === "notebook") {
@@ -117,6 +120,8 @@ self.onmessage = async ({data}) => {
         if (!Array.isArray(notebook?.cells)) throw Error("invalid");
         self.postMessage({cells: notebook.cells.slice(0, 1000), limited: notebook.cells.length > 1000,
           language: String(notebook.metadata?.language_info?.name || notebook.metadata?.kernelspec?.display_name || "")});
+      } else if (format === "mermaid") {
+        self.postMessage({diagram: text});
       } else if (format === "patch") {
         self.postMessage({patch: text.slice(0, MAX_CHARS), limited: text.length > MAX_CHARS});
       } else if (format === "jsonl") {

@@ -78,7 +78,7 @@
 .sheetPreview button:disabled { cursor: default; opacity: .38; }
 .sheetPreview button:enabled:hover { background: var(--sheet-head); color: var(--sheet-accent); }
 .sheetGrid th button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 8px 10px 8px 0; white-space: nowrap; }
-.sheetGrid th button::after { position: absolute; right: 5px; content: "↕"; opacity: .4; }
+.sheetGrid th button::after { position: absolute; right: 8px; content: "↕"; opacity: .4; }
 .sheetGrid th[aria-sort] button::after { color: var(--sheet-accent); opacity: 1; }
 .sheetGrid th[aria-sort=ascending] button::after { content: "↑"; }
 .sheetGrid th[aria-sort=descending] button::after { content: "↓"; }
@@ -99,3 +99,15 @@
 .sheetBar > button { color: var(--sheet-accent); background: var(--sheet-head); }
 .sheetBar > button, .sheetBar > label { white-space: nowrap; }
 .sheetBar > .sheetSearch[hidden] + button { margin-inline-start: auto; }
+
+.sheetDivider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.sheetDivider:hover, .sheetDivider:active, .sheetDivider:focus-visible { box-shadow: inset -3px 0 var(--sheet-accent); }

@@ -71,7 +71,11 @@
         value.hidden = true;
         table.querySelector(".isSelected")?.classList.remove("isSelected");
         toggle.textContent = t(raw.hidden ? "查看原文" : "查看表格");
-        if (!raw.hidden && !raw.firstChild) source(raw, data.raw);
+        if (!raw.hidden && !raw.firstChild) {
+          const content = node("div");
+          raw.append(content);
+          source(content, data.raw);
+        }
       });
       root.append(raw);
       bar.append(toggle);
@@ -97,7 +101,58 @@
       return Math.max(68, Math.min(300, 18 + width * 6.5));
     });
     const gutter = (lineNumbers?.at(-1) ?? rows.length) > 9999 ? 62 : 48;
-    table.style.minWidth = (widths.reduce((sum, width) => sum + width, gutter)) + "px";
+    const fitTable = () => {
+      table.style.minWidth = widths.reduce((sum, width) => sum + width, gutter) + "px";
+    };
+    fitTable();
+    function divider(th, c, label) {
+      const grip = node("span", "sheetDivider");
+      grip.tabIndex = 0;
+      grip.role = "separator";
+      grip.setAttribute("aria-orientation", "vertical");
+      grip.setAttribute("aria-label", label || columnName(c));
+      grip.setAttribute("aria-valuemin", "64");
+      grip.setAttribute("aria-valuemax", "1200");
+      grip.setAttribute("aria-valuenow", Math.round(widths[c]));
+      grip.title = t("拖动调整列宽，双击适应本页内容");
+      function resize(width) {
+        widths[c] = Math.max(64, Math.min(1200, Math.round(width)));
+        th.style.width = widths[c] + "px";
+        grip.setAttribute("aria-valuenow", widths[c]);
+        fitTable();
+      }
+      function fit() {
+        const canvas = node("canvas").getContext("2d");
+        const measure = cell => {
+          const style = doc.defaultView.getComputedStyle(cell);
+          canvas.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+          return canvas.measureText(cell.textContent).width;
+        };
+        resize(Math.max(38 + measure(th), ...Array.from(table.tBodies[0].rows, tr => 22 + measure(tr.cells[c+1]))));
+      }
+      let start, width;
+      grip.onpointerdown = event => {
+        if (event.button !== 0) return;
+        grip.setPointerCapture(event.pointerId);
+        start = event.clientX;
+        width = th.offsetWidth;
+        // Freeze the browser's spare space distribution before dragging one column.
+        Array.from(th.parentNode.cells).slice(1).forEach((cell, i) => { widths[i] = cell.getBoundingClientRect().width; });
+        Array.from(th.parentNode.cells).slice(1).forEach((cell, i) => { cell.style.width = widths[i] + "px"; });
+        fitTable();
+      };
+      grip.onpointermove = event => {
+        if (grip.hasPointerCapture(event.pointerId)) resize(width + event.clientX - start);
+      };
+      grip.ondblclick = fit;
+      grip.onkeydown = event => {
+        if (event.key === "Enter") fit();
+        else if (event.key === "ArrowLeft" || event.key === "ArrowRight") resize(th.offsetWidth + (event.key === "ArrowLeft" ? -18 : 18));
+        else return;
+        event.preventDefault();
+      };
+      return grip;
+    }
     function paint() {
       const start = page * pageSize;
       const end = Math.min(start + pageSize, order.length);
@@ -125,7 +180,7 @@
         item.title = text || columnName(c);
         if (!text) item.setAttribute("aria-label", columnName(c));
         if (sort === c) th.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
-        th.append(item);
+        th.append(item, divider(th, c, text));
         head.append(th);
       }
       const body = table.createTBody();

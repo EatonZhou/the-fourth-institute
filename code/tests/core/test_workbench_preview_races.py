@@ -36,3 +36,9 @@ def test_sheet_preview_and_large_view():
     script = Path(__file__).with_name("javascript") / "preview_sheet.browser.cjs"
     result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_notebook_patch_archive_and_record_previews():
+    script = Path(__file__).with_name("javascript") / "preview_structured.browser.cjs"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr

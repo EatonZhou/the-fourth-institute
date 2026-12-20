@@ -100,3 +100,11 @@
 .patchLine.hunk { background: color-mix(in srgb, var(--doc-accent) 10%, var(--doc-panel)); color: var(--doc-accent); }
 .patchLine.added { background: color-mix(in srgb, var(--doc-add) 12%, var(--doc-panel)); box-shadow: inset 3px 0 var(--doc-add); }
 .patchLine.removed { background: color-mix(in srgb, var(--doc-delete) 12%, var(--doc-panel)); box-shadow: inset 3px 0 var(--doc-delete); }
+.diagramControls { display: flex; margin-left: auto; gap: 4px; }
+.diagramControls button { min-width: 32px; }
+.diagramFile { padding: 14px; }
+.diagramFile .portalMermaidBlock { margin: 0; }
+.diagramFile .portalMermaidCanvas { display: block; overflow: auto; }
+.diagramFile .portalMermaidCanvas > svg { display: block; margin: auto; width: 100%; height: auto; max-width: none !important; }
+.diagramFile details { margin-top: 12px; }
+.diagramFile pre { overflow: auto; white-space: pre; }

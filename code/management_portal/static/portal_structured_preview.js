@@ -38,9 +38,10 @@
     };
     const markdown = (content, attachments) => {
       const template = node("template");
-      template.innerHTML = window.MD.render(content, {
-        basePath, resolveImagePath: path => path.startsWith("attachment:") ? picture(attachments?.[path.slice(11)]) : "",
-      });
+      const unregister = attachments && window.MD.registerImagePathResolver("notebook-attachment", path =>
+        path.startsWith("attachment:") ? picture(attachments[path.slice(11)]) : "");
+      try { template.innerHTML = window.MD.render(content, {basePath}); }
+      finally { unregister?.(); }
       for (const img of template.content.querySelectorAll("img")) {
         const src = img.getAttribute("src") || "";
         if (!/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src) && !/^\/api\/(resources\/content|agent-workbench\/link-file-raw)\?/.test(src)) {
@@ -167,6 +168,50 @@
     if (limited) bar.after(node("p", "structuredNotice", t("仅显示部分内容，请下载原文件查看全部。")));
   }
 
+  async function diagram(root, text, signal) {
+    const node = elements(root);
+    const bar = node("div", "structuredBar");
+    bar.append(node("strong", "", "Mermaid"));
+    const figure = node("div", "diagramFile");
+    figure.innerHTML = window.MD.mermaidFigure(text);
+    root.replaceChildren(bar, figure);
+    const block = figure.firstElementChild;
+    try {
+      const {default: mermaid} = await import("/static/portal_mermaid.mjs");
+      if (signal.aborted) return;
+      await mermaid.renderNow(block);
+    } catch {
+      if (signal.aborted) return;
+      block.querySelector(".portalMermaidCanvas").textContent = t("流程图渲染器加载失败，请重新打开内容重试。");
+      block.querySelector("details").open = true;
+    }
+    if (signal.aborted) return;
+    const svg = block.querySelector("svg");
+    if (!svg) return;
+    let zoom = 1;
+    const controls = node("div", "diagramControls");
+    const control = (label, name, multiplier) => {
+      const button = node("button", "", label);
+      button.setAttribute("aria-label", t(name));
+      button.type = "button";
+      button.onclick = () => {
+        zoom = multiplier ? Math.max(0.5, Math.min(5, zoom * multiplier)) : 1;
+        svg.style.width = (zoom * 100) + "%";
+        svg.style.maxWidth = "none";
+        svg.style.height = "auto";
+        fit.textContent = Math.round(zoom * 100) + "%";
+        minus.disabled = zoom <= 0.5;
+        plus.disabled = zoom >= 5;
+      };
+      controls.append(button);
+      return button;
+    };
+    const minus = control("−", "缩小", 0.8);
+    const fit = control("100%", "适宽", 0);
+    const plus = control("+", "放大", 1.25);
+    bar.append(controls);
+  }
+
   function mount(root, { format, content, url, truncated, signal, source, basePath }) {
     const worker = new Worker("/static/portal_sheet_worker.js");
     let timer, done, stopped = false;
@@ -181,7 +226,7 @@
     function fail(key) {
       if (stopped) return;
       stop();
-      const table = !["notebook", "patch", "zip"].includes(format);
+      const table = !["notebook", "patch", "zip", "mermaid"].includes(format);
       const message = key === "size" ? t("文件超过预览大小限制，请下载原文件。")
         : table ? t("无法读取表格，请下载原文件查看。") : t("无法读取预览，请下载原文件查看。");
       root.textContent = message;
@@ -197,21 +242,26 @@
       worker.postMessage(params);
     }
     worker.onerror = () => fail();
-    worker.onmessage = ({data}) => {
+    worker.onmessage = async ({data}) => {
       clearTimeout(timer);
       if (stopped) return;
       if (data.error) return fail(data.error);
       if (truncated) data.limited = true;
       try {
-        if (data.plain) source(root, data.raw);
+        const showSource = (target, text) => {
+          source(target, text);
+          if (data.rawLimited) target.prepend(elements(root)("p", "structuredNotice", t("仅显示部分内容，请下载原文件查看全部。")));
+        };
+        if (data.plain) showSource(root, data.raw);
         else if (format === "notebook") notebook(root, data, basePath);
         else if (format === "patch") patch(root, data);
+        else if (format === "mermaid") await diagram(root, data.diagram, signal);
         else {
           if (data.archive) {
             data.columns = [t("文件路径"), t("原始字节数"), t("压缩字节数")];
             data.cols = data.columns.length;
           }
-          window.PortalSheetPreview.draw(root, data, index => request({index}), source);
+          window.PortalSheetPreview.draw(root, data, index => request({index}), showSource);
         }
         done();
         if (!(data.sheets?.length > 1)) stop();

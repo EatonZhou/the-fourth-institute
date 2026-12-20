@@ -326,6 +326,18 @@
     const startsWithProse = /^(?:\p{L}{2,}[ \t]+){2}\p{L}{2,}/u;
     return documentCommand.test(body) || documentEnvironment.test(body) || startsWithProse.test(body);
   }
+  function mermaidFigure(source) {
+    return `<figure class="portalMermaidBlock" data-portal-mermaid data-mermaid-state="pending">
+        <div class="portalMermaidCanvas" data-portal-mermaid-canvas role="img" aria-label="Mermaid diagram">
+          <span class="portalMermaidStatus">正在准备 Mermaid 图…</span>
+        </div>
+        <details class="portalMermaidSource">
+          <summary>查看 Mermaid 源码</summary>
+          <pre data-portal-mermaid-source><code class="language-mermaid">${esc(source)}</code></pre>
+        </details>
+      </figure>`;
+  }
+
   function renderCodeFence(lines, language, complete = true, block = null) {
     const source = lines.join("\n");
     const normalizedLanguage = String(language || "").trim().toLowerCase();
@@ -340,15 +352,7 @@
     const languageClass = safeLanguage ? ` class="language-${safeLanguage}"` : "";
     if (normalizedLanguage === "mermaid" && complete) {
       ensureMermaid();
-      return `<figure class="portalMermaidBlock" data-portal-mermaid data-mermaid-state="pending">
-        <div class="portalMermaidCanvas" data-portal-mermaid-canvas role="img" aria-label="Mermaid diagram">
-          <span class="portalMermaidStatus">正在准备 Mermaid 图…</span>
-        </div>
-        <details class="portalMermaidSource">
-          <summary>查看 Mermaid 源码</summary>
-          <pre data-portal-mermaid-source><code${languageClass}>${esc(source)}</code></pre>
-        </details>
-      </figure>`;
+      return mermaidFigure(source);
     }
     const code = `<pre><code${languageClass}>${esc(source)}</code></pre>`;
     if (!activeRenderOptions.copyCode) return code;
@@ -734,6 +738,7 @@
 
   global.MD = Object.freeze({
     render: render,
+    mermaidFigure,
     fencedBlocks: fencedBlocks,
     renderInline: renderInline,
     esc: esc,

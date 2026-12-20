@@ -728,8 +728,8 @@
     const controller = new AbortController();
     const format = window.PortalPreviewContract.structuredFormat(document);
     const inline = window.PortalPreviewContract.isTextDocument(document)
-      && ["csv", "tsv", "jsonl", "notebook", "patch"].includes(format);
-    const grid = !["notebook", "patch"].includes(format);
+      && ["csv", "tsv", "jsonl", "notebook", "patch", "mermaid"].includes(format);
+    const grid = !["notebook", "patch", "mermaid"].includes(format);
     const style = grid ? "portal_sheet_preview.css" : "portal_structured_preview.css";
     root.className = grid ? "previewBox sheetPreview" : "previewBox structuredPreview";
     root.textContent = window.PortalI18n.t("正在加载文档预览…");
@@ -742,7 +742,7 @@
     }
     const assets = [asset("portal_structured_preview.js", "PortalStructuredPreview"), asset(style)];
     if (grid) assets.push(asset("portal_sheet_preview.js", "PortalSheetPreview"));
-    if (format === "notebook") assets.push(asset("markdown.js", "MD"));
+    if (format === "notebook" || format === "mermaid") assets.push(asset("markdown.js", "MD"));
     const promise = Promise.all(assets).then(() => {
       if (controller.signal.aborted) return;
       return window.PortalStructuredPreview.mount(root, {
