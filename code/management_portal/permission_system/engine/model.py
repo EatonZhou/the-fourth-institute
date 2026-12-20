@@ -6,7 +6,8 @@ the root holds everything, a child is a proper subset of its parent and
 siblings never overlap, so every element has exactly one position.  An entry
 ``(P node, A node, R node)`` permits (or, as an exception, denies) every
 combination of the elements under its three nodes.  A request is permitted
-when some permit entry covers it and no deny entry does.
+when some permit entry covers it and no deny entry does, or when covered
+by the principal's intrinsic management scope.
 
 This module knows nothing about the Portal: nodes and elements are strings.
 """
@@ -117,6 +118,7 @@ class Decision:
     allowed: bool
     permit: Entry | None = None
     deny: Entry | None = None
+    managed_root: str = ""
 
     @property
     def reason(self) -> str:
@@ -129,13 +131,16 @@ class Decision:
 class Coverage:
     """What one principal may do with one action, as R nodes.
 
-    The resources it covers are the subtrees under ``permit`` minus the
-    subtrees under ``deny``; a list query filters stored resource paths with
+    The resources it covers are the subtrees under ``managed``, plus those
+    under ``permit`` minus ``deny``. A list query filters stored resource paths with
     exactly this condition instead of deciding resource by resource.
     """
 
     permit: frozenset[str] = field(default_factory=frozenset)
     deny: frozenset[str] = field(default_factory=frozenset)
+    managed: frozenset[str] = field(default_factory=frozenset)
 
     def covers(self, path: tuple[str, ...]) -> bool:
-        return not self.permit.isdisjoint(path) and self.deny.isdisjoint(path)
+        return not self.managed.isdisjoint(path) or (
+            not self.permit.isdisjoint(path) and self.deny.isdisjoint(path)
+        )

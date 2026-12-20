@@ -163,9 +163,11 @@ def test_default_scheme_rules(store, default):
     assert all(decision.allowed for decision in engine.decide("someone", [("GetPortalStatus", "@shared"), ("UpdateMailboxItem", "@portal")]))
 
 
-def test_project_residents_can_form_teams_unless_explicitly_denied(store, default):
+def test_lineage_members_manage_their_own_subtree_even_with_project_denials(store, default):
     member = "resident_444444444444"
-    build(default, store, [*portal_facts(), Fact("resident", member, {"lineage": LINEAGE})])
+    sibling = "lineage_aaaaaaaaaaaa"
+    instance = build(default, store, [*portal_facts(), Fact("resident", member, {"lineage": LINEAGE}),
+                                     Fact("lineage", sibling, {"project": PROJECT})])
     actions = [(name, LINEAGE) for name in ("GetLineage", "CreateResident", "ForkResident:lineage_id", "Familize")]
 
     def check_membership():
@@ -179,11 +181,21 @@ def test_project_residents_can_form_teams_unless_explicitly_denied(store, defaul
     loan = Entry(new_entry_id(), PERMIT, member, "@contributor", LINEAGE,
                  issued_by="alice", issued_at=time.time(), expires_at=time.time() + 600)
     with store.transaction() as connection:
-        store.add(connection, [block, loan])
+        store.add(connection, [block, loan, Entry(new_entry_id(), DENY, member, "@admin", RESIDENT)])
     engine = engine_for(default, store)
     assert not any(item.allowed for item in engine.decide(OTHER, actions))
     for principal in (RESIDENT, member):
-        assert all(item.deny and item.deny.entry_id == block.entry_id for item in engine.decide(principal, actions))
+        assert all(item.allowed and item.managed_root == LINEAGE for item in engine.decide(principal, actions))
+        assert levels(engine, default, principal, RESIDENT) == "admin"
+        assert levels(engine, default, principal, "workspace_111111111111") == "admin"
+        assert levels(engine, default, principal, PROJECT) == "none"
+        assert levels(engine, default, principal, sibling) == "none"
+        assert engine.covered(principal, "@admin", kind="lineage") == [LINEAGE]
+        assert engine.coverage(principal, "@admin").covers((PROJECT, LINEAGE, RESIDENT))
+    instance.sync([Fact("resident", member, {"lineage": sibling})])
+    assert levels(engine, default, member, LINEAGE) == "none"
+    assert levels(engine, default, member, sibling) == "admin"
+    instance.sync([Fact("resident", member, {"lineage": LINEAGE})])
     with store.transaction() as connection:
         store.update(connection, block.entry_id, expected_version=1, effect=DENY,
                      p=block.p, a=block.a, r=block.r, disabled=True)
@@ -344,7 +356,8 @@ def test_ama_uses_only_owner_policy_and_its_own_temporary_loans(store, default):
             engine.decide("carol", [("GetLineage", LINEAGE), ("CreateResident", LINEAGE)]))
         assert engine.coverage(principal, "@viewer") == engine.coverage("carol", "@viewer")
         assert levels(engine, default, principal, OTHER_PROJECT) == "viewer"
-    assert not engine.decide(RESIDENT, [("GetLineage", LINEAGE)])[0].allowed
+    assert engine.decide(RESIDENT, [("GetLineage", LINEAGE)])[0].managed_root == LINEAGE
+    assert not engine.decide(OTHER, [("GetLineage", LINEAGE)])[0].allowed
 
     with store.transaction() as connection:
         store.add(connection, [
@@ -422,7 +435,8 @@ def test_complete_keeps_the_instance_and_applies_rules_to_new_objects_only(store
         store.update(connection, own.entry_id, expected_version=own.version, effect=own.effect, p=own.p, a=own.a, r=own.r,
                      disabled=True)
     assert levels(engine, default, "alice", PROJECT) == "viewer"
-    assert levels(engine, default, OTHER, OTHER_LINEAGE) == "viewer"
+    assert levels(engine, default, OTHER, OTHER_PROJECT) == "viewer"
+    assert levels(engine, default, OTHER, OTHER_LINEAGE) == "admin"
 
     later = [Fact("project", "LaterProject"), Fact("lineage", "lineage_444444444444", {"project": "LaterProject"}),
              Fact("resident", "resident_444444444444", {"lineage": "lineage_444444444444"})]
@@ -442,7 +456,8 @@ def test_complete_keeps_the_instance_and_applies_rules_to_new_objects_only(store
     assert rows(store, "p_node = %s OR r_node = %s", (OTHER, OTHER)) == set()
     assert ("LaterProject", "@admin", "LaterProject") in rows(store)
     assert levels(engine, default, "resident_444444444444", "lineage_444444444444") == "admin"
-    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "viewer"
+    assert levels(engine, default, RESIDENT, OTHER_PROJECT) == "viewer"
+    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "admin"
     assert store.paths("R", [RESIDENT])[RESIDENT][-2:] == [OTHER_LINEAGE, RESIDENT]
     assert instance.complete(facts, dry_run=True) == {"added_nodes": 0, "moved_nodes": 0, "removed_nodes": 0,
                                                       "added_entries": 0, "removed_entries": 0}

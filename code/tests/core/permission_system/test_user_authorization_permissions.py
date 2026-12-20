@@ -47,6 +47,29 @@ def request_perm(grants, resources=RESOURCES, **changes):
         return permission_system.request_permission(connection, **args)
 
 
+def test_receipt_reports_only_effective_denials_and_rechecks_on_replay(grants):
+    deny = grants.deny(RESIDENT, RESOURCES[0], "@actions")
+    first = request_perm(grants)
+    assert first["blocked_by_deny"] == [
+        {"a": "@contributor", "resource_id": RESOURCES[0], "deny_entry_id": deny.entry_id}
+    ]
+    assert grants.holds(RESIDENT, "@contributor", RESOURCES[1])
+    with grants.store.transaction() as connection:
+        grants.store.delete(connection, where="entry_id=%s", parameters=(deny.entry_id,))
+    again = request_perm(grants)
+    assert again["replayed"] and "blocked_by_deny" not in again
+
+
+def test_lineage_member_can_delegate_within_managed_scope(grants):
+    lineage = "lineage_abcdef123456"
+    grants.place(Fact("lineage", lineage), Fact("resident", SENDER_RESIDENT, {"lineage": lineage}))
+    grants.deny(SENDER_RESIDENT, lineage, "@actions")
+    assert grants.holds(SENDER_RESIDENT, "@admin", lineage)
+    assert not grants.holds(RESIDENT, "@contributor", lineage)
+    request_perm(grants, [lineage], issuer=SENDER_RESIDENT)
+    assert grants.holds(RESIDENT, "@contributor", lineage)
+
+
 def test_requested_grants_are_immediate_and_replay_does_not_renew(grants):
     assert not grants.holds(RESIDENT, "@contributor", RESOURCES[0])
     first = request_perm(grants, RESOURCES[:1])

@@ -109,7 +109,7 @@ def authorize(
     if to_check:
         subject = readonly_owners_of([issuer]).get(issuer) or issuer
         path = store.paths("P", [subject], connection).get(subject) or scheme.trees["P"].element_path(subject)
-        grants = Grants(store.entries_for(path, recipient=issuer, connection=connection))
+        grants = store.grants_for(path, recipient=issuer, connection=connection)
         resource_paths = store.paths(
             "R",
             [resource for _a, resource in to_check if resource not in scheme.trees["R"].nodes],
@@ -264,8 +264,16 @@ def request(
             activate=activate,
             clock=clock,
         )
+        # A signed loan is distinct from effective access. Re-evaluate on
+        # replay too, since the recipient's membership or policy may change.
+        blocked = [
+            {"a": action, "resource_id": resource, "deny_entry_id": decision.deny.entry_id}
+            for (action, resource), decision in zip(requests, engine.decide(resident_id, requests))
+            if decision.deny is not None
+        ]
         return {
             "authorization_id": outcome["authorization_id"],
             "credentials": outcome["credentials"],
             "replayed": outcome["replayed"],
+            **({"blocked_by_deny": blocked} if blocked else {}),
         }
