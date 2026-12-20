@@ -96,6 +96,15 @@ ExecutionService 保存规范消息、会话记录和执行终态
 
 **接受回合的身份。** start 返回的 turn ID 是该执行等待的回合。内联审查会在同一 thread 的轮询列表中暴露子回合；子回合的结束或中断不能替代父回合的结果。轮询和 Worker 续接先按已接受的确切 ID 读取状态与结果，不能直接改绑到列表顶部的回合。确切回合查询从最新的小页开始，未命中时沿 Provider 游标继续查找，在统一时限内找到目标或读至末页；超时及重复游标属于查询失败，不能当作回合不存在。只有检查点指向的回合确实不存在时，续接才采用当前活动回合；压缩和 Goal 的后继回合仍遵循各自明确的交接协议。
 
+**已受理回合的历史读取超时。** 首次执行时，`turn_started` 已持久化 `accepted_turn_id`，且随后读取历史遇到下列超时之一，才进入历史读取延后恢复分支。
+
+- `TimeoutError` 的消息为 `Codex app-server thread/turns/list timed out`，或以 `Codex turn lookup timed out: ` 开头。
+- `CodexAppServerError` 的消息完整匹配 `Codex app-server request failed: failed to list thread history: thread-store internal error: failed to access thread history: pool timed out while waiting for an open connection`。
+
+每次延后前从原 turn 的同一恢复预算扣一次并持久化恢复状态，延后 5 秒再由 Worker 领取，按已受理的 ID 跟随原 turn，不重发原输入。尚未受理、`turn/start` 超时和其他 App Server 错误不进入这个分支。
+
+`resume` 保留既有 `TimeoutError`、连接丢失、服务不可用及写入冲突等恢复处理和各自的等待时间。上述 thread-store 连接池读取超时也从同一预算扣一次并延后 5 秒。首次执行与续接共用预算，耗尽时按 `CodexRecoveryExhausted` 终止，不再延后。
+
 **原生记录定位。** 查找账号下的历史文件时识别符号链接并防止循环，始终在所属账号中寻找已确认身份的会话。
 
 **动态工具。** App Server 请求调用动态工具时，由 Portal 的工具分发器执行。工具名必须是已声明且不冲突的名字；相对工作目录的路径不能包含 `..`，解析后必须仍在工作目录内。Portal 无法识别或处理的 App Server 请求得到明确的协议错误。
