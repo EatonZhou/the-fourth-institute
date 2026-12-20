@@ -50,14 +50,14 @@ class Engine:
         # A rolled-back revision can later be committed with different entries.
         # The transaction reads its own grants without publishing them to readers.
         if self.store.database._current_connection() is not None:
-            return self.store.grants_for(path, recipient=principal)
+            return Grants(self.store.entries_for(path, recipient=principal))
         cache = self._cache
         slot = hash(principal) % max(1, self._cache_size)
         key = (version, principal, path)
         cached = cache.get(slot)
         if cached is not None and cached[0] == key:
             return cached[1]
-        grants = self.store.grants_for(path, recipient=principal)
+        grants = Grants(self.store.entries_for(path, recipient=principal))
         if self._cache_size:
             cache[slot] = (key, grants)
         return grants
@@ -110,4 +110,4 @@ class Engine:
     def covered(self, principal: str, action: str, *, kind: str = "", ids: Sequence[str] | None = None) -> list[str]:
         """Reverse query: the stored resources the principal may do ``action`` on, filtered in the database."""
         coverage = self.coverage(principal, action)
-        return self.store.covered(coverage.permit, coverage.deny, managed=coverage.managed, kind=kind, ids=ids)
+        return self.store.covered(coverage.permit, coverage.deny, kind=kind, ids=ids)

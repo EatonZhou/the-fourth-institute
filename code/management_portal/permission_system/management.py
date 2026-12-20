@@ -40,8 +40,6 @@ class Management:
             if node.startswith("@"):
                 reached = grants.coverage(engine.a_path(node), now)
                 coverage[node] = {"permit": sorted(reached.permit), "deny": sorted(reached.deny)}
-                if reached.managed:
-                    coverage[node]["managed"] = sorted(reached.managed)
         result = {"principal_id": principal, "scheme_id": scheme.scheme_id, "path": list(path), "coverage": coverage,
                   "entries": [entry.to_dict() for entry in grants.entries if entry.live(now)],
                   "temporary": temporary.listing(engine.store, principal)}
@@ -93,8 +91,6 @@ class Management:
         results = []
         for (action, resource), decision in zip(items, decisions):
             item = {"action": action, "resource": resource, "allowed": decision.allowed, "reason": decision.reason}
-            if decision.managed_root:
-                item["managed_root"] = decision.managed_root
             if decision.permit is not None:
                 item["permit"] = decision.permit.to_dict()
             if decision.deny is not None:

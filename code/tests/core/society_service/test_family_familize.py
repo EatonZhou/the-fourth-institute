@@ -18,7 +18,7 @@ from tests.support.isa_test_support import ACTOR, ok, run
 from tests.support.lineage_lifecycle_test_support import graph, lineage, resident
 
 
-def test_member_can_create_team_under_project_wide_resident_denial(lineage, charters, monkeypatch):
+def test_member_can_create_team_after_correcting_project_wide_resident_denial(lineage, charters, monkeypatch):
     from tests.support.permission_test_support import Fact, enable
 
     leader, member = (resident(lineage, title) for title in ("Leader", "Member"))
@@ -26,7 +26,11 @@ def test_member_can_create_team_under_project_wide_resident_denial(lineage, char
     world = enable(monkeypatch)
     world.place(Fact("project", "project_test"), Fact("lineage", lineage, {"project": "project_test"}),
                 Fact("resident", leader, {"lineage": lineage}), Fact("resident", member, {"lineage": lineage}))
-    world.deny("@residents", "project_test", "@actions")
+    block = world.deny("@residents", "project_test", "@actions")
+    assert not world.holds(member, "@admin", lineage)
+    with world.store.transaction() as connection:
+        world.store.update(connection, block.entry_id, expected_version=1, effect=block.effect,
+                           p=block.p, a=block.a, r=block.r, disabled=True)
     assert ok("GetLineage", {"lineage_id": lineage}, actor=member)["lineage"]
     child = ok("CreateResident", {"lineage_id": lineage, "title": "Designer", "provider": "codex"},
                actor=member, key="member-child")["resident_id"]

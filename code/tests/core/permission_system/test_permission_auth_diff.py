@@ -219,21 +219,19 @@ def test_moved_place_and_via_elements_count_only_what_they_can_judge(off):
     assert judged == {LINEAGE: ("tightening", 1), OTHER_LINEAGE: ("tightening", 1)}
 
 
-def test_caller_placement_diff_excludes_already_managed_report_parents(off, monkeypatch):
-    original_facts = facts()
-    unplaced = "resident_000000000003"
-    monkeypatch.setitem(call.__globals__, "facts", lambda: [*original_facts, Fact("resident", unplaced)])
-    original = rules("team", without={"project_members"})
+def test_caller_placement_diff_counts_only_each_residents_own_report_parent(off):
+    original = rules("team", without={"project_members", "lineage_members"})
     original["instructions"]["RegisterResource"] = {"a": "@admin"}
     call("CreatePermissionScheme", scheme_id="team", rules=original)
     changed = copy.deepcopy(original)
     changed["instructions"]["RegisterResource"] = {"a": "@viewer"}
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=changed, diff_limit=100)["auth_diff"]
-    groups = [item for item in report["groups"]["items"]
-              if item.get("element") == "RegisterResource" and item["r"]["node"].startswith("resident_")]
-    assert len(groups) == 1
-    assert groups[0]["p"]["node"] == groups[0]["r"]["node"] == unplaced
-    assert (groups[0]["principals"], groups[0]["resources"]) == (1, 1)
+    for resident in ("resident_000000000001", "resident_000000000002"):
+        groups = [item for item in report["groups"]["items"]
+                  if item.get("element") == "RegisterResource" and item["r"]["node"] == resident]
+        assert len(groups) == 1
+        assert groups[0]["p"]["node"] == resident
+        assert (groups[0]["principals"], groups[0]["resources"]) == (1, 1)
 
 
 def test_a_moved_place_slot_counts_only_the_class_nodes_a_registerable_type_lands_at(off):

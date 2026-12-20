@@ -129,7 +129,7 @@ def _kind(gained: bool, lost: bool) -> str:
 
 
 class _Side:
-    """Class decisions by P node, with the same intrinsic management scope as live checks."""
+    """One instance prepared for class decisions: rows by P node, each as R node -> (permit bits, deny bits)."""
 
     def __init__(self, view: View, points: list[str]) -> None:
         self.view = view
@@ -145,14 +145,8 @@ class _Side:
         self.by_p: dict[str, list[tuple[str, bool, int]]] = {}
         for effect, p, a, r in view.rows():
             self.by_p.setdefault(p, []).append((r, effect == DENY, bits(a)))
-        self.management = bits("@admin")
-        self.roots = {
-            principal: parent for (tree, principal), (parent, kind, _) in view.nodes.items()
-            if tree == "P" and kind == "resident" and ("R", parent) in view.nodes
-            and view.nodes["R", parent][1] == "lineage"
-        }
-        self.p_named = frozenset(self.by_p) | self.roots.keys()
-        self.r_named = frozenset(r for rows in self.by_p.values() for r, _deny, _bits in rows) | set(self.roots.values())
+        self.p_named = frozenset(self.by_p)
+        self.r_named = frozenset(r for rows in self.by_p.values() for r, _deny, _bits in rows)
         self.tops = self._tops(a_tree, points)
 
     @staticmethod
@@ -165,29 +159,26 @@ class _Side:
             found.append(sum(1 << index[node] for node in path if node in index))
         return list(enumerate(found))
 
-    def grants(self, p_nodes: tuple[str, ...]) -> dict[str, tuple[int, int, int]]:
+    def grants(self, p_nodes: tuple[str, ...]) -> dict[str, tuple[int, int]]:
         found: dict[str, list[int]] = {}
         for node in p_nodes:
             for r, deny, bits in self.by_p.get(node, ()):
-                pair = found.setdefault(r, [0, 0, 0])
+                pair = found.setdefault(r, [0, 0])
                 pair[deny] |= bits
-            if node in self.roots:
-                found.setdefault(self.roots[node], [0, 0, 0])[2] = self.management
-        return {r: (pair[0], pair[1], pair[2]) for r, pair in found.items()}
+        return {r: (pair[0], pair[1]) for r, pair in found.items()}
 
     def maximal(self, mask: int, points: list[str]) -> list[str]:
         return [points[position] for position, above in self.tops if mask >> position & 1 and not mask & above]
 
 
-def _allowed(grants: Mapping[str, tuple[int, int, int]], r_nodes: tuple[str, ...]) -> int:
-    permit = deny = managed = 0
+def _allowed(grants: Mapping[str, tuple[int, int]], r_nodes: tuple[str, ...]) -> int:
+    permit = deny = 0
     for node in r_nodes:
         pair = grants.get(node)
         if pair is not None:
             permit |= pair[0]
             deny |= pair[1]
-            managed |= pair[2]
-    return managed | (permit & ~deny)
+    return permit & ~deny
 
 
 def _classes(elements: list[str], tree: str, old: _Side, new: _Side, named_old, named_new,

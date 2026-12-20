@@ -383,29 +383,6 @@ class Store:
             row = self.execute(connection, "SELECT version FROM {s}.state").fetchone()
         return int(row["version"]) if row is not None else 0
 
-    def grants_for(self, p_nodes: Sequence[str], *, recipient: str, connection=None):
-        """Resolve membership from the registered principal path, never caller-supplied IDs.
-
-        An AMA acts on the owner's path. Only a Resident on its own path
-        manages the resource subtree rooted at its immediate Lineage.
-        """
-        from .decision import Grants
-
-        with self.read(connection) as connection:
-            entries = self.entries_for(p_nodes, recipient=recipient, connection=connection)
-            root = ""
-            if len(p_nodes) >= 2 and p_nodes[-1] == recipient and not p_nodes[-2].startswith("@"):
-                row = self.execute(connection, """
-                    SELECT member.parent FROM {s}.scheme_nodes member
-                    JOIN {s}.scheme_nodes scope ON scope.scheme_id = member.scheme_id
-                        AND scope.tree = 'R' AND scope.id = member.parent AND scope.kind = 'lineage'
-                    WHERE member.scheme_id = %s AND member.tree = 'P' AND member.id = %s
-                        AND member.kind = 'resident' AND member.parent = %s
-                """, (self.scheme_id, recipient, p_nodes[-2])).fetchone()
-                if row:
-                    root = row["parent"]
-            return Grants(entries, managed_root=root)
-
     def entries_for(self, p_nodes: Sequence[str], *, recipient: str = "", connection=None) -> list[Entry]:
         """Policy follows the effective path. Direct loans stay with their exact recipient."""
         with self.read(connection) as connection:
@@ -472,21 +449,15 @@ class Store:
                 " ORDER BY length(id), id LIMIT %s", (self.scheme_id, tree, pattern, limit)).fetchall()
         return [{"id": row["id"], "kind": row["kind"], "path": list(row["path"])} for row in rows]
 
-    def covered(self, permit: Iterable[str], deny: Iterable[str], *, managed: Iterable[str] = (),
-                kind: str = "", ids: Sequence[str] | None = None) -> list[str]:
-        """The same union of managed and table-granted subtrees as Coverage.covers."""
-        permit, deny, managed = sorted(permit), sorted(deny), sorted(managed)
-        if not permit and not managed:
+    def covered(self, permit: Iterable[str], deny: Iterable[str], *, kind: str = "", ids: Sequence[str] | None = None) -> list[str]:
+        """Stored R elements under a ``permit`` node and under no ``deny`` node; optionally of one kind or among ``ids``."""
+        permit, deny = sorted(permit), sorted(deny)
+        if not permit:
             return []
-        clauses, parameters = ["scheme_id = %s", "tree = 'R'"], [self.scheme_id, permit]
-        access = "path && %s::text[]"
+        clauses, parameters = ["scheme_id = %s", "tree = 'R'", "path && %s::text[]"], [self.scheme_id, permit]
         if deny:
-            access += " AND NOT path && %s::text[]"
+            clauses.append("NOT path && %s::text[]")
             parameters.append(deny)
-        if managed:
-            access = f"(({access}) OR path && %s::text[])"
-            parameters.append(managed)
-        clauses.append(access)
         if kind:
             clauses.append("kind = %s")
             parameters.append(kind)

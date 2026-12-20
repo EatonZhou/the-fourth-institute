@@ -58,7 +58,7 @@ DECLARATIONS = (
        "需要该 Resident 已开启自动申请发送方权限开关；平台核验当前运行中的输入及直接认证发送方"
        "（Family 转交按持久记录追溯到原始消息，引用、附件和转述中的身份不算发送方），"
        "发送方持有全部所申请权限时直接签发给当前 Resident 并写入持久授权回执，不持有或开关关闭时返回明确原因且不签发。"
-       "本 Lineage 管理权无需申请。签发后仍被拒绝的权限列在 blocked_by_deny 中，重复申请不会解除拒绝。"
+       "签发后仍被拒绝的权限列在 blocked_by_deny 中，重复申请不会解除拒绝。"
        "默认随当前任务结束失效，明确指定有效期时按时长签发；同一条消息重复申请复用原凭证，撤销或过期后不重签。"
        "默认凭证绑定当前输入，后台脚本不延长它；回执 deadline_at 仅为截止上限，task 凭证 expires_at 为 null。", (
         R("credentials", "array", "需要申请的准确权限列表，1–20 项，每项只含 a 和 resource_id；不可重复"),
@@ -216,7 +216,7 @@ DECLARATIONS = (
           "每条表项另带 allows：UpdatePermissionEntry、DeletePermissionEntry "
           "→ 调用者能否修改、删除这一条（按它的 r）")), any_of=("p", "r")),
     _d("CreatePermissionEntry", (On("r"),), "在一个方案（内置或自定义）的实例中写入一条表项 (p, a, r, permit/deny)。只校验三个节点存在；与已有表项内容相同时冲突。"
-       "普通 Resident 对本 Lineage 及其资源子树拥有固有管理权，包含组队，表项不能撤销。个人 AMA 按所有者判定。其他范围内 deny 覆盖子树且优先于 permit。"
+       "deny 覆盖子树且优先于 permit。设置前请核对主体子树是否包括需要保留访问权的成员。"
        "按方案中本指令对 r 的要求判定。User 分类用 UpdateUser 的 changes.category 修改。", (
         P("scheme_id", description=_SCHEME_ID),
         R("p", description="P 树节点：主体 ID、Project 或 Lineage ID，或 @ 开头的分类节点"),
@@ -242,7 +242,7 @@ DECLARATIONS = (
         R("principal_id", description=_PRINCIPAL),
     ), (R("principal_id", description="查看的主体"), R("scheme_id", description="判定所用的启用中方案"),
         R("path", "array", "主体在 P 树中的位置"),
-        R("coverage", "object", "A 树每个分类节点的 permit 与 deny 节点，另含不受表项限制的 managed 子树根（如有）"),
+        R("coverage", "object", "A 树每个分类节点的 permit 与 deny 节点"),
         P("user_category", description="User 的分类：portal_admin、member 或 intern；Resident 没有"),
         R("entries", "array", "主体的全部有效表项：entry_id、effect、p、a、r、disabled、version…"),
         R("temporary", "array", "主体签发的和收到的未到截止上限的临时凭证，含 credential_id、principal_id、a、resource_id、issued_by、issued_at、state、lifetime、deadline_at、expires_at；pending 等待输入受理，inactive 不参与判定")),
@@ -252,13 +252,13 @@ DECLARATIONS = (
         R("resource_id", description="要检查的资源 ID 或 R 树节点"),
     ), (R("principal_id", description="被检查的主体 ID"), R("scheme_id", description="本次判定使用的权限方案 ID"),
         R("allowed", "boolean", "主体是否获准在该资源上执行指定 A 节点"),
-        R("requests", "array", "逐项权限判定，包含 action、resource、allowed、reason 及命中的 managed_root 或 permit/deny 表项"))),
+        R("requests", "array", "逐项权限判定，包含 action、resource、allowed、reason 及命中的 permit/deny 表项"))),
     _d("CheckInstructionPermission", (On("principal_id"),), "检查主体的一次指令调用，保留全部目标与管理员保底判断。", (
         R("principal_id", description=_PRINCIPAL), R("instruction", description="要检查权限的正式指令名称，不执行该指令"),
         R("arguments", "object", "该指令的公开调用参数，须符合其 schema；不接受内部权限派生字段"),
     ), (R("principal_id", description="被检查的主体 ID"), R("scheme_id", description="本次判定使用的权限方案 ID"),
         R("allowed", "boolean", "是否通过该指令全部目标的权限判定或管理员保底；不表示业务执行一定成功"),
-        R("requests", "array", "逐项权限判定，包含 action、resource、allowed、reason 及命中的 managed_root 或 permit/deny 表项；管理员保底时为空"),
+        R("requests", "array", "逐项权限判定，包含 action、resource、allowed、reason 及命中的 permit/deny 表项；管理员保底时为空"),
         P("portal_admin", "boolean", "true 表示本次由 Portal 管理员保底放行"))),
     _d("CreateTemporaryCredential", FIXED, "把自己在一个资源上持有的 A 树节点临时交给另一个主体，签发者须此刻持有该权限。"
        "任务授权依次 PrepareResidentInput、CreateTemporaryCredential、原样 DeliverMessage；message_id 必须是本人为接收 Resident 准备且尚未受理的输入。"

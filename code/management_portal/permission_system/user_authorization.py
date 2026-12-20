@@ -109,7 +109,7 @@ def authorize(
     if to_check:
         subject = readonly_owners_of([issuer]).get(issuer) or issuer
         path = store.paths("P", [subject], connection).get(subject) or scheme.trees["P"].element_path(subject)
-        grants = store.grants_for(path, recipient=issuer, connection=connection)
+        grants = Grants(store.entries_for(path, recipient=issuer, connection=connection))
         resource_paths = store.paths(
             "R",
             [resource for _a, resource in to_check if resource not in scheme.trees["R"].nodes],

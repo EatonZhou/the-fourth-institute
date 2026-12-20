@@ -14,8 +14,7 @@ from .model import DENY, Coverage, Decision, Entry
 class Grants:
     """Enabled entries on the principal's path, in store order."""
 
-    def __init__(self, entries: Iterable[Entry], *, managed_root: str = "") -> None:
-        self.managed_root = managed_root
+    def __init__(self, entries: Iterable[Entry]) -> None:
         self.entries = tuple(entry for entry in entries if not entry.disabled)
         self._permits: dict[str, dict[str, list[tuple[int, Entry]]]] = {}
         self._denies: dict[str, dict[str, list[tuple[int, Entry]]]] = {}
@@ -38,8 +37,6 @@ class Grants:
 
     def denial(self, a_path: Sequence[str], r_path: Sequence[str], now: float) -> Entry | None:
         """First live explicit denial, including when a domain supplies its own permit."""
-        if self._manages(a_path, r_path):
-            return None
         best = None
         for action in a_path:
             rows = self._denies.get(action)
@@ -47,12 +44,7 @@ class Grants:
                 best = self._match(rows, r_path, now, best)
         return best[1] if best else None
 
-    def _manages(self, a_path, r_path):
-        return self.managed_root and "@admin" in a_path and self.managed_root in r_path
-
     def decide(self, a_path: Sequence[str], r_path: Sequence[str], now: float, *, deny_only=False) -> Decision:
-        if self._manages(a_path, r_path):
-            return Decision(True, managed_root=self.managed_root)
         if deny_only:
             denial = self.denial(a_path, r_path, now)
             return Decision(denial is None, deny=denial)
@@ -71,5 +63,4 @@ class Grants:
             return frozenset(resource for action in a_path
                              for resource, rows in index.get(action, {}).items()
                              if any(entry.live(now) for _, entry in rows))
-        managed = frozenset([self.managed_root]) if self.managed_root and "@admin" in a_path else frozenset()
-        return Coverage(covered(self._permits), covered(self._denies), managed)
+        return Coverage(covered(self._permits), covered(self._denies))

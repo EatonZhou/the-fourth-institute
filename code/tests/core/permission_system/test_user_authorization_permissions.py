@@ -60,14 +60,17 @@ def test_receipt_reports_only_effective_denials_and_rechecks_on_replay(grants):
     assert again["replayed"] and "blocked_by_deny" not in again
 
 
-def test_lineage_member_can_delegate_within_managed_scope(grants):
+def test_lineage_member_uses_the_same_belongs_permission_for_delegation(grants):
     lineage = "lineage_abcdef123456"
     grants.place(Fact("lineage", lineage), Fact("resident", SENDER_RESIDENT, {"lineage": lineage}))
-    grants.deny(SENDER_RESIDENT, lineage, "@actions")
     assert grants.holds(SENDER_RESIDENT, "@admin", lineage)
     assert not grants.holds(RESIDENT, "@contributor", lineage)
     request_perm(grants, [lineage], issuer=SENDER_RESIDENT)
     assert grants.holds(RESIDENT, "@contributor", lineage)
+    grants.deny(SENDER_RESIDENT, lineage, "@actions")
+    assert not grants.holds(SENDER_RESIDENT, "@admin", lineage)
+    with pytest.raises(PermissionError):
+        request_perm(grants, [lineage], issuer=SENDER_RESIDENT, message_id="msg_changed", bound_input_message_id="msg_changed")
 
 
 def test_requested_grants_are_immediate_and_replay_does_not_renew(grants):

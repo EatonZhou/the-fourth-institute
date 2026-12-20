@@ -398,6 +398,14 @@
       "title": "Project 内管理"
     },
     {
+      "id": "lineage_members",
+      "effect": "permit",
+      "relation": "belongs",
+      "a": "@admin",
+      "r": "@lineage",
+      "title": "Lineage 成员管理所属 Lineage"
+    },
+    {
       "id": "steward",
       "effect": "permit",
       "relation": "steward",

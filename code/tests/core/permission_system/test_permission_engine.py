@@ -163,11 +163,31 @@ def test_default_scheme_rules(store, default):
     assert all(decision.allowed for decision in engine.decide("someone", [("GetPortalStatus", "@shared"), ("UpdateMailboxItem", "@portal")]))
 
 
-def test_lineage_members_manage_their_own_subtree_even_with_project_denials(store, default):
+def test_member_management_comes_only_from_the_schemes_belongs_rules(store, default):
+    import copy
+
+    document = copy.deepcopy(dict(default.source))
+    document["entries"] = [rule for rule in document["entries"] if rule["id"] != "project_members"]
+    scheme = compile_scheme(document)
+    instance = build(scheme, store, portal_facts())
+    engine = engine_for(scheme, store)
+    decision = engine.decide(RESIDENT, [("Familize", LINEAGE)])[0]
+    assert decision.permit.content == (PERMIT, LINEAGE, "@admin", LINEAGE)
+    assert levels(engine, scheme, RESIDENT, PROJECT) == "viewer"
+    assert engine.covered(RESIDENT, "@admin", kind="lineage") == [LINEAGE]
+    instance.sync([Fact("resident", RESIDENT, {"lineage": OTHER_LINEAGE})])
+    assert engine.covered(RESIDENT, "@admin", kind="lineage") == [OTHER_LINEAGE]
+    assert levels(engine, scheme, RESIDENT, LINEAGE) == "viewer"
+
+    document["entries"] = [rule for rule in document["entries"] if rule["id"] != "lineage_members"]
+    scheme = compile_scheme(document)
+    build(scheme, store, portal_facts())
+    assert levels(engine_for(scheme, store), scheme, RESIDENT, LINEAGE) == "viewer"
+
+
+def test_project_residents_can_form_teams_unless_explicitly_denied(store, default):
     member = "resident_444444444444"
-    sibling = "lineage_aaaaaaaaaaaa"
-    instance = build(default, store, [*portal_facts(), Fact("resident", member, {"lineage": LINEAGE}),
-                                     Fact("lineage", sibling, {"project": PROJECT})])
+    build(default, store, [*portal_facts(), Fact("resident", member, {"lineage": LINEAGE})])
     actions = [(name, LINEAGE) for name in ("GetLineage", "CreateResident", "ForkResident:lineage_id", "Familize")]
 
     def check_membership():
@@ -181,21 +201,12 @@ def test_lineage_members_manage_their_own_subtree_even_with_project_denials(stor
     loan = Entry(new_entry_id(), PERMIT, member, "@contributor", LINEAGE,
                  issued_by="alice", issued_at=time.time(), expires_at=time.time() + 600)
     with store.transaction() as connection:
-        store.add(connection, [block, loan, Entry(new_entry_id(), DENY, member, "@admin", RESIDENT)])
+        store.add(connection, [block, loan])
     engine = engine_for(default, store)
     assert not any(item.allowed for item in engine.decide(OTHER, actions))
     for principal in (RESIDENT, member):
-        assert all(item.allowed and item.managed_root == LINEAGE for item in engine.decide(principal, actions))
-        assert levels(engine, default, principal, RESIDENT) == "admin"
-        assert levels(engine, default, principal, "workspace_111111111111") == "admin"
-        assert levels(engine, default, principal, PROJECT) == "none"
-        assert levels(engine, default, principal, sibling) == "none"
-        assert engine.covered(principal, "@admin", kind="lineage") == [LINEAGE]
-        assert engine.coverage(principal, "@admin").covers((PROJECT, LINEAGE, RESIDENT))
-    instance.sync([Fact("resident", member, {"lineage": sibling})])
-    assert levels(engine, default, member, LINEAGE) == "none"
-    assert levels(engine, default, member, sibling) == "admin"
-    instance.sync([Fact("resident", member, {"lineage": LINEAGE})])
+        assert all(item.deny and item.deny.entry_id == block.entry_id for item in engine.decide(principal, actions))
+        assert not engine.covered(principal, "@admin", kind="lineage")
     with store.transaction() as connection:
         store.update(connection, block.entry_id, expected_version=1, effect=DENY,
                      p=block.p, a=block.a, r=block.r, disabled=True)
@@ -356,8 +367,7 @@ def test_ama_uses_only_owner_policy_and_its_own_temporary_loans(store, default):
             engine.decide("carol", [("GetLineage", LINEAGE), ("CreateResident", LINEAGE)]))
         assert engine.coverage(principal, "@viewer") == engine.coverage("carol", "@viewer")
         assert levels(engine, default, principal, OTHER_PROJECT) == "viewer"
-    assert engine.decide(RESIDENT, [("GetLineage", LINEAGE)])[0].managed_root == LINEAGE
-    assert not engine.decide(OTHER, [("GetLineage", LINEAGE)])[0].allowed
+    assert not engine.decide(RESIDENT, [("GetLineage", LINEAGE)])[0].allowed
 
     with store.transaction() as connection:
         store.add(connection, [
