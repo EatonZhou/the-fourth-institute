@@ -72,6 +72,12 @@ const ui = w.PortalHatgResidentDialogs.createResidentDialogs(deps);
     assert.equal($id('nodeFormRuntimeStatus').hidden,true);
     assert.match($id('nodeFormError').textContent,/current route unavailable/);
     assert.equal($id('nodeSubmitBtn').disabled,true);
+    pending.set('codex_three',deferred());
+    $id('nodeFormError').querySelector('button').click();
+    assert.equal($id('nodeFormRuntimeStatus').hidden,false);
+    pending.get('codex_three').resolve({models:['retry'],default_model:'retry'});await tick();
+    assert.equal($id('nodeModelSelect').value,'retry');
+    assert.equal($id('nodeSubmitBtn').disabled,false);
     pending.set('codex_two',deferred());$id('nodeRouteSelect').value='two';ui.renderNodeProviderFields();
     pending.get('codex_two').resolve({models:['model-x','model-y'],default_model:'model-x',default_reasoning_effort:'low',
       default_efforts_by_model:{'model-x':'medium'},efforts_by_model:{'model-x':['low','medium','high']},

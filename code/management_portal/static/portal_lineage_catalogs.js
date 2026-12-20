@@ -142,6 +142,18 @@
     select.value = backends.some(row => row.backend === current) ? current : "";
   }
 
+  function creationRouteMessage(catalog, definition, selected, mode) {
+    if (selected) return "";
+    if (catalog && !catalog.backends?.some(row => row.routes?.length)) {
+      return window.PortalI18n.t("当前没有可用的执行账号，请联系管理员检查账号配置和使用权限。");
+    }
+    if (!definition.backend) return "";
+    if (!definition.routes?.length) return window.PortalI18n.t("该 Provider 暂无可用账号。");
+    return mode.value === "auto"
+      ? window.PortalI18n.t("当前没有推荐账号，请切换到固定模式手动选择账号。")
+      : window.PortalI18n.t("选择账号");
+  }
+
   function populateCreationRoutes(select, definition, requested, defaultAccount, mode) {
     const routes = definition.routes || [];
     const initial = routes.find(row => defaultAccount && row.account_id?.toLowerCase() === defaultAccount) || routes[0];
@@ -149,7 +161,7 @@
     select.replaceChildren(...routes.map(row => new Option(row.label, row.backend_route_id)));
     const automatic = mode.value === "auto";
     const unavailable = automatic && definition.backend && !selected;
-    const message = unavailable ? window.PortalI18n.t("该 Provider 暂无可用账号。") : "";
+    const message = unavailable ? creationRouteMessage(null, definition, selected, mode) : "";
     if (!selected && routes.length) select.prepend(new Option(message || window.PortalI18n.t("选择账号"), ""));
     select.value = selected?.backend_route_id || "";
     select.required = routes.some(row => row.backend_route_id);
@@ -273,7 +285,7 @@
     agentBackends,
     populateBackends,
     initialReporting, resetInitialReporting, populateCreationBackends, creationChoice, creationChoiceOwner, rememberCreationChoice,
-    populateCreationRoutes,
+    creationRouteMessage, populateCreationRoutes,
     populateCreationEfforts,
     populateServiceTiers,
     renderForkProvider,

@@ -302,9 +302,14 @@ def test_invitation_http_contract(enrollment, monkeypatch):
     payload["username"] = "CASE-A"
     assert http_user_enrollment.accept_invitation(request, None, "")[0] == 400
     del payload["username"]
+    for value in (False, "false"):
+        payload["wait_for_personal_ama"] = value
+        assert http_user_enrollment.accept_invitation(request, None, "")[0] == 400
+    del payload["wait_for_personal_ama"]
     code, body = http_user_enrollment.accept_invitation(request, None, "")
     assert code == 201 and body["username"] == "sample_editor"
-    assert http_user_enrollment.accept_invitation(request, None, "")[0] == 400
+    status, body = http_user_enrollment.accept_invitation(request, None, "")
+    assert status == 400 and body["code"] == "invitation.invalid"
 
 
 def test_invitation_preview_shows_only_the_offer_and_only_while_pending(enrollment, monkeypatch):
@@ -331,6 +336,7 @@ def test_invitation_preview_shows_only_the_offer_and_only_while_pending(enrollme
     enrollment.accept_invitation(secret, password="A-secure-password-123")
     code, body = http_user_enrollment.preview_invitation(request, None, "")
     assert code == 400 and body["error"] == "Invitation is invalid, expired or already used"
+    assert body["code"] == "invitation.invalid"
     payload["invitation_secret"] = "short"
     assert http_user_enrollment.preview_invitation(request, None, "")[0] == 400
 

@@ -5316,6 +5316,7 @@ modules:
   - tests/core/javascript/knowledge_search_card.cjs
   - tests/core/javascript/lenia_http.mjs
   - tests/core/javascript/lineage_edit_queue.cjs
+  - tests/core/javascript/lineage_first_team.browser.cjs
   - tests/core/javascript/lineage_hatg_entry.cjs
   - tests/core/javascript/lineage_leader_identity_browser.cjs
   - tests/core/javascript/lineage_native_entry.browser.cjs
@@ -6197,6 +6198,7 @@ modules:
   - tests/core/society_service/test_personal_ama_privacy.py
   - tests/core/society_service/test_personal_ama_provisioning.py
   - tests/core/society_service/test_personal_assistant.py
+  - tests/core/society_service/test_personal_first_turn.py
   - tests/core/society_service/test_pinned_quota_selection.py
   - tests/core/society_service/test_plain_credential_consent.py
   - tests/core/society_service/test_portal_feature_switches.py
@@ -6518,6 +6520,7 @@ modules:
   - tests/core/test_lenia_http.py
   - tests/core/test_lineage_edit_queue.py
   - tests/core/test_lineage_family_scope.py
+  - tests/core/test_lineage_first_team.py
   - tests/core/test_lineage_hatg_entry.py
   - tests/core/test_lineage_layout_lock_order.py
   - tests/core/test_lineage_run_as_frontend.py

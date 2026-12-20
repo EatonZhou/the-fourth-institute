@@ -1,4 +1,48 @@
 {
+  "当前没有可用的执行账号，请联系管理员检查账号配置和使用权限。": {
+    "en": "No execution accounts are available. Ask an administrator to check the account settings and your access.",
+    "zh-CN": "当前没有可用的执行账号，请联系管理员检查账号配置和使用权限。"
+  },
+  "当前没有推荐账号，请切换到固定模式手动选择账号。": {
+    "en": "No account is recommended. Switch to fixed mode and select an account manually.",
+    "zh-CN": "当前没有推荐账号，请切换到固定模式手动选择账号。"
+  },
+  "还没有可选项目。请联系项目负责人加入项目，然后重试。": {
+    "en": "No projects available. Ask the project owner to add you, then retry.",
+    "zh-CN": "还没有可选项目。请联系项目负责人加入项目，然后重试。"
+  },
+  "项目列表读取失败，请重试。": {
+    "en": "Could not load projects. Please try again.",
+    "zh-CN": "项目列表读取失败，请重试。"
+  },
+  "正在检查邀请…": {
+    "en": "Checking invitation…",
+    "zh-CN": "正在检查邀请…"
+  },
+  "正在创建账号…": {
+    "en": "Creating your account…",
+    "zh-CN": "正在创建账号…"
+  },
+  "打开个人助手": {
+    "en": "Open my assistant",
+    "zh-CN": "打开个人助手"
+  },
+  "先和个人助手聊聊，或打开指引了解如何加入项目、组建团队。": {
+    "en": "Chat with your assistant or see how to join a project and build a team.",
+    "zh-CN": "先和个人助手聊聊，或打开指引了解如何加入项目、组建团队。"
+  },
+  "个人助手还没准备好，请稍后重试。": {
+    "en": "Your assistant isn’t ready yet. Try again shortly.",
+    "zh-CN": "个人助手还没准备好，请稍后重试。"
+  },
+  "暂时无法打开个人助手，请重试。": {
+    "en": "Could not open your assistant. Please try again.",
+    "zh-CN": "暂时无法打开个人助手，请重试。"
+  },
+  "重试个人助手": {
+    "en": "Retry assistant",
+    "zh-CN": "重试个人助手"
+  },
   "标为已读": {
     "en": "Mark as read",
     "zh-CN": "标为已读"

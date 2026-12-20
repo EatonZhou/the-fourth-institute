@@ -53,15 +53,26 @@ export const PortalHatgResidentDialogs = (() => {
         : "";
       const selected = window.PortalLineageCatalogs.populateCreationRoutes(route, definition, requested, defaultAccount, mode);
       const selectedBackend = $id("nodeBackendSelect").value, selectedRoute = route.value;
-      const catalog = window.PortalLineageCatalogs.routeRuntimeCatalog(selected, renderNodeProviderFields, error => {
-        if ($id("nodeBackendSelect").value !== selectedBackend || route.value !== selectedRoute) return;
+      const owner = state.agentBackendCatalog;
+      const current = () => owner === state.agentBackendCatalog
+        && $id("nodeBackendSelect").value === selectedBackend && route.value === selectedRoute;
+      const catalog = fields.includes("model") ? window.PortalLineageCatalogs.routeRuntimeCatalog(selected, () => {
+        if (current()) renderNodeProviderFields();
+      }, error => {
+        if (!current()) return;
         state.nodeCatalogPending = false;
         $id("nodeForm").setAttribute("aria-busy", String(Boolean(state.nodeSubmitBusy)));
         $id("nodeFormRuntimeStatus").hidden = true;
         $id("nodeFormError").textContent = window.PortalI18n.text`运行设置读取失败：${error.message}`;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "portalButton is-compact";
+        retry.textContent = window.PortalI18n.t("重试");
+        retry.addEventListener("click", () => { if (current()) renderNodeProviderFields(); });
+        $id("nodeFormError").append(" ", retry);
         $id("nodeFormError").hidden = false;
         $id("nodeSubmitBtn").disabled = true;
-      });
+      }) : selected || {};
       const sessionDefault = definition.runtime_capabilities?.session_model_default === true;
       const previousModel = nodeCreationChoice?.model ?? (changedBackend && sessionDefault ? "" : model.value);
       if (Array.isArray(catalog?.models)) nodeCreationChoice = null;
@@ -83,8 +94,9 @@ export const PortalHatgResidentDialogs = (() => {
       state.nodeCatalogPending = Boolean(selected && fields.includes("model") && !Array.isArray(catalog?.models));
       $id("nodeForm").setAttribute("aria-busy", String(Boolean(state.nodeCatalogPending || state.nodeSubmitBusy)));
       const status = $id("nodeFormRuntimeStatus");
-      status.hidden = !state.nodeCatalogPending;
-      status.textContent = window.PortalI18n.t("正在加载…");
+      status.textContent = state.nodeCatalogPending ? window.PortalI18n.t("正在加载…")
+        : window.PortalLineageCatalogs.creationRouteMessage(owner, definition, selected, mode);
+      status.hidden = !status.textContent;
       if (!state.nodeSubmitBusy) {
         $id("nodeFormError").hidden = true;
         if (selected && model.required && !state.nodeCatalogPending && !model.value) {

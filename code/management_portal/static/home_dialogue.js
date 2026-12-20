@@ -19,7 +19,7 @@
     divider.tabIndex = 0; divider.setAttribute("role", "separator"); divider.setAttribute("aria-orientation", "vertical");
     divider.setAttribute("aria-label", "调整对话与展示宽度");
     divider.setAttribute("aria-valuemin", "25"); divider.setAttribute("aria-valuemax", "70");
-    const chatRoot = node("div", "", "homeDialogueChat"), chatStatus = node("p", "正在读取个人门面…"), status = node("p", "选择资源或在对话中请求展示", "homeDialogueStatus");
+    const chatRoot = node("div", "", "homeDialogueChat"), chatStatus = node("p"), status = node("p", "选择资源或在对话中请求展示", "homeDialogueStatus");
     status.setAttribute("role", "status"); chatStatus.setAttribute("role", "status");
     function button(parent, title, fn) { const el = node("button", title); el.type = "button"; el.addEventListener("click", fn); parent.append(el); return el; }
     button(tabs, "对话", () => setPane("conversation")); button(tabs, "展示", () => setPane("display"));
@@ -423,11 +423,13 @@
       ].join("\n") };
     }
     async function mountChat() {
+      chatStatus.textContent = t("正在读取个人助手…");
+      chatStatus.hidden = false;
       try {
         await context.currentUserReady;
         const target = await window.PortalNav.personalAssistantTarget();
         if (destroyed) return;
-        if (!target) throw new Error("当前用户尚未配置个人门面，请先在个人设置中配置");
+        if (!target) throw new Error(t("个人助手还没准备好，请稍后重试。"));
         assistant = target;
         chat = window.PortalChatWorkspace.panelPackage.create({ root: chatRoot, id: "home-dialogue-assistant", panelId: "home-dialogue-assistant", target,
           title: target.title || "个人门面", submissionContext, onDetail: consume, onDisplayAction: action => {
@@ -446,7 +448,7 @@
         chatStatus.hidden = true; present(); refresh();
       } catch (error) { if (!destroyed) { chatStatus.textContent = error.message || String(error); retryChat.hidden = false; } }
     }
-    const retryChat = button(left, "重试个人门面", () => { retryChat.hidden = true; mountChat(); }); retryChat.hidden = true;
+    const retryChat = button(left, t("重试个人助手"), () => { retryChat.hidden = true; mountChat(); }); retryChat.hidden = true;
     const unregister = window.PortalPreview.registerHost("home-dialogue", request => {
       if (!presented || suspended || destroyed) return false;
       navigate(request.displayIntent || { view: "preview", target: { address: request.resourceAddress || request.path || request.href } }, true, true, {messageOrigin:request.messageOrigin,mode:request.mode}); setPane("display"); return true;

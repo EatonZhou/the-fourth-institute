@@ -193,6 +193,7 @@ export default (function () {
       // First login can finish provisioning the assistant after the page opens.
       if (firstLookup && !state.assistant && !target) retry(4000);
       applyTarget(target);
+      return target;
     }, error => {
       if (assistantRefresh !== request) return;
       if ([401, 403, 404, 410].includes(error?.status) || error?.code === "resident.deleted") {
@@ -208,6 +209,22 @@ export default (function () {
     });
     assistantRefresh = request;
     return request;
+  }
+
+  async function openAssistant(username, current) {
+    if (!username || username !== window.PortalIdentity.username() || !current()) return false;
+    mount();
+    const owner = root;
+    if (!owner) return false;
+    // A cached trigger is useful for display. Opening a conversation requires a live binding.
+    const target = await refreshAssistant();
+    if (!target || !current() || owner !== root || !owner.isConnected || target !== state.assistant
+      || assistantUser !== username || window.PortalIdentity.username() !== username) return false;
+    state.activePanel = "assistant";
+    state.touchExpanded = true;
+    updateChrome();
+    owner.querySelector("[data-personal-assistant-trigger]").focus({ preventScroll: true });
+    return true;
   }
 
   function resumeAssistant() {
@@ -1194,6 +1211,7 @@ export default (function () {
 
   return Object.freeze({
     mount,
+    openAssistant,
     destroy,
     refresh: options => store()?.refresh?.({ force: true, foreground: true, ...(options || {}) }),
     markRead: key => store()?.markRead?.(key),

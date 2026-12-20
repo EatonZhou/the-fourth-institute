@@ -22,7 +22,7 @@ An administrator invites you; Portal does not offer open registration. The hando
 1. Open the invitation link. If you only have the code, choose the invitation link on the sign-in page and paste it.
 2. Check the displayed name, username, and expiry time before continuing.
 3. Under who will use the account, select yourself.
-4. Enter and confirm a password. The checklist requires at least 12 characters and at least three of uppercase letters, lowercase letters, numbers, and symbols. Then create the account.
+4. Enter and confirm a password. We recommend a unique password of at least 12 characters. Follow the checklist and include at least three of uppercase letters, lowercase letters, numbers, and symbols. Then create the account.
 5. Sign in with that username and password; the username is already filled in.
 
 If the invitation is invalid, expired, used, or revoked, ask its sender for a new one. Treat invitation links as one-time passwords and keep them private. An administrator can also create an account and give you an initial password; sign in directly and change it under Menu → Account security.
@@ -53,7 +53,7 @@ The same header appears across Portal:
 - Tools on the right control panel layout, theme, and search.
 - The avatar and username open the account menu. It contains Language (Whatever, Chinese, English), Menu for personal settings, Guide, and sign out. Administrators also see Portal Management. Whatever retains the original mixed-language interface.
 
-For the first 14 days, a welcome card offers the Guide, your Ask Me Anything Resident, and dismissal. Opening the Guide or dismissing it hides the card on all devices. Guide remains available in the account menu.
+During your first 14 days, choose **Open my assistant** on the welcome card to start a conversation. The card closes when you open your assistant or the guide, or dismiss it. You can still find the assistant next to Mailbox and the guide in your account menu.
 
 ### Search
 
@@ -78,13 +78,13 @@ A draggable button on the right edge shows an unread badge. It opens Conversatio
 
 Clearing unread status keeps the entries. Clearing all hides entries until new activity occurs.
 
-## 4. Talking to Residents: start with Ask Me Anything
+## 4. Start a conversation with your personal assistant
 
-Each account receives a personal **Ask Me Anything (AMA)** Resident. It belongs to you; other users, including administrators, do not get access to your private conversation by default.
+Portal sets up your personal assistant automatically. Its default member is **Ask Me Anything (AMA)**. Your conversation is private by default, including from administrators.
 
-1. Open Society and choose Ask Me Anything at the top of the left list.
-2. Enter a question and press `Ctrl+Enter` (`⌘+Enter` on macOS), or click Send.
-3. Replies and execution steps appear above the composer. You can keep typing while it works; additional requests wait in its queue.
+1. Choose **Open my assistant** on the welcome card or use the assistant button next to Mailbox. If setup is still in progress, choose **Retry assistant** shortly. You can ask your first question without creating a project.
+2. Try “How do I find the projects I belong to?” Press `Ctrl+Enter` (`⌘+Enter` on macOS) or click Send.
+3. Replies appear in the conversation. If your message is queued because no execution account is available, ask your administrator to check your access. The original message can resume when an account becomes available.
 
 Common actions:
 
@@ -106,7 +106,7 @@ Nodes represent Residents and components that start work, such as a manual start
 - **Assign work to a team** by explaining the goal to its Leader. The Leader can build the necessary team, connect it, and start the workflow. Open member conversations to follow progress.
 - **Family** combines Residents behind one public Resident called the facade. The Family routes requests to members; a steward maintains responsibilities and shared memory. A dove icon represents the Family on the canvas.
 
-My Projects on the left groups your projects. A project's + adds a Lineage; its arrow opens the project conversation and HATG. Access and editing follow the active permission rules.
+My Projects on the left groups your projects. A project's + adds a Lineage; its arrow opens the project conversation and HATG. If the project list is empty, ask a project owner to add you, then choose Retry. If no account is recommended for the first Resident, switch to fixed selection and choose an available account.
 
 ## 6. Projects and the knowledge base
 

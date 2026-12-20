@@ -215,6 +215,40 @@ function inbox(t) {
   };
 }
 
+test("welcome opens the live assistant only while its owner is still present", async t => {
+  const app = inbox(t), w = app.w;
+  w.PortalNav.loadChatWorkspace = async () => {};
+  let creates = 0;
+  w.PortalChatWorkspace = {panelPackage: {create({root}) {
+    creates++;
+    root.textContent = 'assistant chat';
+    return {destroy() {}, setPresented() {}};
+  }}};
+  const root = app.page();
+  let present = true;
+  const open = () => w.PortalAgentInbox.openAssistant('playwright', () => present);
+  const first = open();
+  assert.equal(app.pendingCount(), 1);
+  await app.answer(null);
+  assert.equal(await first, false);
+  const target = {resident_id:FACADE,lineage_id:LINEAGE,title:'assistant'};
+  const stale = open();
+  present = false;
+  await app.answer(target);
+  assert.equal(await stale, false);
+  assert.equal(creates, 0);
+  present = true;
+  const failed = open();
+  await app.fail(503);
+  assert.equal(await failed, false, 'the cached trigger cannot confirm a failed lookup');
+  const retry = open();
+  await app.answer(target);
+  assert.equal(await retry, true);
+  assert.equal(creates, 1);
+  assert.equal(root.querySelector('[data-personal-assistant-trigger]').getAttribute('aria-expanded'), 'true');
+  assert.equal(w.document.querySelectorAll('[data-portal-agent-inbox]').length, 1);
+});
+
 test("assistant retries after panel presentation fails and disposes the failed panel", async t => {
   const app = inbox(t), w = app.w;
   w.PortalResponsive = { isMobile: () => true };

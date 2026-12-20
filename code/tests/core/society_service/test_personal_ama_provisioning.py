@@ -513,17 +513,43 @@ def test_successful_login_retries_personal_ama_without_blocking_session(portal, 
     :importance: P2
     """
     from management_portal.web import personal_ama
+    from threading import Event
+    entered, release = Event(), Event()
     attempted = []
+    workers = []
+    original_start = personal_ama.threading.Thread.start
+
+    def start(thread):
+        if thread.name == "personal-assistant-session":
+            workers.append(thread)
+        return original_start(thread)
+
     def provision(username):
         attempted.append(username)
         if len(attempted) == 1:
-            raise RuntimeError('temporary Lineage failure')
-        return {'resident_id': 'resident_0123456789ab', 'created': True}
-    monkeypatch.setattr(personal_ama, 'provision', provision)
-    monkeypatch.setattr(web_accounts, '_session_authority', lambda: SimpleNamespace(issue=lambda *a, **kw: 'valid-session'))
-    assert web_accounts._issue_session_token('sample_editor') == 'valid-session'
-    assert web_accounts._issue_session_token('sample_editor') == 'valid-session'
-    assert attempted == ['sample_editor', 'sample_editor']
+            entered.set()
+            release.wait(timeout=3)
+            raise RuntimeError("temporary Lineage failure")
+        return {"resident_id": "resident_0123456789ab", "created": True}
+
+    monkeypatch.setattr(personal_ama, "_session_next_attempt", {})
+    monkeypatch.setattr(personal_ama.threading.Thread, "start", start)
+    monkeypatch.setattr(personal_ama, "provision", provision)
+    monkeypatch.setattr(web_accounts, "_session_authority", lambda: SimpleNamespace(issue=lambda *a, **kw: "valid-session"))
+    try:
+        assert web_accounts._issue_session_token("sample_editor") == "valid-session"
+        assert entered.wait(timeout=2)
+        assert workers and workers[0].is_alive(), "login waited for assistant provisioning"
+        assert personal_ama.provision_session("sample_editor") is None
+        assert web_accounts._issue_session_token("sample_editor") == "valid-session"
+        assert attempted == ["sample_editor"]
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(timeout=5)
+    assert web_accounts._issue_session_token("sample_editor") == "valid-session"
+    workers[-1].join(timeout=5)
+    assert attempted == ["sample_editor", "sample_editor"]
 
 
 def test_an_existing_session_finishes_the_personal_assistant_in_the_background(ui_state, monkeypatch):

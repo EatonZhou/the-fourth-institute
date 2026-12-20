@@ -150,12 +150,12 @@ def _session_authority() -> PortalSessionAuthority:
 
 
 def _issue_session_token(username: str) -> str:
-    from management_portal.web.personal_ama import provision_account
+    from management_portal.web.personal_ama import provision_session
 
     if not _SESSION_SIGNING_KEY_PATH.is_file():
         _ensure_session_signing_key()
     token = _session_authority().issue(username, max_age=_SESSION_MAX_AGE)
-    provision_account(username)
+    provision_session(username, login=True)
     return token
 
 

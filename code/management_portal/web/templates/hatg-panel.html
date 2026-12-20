@@ -288,12 +288,14 @@
         <form id="lineageForm" class="portalDetailForm lineageForm">
           <label><!--portal-i18n:"名称（可选）"-->名称（可选）<input id="lineageNameInput" maxlength="140" autocomplete="off" placeholder="留空时使用“未命名 Lineage”"  data-portal-i18n-attrs="{&quot;placeholder&quot;: &quot;留空时使用“未命名 Lineage”&quot;}"/></label>
           <label><!--portal-i18n:"说明"-->说明<textarea id="lineageDescriptionInput" rows="3" maxlength="3000" placeholder="这个 Lineage 要共同解决什么问题？" data-portal-i18n-attrs="{&quot;placeholder&quot;:&quot;这个 Lineage 要共同解决什么问题？&quot;}"></textarea></label>
-          <label><!--portal-i18n:"所属项目\n            "-->所属项目
-            <select id="lineageProjectInput" required>
-              <option value="" disabled selected><!--portal-i18n:"请选择项目"-->请选择项目</option>
-            </select>
-            <small id="lineageProjectHint"><!--portal-i18n:"Lineage 必须属于一个 Project。"-->Lineage 必须属于一个 Project。</small>
-          </label>
+          <div>
+            <label><!--portal-i18n:"所属项目"-->所属项目
+              <select id="lineageProjectInput" aria-describedby="lineageProjectHint" required>
+                <option value="" disabled selected><!--portal-i18n:"请选择项目"-->请选择项目</option>
+              </select>
+            </label>
+            <small id="lineageProjectHint" role="status"><!--portal-i18n:"Lineage 必须属于一个 Project。"-->Lineage 必须属于一个 Project。</small>
+          </div>
           <label id="lineageFamilizeField" class="lineageCheckField"><input id="lineageFamilizeInput" type="checkbox" checked /><span><strong><!--portal-i18n:"将 Lineage Familize"-->将 Lineage Familize</strong><small><!--portal-i18n:"建立统一门面；之后新建的成员自动加入。"-->建立统一门面；之后新建的成员自动加入。</small></span></label>
           <label id="lineageLeaderField" hidden><!--portal-i18n:"Leader\n            "-->Leader
             <select id="lineageLeaderInput"></select>

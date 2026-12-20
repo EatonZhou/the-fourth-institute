@@ -1596,7 +1596,11 @@ def _send_resident_execution(
         if current.get("stop_requested_at"):
             raise resident_domain_common.ResidentTurnCancelled("execution was cancelled", usage=usage)
     user_message_id = str(job.get("user_message_id") or "").strip()
-    if user_message_id:
+    # A failed snapshot can leave the only copy of the input in the Mailbox.
+    # Completing it now would discard its business reference before the
+    # locked finalizer commits the original message to the Conversation.
+    defer_completion = snapshot.get("projection_errors") and job.get("input_message") and not job.get("operation")
+    if user_message_id and not defer_completion:
         conversation_repository.set_input_state(
             exact_resident_id,
             user_message_id,

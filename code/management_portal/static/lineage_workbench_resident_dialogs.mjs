@@ -113,40 +113,32 @@ export default (() => {
       return open ? controller.open() : controller.close();
     }
 
-    function setSelectValue(id, value) {
-      const el = $id(id);
-      if (!el) return;
-      const text = String(value || "");
-      el.value = [...el.options].some(option => option.value === text) ? text : "";
-    }
-
     function residentRuntimeDefinition() {
       return state.agentBackendCatalog?.backends?.find(row => row.backend === $id("residentBackendSelect")?.value) || {};
     }
 
-    function residentRuntimeCatalog() {
-      const definition = residentRuntimeDefinition();
-      const routes = definition.routes || [];
-      const selected = $id("residentRouteSelect")?.value || "";
-      const route = routes.find(row => row.backend_route_id === selected);
-      return { ...definition, ...window.PortalLineageCatalogs.routeRuntimeCatalog(route, refreshOpenResidentRegistrationOptions) };
-    }
-
-    function syncResidentEffortSelect(modelSelectId, effortSelectId, requestedValue = "", catalog = residentRuntimeCatalog()) {
-      const select = $id(effortSelectId);
-      if (select) window.PortalLineageCatalogs.populateCreationEfforts(select, catalog, $id(modelSelectId).value, requestedValue);
-    }
-
-    function resetResidentRuntimeSettings(settings = {}) {
-      setSelectValue("residentAccountSelection", settings.account_selection || "fixed");
-      syncResidentBackendRuntimeFields();
-      const catalog = residentRuntimeCatalog();
-      const model = settings.model || catalog.default_model || "";
-      if (catalog.models?.includes(model)) $id("residentRuntimeModelSelect").value = model;
-      syncResidentEffortSelect("residentRuntimeModelSelect", "residentRuntimeEffortSelect", settings.reasoning_effort || "", catalog);
-      syncResidentTierSelect(catalog, settings.service_tier || "");
-      setSelectValue("residentRuntimePermissionSelect",
-        String(settings.permission_preset || "").trim() || residentRuntimeDefinition().runtime_capabilities?.default_permission_preset);
+    function showResidentRuntimeStatus(message, { pending = false, retry = false } = {}) {
+      const form = $id("residentRegisterForm");
+      let status = $id("residentRuntimeStatus");
+      if (!status) {
+        status = document.createElement("div");
+        status.id = "residentRuntimeStatus";
+        status.setAttribute("role", "status");
+        $id("residentRuntimeSettingsRow").before(status);
+      }
+      status.className = pending ? "residentHint" : "lineageLoadError";
+      status.textContent = message;
+      status.hidden = !message;
+      if (retry) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "portalButton";
+        button.textContent = window.PortalI18n.t("重试");
+        button.addEventListener("click", () => syncResidentBackendRuntimeFields());
+        status.append(" ", button);
+      }
+      form.setAttribute("aria-busy", String(pending || !!state.residentRegisterSaving));
+      $id("residentRegisterSubmit").disabled = Boolean(state.residentRegisterSaving || message || !residentRuntimeDefinition().backend);
     }
 
     function selectedResidentRuntimeSettings() {
@@ -178,23 +170,37 @@ export default (() => {
       const definition = residentRuntimeDefinition();
       const fields = definition.runtime_settings || [];
       const routeSelect = $id("residentRouteSelect");
-      if (routeSelect) {
-        const changedBackend = event?.target === $id("residentBackendSelect");
-        const requested = changedBackend ? definition.recommended_route ?? null
-          : residentCreationChoice?.backend_route_id ?? (state.residentRouteChosen ? routeSelect.value : undefined);
-        if (changedBackend) state.residentRouteChosen = true;
-        const defaultAccount = residentAccountConfig().enabled ? residentAccountConfig().defaultAccountId : "";
-        window.PortalLineageCatalogs.populateCreationRoutes(routeSelect, definition, requested, defaultAccount, mode);
-        $id("residentRouteField").hidden = !routeSelect.required;
-      }
-      const catalog = residentRuntimeCatalog();
+      const changedBackend = event?.target === $id("residentBackendSelect");
+      const requested = changedBackend ? definition.recommended_route ?? null
+        : residentCreationChoice?.backend_route_id ?? (state.residentRouteChosen ? routeSelect.value : undefined);
+      if (changedBackend) state.residentRouteChosen = true;
+      const config = residentAccountConfig();
+      const selected = window.PortalLineageCatalogs.populateCreationRoutes(
+        routeSelect, definition, requested, config.enabled ? config.defaultAccountId : "", mode,
+      );
+      $id("residentRouteField").hidden = !routeSelect.required;
+
+      // A late catalog response belongs only to the dialog and route that requested it.
+      const source = state.residentAttachSource;
+      const needsModel = fields.includes("model");
+      const sessionDefault = definition.runtime_capabilities?.session_model_default === true;
+      const isCurrent = () => source === state.residentAttachSource && definition === residentRuntimeDefinition()
+        && selected?.backend_route_id === routeSelect.value;
+      const catalog = needsModel ? window.PortalLineageCatalogs.routeRuntimeCatalog(selected, () => {
+        if (isCurrent()) refreshOpenResidentRegistrationOptions();
+      }, error => {
+        if (!isCurrent()) return;
+        showResidentRuntimeStatus(window.PortalI18n.text`运行设置读取失败：${error.message || error}`, { retry: true });
+      }) : {};
       const modelSelect = $id("residentRuntimeModelSelect");
-      const previous = residentCreationChoice?.model || modelSelect?.value || "";
+      const previous = residentCreationChoice?.model ?? (changedBackend ? "" : modelSelect.value);
+      const models = catalog.models || [];
       if (Array.isArray(catalog.models)) residentCreationChoice = null;
-      if (modelSelect) {
-        modelSelect.replaceChildren(...(catalog.models || []).map(value => new Option(value, value)));
-        modelSelect.value = catalog.models?.includes(previous) ? previous : catalog.default_model || "";
-      }
+      modelSelect.replaceChildren(...models.map(value => new Option(value, value)));
+      if (sessionDefault) modelSelect.prepend(new Option(window.PortalI18n.t("自动使用账号默认模型"), ""));
+      modelSelect.value = models.includes(previous) ? previous : sessionDefault ? "" : catalog.default_model || "";
+      modelSelect.required = needsModel && !sessionDefault;
+      modelSelect.disabled = !needsModel || !selected || (!models.length && !sessionDefault);
       syncResidentTierSelect(catalog);
       const permissionSelect = $id("residentRuntimePermissionSelect");
       if (permissionSelect) {
@@ -204,13 +210,26 @@ export default (() => {
         replaceSelectOptions(permissionSelect, options,
           options.some(item => item.value === previousPreset) ? previousPreset : capabilities.default_permission_preset);
       }
-      for (const [id, field] of [["residentRuntimeEffortSelect", "reasoning_effort"], ["residentRuntimePermissionSelect", "permission_preset"]]) {
+      for (const [id, field] of [
+        ["residentRuntimeModelSelect", "model"],
+        ["residentRuntimeEffortSelect", "reasoning_effort"],
+        ["residentRuntimePermissionSelect", "permission_preset"],
+      ]) {
         const row = $id(id)?.closest(".residentFormRow");
         if (row) { row.hidden = field === "permission_preset"
           ? !(definition.runtime_capabilities?.permission_presets || []).length : !fields.includes(field);
           row.style.display = row.hidden ? "none" : ""; }
       }
-      syncResidentEffortSelect("residentRuntimeModelSelect", "residentRuntimeEffortSelect", $id("residentRuntimeEffortSelect")?.value || "", catalog);
+      window.PortalLineageCatalogs.populateCreationEfforts($id("residentRuntimeEffortSelect"), catalog, modelSelect.value);
+
+      const pending = Boolean(selected && needsModel && !Array.isArray(catalog.models));
+      let message = window.PortalLineageCatalogs.creationRouteMessage(state.agentBackendCatalog, definition, selected, mode);
+      if (pending) {
+        message = window.PortalI18n.t("正在加载…");
+      } else if (selected && modelSelect.required && !modelSelect.value) {
+        message = models.length ? window.PortalI18n.t("请选择") : window.PortalI18n.t("没有可用模型");
+      }
+      showResidentRuntimeStatus(message, { pending });
     }
 
     function setResidentWorkspaceAdvancedOpen(open) {
@@ -261,6 +280,7 @@ export default (() => {
       if (!overlay) return;
       setAgentDialogOpen(overlay, !!modal.open);
       overlay.setAttribute("aria-hidden", modal.open ? "false" : "true");
+      $id("residentAttachForkDetails").hidden = !modal.leaderResidentId;
       $id("residentAttachSubtitle").textContent = modal.title ? window.PortalI18n.text`Target lineage: ${modal.title}` : "";
     }
 
@@ -323,9 +343,11 @@ export default (() => {
       $id("residentTitleInput").value = `${sourceTitle} Resident`;
       residentCreationChoice = window.PortalLineageCatalogs.populateCreationBackends($id("residentBackendSelect"), catalog);
       state.residentRouteChosen = Boolean(residentCreationChoice);
-      $id("residentRuntimeModelSelect").replaceChildren();
+      $id("residentAccountSelection").value = "fixed";
+      for (const id of ["residentRuntimeModelSelect", "residentRuntimeEffortSelect", "residentRuntimeTierSelect", "residentRuntimePermissionSelect"]) {
+        $id(id).replaceChildren();
+      }
       $id("residentAdditionalWorkspacesInput").value = "";
-      resetResidentRuntimeSettings({model: residentCreationChoice?.model});
       setResidentWorkspaceAdvancedOpen(false);
       syncResidentBackendRuntimeFields();
       setAgentDialogOpen("residentRegisterOverlay", true);
@@ -357,7 +379,7 @@ export default (() => {
     async function submitResidentAttach() {
       const source = state.residentAttachSource || {};
       const sourceLineageId = String(source.lineageId || "").trim();
-      if (!sourceLineageId || state.residentRegisterSaving) return;
+      if (!sourceLineageId || state.residentRegisterSaving || $id("residentRegisterSubmit").disabled) return;
       const reporting = window.PortalLineageCatalogs.initialReporting($id("residentRegisterForm"));
       if (reporting === null) return;
       const backend = $id("residentBackendSelect").value;
@@ -374,6 +396,7 @@ export default (() => {
         ...(reporting ? { reporting } : {}),
       };
       state.residentRegisterSaving = true;
+      $id("residentRegisterForm").setAttribute("aria-busy", "true");
       $id("residentRegisterSubmit").disabled = true;
       let attachedRecord = null;
       beginResidentSidebarMutation();
@@ -408,7 +431,8 @@ export default (() => {
           preserveResidents: attachedRecord ? [attachedRecord] : [],
         });
         state.residentRegisterSaving = false;
-        $id("residentRegisterSubmit").disabled = false;
+        if (state.residentAttachSource) syncResidentBackendRuntimeFields();
+        else $id("residentRegisterForm").setAttribute("aria-busy", "false");
       }
     }
 

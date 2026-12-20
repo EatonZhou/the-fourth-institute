@@ -74,7 +74,8 @@ def test_first_admin_page_loads_and_submits_without_a_session(monkeypatch):
     monkeypatch.setattr(web_accounts, "_PORTAL_ACCESS", SimpleNamespace(audit=lambda *a, **k: None))
     monkeypatch.setattr(http_auth, "_get_session_username", lambda request: "")
     monkeypatch.setattr(http_auth, "_check_session", lambda request: False)
-    monkeypatch.setattr(personal_ama, "provision_account", lambda username: {})
+    deferred = []
+    monkeypatch.setattr(personal_ama, "provision_session", lambda username, **_: deferred.append(username))
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -101,6 +102,7 @@ def test_first_admin_page_loads_and_submits_without_a_session(monkeypatch):
         subprocess.run(["node", str(script), f"http://127.0.0.1:{server.server_port}"],
                        check=True, timeout=45)
         assert calls == ["preview", "accept"]
+        assert deferred == ["fixture-admin"]
     finally:
         server.shutdown()
         server.server_close()

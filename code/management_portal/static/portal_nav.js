@@ -1176,11 +1176,13 @@
     card.setAttribute("aria-labelledby", "portalWelcomeTitle");
     card.innerHTML = window.PortalI18n.html`
       <strong id="portalWelcomeTitle">${window.PortalI18n.t("欢迎加入 Portal")}</strong>
-      <p>${window.PortalI18n.t("第一次使用可以先读 Guide。之后随时可以在右上角的账号菜单里找到它。")}</p>
+      <p>${window.PortalI18n.t("先和个人助手聊聊，或打开指引了解如何加入项目、组建团队。")}</p>
       <div class="portalWelcomeActions">
-        <a class="portalButton is-primary is-compact" href="/guide" target="_blank" rel="noopener" data-portal-welcome-open>${window.PortalI18n.t("打开 Guide")}</a>
+        <button class="portalButton is-primary is-compact" type="button" data-portal-welcome-assistant>${window.PortalI18n.t("打开个人助手")}</button>
+        <a class="portalButton is-compact" href="/guide" target="_blank" rel="noopener" data-portal-welcome-open>${window.PortalI18n.t("新用户指引")}</a>
         <button class="portalButton is-compact" type="button" data-portal-welcome-dismiss>${window.PortalI18n.t("知道了")}</button>
-      </div>`;
+      </div>
+      <p role="status" data-portal-welcome-status hidden></p>`;
     const onStorage = () => {
       if (readDismissal()?.createdAt === createdAt) close();
     };
@@ -1196,6 +1198,31 @@
       close();
       void syncWelcomeDismissal(username, createdAt);
     };
+    const assistant = card.querySelector("[data-portal-welcome-assistant]");
+    const status = card.querySelector("[data-portal-welcome-status]");
+    const current = () => card.isConnected && window.PortalIdentity.username() === username;
+    assistant.hidden = window.top !== window;
+    assistant.addEventListener("click", async () => {
+      if (!current() || assistant.disabled) return;
+      assistant.disabled = true;
+      status.hidden = false;
+      status.textContent = window.PortalI18n.t("正在读取个人助手…");
+      try {
+        const { default: inbox } = await loadAgentInbox();
+        if (!current()) return;
+        const opened = await inbox.openAssistant(username, current);
+        if (!current()) return;
+        if (opened) return dismiss();
+        status.textContent = window.PortalI18n.t("个人助手还没准备好，请稍后重试。");
+      } catch {
+        if (current()) status.textContent = window.PortalI18n.t("暂时无法打开个人助手，请重试。");
+      } finally {
+        if (current()) {
+          assistant.disabled = false;
+          assistant.textContent = window.PortalI18n.t("重试个人助手");
+        }
+      }
+    });
     card.querySelector("[data-portal-welcome-open]").addEventListener("click", dismiss);
     card.querySelector("[data-portal-welcome-dismiss]").addEventListener("click", dismiss);
     document.body.append(card);
@@ -1569,12 +1596,14 @@
       const value = associations?.items?.find(item => item.key === "primary")?.value;
       if (!/^resident_[0-9a-f]{12}$/.test(value?.resident_id || "")) return null;
       const target = await window.PortalResidentService.navigationTarget(value.resident_id);
-      if (target.resident_id !== value.resident_id || !/^lineage_[0-9a-f]{12}$/.test(target.lineage_id || "")) return null;
+      if (target?.resident_id !== value.resident_id || (value.lineage_id && value.lineage_id !== target.lineage_id)
+        || !/^lineage_[0-9a-f]{12}$/.test(target.lineage_id || "")) return null;
       const { lineage } = await window.PortalInstructionClient.execute("GetLineage", {
         lineage_id: target.lineage_id, node_summary: true, node_ids: [target.resident_id],
       });
       const node = lineage?.nodes?.find(item => item.id === target.resident_id);
-      if (node?.accessible === false || (Array.isArray(lineage?.nodes) && !node)) return null;
+      if (username !== (window.PortalIdentity.username?.() || "") || node?.accessible === false
+        || (Array.isArray(lineage?.nodes) && !node)) return null;
       const facade = String(node?.title || "").trim();
       return { resident_id: target.resident_id, lineage_id: target.lineage_id,
         family_id: value.family_id, title: facade || lineage?.title || target.lineage_id };
@@ -1623,12 +1652,16 @@
     else await Promise.all([chatWorkspaceAssets, loadNavigationStyle("/static/portal_workbench.css")]);
   }
 
+  function loadAgentInbox() {
+    return import("/static/portal_agent_inbox.mjs");
+  }
+
   async function mountAgentInbox() {
     if (window.top !== window) return;
     try {
       if (!window.PortalConversationStore) throw new Error("PortalConversationStore must load before PortalNav.");
       await Promise.all([
-        import("/static/portal_agent_inbox.mjs").then(({ default: inbox }) => inbox.mount()),
+        loadAgentInbox().then(({ default: inbox }) => inbox.mount()),
         import("/static/portal_mailbox_alerts.mjs").then(({ default: alerts }) => alerts.mount()),
       ]);
     } catch (error) { console.error(error); }

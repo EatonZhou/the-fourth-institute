@@ -130,6 +130,29 @@ async function checkWelcome(browser) {
   await page.waitForSelector(card, {state: 'detached'});
   await page.waitForFunction(() => PortalIdentity.preferences().onboarding.welcome_dismissed);
   assert.ok(dismissed.has('bob'));
+  username = 'carol';
+  await page.goto('http://navigation.fixture.invalid/');
+  await ready(page);
+  await page.evaluate(() => {
+    window.PortalConversationStore = {subscribe: () => () => {}};
+    window.PortalNav = {...PortalNav, personalAssistantTarget: async () => window.target || null,
+      loadChatWorkspace: async () => {}};
+    window.PortalChatWorkspace = {panelPackage: {create({root}) {
+      root.textContent = 'Chat ready';
+      return {destroy() {}, setPresented() {}};
+    }}};
+  });
+  const open = page.locator('[data-portal-welcome-assistant]');
+  await open.click();
+  await page.waitForFunction(() => !document.querySelector('[data-portal-welcome-assistant]')?.disabled);
+  assert.ok(await page.locator('[data-portal-welcome-status]').isVisible());
+  assert.equal(dismissed.has('carol'), false);
+  await page.evaluate(() => { window.target = {resident_id:'resident_0123456789ab',lineage_id:'lineage_0123456789ab',title:'Assistant'}; });
+  await open.click();
+  await page.waitForSelector(card, {state:'detached'});
+  await page.waitForFunction(() => PortalIdentity.preferences().onboarding.welcome_dismissed);
+  assert.ok(dismissed.has('carol'));
+  assert.equal(await page.locator('[data-personal-assistant-chat]').innerText(), 'Chat ready');
   assert.deepEqual(errors, []);
   await context.close();
 }

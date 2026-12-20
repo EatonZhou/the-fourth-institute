@@ -36,14 +36,34 @@ export const PortalHatgLineageDialogs = (() => {
       ].join("");
     }
 
-    function loadProjectOptions(selectedProjectId, select = $id("lineageProjectInput")) {
+    function loadProjectOptions(selectedProjectId, select = $id("lineageProjectInput"), force = false) {
       if (!select) return;
       showProjects(select, selectedProjectId, []);
       const initial = select.firstElementChild;
-      window.PortalLineageCatalogs.projectCatalog().then(({projects}) => {
-        if (select.firstElementChild === initial) showProjects(select, select.value, projects || []);
+      const emptyForm = !selectedProjectId && select === $id("lineageProjectInput");
+      function projectStatus(message, retryable = false) {
+        if (!emptyForm) return;
+        const hint = $id("lineageProjectHint");
+        $id("lineageSubmitBtn").disabled = Boolean(message);
+        hint.textContent = message || window.PortalI18n.t("Lineage 必须属于一个 Project。");
+        if (!retryable) return;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "portalButton is-compact";
+        retry.textContent = window.PortalI18n.t("重试");
+        retry.addEventListener("click", () => loadProjectOptions("", select, true));
+        hint.append(" ", retry);
+      }
+      projectStatus(window.PortalI18n.t("正在加载…"));
+      window.PortalLineageCatalogs.projectCatalog({force}).then(({projects}) => {
+        if (select.firstElementChild !== initial) return;
+        showProjects(select, select.value, projects || []);
+        if (select.options.length > 1) projectStatus("");
+        else projectStatus(window.PortalI18n.t("还没有可选项目。请联系项目负责人加入项目，然后重试。"), true);
       }).catch(error => {
-        if (select.firstElementChild === initial) toast(error.message || String(error), "error");
+        if (select.firstElementChild !== initial) return;
+        if (emptyForm) projectStatus(window.PortalI18n.t("项目列表读取失败，请重试。"), true);
+        else toast(error.message || String(error), "error");
       });
     }
 
@@ -199,8 +219,9 @@ export const PortalHatgLineageDialogs = (() => {
       $id("lineageModalTitle").textContent = window.PortalI18n.t("新建 Lineage");
       $id("lineageNameInput").value = "";
       $id("lineageDescriptionInput").value = "";
-      loadProjectOptions(projectId);
+      $id("lineageSubmitBtn").disabled = false;
       $id("lineageProjectHint").textContent = window.PortalI18n.t("Lineage 必须属于一个 Project。");
+      loadProjectOptions(projectId);
       $id("lineageLeaderField").hidden = true;
       $id("lineageFamilizeField").hidden = false;
       $id("lineageFamilizeInput").checked = true;
@@ -216,6 +237,7 @@ export const PortalHatgLineageDialogs = (() => {
       $id("lineageModalTitle").textContent = window.PortalI18n.t("Lineage 设置");
       $id("lineageNameInput").value = state.lineage.title || "";
       $id("lineageDescriptionInput").value = state.lineage.description || "";
+      $id("lineageSubmitBtn").disabled = false;
       loadProjectOptions(state.lineage.project_id || "");
       $id("lineageProjectHint").textContent = window.PortalI18n.t("Lineage 必须属于一个 Project。修改后会同步资源注册，并把整个 Lineage 目录移到目标项目的 agents/ 下；有任务运行时不能迁移。");
       $id("lineageLeaderField").hidden = false;

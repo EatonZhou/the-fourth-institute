@@ -358,13 +358,19 @@ async function checkStoredWorkbench(page, errors) {
         loadReference:async address=>({title:'真实目标 '+address.slice(-12)}),
         loadPreview:async (address,options)=>{previewReads++; calls.push({previewOptions:options}); if(window.holdPreview) await new Promise(resolve=>window.finishPreview=resolve); if(denyPreview)throw Object.assign(new Error('当前来源不可读'),{status:403}); const workspace=address.startsWith('workspace_'); return {source:'resource',resource_id:address.split('/')[0],resource_address:address,title:'真实预览契约',kind:'text',content:workspace?workspaceContent:'original',content_url:'/api/resources/content?address='+encodeURIComponent(address),version:1,capabilities:{edit:!workspace&&canEditPreview,save:!workspace&&canEditPreview}};}};
       window.PortalFileLinks={describe:()=>null};
-      window.PortalNav={personalAssistantTarget:async()=>({resident_id:'resident_0123456789ab',lineage_id:'lineage_0123456789ab',title:'current facade'})};
+      window.PortalNav={personalAssistantTarget:async()=>window.assistantReady && ({resident_id:'resident_0123456789ab',lineage_id:'lineage_0123456789ab',title:'current facade'})};
       window.PortalChatWorkspace={panelPackage:{create:options=>{window.chatOptions=options; options.root.textContent='Chat transport fixture'; return {workspace:{addReference:value=>calls.push({reference:value})},setPresented:value=>calls.push({chatPresented:value}),destroy:()=>calls.push({chatDestroyed:true})};}}};
       window.__PORTAL_FRONTEND__={modules:{report:'/static/home_report_fixture.js'}};
       window.createFixtureReport=({root,onSelection})=>{window.reportSelection=onSelection; let presented=true; return {show(target){calls.push({reportShowPresented:presented}); root.textContent=target.id; return new Promise(resolve=>pending.push({resolve,target}));},setPresented(value){presented=value; calls.push({reportPresented:value}); if(window.rejectPresentation&&value) return Promise.resolve({error:new Error('地图恢复失败')});},destroy(){calls.push({adapterDestroyed:true});}};};
       window.controller=PortalHomeDialogue.connect({root:document.querySelector('#root'),context:{currentUserReady:Promise.resolve()}});
     });
+    const retryAssistant = page.locator('.homeDialogueChat').locator('..').getByRole('button', {name:/重试个人助手|Retry assistant/});
+    await retryAssistant.waitFor({state:'visible'});
+    assert.match(await page.locator('.homeDialogueChat').locator('..').innerText(), /还没准备好|isn.t ready/);
+    await page.evaluate(() => { window.assistantReady = true; });
+    await retryAssistant.click();
     await page.waitForFunction(()=>!!window.chatOptions);
+    assert.equal(await retryAssistant.isVisible(), false);
     if (process.argv.includes('--tabs-only')) {
       await require('./home_preview_tabs.cjs')(page, assert, homeAction);
       assert.deepEqual(errors, []);

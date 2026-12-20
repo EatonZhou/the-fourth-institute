@@ -17,7 +17,9 @@ $("[data-cli-command]").textContent =
   `curl -fsSO ${location.origin}/guide/portal_user.py\n` +
   `python3 portal_user.py --url ${location.origin} \\\n  --credentials ~/.config/portal/credentials.json join`;
 
-let invitation = null, previewSeq = 0, agentSecret = "";
+let invitation = null, previewSeq = 0, agentSecret = "", submitting = false;
+const retryPreview = $("[data-preview-retry]");
+const invalidInvite = "invitation.invalid";
 const fail = (node, message) => { node.textContent = message; node.classList.add("is-error"); };
 const say = (node, message) => { node.textContent = message; node.classList.remove("is-error"); };
 const invitationSecret = () => {
@@ -34,27 +36,38 @@ function showSteps() {
 }
 
 async function preview() {
+  clearTimeout(previewTimer);
   const seq = ++previewSeq, secret = invitationSecret();
+  retryPreview.hidden = true;
   invitation = null; say(status, ""); showSteps();
   if (!secret) { summary.hidden = true; return; }
+  summary.hidden = false;
+  summary.className = "joinInvitation";
+  summary.textContent = t("正在检查邀请…");
   try {
     const response = await fetch("/api/auth/invitations/preview", {method: "POST", credentials: "omit",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({invitation_secret: secret})});
     const result = await response.json();
     if (seq !== previewSeq) return;
     summary.hidden = false;
-    if (!response.ok) { summary.className = "joinInvitation is-error"; summary.textContent = t("邀请码无效、已过期或已被使用。请向邀请你的人要一个新的邀请。"); return; }
-    invitation = result;
+    if (!response.ok && result.code === invalidInvite) {
+      fail(summary, t("邀请码无效、已过期或已被使用。请向邀请你的人要一个新的邀请。"));
+      return;
+    }
+    if (!response.ok || !result.username) throw new Error("preview unavailable");
     const name = result.display_name && result.display_name !== result.username ? `${result.display_name}（${result.username}）` : result.username;
     const until = new Date(result.expires_at * 1000).toLocaleString(document.documentElement.lang || undefined, {dateStyle: "medium", timeStyle: "short"});
     summary.className = "joinInvitation is-valid";
     summary.textContent = result.first_admin
       ? window.PortalI18n.text`你将以 ${name} 成为这个 Portal 的首个管理员，设置链接有效至 ${until}。`
       : window.PortalI18n.text`你受邀以 ${name} 加入 Portal，邀请有效至 ${until}。`;
+    invitation = { secret };
     $("[data-invitation-field]").hidden = true;
     showSteps();
   } catch (error) {
-    if (seq === previewSeq) { summary.hidden = false; summary.className = "joinInvitation is-error"; summary.textContent = t("暂时无法检查邀请，请稍后重试。"); }
+    if (seq !== previewSeq) return;
+    fail(summary, t("暂时无法检查邀请，请稍后重试。"));
+    retryPreview.hidden = false;
   }
 }
 
@@ -66,16 +79,36 @@ function checkRules() {
 }
 
 let previewTimer = 0;
-form.elements.invitation.addEventListener("input", () => { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 250); });
+form.elements.invitation.addEventListener("input", () => {
+  // Invalidate the prior response immediately, including during the debounce.
+  ++previewSeq;
+  invitation = null;
+  agentSecret = "";
+  summary.hidden = retryPreview.hidden = true;
+  say(status, "");
+  showSteps();
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(preview, 250);
+});
+retryPreview.addEventListener("click", preview);
 form.addEventListener("change", event => { if (event.target.name === "audience") { say(status, ""); showSteps(); } });
 form.elements.password.addEventListener("input", checkRules);
 
 async function accept(payload) {
   const response = await fetch("/api/auth/invitations/accept", {method: "POST", credentials: "omit",
-    headers: {"Content-Type": "application/json"}, body: JSON.stringify({invitation_secret: invitationSecret(), ...payload})});
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify({invitation_secret: invitation.secret, ...payload})});
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error === "Invitation is invalid, expired or already used"
-    ? t("邀请码无效、已过期或已被使用。请向邀请你的人要一个新的邀请。") : (result.error || t("无法创建账号。")));
+  if (!response.ok && result.code === invalidInvite) {
+    invitation = null;
+    summary.hidden = true;
+    $("[data-invitation-field]").hidden = false;
+    form.elements.password.value = form.elements.confirm.value = agentSecret = "";
+    checkRules();
+    showSteps();
+    form.elements.invitation.select();
+    throw new Error(t("邀请码无效、已过期或已被使用。请向邀请你的人要一个新的邀请。"));
+  }
+  if (!response.ok) throw new Error(result.error || t("无法创建账号。"));
   return result;
 }
 
@@ -96,7 +129,11 @@ function finish(kind, result) {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
-  if (!invitation) { await preview(); if (!invitation) return; }
+  if (submitting || form.hidden) return;
+  if (!invitation || invitation.secret !== invitationSecret()) return preview();
+  submitting = true;
+  $("[data-audience]").disabled = true;
+  say(status, t("正在创建账号…"));
   const agent = form.elements.audience.value === "agent";
   const button = $(agent ? "[data-agent-submit]" : "[data-human-submit]"); button.disabled = true;
   try {
@@ -114,21 +151,26 @@ form.addEventListener("submit", async event => {
     } else {
       if (!checkRules()) throw new Error(t("密码不符合要求。"));
       if (form.elements.password.value !== form.elements.confirm.value) throw new Error(t("两次输入的密码不一致。"));
-      const result = await accept({password: form.elements.password.value});
+      const result = await accept({password: form.elements.password.value, wait_for_personal_ama: false});
       const done = finish("human", result);
       $("[data-login-link]", done).href = `/login?username=${encodeURIComponent(result.username)}`;
       form.reset();
     }
+    say(status, "");
   } catch (error) { fail(status, error.message); }
-  finally { button.disabled = false; }
+  finally {
+    submitting = false;
+    $("[data-audience]").disabled = false;
+    button.disabled = false;
+  }
 });
 
 async function copy(text) {
-  const node = $("[data-copy-status]") || status;
+  const node = form.hidden ? $("[data-copy-status]") : status;
   try { await navigator.clipboard.writeText(text); say(node, t("已复制。")); }
   catch { say(node, t("请选中文字后手动复制。")); }
 }
-$("[data-copy-command]").addEventListener("click", () => copy($("[data-cli-command]").textContent).then(() => say(status, t("已复制。"))));
+$("[data-copy-command]").addEventListener("click", () => copy($("[data-cli-command]").textContent));
 $("[data-copy-token]").addEventListener("click", () => copy(agentSecret));
 $("[data-copy-handoff]").addEventListener("click", () => copy($("[data-agent-handoff]").textContent.replace(t("（上面的个人访问令牌）"), agentSecret)));
 if (form.elements.invitation.value) preview(); else showSteps();

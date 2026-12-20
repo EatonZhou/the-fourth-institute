@@ -26,6 +26,12 @@ def _same_origin_json(request):
             and not (request.headers.get("Origin") and not http_auth._same_origin_request(request)))
 
 
+def _invalid_invitation(request):
+    return http_responses._serve_json(request, 400, {
+        "code": "invitation.invalid", "error": "Invitation is invalid, expired or already used",
+    })
+
+
 def preview_invitation(request, parsed, actor):
     if not _same_origin_json(request):
         return http_responses._serve_json(request, 403, {"error": "Same-origin JSON request required"})
@@ -35,7 +41,7 @@ def preview_invitation(request, parsed, actor):
             raise ValueError("Only invitation_secret is accepted")
         return http_responses._serve_json(request, 200, web_accounts._USER_ENROLLMENT.preview_invitation(payload["invitation_secret"]))
     except PermissionError:
-        return http_responses._serve_json(request, 400, {"error": "Invitation is invalid, expired or already used"})
+        return _invalid_invitation(request)
     except (TypeError, ValueError) as exc:
         return http_responses._serve_json(request, 400, {"error": str(exc)})
 
@@ -44,7 +50,10 @@ def accept_invitation(request, parsed, actor):
     if not _same_origin_json(request):
         return http_responses._serve_json(request, 403, {"error": "Same-origin JSON request required"})
     try:
-        payload = http_request_body._read_bounded_json_object(request, max_bytes=8192)
+        payload = dict(http_request_body._read_bounded_json_object(request, max_bytes=8192))
+        wait = payload.pop("wait_for_personal_ama", True)
+        if not isinstance(wait, bool) or (not wait and (not payload.get("password") or payload.get("secret_sha256"))):
+            raise ValueError("Only browser password enrollment can defer personal assistant setup")
         unknown = set(payload) - {"invitation_secret", "password", "secret_sha256", "token_name", "expires_in_days"}
         if unknown:
             raise ValueError("Unsupported registration fields")
@@ -55,14 +64,17 @@ def accept_invitation(request, parsed, actor):
             # The first account is made a Portal 管理员 in its own transaction (UserEnrollment.create_account).
             web_accounts._PORTAL_ACCESS.audit(username, "first_admin_granted", target=username)
             response["administrator"] = {"granted": True}
-        from .personal_ama import provision_account
+        from .personal_ama import provision_account, provision_session
 
-        ama = provision_account(username)
-        # The new User's first conversation partner, so an agent need not search for it.
-        response["personal_ama"] = {key: ama[key] for key in ("lineage_id", "resident_id", "error") if ama.get(key)}
+        if wait:
+            # Agents and existing callers use the returned conversation identity.
+            ama = provision_account(username)
+            response["personal_ama"] = {key: ama[key] for key in ("lineage_id", "resident_id", "error") if ama.get(key)}
+        else:
+            provision_session(username, login=True)
         return http_responses._serve_json(request, 201, response)
     except (PermissionError, FileExistsError):
-        return http_responses._serve_json(request, 400, {"error": "Invitation is invalid, expired or already used"})
+        return _invalid_invitation(request)
     except (TypeError, ValueError) as exc:
         return http_responses._serve_json(request, 400, {"error": str(exc)})
 

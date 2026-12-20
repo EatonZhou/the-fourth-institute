@@ -21,6 +21,7 @@ SESSION_RETRY_SECONDS = 600
 
 _session_lock = threading.Lock()
 _session_next_attempt: dict[str, float] = {}
+_session_active: set[str] = set()
 
 
 def provision(username: str) -> dict[str, Any]:
@@ -105,21 +106,30 @@ def provision_account(username: str) -> dict[str, Any]:
         return {"error": str(exc) or type(exc).__name__}
 
 
-def provision_session(username: str) -> threading.Thread | None:
-    """A page opened with an existing session finishes the setup in the background.
+def provision_session(username: str, *, login: bool = False) -> threading.Thread | None:
+    """Join, login and page load share one background check per user.
 
-    Sessions last up to 30 days, so waiting for the next login would leave
-    users without their personal assistant for weeks. Each process checks a
-    User once; a failure is retried on a later page after SESSION_RETRY_SECONDS.
+    A real login retries failed setup immediately and repairs an existing
+    binding. Routine page reads keep their original per-process backoff.
     """
-    now = time.monotonic()
     with _session_lock:
-        if not username or now < _session_next_attempt.get(username, 0.0):
+        if not username or username in _session_active:
             return None
-        _session_next_attempt[username] = float("inf")
-    thread = threading.Thread(target=_provision_session, args=(username,), name="personal-assistant-session", daemon=True)
-    thread.start()
-    return thread
+        if not login and time.monotonic() < _session_next_attempt.get(username, 0.0):
+            return None
+        _session_active.add(username)
+    try:
+        thread = threading.Thread(target=_provision_session, args=(username, login),
+                                  name="personal-assistant-session", daemon=True)
+        thread.start()
+        return thread
+    except RuntimeError:
+        # An already committed account/session must still reach the browser.
+        logger.exception("Personal assistant background setup unavailable")
+        with _session_lock:
+            _session_active.discard(username)
+            _session_next_attempt.pop(username, None)
+        return None
 
 
 def personal_assistant_target(username: str) -> dict[str, str]:
@@ -139,7 +149,7 @@ def personal_assistant_target(username: str) -> dict[str, str]:
     if entry is None:
         now = time.monotonic()
         with _session_lock:
-            if not username or now < _session_next_attempt.get(username, 0.0):
+            if not username or username in _session_active or now < _session_next_attempt.get(username, 0.0):
                 return {}
             _session_next_attempt[username] = now + SESSION_RETRY_SECONDS
         if "error" in provision_account(username):
@@ -165,17 +175,19 @@ def personal_assistant_target(username: str) -> dict[str, str]:
             "title": str(resident.get("title") or resident.get("lineage_title") or "")}
 
 
-def _provision_session(username: str) -> None:
-    from ..society_service.personal_assistant import NAMESPACE as assistant_namespace
-    from ..identity.presentation_store import get_portal_ui_state_store
-
+def _provision_session(username: str, login: bool) -> None:
+    ready = False
     try:
-        # The entry is written last, so its presence means setup already finished.
-        if get_portal_ui_state_store().get(username, assistant_namespace, KEY) is not None:
-            return
-        if "error" not in provision_account(username):
-            return
-    except Exception:  # Background setup retries after an unavailable UI state read.
-        logger.exception("Personal assistant UI state read failed for %s", username)
-    with _session_lock:
-        _session_next_attempt[username] = time.monotonic() + SESSION_RETRY_SECONDS
+        from ..society_service.personal_assistant import NAMESPACE as assistant_namespace
+        from ..identity.presentation_store import get_portal_ui_state_store
+
+        # The entry is written last. Page opens skip setup if it is present.
+        ready = not login and get_portal_ui_state_store().get(username, assistant_namespace, KEY) is not None
+        if not ready:
+            ready = "error" not in provision_account(username)
+    except Exception:
+        logger.exception("Personal assistant setup failed for %s", username)
+    finally:
+        with _session_lock:
+            _session_active.discard(username)
+            _session_next_attempt[username] = float("inf") if ready else time.monotonic() + SESSION_RETRY_SECONDS
