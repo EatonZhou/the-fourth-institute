@@ -150,8 +150,9 @@ def hidden(actor: object, owners: Mapping[str, object], *, action: str = "ReadRe
         return set()
     from management_portal.permission_system import active
 
-    _scheme, engine, _instance = active().current()
-    delegated = delegated_ids(engine, principal=str(actor or "").strip(), owners=kept, action=action)
+    scheme, engine, _instance = active().current()
+    delegated = delegated_ids(engine, principal=str(actor or "").strip(), owners=kept,
+                              action=scheme.domain_action(action))
     return set(kept) - delegated
 
 

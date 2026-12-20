@@ -132,13 +132,17 @@ class Management:
 
     def issue_temporary(self, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         scheme, engine, _instance = self.permissions.current()
+        action = _text(arguments, "a", required=True)
+        # Installed Workbench scripts still request the legacy collaboration role.
+        if action == "@contributor":
+            action = scheme.domain_action(action)
         if _text(arguments, "message_id"):
             return temporary.issue_prepared(engine, scheme, issuer=actor,
-                recipient=_text(arguments, "principal_id", required=True), a=_text(arguments, "a", required=True),
+                recipient=_text(arguments, "principal_id", required=True), a=action,
                 resource=_text(arguments, "resource_id", required=True), seconds=arguments.get("expires_in_seconds"),
                 message_id=_text(arguments, "message_id"), input_prepared=input_prepared)
         return temporary.issue(engine, scheme, issuer=actor, recipient=_text(arguments, "principal_id", required=True),
-                               a=_text(arguments, "a", required=True),
+                               a=action,
                                resource=_text(arguments, "resource_id", required=True),
                                seconds=arguments.get("expires_in_seconds"))
 

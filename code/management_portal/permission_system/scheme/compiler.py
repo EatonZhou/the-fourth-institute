@@ -169,6 +169,18 @@ class CompiledScheme:
     # User category -> the P class node holding the Users of that category.
     user_categories: Mapping[str, str] = MappingProxyType({})
 
+    def domain_action(self, name: str) -> str:
+        """Resolve role names from domain checks under either supported vocabulary."""
+        nodes = self.trees["A"].nodes
+        if name in nodes or "@full" not in nodes or "@admin" in nodes:
+            return name
+        return {"@admin": "@full", "@viewer": "@read", "@contributor": "@write",
+                "@message": "@communicate", "@use_device": "@use", "@use_backend": "@use"}.get(name, name)
+
+    @property
+    def project_access(self) -> str:
+        return self.domain_action("@admin")
+
     def slots(self, instruction: str) -> tuple[Slot, ...]:
         return self.instructions.get(instruction, ())
 
@@ -538,9 +550,9 @@ def compile_scheme(source: Mapping[str, Any], *,
     if not isinstance(source.get("new_project_admins", False), bool):
         errors.add("new_project_admins", "必须是布尔值")
     if source.get("new_project_admins") and ("portal_admin" not in user_categories or
-                                             "@admin" not in trees["A"].nodes or
+                                             not ({"@admin", "@full"} & trees["A"].nodes.keys()) or
                                              "project" not in patterns["R"]):
-        errors.add("new_project_admins", "需要管理员分类、@admin 和项目资源")
+        errors.add("new_project_admins", "需要管理员分类、完整权限（@full 或旧版 @admin）和项目资源")
     mapped = _instructions(source.get("instructions") or {}, trees["A"].nodes, trees["R"].nodes,
                            declared_decisions() if instructions is None else instructions,
                            (trees["A"].default_parent, trees["R"].default_parent), errors, before=before)

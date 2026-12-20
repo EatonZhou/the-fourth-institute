@@ -880,3 +880,46 @@ def test_new_project_admin_snapshot_and_explicit_members(off):
     for project, expected in [("ordinary", {"alice", "carol"}), ("private", {"carol"}),
                               ("new", {"alice", "carol", "later"}), ("invalid", set())]:
         assert {p for effect, p, a, r in actual if r == project and p != project} == expected
+
+
+def test_action_tree_transition_preserves_named_grants_and_snapshot(off):
+    import json
+    old = rules(new_project_admins=True)
+    old["entries"] = [e for e in old["entries"] if e["id"] not in ("project_creator", "members")]
+    def people():
+        return [user_fact("alice", category="portal_admin"), user_fact("carol", category="intern"),
+                Fact("project", "Demo")]
+
+    call("CreatePermissionScheme", scheme_id="team", rules=old, objects=people)
+    call("ActivatePermissionScheme", scheme_id="team", objects=people)
+    for who, action in (("carol", "@admin"), ("alice", "@viewer")):
+        call("CreatePermissionEntry", scheme_id="team", p=who, a=action, r="Demo", effect="permit")
+    mapping = {"@admin": "@full", "@viewer": "@read", "@contributor": "@write",
+               "@message": "@communicate", "@use_device": "@use", "@use_backend": "@use",
+               "@portal_admins": "@operators"}
+    data = json.dumps(old)
+    for src, dst in mapping.items():
+        data = data.replace(json.dumps(src), json.dumps(dst))
+    new = json.loads(data)
+    new["trees"]["A"]["nodes"] = [
+        {"id": "@actions", "title": "Actions"},
+        *[{"id": key, "title": key[1:], "parent": parent} for key, parent in (
+            ("@free", "@actions"), ("@full", "@actions"), ("@manage", "@full"),
+            ("@write", "@full"), ("@read", "@write"), ("@communicate", "@full"), ("@use", "@full"))]]
+    call("CreatePermissionScheme", scheme_id="next", source_scheme_id="team", title="Next", objects=people)
+    copied = call("GetPermissionScheme", scheme_id="next")
+    new["scheme_id"] = "next"
+    args = dict(scheme_id="next", rules=new, objects=people, source_digest=copied["source"]["current_digest"])
+    preview = call("GetPermissionSchemeUpdatePreview", **args)
+    assert preview["valid"] and not preview["unrestored"], preview.get("errors")
+    call("UpdatePermissionScheme", expected_version=1, **args)
+    call("ActivatePermissionScheme", scheme_id="next", objects=people)
+    assert {("permit", "carol", "@full", "Demo"), ("permit", "alice", "@read", "Demo")} <= contents("next")
+    assert off.allows_roles("carol", [("@admin", "Demo"), ("@viewer", "Demo")])
+    a = off.current()[0].trees["A"]
+    assert a.path("@read") == ("@actions", "@full", "@write", "@read")
+    assert all("@write" not in a.path(k) for k in ("@use", "@manage", "@communicate"))
+    with off.current()[2].store.transaction() as connection:
+        permission_system.register_project_permissions(
+            {"resource_id": "Next", "created_by": "carol"}, None, connection=connection)
+    assert {("permit", u, "@full", "Next") for u in ("alice", "carol")} <= contents("next")

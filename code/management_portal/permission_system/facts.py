@@ -335,6 +335,7 @@ class Instance(FactProjection):
             temporary = self.store.entries(connection, where="expires_at IS NOT NULL")
             edited = [entry for entry in lasting if entry.disabled or _content(entry) not in baseline]
             deleted = baseline - {_content(entry) for entry in lasting}
+            edited, deleted = _migrate_access(previous, self.scheme, edited, deleted)
             report = self.generate(facts, connection=connection)
             stored = self.store.nodes(connection)
 
@@ -388,13 +389,13 @@ class Instance(FactProjection):
 
         lasting = [entry for entry in entries if not entry.temporary and entry.content in completed.entries]
         edited = [entry for entry in lasting if entry.disabled or entry.content not in baseline]
+        edited, deleted = _migrate_access(previous, self.scheme, edited, baseline - completed.entries.keys())
         temporary = [entry for entry in entries if entry.temporary
                      and not any(tree in {"P", "R"} for tree in missing(entry, previous, completed.nodes))]
         unrestored = [{**_listed(entry), "missing": missing(entry, self.scheme, targets)}
                       for entry in [*edited, *temporary] if missing(entry, self.scheme, targets)]
         gone = {row["entry_id"] for row in unrestored}
         restored = [entry for entry in edited if entry.entry_id not in gone]
-        deleted = baseline - completed.entries.keys()
         after = dict.fromkeys(generated, False)
         after.update({entry.content: entry.disabled for entry in restored})
         redeleted = after.keys() & deleted
@@ -512,6 +513,23 @@ def _flatten(facts: Iterable[Fact]) -> Iterable[Fact]:
 def flatten(facts: Iterable[Fact]) -> list[Fact]:
     """The facts with their dependents, live ones only."""
     return [fact for fact in _flatten(facts) if fact.active]
+
+
+def _migrate_access(previous, current, edited, deleted):
+    """Keep named grants and manual deletions across the role-to-action tree transition.
+
+    Only carry the two equivalent access levels. Other changed capabilities and
+    temporary loans follow the usual explicit unrestored/expiry handling.
+    """
+    if (previous.project_access != "@admin" or current.project_access != "@full"
+            or "@admin" not in previous.trees["A"].nodes):
+        return edited, deleted
+
+    def rename(a):
+        return current.domain_action(a) if a in {"@admin", "@viewer"} else a
+
+    return ([replace(row, a=rename(row.a)) for row in edited],
+            {(effect, p, rename(a), r) for effect, p, a, r in deleted})
 
 
 def _content(entry) -> Content:

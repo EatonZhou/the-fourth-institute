@@ -277,9 +277,10 @@ class PARPermissions:
         principal = _principal(actor)
         if principal is None or principal.kind not in {"user", "resident"}:
             return _is_portal(actor)
-        scheme, decisions = self._decide(principal.id, items)
+        scheme, resolved, decisions = self._decide_built(
+            principal.id, lambda current: [(current.domain_action(a), r) for a, r in items])
         # A missing role must not fall through to the scheme's default node.
-        return (bool(items) and all(action in scheme.trees["A"].nodes for action, _ in items)
+        return (bool(items) and all(action in scheme.trees["A"].nodes for action, _ in resolved)
                 and len(decisions) == len(items) and all(item.allowed for item in decisions))
 
     def allows_elements(self, actor, items: list[tuple[str, str]]) -> bool:
@@ -449,7 +450,7 @@ class PARPermissions:
             paths = store.paths("P", selected, connection)
             if selected != {u for u, path in paths.items() if path[-2] in scheme.user_categories.values()}:
                 raise ValueError("project_users 包含无效用户")
-        store.add_contents(connection, [("permit", user, "@admin", fact.id) for user in sorted(selected)])
+        store.add_contents(connection, [("permit", user, scheme.project_access, fact.id) for user in sorted(selected)])
 
     def unregister_resources(self, resource_ids: Iterable[str], *, connection=None) -> list[str]:
         from .requests import resource_type
