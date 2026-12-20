@@ -13,7 +13,6 @@ DECLARATIONS = (
     view("GetWorkbenchDefinition", "读取可见工作台的定义及编辑能力。", (WORKBENCH, P("published", "boolean", "是否读取已发布的版本"), P("panel", description="工作台内的功能区标识", allow_empty=True)), (R("workbench_id", description="已登记工作台的统一 ID"),)),
     view("GetWorkbenchActivationReport", "核对可管理工作台的启用条件。", (WORKBENCH,), (R("revision", "integer", "当前对象的修订版本"),)),
     view("GetWorkbenchGeneration", "读取当前用户的工作台生成任务。", (JOB,), (R("id", description="工作台生成或修改任务标识"),)),
-    view("SetWorkbenchFavorite", "保存调用者的工作台收藏。", (WORKBENCH, R("favorite", "boolean", "是否已收藏该对象")), (R("favorites", "array", "当前调用者的收藏列表", replay=True),), write=True, target="workbench_id"),
     view("UpdateWorkbenchDefinition", "按版本更新工作台定义。", (WORKBENCH, REVISION, R("fields", "object", "要更新的工作台定义字段")), (R("workbench_id", description="已登记工作台的统一 ID"), R("revision", "integer", "当前对象的修订版本")), write=True, target="workbench_id"),
     view("PublishWorkbenchRevision", "发布指定工作台版本。", (WORKBENCH, REVISION), (R("workbench_id", description="已登记工作台的统一 ID"), R("revision", "integer", "当前对象的修订版本")), write=True, target="workbench_id"),
     view("DeleteWorkbenchDefinition", "删除可管理的工作台。", (WORKBENCH,), (R("deleted", description="是否已删除目标对象", replay=True),), write=True, target="workbench_id"),

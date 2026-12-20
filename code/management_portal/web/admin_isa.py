@@ -2,7 +2,7 @@
 from functools import partial, wraps
 import logging
 
-from management_common.feature_contributions import contribution
+from management_common.feature_contributions import contribution, contributions
 from management_common.instance import areas, manifest
 from management_common import instance_control_jobs
 from management_common.portal import network
@@ -111,14 +111,27 @@ def wall_status(inv):
     return _scheduling("web.wall_scheduling_status")()
 
 
+def _feature_switch(name):
+    """Only installed features may register a named setting with the admin port."""
+    matches = [switches[name] for _, switches in contributions("web.feature_switches") if name in switches]
+    if len(matches) > 1:
+        raise ValueError("功能开关名称重复")
+    if matches:
+        return matches[0]
+    return (partial(portal_feature_switches.status, name),
+            lambda actor, enabled: portal_feature_switches.set_enabled(name, enabled, actor))
+
+
 @_result(unavailable=True, bad_input=True)
 def feature_status(inv):
-    return portal_feature_switches.status(inv.argument("name"), inv.caller)
+    read, _ = _feature_switch(inv.argument("name"))
+    return read(inv.caller)
 
 
 @_result(unavailable=True, bad_input=True)
 def feature_enabled(inv):
-    return portal_feature_switches.set_enabled(inv.argument("name"), inv.argument("enabled"), inv.caller)
+    _, write = _feature_switch(inv.argument("name"))
+    return write(inv.caller, inv.argument("enabled"))
 
 
 @_result(failure_message="Unable to load access control.")

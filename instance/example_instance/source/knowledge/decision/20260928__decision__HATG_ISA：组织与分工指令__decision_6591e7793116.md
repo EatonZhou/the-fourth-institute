@@ -205,7 +205,7 @@ Which Resident 推荐的功能开关由当前目标 Resident 所属 Lineage 中�
 
 | 指令名 | arguments 参数名 |
 | --- | --- |
-| `CreateProject` | `project_id`、`project_type`、`description`、`status`、`ddl`、`tags`、`language` |
+| `CreateProject` | `project_id`、`project_type`、`description`、`status`、`ddl`、`tags`、`project_users`、`language` |
 | `ListProjects` | 无 |
 | `GetProject` | `project_id`、`include_resources`、`view` |
 | `UpdateProject` | `project_id`、`changes` |

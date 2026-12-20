@@ -125,7 +125,9 @@ def post(path: str, payload: dict, actor: str):
     if path == "/api/workbenches/initialize":
         return service.initialize(str(payload.get("name") or ""), actor)
     if path == "/api/workbenches/favorite":
-        return service.set_favorite(app_id, payload.get("favorite") is True, actor)
+        if type(payload.get("favorite")) is not bool:
+            raise ValueError("favorite 必须是布尔值")
+        return service.set_favorite(app_id, payload["favorite"], actor)
     if path == "/api/workbenches/generate":
         return service.start_generation(payload, actor)
     if path == "/api/workbenches/reverse":

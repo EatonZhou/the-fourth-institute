@@ -480,7 +480,7 @@ class InstructionKernel:
                     try:
                         with before_domain_mutation():
                             handler = self.binding.handler(invocation.name)
-                        if invocation.name in {"RunDeviceCommand", "RunWatchboardApplicationAction",
+                        if invocation.name in {"RunDeviceCommand",
                                                "UpdateWorkspaceFile", "DeleteProject"}:
                             from management_common.postgres.commit_observation import external_effect_possible
                             external_effect_possible()

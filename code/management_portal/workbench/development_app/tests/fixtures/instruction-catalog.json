@@ -546,30 +546,6 @@
         "streaming": false
       },
       {
-        "instruction": "CreatePaperArchive",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "创建指定空间的自建仓库。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
-        "instruction": "CreatePaperArchiveFolder",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "在指定空间的仓库建目录。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
         "instruction": "CreatePermissionEntry",
         "category": "permission",
         "category_title": "权限",
@@ -1278,18 +1254,6 @@
         "streaming": false
       },
       {
-        "instruction": "GetDailyNews",
-        "category": "user",
-        "category_title": "用户",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取指定版别的今日新闻。",
-        "mutates": false,
-        "streaming": false
-      },
-      {
         "instruction": "GetDeletedResidentHistory",
         "category": "conversation",
         "category_title": "对话与上下文",
@@ -1530,18 +1494,6 @@
         "streaming": false
       },
       {
-        "instruction": "GetLatestResidentRecommendation",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取当前调用者最近的推荐。",
-        "mutates": false,
-        "streaming": false
-      },
-      {
         "instruction": "GetLineage",
         "category": "lineage_definition",
         "category_title": "Lineage 定义",
@@ -1682,18 +1634,6 @@
         "owner": "web",
         "owner_title": "Portal Web",
         "description": "读取收藏目标的当前状态并清理已删除目标。",
-        "mutates": false,
-        "streaming": false
-      },
-      {
-        "instruction": "GetPaperArchiveTree",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取指定空间的目录及论文指针。",
         "mutates": false,
         "streaming": false
       },
@@ -2078,18 +2018,6 @@
         "owner": "web",
         "owner_title": "Portal Web",
         "description": "读取 Resident 的导航身份。",
-        "mutates": false,
-        "streaming": false
-      },
-      {
-        "instruction": "GetResidentRecommendationResult",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取推荐请求的结果。",
         "mutates": false,
         "streaming": false
       },
@@ -2850,18 +2778,6 @@
         "streaming": false
       },
       {
-        "instruction": "ListPaperArchives",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "列出所选空间的档案及指定论文的收藏状态。",
-        "mutates": false,
-        "streaming": false
-      },
-      {
         "instruction": "ListPendingDeliveries",
         "category": "lineage_run",
         "category_title": "Lineage 运行",
@@ -3255,18 +3171,6 @@
         "owner_title": "Portal Web",
         "description": "读取可见工作台的一批对象引用。",
         "mutates": false,
-        "streaming": false
-      },
-      {
-        "instruction": "PlacePaperInArchive",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "在指定空间的仓库添加或移动论文指针。",
-        "mutates": true,
         "streaming": false
       },
       {
@@ -3846,18 +3750,6 @@
         "streaming": false
       },
       {
-        "instruction": "RunWatchboardApplicationAction",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "运行已安装观察面板声明的操作。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
         "instruction": "RunWorkspaceHandoff",
         "category": "lineage_definition",
         "category_title": "Lineage 定义",
@@ -4050,18 +3942,6 @@
         "streaming": false
       },
       {
-        "instruction": "SetPaperFavorite",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "更新指定档案的论文指针；默认收藏仅本人可操作。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
         "instruction": "SetPermissionSystemEnabled",
         "category": "permission",
         "category_title": "权限",
@@ -4082,18 +3962,6 @@
         "owner": "web",
         "owner_title": "Portal Web",
         "description": "修改具名 Portal 功能开关，限网页登录管理员。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
-        "instruction": "SetResidentPaperArchiveCollaboration",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "operations",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "设置全站 Resident 对用户自建 Paper 档案的协作；默认收藏及近期阅读独立。",
         "mutates": true,
         "streaming": false
       },
@@ -4130,18 +3998,6 @@
         "owner": "web",
         "owner_title": "Portal Web",
         "description": "为一位 User 收藏或取消收藏一个 Project、Lineage 或 Resident。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
-        "instruction": "SetWorkbenchFavorite",
-        "category": "user",
-        "category_title": "用户",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "保存调用者的工作台收藏。",
         "mutates": true,
         "streaming": false
       },
@@ -4190,18 +4046,6 @@
         "owner": "web",
         "owner_title": "Portal Web",
         "description": "启动发布运行并冻结本次配置。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
-        "instruction": "StartResidentRecommendation",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "请求推荐 Resident。完整查询与候选按序列化字节预算校验，超限不投递。",
         "mutates": true,
         "streaming": false
       },
@@ -7668,100 +7512,6 @@
           }
         ],
         "target": "lineage_id"
-      },
-      "CreatePaperArchive": {
-        "instruction": "CreatePaperArchive",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "创建指定空间的自建仓库。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "owner",
-            "type": "string",
-            "required": false,
-            "description": "自建档案所属的用户 ID；Resident 协作时指定，省略使用本人空间"
-          },
-          {
-            "name": "archive",
-            "type": "string",
-            "required": true,
-            "description": "自建仓库名称"
-          }
-        ],
-        "result": [
-          {
-            "name": "name",
-            "type": "string",
-            "required": true,
-            "description": "仓库或目录的名称"
-          }
-        ],
-        "target": ""
-      },
-      "CreatePaperArchiveFolder": {
-        "instruction": "CreatePaperArchiveFolder",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "在指定空间的仓库建目录。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "owner",
-            "type": "string",
-            "required": false,
-            "description": "自建档案所属的用户 ID；Resident 协作时指定，省略使用本人空间"
-          },
-          {
-            "name": "archive",
-            "type": "string",
-            "required": true,
-            "description": "自建仓库名称"
-          },
-          {
-            "name": "parent_id",
-            "type": "string",
-            "required": false,
-            "description": "父目录标识，根目录下省略"
-          },
-          {
-            "name": "name",
-            "type": "string",
-            "required": true,
-            "description": "仓库或目录的名称"
-          }
-        ],
-        "result": [
-          {
-            "name": "id",
-            "type": "string",
-            "required": true,
-            "description": "新建档案目录的标识"
-          },
-          {
-            "name": "parent_id",
-            "type": "string",
-            "required": true,
-            "description": "父目录标识，根目录下省略"
-          },
-          {
-            "name": "name",
-            "type": "string",
-            "required": true,
-            "description": "仓库或目录的名称"
-          }
-        ],
-        "target": ""
       },
       "CreatePermissionEntry": {
         "instruction": "CreatePermissionEntry",
@@ -11516,42 +11266,6 @@
         "target": "",
         "page_access": "principal"
       },
-      "GetDailyNews": {
-        "instruction": "GetDailyNews",
-        "category": "user",
-        "category_title": "用户",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取指定版别的今日新闻。",
-        "mutates": false,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "edition",
-            "type": "string",
-            "required": false,
-            "description": "要读取的新闻版别"
-          }
-        ],
-        "result": [
-          {
-            "name": "content",
-            "type": "string",
-            "required": false,
-            "description": "本次操作的正文"
-          },
-          {
-            "name": "status",
-            "type": "string",
-            "required": false,
-            "description": "当前操作或任务的状态"
-          }
-        ],
-        "target": "",
-        "page_access": "principal"
-      },
       "GetDeletedResidentHistory": {
         "instruction": "GetDeletedResidentHistory",
         "category": "conversation",
@@ -12652,29 +12366,6 @@
         "target": "",
         "page_access": "session"
       },
-      "GetLatestResidentRecommendation": {
-        "instruction": "GetLatestResidentRecommendation",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取当前调用者最近的推荐。",
-        "mutates": false,
-        "streaming": false,
-        "parameters": [],
-        "result": [
-          {
-            "name": "status",
-            "type": "string",
-            "required": true,
-            "description": "当前操作或任务的状态"
-          }
-        ],
-        "target": "",
-        "page_access": "principal"
-      },
       "GetLineage": {
         "instruction": "GetLineage",
         "category": "lineage_definition",
@@ -13258,47 +12949,6 @@
         ],
         "target": "",
         "page_access": "principal"
-      },
-      "GetPaperArchiveTree": {
-        "instruction": "GetPaperArchiveTree",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取指定空间的目录及论文指针。",
-        "mutates": false,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "owner",
-            "type": "string",
-            "required": false,
-            "description": "自建档案所属的用户 ID；Resident 协作时指定，省略使用本人空间"
-          },
-          {
-            "name": "archive",
-            "type": "string",
-            "required": true,
-            "description": "自建仓库名称"
-          }
-        ],
-        "result": [
-          {
-            "name": "folders",
-            "type": "array",
-            "required": true,
-            "description": "档案的目录树"
-          },
-          {
-            "name": "placements",
-            "type": "object",
-            "required": true,
-            "description": "论文指针及其所在目录"
-          }
-        ],
-        "target": ""
       },
       "GetPermissionNode": {
         "instruction": "GetPermissionNode",
@@ -14919,42 +14569,6 @@
             "type": "string",
             "required": true,
             "description": "所属 Lineage 的稳定 ID"
-          }
-        ],
-        "target": "",
-        "page_access": "principal"
-      },
-      "GetResidentRecommendationResult": {
-        "instruction": "GetResidentRecommendationResult",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "读取推荐请求的结果。",
-        "mutates": false,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "Resident 的稳定 ID"
-          },
-          {
-            "name": "message_id",
-            "type": "string",
-            "required": true,
-            "description": "消息的稳定 ID"
-          }
-        ],
-        "result": [
-          {
-            "name": "status",
-            "type": "string",
-            "required": true,
-            "description": "当前操作或任务的状态"
           }
         ],
         "target": "",
@@ -18030,41 +17644,6 @@
         "target": "",
         "page_access": "principal"
       },
-      "ListPaperArchives": {
-        "instruction": "ListPaperArchives",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "列出所选空间的档案及指定论文的收藏状态。",
-        "mutates": false,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "owner",
-            "type": "string",
-            "required": false,
-            "description": "自建档案所属的用户 ID；Resident 协作时指定，省略使用本人空间"
-          },
-          {
-            "name": "paper_id",
-            "type": "string",
-            "required": false,
-            "description": "论文统一资源 ID"
-          }
-        ],
-        "result": [
-          {
-            "name": "archives",
-            "type": "array",
-            "required": true,
-            "description": "指定用户空间的档案及收藏状态"
-          }
-        ],
-        "target": ""
-      },
       "ListPendingDeliveries": {
         "instruction": "ListPendingDeliveries",
         "category": "lineage_run",
@@ -19629,59 +19208,6 @@
         ],
         "target": "",
         "page_access": "principal"
-      },
-      "PlacePaperInArchive": {
-        "instruction": "PlacePaperInArchive",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "在指定空间的仓库添加或移动论文指针。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "owner",
-            "type": "string",
-            "required": false,
-            "description": "自建档案所属的用户 ID；Resident 协作时指定，省略使用本人空间"
-          },
-          {
-            "name": "archive",
-            "type": "string",
-            "required": true,
-            "description": "自建仓库名称"
-          },
-          {
-            "name": "paper_id",
-            "type": "string",
-            "required": true,
-            "description": "论文统一 ID"
-          },
-          {
-            "name": "folder_id",
-            "type": "string",
-            "required": false,
-            "description": "目录 ID，省略表示根目录"
-          }
-        ],
-        "result": [
-          {
-            "name": "paper_id",
-            "type": "string",
-            "required": true,
-            "description": "论文统一资源 ID"
-          },
-          {
-            "name": "folder_id",
-            "type": "string",
-            "required": true,
-            "description": "存放论文指针的目录标识"
-          }
-        ],
-        "target": "paper_id"
       },
       "PrepareKnowledgeChat": {
         "instruction": "PrepareKnowledgeChat",
@@ -22528,54 +22054,6 @@
         ],
         "target": "lineage_id"
       },
-      "RunWatchboardApplicationAction": {
-        "instruction": "RunWatchboardApplicationAction",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "运行已安装观察面板声明的操作。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "Resident 的稳定 ID"
-          },
-          {
-            "name": "application_id",
-            "type": "string",
-            "required": true,
-            "description": "面板上已安装应用的标识"
-          },
-          {
-            "name": "operation",
-            "type": "string",
-            "required": true,
-            "description": "要执行的应用操作名称"
-          },
-          {
-            "name": "args",
-            "type": "object",
-            "required": false,
-            "description": "所选操作的业务参数"
-          }
-        ],
-        "result": [
-          {
-            "name": "result",
-            "type": "object",
-            "required": false,
-            "description": "应用操作返回的结果"
-          }
-        ],
-        "target": "resident_id",
-        "page_access": "principal"
-      },
       "RunWorkspaceHandoff": {
         "instruction": "RunWorkspaceHandoff",
         "category": "lineage_definition",
@@ -23440,59 +22918,6 @@
         ],
         "target": "resident_ids"
       },
-      "SetPaperFavorite": {
-        "instruction": "SetPaperFavorite",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "更新指定档案的论文指针；默认收藏仅本人可操作。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "owner",
-            "type": "string",
-            "required": false,
-            "description": "自建档案所属的用户 ID；Resident 协作时指定，省略使用本人空间"
-          },
-          {
-            "name": "paper_id",
-            "type": "string",
-            "required": true,
-            "description": "论文统一 ID"
-          },
-          {
-            "name": "archive",
-            "type": "string",
-            "required": false,
-            "description": "放置论文指针的仓库名称"
-          },
-          {
-            "name": "favorite",
-            "type": "boolean",
-            "required": true,
-            "description": "是否已收藏该对象"
-          }
-        ],
-        "result": [
-          {
-            "name": "paper_id",
-            "type": "string",
-            "required": true,
-            "description": "论文统一资源 ID"
-          },
-          {
-            "name": "favorite",
-            "type": "boolean",
-            "required": true,
-            "description": "是否已收藏该对象"
-          }
-        ],
-        "target": "paper_id"
-      },
       "SetPermissionSystemEnabled": {
         "instruction": "SetPermissionSystemEnabled",
         "category": "permission",
@@ -23557,35 +22982,6 @@
         ],
         "target": "name",
         "page_access": "session"
-      },
-      "SetResidentPaperArchiveCollaboration": {
-        "instruction": "SetResidentPaperArchiveCollaboration",
-        "category": "resource",
-        "category_title": "资源",
-        "surface": "instruction",
-        "discovery_group": "operations",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "设置全站 Resident 对用户自建 Paper 档案的协作；默认收藏及近期阅读独立。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "enabled",
-            "type": "boolean",
-            "required": true,
-            "description": "是否启用该设置"
-          }
-        ],
-        "result": [
-          {
-            "name": "enabled",
-            "type": "boolean",
-            "required": true,
-            "description": "是否启用该设置"
-          }
-        ],
-        "target": ""
       },
       "SetResourceFavorite": {
         "instruction": "SetResourceFavorite",
@@ -23722,42 +23118,6 @@
           }
         ],
         "target": "user_id"
-      },
-      "SetWorkbenchFavorite": {
-        "instruction": "SetWorkbenchFavorite",
-        "category": "user",
-        "category_title": "用户",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "保存调用者的工作台收藏。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "workbench_id",
-            "type": "string",
-            "required": true,
-            "description": "已登记工作台的统一 ID"
-          },
-          {
-            "name": "favorite",
-            "type": "boolean",
-            "required": true,
-            "description": "是否已收藏该对象"
-          }
-        ],
-        "result": [
-          {
-            "name": "favorites",
-            "type": "array",
-            "required": true,
-            "description": "当前调用者的收藏列表"
-          }
-        ],
-        "target": "workbench_id",
-        "page_access": "principal"
       },
       "SplitMailboxItem": {
         "instruction": "SplitMailboxItem",
@@ -23961,108 +23321,6 @@
         ],
         "target": "request_key",
         "page_access": "session"
-      },
-      "StartResidentRecommendation": {
-        "instruction": "StartResidentRecommendation",
-        "category": "resident",
-        "category_title": "Resident",
-        "surface": "instruction",
-        "discovery_group": "application",
-        "owner": "web",
-        "owner_title": "Portal Web",
-        "description": "请求推荐 Resident。完整查询与候选按序列化字节预算校验，超限不投递。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "query",
-            "type": "string",
-            "required": true,
-            "description": "用于匹配候选项的完整查询文本"
-          },
-          {
-            "name": "limit",
-            "type": "integer",
-            "required": false,
-            "description": "本次最多返回的条目数"
-          },
-          {
-            "name": "resident_ids",
-            "type": "array",
-            "required": false,
-            "description": "将检索限制到这些候选 Resident"
-          }
-        ],
-        "result": [
-          {
-            "name": "status",
-            "type": "string",
-            "required": true,
-            "description": "accepted、completed 或 failed"
-          },
-          {
-            "name": "request_id",
-            "type": "string",
-            "required": false,
-            "description": "推荐请求 ID"
-          },
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": false,
-            "description": "Resident 的稳定 ID"
-          },
-          {
-            "name": "message_id",
-            "type": "string",
-            "required": false,
-            "description": "消息的稳定 ID"
-          },
-          {
-            "name": "result",
-            "type": "object",
-            "required": false,
-            "description": "即时完成的推荐结果"
-          },
-          {
-            "name": "error",
-            "type": "string",
-            "required": false,
-            "description": "失败原因"
-          },
-          {
-            "name": "error_code",
-            "type": "string",
-            "required": false,
-            "description": "输入超限时为 recommendation.input_too_large"
-          },
-          {
-            "name": "retryable",
-            "type": "boolean",
-            "required": false,
-            "description": "能否重试原请求"
-          },
-          {
-            "name": "payload_section",
-            "type": "string",
-            "required": false,
-            "description": "超限部分"
-          },
-          {
-            "name": "size_bytes",
-            "type": "integer",
-            "required": false,
-            "description": "序列化大小（字节）"
-          },
-          {
-            "name": "budget_bytes",
-            "type": "integer",
-            "required": false,
-            "description": "可用预算（字节）"
-          }
-        ],
-        "target": "",
-        "page_access": "principal"
       },
       "StartWorkbenchReverse": {
         "instruction": "StartWorkbenchReverse",

@@ -370,7 +370,6 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 | `Initialize` | 初始化已安装的原生工作台 | `InitializeNativeWorkbench` |
 | `Measure` | 测量具名数据目录占用的存储空间 | `MeasurePortalDataDirectory` |
 | `Observe` | 汇总工作台对象引用的可见状态 | `ObserveWorkbenchReferences` |
-| `Place` | 在指定仓库目录中放置论文指针 | `PlacePaperInArchive` |
 | `Put` | 按命名空间与键写入界面关联 | `PutUIAssociation` |
 | `Query` | 按属性、分面和范围组合查询目录 | `QueryResourceCatalog` |
 | `Refresh` | 请求更新已有索引或后台检索结果 | `RefreshResourceIndex` |

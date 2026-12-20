@@ -34,17 +34,18 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
  const papers=Array.from({length:51},(_,i)=>({id:'p'+i,title:'Synthetic recent '+i,venue:'CoRL',year:2026,session:i<50?'General':'RoboLab',has_pdf:true}));
  const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
  const archives=new Map([['',new Set(['p0','p1'])]]);
- window.PortalInstructionClient = {async execute(instruction, args = {}) {
+ window.PortalToolClient = {async execute(tool, operation, args = {}) {
+   if (tool !== 'builtin:paper') throw Error('Expected the Paper tool');
    if (state.principalId === 'B') throw Error('synthetic denied');
-   if (instruction === 'ListPaperArchives') {
+   if (operation === 'ListPaperArchives') {
      return {archives:[...archives].map(([name,ids]) => ({name,saved:ids.has(args.paper_id)}))};
    }
-   if (instruction === 'SetPaperFavorite') {
+   if (operation === 'SetPaperFavorite') {
      const ids = archives.get(args.archive);
      if (args.favorite) ids.add(args.paper_id); else ids.delete(args.paper_id);
      return {favorite:args.favorite};
    }
-   throw Error('Unexpected archive instruction: ' + instruction);
+   throw Error('Unexpected archive operation: ' + operation);
  }};
  const api={request:async(url,opts)=>{
    calls.push(url);

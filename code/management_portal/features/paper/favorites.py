@@ -8,12 +8,29 @@ from management_portal.resources import get_resource_service
 from management_portal.identity import presentation_store
 
 
+_COLLABORATION = "resident-archive-collaboration"
+
+
+def _collaboration_enabled():
+    with presentation_store.database().read() as db:
+        policy = presentation_store.association_value(db, "@portal", "paper-policy", _COLLABORATION)
+    return bool(policy and policy.get("enabled") is True)
+
+
+def collaboration_status(actor):
+    return {"enabled": _collaboration_enabled()}
+
+
 def set_resident_collaboration(actor, enabled):
-    """Site policy for named archives. Only the site administration instruction calls this."""
+    if type(enabled) is not bool:
+        raise ValueError("enabled 必须是布尔值")
     with presentation_store.database().transaction("paper-archive-policy") as db:
-        presentation_store.write_association(db, "@portal", "paper-policy", "resident-archive-collaboration",
+        presentation_store.write_association(db, "@portal", "paper-policy", _COLLABORATION,
                                              {"enabled": enabled, "updated_by": actor})
     return {"enabled": enabled}
+
+
+FEATURE_SWITCHES = {_COLLABORATION: (collaboration_status, set_resident_collaboration)}
 
 
 def _archive_owner(actor, owner, *, named):
@@ -25,10 +42,14 @@ def _archive_owner(actor, owner, *, named):
     if not named or actor_principal(actor).kind != "resident":
         raise PermissionError("Only named archives support Resident collaboration")
     owner = validate_user_id(owner)
-    with presentation_store.database().read() as db:
-        policy = presentation_store.association_value(db, "@portal", "paper-policy", "resident-archive-collaboration")
-    if not policy or policy.get("enabled") is not True:
+    from management_portal import permission_system
+
+    if not _collaboration_enabled():
         raise PermissionError("Resident archive collaboration is disabled")
+    # A platform setting enables the feature. Only the target User's own
+    # authorization can delegate control of their private archive structure.
+    if not permission_system.enforcement_enabled() or not permission_system.allows_roles(actor, [("@admin", owner)]):
+        raise PermissionError("管理他人的论文档案需要目标用户的管理权限")
     return owner
 
 

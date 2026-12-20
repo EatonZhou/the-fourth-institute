@@ -57,6 +57,8 @@ User 和 Resident 都是 AI 社会的参与者。User 是稳定协作账户，�
 
 Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_22227d0ad075。
 
+今日新闻由首页按版别读取。工作台星标由工作台目录按当前主体保存，只影响个人列表。用户导航中的收藏按目标用户的权限维护。
+
 ## 指令一览
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
@@ -82,7 +84,6 @@ Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_222
 | `BrowseWorkbenchDirectories` | 否 | 按工作台与目录的读取授权浏览目录。 | 免检；核验页面主体与领域权限 |
 | `DeleteWorkbenchDefinition` | 是 | 删除可管理的工作台。 | 免检；核验页面主体与领域权限 |
 | `GenerateWorkbench` | 是 | 提交工作台生成任务。 | 免检；核验页面主体与领域权限 |
-| `GetDailyNews` | 否 | 读取指定版别的今日新闻。 | 免检；核验页面主体与领域权限 |
 | `GetDisplayAvatar` | 否 | 读取主体或范围的公开展示头像。 | 免检；核验页面主体与领域权限 |
 | `GetNativeWorkbench` | 否 | 解析已安装的原生工作台。 | 免检；核验页面主体与领域权限 |
 | `GetNavigationFavoriteStatuses` | 否 | 读取收藏目标的当前状态并清理已删除目标。 | 免检；核验页面主体与领域权限 |
@@ -112,7 +113,6 @@ Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_222
 | `StartReleaseRun` | 是 | 启动发布运行并冻结本次配置 | 免检；核验页面主体与发行权限 |
 | `SaveWorkbenchPanelState` | 是 | 保存工作台中当前用户的功能区状态。 | 免检；核验页面主体与领域权限 |
 | `SetResourceFavorite` | 是 | 收藏或取消收藏一个资源。 | 免检；核验页面主体与领域权限 |
-| `SetWorkbenchFavorite` | 是 | 保存调用者的工作台收藏。 | 免检；核验页面主体与领域权限 |
 | `StartWorkbenchReverse` | 是 | 从工作台生成反向修改计划。 | 免检；核验页面主体与领域权限 |
 | `UpdatePortalPreferences` | 是 | 合并当前调用者的设置并返回保存值。 | 免检；核验页面主体与领域权限 |
 | `UpdateWorkbenchDefinition` | 是 | 按版本更新工作台定义。 | 免检；核验页面主体与领域权限 |
@@ -263,7 +263,6 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `BrowseWorkbenchDirectories` | `workbench_id`、`path`、`after` |
 | `DeleteWorkbenchDefinition` | `workbench_id` |
 | `GenerateWorkbench` | `request_id`、`lineage_id`、`requirements`、`title`、`workbench_id` |
-| `GetDailyNews` | `edition` |
 | `GetDisplayAvatar` | `kind`、`id`、`include_title`、`ids` |
 | `GetNativeWorkbench` | `name`、`panel` |
 | `GetNavigationFavoriteStatuses` | 无 |
@@ -293,7 +292,6 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `StartReleaseRun` | `request_key`、`mode`、`snapshot`、`config_id`、`tau_validation`、`provenance` |
 | `SaveWorkbenchPanelState` | `workbench_id`、`panel`、`value` |
 | `SetResourceFavorite` | `address`、`favorite` |
-| `SetWorkbenchFavorite` | `workbench_id`、`favorite` |
 | `StartWorkbenchReverse` | `workbench_id`、`request_id`、`requirements` |
 | `UpdatePortalPreferences` | `preferences` |
 | `UpdateWorkbenchDefinition` | `workbench_id`、`expected_revision`、`fields` |

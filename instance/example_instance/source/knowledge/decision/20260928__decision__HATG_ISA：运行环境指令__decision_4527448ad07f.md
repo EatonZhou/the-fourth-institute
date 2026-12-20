@@ -140,6 +140,10 @@ links:
 
 ## Portal 服务
 
+### 具名功能开关
+
+管理员使用 `GetPortalFeatureSwitch` 读取具名设置，用 `SetPortalFeatureSwitch` 提交名称和目标布尔值。开关由各功能维护，读取和修改返回 `administration.enabled`。`resident-archive-collaboration` 控制是否提供论文自建档案协作，未设置时关闭。启用功能后，档案所属用户的权限仍逐次核对（decision_528bf9985705）。
+
 Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自己的 Portal Web，调用发给哪个实例，就由哪个实例执行。
 
 ### `GetPortalOperationBinding`
@@ -382,7 +386,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `GetAccountResidentOverview` | `account_id`、`account_scope` |
 | `GetActiveAgentOverview` | 无 |
 | `GetAgentStatusSummary` | 无 |
-| `GetAgentUsageSummary` | `refresh` |
+| `GetAgentUsageSummary` | `refresh`、`known_snapshot_version` |
 | `GetKnowledgeTagsBinding` | 无 |
 | `GetPortalAccessControl` | 无 |
 | `GetPortalDataDirectories` | 无 |

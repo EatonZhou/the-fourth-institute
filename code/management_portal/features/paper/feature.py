@@ -11,6 +11,7 @@ FEATURE = {
         'semantic_search.paper_catalog': 'management_portal.features.paper.search:semantic_search_catalog',
         'isa.instructions': 'management_portal.features.paper.instructions',
         'web.instructions': 'management_portal.features.paper.web_isa',
+        'web.feature_switches': 'management_portal.features.paper.favorites:FEATURE_SWITCHES',
         'tools.handlers': 'management_portal.features.paper.tools',
         'tools.declarations': 'management_portal.features.paper.tool_declarations',
         'web.routes': 'management_portal.features.paper.http:routes',

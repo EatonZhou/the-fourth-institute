@@ -850,10 +850,6 @@
     "RegisterPaper": {
       "a": "@free"
     },
-    "SetResidentPaperArchiveCollaboration": {
-      "a": "@admin",
-      "r": "@portal"
-    },
     "ListPaperArchives": {
       "a": "@free"
     },
@@ -2170,10 +2166,6 @@
       "a": "@free",
       "r": "@portal"
     },
-    "GetDailyNews": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "GetDisplayAvatar": {
       "a": "@free",
       "r": "@portal"
@@ -2195,10 +2187,6 @@
       "r": "@portal"
     },
     "GetKnowledgeItem": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetLatestResidentRecommendation": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2239,10 +2227,6 @@
       "r": "@portal"
     },
     "GetResidentNavigationTarget": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetResidentRecommendationResult": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2382,10 +2366,6 @@
       "a": "@free",
       "r": "@portal"
     },
-    "RunWatchboardApplicationAction": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "SaveKnowledgeDetail": {
       "a": "@free",
       "r": "@portal"
@@ -2406,15 +2386,7 @@
       "a": "@free",
       "r": "@portal"
     },
-    "SetWorkbenchFavorite": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "StartCatalogSemanticSearch": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "StartResidentRecommendation": {
       "a": "@free",
       "r": "@portal"
     },

@@ -995,7 +995,7 @@ export default (function () {
       },
       watchboardApplication(payload) {
         const {resident_id, application_id, operation, args} = payload;
-        return execute("RunWatchboardApplicationAction", {resident_id, application_id, operation, args}, keyed(payload, "watchboard-action"));
+        return window.PortalAPI.post("/api/agent-workbench/residents/watchboard-application", {resident_id, application_id, operation, args});
       },
       async runWatchboard(payload) {
         const residentId = required(payload.resident_id, "resident_id");

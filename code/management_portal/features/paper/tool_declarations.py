@@ -89,3 +89,29 @@ for name, parameter, typ, title, writes, result in (
 ):
     DECLARATIONS += (D(tool="paper", name=name, description=title, mutates=writes, decides=FIXED,
                        parameters=(PRINCIPAL, P(parameter, typ, title, required=True), LINEAGE), result=result),)
+
+
+OWNER = P("owner", description="自建档案所属用户。省略使用本人空间。跨用户协作须启用协作且对目标用户有管理权限")
+ARCHIVE = P("archive", description="自建仓库名称", required=True)
+PAPER_ID = P("paper_id", description="论文统一 ID", required=True)
+FOLDER = P("folder_id", description="目录 ID，省略表示根目录")
+
+def _archive(name, description, parameters, result, *, mutates=False, target=""):
+    return D(tool="paper", name=name, description=description, decides=FIXED, mutates=mutates,
+             parameters=parameters, result=result, target=target)
+
+
+DECLARATIONS += (
+    _archive("ListPaperArchives", "列出所选空间的档案及指定论文的收藏状态。",
+           (OWNER, P("paper_id", description="论文统一资源 ID")), (R("archives", "array", "指定用户空间的档案及收藏状态"),)),
+    _archive("CreatePaperArchive", "创建指定空间的自建仓库。", (OWNER, ARCHIVE,), (R("name", description="仓库或目录的名称"),), mutates=True),
+    _archive("GetPaperArchiveTree", "读取指定空间的目录及论文指针。", (OWNER, ARCHIVE,),
+           (R("folders", "array", "档案的目录树"), R("placements", "object", "论文指针及其所在目录"))),
+    _archive("CreatePaperArchiveFolder", "在指定空间的仓库建目录。", (OWNER, ARCHIVE, P("parent_id", description="父目录标识，根目录下省略"), P("name", description="仓库或目录的名称", required=True)),
+           (R("id", description="新建档案目录的标识"), R("parent_id", description="父目录标识，根目录下省略"), R("name", description="仓库或目录的名称")), mutates=True),
+    _archive("PlacePaperInArchive", "在指定空间的仓库添加或移动论文指针。", (OWNER, ARCHIVE, PAPER_ID, FOLDER),
+           (R("paper_id", description="论文统一资源 ID"), R("folder_id", description="存放论文指针的目录标识")), mutates=True, target="paper_id"),
+    _archive("SetPaperFavorite", "更新指定档案的论文指针；默认收藏仅本人可操作。",
+           (OWNER, PAPER_ID, P("archive", description="放置论文指针的仓库名称"), P("favorite", "boolean", "是否已收藏该对象", required=True)),
+           (R("paper_id", description="论文统一资源 ID"), R("favorite", "boolean", "是否已收藏该对象")), mutates=True, target="paper_id"),
+)

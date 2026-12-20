@@ -62,6 +62,9 @@ Hooks:
 ``web.page_instructions``
     Instruction names and sample arguments the feature's management controls
     need in ``/api/me`` access.allows. Missing features contribute none.
+``web.feature_switches``
+    Named settings exposed through the administrative Get/SetPortalFeatureSwitch
+    pair. Each name maps to (read(actor), write(actor, enabled)) in its owner.
 ``web.native_view``
     The feature's view in the development projection page (``/development``):
     a dict with ``id``, ``label``, ``icon``, ``title`` and ``template``, the

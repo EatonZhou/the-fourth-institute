@@ -126,7 +126,9 @@ def test_actual_catalog_and_permission_union():
     assert modules["paper"] == {item.name for item in paper_tools}
     assert {"ExportPaperBibtex", "GetPaperTranslationBinding", "OpenPaperReader",
             "CommitPaperAnnotations", "StartPaperCollection", "GetPaperReviewStatus"} <= modules["paper"]
-    assert {"RegisterPaper", "SetPaperFavorite"} <= instruction_catalog().keys()
+    assert "RegisterPaper" in instruction_catalog()
+    assert {"CreatePaperArchive", "CreatePaperArchiveFolder", "ListPaperArchives",
+            "GetPaperArchiveTree", "PlacePaperInArchive", "SetPaperFavorite"} <= modules["paper"]
     assert modules["pulse"] == {"GetPulse", "PublishPulseItem", "UnpublishPulseItem"}
     assert len(modules["telepus"]) == 10
     assert instruction_catalog().keys().isdisjoint(capabilities)

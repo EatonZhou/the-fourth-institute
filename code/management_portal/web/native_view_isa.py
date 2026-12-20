@@ -3,7 +3,7 @@ from management_portal.hatg.contracts import InstructionError
 from management_portal.hatg.declarations import page_arguments, offset_cursor
 from management_portal.permission_system.access.portal_access_control import list_users
 from . import web_clients, web_read_caches
-from .views import account_avatars, agent_status_backend, resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend
+from .views import account_avatars, agent_status_backend, resident_chat_projection, resident_sidebar_backend
 from .views.resident_discovery_client import ResidentDiscoveryClient
 
 from .http_principal_backpack import _backpack
@@ -153,9 +153,6 @@ HANDLERS.update({
     "GetResidentChatProjection": chat_projection,
     "GetNavigationFavoriteStatuses": favorite_statuses,
     "SearchResidentDiscoveries": lambda inv: ResidentDiscoveryClient().search(actor=inv.caller, query=inv.argument("query"), limit=inv.argument("limit", 8), resident_ids=inv.argument("resident_ids")),
-    "StartResidentRecommendation": lambda inv: resident_recommendation_backend.start_recommendation(actor=inv.caller, query=inv.argument("query"), limit=inv.argument("limit", 5), resident_ids=inv.argument("resident_ids"), client=ResidentDiscoveryClient()),
-    "GetLatestResidentRecommendation": lambda inv: resident_recommendation_backend.latest_recommendation(actor=inv.caller),
-    "GetResidentRecommendationResult": lambda inv: resident_recommendation_backend.recommendation_result(actor=inv.caller, **inv.arguments),
 })
 
 
@@ -177,11 +174,6 @@ def watchboard(inv):
     return service.project(web_clients.resident_api.get_resident_watchboard(inv.argument("resident_id"), inv.caller), inv.caller)
 
 
-def watchboard_action(inv):
-    from management_portal.watchboards import service
-    return service.action(inv.argument("resident_id"), inv.caller, inv.argument("application_id"), inv.argument("operation"), inv.argument("args", {}))
-
-
 def conversation_page(inv):
     from .web_inbox import _agent_conversation_payload
     args = page_arguments(inv.arguments, token=True)
@@ -191,25 +183,14 @@ def conversation_page(inv):
     return page
 
 
-def daily_news(inv):
-    from . import http_overview as overview
-    editions = overview.daily_news_editions()
-    edition = inv.argument("edition", next(iter(editions), ""))
-    if edition and edition not in editions:
-        raise ValueError(f"unknown Daily News edition: {edition}")
-    return overview._daily_news_payload(edition, editions=editions)
-
-
 HANDLERS.update({
     "GetResidentToolSettings": tool_settings,
     "ReadLinkedWorkspaceFile": linked_file,
     "GetResidentRestartOptions": lambda inv: web_clients.resident_api.get_resident_restart_options(inv.argument("resident_id"), inv.caller),
     "GetResidentWatchboard": watchboard,
-    "RunWatchboardApplicationAction": watchboard_action,
     "ListResidentForwardTargets": lambda inv: web_clients.resident_api.list_resident_forward_targets(inv.caller, **inv.arguments),
     "GetLineageDirectory": lambda inv: web_clients.lineage_domain.list_lineages(inv.caller, **inv.arguments),
     "GetLineageNodeMessageCounts": lambda inv: web_clients.lineage_domain.get_node_message_counts(inv.argument("lineage_id"), inv.caller),
     "GetLineageNodeMetadata": lambda inv: web_clients.lineage_domain.get_lineage_node_metadata(inv.argument("lineage_id"), inv.argument("resident_id"), inv.caller),
     "GetConversationIndexPage": conversation_page,
-    "GetDailyNews": daily_news,
 })

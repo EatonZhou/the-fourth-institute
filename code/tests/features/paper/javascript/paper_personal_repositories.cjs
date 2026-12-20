@@ -62,11 +62,11 @@ const {chromium} = require('../../../../management_portal/features/test_framewor
     await page.waitForFunction(()=>document.querySelector('#workspaceMain').textContent.includes('Paper 2'));
     if(process.env.PAPER_REPO_SCREENSHOT) await page.screenshot({path:process.env.PAPER_REPO_SCREENSHOT,fullPage:true});
     // A failed mutation preserves the pointer and remains retryable.
-    const endpoint='**/api/instructions/execute';
+    const endpoint='**/api/tools/execute';
     const failedKeys = [];
     await page.route(endpoint, route => {
       const call = route.request().postDataJSON();
-      if (call.instruction !== 'SetPaperFavorite') return route.continue();
+      if (call.tool !== 'builtin:paper' || call.operation !== 'SetPaperFavorite') return route.continue();
       failedKeys.push(call.idempotency_key);
       return route.fulfill({status:503,json:{status:'failed',error:{code:'instruction.owner_unavailable',message:'synthetic write failure'}}});
     });
@@ -101,8 +101,8 @@ const {chromium} = require('../../../../management_portal/features/test_framewor
     await page.locator('[data-archive]').selectOption('');
     await page.locator(`[data-row="${p1}"]`).waitFor();
     // Delayed old-account archive responses must not repopulate B's controls or list.
-    const archiveList = request => request.url().endsWith('/api/instructions/execute')
-      && request.postDataJSON()?.instruction === 'ListPaperArchives';
+    const archiveList = request => request.url().endsWith('/api/tools/execute')
+      && request.postDataJSON()?.operation === 'ListPaperArchives';
     let release;
     const held = new Promise(resolve => { release = resolve; });
     await page.route(endpoint, async route => {

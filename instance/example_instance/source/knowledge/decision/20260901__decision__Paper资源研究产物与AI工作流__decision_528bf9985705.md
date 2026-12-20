@@ -231,6 +231,16 @@ Viewer 绑定当前 Paper，不允许通过本地打开或拖放替换文档。P
 
 ## 个人收藏
 
+### 自建档案与协作
+
+默认收藏与近期阅读只属于当前主体。自建档案按所属用户和档案名称区分，目录与论文指针保存在该档案内。移动或移除指针只改变档案中的组织方式，论文及其访问权限保持不变。
+
+页面和已选用 Paper 工具的 Resident 通过 `builtin:paper` 操作档案。`ListPaperArchives` 列出档案，`CreatePaperArchive` 创建档案，`GetPaperArchiveTree` 读取目录和可见论文的位置，`CreatePaperArchiveFolder` 创建子目录，`PlacePaperInArchive` 添加或移动指针，`SetPaperFavorite` 设置收藏状态。省略 `owner` 时操作调用者自己的空间。
+
+Resident 指定其他用户为 `owner` 时，只能协作维护该用户的自建档案。管理员通过 `resident-archive-collaboration` 控制是否提供此功能（decision_4527448ad07f）。开关默认关闭。每次操作都要求权限系统已启用，且该 Resident 对目标用户拥有管理权限。读取和修改论文指针还按 Resident 自己的身份核对论文可见性。关闭协作保留已有档案和指针。
+
+### 个人清单
+
 收藏帮助用户从可访问的论文库中保留自己的阅读清单。收藏的身份是已认证用户与稳定 Paper ID 的组合，个人状态由 Paper 收藏领域维护，使用 Portal 共享状态数据库持久化；刷新、更换浏览器或 Dev/Release 切换后仍可读取。收藏不属于 manifest、标签或共享论文产物，不修改 Paper 的 ACL，也不授予访问权限。账号个人数据清理同时删除其收藏。
 
 列表、左侧目录和论文详情提供同一收藏开关。点击后保存明确的收藏布尔状态，重复请求保持幂等；同一页面的各入口同步显示，等待保存期间禁用该论文的重复操作，失败保留原状态并显示错误。收藏不会切换当前论文或重新加载阅读内容。

@@ -71,8 +71,6 @@ def workbench(inv):
         app = service.initialize(inv.argument("name"), actor)
         confirmed(name, {}, {"workbench_id": app["workbench_id"]})
         return app
-    if name == "SetWorkbenchFavorite":
-        return service.set_favorite(app_id, inv.argument("favorite"), actor)
     if name == "UpdateWorkbenchDefinition":
         return service.update(app_id, {**inv.argument("fields"), "expected_revision": inv.argument("expected_revision")}, actor)
     if name == "PublishWorkbenchRevision":
@@ -93,7 +91,7 @@ def workbench(inv):
 
 HANDLERS = dict.fromkeys((
     "GetNativeWorkbench", "GetWorkbenchDefinition", "GetWorkbenchGeneration", "GetWorkbenchActivationReport",
-    "SetWorkbenchFavorite", "InitializeNativeWorkbench", "UpdateWorkbenchDefinition", "PublishWorkbenchRevision",
+    "InitializeNativeWorkbench", "UpdateWorkbenchDefinition", "PublishWorkbenchRevision",
     "DeleteWorkbenchDefinition", "GenerateWorkbench", "StartWorkbenchReverse", "ReviseWorkbenchPlan", "ApplyWorkbenchPlan",
     "ListReleaseConfigurations", "SaveReleaseConfiguration", "StartReleaseRun", "GetWorkbenchFacade", "GetWorkbenchPanelState",
     "SaveWorkbenchPanelState", "ResolveWorkbenchObject", "ObserveWorkbenchReferences", "BrowseWorkbenchDirectories",

@@ -63,19 +63,6 @@ DECLARATIONS += (
     view("GetResidentRuntimeCatalog", "读取 Resident 路由或指定账户的运行配置目录。",
          (P("resident_id", description="Resident 的稳定 ID"), P("backend", description="筛选运行目录的 Backend 名称"), P("account_id", description="执行账号或模型接口的登记 ID"), P("include_backends", "boolean", "是否附带可用后端目录")), (P("models", "array", "所选运行配置下的可用模型"), P("backends", "array", "当前安装支持的后端信息")), category="resident"),
     view("SearchResidentDiscoveries", "按需求搜索合适的 Resident。", (R("query", description="用于匹配候选项的查询文本"), P("limit", "integer", "本次最多返回的条目数"), P("resident_ids", "array", "将检索限制到这些候选 Resident")), (P("results", "array", "匹配需求的 Resident 及匹配信息"),), category="resident"),
-    view("StartResidentRecommendation", "请求推荐 Resident。完整查询与候选按序列化字节预算校验，超限不投递。", (
-        R("query", description="用于匹配候选项的完整查询文本"),
-        P("limit", "integer", "本次最多返回的条目数"), P("resident_ids", "array", "将检索限制到这些候选 Resident"),
-    ), (
-        R("status", description="accepted、completed 或 failed"), P("request_id", description="推荐请求 ID"),
-        P("resident_id", description="Resident 的稳定 ID"), P("message_id", description="消息的稳定 ID"),
-        P("result", "object", "即时完成的推荐结果"), P("error", description="失败原因"),
-        P("error_code", description="输入超限时为 recommendation.input_too_large"),
-        P("retryable", "boolean", "能否重试原请求"), P("payload_section", description="超限部分"),
-        P("size_bytes", "integer", "序列化大小（字节）"), P("budget_bytes", "integer", "可用预算（字节）"),
-    ), write=True, category="resident"),
-    view("GetLatestResidentRecommendation", "读取当前调用者最近的推荐。", (), (R("status", description="当前操作或任务的状态"),), category="resident"),
-    view("GetResidentRecommendationResult", "读取推荐请求的结果。", (R("resident_id", description="Resident 的稳定 ID"), R("message_id", description="消息的稳定 ID")), (R("status", description="当前操作或任务的状态"),), category="resident"),
 )
 
 RESIDENT = R("resident_id", description="Resident 的稳定 ID")
@@ -92,8 +79,6 @@ DECLARATIONS += (
          (P("residents", "array", "当前调用者可见的 Resident 列表"),), category="resident"),
     view("GetResidentRestartOptions", "读取 Resident 可用的会话重启选项。", (RESIDENT,), (P("options", "array", "可用于此 Resident 的重启选项"),), category="resident"),
     view("GetResidentWatchboard", "读取 Resident 观察面板及安装描述。", (RESIDENT,), (R("watchboard", "object", "该 Resident 的观察面板及安装信息"),), category="resident"),
-    view("RunWatchboardApplicationAction", "运行已安装观察面板声明的操作。", (RESIDENT, R("application_id", description="面板上已安装应用的标识"), R("operation", description="要执行的应用操作名称"), P("args", "object", "所选操作的业务参数")),
-         (P("result", "object", "应用操作返回的结果"),), write=True, category="resident", target="resident_id"),
     view("GetLineageDirectory", "读取调用者可见的 Lineage 目录。",
          (P("team_lineage_ids", "array", "只取指定团队的标识、标题、负责人和成员数，自动分批，空列表返回空",
             items={"type": "string"}),),
@@ -102,7 +87,6 @@ DECLARATIONS += (
     view("GetLineageNodeMetadata", "读取 Lineage 中指定 Resident 的节点资料。", (LINEAGE, RESIDENT), (P("schema", description="结果采用的结构版本标识"),), category="lineage_definition"),
     view("GetConversationIndexPage", "按当前调用者读取一页会话摘要或指定 Resident 的最新摘要。",
          (P("resident_id", description="Resident 的稳定 ID"), CURSOR(), P("limit", "integer", "每页最多读取的会话摘要数量", minimum=1), P("page_token", description="上一页返回的会话索引续读令牌"), P("page_size", "integer", "本次最多读取的会话摘要数量")), (NEXT_CURSOR(), R("entries", "array", "本页可见会话的索引摘要"), P("next_page_token", description="下一页会话索引的令牌")), category="conversation"),
-    view("GetDailyNews", "读取指定版别的今日新闻。", (P("edition", description="要读取的新闻版别"),), (P("content", description="本次操作的正文"), P("status", description="当前操作或任务的状态"))),
 )
 
 

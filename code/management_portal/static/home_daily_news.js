@@ -118,9 +118,9 @@ export function createDailyNews({esc, formatPortalTime}) {
     async function loadDailyNews() {
       const node = document.querySelector("[data-daily-news]");
       const request = ++dailyNewsRequest;
-      const args = dailyNewsEdition ? { edition: dailyNewsEdition } : {};
+      const query = dailyNewsEdition ? "?" + new URLSearchParams({ edition: dailyNewsEdition }) : "";
       try {
-        const data = await window.PortalInstructionClient.execute("GetDailyNews", args);
+        const data = await window.PortalAPI.get("/api/daily-news" + query);
         if (request === dailyNewsRequest) renderDailyNews(data);
       } catch (err) {
         if (node && request === dailyNewsRequest) renderDailyNews({ status: 'error', edition: dailyNewsEdition, editions: [...node.querySelectorAll('[data-daily-news-edition]')].map(button => ({ id: button.dataset.dailyNewsEdition, title: button.textContent })), error: window.PortalUI.errorMessage(window.PortalI18n.t("读取今日新闻"), err) });

@@ -72,8 +72,8 @@ print(json.dumps({
 }))
 """
 # The instructions the installed features add (``isa.instructions``).
-FEATURE_INSTRUCTIONS = {'RegisterPaper', 'ListPaperArchives', 'CreatePaperArchive', 'GetPaperArchiveTree', 'CreatePaperArchiveFolder', 'PlacePaperInArchive', 'SetPaperFavorite', 'DeleteChatroom', 'UpdateChatroomReadPosition', 'ListChatroomMessages', 'RetractChatroomMessage', 'UpdateChatroom', 'UpdateChatroomMessage', 'CreateChatroom', 'CreateChatroomMessage', 'GetChatroom', 'ResolveMessageContextReferences', 'UpdateChatroomReaction', 'SearchChatroomMessages', 'ListChatrooms', 'LeaveChatroom'}
-FEATURE_TOOLS = {'CreatePost', 'UpdatePostReadVersion', 'ApplyResearchMapChanges', 'UpdatePostMarks', 'GetResearchMap', 'UpdatePost', 'DeleteReply', 'CreateReply', 'GetPost', 'ListPosts', 'ListResearchMapChanges', 'DeletePost', 'UpdateResearchMapLayout', 'SetPostUnread'}
+FEATURE_INSTRUCTIONS = {'RegisterPaper', 'DeleteChatroom', 'UpdateChatroomReadPosition', 'ListChatroomMessages', 'RetractChatroomMessage', 'UpdateChatroom', 'UpdateChatroomMessage', 'CreateChatroom', 'CreateChatroomMessage', 'GetChatroom', 'ResolveMessageContextReferences', 'UpdateChatroomReaction', 'SearchChatroomMessages', 'ListChatrooms', 'LeaveChatroom'}
+FEATURE_TOOLS = {'ListPaperArchives', 'CreatePaperArchive', 'GetPaperArchiveTree', 'CreatePaperArchiveFolder', 'PlacePaperInArchive', 'SetPaperFavorite', 'CreatePost', 'UpdatePostReadVersion', 'ApplyResearchMapChanges', 'UpdatePostMarks', 'GetResearchMap', 'UpdatePost', 'DeleteReply', 'CreateReply', 'GetPost', 'ListPosts', 'ListResearchMapChanges', 'DeletePost', 'UpdateResearchMapLayout', 'SetPostUnread'}
 from management_portal.permission_system.scheme import repository
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
 from tests.core.permission_system.test_permission_installation import database

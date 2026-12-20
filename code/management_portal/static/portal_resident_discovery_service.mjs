@@ -24,6 +24,8 @@ export default window.PortalResidentDiscoveryService ??= (function () {
 
   function createClient(options = {}) {
     const execute = options.execute || window.PortalInstructionClient.execute;
+    const post = options.post || ((path, body) => window.PortalAPI.post(path, body));
+    const recommendation = "/api/agent-workbench/resident-discovery/recommend";
     const resolveTarget = options.resolveNavigationTarget || resolveDefaultNavigationTarget;
     if (typeof resolveTarget !== "function" || typeof execute !== "function") {
       throw new TypeError("PortalResidentDiscoveryService requires Resident navigation and instruction transports");
@@ -47,9 +49,9 @@ export default window.PortalResidentDiscoveryService ??= (function () {
         return request;
       },
       search: payload => execute("SearchResidentDiscoveries", payload),
-      recommend: payload => execute("StartResidentRecommendation", payload, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
-      latestRecommendation: () => execute("GetLatestResidentRecommendation", {}),
-      loadRecommendationResult: payload => execute("GetResidentRecommendationResult", payload),
+      recommend: payload => post(recommendation, payload),
+      latestRecommendation: () => post(recommendation + "/latest", {}),
+      loadRecommendationResult: payload => post(recommendation + "/result", payload),
     });
   }
 

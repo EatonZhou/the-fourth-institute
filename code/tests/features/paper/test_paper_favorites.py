@@ -193,7 +193,24 @@ def test_resident_maintains_existing_named_archives_as_actual_caller(resources, 
     paper_favorites.set_favorite("alice", PAPER, True)
     with pytest.raises(PermissionError):
         paper_favorites.archive_tree(resident, "Research", owner="alice")
-    paper_favorites.set_resident_collaboration("admin", True)
+    from management_portal import permission_system
+    from management_portal.web import admin_isa
+
+    args = {"name": "resident-archive-collaboration", "enabled": True}
+    inv = SimpleNamespace(argument=args.get, caller="admin")
+    assert admin_isa.feature_status(inv)["administration"]["enabled"] is False
+    assert admin_isa.feature_enabled(inv)["administration"]["enabled"] is True
+    assert admin_isa.feature_status(inv)["administration"]["enabled"] is True
+    monkeypatch.setattr(permission_system, "enforcement_enabled", lambda: False)
+    with pytest.raises(PermissionError):
+        paper_favorites.archives(resident, owner="alice")
+    monkeypatch.setattr(permission_system, "enforcement_enabled", lambda: True)
+    monkeypatch.setattr(permission_system, "allows_roles",
+                        lambda actor, requirements: actor == resident and requirements == [("@admin", "alice")])
+    with pytest.raises(PermissionError):
+        paper_favorites.archives(resident, owner="bob")
+    with pytest.raises(PermissionError):
+        paper_favorites.create_folder(resident, "Research", "", "Denied", owner="bob")
     assert paper_favorites.archives(resident, owner="alice") == [{"name": "Research", "saved": False}]
     f = paper_favorites.create_folder(resident, "Research", "", "Systems", owner="alice")
     paper_favorites.place_paper(resident, "Research", PAPER, f["id"], owner="alice")
@@ -210,3 +227,8 @@ def test_resident_maintains_existing_named_archives_as_actual_caller(resources, 
     paper_favorites.set_favorite(resident, PAPER, False, "Research", owner="alice")
     assert paper_favorites.favorite_ids("alice") == [PAPER]
     assert not paper_favorites.favorite_ids("alice", "Research")
+    args["enabled"] = False
+    assert admin_isa.feature_enabled(inv)["administration"]["enabled"] is False
+    with pytest.raises(PermissionError):
+        paper_favorites.archive_tree(resident, "Research", owner="alice")
+    assert paper_favorites.archive_tree("alice", "Research")["folders"] == [f]

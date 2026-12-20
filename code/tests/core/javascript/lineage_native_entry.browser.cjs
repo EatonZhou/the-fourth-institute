@@ -305,6 +305,11 @@ async function checkFavoriteSelection(browser, origin) {
   const page = await browser.newPage({viewport:{width:1600,height:900}});
   let finishRecommendation, recommendationRequested = false;
   const recommendation = new Promise(resolve => { finishRecommendation = resolve; });
+  await page.route('**/api/agent-workbench/resident-discovery/recommend/latest', async route => {
+    recommendationRequested = true;
+    await recommendation;
+    await route.fulfill({json:{}});
+  });
   try {
     await page.route('**/api/instructions/execute', async route => {
       const {instruction, arguments:args} = route.request().postDataJSON();
@@ -321,11 +326,6 @@ async function checkFavoriteSelection(browser, origin) {
         case 'DeliverMessage':
           sent.push(args);
           result = {resident_id:args.resident_id, message_id:args.message.message_id, input_state:{state:'queued'}};
-          break;
-        case 'GetLatestResidentRecommendation':
-          recommendationRequested = true;
-          await recommendation;
-          result = {};
           break;
         case 'ListTemplates': catalogReads++; result = {templates:[]}; break;
         case 'GetResidentSidebar':

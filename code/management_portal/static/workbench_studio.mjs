@@ -147,7 +147,7 @@ export default (() => {
     content.replaceChildren();
     return PortalWorkbenchCatalog.mount(content, {
       onRefresh: () => catalog(),
-      onFavorite: async (id, favorite) => (await write("SetWorkbenchFavorite", { workbench_id: id, favorite })).favorites,
+      onFavorite: async (id, favorite) => (await window.PortalAPI.post("/api/workbenches/favorite", { id, favorite })).favorites,
     });
   }
   async function catalog(reason) {

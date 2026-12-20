@@ -324,10 +324,10 @@ WITHOUT_TARGET = {"ClaimResidentSummaryJobs", "RestartPortal",
                   # The authenticated caller owns these preferences and compound keys.
                   "UpdatePortalPreferences", "PutUIAssociation", "RemoveUIAssociation",
                   # Start a job, record feedback, or refresh the installed index.
-                  "StartResidentRecommendation", "StartCatalogSemanticSearch", "GenerateWorkbench",
+                  "StartCatalogSemanticSearch", "GenerateWorkbench",
                   "RefreshResourceIndex",
                   # Single installation settings with no object identifier.
-                  "UpdatePortalNetworkProxy", "SetResidentPaperArchiveCollaboration"}
+                  "UpdatePortalNetworkProxy"}
 
 
 def test_changes_to_an_existing_object_declare_it_as_target():
