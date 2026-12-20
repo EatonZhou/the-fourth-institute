@@ -676,7 +676,8 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             conversation_tail.invalidate(resource_id)
         elif changed_domain == "lineage" and scope != "runtime":
             conversation_tail.invalidate()
-        if changed_domain == "resident" and self.projections_enabled:
+        # Personal Mute/Solo preferences do not change anyone's active runs.
+        if changed_domain == "resident" and self.projections_enabled and scope != "family_preferences":
             publish_active_agents_changed(self.publisher, resource_id, scope=scope)
         if changed_domain == "lineage":
             self.coordinator.notify_lineage(resource_id)

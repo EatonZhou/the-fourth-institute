@@ -1317,7 +1317,7 @@ export default (async () => {
         // The shortcut only depends on the binding, title and access. Unknown
         // or mixed notifications must still revalidate those fields.
         const activityOnly = Array.isArray(scopes) && scopes.length > 0
-          && scopes.every(scope => ["conversation", "runtime", "projection", "runtime_settings", "session_restart"].includes(scope));
+          && scopes.every(scope => ["conversation", "runtime", "projection", "runtime_settings", "session_restart", "family_preferences"].includes(scope));
         const lineageChanged = assistant && changed.lineage?.includes(assistant.lineage_id)
           && !detail.runtime_only_lineages?.includes(assistant.lineage_id);
         if (detail.snapshot_required || lineageChanged

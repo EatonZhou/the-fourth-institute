@@ -305,6 +305,21 @@ class PortalSseTest(unittest.TestCase):
             {"resident": ["resident_111111111111"]},
         )
 
+    def test_only_visible_exclusively_runtime_lineages_skip_metadata(self) -> None:
+        active, mixed, denied = ("lineage_" + digit * 12 for digit in "123")
+        batch = [
+            _notification(1, f"portal.lineage.runtime.{active}"),
+            _notification(2, f"portal.lineage.runtime.{denied}"),
+            _notification(3, f"portal.lineage.runtime.{mixed}"),
+            _notification(4, f"portal.lineage.changed.{mixed}"),
+        ]
+        with mock.patch.object(permission_system, "readable_ids", side_effect=_readable(active, mixed)):
+            for events in (batch, batch[::-1]):
+                payload = web_read_caches._portal_change_payload("CASE-A", events, {"lineage"})
+                self.assertEqual(payload["changed"], {"lineage": [active, mixed]})
+                self.assertEqual(payload["runtime_only_lineages"], [active])
+                self.assertNotIn(denied, str(payload))
+
     def test_resource_descriptor_change_invalidates_visible_resident(self) -> None:
         """Resident 资源描述变更使可读的该 Resident 失效刷新"""
         with mock.patch.object(

@@ -30,9 +30,12 @@ def freeze_request(facade, message):
 
 
 def test_preferences_are_personal_and_controls_are_independent(family_chat):
+    from management_portal.society_service import changes
     from management_portal.society_service.family import chat_preferences as p
     f, m = family_chat
-    p.change(f['resident_id'], ACTOR, m, 'mute', True)
+    with changes.collect_changes() as events:
+        p.change(f['resident_id'], ACTOR, m, 'mute', True)
+    assert events == [('resident', f['resident_id'], 'family_preferences', {'kind': 'changed'})]
     assert p.read(f, ACTOR)['muted_member_ids'] == [m]
     assert p.allowed(f, p.read(f, ACTOR)) == []
     assert p.read(f, 'someone-else')['muted_member_ids'] == []
@@ -48,6 +51,21 @@ def test_preferences_are_personal_and_controls_are_independent(family_chat):
     assert p.read(f, ACTOR)['muted_member_ids'] == [m]
     with pytest.raises(ValueError):
         p.change(f['resident_id'], ACTOR, f['resident_id'], 'solo', True)
+
+def test_personal_preferences_do_not_broadcast_active_agent_updates():
+    from unittest.mock import Mock
+    from management_portal.society_service.server import SocietyServiceServer
+
+    service = Mock(projections_enabled=True)
+    resident_id = "resident_111111111111"
+    SocietyServiceServer._apply_change(service, "resident", resident_id, "family_preferences")
+    service.publisher.publish.assert_not_called()
+    SocietyServiceServer._apply_change(service, "resident", resident_id, "runtime")
+    service.publisher.publish.assert_called_once_with(
+        "portal.projection.changed.active-agents.snapshot",
+        {"kind": "changed", "fields": [resident_id], "scope": "runtime"},
+    )
+
 
 def test_admission_snapshot_survives_later_toggle(family_chat):
     from management_portal.society_service.family import chat_preferences as p

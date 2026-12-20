@@ -90,7 +90,7 @@ def change(facade_id, actor, member_id, control, enabled):
                   (muted, solo, facade_id, identity))
         return {'muted_member_ids': muted, 'solo_member_id': solo}
     result = _db().write(write)
-    changes.resident_changed(facade_id)
+    changes.resident_changed(facade_id, scope="family_preferences")
     return _with_nested_title(target.record, result)
 
 

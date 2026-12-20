@@ -6,12 +6,41 @@ function projectionFixture() {
   const document = new EventTarget();
   const window = {document, addEventListener(name, fn) { events[name] = fn; },
     PortalResidentService: {projection: ({residentId}) => new Promise(resolve => {
-      requests.push({id: residentId, complete: version => resolve({resident_id: residentId, version})});
+      requests.push({id: residentId, complete: (version, detail) => resolve({resident_id: residentId, version, ...detail})});
     })}};
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     '../../../management_portal/static/resident_projection.js'), 'utf8'), {window, console, queueMicrotask, DOMException});
   return {cache: window.PortalResidentProjection, requests, events, document};
 }
+test('a facade watches its preference changes without probing a nonexistent Provider session', async () => {
+  const {cache, requests, events} = projectionFixture();
+  const facade = {family_facade: {family_id: 'family'}, provider_session: {id: ''}};
+  const updates = [];
+  const emit = resident_changes => events['portal:change']({detail: {resident_changes}});
+  const stop = cache.subscribe('facade', update => updates.push(update.detail.version));
+  const member = cache.subscribe('member', () => {});
+  await new Promise(setImmediate);
+  requests[0].complete(1, facade);
+  requests[1].complete(1, {provider_session: {id: ''}});
+  await new Promise(setImmediate);
+  emit({member: ['runtime']});
+  await new Promise(setImmediate);
+  assert.equal(requests[2].id, 'member');
+  requests[2].complete(2, {provider_session: {id: 'bound'}});
+  await new Promise(setImmediate);
+  for (let i = 0; i < 20; ++i) {
+    emit({facade: ['runtime', 'conversation'], member: ['runtime']});
+    await new Promise(setImmediate);
+  }
+  assert.equal(requests.length, 3);
+  emit({facade: ['runtime', 'family_preferences']});
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 4);
+  requests[3].complete(2, facade);
+  await new Promise(setImmediate);
+  assert.deepEqual(updates, [1, 2]);
+  stop(); member();
+});
 test('hidden projections coalesce invalidations and drop removed subscribers and detached results', async () => {
   const {cache, requests, events, document} = projectionFixture();
   const changes = [];

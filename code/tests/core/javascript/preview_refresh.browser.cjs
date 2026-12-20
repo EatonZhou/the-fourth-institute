@@ -73,6 +73,7 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
         $id: id => document.getElementById(id), previewTitleForPayload: doc => doc.path});
       const refresh = case_refresh.createPreviewRefresh({...deps(case_refresh), ...shared, renderPreview: view.renderPreview});
       window.notifyFile = () => refresh.schedulePreviewRefresh();
+      window.previewMatches = refresh.previewChangeMatches;
       window.reloadDoc = async () => {
         await refresh.refreshPreviewIfChanged({force: true});
         return [current.version, current.downloadUrl];
@@ -86,6 +87,17 @@ const { nativeScript } = require('../../support/native_fixture_modules.cjs');
     const now = Date.now();
     await page.clock.install({time: now});
     await page.clock.pauseAt(now + 1000);
+    assert.deepEqual(await page.evaluate(() => {
+      const changed = {resident: ['r']};
+      const live = {resident_id: 'r', event_type: 'resident.activity.changed', live: true};
+      const done = {resident_id: 'r', event_type: 'resident.input.state.changed'};
+      const match = (scopes, events) => previewMatches({changed, resident_changes: {r: scopes}, resident_events: events});
+      for (let i = 0; i < 20; i++) if (match(['conversation'], [live])) notifyFile();
+      return [match(['family_preferences', 'runtime_settings'], []), match(['conversation'], [live, done]),
+        match(['workspace', 'conversation'], [live]), previewMatches({changed}), previewMatches({snapshot_required: true})];
+    }), [false, true, true, true, true]);
+    await page.clock.runFor(200);
+    assert.equal(await page.evaluate(() => metadataReads), 0, 'live progress does not probe the preview file');
     await page.evaluate(() => notifyFile());
     for (let i = 0; i < 3; i++) {
       await page.clock.runFor(40);

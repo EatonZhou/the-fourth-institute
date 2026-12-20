@@ -200,6 +200,17 @@ async function checkStoredWorkbench(page, errors) {
       const resident = page.locator('[data-agent-status-runboard] [data-agent-status-resident="resident_000000000009"]');
       await resident.waitFor({state:'attached'});
       const initialIcon = await resident.elementHandle();
+      const initialReads = calls.activity;
+      await page.evaluate(() => {
+        for (let i = 0; i < 20; i++) window.dispatchEvent(new CustomEvent('portal:change', {
+          detail: {domains: ['resident'], resident_events: [
+            {resident_id:'resident_000000000009', event_type:'resident.activity.changed', live:true},
+            {resident_id:'resident_000000000009', event_type:'conversation.message.updated'},
+          ]},
+        }));
+      });
+      await page.waitForTimeout(1700);
+      assert.equal(calls.activity, initialReads, 'streaming progress does not reload the activity overview');
       coldReads = 2;
       const nextSnapshot = page.waitForRequest(request =>
         request.url().endsWith('/api/instructions/execute') && request.method() === 'POST' &&

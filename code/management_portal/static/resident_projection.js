@@ -136,7 +136,7 @@
 
   function scheduleNotification(key, reason = "transient_retry") {
     if (!subscribers.has(key)) return;
-    const allowed = new Set(["explicit_invalidate", "identity", "session_restart", "unbound_runtime",
+    const allowed = new Set(["explicit_invalidate", "identity", "session_restart", "unbound_runtime", "family_preferences",
       "snapshot_required", "reconnected", "identity_changed", "subscription", "transient_retry"]);
     const trigger = allowed.has(reason) ? reason : "unknown";
     const existing = pendingNotifications.get(key);
@@ -200,15 +200,14 @@
     for (const [key, scopes] of Object.entries(detail.resident_changes || {})) {
       if (!Array.isArray(scopes)) continue;
       const projection = entries.get(key)?.value;
-      const sessionUnbound = projection
-        && !String(projection.provider_session?.id || "").trim();
-      if (
-        scopes.includes("identity")
-        || scopes.includes("session_restart")
-        || (sessionUnbound && scopes.includes("runtime"))
-      ) {
-        invalidate(key, scopes.includes("identity") ? "identity"
-          : scopes.includes("session_restart") ? "session_restart" : "unbound_runtime");
+      const reason = ["identity", "session_restart", "family_preferences"].find(scope => scopes.includes(scope));
+      if (reason) {
+        invalidate(key, reason);
+      } else if (projection && scopes.includes("runtime") && !String(projection.provider_session?.id || "").trim()) {
+        // Only a real Provider session can become bound while work starts.
+        // A Family facade stays sessionless throughout its lifetime.
+        const facade = projection.resident?.family?.role === "facade" || !!projection.family_facade?.family_id;
+        if (!facade) invalidate(key, "unbound_runtime");
       }
     }
     if (detail.snapshot_required) invalidate(undefined, "snapshot_required");

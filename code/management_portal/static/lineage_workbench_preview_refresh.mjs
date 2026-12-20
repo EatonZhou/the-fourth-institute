@@ -121,7 +121,15 @@ export default (() => {
       const residents = Array.isArray(detail?.changed?.resident)
         ? detail.changed.resident
         : [];
-      return Boolean(residentId && residents.includes(residentId));
+      if (!residentId || !residents.includes(residentId)) return false;
+      // Progress frames carry no filesystem change. Keep checking after
+      // committed work, including when a notification batch also contains live events.
+      const scopes = detail.resident_changes?.[residentId];
+      if (!Array.isArray(scopes) || !scopes.length) return true;
+      if (scopes.some(scope => !["conversation", "runtime_settings", "family_preferences", "session_restart", "projection"].includes(scope))) return true;
+      if (!scopes.includes("conversation")) return false;
+      const events = (detail.resident_events || []).filter(event => event.resident_id === residentId);
+      return !events.length || events.some(event => !event.live);
     }
 
     return {

@@ -100,6 +100,7 @@ class PortalChanges:
         self.resident_events: list[dict[str, object]] = []
         self.visible_resident_events: list[dict[str, object]] = []
         self.resident_changes: dict[str, set[str]] = {}
+        self.lineage_definition_changes: set[str] = set()
         self.changed_domains: set[str] = set()
         self._handlers: dict[str, Callable[[Any, str, str, str], None]] = {
             "execution": self._add_execution,
@@ -210,6 +211,9 @@ class PortalChanges:
     def _add_collaboration(self, notification: Any, subject: str, domain: str, target_id: str) -> None:
         if target_id:
             self.candidates[domain].add(target_id)
+        if domain == "lineage" and subject != f"portal.lineage.runtime.{target_id}":
+            # A mixed batch must still refresh names and access, in either order.
+            self.lineage_definition_changes.add(target_id)
         if domain != "resident":
             return
         parts = subject.split(".")
@@ -402,8 +406,10 @@ class PortalChanges:
 
     def payload(self) -> dict:
         domains = self.domains
+        runtime_only = self.candidates["lineage"] - self.lineage_definition_changes if "lineage" in domains else set()
         return {
             "domains": sorted(self.changed_domains),
+            **({"runtime_only_lineages": sorted(runtime_only)} if runtime_only else {}),
             **({"task_changes": self.visible_tasks} if self.visible_tasks else {}),
             "changed": {
                 domain: sorted(resource_ids)

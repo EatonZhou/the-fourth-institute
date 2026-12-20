@@ -980,7 +980,9 @@ export default (function () {
     window.addEventListener("portal:history-restored", refreshAssistant, { signal });
     document.addEventListener("visibilitychange", resumeAssistant, { signal });
     window.addEventListener("portal:change", event => {
-      if (!(event.detail?.changed?.lineage || []).includes(state.assistant?.lineage_id)) return;
+      const lineage = state.assistant?.lineage_id;
+      if (!lineage || !event.detail?.changed?.lineage?.includes(lineage)) return;
+      if (!event.detail.snapshot_required && event.detail.runtime_only_lineages?.includes(lineage)) return;
       if (assistantRefresh) deferredAssistant = {};
       else void refreshAssistant();
     }, { signal });

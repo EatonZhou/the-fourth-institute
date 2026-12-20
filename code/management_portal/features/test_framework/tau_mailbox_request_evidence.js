@@ -26,7 +26,7 @@ async function observeMailboxRequests({page, origin, residentId, requestId} = {}
     const phases = new Set(['remote_deleted','index_deleted','local_delete_started','local_delete_committed','local_delete_settled',
       'request_started','request_resolved','request_rejected','read_blocked',
       'state_batch_started','state_batch_resolved','state_batch_rejected']);
-    const reasons = new Set(['explicit_load','explicit_invalidate','identity','session_restart','unbound_runtime',
+    const reasons = new Set(['explicit_load','explicit_invalidate','identity','session_restart','unbound_runtime','family_preferences',
       'snapshot_required','reconnected','identity_changed','subscription','transient_retry']);
     const send = row => window[binding]({...row, captured_at_ms:Date.now(), time_origin_ms:performance.timeOrigin,
       browser_ms:performance.now()}).catch(()=>{});

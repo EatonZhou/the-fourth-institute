@@ -69,6 +69,7 @@ async function scenario(browser,patched){
   await page.evaluate(id=>{
    window.dispatchEvent(new CustomEvent('portal:change',{detail:{resident_changes:{[id]:['identity']}}}));
    window.dispatchEvent(new CustomEvent('portal:change',{detail:{resident_changes:{[id]:['session_restart']}}}));
+   window.dispatchEvent(new CustomEvent('portal:change',{detail:{resident_changes:{[id]:['family_preferences']}}}));
   },target);
   await page.waitForFunction(n=>updates.length>n,count);
   // Native state consumer observes a true empty result, never a synthetic tombstone.
@@ -102,7 +103,7 @@ async function scenario(browser,patched){
    assert(reads.every(x=>x.native_source_association==='unique_original_transport'));
    assert(reads.every(x=>x.native_source.transport_id===x.transport_id));
    const triggers=reads.map(x=>x.native_source.observation.triggers);
-   assert.deepEqual(triggers.slice(0,5),[['explicit_load'],['identity'],['snapshot_required'],['reconnected'],['identity','session_restart']]);
+   assert.deepEqual(triggers.slice(0,5),[['explicit_load'],['identity'],['snapshot_required'],['reconnected'],['identity','session_restart','family_preferences']]);
    assert(native.some(x=>x.phase==='state_batch_resolved'&&x.target_present===false&&x.states_array===true));
    const stateReads=observations.records.filter(x=>x.submitted_instruction==='ListResidentStates');
    assert.equal(stateReads.length,2);assert(stateReads.every(x=>x.selected_resident&&x.native_source_association==='unique_original_transport'));

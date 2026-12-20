@@ -306,7 +306,7 @@ test('assistant waits for visibility and keeps changes during an active lookup',
     w.document.dispatchEvent(new w.Event('visibilitychange'));
   };
   const target = { resident_id: FACADE, lineage_id: LINEAGE, title: 'assistant' };
-  const hint = () => w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {changed: {lineage: [LINEAGE]}}}));
+  const hint = extra => w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {changed: {lineage: [LINEAGE]}, ...extra}}));
   hidden(true);
   app.page();
   w.dispatchEvent(new w.Event('online'));
@@ -314,6 +314,8 @@ test('assistant waits for visibility and keeps changes during an active lookup',
   hidden(false);
   assert.equal(app.pendingCount(), 1);
   await app.answer(target);
+  for (let i = 0; i < 20; i++) hint({runtime_only_lineages: [LINEAGE]});
+  assert.equal(app.pendingCount(), 0, 'running tasks do not re-read the personal assistant binding');
   hint(); hint(); hint();
   assert.equal(app.pendingCount(), 1);
   await app.answer(target);

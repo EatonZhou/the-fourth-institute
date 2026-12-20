@@ -21,7 +21,7 @@ export default (function () {
     } }));
   }
   const projectionReadTriggers = new Set(["explicit_load", "explicit_invalidate", "identity", "session_restart",
-    "unbound_runtime", "snapshot_required", "reconnected", "identity_changed", "subscription", "transient_retry"]);
+    "unbound_runtime", "family_preferences", "snapshot_required", "reconnected", "identity_changed", "subscription", "transient_retry"]);
   function recordResidentRead(detail) {
     // Local provenance only: never include results, error text or credentials.
     try { window.dispatchEvent(new CustomEvent("portal:resident-read", { detail: {

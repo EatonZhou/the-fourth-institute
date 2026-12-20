@@ -71,15 +71,16 @@ test('both lists show Which Resident and the assistant facade, follow its title 
   const residentChange = scopes => change({changed: {resident: [FACADE]}, resident_changes: {[FACADE]: scopes}});
   const nodes = lists().map(facade);
   const before = summaries.length;
-  for (let i = 0; i < 3; i++) {
-    residentChange(['conversation']);
-    await new Promise(resolve => setTimeout(resolve, 20));
+  for (let i = 0; i < 20; i++) {
+    residentChange(['conversation', 'runtime', 'projection', 'runtime_settings', 'session_restart', 'family_preferences']);
+    change({changed: {lineage: [LINEAGE]}, runtime_only_lineages: [LINEAGE]});
   }
+  await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(summaries.length, before, 'Chat activity does not read the assistant binding and Lineage');
   lists().forEach((list, index) => assert.equal(facade(list), nodes[index], 'keep the mounted sidebar'));
 
   assistant.title = '新的门面';
-  residentChange(['identity', 'conversation']);
+  residentChange(['runtime', 'identity', 'conversation']);
   await page.until(() => shows(assistant.title));
   assistant.title = '无范围通知';
   change({changed: {resident: [FACADE]}});
@@ -164,6 +165,20 @@ test('a Project row keeps only its star and menu; opening and adding a Lineage l
   doc.querySelector('[data-project-display-filter="running"]').click();
   assert.ok(child()?.querySelector('.portalNavRowStatus.is-running'), 'the running range keeps the running Lineage');
   assert.match(doc.getElementById('agentFilterSummary').textContent, /运行中|Running/);
+  const runningCard = child();
+  const before = overviewReads;
+  const activity = events => page.window.dispatchEvent(new page.window.CustomEvent('portal:change', {
+    detail: {domains: ['resident'], resident_events: events},
+  }));
+  for (let i = 0; i < 20; i++) activity([
+    {event_type: 'resident.activity.changed', live: true}, {event_type: 'conversation.message.updated'},
+  ]);
+  await new Promise(resolve => setTimeout(resolve, 1650));
+  assert.equal(overviewReads, before, 'progress does not reload the overview');
+  activity([{event_type: 'resident.activity.changed', live: true}, {event_type: 'resident.queue.changed'}]);
+  await page.until(() => overviewReads === before + 1);
+  await new Promise(setImmediate);
+  assert.equal(child(), runningCard, 'an unchanged running set keeps the same DOM');
   doc.querySelector('[data-project-display-filter="non-empty"]').click();
 
   row().querySelector('[data-agent-menu]').click();
