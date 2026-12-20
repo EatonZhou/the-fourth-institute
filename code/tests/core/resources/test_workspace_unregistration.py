@@ -42,18 +42,19 @@ def test_deleted_resident_does_not_keep_binding_alive(future_creation_store, wor
 
 
 def test_nonadmin_denied_by_real_permission_scheme(workspace, monkeypatch):
+    """Workspace 注销要求默认方案的 @write，仅有 @read 时两条入口均拒绝。"""
     permissions = enable(monkeypatch)
     permissions.users('alice', 'bob', category='intern')
     permissions.place(Fact('workspace', WID))
-    permissions.grant('alice', WID, '@admin')
-    permissions.grant('bob', WID, '@contributor')
+    permissions.grant('alice', WID, '@write')
+    permissions.grant('bob', WID, '@read')
     before = workspace.store.rows([WID])
     result = call(workspace, actor='bob')
     assert result.status == 'failed', result.to_payload()
     assert result.error['code'] == 'instruction.forbidden', result.to_payload()
     assert workspace.store.rows([WID]) == before
     # Also guard callers going directly through ResourceService, outside ISA.
-    with pytest.raises(PermissionError):
+    with pytest.raises(PermissionError, match='UnregisterResource'):
         workspace.service.unregister(WID, actor='bob')
     call(workspace).raise_for_error()
 
