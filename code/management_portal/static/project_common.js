@@ -22,7 +22,7 @@
     document: "文档", chatroom: "讨论组", direction: "研究方向",
   });
   // Resource pages that filter by Project.
-  const CATALOG_TYPES = new Set(["skill", "repo", "article", "experiment", "device"]);
+  const CATALOG_TYPES = new Set(["skill", "repo", "experiment", "device", "report"]);
   const DAY = 86_400_000;
 
   function knowledgeTypes() {

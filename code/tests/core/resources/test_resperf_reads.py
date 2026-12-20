@@ -146,10 +146,13 @@ def test_project_counts_skip_team_descriptors_and_recheck_resource_access(monkey
         inv = SimpleNamespace(caller="alice", argument={"project_id": "P", "view": "resources"}.get)
         result = isa.get_project(inv)
         assert result["resource_counts"] == {"skill": 24}
+        assert result["single_resource_urls"] == {}
         assert [r["resource_id"] for r in result["recent_changes"]] == skills[1:21]
         assert len(projected) == 0
+        allowed.intersection_update([skills[-1]])
+        assert isa.get_project(inv)["single_resource_urls"] == {"skill": f"/resource/skill?item={skills[-1]}"}
         allowed.clear()
-        assert isa.get_project(inv) == {"resource_counts": {}, "recent_changes": []}
+        assert isa.get_project(inv) == {"resource_counts": {}, "single_resource_urls": {}, "recent_changes": []}
 
 
 @pytest.mark.parametrize("operation", ["directory", "preview", "exact_search"])

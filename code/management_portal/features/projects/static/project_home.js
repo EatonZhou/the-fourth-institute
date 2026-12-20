@@ -178,9 +178,10 @@
       const counts = Object.entries(data.resource_counts || {}).sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
       const knowledge = common().knowledgeTypes();
       const tile = ([type, count]) => {
-        const href = common().resourcesHref(type, projectId());
+        const href = (count === 1 && data.single_resource_urls?.[type]) || common().resourcesHref(type, projectId());
         const inner = `<strong>${count}</strong><span>${esc(common().resourceLabel(type))}</span>`;
-        return href ? `<a class="projectResourceTile" href="${esc(href)}">${inner}</a>` : `<div class="projectResourceTile">${inner}</div>`;
+        if (href) return `<a class="projectResourceTile" href="${esc(href)}">${inner}</a>`;
+        return `<button type="button" class="projectResourceTile" data-resource-list="${esc(type)}" aria-controls="projectResourceChoices" aria-expanded="false">${inner}</button>`;
       };
       const groups = [
         [t("知识"), counts.filter(([type]) => knowledge.has(type))],
@@ -191,7 +192,65 @@
         ${!resourcesReady() ? resourcesPendingHtml()
           : groups.length ? groups.map(([title, items]) => `<div class="projectResourceGroup"><h3>${esc(title)}</h3><div class="projectResourceGrid">${items.map(tile).join("")}</div></div>`).join("")
           : `<p class="projectEmpty">${esc(t("这个项目还没有资源。"))}</p>`}
+        <div id="projectResourceChoices" aria-live="polite" hidden></div>
       </section>`;
+    }
+
+    // Some destinations (including Article) only open individual items.
+    // Fetch just this project's matching page when the user asks to choose.
+    function toggleResourceList(button) {
+      const panel = root.querySelector("#projectResourceChoices");
+      const open = button.getAttribute("aria-expanded") !== "true";
+      for (const tile of root.querySelectorAll("[data-resource-list]")) {
+        tile.setAttribute("aria-expanded", String(open && tile === button));
+      }
+      panel.replaceChildren();
+      panel.hidden = !open;
+      if (!open) return;
+      const type = button.dataset.resourceList;
+      const id = projectId();
+      const cursors = [null];
+      const list = document.createElement("div");
+      panel.append(list);
+      async function show(index) {
+        list.textContent = t("正在读取资源…");
+        try {
+          const result = await common().execute("SearchResources", {
+            project_id: id, resource_type: type, limit: 20,
+            ...(index ? { cursor: cursors[index] } : {}),
+          });
+          if (!panel.contains(list) || !root.contains(panel)) return;
+          const items = result.items || [];
+          const links = items.map(item => {
+            const href = item.url || `/r/${encodeURIComponent(item.resource_id)}`;
+            return `<li><a href="${esc(href)}">${esc(item.title || item.resource_id)}</a></li>`;
+          }).join("");
+          list.innerHTML = `<h3>${esc(common().resourceLabel(type))} · ${esc(id)}</h3>`
+            + (links ? `<ul>${links}</ul>` : `<p class="projectEmpty">${esc(t("没有可见资源。"))}</p>`);
+          if (index || result.next_cursor) {
+            const pages = document.createElement("div");
+            pages.className = "projectDiscussionPages";
+            if (index) pages.append(pageButton(t("上一页"), index - 1));
+            if (result.next_cursor) {
+              cursors[index + 1] = result.next_cursor;
+              pages.append(pageButton(t("下一页"), index + 1));
+            }
+            list.append(pages);
+          }
+        } catch (error) {
+          list.textContent = error.message || t("读取失败");
+          list.append(pageButton(t("重试"), index));
+        }
+      }
+      function pageButton(label, index) {
+        const control = document.createElement("button");
+        control.type = "button";
+        control.className = "portalButton";
+        control.textContent = label;
+        control.onclick = () => void show(index);
+        return control;
+      }
+      void show(0);
     }
 
     function discussionsHtml() {
@@ -318,7 +377,7 @@
       const result = await counted.catch(() => null);
       if (current !== generation || !data) return;
       data.resources_state = result ? "ready" : "failed";
-      if (result) Object.assign(data, { resource_counts: result.resource_counts, recent_changes: result.recent_changes });
+      if (result) Object.assign(data, { resource_counts: result.resource_counts, single_resource_urls: result.single_resource_urls, recent_changes: result.recent_changes });
       for (const [selector, html] of [[".projectStats", statsHtml()], ["#projectResources", resourcesHtml()], ["#projectRecent", recentHtml()]]) {
         const node = root.querySelector(selector);
         if (node) node.outerHTML = html;
@@ -422,6 +481,8 @@
     }
 
     root.addEventListener("click", event => {
+      const resourceList = event.target.closest("[data-resource-list]");
+      if (resourceList) { toggleResourceList(resourceList); return; }
       const discussionPage = event.target.closest("[data-discussions-offset]");
       if (discussionPage && !discussionPage.disabled) { void loadDiscussions(generation, Number(discussionPage.dataset.discussionsOffset)); return; }
       const list = event.target.closest("[data-home-list]");

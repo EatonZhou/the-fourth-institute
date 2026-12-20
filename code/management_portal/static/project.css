@@ -379,7 +379,13 @@ button.projectTag:hover, .projectTag.is-active { color: var(--accent); border-co
   text-decoration: none;
   background: var(--panel-2, var(--panel));
 }
-a.projectResourceTile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+button.projectResourceTile { font: inherit; text-align: start; cursor: pointer; }
+.projectResourceTile:hover, .projectResourceTile[aria-expanded="true"] { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.projectResourceTile[aria-expanded="true"] { color: var(--accent); }
+#projectResourceChoices { margin-top: 14px; overflow-wrap: anywhere; }
+#projectResourceChoices h3 { font-size: 13px; margin: 0; }
+#projectResourceChoices ul { list-style: none; padding: 0; margin: 6px 0; }
+#projectResourceChoices a { display: block; padding: 7px 0; border-top: 1px solid var(--border); }
 .projectResourceTile strong { font-size: 20px; }
 .projectResourceTile span { font-size: 12px; color: var(--muted); }
 

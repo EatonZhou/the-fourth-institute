@@ -164,6 +164,9 @@ def test_project_overview_counts_resources_and_lists_recent_changes_without_the_
                 resource("resident_00000000000a", "resident", ["Demo"], "2026-11-01T00:00:00Z"),
                 resource("paper_00000000000a", "paper", ["Demo"], "2026-10-30T00:00:00Z"),
                 resource("decision_0000000000ff", "decision", ["Other"], "2026-12-01T00:00:00Z")]
+    article = resource("article_111111111111", "article", ["Demo"], "2026-01-01T00:00:00Z")
+    article["url"] = "/resource/article?item=article_111111111111"
+    records.append(article)
     the_team = team("resident_000000000001")
     index = Index(records, {"status_vocab": ["active", "paused"]})
     use(monkeypatch, index, {"Demo": the_team})
@@ -183,7 +186,9 @@ def test_project_overview_counts_resources_and_lists_recent_changes_without_the_
     result = resource_isa.get_project(invocation(project_id="Demo"))
     assert scans == [("Demo",)]
     assert result["status_vocab"] == ["active", "paused"]
-    assert result["resource_counts"] == {"decision": 24, "paper": 1}
+    assert result["resource_counts"] == {"decision": 24, "paper": 1, "article": 1}
+    assert result["single_resource_urls"] == {"article": article["url"], "paper": "/r/paper_00000000000a"}
+    assert all(entry["resource_type"] != "article" for entry in result["recent_changes"])
     assert [item["resource_id"] for item in result["recent_changes"]][:2] == ["paper_00000000000a", "decision_000000000018"]
     assert len(result["recent_changes"]) == resource_isa.RECENT_PROJECT_CHANGES
     assert result["recent_changes"][0] == {"resource_id": "paper_00000000000a", "resource_type": "paper",
@@ -207,8 +212,9 @@ def test_project_projections_exclude_unused_team_summary_and_resource_reads(monk
     monkeypatch.setattr(provider, "project_summary", unexpected)
     monkeypatch.setattr(index, "projection_state", unexpected)
     counts = resource_isa.get_project(invocation(project_id="Demo", view="resources"))
-    assert calls == [] and set(counts) == {"resource_counts", "recent_changes"}
+    assert calls == [] and set(counts) == {"resource_counts", "single_resource_urls", "recent_changes"}
     assert counts["resource_counts"] == {"paper": 1}
+    assert counts["single_resource_urls"] == {"paper": "/r/paper_000000000001"}
     monkeypatch.setattr(index, "query", unexpected)
     info = resource_isa.get_project(invocation(project_id="Demo", view="team"))
     assert len(calls) == 1 and set(info) == {"project", "team"}

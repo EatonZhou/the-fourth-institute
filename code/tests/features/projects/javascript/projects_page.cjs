@@ -25,7 +25,8 @@ const ALPHA = {
   summary: { exists: true, text: '# Goal\n\nShip it' },
   team: { project_resident_id: 'resident_aaaaaaaaaaaa', project_lineage_id: 'lineage_aaaaaaaaaaaa', resident_count: 9, running_resident_count: 2,
     lineages: [{ lineage_id: 'lineage_bbbbbbbbbbbb', title: 'Vision', leader_resident_id: 'resident_cccccccccccc', member_count: 4, running_count: 1 }] },
-  resource_counts: { decision: 5, paper: 7 },
+  resource_counts: { decision: 5, paper: 354, article: 1, repo: 1 },
+  single_resource_urls: { article: '/resource/article?item=article_111111111111', repo: '/resource/repo?item=repo_222222222222' },
   recent_changes: [{ resource_id: 'decision_aaaaaaaaaaaa', resource_type: 'decision', title: 'A design', url: '/resource/knowledge?item=decision_aaaaaaaaaaaa', modified_at: '2026-10-20T10:00:00Z' }],
 };
 
@@ -78,6 +79,10 @@ const ALPHA = {
         if (name === 'ListProjects') return { projects: JSON.parse(JSON.stringify(projects)), status_vocab: ['not_started', 'active', 'paused', 'done', 'archived'] };
         if (name === 'GetProject' && args.view === 'resources') await f.countGate;
         if (name === 'GetProject') return JSON.parse(JSON.stringify(alpha));
+        if (name === 'SearchResources') {
+          const id = args.cursor ? 'paper_bbbbbbbbbbbb' : 'paper_aaaaaaaaaaaa';
+          return {items: [{resource_id: id, title: id, url: '/r/' + id}], next_cursor: args.cursor ? null : 'page-2'};
+        }
         if (name === 'GetResearchMap') return { project_id: args.project_id, revision: 4, updated_at: '2026-10-20T10:00:00Z', relations: [], layout: {}, notes: [], outputs: {},
           directions: [{ direction_id: 'direction_aaaaaaaaaaaa', parent_id: '', title: 'Grasping', stance: 'focus', teams: [] },
             { direction_id: 'direction_bbbbbbbbbbbb', parent_id: '', title: 'Sim2Real', stance: 'candidate', teams: [] },
@@ -159,7 +164,22 @@ const ALPHA = {
     assert.equal(await page.$eval('.projectLead [data-team-state]', node => node.dataset.state), 'running');
     assert.equal(await page.$eval('.projectTeamCard', node => node.getAttribute('href')), '/lineage?lineage=lineage_bbbbbbbbbbbb');
     const tiles = await page.$$eval('.projectResourceTile', nodes => nodes.map(node => [node.textContent.trim(), node.getAttribute('href')]));
-    assert.deepEqual(tiles, [['5Design', '/resource/knowledge?type=decision&project=Alpha'], ['7论文', null]]);
+    assert.deepEqual(tiles, [['5Design', '/resource/knowledge?type=decision&project=Alpha'], ['354论文', null],
+      ['1文章', '/resource/article?item=article_111111111111'], ['1仓库', '/resource/repo?item=repo_222222222222']]);
+    const searches = () => page.evaluate(() => f.calls.filter(([name]) => name === 'SearchResources').map(([,args]) => args));
+    assert.deepEqual(await searches(), []);
+    const papers = page.locator('[data-resource-list="paper"]');
+    const choices = page.locator('#projectResourceChoices');
+    await papers.click();
+    assert.equal(await choices.locator('a').getAttribute('href'), '/r/paper_aaaaaaaaaaaa');
+    await choices.getByText('下一页').click();
+    assert.equal(await choices.locator('a').getAttribute('href'), '/r/paper_bbbbbbbbbbbb');
+    const first = {project_id: 'Alpha', resource_type: 'paper', limit: 20};
+    assert.deepEqual(await searches(), [first, {...first, cursor: 'page-2'}]);
+    await choices.getByText('上一页').click();
+    assert.equal(await choices.locator('a').getAttribute('href'), '/r/paper_aaaaaaaaaaaa');
+    await papers.click();
+    assert.equal(await choices.isVisible(), false);
     assert.equal(await page.$eval('.projectRecent a', node => node.getAttribute('href')), '/resource/knowledge?item=decision_aaaaaaaaaaaa');
     // The research map card: the map without outputs, dropped directions left out, opened in the page.
     assert.deepEqual(await page.evaluate(() => f.calls.find(([name]) => name === 'GetResearchMap')[1]), { project_id: 'Alpha', include_outputs: false });

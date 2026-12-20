@@ -35,9 +35,9 @@ DECLARATIONS = (
     ), owner="resource"),
     _d("GetProject", ON_PROJECT, "读取 Project 的登记信息、summary.md、团队、各类资源的数量和最近修改的资源。", (
         R("project_id", description="要读取的 Project"),
-        P("include_resources", "boolean", "默认 true；为 false 时不统计项目下的资源，resource_counts 与 recent_changes 为空，"
+        P("include_resources", "boolean", "默认 true；为 false 时不统计项目下的资源，resource_counts、single_resource_urls 与 recent_changes 为空，"
           "用于只需登记信息、摘要与团队的读取"),
-        P("view", description="省略时沿用原结果。team 只返回基本项目字段和团队，resources 只返回资源统计和最近变化。与 include_resources 互斥。",
+        P("view", description="省略时沿用原结果。team 只返回基本项目字段和团队，resources 只返回资源统计、单项资源地址和最近变化。与 include_resources 互斥。",
           enum=("team", "resources")),
     ), (
         P("project", "object", "Project 的资源记录，另带 status、project_type、description、ddl、tags 与 avatar。team 视图只带这些字段与 resource_id"),
@@ -45,6 +45,7 @@ DECLARATIONS = (
         P("team", "object", "project_resident_id、project_lineage_id、resident_count、running_resident_count，以及 lineages："
           "每个普通 Lineage 的 lineage_id、title、leader_resident_id、member_count 与 running_count；只含调用者能读的 Lineage"),
         P("resource_counts", "object", "资源类型 → 数量；不含 Lineage、Resident、Workspace 与 Family"),
+        P("single_resource_urls", "object", "只有一项可见资源的类型 → 该资源的打开地址"),
         P("recent_changes", "array", "最近修改的资源，新的在前，最多 20 项：resource_id、resource_type、title、url、modified_at"),
         P("status_vocab", "array", "项目可用的状态（与 ListProjects 相同）", items={"type": "string"}),
     ), target="project_id", owner="resource"),

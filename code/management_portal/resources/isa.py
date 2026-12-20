@@ -966,6 +966,7 @@ def _project_resources(actor, resource_id):
     # outside this Project. Exclude those types before querying the index.
     kinds = ResourceTypes().enabled_types() - TEAM_RESOURCE_TYPES - {"project", "mailbox_todo"}
     counts: dict[str, int] = {}
+    single_urls: dict[str, str] = {}
 
     def visible():
         if not kinds:
@@ -973,6 +974,11 @@ def _project_resources(actor, resource_id):
         for item in _resources(actor, projects=[resource_id], resource_types=sorted(kinds)):
             kind = str(item.get("resource_type") or "")
             counts[kind] = counts.get(kind, 0) + 1
+            # A lone item may be older than every entry in recent_changes.
+            if counts[kind] == 1 and item.get("url"):
+                single_urls[kind] = item["url"]
+            elif counts[kind] == 2:
+                single_urls.pop(kind, None)
             yield item
 
     # Preserve discovery order for equal timestamps, retaining at most one
@@ -980,6 +986,7 @@ def _project_resources(actor, resource_id):
     recent = nlargest(RECENT_PROJECT_CHANGES, visible(), key=_modified_at)
     return {
         "resource_counts": dict(sorted(counts.items())),
+        "single_resource_urls": single_urls,
         "recent_changes": [
             {"resource_id": str(item.get("resource_id") or ""), "resource_type": item["resource_type"],
              "title": str(item.get("title") or ""), "url": str(item.get("url") or ""),
@@ -1009,7 +1016,7 @@ def get_project(inv: Invocation) -> dict[str, Any]:
         summary = project_summary(resource_id)
     except (FileNotFoundError, KeyError):
         summary = {"exists": False, "text": ""}
-    resources = ({"resource_counts": {}, "recent_changes": []} if inv.argument("include_resources") is False
+    resources = ({"resource_counts": {}, "single_resource_urls": {}, "recent_changes": []} if inv.argument("include_resources") is False
                  else _project_resources(inv.caller, resource_id))
     return {"project": {**record, **fields}, "summary": summary, "team": team, **resources,
             "status_vocab": _status_vocab(_service().projection_state("project"))}
