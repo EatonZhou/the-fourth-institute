@@ -15,6 +15,7 @@ import time
 from contextlib import aclosing, asynccontextmanager, suppress
 from email.message import Message
 from functools import partial, wraps
+from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
 from typing import AsyncIterator, Awaitable, Callable
@@ -560,16 +561,33 @@ async def instruction_execute(request: Request, caller: str, entry: str):
         executor = getattr(request.app.state, "instruction_executor", None)
         loop = asyncio.get_running_loop()
 
-        def execute():
+        def execute(may_reconnect):
             from management_portal.hatg.page_admission import bind
             with bind(admission):
                 result = routing.execute(call, context, scope=scope)
+            if may_reconnect and result.status == "failed":
+                error = result.error or {}
+                details = error.get("details") or {}
+                reason = details.get("reason")
+                if (error.get("code") == "instruction.owner_unavailable" and error.get("retryable")
+                        and (reason in ("lineage.unavailable", "resource.unavailable", "rpc.unavailable")
+                             or (not reason and details.get("owner")))):
+                    return None
             # Serialize and compress large replies off the ASGI event loop.
             status = 200 if result.status == "committed" else ERROR_STATUS.get(str((result.error or {}).get("code")), 500)
             return _instruction_response(request, result, status)
 
         try:
-            return await loop.run_in_executor(executor, execute)
+            # Wait out a short socket restart without holding a read checkout
+            # or executor thread. Never replay writes or retry busy responses.
+            if not declaration.mutates:
+                from management_common.service.socket import retry_delays
+                for delay in islice(retry_delays(), 5):
+                    response = await loop.run_in_executor(executor, execute, True)
+                    if response is not None:
+                        return response
+                    await asyncio.sleep(delay)
+            return await loop.run_in_executor(executor, execute, False)
         except asyncio.CancelledError:
             # Stopping the HTTP wait cannot cancel the owner's instruction (or
             # even its executor thread).  A shutdown must not turn that unknown

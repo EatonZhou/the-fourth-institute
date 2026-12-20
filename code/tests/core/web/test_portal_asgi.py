@@ -376,6 +376,40 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
         asyncio.run(exercise())
 
 
+@pytest.mark.parametrize("name,reason,attempts,status", [
+    ("ListProjects", "lineage.unavailable", 2, 200),
+    ("GetProject", "owner", 2, 200),
+    ("ListProjects", "lineage.busy", 1, 503),
+    ("ListProjects", "operation.forbidden", 1, 403),
+    ("CreateUpload", "lineage.unavailable", 1, 503),
+    ("ListProjects", "resource.unavailable", 6, 503),
+])
+def test_instruction_reconnect(name, reason, attempts, status):
+    from management_common.operation.errors import OperationError
+    from management_portal.hatg.contracts import InstructionError, InstructionResult, failed_result, normalize_error
+
+    if reason == "owner":
+        error = InstructionError("instruction.owner_unavailable", "offline",
+                                 details={"owner": "lineage"}, retryable=True)
+    else:
+        error = normalize_error(OperationError("offline", code=reason, retryable=True,
+                                               http_status=403 if reason == "operation.forbidden" else 503))
+    failure = failed_result("first", name, error)
+    replies = [failure] * attempts
+    if status == 200:
+        replies[-1] = InstructionResult("second", name, "committed", result={"loaded": True})
+    with mock.patch("management_portal.hatg.routing.execute", side_effect=replies) as execute, \
+         mock.patch.object(asgi.asyncio, "sleep", new_callable=mock.AsyncMock) as pause:
+        response = _refresh_instruction(name, {})
+    assert response.status_code == status
+    assert execute.call_count == attempts
+    assert pause.await_count == attempts - 1
+    if status == 200:
+        assert json.loads(response.body)["result"]["loaded"]
+    else:
+        assert json.loads(response.body)["error"]["code"] == error.code
+
+
 def _refresh_instruction(name, arguments, *, username="alice"):
     request = _browser_request(
         "/api/instructions/execute?actor=other-user", method="POST", username=username,
