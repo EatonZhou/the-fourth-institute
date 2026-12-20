@@ -526,7 +526,7 @@ def _new_upload_file(value: str) -> dict:
     try:
         return new_payload_metadata(value)
     except ValueError as error:
-        raise invalid(str(error)) from error
+        raise invalid("上传时请只填写文件名（如 图片.png），不要包含目录或网址。") from error
 
 
 def _prepare_upload_payload(directory: Path, meta: dict) -> None:
@@ -579,7 +579,7 @@ def _purpose_policy(purpose: str) -> dict[str, Any]:
                 raise ValueError(f"invalid upload purpose validator: {name}")
             policies[name] = policy
     if purpose not in policies:
-        raise invalid(f"未登记的上传用途：{purpose}")
+        raise invalid(f"未登记的上传用途：{purpose}。聊天附件请使用 conversation_attachment，头像请使用 avatar。")
     return policies[purpose]
 
 

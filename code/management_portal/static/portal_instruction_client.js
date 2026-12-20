@@ -276,11 +276,25 @@
     };
   }
 
+  // Clipboard and edited images can carry a preview URL as their File.name.
+  // Send only a local name, never a directory, URL or its query parameters.
+  function uploadFileName(name, mediaType) {
+    const path = String(name || "").replaceAll("\\", "/");
+    const clean = path.includes("/") ? path.split(/[?#]/, 1)[0] : path;
+    const leaf = clean.split("/").pop();
+    if (leaf.trim() && leaf !== "." && leaf !== ".." && !leaf.includes("\0")
+        && !/(?:^|\/)api\/uploads\/upload_[\da-f]+$/i.test(clean)) {
+      return leaf;
+    }
+    const image = /^image\/([a-z0-9]+)(?:;|$)/i.exec(mediaType);
+    return image ? "image." + image[1].toLowerCase() : "file";
+  }
+
   // Upload one file: CreateUpload declares it, then its bytes go to the
   // returned data channel. Resolves with the upload record.
   async function upload(file, options = {}) {
-    const fileName = String(options.fileName || file?.name || "file");
     const mediaType = String(options.mediaType || file?.type || "application/octet-stream");
+    const fileName = uploadFileName(options.fileName || file?.name, mediaType);
     if (mediaType.trim().toLowerCase().startsWith("image/") && Number(file?.size || 0) === 0) {
       throw new Error("图片内容为空（0 字节），请重新复制图片或选择原始图片文件。");
     }

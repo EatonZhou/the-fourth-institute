@@ -123,10 +123,12 @@ def test_upload_application_purposes_are_installed_owner_contributions(tmp_path,
 
     monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     for name in ("CreateUpload", "CreateUploadFromFile"):
-        assert not next(p for p in declaration(name).parameters if p.name == "purpose").enum
+        param = next(p for p in declaration(name).parameters if p.name == "purpose")
+        assert not param.enum
+        assert "conversation_attachment" in param.description
     monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
     for purpose in ("paper_pdf", "undeclared_purpose"):
-        with pytest.raises(InstructionError):
+        with pytest.raises(InstructionError, match="conversation_attachment"):
             isa.create_upload(invoke("CreateUpload", {"purpose": purpose, "file_name": "a.pdf",
                 "media_type": "application/pdf", "size": 4}))
     assert not (tmp_path / "uploads").exists()

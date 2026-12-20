@@ -198,7 +198,7 @@ def test_fixed_payload_legacy_names_stay_readable_on_every_host(name, permission
 
 @pytest.mark.parametrize('name', ['../outside', '/outside', r'path\outside', '.', '..', 'nul\0name'])
 def test_upload_name_is_rejected_instead_of_silently_rewritten(name, upload_root):
-    with pytest.raises(InstructionError):
+    with pytest.raises(InstructionError, match="文件名"):
         resource_isa.create_upload(invoke('CreateUpload', {'purpose': 'conversation_attachment',
             'file_name': name, 'media_type': 'text/plain', 'size': 4}))
     assert not upload_root.exists()

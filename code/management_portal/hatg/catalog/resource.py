@@ -189,9 +189,9 @@ DECLARATIONS = (
         R("plan", "object", "反向整理计划，按工坊领域定义校验并保存"),
     ), (R("revision", "integer", "保存成功后的工坊版本号"),), mutates=True, target="resource_id"),
     _d("CreateUpload", FIXED, "开始一次文件上传，返回上传句柄和写入字节的数据通道地址。", (
-        R("purpose", description="已登记的上传用途标识；应用用途由已安装领域声明，未知用途拒绝"),
+        R("purpose", description="聊天附件使用 conversation_attachment，头像使用 avatar，其他用途由已安装领域声明"),
         P("target", description="目标工作区或资源地址"),
-        R("file_name", description="文件名"),
+        R("file_name", description="仅文件名（如 图片.png），不含目录或 URL"),
         R("media_type", description="媒体类型"),
         R("size", "integer", "字节数", minimum=0),
     ), (
@@ -201,7 +201,7 @@ DECLARATIONS = (
         P("expires_at", description="数据通道到期时间"),
     ), mutates=True),
     _d("CreateUploadFromFile", FIXED, "按调用者当前权限读取已有资源文件，复制为已完成的上传；不创建字节上传通道。", (
-        R("purpose", description="已登记的上传用途标识；应用用途由已安装领域声明，未知用途拒绝"),
+        R("purpose", description="聊天附件使用 conversation_attachment，头像使用 avatar，其他用途由已安装领域声明"),
         R("source_address", description="已有资源文件的地址"),
         P("target", description="目标工作区或资源地址"),
     ), (R("upload_id", description="上传 ID"), R("ready", "boolean", "上传已完成，固定 true")), mutates=True),

@@ -138,6 +138,28 @@ const server = http.createServer(async (request, response) => {
     }))), attachment);
     await page.waitForFunction(bytes => workspace.attachments()[0]?.size_bytes === bytes, expected.length);
     assert.equal(await page.locator('.composerImageTray .composerImagePath').innerText(), 'PNG · ' + expected.length + ' B');
+    // Reattaching an image can supply the preview URL instead of a local filename.
+    for (const [name, filename] of [
+      ['/api/uploads/upload_60ed509244e8500000000000', 'image.png'],
+      ['https://portal.example/api/uploads/upload_60ed509244e8500000000000?key=private/path', 'image.png'],
+      ['C:\\fakepath\\示例-annotated.png', '示例-annotated.png'],
+      ['图 #1?.png', '图 #1?.png'],
+      ['../..', 'image.png'],
+    ]) {
+      const item = await page.evaluate(async name => {
+        workspace.setAttachments([]);
+        await workspace.addFiles([new File([new Uint8Array(await pastedBytes)], name, { type: 'image/png' })]);
+        const { upload_id, error, name: displayed } = workspace.attachments()[0];
+        return { upload_id, error, displayed };
+      }, name);
+      assert.equal(item.error, '');
+      assert.equal(item.displayed, filename);
+      const upload = uploads.get(item.upload_id);
+      assert.equal(upload.args.file_name, filename);
+      assert.equal(upload.args.purpose, 'conversation_attachment');
+      assert.deepEqual(upload.bytes, Buffer.from(expected));
+      assert.ok(await page.locator('#empty-imageSend').isEnabled());
+    }
     const text = await page.evaluate(() => PortalInstructionClient.upload(new File([], 'empty.txt', { type: 'text/plain' }), { purpose: 'conversation_attachment' }));
     assert.equal(text.size, 0);
     assert.deepEqual(errors, []);
