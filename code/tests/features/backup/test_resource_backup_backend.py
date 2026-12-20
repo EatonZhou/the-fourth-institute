@@ -9,6 +9,15 @@ from types import SimpleNamespace
 from management_portal.features.backup import backend
 
 
+def test_restore_guide_uses_the_configured_resources_own_page(monkeypatch):
+    """恢复指南通过统一资源入口打开，文章等资源不再误入知识库。"""
+    guide = "article_0123456789ab"
+    monkeypatch.setattr(backend, "read_site_config", lambda: {
+        "deployment": {"backup": {"restore_guide_resource_id": guide}},
+    })
+    assert backend.restore_guide()["url"] == f"/r/{guide}"
+
+
 def test_local_and_cloud_copies_are_independent(tmp_path, monkeypatch):
     monkeypatch.setattr(backend, "load", lambda: SimpleNamespace(root=tmp_path))
     monkeypatch.setattr(backend, "utc_now", lambda: datetime(2026, 12, 5, tzinfo=timezone.utc))

@@ -109,8 +109,10 @@ function normalizeFilterStateForIndex() {
   const allowedImportance = new Set([0, 3, 5]);
   if (!allowedImportance.has(Number(filter.importance || 0))) filter.importance = 0;
 
+  // An explicit destination may have no results or only appear on a later page.
+  const requested = requestedKnowledgeMatrixFilter();
   const allowedTypes = new Set(state.raw?.allowed_types || []);
-  if (filter.type && !allowedTypes.has(filter.type)) filter.type = null;
+  if (filter.type && filter.type !== requested.type && !allowedTypes.has(filter.type)) filter.type = null;
 
   const projects = [...new Set([
     ...(state.raw?.items || []).map(i => i.project).filter(Boolean),
@@ -118,7 +120,7 @@ function normalizeFilterStateForIndex() {
   ])];
   if (filter.projects instanceof Set) {
     const allowedProjects = new Set(projects);
-    const next = new Set([...filter.projects].filter(p => allowedProjects.has(p)));
+    const next = new Set([...filter.projects].filter(p => p === requested.project || allowedProjects.has(p)));
     filter.projects = next.size ? next : null;
   } else {
     filter.projects = null;
@@ -149,13 +151,26 @@ function requestedKnowledgeMatrixFilter() {
   };
 }
 
-function updateKnowledgeMatrixUrl(type, project) {
+function clearKnowledgeSemanticScope() {
+  const reload = activeSemanticSearchHasResults();
+  state.activeSemanticSearchId = "";
+  state.semanticSearch?.clearActive?.({ notify: false });
+  if (requestedSemanticSearchId()) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("semantic");
+    url.searchParams.delete("search");
+    history.replaceState(history.state, "", url);
+  }
+  return reload;
+}
+
+function updateKnowledgeMatrixUrl(type, project, { fromMatrix = false } = {}) {
   const url = new URL(window.location.href);
-  if (type) url.searchParams.set("type", type);
+  if (type || fromMatrix) url.searchParams.set("type", type || "__all__");
   else url.searchParams.delete("type");
-  if (project) url.searchParams.set("project", project);
+  if (project || fromMatrix) url.searchParams.set("project", project || "__all__");
   else url.searchParams.delete("project");
-  history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function syncKnowledgeMatrixSelection() {
@@ -165,15 +180,35 @@ function syncKnowledgeMatrixSelection() {
   });
 }
 
+function selectKnowledgeScope(type, project, searchId = "") {
+  // Matrix totals include historical entries. Only apply the requested scope.
+  Object.assign(filter, {
+    type: type || null, projects: project ? new Set([project]) : null,
+    status: "__all__", date: "all", importance: 0,
+  });
+  state.query = "";
+  state.activeSemanticSearchId = searchId;
+  state.knowledgeMap.open = false;
+  if (project) state.projectDisplays = { ...state.projectDisplays, [project]: "expanded" };
+  else {
+    state.projectDisplays = {};
+    state.projectDisplayDefault = "three";
+  }
+}
+
 function applyKnowledgeMatrixFilter(type, project) {
-  filter.type = String(type || "").trim() || null;
-  const selectedProject = String(project || "").trim();
-  filter.projects = selectedProject ? new Set([selectedProject]) : null;
-  if (state.raw) normalizeFilterStateForIndex();
+  const reload = clearKnowledgeSemanticScope() || state.raw?.semantic_search;
+  if (state.knowledgeMap.open) setKnowledgeView("board", { persist: false });
+  selectKnowledgeScope(type, project);
+  updateKnowledgeMatrixUrl(type, project, { fromMatrix: true });
+  el.q.value = "";
+  el.q.removeAttribute("title");
+  resolveExactKnowledgeQuery("");
+  syncKnowledgeFilterInputs();
   buildFilterOptions();
   renderAll();
   knowledgeBoardShell.syncFilterState();
-  updateKnowledgeMatrixUrl(filter.type || "", filter.projects ? [...filter.projects][0] || "" : "");
+  if (reload) loadIndex().catch(alertError);
 }
 
 // ── Date helpers ──────────────────────────────────────────────────────

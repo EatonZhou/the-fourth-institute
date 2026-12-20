@@ -52,7 +52,7 @@ def restore_guide():
     if not isinstance(resource_id, str) or (resource_id and not re.fullmatch(r"[a-z][a-z0-9_]*_[0-9a-f]{12}", resource_id)):
         raise ValueError("deployment.backup.restore_guide_resource_id must be a Resource ID")
     return {"resource_id": resource_id, "title": "Resource 系统恢复顺序",
-            "url": f"/resource/knowledge?item={resource_id}" if resource_id else ""}
+            "url": f"/r/{resource_id}" if resource_id else ""}
 
 
 def get_overview(actor: str) -> dict:

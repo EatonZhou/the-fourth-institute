@@ -58,7 +58,7 @@ function stopKnowledgeMapSimulation() {
   state.knowledgeMap.simulation = null;
 }
 
-function setKnowledgeView(view) {
+function setKnowledgeView(view, { persist = true } = {}) {
   const mapOpen = view === "map";
   state.knowledgeMap.open = mapOpen;
   if (!mapOpen) {
@@ -67,7 +67,7 @@ function setKnowledgeView(view) {
     knowledgeMapSearchPopover.close();
   }
   syncKnowledgeView();
-  saveKnowledgeUiState();
+  if (persist) saveKnowledgeUiState();
   if (mapOpen) {
     buildKnowledgeMapControls();
     renderKnowledgeMap({ force: true });

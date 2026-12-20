@@ -108,6 +108,30 @@
     return "";
   }
 
+  const structuredExtensions = {
+    ipynb: "notebook", diff: "patch", patch: "patch", jsonl: "jsonl", ndjson: "jsonl",
+    zip: "zip", jar: "zip", whl: "zip",
+  };
+
+  // The visual representation is independent of the source's text/edit contract.
+  function structuredFormat(document = {}) {
+    if (document.source === "display" || document.source === "remote_link_card"
+      || ["directory", "symlink", "remote-link"].includes(document.contentKind || document.kind)) return "";
+    const sheet = sheetFormat(document);
+    if (sheet) return sheet;
+    if (!document.binary && initialLine(document)) return "";
+    for (const name of [document.filename, document.name, document.path, document.rel_path, document.downloadName, document.title]) {
+      const ext = extension(name).slice(1);
+      if (Object.hasOwn(structuredExtensions, ext)) return structuredExtensions[ext];
+    }
+    const type = String(document.mediaType || document.mime_type || document.content_type || "").split(";", 1)[0].trim().toLowerCase();
+    if (type === "application/x-ipynb+json") return "notebook";
+    if (type === "text/x-diff" || type === "text/x-patch") return "patch";
+    if (type === "application/zip" || type === "application/x-zip-compressed") return "zip";
+    if (document.contentKind === "jsonl" || kindFromMediaType(type) === "jsonl") return "jsonl";
+    return "";
+  }
+
   function supportsOfficePreview(document = {}) {
     const mediaType = String(document.mediaType || document.mime_type || document.content_type || "").split(";", 1)[0].trim().toLowerCase();
     return ["application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -215,6 +239,7 @@
     kindFromPath,
     isTextDocument,
     sheetFormat,
+    structuredFormat,
     supportsOfficePreview,
     normalizeDocument,
     normalizeKind,

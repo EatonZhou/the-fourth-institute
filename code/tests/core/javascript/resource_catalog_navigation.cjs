@@ -16,9 +16,11 @@ const record = id => ({resource_id: id, resource_type: 'skill', title: id});
 async function check(name) {
   const withList = name.startsWith('list-');
   const queryActions = name.startsWith('query-actions-');
-  const category = name === "device-permissions" ? "device" : queryActions ? name.slice('query-actions-'.length) : 'skill';
+  const tool = name === 'tool-link' ? 'tool_333333333333' : '';
+  const category = tool ? 'tool' : name === "device-permissions" ? "device" : queryActions ? name.slice('query-actions-'.length) : 'skill';
+  const target = tool || (withList ? A : '');
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'management_portal/web/templates/resource_catalog.html'), 'utf8'),
-    {url: 'http://fixture/resource/' + category + (withList ? '?item=' + A : ''), runScripts: 'outside-only'});
+    {url: 'http://fixture/resource/' + category + (target ? '?item=' + target : ''), runScripts: 'outside-only'});
   const w = dom.window, pending = new Map(), opened = [], toasts = [];
   const queries = [];
   let initialLoad, clearFilter;
@@ -32,7 +34,14 @@ async function check(name) {
   w.PortalSite = {setTitle() {}};
   w.PortalFormControls = {bindFilterDropdown: () => ({open() {}, close() {}}),
     bindFilterSummary: ({onClear}) => { clearFilter = onClear; }};
+  const toolReads = [];
+  w.PortalCatalogTools = {mount: () => ({loadType: async () => {}, loading() {}})};
   w.PortalInstructionClient = {execute: (name, args) => {
+    if (tool && name === 'SearchResources') return Promise.resolve({items: [], total: 0});
+    if (tool && name === 'ReadResource') {
+      toolReads.push(args.address);
+      return Promise.resolve({text: JSON.stringify({resource_id: tool, resource_type: 'tool'})});
+    }
     assert.ok(['QueryResourceCatalog', 'GetCatalogRecord'].includes(name), name);
     if (queryActions && name === 'QueryResourceCatalog') {
       queries.push([args.resource_types[0], args.q, args.projects?.[0] || '']);
@@ -45,7 +54,7 @@ async function check(name) {
   w.PortalComponentRecovery = {create: options => ({
     guard: fn => fn(),
     run() {
-      if (withList) {
+      if (withList || tool) {
         initialLoad = options.onReady();
         initialLoad.catch(() => {});
       }
@@ -60,6 +69,7 @@ async function check(name) {
         current = {status: 'loading', resourceId: resource.resourceId};
         opened.push(resource.resourceId);
         options.onStateChange?.(current, 'loading');
+        if (tool) return options.load(resource);
       },
       close() {
         if (current.status !== 'empty') {
@@ -98,6 +108,13 @@ async function check(name) {
   };
   try {
     w.eval(fs.readFileSync(path.join(root, 'management_portal/static/resource_catalog.js'), 'utf8'));
+    if (tool) {
+      await initialLoad;
+      await tick();
+      assert.deepEqual(opened, [tool]);
+      assert.deepEqual(toolReads, [tool]);
+      return;
+    }
     if (category === 'device') {
       const id = "device_111111111111";
       const doc = w.document;

@@ -78,8 +78,8 @@ export default (() => {
 
     function openPreviewInNewTab() {
       const payload = activePreviewPayload();
-      const sheet = payload && window.PortalPreviewContract.sheetFormat(payload) ? payload : null;
-      if (previewUsesTextLayout(payload) || sheet) {
+      const structured = payload && window.PortalPreviewContract.structuredFormat(payload) ? payload : null;
+      if (previewUsesTextLayout(payload) || structured) {
         // Bind the popup to the file clicked, even if the active tab changes while reading.
         const source = previewState.agentPreviewSource;
         const snapshot = activePreviewSnapshot();
@@ -87,7 +87,7 @@ export default (() => {
           ? () => source.reload(payload) : null;
         return window.PortalPreviewRenderers.openRenderedDocument($id("previewBox"), {
           title: previewTitleForPayload(payload),
-          reload, sheet,
+          reload, structured,
           draft: snapshot.dirty ? { ...payload, content: snapshot.draft } : null,
         });
       }

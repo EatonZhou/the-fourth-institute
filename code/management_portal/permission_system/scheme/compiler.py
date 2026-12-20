@@ -528,9 +528,8 @@ def compile_scheme(source: Mapping[str, Any], *,
         errors.add("trees.A", "A 树只有分类节点；指令通过 instructions 挂到分类节点下")
     user_categories = _user_categories(trees_value["P"].get("nodes") or [], trees["P"], errors)
     if "mailbox_todo_actions" in source:
-        from ..resource_scopes import TODO_OPERATIONS
         policy = source["mailbox_todo_actions"]
-        if (not isinstance(policy, Mapping) or set(policy) != TODO_OPERATIONS or
+        if (not isinstance(policy, Mapping) or set(policy) != vocabulary.TODO_OPERATIONS or
                 any(not isinstance(a, str) or a not in trees["A"].nodes for a in policy.values())):
             errors.add("mailbox_todo_actions", "待办的六种资源操作都需要有效的 A 树分类")
     # Creation defaults never regenerate historical entries.

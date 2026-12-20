@@ -25,7 +25,18 @@ const items = Array.from({length: 13}, (_, i) => ({
       if (pathname === '/api/instructions/execute') {
         const {instruction, arguments: args} = route.request().postDataJSON();
         let result = {items: []};
-        if (instruction === 'GetKnowledgeIndex') result = {items, generated_at: 'fixed'};
+        if (instruction === 'ListCatalogSemanticSearches' && args.include_search_id) {
+          result = {searches: [{search_id: args.include_search_id, status: 'done', query: 'semantic', result_count: 1}]};
+        }
+        if (instruction === 'GetKnowledgeIndex') {
+          result = {items, allowed_types: ['decision', 'idea'], generated_at: 'fixed'};
+          if (args.semantic) result = {...result, items: items.slice(0, 1), semantic_search: {query: 'semantic'}};
+          if (new URL(route.request().frame().url()).searchParams.get('project') === 'Later') {
+            result = args.offset
+              ? {...result, items: [{...items[12], project: 'Later', status: 'obsolete'}]}
+              : {...result, items: items.slice(0, 12), page: {has_more: true, next_offset: 12, total: 13}};
+          }
+        }
         if (instruction === 'GetKnowledgeDetail') {
           const item = items.find(entry => entry.kb_id === args.kb_id);
           result = {...item, text: 'Fixture body ' + item.title};
@@ -65,6 +76,42 @@ const items = Array.from({length: 13}, (_, i) => ({
     assert.equal(after.query, before.query);
     assert.equal(after.y, before.y);
     assert.ok(Math.abs(after.targetY - before.targetY) <= 1);
+    // A project link must win over previous local and semantic searches, even
+    // when the project only appears after the first page.
+    await page.evaluate(() => writeKnowledgeUiState({
+      query: 'HATG ISA', view: 'map', activeSemanticSearchId: 'search_777777777777',
+      filter: {type: 'idea', projects: ['Fixture'], status: 'done', date: '2d', importance: 5},
+      projectDisplays: {Later: 'collapsed'},
+    }));
+    await page.goto('http://knowledge.test/resource/knowledge?type=decision&project=Later');
+    await page.getByText('Unrelated', {exact: true}).first().waitFor();
+    assert.deepEqual(await page.locator('.cardTitle').allTextContents(), ['Unrelated']);
+    assert.equal(await page.locator('#q').inputValue(), '');
+    assert.equal(await page.evaluate(() => readKnowledgeUiState().query), 'HATG ISA');
+    await page.goto('http://knowledge.test/resource/knowledge?type=decision&project=Missing');
+    await page.locator('#empty').waitFor();
+    assert.equal(await page.locator('.cardTitle').count(), 0);
+    await page.locator('#q').fill('no matches');
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:knowledge-filter-request', {
+      cancelable: true, detail: {type: 'decision', project: 'Fixture'},
+    })));
+    await page.locator('.cardTitle').first().waitFor();
+    assert.equal(await page.locator('#q').inputValue(), '');
+    assert.equal(new URL(page.url()).searchParams.get('project'), 'Fixture');
+    const searchUrl = 'http://knowledge.test/resource/knowledge?semantic=search_888888888888';
+    await page.goto(searchUrl);
+    await page.locator('.cardTitle').first().waitFor();
+    assert.deepEqual(await page.locator('.cardTitle').allTextContents(), [items[0].title]);
+    await page.locator('#q').fill('Unrelated');
+    await page.getByText('Unrelated', {exact: true}).first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('semantic'), false);
+    await page.goto(searchUrl);
+    await page.locator('.cardTitle').first().waitFor();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('portal:knowledge-filter-request', {
+      cancelable: true, detail: {type: 'decision', project: 'Fixture'},
+    })));
+    await page.getByText('Unrelated', {exact: true}).first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('semantic'), false);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify(before));
   } finally {

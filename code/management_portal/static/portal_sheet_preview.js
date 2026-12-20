@@ -8,8 +8,8 @@
   const columnName = index => index < 26 ? String.fromCharCode(65 + index)
     : columnName(Math.floor(index / 26) - 1) + columnName(index % 26);
 
-  function draw(root, data, selectSheet) {
-    const { rows, cols, sheets, index, limited } = data;
+  function draw(root, data, selectSheet, source) {
+    const { rows, cols, sheets = [], index, limited, columns, lineNumbers } = data;
     const doc = root.ownerDocument;
     const node = (tag, cls, text) => {
       const element = doc.createElement(tag);
@@ -28,17 +28,21 @@
     dimensions.title = t("行数 × 列数");
     const search = node("input", "sheetSearch");
     search.type = "search";
-    search.placeholder = t("筛选当前表");
+    search.placeholder = t(data.archive ? "筛选文件路径" : "筛选当前表");
     search.setAttribute("aria-label", search.placeholder);
     const header = node("input");
     header.type = "checkbox";
-    header.checked = rows.length > 1 && (!sheets.length || rows[0].filter(Boolean).length > 1);
+    header.checked = !columns && rows.length > 1 && (!sheets.length || rows[0].filter(Boolean).length > 1);
     const label = node("label");
     label.append(header, t("首行作表头"));
-    bar.append(dimensions, label, search);
+    if (data.archive) bar.append(node("strong", "", t("压缩包目录")));
+    bar.append(dimensions);
+    if (!columns) bar.append(label);
+    bar.append(search);
     const viewport = node("div", "sheetGrid");
     viewport.tabIndex = 0;
     const table = node("table");
+    table.setAttribute("aria-label", data.archive ? t("压缩包目录") : t("数据表格"));
     viewport.append(table);
     const foot = node("div", "sheetFoot");
     const tabs = node("div", "sheetTabs");
@@ -58,6 +62,20 @@
     const value = node("div", "sheetValue");
     value.hidden = true;
     root.replaceChildren(bar, viewport, value, foot);
+    if (data.raw != null) {
+      const raw = node("div", "sheetSource");
+      raw.hidden = true;
+      const toggle = button(t("查看原文"), () => {
+        raw.hidden = !raw.hidden;
+        viewport.hidden = foot.hidden = search.hidden = !raw.hidden;
+        value.hidden = true;
+        table.querySelector(".isSelected")?.classList.remove("isSelected");
+        toggle.textContent = t(raw.hidden ? "查看原文" : "查看表格");
+        if (!raw.hidden && !raw.firstChild) source(raw, data.raw);
+      });
+      root.append(raw);
+      bar.append(toggle);
+    }
     if (limited) bar.after(node("div", "sheetLimit", t("仅显示部分数据，下载原文件可查看完整表格。")));
     if (!rows.length) {
       viewport.append(node("p", "sheetNotice", t("空表格")));
@@ -71,14 +89,14 @@
     const pageSize = Math.min(100, Math.floor(6000 / cols));
     let order, page = 0, sort = -1, direction = 1;
     const widths = Array.from({ length: cols }, (_, c) => {
-      let width = 0;
+      let width = columns ? columns[c].replace(/[^\x00-\xff]/g, "aa").length + 4 : 0;
       for (let i = 0; i < Math.min(rows.length, 120); i++) {
         const sample = (rows[i][c] || "").slice(0, 48);
         width = Math.max(width, sample.replace(/[^\x00-\xff]/g, "aa").length);
       }
       return Math.max(68, Math.min(300, 18 + width * 6.5));
     });
-    const gutter = rows.length > 9999 ? 62 : 48;
+    const gutter = (lineNumbers?.at(-1) ?? rows.length) > 9999 ? 62 : 48;
     table.style.minWidth = (widths.reduce((sum, width) => sum + width, gutter)) + "px";
     function paint() {
       const start = page * pageSize;
@@ -93,7 +111,7 @@
       corner.style.width = gutter + "px";
       head.append(corner);
       for (let c = 0; c < cols; c++) {
-        const text = header.checked ? rows[0][c] : columnName(c);
+        const text = columns ? columns[c] || columnName(c) : header.checked ? rows[0][c] : columnName(c);
         const th = node("th");
         th.scope = "col";
         th.style.width = widths[c] + "px";
@@ -113,7 +131,7 @@
       const body = table.createTBody();
       for (const r of order.slice(start, end)) {
         const tr = body.insertRow();
-        const id = node("th", "", r + 1);
+        const id = node("th", "", lineNumbers?.[r] ?? r + 1);
         id.scope = "row";
         tr.append(id);
         for (let c = 0; c < cols; c++) {
@@ -134,7 +152,7 @@
       const query = search.value.trim().toLowerCase();
       order = [];
       for (let r = Number(header.checked); r < rows.length; r++) {
-        if (!query || rows[r].some(v => v.toLowerCase().includes(query))) order.push(r);
+        if (!query || (data.archive ? rows[r][0].toLowerCase().includes(query) : rows[r].some(v => v.toLowerCase().includes(query)))) order.push(r);
       }
       if (sort >= 0) order.sort((a, b) => {
         const x = rows[a][sort] || "", y = rows[b][sort] || "";
@@ -159,32 +177,5 @@
     update();
   }
 
-  function mount(root, { format, content, url, truncated, signal }) {
-    const worker = new Worker("/static/portal_sheet_worker.js");
-    let timer;
-    const stop = () => { clearTimeout(timer); worker.terminate(); };
-    signal.addEventListener("abort", stop, {once:true});
-    const fail = key => {
-      stop();
-      if (!signal.aborted) root.textContent = t(key === "size"
-        ? "表格超过预览大小限制，请下载原文件。"
-        : "无法读取表格，请下载原文件查看。");
-    };
-    function request(params) {
-      root.textContent = t("正在加载文档预览…");
-      timer = setTimeout(fail, 20000);
-      worker.postMessage(params);
-    }
-    worker.onerror = () => fail();
-    worker.onmessage = ({data}) => {
-      clearTimeout(timer);
-      if (signal.aborted) return;
-      if (data.error) return fail(data.error);
-      if (truncated) data.limited = true;
-      draw(root, data, index => request({index}));
-      if (data.sheets.length < 2) stop();
-    };
-    request({ format, content, url });
-  }
-  window.PortalSheetPreview = {mount};
+  window.PortalSheetPreview = { draw };
 })();

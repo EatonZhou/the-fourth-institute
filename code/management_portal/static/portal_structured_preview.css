@@ -1,0 +1,102 @@
+.previewBox.structuredPreview {
+  --doc-panel: var(--panel, #fff);
+  --doc-line: var(--border, #d6deea);
+  --doc-accent: var(--accent, #3659be);
+  --doc-code: color-mix(in srgb, var(--doc-accent) 4%, var(--doc-panel));
+  --doc-mono: var(--mono, ui-monospace, monospace);
+  --doc-add: #187147;
+  --doc-delete: #b22f43;
+  color: var(--text, inherit);
+  background: var(--doc-panel);
+  white-space: normal;
+  padding: 0;
+  font: 13px/1.55 system-ui, sans-serif;
+  isolation: isolate;
+}
+:is([data-theme=dark], [data-portal-theme=dark]) .structuredPreview {
+  --doc-add: #68d9a0;
+  --doc-delete: #ff95a3;
+}
+.portalPreviewLargeView .structuredPreview { height: calc(100dvh - 112px); }
+.structuredBar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--doc-line);
+  background: var(--doc-panel);
+  font-variant-numeric: tabular-nums;
+}
+.structuredBar strong { max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.structuredBar :is(button, select) {
+  margin-left: auto;
+  border: 1px solid var(--doc-line);
+  background: var(--doc-panel);
+  font: inherit;
+  color: inherit;
+  border-radius: 6px;
+  padding: 4px 9px;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 58%;
+  text-overflow: ellipsis;
+}
+.structuredBar :is(button, select):hover { color: var(--doc-accent); border-color: currentColor; }
+.structuredNotice { margin: 8px 16px; color: var(--muted); }
+.notebookCells { max-width: 1050px; padding: 16px clamp(10px, 2vw, 28px); margin: auto; }
+.notebookCell + .notebookCell { margin-top: 18px; }
+.notebookCell article { font: 15px/1.65 system-ui, sans-serif; }
+.notebookCell article > :first-child { margin-top: 0; }
+.notebookCell article > :last-child { margin-bottom: 0; }
+.notebookInput {
+  display: flex;
+  align-items: baseline;
+  border: 1px solid var(--doc-line);
+  border-radius: 7px;
+  background: var(--doc-code);
+}
+.notebookPrompt { padding: 0 8px; font: 12px var(--doc-mono); color: var(--doc-accent); user-select: none; white-space: nowrap; }
+.notebookCell :is(.notebookInput, .notebookOutput) > pre, .notebookCell > pre {
+  overflow: auto;
+  margin: 0;
+  padding: 9px 10px;
+  color: inherit;
+  font: 13px/1.55 var(--doc-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.notebookInput > pre { flex: 1; min-width: 0; border-left: 1px solid var(--doc-line); }
+.hideNotebookCode .notebookInput, .hideNotebookCode .notebookCell:has(> .notebookInput:only-child) { display: none; }
+.notebookOutput { margin: 6px 0 0 6px; padding-left: 8px; border-left: 2px solid var(--doc-line); }
+.notebookOutput.isError { color: var(--doc-delete); border-color: currentColor; }
+.notebookOutput img { display: block; max-width: 100%; height: auto; }
+.notebookSkipped { color: var(--muted); }
+.patchPlus { color: var(--doc-add); }
+.patchMinus { color: var(--doc-delete); }
+.patchFile { border-bottom: 1px solid var(--doc-line); }
+.patchFile > summary { padding: 9px 14px; cursor: pointer; font-weight: 600; background: var(--doc-code); }
+.patchFile > summary small { margin-inline-start: 14px; white-space: nowrap; font-size: 12px; }
+.patchFile > summary small span + span { margin-inline-start: 8px; }
+.patchLines { padding-bottom: 6px; overflow: auto; }
+.patchLine { display: grid; grid-template-columns: 5ch 5ch minmax(0,1fr); font: 12px/1.8 var(--doc-mono); }
+.patchLine > span { text-align: right; color: var(--muted, #64748b); user-select: none; padding-right: 6px; }
+.patchLine > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: inherit;
+  tab-size: 4;
+  padding: 0 8px;
+  border-left: 1px solid var(--doc-line);
+  background: transparent;
+}
+.noWrap .patchLine { min-width: max-content; }
+.noWrap .patchLine > code { white-space: pre; }
+.patchLine.meta { color: var(--muted, #64748b); }
+.patchLine.hunk { background: color-mix(in srgb, var(--doc-accent) 10%, var(--doc-panel)); color: var(--doc-accent); }
+.patchLine.added { background: color-mix(in srgb, var(--doc-add) 12%, var(--doc-panel)); box-shadow: inset 3px 0 var(--doc-add); }
+.patchLine.removed { background: color-mix(in srgb, var(--doc-delete) 12%, var(--doc-panel)); box-shadow: inset 3px 0 var(--doc-delete); }

@@ -5,9 +5,9 @@ const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_ROWS = 20000, MAX_COLS = 256, MAX_CELLS = 400000, MAX_CHARS = 8000000;
 let book, sheets;
 
-async function readBytes(url) {
+async function readBytes(url, range) {
   if (!url || new URL(url, self.location.href).origin !== self.location.origin) throw Error("read");
-  const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+  const response = await fetch(url, { credentials: "same-origin", cache: "no-store", redirect: "error", headers: range ? { Range: range } : {} });
   if (!response.ok) throw Error("read");
   if (Number(response.headers.get("content-length")) > MAX_BYTES) throw Error("size");
   const reader = response.body.getReader();
@@ -104,10 +104,24 @@ function worksheet(index) {
 self.onmessage = async ({data}) => {
   const { format, content, url, index = 0 } = data;
   try {
-    if (format === "csv" || format === "tsv") {
+    if (format === "zip" || format === "jsonl") importScripts("/static/portal_record_worker.js");
+    if (format === "zip") {
+      self.postMessage(await archive(url));
+      return;
+    }
+    if (["csv", "tsv", "jsonl", "patch", "notebook"].includes(format)) {
       const text = content ?? decode(await readBytes(url));
       if (text.includes("\0")) throw Error("invalid");
-      self.postMessage({ ...delimited(text, format), sheets: [], index });
+      if (format === "notebook") {
+        const notebook = JSON.parse(text.replace(/^\uFEFF/, ""));
+        if (!Array.isArray(notebook?.cells)) throw Error("invalid");
+        self.postMessage({cells: notebook.cells.slice(0, 1000), limited: notebook.cells.length > 1000,
+          language: String(notebook.metadata?.language_info?.name || notebook.metadata?.kernelspec?.display_name || "")});
+      } else if (format === "patch") {
+        self.postMessage({patch: text.slice(0, MAX_CHARS), limited: text.length > MAX_CHARS});
+      } else if (format === "jsonl") {
+        self.postMessage(records(text));
+      } else self.postMessage({ ...delimited(text, format), sheets: [], index });
       return;
     }
     if (format) {

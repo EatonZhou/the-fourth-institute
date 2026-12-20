@@ -235,8 +235,7 @@ knowledgeBoardShell.bindSearch({
   onChange: value => {
     state.query = value;
     el.q.title = value ? window.PortalI18n.text`当前本地筛选：${value}` : window.PortalI18n.t("本地筛选标题、预览或 Knowledge ID");
-    state.activeSemanticSearchId = "";
-    state.semanticSearch?.clearActive?.({ notify: false });
+    if (clearKnowledgeSemanticScope()) loadIndex().catch(alertError);
     writeKnowledgeUiStateSoon({
       query: state.query,
       view: activeKnowledgeView(),
@@ -504,15 +503,9 @@ async function init() {
     return;
   }
   const requestedSearchId = requestedSemanticSearchId();
-  if (requestedSearchId) {
-    state.activeSemanticSearchId = requestedSearchId;
-    state.query = "";
-    state.knowledgeMap.open = false;
-  }
   const requestedFilter = requestedKnowledgeMatrixFilter();
-  if (requestedFilter.hasType) filter.type = requestedFilter.type || null;
-  if (requestedFilter.hasProject) {
-    filter.projects = requestedFilter.project ? new Set([requestedFilter.project]) : null;
+  if (requestedFilter.hasType || requestedFilter.hasProject || requestedSearchId) {
+    selectKnowledgeScope(requestedFilter.type, requestedFilter.project, requestedSearchId);
   }
   el.q.value = state.query || "";
   syncKnowledgeView();

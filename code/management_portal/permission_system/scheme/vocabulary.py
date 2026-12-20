@@ -14,6 +14,16 @@ from management_common.resource.identity import get_resource_type_registry
 
 from ..categories import CATEGORIES as USER_CATEGORIES
 
+# Both scheme validation and request resolution use these Todo operations.
+# Registration and search select the type directly, without an existing item.
+TODO_RESOURCE_ARGUMENTS = {
+    "ResolveResource": "address",
+    "ReadResource": "address",
+    "UpdateResource": "resource_id",
+    "UnregisterResource": "resource_id",
+}
+TODO_OPERATIONS = frozenset(TODO_RESOURCE_ARGUMENTS) | {"RegisterResource", "SearchResources"}
+
 # Types addressed by their own names rather than ``<type>_<hex>``.
 NAMED_TYPES = ("user", "project")
 # One node per User under "个人", holding that User's personal resources.

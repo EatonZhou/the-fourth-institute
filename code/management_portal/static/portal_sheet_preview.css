@@ -93,3 +93,9 @@
 .sheetValue b { color: var(--sheet-accent); padding-right: 8px; }
 .sheetValue span { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .sheetNotice, .sheetLimit { margin: 0; padding: 8px 12px; color: var(--muted); }
+
+.portalFileDocument > .sheetPreview { height: 100%; }
+.sheetPreview > .sheetSource { flex: 1; min-height: 0; overflow: auto; }
+.sheetBar > button { color: var(--sheet-accent); background: var(--sheet-head); }
+.sheetBar > button, .sheetBar > label { white-space: nowrap; }
+.sheetBar > .sheetSearch[hidden] + button { margin-inline-start: auto; }

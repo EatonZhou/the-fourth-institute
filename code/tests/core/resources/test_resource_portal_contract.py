@@ -76,8 +76,9 @@ def test_redirect_validation_rejects_external_or_recursive_destinations(subtests
 
 
 def test_service_resolution_and_reference_share_the_contextual_destination(subtests, isolated_portal_case):
-    """ResourceService 的解析与引用对评审和检索给出相同的上下文地址"""
+    """ResourceService 的解析与引用对工具、评审和检索给出相同的详情地址"""
     for kind, metadata, expected in [
+    ("tool", {}, "/resource/tool?item=tool_0123456789ab"),
     ("review", {"paper_id": "paper_aaaaaaaaaaaa"}, "/paper?paper=paper_aaaaaaaaaaaa"),
     ("search", {"surface": "knowledge", "resource_scope": "repo"}, "/resource/repo?semantic=search_0123456789ab"),
 ]:

@@ -12,14 +12,13 @@ from management_common.principal.principal_core import actor_principal, validate
 from .runtime_ports import resource_facts
 from .requests import Request, RecordNotFound
 from .scheme.compiler import Slot
+from .scheme.vocabulary import TODO_RESOURCE_ARGUMENTS
 
 _ID = re.compile(r"mailbox_todo_[0-9a-f]{12}\Z")
-_RESOURCE_ARGUMENT = {"ResolveResource": "address", "ReadResource": "address",
-                      "UpdateResource": "resource_id", "UnregisterResource": "resource_id"}
 
 
 def resource_id(instruction, arguments):
-    value = arguments.get(_RESOURCE_ARGUMENT.get(instruction, ""))
+    value = arguments.get(TODO_RESOURCE_ARGUMENTS.get(instruction, ""))
     if not isinstance(value, str):
         return ""
     root = value.split("/", 1)[0]
@@ -38,9 +37,6 @@ def targets(instruction, argument_sets):
     if not identifiers:
         return {}
     return resource_facts().todo_owners(identifiers)
-
-
-TODO_OPERATIONS = frozenset(_RESOURCE_ARGUMENT) | {"RegisterResource", "SearchResources"}
 
 
 @lru_cache(maxsize=1)

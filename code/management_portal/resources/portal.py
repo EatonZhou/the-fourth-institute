@@ -17,7 +17,7 @@ KNOWLEDGE_ENTRY_TYPES = frozenset(
 # Project opens there instead of in the knowledge filtered by it.
 RESOURCE_PORTAL_ROUTES = {
     **{kind: ("/resource/knowledge", "item") for kind in KNOWLEDGE_ENTRY_TYPES},
-    **{kind: (f"/resource/{kind}", "item") for kind in ("skill", "repo", "article", "experiment", "device")},
+    **{kind: (f"/resource/{kind}", "item") for kind in ("skill", "repo", "article", "experiment", "device", "tool")},
     "paper": ("/paper", "paper"),
     "test": ("/wall", "case"),
     "resident": ("/lineage", "resident"),
