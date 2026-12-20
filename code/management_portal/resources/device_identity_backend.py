@@ -7,7 +7,6 @@ from management_common.portal.paths import path as portal_path
 from management_common.site.config import read_site_config
 from management_common.clock import utc_now_iso
 from management_common.text_values import stripped_text
-from management_common.principal.principal_core import actor_principal, validate_user_id
 
 import copy
 import json
@@ -52,8 +51,6 @@ _RECORD_FIELDS = frozenset(
         "location",
         "network",
         "access_methods",
-        "use_scope",
-        "scope_owner",
         "monitor",
         "parent_device_id",
         "gpu_index",
@@ -152,114 +149,9 @@ def read_device_ssh_password(
         return ""
 
 
-def _scope_fields(scope, owner="", *, check_members=False):
-    """Missing scope means legacy sharing. Only the server supplies the owner."""
-    if not isinstance(scope, dict) or set(scope) - {"mode", "principals"}:
-        raise ValueError("设备使用范围格式无效")
-    mode = scope.get("mode")
-    members = scope.get("principals", [])
-    if mode not in ("all", "personal", "selected") or not isinstance(members, list):
-        raise ValueError("设备使用范围无效")
-    if (mode == "selected") != bool(members):
-        raise ValueError("仅指定对象模式需要填写至少一个用户名或 Resident ID")
-    if mode == "all":
-        return {"use_scope": {"mode": "all"}, "scope_owner": ""}
-    if not owner:
-        raise ValueError("设置受限范围需要已认证的用户身份")
-    ids = set()
-    for member in members:
-        if not isinstance(member, str):
-            raise ValueError("授权对象应为用户名或 Resident ID")
-        principal = actor_principal(member.strip())
-        if principal.kind not in ("user", "resident"):
-            raise ValueError("授权对象应为用户名或 Resident ID")
-        if check_members:
-            from management_portal.permission_system import categories, runtime_ports
-            if principal.kind == "user":
-                exists = categories.accounts().is_configured(principal.id)
-            else:
-                try:
-                    exists = bool(runtime_ports.resource_facts().descriptors().get(principal.id))
-                except KeyError:
-                    exists = False
-            if not exists:
-                raise ValueError(f"授权对象不存在：{principal.id}")
-        ids.add(principal.id)
-    return {"use_scope": {"mode": mode, "principals": sorted(ids)}, "scope_owner": validate_user_id(owner)}
-
-
-def _scope_user(actor):
-    from management_portal import permission_system
-    from management_portal.permission_system.personal_ama import owner_of
-
-    if not actor:
-        return ""
-    principal = actor_principal(actor)
-    if principal.kind == "user":
-        return principal.id
-    if principal.kind == "resident":
-        owner = owner_of(actor)
-        if owner and permission_system.on_behalf_of(actor) == owner:
-            return owner
-    return ""
-
-
-def _scope_permits(actor, record):
-    from management_portal import permission_system
-    from management_portal.permission_system.personal_ama import owner_of
-
-    scope = record.get("use_scope", {"mode": "all"})
-    if scope == {"mode": "all"}:
-        return True
-    owner = record.get("scope_owner")
-    if not actor or not owner or scope.get("mode") not in ("personal", "selected"):
-        return False
-    selected = scope.get("principals", []) if scope["mode"] == "selected" else []
-    principal = actor_principal(actor)
-    if principal.kind == "user":
-        return actor == owner or actor in selected
-    if principal.kind != "resident" or (actor not in selected and owner_of(actor) != owner):
-        return False
-    # A shared or delegated task must not borrow a personal Resident's identity.
-    initiator = permission_system.on_behalf_of(actor)
-    return bool(initiator and (initiator == owner or initiator in selected))
-
-
-def _scope_root(device_id, get):
-    record = get(device_id) or {}
-    parent = record.get("parent_device_id")
-    if parent:
-        record = get(parent)
-        if not record:
-            raise PermissionError("无法确认父设备使用范围")
-    return record
-
-
-def _can_manage_scope(actor, record):
-    from management_portal import permission_system
-
-    user = _scope_user(actor)
-    return bool(user and record.get("scope_owner") in (None, "", user)
-                and permission_system.allows_roles(actor, [("@admin", record["device_id"])]))
-
-
-def _in_scope(actor, record):
-    return _scope_permits(actor, record) and (
-        not record.get("scope_owner") or allows_device_ssh(actor, record["device_id"]))
-
-
-def require_device_scope(actor: str, device_id: str, *, manage=False) -> None:
-    """Device use is bounded by the owner's scope in addition to the ISA/terminal checks."""
-    record = _scope_root(device_id, device_store.get)
-    if record.get("use_scope", {"mode": "all"}) == {"mode": "all"}:
-        return
-    allowed = _can_manage_scope(actor, record) if manage else _in_scope(actor, record)
-    if not allowed:
-        raise PermissionError("当前身份或任务发起者不在设备使用范围内")
-
-
 def _normalize_record(raw: dict[str, Any], document_id: str) -> dict[str, Any]:
-    unknown = sorted(set(raw) - _RECORD_FIELDS)
+    # Old device documents may contain retired ACL fields. Never expose or evaluate them.
+    unknown = sorted(set(raw) - _RECORD_FIELDS - {"use_scope", "scope_owner"})
     if unknown:
         raise ValueError(
             f"device registry {document_id} contains unsupported fields: "
@@ -392,11 +284,7 @@ def _normalize_record(raw: dict[str, Any], document_id: str) -> dict[str, Any]:
         if monitor["kind"] or expected_gpu_count:
             raise ValueError(f"GPU {device_id} cannot define a server monitor")
 
-    scope = _scope_fields(raw.get("use_scope", {"mode": "all"}), raw.get("scope_owner", ""))
-    if parent_device_id and scope["scope_owner"]:
-        raise ValueError("请在父设备设置使用范围")
     return {
-        **scope,
         "schema": REGISTRY_SCHEMA,
         "device_id": device_id,
         "name": name,
@@ -532,15 +420,12 @@ def register_device(
         raise ValueError("Register GPUs together with their gpu_server inventory")
     allowed_fields = {
         "name", "description", "device_kind", "lifecycle", "hostname",
-        "location", "primary_ip", "access_methods", "model", "use_scope",
+        "location", "primary_ip", "access_methods", "model",
     }
     if device_kind == "gpu_server":
         allowed_fields |= {"monitor", "gpus"}
     if set(payload) - allowed_fields:
         raise ValueError("device registration payload does not match current contract")
-    scope = payload.get("use_scope", {"mode": "all"})
-    user = _scope_user(actor) if scope != {"mode": "all"} else ""
-    fields = _scope_fields(scope, user, check_members=True)
     gpus = payload.get("gpus", [])
     if device_kind == "gpu_server" and (not isinstance(gpus, list) or not gpus):
         raise ValueError("GPU server registration requires a nonempty gpus inventory")
@@ -553,7 +438,6 @@ def register_device(
         device_id = _RESOURCE_SERVICE.new_id("device", existing_ids)
         now = utc_now_iso()
         record = {
-            **fields,
             "schema": REGISTRY_SCHEMA,
             "device_id": device_id,
             "name": name,
@@ -630,24 +514,18 @@ def unregister_device(
 def update_device(device_id: str, changes: dict[str, Any], *, actor: str = "") -> dict[str, Any]:
     """Change a device's name or SSH registration without changing its identity."""
     _RESOURCE_SERVICE.validate_id(device_id, 'device')
-    if not isinstance(changes, dict) or not changes or set(changes) - {'name', 'access_methods', 'use_scope'}:
-        raise ValueError('Device update requires name, access_methods or use_scope')
+    if not isinstance(changes, dict) or not changes or set(changes) - {'name', 'access_methods'}:
+        raise ValueError('Device update requires name or access_methods')
     if 'name' in changes and (not isinstance(changes['name'], str) or not changes['name'].strip()):
         raise ValueError('Device name must be a nonempty string')
     with device_store.writer() as writer:
         documents = writer.documents()
         if device_id not in documents:
             raise KeyError(device_id)
-        root = _scope_root(device_id, documents.get)
-        if "use_scope" in changes or root.get("scope_owner"):
-            if not _can_manage_scope(actor, root):
-                raise PermissionError("只有设备使用范围的管理者可以修改此配置")
-        if "use_scope" in changes:
-            if root["device_id"] != device_id:
-                raise ValueError("请在父设备设置使用范围")
-            changes = {**changes, **_scope_fields(changes["use_scope"], _scope_user(actor), check_members=True)}
         record = {**documents[device_id], **copy.deepcopy(changes),
                   'updated_at': utc_now_iso()}
+        record.pop('use_scope', None)
+        record.pop('scope_owner', None)
         normalized = _normalize_record(record, device_id)
         if all(documents[device_id].get(k) == v for k, v in changes.items()):
             return {'id': device_id, **normalized}
@@ -1066,8 +944,8 @@ def resolve_device_address(
     try:
         # Resolve parent access against the inventory that selected the GPU.
         access_methods = {"ssh": _ssh_access_from_inventory(target_id, by_id)}
-        if actor and _managed_ssh_profile(target_id, access_methods["ssh"]):
-            access_methods["ssh"]["can_open_terminal"] = allows_device_ssh(actor, target_id)
+        if actor:
+            _managed_ssh_profile(target_id, access_methods["ssh"])
     except ValueError:
         access_methods = {}
     from management_portal.resources import google_cloud_devices
@@ -1076,16 +954,16 @@ def resolve_device_address(
         access_methods["ssh"] = {"transport": "colab", "session": session, "via_resource_id": target_id}
     resolved_device = copy.deepcopy(target)
     resolved_device.pop("access_methods", None)
-    scope_root = _scope_root(target_id, by_id.get)
-    manage_scope = bool(actor and not target.get("parent_device_id") and _can_manage_scope(actor, scope_root))
-    in_scope = _in_scope(actor, scope_root)
-    if not in_scope:
-        access_methods = {}
-    elif scope_root.get("scope_owner") and "ssh" in access_methods:
-        access_methods["ssh"]["can_manage_credential"] = _can_manage_scope(actor, scope_root)
-    effective_scope = scope_root.get("use_scope", {"mode": "all"})
-    resolved_device["use_scope"] = effective_scope if manage_scope else {"mode": effective_scope["mode"]}
-    resolved_device["scope_owner"] = scope_root.get("scope_owner", "")
+    if actor and "ssh" in access_methods:
+        from management_portal import permission_system
+
+        ssh = access_methods["ssh"]
+        ssh["can_open_terminal"] = allows_device_ssh(actor, target_id)
+        ssh["can_manage_credential"] = permission_system.allows(
+            actor, "UpdateDeviceSshCredential", {"resource_id": target_id})
+        ssh["can_delete_credential"] = permission_system.allows(
+            actor, "DeleteDeviceSshCredential", {"resource_id": target_id})
+        ssh["can_test"] = permission_system.allows(actor, "CheckDeviceSsh", {"resource_id": target_id})
     skills = read_site_config().get("deployment", {}).get("device_kind_skills", {})
     skill = skills.get(target["device_kind"]) if isinstance(skills, dict) else None
     if isinstance(skill, str) and skill.strip():
@@ -1098,8 +976,6 @@ def resolve_device_address(
         "target_kind": "device",
         "record": resolved_device,
         "device_id": target_id,
-        "can_manage_scope": manage_scope,
-        "in_use_scope": in_scope,
         "observation": observations.get(target_id, {}),
         "access_methods": access_methods,
         "portal_url": portal_url_for_address(target_id, "device"),

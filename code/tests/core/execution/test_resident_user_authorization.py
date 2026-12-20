@@ -623,17 +623,14 @@ def test_real_family_relay_resolves_original_sender_without_message_id(active, m
     execution_inputs.attach(active.agent, member_exec, [{"message_id": delivered_id, "role": "primary"}])
     active.repository.set_input_state(member_id, delivered_id, "running")
 
-    # A selected project Resident still needs a live, owner-initiated input.
+    # Verify the execution origin independently of any resource-specific policy.
     from management_common.execution.association import execution_scope
-    from management_portal.resources.device_identity_backend import _scope_permits
+    from management_portal.permission_system import on_behalf_of
 
-    scope = {"scope_owner": "lender", "use_scope": {"mode": "selected", "principals": [member_id]}}
     with execution_scope(member_exec):
-        assert _scope_permits(member_id, scope) is (sender_kind == "user")
-        assert not _scope_permits(member_id, {**scope, "scope_owner": "unrelated"})
-        assert not _scope_permits(member_id, {**scope, "use_scope": {"mode": "personal"}})
+        assert on_behalf_of(member_id) == ("lender" if sender_kind == "user" else "")
     with execution_scope("stale-execution"):
-        assert not _scope_permits(member_id, scope)
+        assert not on_behalf_of(member_id)
 
     inv = SimpleNamespace(
         caller=member_id,

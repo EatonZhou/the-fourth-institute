@@ -1368,63 +1368,8 @@
     };
   }
 
-  function deviceScopeFields(scope = {mode: "all"}) {
-    return window.PortalI18n.html`<div class="deviceScopeFields">
-      <label class="portalField"><span>使用范围</span>
-        <select name="scope_mode">
-          <option value="all" ${scope.mode === "all" ? "selected" : ""}>所有人（按站点权限）</option>
-          <option value="personal" ${scope.mode === "personal" ? "selected" : ""}>仅本人及个人 Agent</option>
-          <option value="selected" ${scope.mode === "selected" ? "selected" : ""}>本人、个人 Agent 及指定对象</option>
-        </select>
-      </label>
-      <label class="portalField" ${scope.mode === "selected" ? "" : "hidden"}>
-        <span>额外授权的用户名或 Resident ID</span>
-        <textarea name="scope_members" rows="2" ${scope.mode === "selected" ? "required" : ""}>${esc((scope.principals || []).join("\n"))}</textarea>
-        <small>每行一个，或用逗号分隔。授权用户不会自动授权其 Agent。</small>
-      </label>
-      <small>受限设备仅允许获准用户发起的任务。个人 Agent 按 Portal 登记的个人归属识别。设置对新连接生效。</small>
-    </div>`;
-  }
-
-  function syncDeviceScope(form) {
-    const members = form.elements.scope_members;
-    members.required = form.elements.scope_mode.value === "selected";
-    members.closest("label").hidden = !members.required;
-  }
-
-  function readDeviceScope(data) {
-    const mode = data.get("scope_mode");
-    if (mode !== "selected") return {mode};
-    const principals = [...new Set(String(data.get("scope_members") || "").split(/[\s,，]+/).filter(Boolean))];
-    if (!principals.length) throw new Error(window.PortalI18n.t("请填写用户名或 Resident ID。"));
-    return {mode, principals};
-  }
-
-  function renderDeviceScope(record, resolution) {
-    if (!resolution?.record?.use_scope) return "";
-    const {use_scope: scope, scope_owner: owner, parent_device_id: parent} = resolution.record;
-    const labels = {
-      all: window.PortalI18n.t("所有人（按站点权限）"),
-      personal: window.PortalI18n.t("仅本人及个人 Agent"),
-      selected: window.PortalI18n.t("本人、个人 Agent 及指定对象"),
-    };
-    return window.PortalI18n.html`<section class="deviceDetailPanel deviceDetailSsh">
-      <header><span>访问控制</span><h3>${esc(labels[scope.mode])}</h3></header>
-      ${owner ? window.PortalI18n.html`<div class="deviceScopeNote">归属用户　${esc(owner)}</div>` : ""}
-      ${parent ? window.PortalI18n.html`<div class="deviceScopeNote">使用范围由父设备管理。</div>` : ""}
-      ${resolution.can_manage_scope ? window.PortalI18n.html`<form class="deviceScopeForm" data-device-scope="${esc(record.resource_id)}">
-        ${deviceScopeFields(scope)}
-        <button class="portalButton" type="submit">保存使用范围</button>
-      </form>` : ""}
-    </section>`;
-  }
-
   function renderDeviceSshPanel(record, parent = null, resolution = null) {
-    if (resolution?.in_use_scope === false) {
-      return window.PortalI18n.html`<section class="deviceDetailPanel deviceDetailSsh">
-        <div class="deviceScopeNote">当前身份不在设备使用范围内。</div></section>`;
-    }
-    const colab = resolution?.access_methods?.ssh;
+    const access = resolution?.access_methods?.ssh;
     if (isGoogleDevice(record)) {
       return window.PortalI18n.html`<section class="deviceDetailPanel deviceDetailSsh">
         <header><span>云资源</span><h3>使用说明</h3></header>
@@ -1447,10 +1392,10 @@
             <span role="status" data-colab-result></span>
           </form>
         ` : ""}
-        ${colab?.transport === "colab" ? window.PortalI18n.html`
+        ${access?.transport === "colab" ? window.PortalI18n.html`
             <div class="deviceSshActions">
-              <button class="portalButton" type="button" data-device-ssh-test="${esc(record.resource_id)}">测试 SSH 连通性</button>
-              ${window.PortalIdentity?.peek()?.access?.allows?.CreateTerminal === true ? window.PortalI18n.html`<button class="portalButton is-primary" type="button" data-device-terminal-open="${esc(record.resource_id)}">打开 Terminal</button>` : ""}
+              ${access?.can_test ? window.PortalI18n.html`<button class="portalButton" type="button" data-device-ssh-test="${esc(record.resource_id)}">测试 SSH 连通性</button>` : ""}
+              ${access?.can_open_terminal ? window.PortalI18n.html`<button class="portalButton is-primary" type="button" data-device-terminal-open="${esc(record.resource_id)}">打开 Terminal</button>` : ""}
               <span class="deviceSshTestResult" role="status"></span>
             </div>` : ""}
       </section>`;
@@ -1470,19 +1415,19 @@
           <div><dt>SSH 密码</dt><dd data-device-ssh-password-status>${credentialSaved ? window.PortalI18n.t("已保存（仅 host 可读）") : window.PortalI18n.t("未保存")}</dd></div>
         </dl>
         <div class="deviceSshActions">
-          <button class="portalButton" type="button" data-device-ssh-test="${esc(record.resource_id)}">测试 SSH 连通性</button>
-          ${(resolution?.access_methods?.ssh?.can_open_terminal || window.PortalIdentity?.peek()?.access?.allows?.CreateTerminal === true) ? window.PortalI18n.html`<button class="portalButton is-primary" type="button" data-device-terminal-open="${esc(record.resource_id)}">打开 Terminal</button>` : ""}
+          ${access?.can_test ? window.PortalI18n.html`<button class="portalButton" type="button" data-device-ssh-test="${esc(record.resource_id)}">测试 SSH 连通性</button>` : ""}
+          ${access?.can_open_terminal ? window.PortalI18n.html`<button class="portalButton is-primary" type="button" data-device-terminal-open="${esc(record.resource_id)}">打开 Terminal</button>` : ""}
           <span class="deviceSshTestResult" role="status"></span>
         </div>
-        ${resolution?.access_methods?.ssh?.can_manage_credential === false ? "" : window.PortalI18n.html`<form class="deviceSshPasswordForm" data-device-ssh-password-form="${esc(record.resource_id)}">
+        ${!access?.can_manage_credential ? "" : window.PortalI18n.html`<form class="deviceSshPasswordForm" data-device-ssh-password-form="${esc(record.resource_id)}">
           <label>
             <span>${credentialSaved ? window.PortalI18n.t("更新 SSH 密码") : window.PortalI18n.t("保存 SSH 密码")}</span>
             <input name="password" type="password" required autocomplete="new-password" placeholder="密码只写入 Portal host 本地 secret 文件" />
           </label>
           <button class="portalButton" type="submit">${credentialSaved ? window.PortalI18n.t("更新密码") : window.PortalI18n.t("保存密码")}</button>
-          ${credentialSaved ? window.PortalI18n.html`<button class="portalButton is-danger" type="button" data-device-ssh-password-delete="${esc(record.resource_id)}">删除密码</button>` : ""}
+          ${credentialSaved && access?.can_delete_credential ? window.PortalI18n.html`<button class="portalButton is-danger" type="button" data-device-ssh-password-delete="${esc(record.resource_id)}">删除密码</button>` : ""}
           <span class="deviceSshPasswordMessage" role="status"></span>
-        </form>`}@@
+        </form>`}
       ` : window.PortalI18n.html`
         <div class="deviceSshEmpty">
           <p>该设备尚未配置 SSH 连接。</p>
@@ -1615,7 +1560,6 @@
       </section>
       <section data-portal-detail-panel="access" data-panel-type="terminal" data-panel-title="连接" data-panel-icon="terminal">
         <div class="deviceDetailWorkspace">
-          ${renderDeviceScope(detailRecord, resolution)}
           ${renderDeviceSshPanel(detailRecord, parent, resolution)}
         </div>
       </section>
@@ -1863,7 +1807,6 @@
   function openDeviceRegisterModal() {
     if (state.category !== "device") return;
     setFilterOpen(false);
-    syncDeviceScope(elements.deviceRegisterForm);
     deviceRegisterDialog.open();
   }
 
@@ -1900,7 +1843,6 @@
         primary_ip: String(data.get("primary_ip") || "").trim(),
         location: String(data.get("location") || "").trim(),
         access_methods: ssh.host ? { ssh } : {},
-        use_scope: readDeviceScope(data),
       });
       const deviceId = String(result.resource_id || "");
       let credentialError = null;
@@ -1990,24 +1932,6 @@
           resultNode.textContent = window.PortalI18n.text`测试失败 · ${error.message || error}`;
         }
       },
-    });
-  }
-
-  async function saveDeviceScope(form) {
-    const deviceId = form.dataset.deviceScope;
-    const scope = readDeviceScope(new FormData(form));
-    return runCatalogMutation({
-      key: `resource:${deviceId}:use-scope`,
-      button: form.querySelector('button[type="submit"]'),
-      busyLabel: "保存中…",
-      action: "保存使用范围",
-      retry: false,
-      run: () => resourceInstruction("UpdateResource", {resource_id: deviceId, changes: {use_scope: scope}}),
-      onSuccess: async () => {
-        if (state.selectedId === deviceId) await refreshSelectedDeviceDetail();
-        localDetailHost.markChanged({operation: "device.scope.save"});
-      },
-      successMessage: "设备使用范围已保存。",
     });
   }
 
@@ -2152,16 +2076,7 @@
       return;
     }
   });
-  elements.detailBody.addEventListener("change", event => {
-    if (event.target.name === "scope_mode") syncDeviceScope(event.target.form);
-  });
   elements.detailBody.addEventListener("submit", event => {
-    const scopeForm = event.target.closest("[data-device-scope]");
-    if (scopeForm) {
-      event.preventDefault();
-      saveDeviceScope(scopeForm).catch(error => showToast(error.message || error, "error"));
-      return;
-    }
     const colabForm = event.target.closest("[data-colab-session]");
     if (colabForm) {
       event.preventDefault();
@@ -2236,10 +2151,6 @@
   elements.deviceRegisterOpen.addEventListener("click", openDeviceRegisterModal);
   elements.deviceRegisterClose.addEventListener("click", closeDeviceRegisterModal);
   elements.deviceRegisterCancel.addEventListener("click", closeDeviceRegisterModal);
-  document.getElementById("deviceRegisterScope").innerHTML = deviceScopeFields();
-  elements.deviceRegisterForm.addEventListener("change", event => {
-    if (event.target.name === "scope_mode") syncDeviceScope(elements.deviceRegisterForm);
-  });
   elements.deviceRegisterForm.addEventListener("submit", registerDevice);
   elements.deviceTerminalClose.addEventListener("click", () => {
     closeDeviceTerminal().catch(error => showToast(error.message || error, "error"));

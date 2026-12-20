@@ -3829,7 +3829,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "使用设备绑定 SSH 身份执行远端命令（30秒），需要使用设备权限且符合设备使用范围。",
+        "description": "使用设备绑定 SSH 身份执行远端命令（30秒），由权限方案的“使用设备”权限判定。",
         "mutates": true,
         "streaming": false
       },
@@ -22393,7 +22393,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "使用设备绑定 SSH 身份执行远端命令（30秒），需要使用设备权限且符合设备使用范围。",
+        "description": "使用设备绑定 SSH 身份执行远端命令（30秒），由权限方案的“使用设备”权限判定。",
         "mutates": true,
         "streaming": false,
         "parameters": [

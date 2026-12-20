@@ -25,6 +25,7 @@ class TerminalSession:
     cwd: str
     argv: tuple[str, ...] = ()
     credential_resource_id: str = ""
+    device_id: str = ""
     cols: int = 100
     rows: int = 30
     output: str = ""
@@ -243,7 +244,8 @@ def _start_device_process(
     with _LOCK:
         _cleanup_locked()
         existing = _SESSIONS.get(str(session_id or ""))
-        if (existing and existing.actor == actor_id and existing.credential_resource_id == via_resource_id
+        if (existing and existing.actor == actor_id and existing.device_id == device_id
+                and existing.credential_resource_id == via_resource_id
                 and existing.process.poll() is None):
             return _public_state(existing)
     session = _spawn_process(
@@ -255,6 +257,7 @@ def _start_device_process(
         initial_password=password,
         credential_resource_id=via_resource_id,
     )
+    session.device_id = device_id
     with _LOCK:
         _SESSIONS[session.session_id] = session
         result = _public_state(session)
@@ -264,7 +267,7 @@ def _start_device_process(
 
 
 def require_open_terminal(actor: str, arguments: dict | None = None) -> None:
-    """Opening a shell is the CreateTerminal instruction; every route that starts one asks it first."""
+    """Local host shells require CreateTerminal."""
     from management_portal import permission_system
 
     if not permission_system.allows(actor, "CreateTerminal", arguments or {}):
@@ -280,20 +283,18 @@ def open_terminal(
     rows: object = None,
     cwd: object = None,
 ) -> dict:
-    """An SSH terminal on a managed device for an actor that may use it; otherwise a terminal for an actor that may run CreateTerminal."""
+    """Device shells follow the target's command permission. Host shells use CreateTerminal."""
     if device_id:
         from management_portal.resources import device_identity_backend as devices
 
-        devices.require_device_scope(actor, device_id)
+        if not devices.allows_device_ssh(actor, device_id):
+            raise PermissionError("无权使用此设备")
         profile = devices.managed_ssh_profile(device_id)
         if profile is not None:
-            if not devices.allows_device_ssh(actor, device_id):
-                require_open_terminal(actor, {"device_id": device_id})
             return _start_device_process(actor, device_id, device_id, session_id, cols, rows,
                                          devices.managed_ssh_command(profile))
-    require_open_terminal(actor, {"device_id": device_id} if device_id else {})
-    if device_id:
         return start_device_terminal(actor, device_id, session_id, cols, rows)
+    require_open_terminal(actor)
     return start_terminal(actor, session_id, cols, rows, cwd)
 
 
@@ -354,13 +355,22 @@ def control_terminal(
     actor_id = str(actor or "anonymous")
     action_id = str(action or "").strip().lower()
     if action_id == "restart":
-        # A new shell is a new terminal.
-        require_open_terminal(actor_id)
+        with _LOCK:
+            previous = _SESSIONS.get(str(session_id or ""))
+            if previous and previous.actor != actor_id:
+                raise KeyError("terminal session not found")
+        # Reauthorize the requested device (which may inherit a parent credential)
+        # and resolve its current SSH settings before replacing a live session.
+        result = open_terminal(actor_id, device_id=previous.device_id if previous else "",
+                               cols=cols, rows=rows, cwd=cwd or (previous.cwd if previous else None))
+        with _LOCK:
+            if previous and _SESSIONS.get(previous.session_id) is previous:
+                _SESSIONS.pop(previous.session_id)
+                _close_session(previous)
+        return result
     with _LOCK:
         session = _SESSIONS.get(str(session_id or ""))
         if not session or session.actor != actor_id:
-            if action_id == "restart":
-                return start_terminal(actor_id, cols=cols, rows=rows, cwd=cwd)
             raise KeyError("terminal session not found")
         if action_id == "resize":
             return resize_terminal(actor_id, session.session_id, cols, rows)
@@ -373,26 +383,4 @@ def control_terminal(
             _SESSIONS.pop(session.session_id, None)
             _close_session(session)
             return {"session_id": "", "alive": False, "output": ""}
-        if action_id == "restart":
-            _SESSIONS.pop(session.session_id, None)
-            _close_session(session)
-            password = ""
-            if session.credential_resource_id:
-                from management_portal.resources import device_identity_backend
-
-                device_identity_backend.require_device_scope(actor_id, session.credential_resource_id)
-                password = device_identity_backend.read_device_ssh_password(
-                    session.credential_resource_id
-                )
-            new_session = _spawn_process(
-                actor_id,
-                list(session.argv) or shell_command(),
-                cols,
-                rows,
-                cwd or session.cwd,
-                initial_password=password,
-                credential_resource_id=session.credential_resource_id,
-            )
-            _SESSIONS[new_session.session_id] = new_session
-            return _public_state(new_session)
     raise ValueError("unknown terminal action")

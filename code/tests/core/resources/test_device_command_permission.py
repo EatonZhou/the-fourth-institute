@@ -78,85 +78,82 @@ def test_ssh_host_is_judged_by_the_device_it_names(permissions, run, monkeypatch
     assert authorize_ssh_host('elsewhere', '', actor=ACTOR)['allowed']
 
 
-def test_personal_device_requires_both_owner_and_live_initiator(permissions, run, monkeypatch):
-    from management_portal.permission_system import personal_ama, runtime_ports
+@pytest.mark.parametrize("execution", ["", "mailbox", "autonomous"])
+def test_device_permission_independent_of_initiator(permissions, run, monkeypatch, execution):
     from management_common.execution.association import execution_scope
-    from management_portal.resources.providers import device
+    from management_portal.resources.providers.device import authorize_ssh_host
+
+    monkeypatch.setattr(permission_system, "on_behalf_of", lambda *_: pytest.fail("unexpected origin check"))
+    monkeypatch.setattr(backend, "devices_for_ssh_names", lambda *_: [DEVICE])
+    monkeypatch.setattr(backend, "test_ssh_connection", lambda *a, **kw: {"reachable": True})
+    service = ResourceService()
+    with execution_scope(execution):
+        assert authorize_ssh_host("lab", actor=ACTOR)["allowed"]
+        assert service.run_device_command(DEVICE, "true", actor=ACTOR)["exit_code"] == 0
+        assert service.check_device_ssh(DEVICE, actor=ACTOR)["ok"]
+        permissions.deny(ACTOR, DEVICE, "@use_device")
+        assert not authorize_ssh_host("lab", actor=ACTOR)["allowed"]
+        with pytest.raises(PermissionError):
+            service.run_device_command(DEVICE, "true", actor=ACTOR)
+    run.assert_called_once_with(DEVICE, "true")
+
+
+def test_legacy_device_metadata_cannot_restrict_or_grant_access(permissions, run, monkeypatch):
+    permissions.users("alice", category="portal_admin")
+    record = {"schema": backend.REGISTRY_SCHEMA, "device_id": DEVICE, "name": "lab",
+              "device_kind": "device", "scope_owner": "unrelated",
+              "use_scope": {"mode": "selected", "principals": ["somebody"]},
+              "access_methods": {"ssh": {"host": "lab"}}}
+    normalized = backend._normalize_record(record, DEVICE)
+    assert {"use_scope", "scope_owner"}.isdisjoint(normalized)
+    monkeypatch.setattr(backend, "load_device_records", lambda: [normalized])
+    result = backend.resolve_device_address(DEVICE, actor=ACTOR)
+    assert {"in_use_scope", "can_manage_scope"}.isdisjoint(result)
+    assert result["access_methods"]["ssh"]["can_open_terminal"]
+    assert not result["access_methods"]["ssh"]["can_manage_credential"]
+    assert backend.resolve_device_address(DEVICE, actor="alice")["access_methods"]["ssh"]["can_manage_credential"]
+    permissions.deny(ACTOR, DEVICE, "@use_device")
+    assert not backend.resolve_device_address(DEVICE, actor=ACTOR)["access_methods"]["ssh"]["can_open_terminal"]
+    with pytest.raises(ValueError):
+        backend.register_device({"name": "lab", "use_scope": {"mode": "personal"}})
+    with pytest.raises(ValueError):
+        backend.update_device(DEVICE, {"use_scope": {"mode": "all"}})
+
+
+def test_device_terminal_rechecks_requested_target_on_restart(permissions, run, monkeypatch):
     from management_portal.web import local_terminal_backend as terminal
 
-    permissions.users('alice', 'bob', category='portal_admin')
-    records = {DEVICE: {'device_id': DEVICE, 'scope_owner': 'alice', 'use_scope': {'mode': 'personal'},
-                        'access_methods': {'ssh': {'host': 'fst', 'port': 23173}}},
-               OTHER_DEVICE: {'device_id': OTHER_DEVICE, 'parent_device_id': DEVICE}}
-    monkeypatch.setattr(backend.device_store, 'get', records.get)
-    monkeypatch.setattr(backend, 'load_device_records', lambda: list(records.values()))
-    monkeypatch.setattr(backend, '_resolved_ssh_endpoint', lambda *a: ('127.0.0.1', 22))
-    monkeypatch.setattr(personal_ama, 'owner_of', lambda actor: 'alice' if actor == ACTOR else '')
-    monkeypatch.setattr(runtime_ports, 'society_facts', lambda: Mock(
-        execution_initiator=lambda actor, execution: {'own': 'alice', 'other': 'bob'}.get(execution, '')))
-    service = ResourceService()
-    second = 'device_cccccccccccc'
-    permissions.place(Fact('device', second))
-    records[second] = {'device_id': second, 'scope_owner': 'bob', 'use_scope': {'mode': 'personal'},
-                       'access_methods': {'ssh': {'host': 'lab-b', 'port': 23001}}}
-    for user in ['alice', 'bob']:
-        assert device.authorize_ssh_host('127.0.0.1', port=23001, actor=user)['allowed'] is (user == 'bob')
-        assert device.authorize_ssh_host('127.0.0.1', port=23173, actor=user)['allowed'] is (user == 'alice')
-    for execution in ('other', '', 'expired', 'own'):
-        with execution_scope(execution):
-            if execution == 'own':
-                assert service.run_device_command(DEVICE, 'true', actor=ACTOR)['exit_code'] == 0
-            else:
-                with pytest.raises(PermissionError):
-                    service.run_device_command(DEVICE, 'true', actor=ACTOR)
+    permissions.users("member")
+    monkeypatch.setattr(terminal, "_SESSIONS", {})
+    monkeypatch.setattr(backend, "managed_ssh_profile", lambda *_: None)
+    monkeypatch.setattr(backend, "effective_ssh_access", lambda *_: {"via_resource_id": OTHER_DEVICE, "host": "lab"})
+    monkeypatch.setattr(backend, "read_device_ssh_password", lambda *_: "")
+    monkeypatch.setattr(terminal, "_public_state", lambda session: {"session_id": session.session_id})
+    monkeypatch.setattr(terminal, "_cleanup_locked", lambda: None)
+    monkeypatch.setattr(terminal, "_close_session", lambda _: None)
+    spawn = Mock(side_effect=[Mock(session_id=s, actor="member", cwd="/") for s in ("first", "second")])
+    monkeypatch.setattr(terminal, "_spawn_process", spawn)
+    terminal.open_terminal("member", device_id=DEVICE)
+    assert terminal.control_terminal("member", "first", "restart")["session_id"] == "second"
+    permissions.deny("member", DEVICE, "@use_device")
     with pytest.raises(PermissionError):
-        terminal.open_terminal('bob', device_id=DEVICE)
+        terminal.control_terminal("member", "second", "restart")
     with pytest.raises(PermissionError):
-        service.check_device_ssh(OTHER_DEVICE, actor='bob')
-    with pytest.raises(PermissionError):
-        service.delete_device_ssh_credential(OTHER_DEVICE, actor='bob')
-    records[DEVICE]['use_scope'] = {'mode': 'selected', 'principals': ['bob']}
-    service.run_device_command(DEVICE, 'true', actor='bob')
-    monkeypatch.setattr(personal_ama, 'owner_of', lambda actor: '')
-    with execution_scope('own'):
-        assert not device.authorize_ssh_host('fst', actor=ACTOR)['allowed']
-        records[DEVICE]['use_scope']['principals'].append(ACTOR)
-        assert device.authorize_ssh_host('fst', actor=ACTOR)['allowed']
-    with execution_scope('expired'):
-        assert not device.authorize_ssh_host('fst', actor=ACTOR)['allowed']
-    permissions.deny('bob', DEVICE, '@use_device')
-    with pytest.raises(PermissionError):
-        service.run_device_command(DEVICE, 'true', actor='bob')
-    assert run.call_count == 2
+        terminal.open_terminal("member", device_id=DEVICE)
+    assert "second" in terminal._SESSIONS
+    assert spawn.call_count == 2
 
 
-def test_device_scope_write_and_change(permissions):
-    from management_portal.resources.providers.device import install_mutation_provider
+def test_ssh_matches_port_and_checks_all_matching_devices(permissions, run, monkeypatch):
+    from management_portal.resources.providers.device import authorize_ssh_host
 
-    permissions.users('alice', 'bob', category='portal_admin')
-    permissions.users('member')
-    service = ResourceService(index_provider=Mock())
-    install_mutation_provider(service)
-    registered = service.register('device', {'name': 'private', 'use_scope': {'mode': 'personal'}}, actor='alice')
-    rid = registered['resource_id']
-
-    def change(actor, scope):
-        return service.update(rid, {'use_scope': scope}, actor=actor)
-    assert backend.resolve_device_address(rid, actor='alice')['can_manage_scope']
-    assert not backend.resolve_device_address(rid, actor='bob')['in_use_scope']
-    for other in ('member', 'bob'):
-        with pytest.raises(PermissionError):
-            change(other, {'mode': 'all'})
-    with pytest.raises(ValueError):
-        change('alice', {'mode': 'selected', 'principals': []})
-    with pytest.raises(ValueError):
-        change('alice', {'mode': 'personal', 'owner': 'bob'})
-    with pytest.raises(ValueError):
-        change('alice', {'mode': 'selected', 'principals': ['not-a-real-user']})
-    assert change('alice', {'mode': 'selected', 'principals': ['member', 'member']})['scope_owner'] == 'alice'
-    assert backend.resolve_device_address(rid, actor='member')['in_use_scope']
-    assert not backend.resolve_device_address(rid, actor='member')['can_manage_scope']
-    change('alice', {'mode': 'all'})
-    assert backend.resolve_device_address(rid, actor='bob')['in_use_scope']
-    with pytest.raises(PermissionError):
-        change('member', {'mode': 'personal'})
+    monkeypatch.setattr(backend, "load_device_records", lambda: [
+        {"device_id": DEVICE, "access_methods": {"ssh": {"host": "gpu-a", "port": 23173}}},
+        {"device_id": OTHER_DEVICE, "access_methods": {"ssh": {"host": "gpu-b", "port": 23001}}},
+    ])
+    monkeypatch.setattr(backend, "_resolved_ssh_endpoint", lambda *_: ("127.0.0.1", 22))
+    permissions.deny(ACTOR, DEVICE, "@use_device")
+    assert authorize_ssh_host("127.0.0.1", actor=ACTOR, port=23001) == {
+        "allowed": True, "device_id": OTHER_DEVICE}
+    assert not authorize_ssh_host("127.0.0.1", actor=ACTOR, port=23173)["allowed"]
+    assert not authorize_ssh_host("127.0.0.1", actor=ACTOR)["allowed"]

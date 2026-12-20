@@ -863,35 +863,6 @@ body[data-resource-category="device"] #resourceDetailBody {
   grid-column: 1 / -1;
 }
 
-.deviceScopeForm, .deviceScopeFields {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.deviceScopeForm, .deviceScopeNote {
-  padding: 10px 12px;
-}
-
-.deviceScopeFields select, .deviceScopeFields textarea {
-  width: 100%;
-  min-width: 0;
-  padding: 8px;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: inherit;
-}
-
-.deviceScopeFields [hidden] { display: none; }
-.deviceScopeForm .portalButton { justify-self: start; }
-.deviceScopeFields small, .deviceScopeNote {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
 .deviceUsageGuide {
   min-width: 0;
   padding: 12px;

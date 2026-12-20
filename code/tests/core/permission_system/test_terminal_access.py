@@ -33,8 +33,8 @@ def shells(monkeypatch):
     return started
 
 
-def test_terminal_routes_answer_403_and_residents_never_open_one(permissions, shells, monkeypatch):  # noqa: F811
-    """权限系统开启时，Terminal 的 HTTP 入口对没有 CreateTerminal 的 User 返回 403；Resident 不能打开 Terminal"""
+def test_device_and_host_shells_follow_their_own_permissions(permissions, shells, monkeypatch):  # noqa: F811
+    """设备终端服从设备权限，主机终端独立授权，Resident 不能使用网页终端指令。"""
     from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
     from management_portal.web.http_terminal import TerminalHttp
 
@@ -48,6 +48,11 @@ def test_terminal_routes_answer_403_and_residents_never_open_one(permissions, sh
     monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _request: {'device_id': 'device_aaaaaaaaaaaa'})
     monkeypatch.setattr('management_portal.web.http_responses._serve_exception_json', lambda _request, exc: pytest.fail(f'unexpected {exc!r}'))
     device = TerminalHttp()
+    assert shells == []
+    assert device.start(session_request('bob'), None, "bob")[0] == 200
+    assert shells == [("device_aaaaaaaaaaaa", "bob")]
+    shells.clear()
+    permissions.deny("bob", "device_aaaaaaaaaaaa", "@use_device")
     assert device.start(session_request('bob'), None, "bob")[0] == 403
     assert shells == []
 
