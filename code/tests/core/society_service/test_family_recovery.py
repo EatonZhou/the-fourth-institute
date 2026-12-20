@@ -97,6 +97,7 @@ def _failed_relay(family, monkeypatch):
 
 @pytest.mark.parametrize("automatic", [False, True])
 def test_reassignment_prevents_requeue_of_failed_previous_holder(family, monkeypatch, automatic):
+    from management_portal.society_service.resident.mailbox import DisplacedInput
     """改派后，手动和后台恢复都不能把旧副本重新放回队列。"""
     from management_portal.society_service.resident import input_recovery
     from management_portal.society_service import outward_messages
@@ -112,14 +113,14 @@ def test_reassignment_prevents_requeue_of_failed_previous_holder(family, monkeyp
             interrupted.setattr(outward_messages, "deliver_to_resident", interrupt)
             failure = run("ReassignRequest", move, actor="sample_admin")
             assert failure.error["details"]["reason"] == "family.reassignment_pending"
-        with pytest.raises(input_recovery.DisplacedInput):
+        with pytest.raises(DisplacedInput):
             input_recovery.requeue(previous, "sample_admin", old)
     moved = run("ReassignRequest", move, actor="sample_admin").raise_for_error()
     if automatic:
         from management_portal.execution.providers import egress
         from management_portal.society_service.resident import input_queue_domain, work_recovery
 
-        with pytest.raises(input_recovery.DisplacedInput):
+        with pytest.raises(DisplacedInput):
             input_recovery.requeue(previous, previous, old, portal_reason="session_restart_recovery", automatic=True)
         input_queue_domain.commit_resident_intake_state(_find_resident(previous), "open")
         repository = resident_conversation_stream.get_repository()

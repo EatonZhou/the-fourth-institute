@@ -59,6 +59,9 @@ def inspect_text(text, *, names, tables, exists, published, clients=(), verbs=No
         schema, _, name = value.partition('.')
         table_context = bool(re.search(r'(?:数据表|(?<![列报时目映])表|FROM|JOIN)\s*$', text[max(0,match.start()-12):match.start()]))
         table_context |= bool(re.match(r'\s*表(?!示|达|单|格|现)', text[match.end():match.end()+6]))
+        # GetInstructionSchema exposes a JSON field, not a relation.
+        if value == 'permission.requirements' and not table_context:
+            continue
         if (schema in tables and name.islower() and name.isidentifier() and name not in tables[schema]
                 and name not in {'pdf','yaml','md','js','py','json'} and value not in NON_TABLES and value not in task_kinds
                 or not name and value.isidentifier() and (value in RETIRED or table_context)

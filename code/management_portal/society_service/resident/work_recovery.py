@@ -8,6 +8,7 @@ the queue and owns the account switch and the blocked-steward notice.
 from __future__ import annotations
 
 from . import recovery_tasks
+from .mailbox import DisplacedInput
 from .recovery_status import MAX_RECOVERY_ATTEMPTS, latest_failed_input, recovery_entry
 import time
 from typing import Any, Mapping
@@ -274,7 +275,6 @@ def run_recovery(task_id, payload):
         return
     if state != "failed" and not entry.get("provider_update"):
         return
-    from .input_recovery import DisplacedInput
     try:
         _reconcile_failed_work([record], {"network": {}, "jobs": {rid: read_control(rid)["state"]},
                                           "message_id": mid})

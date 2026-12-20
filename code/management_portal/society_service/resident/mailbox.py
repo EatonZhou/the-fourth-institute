@@ -50,6 +50,10 @@ class MailboxConflict(ValueError):
     """The queue changed or the items cannot be organized this way."""
 
 
+class DisplacedInput(MailboxConflict):
+    """The Family has handed this request to another member."""
+
+
 def is_group_item(item: Mapping[str, Any]) -> bool:
     return bool(item.get("mailbox_members"))
 

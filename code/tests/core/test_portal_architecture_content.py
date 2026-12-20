@@ -9,11 +9,13 @@ from tests.core.test_portal_architecture_audit import fixture, runtime_audit
 
 def test_prompt_findings_are_counts_and_tool_calls_are_valid():
     names = {'ApplyLineageChanges','CreatePost'}
-    available = {'society':{'residents'},'agent':{'segments'}}
+    available = {'society':{'residents'},'agent':{'segments'},'permission':set()}
     def check(text, published=True):
         return inspect_text(text, names=names, tables=available,
                             exists=lambda path: path=='scripts/resident_hatg_instruction.py',
                             published=published, people=people_pattern({'weihao', 'ET', 'dirty-base'}))
+    assert not check('在 `permission.requirements` 中返回固定槽。')
+    assert check('读取 `permission.requirements` 表。') == {'unknown_table': 1}
     assert not check('用 ApplyLineageChanges、CreatePost，读取 `society.residents` 表。OpenAI。'
                      '使用 scripts/resident_hatg_instruction.py 和 https://github.com/weihao/demo/wiki/Init')
     assert check('CreateWire。表 `society.missing` 和 `family_relays`。使用 scripts/missing.py。') == {

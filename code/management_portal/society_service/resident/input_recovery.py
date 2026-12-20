@@ -13,17 +13,13 @@ from typing import Any, Mapping
 
 
 from . import conversation_stream as resident_conversation_stream, input_checkpoints as resident_input_checkpoints, held_infos as resident_held_infos, execution_work as resident_execution_work, lineage as resident_lineage, mailbox as resident_mailbox, state as resident_state
-from .mailbox import MailboxConflict
+from .mailbox import DisplacedInput, MailboxConflict
 from ..family import relay_ledger
 from ..state_store import get_lineage_data_store
 from . import conversation_records as resident_conversation_records
 
 REQUEUEABLE_STATES = frozenset({"cancelled", "failed"})
 PREVIEW_CHARS = 200
-
-
-class DisplacedInput(MailboxConflict):
-    """The Family has handed this request to another member."""
 
 
 @dataclass(frozen=True)
