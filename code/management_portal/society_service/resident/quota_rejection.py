@@ -10,7 +10,8 @@ from ..state_store import get_lineage_data_store
 from . import backend, conversation_stream, execution_work, held_infos, input_checkpoints, input_queue_domain
 from . import record_domain
 from .execution_storage import queue_input
-from .quota_account_routes import _resident_quota_account_resolver, _observed_intake
+from .quota_account_routes import _resident_quota_account_resolver
+from .quota_observation import observed_intake
 
 
 def defer(record, job, now):
@@ -143,7 +144,7 @@ def _recover(payload, *, release_only):
     route_changed = (account and (payload["provider"], payload["route"]) !=
                      (account["provider"], account.get("backend_route_id") or "") and payload["route"])
     model = (current.get("execution_settings") or {}).get("model")
-    if account and _observed_intake(account, now) == "open" and (
+    if account and observed_intake(account, now) == "open" and (
             route_changed or model_quota_recovered(account, model, rejected_at=rejected, now=now) or
             (observed and rejected and observed > rejected and quota.get("fresh")) or
             any(value and rejected and rejected < value <= now for value in resets)):

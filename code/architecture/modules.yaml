@@ -1782,6 +1782,7 @@ modules:
   - management_portal/society_service/service_access.py
   - management_portal/society_service/resident/recovery_status.py
   - management_portal/society_service/resident/quota_account_routes.py
+  - management_portal/society_service/resident/quota_observation.py
   - management_portal/society_service/resident/membership.py
   - management_portal/society_service/resident/intake_reason.py
   - management_common/memory_observation.py

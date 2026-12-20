@@ -6,6 +6,7 @@ import pytest
 
 from management_portal.society_service.resident import catalog as resident_catalog; from management_portal.society_service import resident_quota_intake as observer
 from management_portal.society_service.resident import management_domain as management
+from management_portal.society_service.resident.quota_observation import observed_intake
 from tests.support.conversation_account_resolution_batch_test_support import catalog, populate
 
 
@@ -27,7 +28,7 @@ def observation():
 def test_threshold_evidence(changes, expected):
     account = observation()
     account["quota_reserve"].update(changes)
-    assert observer._observed_intake(account, time.time()) == expected
+    assert observed_intake(account, time.time()) == expected
 
 
 def test_unassigned_resident_does_not_inherit_default_quota_or_migration(catalog, monkeypatch):

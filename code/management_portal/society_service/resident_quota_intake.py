@@ -10,7 +10,8 @@ from .resident import record_domain as resident_record_domain, session_credits a
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
 from .resident.intake_reason import should_switch_closed_account
-from .resident.quota_account_routes import _observed_intake, _resident_quota_account_resolver, observation_deadline
+from .resident.quota_account_routes import _resident_quota_account_resolver
+from .resident.quota_observation import observation_deadline, observed_intake
 
 
 def _needs_change(record, target):
@@ -35,7 +36,7 @@ def _accounts():
 def _facts(accounts, now):
     # Dispatch counts and monitor progress are unrelated to quota transitions.
     return {a["account_id"]: (
-        _observed_intake(a, now), (a.get("quota_reserve") or {}).get("used_up"),
+        observed_intake(a, now), (a.get("quota_reserve") or {}).get("used_up"),
         a["provider"], a["backend_route_id"], a.get("quota_reserve"), a.get("status"),
         a.get("enabled"), a.get("login_state"), a.get("selection_catalog"), a.get("rate_limits"),
     ) for a in accounts}
@@ -208,7 +209,7 @@ def _apply_page(catalog, accounts, ids, bindings=None):
             binding = bindings.get(resident_backend.execution_binding_id(record), {})
             account_id = resolve(record, binding)
             account = by_id.get(account_id, {})
-            target = _observed_intake(account, time.time())
+            target = observed_intake(account, time.time())
             released = (target == "closed" and not (account.get("quota_reserve") or {}).get("used_up")
                         and resident_session_credits.override_enabled(record))
             if released:
@@ -279,7 +280,7 @@ def recheck_quota_closed_intake(record, *, account_switched=False):
         resolve = _resident_quota_account_resolver(accounts)
         account_id = resolve(record, binding)
         account = next((item for item in accounts if item["account_id"] == account_id), None)
-        if account and _observed_intake(account, time.time()) == "open":
+        if account and observed_intake(account, time.time()) == "open":
             return _apply(record, "open", account_id, account, resolve, binding, released=False)
     except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError, ValueError) as error:
         # Keep accepting the input into its queue; the observer retries independently.
@@ -311,7 +312,7 @@ def _apply(snapshot, target, account_id, account, resolve, binding, *, released)
                 or current.get("intake_transition_id") != snapshot.get("intake_transition_id")
                 or current.get("quota_reserve_override") != snapshot.get("quota_reserve_override")
                 or resident_record_domain.lifecycle_operations().pending(rid)
-                or not released and _observed_intake(account, time.time()) != target):
+                or not released and observed_intake(account, time.time()) != target):
             return
         current_binding = resident_backend.session_record(current)
         if (current_binding.get("provider_session_ref") != binding.get("provider_session_ref")

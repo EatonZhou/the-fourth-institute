@@ -1,6 +1,10 @@
 """Resolve intent before first admission; a live session keeps its binding."""
+import time
+
 from management_portal.execution.accounts.types import AccountChoiceRequired, DefaultAccountUnavailable
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+
+from .quota_observation import observed_intake
 
 
 class BackendUseDenied(AccountChoiceRequired):
@@ -100,15 +104,12 @@ def configuration(record, binding):
         anchor = source["account_id"] if source else ""
         samples = observations()
         if personal:
-            import time
-            from .quota_account_routes import _observed_intake
-
             # An unanchored selection uses subscriptions only. Do not bind a new
             # assistant to an account that would immediately close its intake.
             now = time.time()
             samples = usable(record["personal_owner_id"], [
                 a for a in samples if a.get("provider") == backend
-                and a.get("kind") == "subscription_login" and _observed_intake(a, now) == "open"
+                and a.get("kind") == "subscription_login" and observed_intake(a, now) == "open"
             ])
         if record.get("resident_id"):
             samples = usable(record["resident_id"], samples)
