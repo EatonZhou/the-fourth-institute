@@ -112,3 +112,89 @@ for (const unavailable of [{status:404}, {status:403}, {code:'resident.deleted'}
     assert.equal(history().at(-1).args.resident_id,AMA);
   });
 }
+
+function openingReads(fail) {
+  return {
+    GetConversation: ({resident_id}) => {
+      fail("conversation", resident_id);
+      return {resident: {resident_id}, cursor: 1, state: {work_state: "idle"}, controls: {can_send: true},
+        messages: [{message_id: "msg_loaded", role: "user", content_parts: [{type: "text", text: "loaded input"}]}]};
+    },
+    GetResidentChatProjection: ({resident_id}) => {
+      fail("projection", resident_id);
+      return {resident_id, resident: {resident_id, lineage_id: LINEAGE}, chat_workspace: {
+        schema: "portal.chat_workspace.v3", target: {kind: "resident", id: resident_id, lineage_id: LINEAGE},
+        messages: [], composer: {can_send: true}}};
+    },
+  };
+}
+
+for (const part of ["conversation", "projection"]) {
+  test("Resident opening recovers only the interrupted " + part, async t => {
+    const counts = {conversation: 0, projection: 0};
+    const app = chat(t, openingReads(name => {
+      if (++counts[name] === 1 && name === part) throw Object.assign(Error("restarting"),
+        part === "conversation" ? {code: "instruction.owner_unavailable"} : {status: 503});
+    }));
+    app.w.eval(source("resident_projection.js"));
+    const open = () => app.panel.setResident(app.panel.target());
+    await Promise.all([open(), open()]);
+    assert.deepEqual(counts, {conversation: 1, projection: 1, [part]: 2});
+    assert.match(app.root.textContent, /loaded input/);
+    assert.equal(app.panel.workspace.isLoading(), false);
+  });
+}
+
+test("switching Resident during restart cancels the old read", async t => {
+  let attempts = 0;
+  const app = chat(t, openingReads((name, id) => {
+    if (id === FACADE && name === "conversation" && ++attempts === 1)
+      throw Object.assign(Error("restarting"), {status: 503});
+  }));
+  const old = app.load().catch(error => error);
+  await drain();
+  await app.panel.setResident({resident_id: AMA}, {detail: openingReads(() => {}).GetResidentChatProjection({resident_id: AMA})});
+  await old;
+  assert.equal(attempts, 1);
+  assert.equal(app.panel.target().resident_id, AMA);
+});
+
+test("an explicit rejection never retries even if marked retryable", async t => {
+  let attempts = 0;
+  const app = chat(t, openingReads(() => {
+    attempts++;
+    throw Object.assign(Error("denied"), {status: 403, code: "instruction.forbidden", retryable: true});
+  }));
+  await assert.rejects(app.load(), /denied/);
+  assert.equal(attempts, 1);
+  assert.equal(app.panel.protocol, null);
+});
+
+test("both reads recover across a restart without sending a message", async t => {
+  const counts = {conversation: 0, projection: 0};
+  const app = chat(t, openingReads(name => {
+    if (++counts[name] === 1) throw Object.assign(Error("socket missing"), {status: 503});
+  }));
+  app.w.eval(source("resident_projection.js"));
+  const opening = app.panel.setResident(app.panel.target());
+  await drain();
+  assert.equal(app.panel.workspace.isLoading(), true);
+  assert.doesNotMatch(app.root.textContent, /socket missing/);
+  await opening;
+  assert.deepEqual(counts, {conversation: 2, projection: 2});
+  assert.match(app.root.textContent, /loaded input/);
+  assert.ok(app.requests.every(({instruction}) => ["GetConversation", "GetResidentChatProjection",
+    "ListResidentInputHistory"].includes(instruction)));
+});
+
+test("an identity change stops a pending reconnect", async t => {
+  let attempts = 0;
+  const app = chat(t, openingReads(() => {
+    if (++attempts === 1) throw Object.assign(Error("restarting"), {status: 503});
+  }));
+  const opening = app.load();
+  await drain();
+  app.w.PortalIdentity.username = () => "another_user";
+  await assert.rejects(opening, {name: "AbortError"});
+  assert.equal(attempts, 1);
+});
