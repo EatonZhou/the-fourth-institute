@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, NoReturn
 from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.providers import codex_subagent_cards
 from management_portal.execution.providers.codex_app_server_client import codex_token_usage_delta
-from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable, CodexCompactionInProgress, CodexRequestContextOverflow, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, CodexTurnResult, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
+from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerError, CodexAppServerUnavailable, CodexCompactionInProgress, CodexRequestContextOverflow, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, CodexTurnResult, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
 from management_portal.execution.providers.codex_app_server_threads import codex_thread_execution_lock
 
 from ...accounts.adapters import CodexAccountRoute
@@ -33,6 +33,18 @@ if TYPE_CHECKING:
     from .backend import CodexBackend
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _history_timeout(error: Exception) -> bool:
+    """Only transient reads of the existing thread, never a turn submission."""
+    if isinstance(error, TimeoutError):
+        return (str(error) == "Codex app-server thread/turns/list timed out"
+                or str(error).startswith("Codex turn lookup timed out: "))
+    return str(error) == (
+        "Codex app-server request failed: failed to list thread history: "
+        "thread-store internal error: failed to access thread history: "
+        "pool timed out while waiting for an open connection"
+    )
 
 
 def codex_goal_command(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -848,6 +860,11 @@ class CodexTurnRun:
         except (CodexTurnConnectionLost, CodexAppServerUnavailable, TimeoutError) as exc:
             self.reserve_recovery_attempt(exc)
             raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=5) from exc
+        except CodexAppServerError as exc:
+            if not _history_timeout(exc):
+                raise
+            self.reserve_recovery_attempt(exc)
+            raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=5) from exc
 
     def run_turn_recovering(
         self,
@@ -906,6 +923,13 @@ class CodexTurnRun:
             return self.resume_accepted_turn(exc.turn_id)
         except (CodexTurnInterrupted, CodexTurnRetryableFailure) as exc:
             return self._interrupted_result_or_raise(exc)
+        except (CodexAppServerError, TimeoutError) as exc:
+            # turn_started has already persisted the exact accepted turn. A
+            # later claim must follow that turn without submitting the input again.
+            if not self.accepted_turn_id or not _history_timeout(exc):
+                raise
+            self.reserve_recovery_attempt(exc)
+            raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=5) from exc
 
     def _run_goal(self, recovery_turn_id: str) -> Any:
         goal_command = self.goal_command

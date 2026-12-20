@@ -81,18 +81,22 @@ export default (() => {
         for (const part of parts.slice(0, -1)) target = target[part] = target[part] && typeof target[part] === "object" ? target[part] : {};
         target[parts.at(-1)] = value;
       }
+      const scheme = state.current;
+      const stillCurrent = () => !state.destroyed && input === state.checkInput && scheme === state.current;
+      state.checkResult = null;
       state.checking = true;
       render();
       try {
         // principal_id is required; an empty field means the signed-in user.
         const principal = input.principal || (await window.PortalIdentity.load()).username;
-        state.checkResult = input.instruction.startsWith("@")
+        const result = input.instruction.startsWith("@")
           ? await run("CheckPermission", {principal_id: principal, a: input.instruction, resource_id: args.resource_id})
           : await run("CheckInstructionPermission", {
-          principal_id: principal, instruction: input.instruction, arguments: args,
-        });
+            principal_id: principal, instruction: input.instruction, arguments: args,
+          });
+        if (stillCurrent()) state.checkResult = result;
       } catch (error) {
-        state.checkResult = {error: error.message || String(error)};
+        if (stillCurrent()) state.checkResult = {error: error.message || String(error)};
       } finally {
         state.checking = false;
         if (!state.destroyed) render();

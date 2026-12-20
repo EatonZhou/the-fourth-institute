@@ -7,8 +7,7 @@ decides who may call them (its instruction map): seeing another principal's
 permissions is its requirement on ``principal_id``.  Only the issuer or the
 recipient revokes a credential.
 
-Analysis beyond a single decision is an interface only for now: ``explain``
-and ``reach`` (decision_b820faf42218 §3.7).
+The inspector records paths from the same snapshot as each decision.
 """
 from __future__ import annotations
 
@@ -76,30 +75,18 @@ class Management:
                 # The Portal 管理员 guarantee answers before the scheme (decision_b820faf42218 §3.1).
                 return {"principal_id": principal, "scheme_id": scheme.scheme_id, "allowed": True, "requests": [],
                         "portal_admin": True}
+            guards = frozenset()
+
+            def requirements(current):
+                nonlocal guards
+                build = self.permissions._scoped_request_builder(current, instruction, principal, [call])
+                checks = build(call)
+                guards = frozenset(i for i, req in enumerate(checks) if req.deny_only)
+                return [(req.action, req.resource) for req in checks]
+
             try:
-                from . import resource_scopes
-                if resource_scopes.applies(instruction, call):
-                    users = resource_scopes.targets(instruction, [call])
-                    guards = set()
-
-                    def scoped(current):
-                        original = self.permissions._requests(current, instruction, call, caller=principal)
-                        checks = resource_scopes.requests(
-                            instruction, call, principal, users, original,
-                            actions=current.source.get("mailbox_todo_actions"),
-                            scope=current.source.get("mailbox_todo_scope", "user"))
-                        guards.clear()
-                        guards.update(i for i, req in enumerate(checks) if req.deny_only)
-                        return [(req.action, req.resource) for req in checks]
-
-                    scheme, items, decisions = self.permissions._decide_built(
-                        principal, scoped, trace=trace, deny_only=lambda: frozenset(guards))
-                else:
-                    def requirements(current):
-                        return [(req.action, req.resource)
-                                for req in self.permissions._requests(current, instruction, call, caller=principal)]
-
-                    scheme, items, decisions = self.permissions._decide_built(principal, requirements, trace=trace)
+                scheme, items, decisions = self.permissions._decide_built(
+                    principal, requirements, trace=trace, deny_only=lambda: guards)
             except Unresolved as exc:
                 raise ValueError(str(exc)) from exc
             except RecordNotFound as exc:
@@ -111,8 +98,8 @@ class Management:
             items = [(a, _text(arguments, "resource_id", required=True))]
             scheme, decisions = self.permissions._decide(principal, items, trace=trace)
         results = []
-        for (action, resource), decision in zip(items, decisions):
-            item = {**trace[len(results)], "action": action, "resource": resource, "allowed": decision.allowed, "reason": decision.reason}
+        for (action, resource), decision, paths in zip(items, decisions, trace, strict=True):
+            item = {**paths, "action": action, "resource": resource, "allowed": decision.allowed, "reason": decision.reason}
             if decision.permit is not None:
                 item["permit"] = decision.permit.to_dict()
             if decision.deny is not None:

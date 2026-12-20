@@ -10,8 +10,16 @@ def active_users(monkeypatch):
     # and authorization with an explicit, mutable role seam.
     monkeypatch.setattr(todos, "_require_active_user", lambda user: None)
     roles = set()
-    monkeypatch.setattr(permission_system, "allows_roles",
-                        lambda actor, requirements: (actor, tuple(requirements)) in roles)
+    from management_portal.permission_system.scheme.repository import builtin_documents
+    from management_portal.permission_system.fact_projection import personal_space
+    policy = builtin_documents()["default"]
+
+    def holds(actor, requirements):
+        action, resource = requirements[0]
+        return ((actor, tuple(requirements)) in roles or
+                (action == "@read" and (actor, (("@write", resource),)) in roles))
+
+    monkeypatch.setattr(permission_system, "allows_roles", holds)
     from management_portal.permission_system import resource_scopes
     from management_common.principal.principal_core import actor_principal
 
@@ -21,10 +29,11 @@ def active_users(monkeypatch):
         identifier = resource_scopes.resource_id(name, args)
         owners = permission_users([identifier]) if identifier else {}
         try:
-            requests = resource_scopes.requests(name, args, actor, owners, [])
+            requests = resource_scopes.requests(name, args, actor, owners, [],
+                                                 actions=policy["mailbox_todo_actions"], scope=policy["mailbox_todo_scope"])
         except (LookupError, PermissionError):
             return False
-        return all(req.action == "@free" or actor_principal(actor).id == req.resource or
+        return all(req.action == "@free" or personal_space(actor_principal(actor).id) == req.resource or
                    permission_system.allows_roles(actor, [(req.action, req.resource)]) for req in requests)
     monkeypatch.setattr(permission_system, "allows", allowed)
     return roles

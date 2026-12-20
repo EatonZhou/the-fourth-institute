@@ -260,13 +260,25 @@ def test_resume_after_writer_conflict_checks_original_turn(tmp_path, original_ex
         client.close()
 
 
-def test_writer_conflict_on_resume_exhausts_the_same_budget(isolated_portal_case):
+HISTORY_POOL_TIMEOUT = (
+    "Codex app-server request failed: failed to list thread history: "
+    "thread-store internal error: failed to access thread history: "
+    "pool timed out while waiting for an open connection"
+)
+
+
+@pytest.mark.parametrize("failure, delay", [
+    (CodexThreadWriterBusy("thread already has an active writer"), 30),
+    (CodexAppServerError(HISTORY_POOL_TIMEOUT), 5),
+    (TimeoutError("Codex app-server thread/turns/list timed out"), 5),
+])
+def test_resume_exhausts_the_same_budget(isolated_portal_case, failure, delay):
     invocation = _invocation()
     thread_id = invocation.session.backend_session_id
     turn_id = "accepted-turn"
     checkpoint = {"turn_id": turn_id}
     client = mock.Mock()
-    client.resume_turn.side_effect = CodexThreadWriterBusy(f"thread {thread_id} already has an active writer")
+    client.resume_turn.side_effect = failure
     context = BackendContext(
         emit_event=lambda *_args: None, cancellation_requested=lambda: False,
         set_interrupt_target=lambda *_args: None,
@@ -280,12 +292,44 @@ def test_writer_conflict_on_resume_exhausts_the_same_budget(isolated_portal_case
     for attempt in range(1, 4):
         with pytest.raises(ExecutionRecoveryDeferred) as deferred:
             reclaim()
-        assert deferred.value.retry_after_seconds == 30
+        assert deferred.value.retry_after_seconds == delay
         assert checkpoint["provider_recovery_state"]["recovery_budget"]["attempts"] == attempt
     with pytest.raises(CodexRecoveryExhausted):
         reclaim()
     assert [call.args for call in client.resume_turn.call_args_list] == [(thread_id, turn_id)] * 4
     client.run_turn.assert_not_called()
+
+
+@pytest.mark.parametrize("accepted, failure, recover", [
+    (True, TimeoutError("Codex app-server thread/turns/list timed out"), True),
+    (True, CodexAppServerError(HISTORY_POOL_TIMEOUT), True),
+    (False, CodexAppServerError(HISTORY_POOL_TIMEOUT), False),
+    (True, CodexAppServerError("thread history corrupt"), False),
+    (True, TimeoutError("Codex app-server turn/start timed out"), False),
+])
+def test_only_read_timeouts_after_acceptance_are_deferred(isolated_portal_case, accepted, failure, recover):
+    invocation = _invocation()
+    client = mock.Mock()
+    states = []
+
+    def start(*args, **kwargs):
+        if accepted:
+            kwargs["turn_started_callback"]("current")
+        raise failure
+
+    client.run_turn.side_effect = start
+    context = BackendContext(
+        emit_event=lambda *_args: None, cancellation_requested=lambda: False,
+        set_interrupt_target=lambda *_args: None,
+        set_provider_recovery_state=lambda state: states.append(copy.deepcopy(state)),
+    )
+    with pytest.raises(ExecutionRecoveryDeferred if recover else type(failure)):
+        CodexBackend(client_factory=lambda _socket: client).execute(invocation, context)
+    client.run_turn.assert_called_once()
+    client.resume_turn.assert_not_called()
+    if recover:
+        assert states[-1]["recovery_budget"]["turn_id"] == "current"
+        assert states[-1]["recovery_budget"]["attempts"] == 1
 
 
 def _completed(item: dict, turn_id: str = "current") -> dict:

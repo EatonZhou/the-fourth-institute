@@ -1003,18 +1003,18 @@ def test_check_modes_temp_projection_and_entry_array(permissions):
     from management_portal.permission_system.management import Management
     from management_portal.permission_system import schemes
     permissions.users("alice", category="intern")
-    permissions.grant("alice", "@shared", a="@contributor")
+    permissions.grant("alice", "@operations", a="@write")
     manager = Management(permissions.implementation)
-    assert manager.check("alice", {"principal_id": "alice", "a": "@contributor", "resource_id": "@shared"})["allowed"]
+    assert manager.check("alice", {"principal_id": "alice", "a": "@write", "resource_id": "@operations"})["allowed"]
     with pytest.raises(ValueError, match="CheckInstructionPermission"):
         manager.check("alice", {"principal_id": "alice", "instruction": "GetProject"})
     with pytest.raises(ValueError, match="CheckPermission"):
-        manager.check_instruction("alice", {"principal_id": "alice", "a": "@admin"})
+        manager.check_instruction("alice", {"principal_id": "alice", "a": "@full"})
     call = manager.check_instruction("alice", {"principal_id": "alice", "instruction": "GetEffectivePermissions", "arguments": {"principal_id": "alice"}})
     assert isinstance(call["allowed"], bool) and call["requests"]
     store = permissions.store
     with store.transaction() as con:
-        store.add(con, [Entry("temporary-one", "permit", "alice", "@viewer", "@shared", issued_by="bob", expires_at=time.time()+300)])
+        store.add(con, [Entry("temporary-one", "permit", "alice", "@read", "@operations", issued_by="bob", expires_at=time.time()+300)])
     effective = manager.effective("alice", {"principal_id": "alice"})
     assert [r["credential_id"] for r in effective["temporary"]] == ["temporary-one"]
     context = permissions.implementation._context()

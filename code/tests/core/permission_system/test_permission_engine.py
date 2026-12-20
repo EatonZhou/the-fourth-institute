@@ -83,7 +83,7 @@ def portal_facts():
 
 
 def levels(engine, scheme, principal, resource):
-    """The widest of the default scheme's A nodes @admin ⊃ @contributor ⊃ @viewer the principal holds on ``resource``."""
+    """The widest of the default scheme's A nodes @full ⊃ @write ⊃ @read the principal holds on ``resource``."""
     names = [name for name in ("admin", "contributor", "viewer")]
     decisions = engine.decide(principal, [({"admin": "@full", "contributor": "@write", "viewer": "@read"}[name], resource) for name in names])
     return next((name for name, decision in zip(names, decisions) if decision.allowed), "none")
@@ -104,37 +104,29 @@ def test_default_scheme_places_objects_by_owner(store, default):
     paths = store.paths("R", [LINEAGE, RESIDENT, OTHER, "workspace_111111111111", DECISION, "alice", "personal_space:alice",
                               "resident_444444444444", "skill_111111111111", "workbench_111111111111",
                               "workbench_222222222222", "workbench_333333333333"])
-    assert paths["workbench_222222222222"] == ["@portal", "@shared", "@projects", OTHER_PROJECT, "workbench_222222222222"]
-    assert paths["workbench_333333333333"] == ["@portal", "@shared", "@projects", PROJECT, LINEAGE, "workbench_333333333333"]
-    assert paths[RESIDENT] == ["@portal", "@shared", "@projects", PROJECT, LINEAGE, RESIDENT]
-    assert paths[OTHER] == ["@portal", "@shared", "@projects", OTHER_PROJECT, OTHER_LINEAGE, OTHER]
-    assert paths["resident_444444444444"] == ["@portal", "@shared", "lineage_333333333333", "resident_444444444444"]
-    assert paths["skill_111111111111"] == ["@portal", "@shared", "@public", "skill_111111111111"]
-    assert paths["workbench_111111111111"] == ["@portal", "@shared", "@public", "workbench_111111111111"]
+    assert paths["workbench_222222222222"] == ["@portal", "@projects", OTHER_PROJECT, "workbench_222222222222"]
+    assert paths["workbench_333333333333"] == ["@portal", "@projects", PROJECT, LINEAGE, "workbench_333333333333"]
+    assert paths[RESIDENT] == ["@portal", "@projects", PROJECT, LINEAGE, RESIDENT]
+    assert paths[OTHER] == ["@portal", "@projects", OTHER_PROJECT, OTHER_LINEAGE, OTHER]
+    assert paths["resident_444444444444"] == ["@portal", "@infrastructure", "@directory", "lineage_333333333333", "resident_444444444444"]
+    assert paths["skill_111111111111"] == ["@portal", "@public", "skill_111111111111"]
+    assert paths["workbench_111111111111"] == ["@portal", "@public", "workbench_111111111111"]
     assert paths["workspace_111111111111"][-2:] == [RESIDENT, "workspace_111111111111"]
-    assert paths[DECISION] == ["@portal", "@shared", "@projects", PROJECT, DECISION]
-    assert paths["alice"] == ["@portal", "@shared", "alice"]
+    assert paths[DECISION] == ["@portal", "@projects", PROJECT, DECISION]
+    assert paths["alice"] == ["@portal", "@operations", "@user_directory", "alice"]
     assert paths["personal_space:alice"] == ["@portal", "@personal", "personal_space:alice"]
     assert store.paths("P", [RESIDENT])[RESIDENT] == ["@principals", "@residents", PROJECT, LINEAGE, RESIDENT]
     assert store.paths("P", ["alice"]) == {"alice": ["@principals", "@users", "@members", "alice"]}
 
 
 def test_default_scheme_rules(store, default):
-    """默认方案的表规则：Project 成员、一般用户、公共内容、steward、管理员、全员可读与个人空间
-
-    Project 的 Resident 对本 Project 下的全部资源（知识、Lineage、Resident，包括它自己）有 admin，对其他 Project 只能读；
-    一般用户对全部 Project 有 admin，实习用户只能读；
-    不属于 Project 的知识条目是公共内容，所有主体都有 admin；不属于 Project 的 Lineage 只有全员可读；创建者对自己创建的知识条目或 Lineage 没有额外权限；
-    steward 对 Family 所在 Lineage 有 admin；管理员覆盖“共享”但不覆盖个人空间；所有主体可读共享资源；账号和个人空间只属于本人。
-    判定报告命中的表项内容，表项本身不记录来自哪条规则。
-    """
+    """项目、运维、个人和公共授权分开判定。"""
     loose = [Fact("lineage", "lineage_333333333333"), Fact("skill", "skill_111111111111", creator="alice"), user_fact("carol")]
     build(default, store, [*portal_facts(), *loose], administrators=["bob"], interns=["alice"])
     engine = engine_for(default, store)
     for resource in (PROJECT, DECISION, LINEAGE, RESIDENT, OTHER_LINEAGE):
-        assert levels(engine, default, "carol", resource) == "admin", resource
-    permit = engine.decide("carol", [("@admin", "@projects")])[0].permit
-    assert (permit.p, permit.a, permit.r) == ("@members", "@admin", "@projects")
+        assert levels(engine, default, "carol", resource) == "none", resource
+    assert not engine.decide("carol", [("@full", "@projects")])[0].allowed
     assert levels(engine, default, "carol", "lineage_333333333333") == "viewer"
     assert levels(engine, default, "carol", "personal_space:alice") == "none"
     assert levels(engine, default, RESIDENT, PROJECT) == "admin"
@@ -142,24 +134,24 @@ def test_default_scheme_rules(store, default):
     assert levels(engine, default, RESIDENT, LINEAGE) == "admin"
     assert levels(engine, default, RESIDENT, RESIDENT) == "admin"
     assert levels(engine, default, RESIDENT, STEWARD) == "admin"
-    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "viewer"
+    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "none"
     assert levels(engine, default, OTHER, OTHER_LINEAGE) == "admin"
-    assert levels(engine, default, OTHER, PROJECT) == "viewer"
+    assert levels(engine, default, OTHER, PROJECT) == "none"
     for principal in ("alice", RESIDENT, OTHER):
         assert levels(engine, default, principal, "skill_111111111111") == "admin"
         assert levels(engine, default, principal, "lineage_333333333333") == "viewer"
-    assert levels(engine, default, "alice", DECISION) == "viewer"
-    assert levels(engine, default, "alice", LINEAGE) == "viewer"
-    assert levels(engine, default, "alice", RESIDENT) == "viewer"
-    assert levels(engine, default, STEWARD, OTHER_LINEAGE) == "admin"
-    assert levels(engine, default, "bob", OTHER_LINEAGE) == "admin"
+    assert levels(engine, default, "alice", DECISION) == "none"
+    assert levels(engine, default, "alice", LINEAGE) == "none"
+    assert levels(engine, default, "alice", RESIDENT) == "none"
+    assert levels(engine, default, STEWARD, OTHER_LINEAGE) == "none"
+    assert levels(engine, default, "bob", OTHER_LINEAGE) == "none"
     assert levels(engine, default, "bob", "personal_space:alice") == "none"
     assert levels(engine, default, "alice", "personal_space:alice") == "admin"
     assert levels(engine, default, "alice", "alice") == "admin"
     assert levels(engine, default, "alice", "bob") == "viewer"
-    administration = engine.decide("bob", [("UpdatePermissionScheme", "@shared")])[0]
-    assert administration.allowed and administration.permit.p == "@portal_admins"
-    assert not engine.decide("alice", [("UpdatePermissionScheme", "@shared")])[0].allowed
+    administration = engine.decide("bob", [("UpdatePermissionScheme", "@operations")])[0]
+    assert administration.allowed and administration.permit.p == "@operators"
+    assert not engine.decide("alice", [("UpdatePermissionScheme", "@operations")])[0].allowed
     assert all(decision.allowed for decision in engine.decide("someone", [("GetPortalStatus", "@shared"), ("UpdateMailboxItem", "@portal")]))
 
 
@@ -168,21 +160,22 @@ def test_member_management_comes_only_from_the_schemes_belongs_rules(store, defa
 
     document = copy.deepcopy(dict(default.source))
     document["entries"] = [rule for rule in document["entries"] if rule["id"] != "project_members"]
+    document["entries"].append(dict(id="lineage_members", relation="belongs", r="@lineage", a="@full", effect=PERMIT))
     scheme = compile_scheme(document)
     instance = build(scheme, store, portal_facts())
     engine = engine_for(scheme, store)
     decision = engine.decide(RESIDENT, [("Familize", LINEAGE)])[0]
-    assert decision.permit.content == (PERMIT, LINEAGE, "@admin", LINEAGE)
-    assert levels(engine, scheme, RESIDENT, PROJECT) == "viewer"
-    assert engine.covered(RESIDENT, "@admin", kind="lineage") == [LINEAGE]
+    assert decision.permit.content == (PERMIT, LINEAGE, "@full", LINEAGE)
+    assert levels(engine, scheme, RESIDENT, PROJECT) == "none"
+    assert engine.covered(RESIDENT, "@full", kind="lineage") == [LINEAGE]
     instance.sync([Fact("resident", RESIDENT, {"lineage": OTHER_LINEAGE})])
-    assert engine.covered(RESIDENT, "@admin", kind="lineage") == [OTHER_LINEAGE]
-    assert levels(engine, scheme, RESIDENT, LINEAGE) == "viewer"
+    assert engine.covered(RESIDENT, "@full", kind="lineage") == [OTHER_LINEAGE]
+    assert levels(engine, scheme, RESIDENT, LINEAGE) == "none"
 
     document["entries"] = [rule for rule in document["entries"] if rule["id"] != "lineage_members"]
     scheme = compile_scheme(document)
     build(scheme, store, portal_facts())
-    assert levels(engine_for(scheme, store), scheme, RESIDENT, LINEAGE) == "viewer"
+    assert levels(engine_for(scheme, store), scheme, RESIDENT, LINEAGE) == "none"
 
 
 def test_project_residents_can_form_teams_unless_explicitly_denied(store, default):
@@ -194,11 +187,11 @@ def test_project_residents_can_form_teams_unless_explicitly_denied(store, defaul
         engine = engine_for(default, store)
         for principal in (RESIDENT, member):
             assert all(item.allowed for item in engine.decide(principal, actions))
-        assert [item.allowed for item in engine.decide(OTHER, actions)] == [True, False, False, False]
+        assert [item.allowed for item in engine.decide(OTHER, actions)] == [False, False, False, False]
 
     check_membership()
     block = Entry(new_entry_id(), DENY, "@residents", "@actions", PROJECT)
-    loan = Entry(new_entry_id(), PERMIT, member, "@contributor", LINEAGE,
+    loan = Entry(new_entry_id(), PERMIT, member, "@write", LINEAGE,
                  issued_by="alice", issued_at=time.time(), expires_at=time.time() + 600)
     with store.transaction() as connection:
         store.add(connection, [block, loan])
@@ -206,28 +199,24 @@ def test_project_residents_can_form_teams_unless_explicitly_denied(store, defaul
     assert not any(item.allowed for item in engine.decide(OTHER, actions))
     for principal in (RESIDENT, member):
         assert all(item.deny and item.deny.entry_id == block.entry_id for item in engine.decide(principal, actions))
-        assert not engine.covered(principal, "@admin", kind="lineage")
+        assert not engine.covered(principal, "@full", kind="lineage")
     with store.transaction() as connection:
         store.update(connection, block.entry_id, expected_version=1, effect=DENY,
                      p=block.p, a=block.a, r=block.r, disabled=True)
     check_membership()
 
 
-def test_everyone_may_message_shared_residents(store, default):
-    """默认方案允许所有主体给共享区的 Resident 发消息
-
-    发消息的指令挂在 A 树“给 Resident 发消息”节点下，全员对“共享”有这一动作：不相干的 User 和其他 Lineage 的 Resident
-    可以投递、转发和回答请求，但不因此得到 contributor；这条规则覆盖包括个人 AMA 在内的所有 Resident，修改设置等动作仍不放行个人空间里的对象。
-    """
+def test_communication_follows_resource_scope(store, default):
+    """个人通信授权不包含其他项目。"""
     build(default, store, portal_facts(), interns=["bob"])
     engine = engine_for(default, store)
     for element in ("DeliverMessage", "DeliverUserMessage", "ForwardMessagesToResident",
                     "AnswerResidentRequest"):
-        assert default.trees["A"].nodes[element].parent == "@message"
-    assert engine.decide("bob", [("DeliverMessage", OTHER)])[0].allowed
-    assert engine.decide(RESIDENT, [("ForwardMessagesToResident", OTHER)])[0].allowed
+        assert default.trees["A"].nodes[element].parent == "@communicate"
+    assert not engine.decide("bob", [("DeliverMessage", OTHER)])[0].allowed
+    assert not engine.decide(RESIDENT, [("ForwardMessagesToResident", OTHER)])[0].allowed
     assert not engine.decide("bob", [("UpdateResidentSettings", OTHER)])[0].allowed
-    assert levels(engine, default, "bob", OTHER) == "viewer"
+    assert levels(engine, default, "bob", OTHER) == "none"
     assert engine.decide("bob", [("DeliverMessage", "personal_space:alice")])[0].allowed
     assert not engine.decide("bob", [("UpdateResidentSettings", "personal_space:alice")])[0].allowed
 
@@ -241,21 +230,34 @@ def test_incremental_sync_moves_subtrees_and_rules(store, default):
     instance = build(default, store, [Fact("project", PROJECT)])
     engine = engine_for(default, store)
     instance.sync([Fact("resident", "resident_444444444444", {"lineage": LINEAGE})])
-    assert store.paths("R", ["resident_444444444444"])["resident_444444444444"] == ["@portal", "@shared", "resident_444444444444"]
+    assert store.paths("R", ["resident_444444444444"])["resident_444444444444"] == ["@portal", "@infrastructure", "@directory", "resident_444444444444"]
     assert store.paths("R", [LINEAGE]) == {}
     instance.sync([Fact("lineage", LINEAGE, {"project": PROJECT}), Fact("resident", RESIDENT, {"lineage": LINEAGE})])
-    assert store.paths("R", [RESIDENT])[RESIDENT] == ["@portal", "@shared", "@projects", PROJECT, LINEAGE, RESIDENT]
+    assert store.paths("R", [RESIDENT])[RESIDENT] == ["@portal", "@projects", PROJECT, LINEAGE, RESIDENT]
     assert store.paths("P", [RESIDENT])[RESIDENT] == ["@principals", "@residents", PROJECT, LINEAGE, RESIDENT]
     assert levels(engine, default, RESIDENT, LINEAGE) == "admin"
     # Moving to a Lineage of another Project also leaves the first Project's admin rule.
     instance.sync([Fact("project", OTHER_PROJECT), Fact("lineage", OTHER_LINEAGE, {"project": OTHER_PROJECT}),
                    Fact("resident", RESIDENT, {"lineage": OTHER_LINEAGE})])
-    assert levels(engine, default, RESIDENT, LINEAGE) == "viewer"
-    assert levels(engine, default, RESIDENT, PROJECT) == "viewer"
+    assert levels(engine, default, RESIDENT, LINEAGE) == "none"
+    assert levels(engine, default, RESIDENT, PROJECT) == "none"
     assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "admin"
     instance.sync([Fact("lineage", OTHER_LINEAGE, active=False)])
-    assert store.paths("R", [RESIDENT])[RESIDENT] == ["@portal", "@shared", "@projects", OTHER_PROJECT, RESIDENT]
+    assert store.paths("R", [RESIDENT])[RESIDENT] == ["@portal", "@projects", OTHER_PROJECT, RESIDENT]
     assert store.paths("R", [OTHER_LINEAGE]) == {}
+
+
+def with_rules(scheme, *rules):
+    return compile_scheme({**scheme.source, "entries": [*scheme.source["entries"], *rules]})
+
+
+def creator_rule():
+    return dict(id="project_creator", relation="creator", r="@project", a="@full", effect=PERMIT)
+
+
+def steward_rule():
+    return dict(id="steward", relation="steward", r="@lineage", a="@full", effect=PERMIT)
+
 
 
 def test_only_live_principals_get_creator_entries(store, default):
@@ -264,6 +266,7 @@ def test_only_live_principals_get_creator_entries(store, default):
     创建者从对象自己的记录读取（created_by），权限系统不另存创建者；导入脚本这类不是主体的创建者、已删除的 Resident 都不生成表项，
     重新生成和增量同步一致；Resident 删除时它的表项随之撤除。
     """
+    default = with_rules(default, creator_rule())
     imported = Fact("project", "ImportedProject", creator="ProjectImporter")
     made = Fact("project", "MadeProject", creator=OTHER)
     instance = build(default, store, [*portal_facts(), imported, made])
@@ -280,12 +283,8 @@ def test_only_live_principals_get_creator_entries(store, default):
     assert creator_entries() == set()
 
 
-def test_creating_gives_no_rights_except_projects_chatrooms_and_posts(store, default):
-    """创建者对自己创建的对象没有额外权限，Project、聊天室和帖子除外
-
-    知识条目、论文、Lineage 按它们在树上的位置管理：创建者离开 Project 后不再能管理在那里创建的条目。
-    实习用户创建的 Project 由创建人管理（一般用户本来就管理全部 Project）；聊天室创建者可以删除聊天室，其他成员只能参与；帖子作者可以修改和删除自己的帖子，其他人只能读。
-    """
+def test_generation_does_not_replay_creation_grants(store, default):
+    """历史对象的创建者不自动获得项目授权，公共内容按公共规则授权。"""
     made_inside = Fact("decision", "decision_222222222222", {"project": PROJECT}, creator=RESIDENT)
     project = Fact("project", "NewProject", creator="alice")
     room = Fact("chatroom", "chatroom_111111111111", creator="alice", members=("alice", "bob"))
@@ -293,13 +292,13 @@ def test_creating_gives_no_rights_except_projects_chatrooms_and_posts(store, def
     build(default, store, [*portal_facts(), made_inside, project, room, post,
                            Fact("decision", "decision_333333333333", {"project": "NewProject"})], interns=["alice", "bob"])
     engine = engine_for(default, store)
-    assert levels(engine, default, "alice", LINEAGE) == "viewer"
-    assert levels(engine, default, "alice", "NewProject") == levels(engine, default, "alice", "decision_333333333333") == "admin"
-    assert levels(engine, default, "bob", "NewProject") == "viewer"
-    assert levels(engine, default, "alice", room.id) == "admin" and levels(engine, default, "bob", room.id) == "contributor"
-    assert levels(engine, default, "bob", post.id) == "admin" and levels(engine, default, "alice", post.id) == "viewer"
+    assert levels(engine, default, "alice", LINEAGE) == "none"
+    assert levels(engine, default, "alice", "NewProject") == levels(engine, default, "alice", "decision_333333333333") == "none"
+    assert levels(engine, default, "bob", "NewProject") == "none"
+    assert levels(engine, default, "alice", room.id) == "admin" and levels(engine, default, "bob", room.id) == "admin"
+    assert levels(engine, default, "bob", post.id) == "admin" and levels(engine, default, "alice", post.id) == "admin"
     Instance(default, store).sync([Fact("resident", RESIDENT, {"lineage": OTHER_LINEAGE})])
-    assert levels(engine, default, RESIDENT, made_inside.id) == "viewer"
+    assert levels(engine, default, RESIDENT, made_inside.id) == "none"
 
 
 def test_relation_rows_exist_whatever_else_covers(store, default):
@@ -308,27 +307,28 @@ def test_relation_rows_exist_whatever_else_covers(store, default):
     管理员、一般用户创建的 Project 也有“Project 创建人”表项；steward 与 Family 在同一 Project 时也有 steward 表项。
     对象移动不改动这些行；Family 换 steward 时旧 steward 的行换成新 steward 的行，Family 删除时它的行随之删除；重新生成与增量同步结果一致。
     """
+    default = with_rules(default, creator_rule(), steward_rule())
     mine, bobs, carols = (Fact("project", f"{name}Project", creator=name.lower()) for name in ("Alice", "Bob", "Carol"))
     family = Fact("family", "family_222222222222", {"lineage": LINEAGE}, steward=STEWARD)
     facts = [*portal_facts(), user_fact("carol"), mine, bobs, carols, family]
     instance = build(default, store, facts, administrators=["bob"], interns=["alice"])
     projects = [mine.id, bobs.id, carols.id]
     assert rows(store, "r_node = ANY(%s) AND p_node <> r_node", (projects,)) == {
-        ("alice", "@admin", mine.id), ("bob", "@admin", bobs.id), ("carol", "@admin", carols.id)}
-    assert rows(store, "p_node = %s", (STEWARD,)) == {(STEWARD, "@admin", OTHER_LINEAGE), (STEWARD, "@admin", LINEAGE)}
+        ("alice", "@full", mine.id), ("bob", "@full", bobs.id), ("carol", "@full", carols.id)}
+    assert rows(store, "p_node = %s", (STEWARD,)) == {(STEWARD, "@full", OTHER_LINEAGE), (STEWARD, "@full", LINEAGE)}
 
     instance.sync([Fact("resident", STEWARD, {"lineage": OTHER_LINEAGE})])
-    assert rows(store, "p_node = %s", (STEWARD,)) == {(STEWARD, "@admin", OTHER_LINEAGE), (STEWARD, "@admin", LINEAGE)}
+    assert rows(store, "p_node = %s", (STEWARD,)) == {(STEWARD, "@full", OTHER_LINEAGE), (STEWARD, "@full", LINEAGE)}
     instance.sync([Fact("family", family.id, {"lineage": LINEAGE}, steward=RESIDENT)])
-    assert rows(store, "p_node = %s", (STEWARD,)) == {(STEWARD, "@admin", OTHER_LINEAGE)}
-    assert (RESIDENT, "@admin", LINEAGE) in rows(store, "p_node = %s", (RESIDENT,))
+    assert rows(store, "p_node = %s", (STEWARD,)) == {(STEWARD, "@full", OTHER_LINEAGE)}
+    assert (RESIDENT, "@full", LINEAGE) in rows(store, "p_node = %s", (RESIDENT,))
     incremental = rows(store)
     instance.generate([*(fact for fact in facts if fact.id not in (STEWARD, family.id)),
                        Fact("resident", STEWARD, {"lineage": OTHER_LINEAGE}),
                        Fact("family", family.id, {"lineage": LINEAGE}, steward=RESIDENT)])
     assert rows(store) == incremental
     instance.sync([Fact("family", family.id, active=False)])
-    assert (RESIDENT, "@admin", LINEAGE) not in rows(store, "p_node = %s", (RESIDENT,))
+    assert (RESIDENT, "@full", LINEAGE) not in rows(store, "p_node = %s", (RESIDENT,))
 
 
 def test_steward_follows_the_family_record(store, default):
@@ -336,14 +336,15 @@ def test_steward_follows_the_family_record(store, default):
 
     Family 的 steward 换人或 Family 解散后，原 steward 不再对 Lineage 持有 admin。
     """
+    default = with_rules(default, steward_rule())
     instance = build(default, store, portal_facts())
     engine = engine_for(default, store)
     assert levels(engine, default, STEWARD, OTHER_LINEAGE) == "admin"
     instance.sync([Fact("family", FAMILY, {"lineage": OTHER_LINEAGE}, steward=RESIDENT)])
-    assert levels(engine, default, STEWARD, OTHER_LINEAGE) == "viewer"
+    assert levels(engine, default, STEWARD, OTHER_LINEAGE) == "none"
     assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "admin"
     instance.sync([Fact("family", FAMILY, active=False)])
-    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "viewer"
+    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "none"
 
 
 def test_ama_uses_only_owner_policy_and_its_own_temporary_loans(store, default):
@@ -357,27 +358,27 @@ def test_ama_uses_only_owner_policy_and_its_own_temporary_loans(store, default):
     engine = engine_for(default, store, represents=lambda p: "carol" if p in (member, router) else "")
     with store.transaction() as connection:
         store.add(connection, [
-            Entry(new_entry_id(), PERMIT, "carol", "@admin", PROJECT),
+            Entry(new_entry_id(), PERMIT, "carol", "@full", PROJECT),
             Entry(new_entry_id(), DENY, "@residents", "@actions", PROJECT),
-            Entry(new_entry_id(), PERMIT, member, "@admin", OTHER_PROJECT),
+            Entry(new_entry_id(), PERMIT, member, "@full", OTHER_PROJECT),
         ])
     for principal in (member, router):
         assert engine.grants(principal)[0] == engine.grants("carol")[0]
         assert engine.decide(principal, [("GetLineage", LINEAGE), ("CreateResident", LINEAGE)]) == (
             engine.decide("carol", [("GetLineage", LINEAGE), ("CreateResident", LINEAGE)]))
-        assert engine.coverage(principal, "@viewer") == engine.coverage("carol", "@viewer")
-        assert levels(engine, default, principal, OTHER_PROJECT) == "viewer"
+        assert engine.coverage(principal, "@read") == engine.coverage("carol", "@read")
+        assert levels(engine, default, principal, OTHER_PROJECT) == "none"
     assert not engine.decide(RESIDENT, [("GetLineage", LINEAGE)])[0].allowed
 
     with store.transaction() as connection:
         store.add(connection, [
             Entry(new_entry_id(), DENY, "carol", "@actions", LINEAGE),
-            Entry(new_entry_id(), PERMIT, member, "@admin", OTHER_PROJECT, issued_by="alice",
+            Entry(new_entry_id(), PERMIT, member, "@full", OTHER_PROJECT, issued_by="alice",
                   issued_at=time.time(), expires_at=time.time() + 600),
         ])
     for principal in ("carol", member, router):
         assert not engine.decide(principal, [("GetLineage", LINEAGE)])[0].allowed
-        assert levels(engine, default, principal, OTHER_PROJECT) == ("admin" if principal == member else "viewer")
+        assert levels(engine, default, principal, OTHER_PROJECT) == ("admin" if principal == member else "none")
 
 
 def test_personal_ama_holds_its_owners_permissions(store, default):
@@ -406,13 +407,15 @@ def test_personal_ama_holds_its_owners_permissions(store, default):
     assert placed["P"] == {ama.id: ["@principals", "@residents", ama.id],
                            member.id: ["@principals", "@residents", ama.id, member.id]}
     assert placed["R"][ama.id] == ["@portal", "@personal", "personal_space:carol", ama.id]
+    with store.transaction() as con:
+        store.add(con, [Entry(new_entry_id(), PERMIT, "carol", "@full", r) for r in (PROJECT, OTHER_PROJECT)])
     for resource in (PROJECT, LINEAGE, OTHER, ama.id, member.id):
         assert levels(engine, default, member.id, resource) == "admin", resource
     assert levels(engine, default, "bob", ama.id) == levels(engine, default, "alice", member.id) == "none"
-    assert rows(store, "p_node = %s", (steward.id,)) == {(steward.id, "@admin", ama.id)}
+    assert rows(store, "p_node = %s", (steward.id,)) == {(steward.id, "@full", ama.id)}
 
     instance.sync([user_fact("carol", category="intern")])
-    assert levels(engine, default, member.id, PROJECT) == "viewer"
+    assert levels(engine, default, member.id, PROJECT) == "admin"
     assert levels(engine, default, steward.id, ama.id) == "admin"
     incremental = {"P": store.paths("P", [ama.id, member.id]), "R": store.paths("R", [ama.id, member.id])}
     instance.generate(categorized(facts, ["bob"], ["carol"]))
@@ -426,7 +429,7 @@ def test_personal_ama_holds_its_owners_permissions(store, default):
     instance.sync([user_fact("dave"), later, Fact("resident", "resident_777777777777", {"lineage": later.id})])
     assert store.paths("P", [later.id])[later.id] == ["@principals", "@residents", later.id]
     assert store.paths("R", [later.id])[later.id] == ["@portal", "@personal", "personal_space:dave", later.id]
-    assert levels(engine, default, "resident_777777777777", PROJECT) == "admin"
+    assert levels(engine, default, "resident_777777777777", PROJECT) == "none"
 
 
 def test_complete_keeps_the_instance_and_applies_rules_to_new_objects_only(store, default):
@@ -435,18 +438,19 @@ def test_complete_keeps_the_instance_and_applies_rules_to_new_objects_only(store
     删掉的规则表项、停用的表项和人工加的表项在补齐后保持原样；补齐期间新建的 Project 得到规则给它的表项，
     已删除的 Resident 连同指名它的表项一起离开，移动的对象只改位置。dry_run 只报告数量，不改实例。
     """
+    default = with_rules(default, dict(id="members", effect=PERMIT, p="@members", a="@full", r="@projects"))
     instance = build(default, store, portal_facts())
     engine = engine_for(default, store)
-    manual = Entry(new_entry_id(), PERMIT, "alice", "@viewer", "personal_space:bob")
+    manual = Entry(new_entry_id(), PERMIT, "alice", "@read", "personal_space:bob")
     with store.transaction() as connection:
         store.add(connection, [manual])
-        store.delete_contents(connection, [(PERMIT, "@members", "@admin", "@projects")])
+        store.delete_contents(connection, [(PERMIT, "@members", "@full", "@projects")])
         [own] = store.entries(connection, where="p_node = %s AND r_node = %s", parameters=(OTHER_PROJECT, OTHER_PROJECT))
         store.update(connection, own.entry_id, expected_version=own.version, effect=own.effect, p=own.p, a=own.a, r=own.r,
                      disabled=True)
-    assert levels(engine, default, "alice", PROJECT) == "viewer"
-    assert levels(engine, default, OTHER, OTHER_PROJECT) == "viewer"
-    assert levels(engine, default, OTHER, OTHER_LINEAGE) == "admin"
+    assert levels(engine, default, "alice", PROJECT) == "none"
+    assert levels(engine, default, OTHER, OTHER_PROJECT) == "none"
+    assert levels(engine, default, OTHER, OTHER_LINEAGE) == "none"
 
     later = [Fact("project", "LaterProject"), Fact("lineage", "lineage_444444444444", {"project": "LaterProject"}),
              Fact("resident", "resident_444444444444", {"lineage": "lineage_444444444444"})]
@@ -459,22 +463,22 @@ def test_complete_keeps_the_instance_and_applies_rules_to_new_objects_only(store
     assert planned["added_nodes"] == 6 and planned["removed_nodes"] == 2 and planned["moved_nodes"] >= 2
     done = instance.complete(facts)
     assert done == planned
-    assert not engine.decide("alice", [("@admin", "@projects")])[0].allowed
-    assert ("alice", "@viewer", "personal_space:bob") in rows(store)
+    assert not engine.decide("alice", [("@full", "@projects")])[0].allowed
+    assert ("alice", "@read", "personal_space:bob") in rows(store)
     with store.read() as connection:
         assert [entry.disabled for entry in store.entries(connection, where="entry_id = %s", parameters=(own.entry_id,))] == [True]
     assert rows(store, "p_node = %s OR r_node = %s", (OTHER, OTHER)) == set()
-    assert ("LaterProject", "@admin", "LaterProject") in rows(store)
+    assert ("LaterProject", "@full", "LaterProject") in rows(store)
     assert levels(engine, default, "resident_444444444444", "lineage_444444444444") == "admin"
-    assert levels(engine, default, RESIDENT, OTHER_PROJECT) == "viewer"
-    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "admin"
+    assert levels(engine, default, RESIDENT, OTHER_PROJECT) == "none"
+    assert levels(engine, default, RESIDENT, OTHER_LINEAGE) == "none"
     assert store.paths("R", [RESIDENT])[RESIDENT][-2:] == [OTHER_LINEAGE, RESIDENT]
     assert instance.complete(facts, dry_run=True) == {"added_nodes": 0, "moved_nodes": 0, "removed_nodes": 0,
                                                       "added_entries": 0, "removed_entries": 0}
 
     instance.generate(facts)
-    assert engine.decide("alice", [("@admin", "@projects")])[0].allowed
-    assert ("alice", "@viewer", "personal_space:bob") not in rows(store)
+    assert engine.decide("alice", [("@full", "@projects")])[0].allowed
+    assert ("alice", "@read", "personal_space:bob") not in rows(store)
 
 
 def test_rules_digest_ignores_titles():
@@ -488,7 +492,7 @@ def test_rules_digest_ignores_titles():
     document["entries"][0]["title"] = "改名"
     retitled = compile_scheme(document)
     assert retitled.rules_digest == base.rules_digest and retitled.digest != base.digest
-    document["entries"][0]["a"] = "@viewer" if document["entries"][0]["a"] != "@viewer" else "@admin"
+    document["entries"][0]["a"] = "@read" if document["entries"][0]["a"] != "@read" else "@full"
     assert compile_scheme(document).rules_digest != base.rules_digest
 
 
@@ -500,14 +504,14 @@ def test_deny_wins_and_holes_travel_with_the_permit(store, default):
     build(default, store, portal_facts(), administrators=["bob"])
     deny = Entry(new_entry_id(), DENY, "bob", "@actions", DECISION)
     with store.transaction() as connection:
-        store.add(connection, [deny])
+        store.add(connection, [deny, Entry(new_entry_id(), PERMIT, "bob", "@full", PROJECT)])
     engine = engine_for(default, store)
-    decision = engine.decide("bob", [("@viewer", DECISION)])[0]
+    decision = engine.decide("bob", [("@read", DECISION)])[0]
     assert not decision.allowed and decision.reason == "denied" and decision.deny.entry_id == deny.entry_id
-    assert engine.decide("bob", [("@admin", LINEAGE)])[0].allowed
-    coverage = engine.coverage("bob", "@viewer")
-    assert DECISION in coverage.deny and "@shared" in coverage.permit
-    covered = engine.covered("bob", "@viewer", kind="decision")
+    assert engine.decide("bob", [("@full", LINEAGE)])[0].allowed
+    coverage = engine.coverage("bob", "@read")
+    assert DECISION in coverage.deny and PROJECT in coverage.permit
+    covered = engine.covered("bob", "@read", kind="decision")
     assert DECISION not in covered
 
 
@@ -518,9 +522,9 @@ def test_reverse_query_lists_covered_resources(store, default):
     """
     build(default, store, portal_facts())
     engine = engine_for(default, store)
-    assert engine.covered(RESIDENT, "@contributor", kind="lineage") == [LINEAGE]
-    assert engine.covered(RESIDENT, "@viewer", kind="lineage") == sorted([LINEAGE, OTHER_LINEAGE])
-    assert engine.covered(RESIDENT, "@admin", kind="resident") == [RESIDENT, STEWARD]
+    assert engine.covered(RESIDENT, "@write", kind="lineage") == [LINEAGE]
+    assert engine.covered(RESIDENT, "@read", kind="lineage") == [LINEAGE]
+    assert engine.covered(RESIDENT, "@full", kind="resident") == [RESIDENT, STEWARD]
 
 
 def test_cached_grants_follow_entry_changes(store, default):
@@ -530,20 +534,20 @@ def test_cached_grants_follow_entry_changes(store, default):
     """
     build(default, store, portal_facts())
     engine = engine_for(default, store)
-    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
-    entry = Entry(new_entry_id(), PERMIT, OTHER, "@admin", LINEAGE)
+    assert levels(engine, default, OTHER, LINEAGE) == "none"
+    entry = Entry(new_entry_id(), PERMIT, OTHER, "@full", LINEAGE)
     with store.transaction() as connection:
         store.add(connection, [entry])
     assert levels(engine, default, OTHER, LINEAGE) == "admin"
     with store.transaction() as connection:
-        store.update(connection, entry.entry_id, expected_version=1, effect=PERMIT, p=OTHER, a="@admin", r=LINEAGE, disabled=True)
-    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+        store.update(connection, entry.entry_id, expected_version=1, effect=PERMIT, p=OTHER, a="@full", r=LINEAGE, disabled=True)
+    assert levels(engine, default, OTHER, LINEAGE) == "none"
     with store.transaction() as connection:
-        store.update(connection, entry.entry_id, expected_version=2, effect=PERMIT, p=OTHER, a="@admin", r=LINEAGE, disabled=False)
+        store.update(connection, entry.entry_id, expected_version=2, effect=PERMIT, p=OTHER, a="@full", r=LINEAGE, disabled=False)
     assert levels(engine, default, OTHER, LINEAGE) == "admin"
     with store.transaction() as connection:
         store.delete(connection, where="entry_id = %s", parameters=(entry.entry_id,))
-    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+    assert levels(engine, default, OTHER, LINEAGE) == "none"
 
 
 def test_one_entry_on_all_projects_covers_later_projects_only(store, default):
@@ -554,7 +558,7 @@ def test_one_entry_on_all_projects_covers_later_projects_only(store, default):
     """
     instance = build(default, store, [*portal_facts(), user_fact("carol")], interns=["carol"])
     with store.transaction() as connection:
-        store.add(connection, [Entry(new_entry_id(), PERMIT, "carol", "@admin", "@projects")])
+        store.add(connection, [Entry(new_entry_id(), PERMIT, "carol", "@full", "@projects")])
     engine = engine_for(default, store)
     for resource in (PROJECT, DECISION, LINEAGE, RESIDENT):
         assert levels(engine, default, "carol", resource) == "admin", resource
@@ -575,15 +579,15 @@ def test_unowned_papers_sit_in_the_paper_library(store, default):
     owned = Fact("paper", "paper_222222222222", {"project": PROJECT}, creator=RESIDENT)
     instance = build(default, store, [*portal_facts(), loose, owned], interns=["alice"])
     paths = store.paths("R", [loose.id, owned.id])
-    assert paths[loose.id] == ["@portal", "@shared", "@public", "@papers", loose.id]
-    assert paths[owned.id] == ["@portal", "@shared", "@projects", PROJECT, owned.id]
+    assert paths[loose.id] == ["@portal", "@public", "@papers", loose.id]
+    assert paths[owned.id] == ["@portal", "@projects", PROJECT, owned.id]
     instance.sync([Fact("paper", "paper_333333333333", creator=RESIDENT)])
     engine = engine_for(default, store)
     for paper in (loose.id, "paper_333333333333"):
         for principal in (RESIDENT, OTHER, "alice"):
             assert levels(engine, default, principal, paper) == "admin", (principal, paper)
     assert levels(engine, default, RESIDENT, owned.id) == "admin"
-    assert levels(engine, default, OTHER, owned.id) == levels(engine, default, "alice", owned.id) == "viewer"
+    assert levels(engine, default, OTHER, owned.id) == levels(engine, default, "alice", owned.id) == "none"
     assert rows(store, "r_node LIKE 'paper\\_%%'") == set()
 
 
@@ -595,12 +599,12 @@ def test_temporary_entries_expire(store, default):
     build(default, store, portal_facts())
     now = [time.time()]
     engine = engine_for(default, store, clock=lambda: now[0])
-    loan = Entry(new_entry_id(), PERMIT, OTHER, "@contributor", LINEAGE, expires_at=now[0] + 60)
+    loan = Entry(new_entry_id(), PERMIT, OTHER, "@write", LINEAGE, expires_at=now[0] + 60)
     with store.transaction() as connection:
         store.add(connection, [loan])
     assert levels(engine, default, OTHER, LINEAGE) == "contributor"
     now[0] += 120
-    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+    assert levels(engine, default, OTHER, LINEAGE) == "none"
 
 
 def test_one_version_number_drops_every_cache(store, default):
@@ -612,18 +616,18 @@ def test_one_version_number_drops_every_cache(store, default):
     instance = build(default, store, portal_facts())
     engine = engine_for(default, store)
     other = engine_for(default, store)
-    assert levels(engine, default, OTHER, LINEAGE) == levels(other, default, OTHER, LINEAGE) == "viewer"
+    assert levels(engine, default, OTHER, LINEAGE) == levels(other, default, OTHER, LINEAGE) == "none"
     before = store.version()
     with store.transaction() as connection:
-        store.add(connection, [Entry(new_entry_id(), PERMIT, OTHER, "@admin", LINEAGE)])
+        store.add(connection, [Entry(new_entry_id(), PERMIT, OTHER, "@full", LINEAGE)])
     assert store.version() == before + 1
     assert levels(other, default, OTHER, LINEAGE) == "admin"
     moved = store.version()
     assert levels(other, default, RESIDENT, DECISION) == "admin"
     instance.sync([Fact("decision", DECISION, {"project": OTHER_PROJECT})])
     assert store.version() == moved
-    assert store.paths("R", [DECISION])[DECISION] == ["@portal", "@shared", "@projects", OTHER_PROJECT, DECISION]
-    assert levels(other, default, RESIDENT, DECISION) == "viewer"
+    assert store.paths("R", [DECISION])[DECISION] == ["@portal", "@projects", OTHER_PROJECT, DECISION]
+    assert levels(other, default, RESIDENT, DECISION) == "none"
     instance.sync([Fact("resident", "resident_999999999999", {"lineage": LINEAGE})])
     assert store.version() > moved
 
@@ -661,6 +665,7 @@ def test_compiler_reports_each_error_with_its_path():
     owner["trees"]["R"]["nodes"].append({"id": "@chat_in_lineage", "parent": "@lineage", "each": "dataset", "under": "lineage"})
     assert any(path.endswith(".under") for path in _errors(owner))
     under = copy.deepcopy(base)
+    next(n for n in under["trees"]["R"]["nodes"] if n["id"] == "@project_content")["each"].remove("dataset")
     under["trees"]["R"]["nodes"].append({"id": "@under_case", "parent": "@shared", "each": "dataset", "under": "project"})
     assert compile_scheme(under).pattern_of("R", "dataset", {"project": PROJECT}).under == "project"
     assert compile_scheme(under).pattern_of("R", "dataset", {"project": PROJECT}).fallback == "@shared"
@@ -677,13 +682,13 @@ def test_compiler_reports_each_error_with_its_path():
     assert "instructions.DeliverMessage.a" in _errors(no_node)
 
     deleted = copy.deepcopy(base)
-    deleted["levels"] = {"viewer": "@viewer", "contributor": "@contributor", "admin": "@admin"}
+    deleted["levels"] = {"viewer": "@read", "contributor": "@write", "admin": "@full"}
     deleted["instructions"]["DeliverMessage"] = {"level": "contributor"}
     # What a slot judges belongs to the declaration: the old per-instruction slot lists no longer compile.
-    deleted["instructions"]["GetLineage"] = [{"argument": "lineage_id", "a": "@viewer", "types": ["lineage"]}]
-    deleted["instructions"]["GetResident"] = {"a": "@viewer", "types": ["resident"]}
-    deleted["instructions"]["UpdateLineage:lineage_id"] = {"a": "@contributor", "r": "@shared"}
-    deleted["instructions"]["CreateUser"] = {"a": "@admin", "r": "@nowhere"}
+    deleted["instructions"]["GetLineage"] = [{"argument": "lineage_id", "a": "@read", "types": ["lineage"]}]
+    deleted["instructions"]["GetResident"] = {"a": "@read", "types": ["resident"]}
+    deleted["instructions"]["UpdateLineage:lineage_id"] = {"a": "@write", "r": "@shared"}
+    deleted["instructions"]["CreateUser"] = {"a": "@full", "r": "@nowhere"}
     assert {"levels", "instructions.DeliverMessage", "instructions.GetLineage", "instructions.GetResident",
             "instructions.UpdateLineage:lineage_id.r", "instructions.CreateUser.r"} <= set(_errors(deleted))
 
@@ -698,7 +703,7 @@ def test_compiler_reports_each_error_with_its_path():
 
     def entry_errors(entry):
         document = copy.deepcopy(base)
-        document["entries"].append({"id": "case", "effect": "permit", "a": "@admin", **entry})
+        document["entries"].append({"id": "case", "effect": "permit", "a": "@full", **entry})
         return _errors(document)
     entry_at = f"entries[{len(base['entries'])}]"
     assert f"{entry_at}.relation" in entry_errors({"relation": "colleague", "r": "@project"})
@@ -713,7 +718,7 @@ def test_compiler_reports_each_error_with_its_path():
     compile_scheme(inside)
 
     unknown = copy.deepcopy(base)
-    unknown["instructions"]["NoSuchInstruction"] = {"a": "@viewer"}
+    unknown["instructions"]["NoSuchInstruction"] = {"a": "@read"}
     assert "instructions.NoSuchInstruction" in _errors(unknown)
     from management_portal.hatg.declarations import On
 
@@ -731,21 +736,21 @@ def test_builtin_schemes_compile_against_the_catalog():
     default = compile_scheme(documents["default"])
     assert default.unmapped() == []
     assert "@unmapped" not in default.trees["A"].nodes
-    assert default.trees["A"].default_parent == "@admin"
+    assert default.trees["A"].default_parent == "@full"
     assert default.describe("ApplyLineageChanges") == {"required": True, "requirements": [
-        {"element": "ApplyLineageChanges:" + name, "argument": name, "a": "@admin" if name == "delete_resident.resident_id" else "@contributor",
+        {"element": "ApplyLineageChanges:" + name, "argument": name, "a": "@write",
          "types": ["resident" if name == "delete_resident.resident_id" else "lineage"], "optional": True}
         for name in ("create_component", "update_component", "delete_component", "create_wire", "update_wire", "delete_wire",
                      "update_duty", "delete_resident.lineage_id", "delete_resident.resident_id", "lineage_id")]}
     assert default.describe("GetPortalStatus") == {"required": True, "requirements": [
-        {"element": "GetPortalStatus", "a": "@viewer", "resource": "@shared"}]}
+        {"element": "GetPortalStatus", "a": "@read", "resource": "@public"}]}
     assert default.describe("UpdateMailboxItem") == {"required": True, "requirements": [
         {"element": "UpdateMailboxItem", "a": "@free", "resource": "@portal"}]}
     unclassified = copy.deepcopy(documents["default"])
     del unclassified["instructions"]["CreateTemplate:@public"]
     described = compile_scheme(unclassified).describe("CreateTemplate")
     assert described["unmapped"] is True and described["requirements"][0] == {
-        "element": "CreateTemplate:@public", "a": "@admin", "resource": "@shared"}
+        "element": "CreateTemplate:@public", "a": "@full", "resource": "@directory"}
     assert sorted(documents) == ["default"]
     json.dumps(documents)
 
@@ -767,8 +772,8 @@ def test_project_admin_and_shared_administration_boundaries(store):
     """Project 管理权限覆盖同 Project 的指令，共享运维仍需对应资源权限。
 
     自定义方案漏项沿其默认管理节点判定。显式映射到“免检”的指令所有主体都能通过；
-    发布、重启与模型接口落在“Portal 运维”上，Project 成员对自己 Project 的 admin 不够；只能对“共享”有 @admin 的管理员通过。
-    主机脚本（RunScript）按所属 Lineage 判定 @admin（sample_admin 2026-10-19）：项目 admin 能在自己 Project 的 Lineage 中运行，对其他 Project 的 Lineage 不行。
+    发布、重启与模型接口落在“Portal 运维”上，Project 成员对自己 Project 的 admin 不够；只能对“共享”有 @full 的管理员通过。
+    主机脚本（RunScript）按所属 Lineage 判定 @full（sample_admin 2026-10-19）：项目 admin 能在自己 Project 的 Lineage 中运行，对其他 Project 的 Lineage 不行。
     """
     from management_portal.permission_system.requests import requests
 
@@ -784,8 +789,8 @@ def test_project_admin_and_shared_administration_boundaries(store):
         asked = [(request.action, request.resource) for request in requests(scheme, instruction, arguments or {})]
         return all(decision.allowed for decision in engine.decide(principal, asked))
 
-    assert [(request.action, request.resource) for request in requests(scheme, "RestartPortal", {})] == [("RestartPortal", "@shared")]
-    assert scheme.trees["A"].element_path("RestartPortal") == ("@actions", "@admin", "RestartPortal")
+    assert [(request.action, request.resource) for request in requests(scheme, "RestartPortal", {})] == [("RestartPortal", "@directory")]
+    assert scheme.trees["A"].element_path("RestartPortal") == ("@actions", "@full", "RestartPortal")
     assert allowed("alice", "RestartPortal")
     assert not allowed("bob", "RestartPortal") and not allowed(RESIDENT, "RestartPortal")
     assert allowed(RESIDENT, "RunScript", {"lineage_id": LINEAGE}) and allowed(OTHER, "RunScript", {"lineage_id": OTHER_LINEAGE})
@@ -793,7 +798,7 @@ def test_project_admin_and_shared_administration_boundaries(store):
     with pytest.raises(ValueError):
         requests(scheme, "RunScript", {})
     assert allowed("bob", "UpdateMailboxItem") and allowed(RESIDENT, "GetInstructionSchema")
-    assert allowed("bob", "GetPortalStatus") and allowed(RESIDENT, "GetResident", {"resident_id": OTHER})
+    assert allowed("bob", "GetPortalStatus") and not allowed(RESIDENT, "GetResident", {"resident_id": OTHER})
     assert levels(engine, scheme, RESIDENT, PROJECT) == "admin"
     assert allowed(RESIDENT, "UpdateFamily", {"lineage_id": LINEAGE})
     assert not allowed(OTHER, "UpdateFamily", {"lineage_id": LINEAGE})
@@ -844,14 +849,14 @@ def test_a_call_that_asks_nothing_passes_administrators_only(store):
         return all(decision.allowed for decision in engine.decide(principal, asked))
 
     # Every slot optional, none given: ListPermissionEntries without r.
-    assert [(request.action, request.resource) for request in requests(scheme, "ListPermissionEntries", {})] == [("@admin", "@shared")]
+    assert [(request.action, request.resource) for request in requests(scheme, "ListPermissionEntries", {})] == [("@full", "@directory")]
     assert not allowed("bob", "ListPermissionEntries") and not allowed(RESIDENT, "ListPermissionEntries")
     assert allowed("alice", "ListPermissionEntries")
     # Registering judges where the new resource will sit: a device has no place of its own (共享), an article
     # without a Project sits in 公共内容.
     device = {"resource_type": "device", "fields": {"name": "gpu"}}
-    assert [request.resource for request in requests(scheme, "RegisterResource", device)] == ["@shared"]
-    assert not allowed("bob", "RegisterResource", device) and not allowed(RESIDENT, "RegisterResource", device)
+    assert [request.resource for request in requests(scheme, "RegisterResource", device)] == ["@devices"]
+    assert allowed("bob", "RegisterResource", device) and allowed(RESIDENT, "RegisterResource", device)
     assert allowed("alice", "RegisterResource", device)
     article = {"resource_type": "article", "fields": {}}
     assert [request.resource for request in requests(scheme, "RegisterResource", article)] == ["@public"]
@@ -879,13 +884,13 @@ def test_a_place_slot_judges_where_a_new_resource_will_sit(store):
     """
     from management_portal.permission_system.requests import Unresolved, requests
 
-    slot = {"argument": "resource_type", "a": "@contributor", "place": {"project": ["fields.project_id", "fields.project_ids"],
+    slot = {"argument": "resource_type", "a": "@write", "place": {"project": ["fields.project_id", "fields.project_ids"],
             "resident": ["$caller"], "personal_space": ["$caller"]}}
     scheme = compile_scheme(builtin_documents()["default"])
     assert scheme.describe("RegisterResource")["requirements"] == [{"element": "RegisterResource", **slot}]
 
     cases = [
-        ("device_111111111111", "device", {}, "@shared"),
+        ("device_111111111111", "device", {}, "@devices"),
         ("article_111111111111", "article", {}, "@public"),
         ("article_222222222222", "article", {"project_id": PROJECT}, PROJECT),
         ("repo_111111111111", "repo", {"project_ids": ["@public"]}, "@public"),
@@ -916,7 +921,7 @@ def test_a_via_slot_judges_the_object_its_saved_record_names():
     """
     from management_portal.permission_system.requests import RecordNotFound, Unresolved, requests
 
-    slot = {"element": "UpdatePermissionEntry:entry_id", "argument": "entry_id", "a": "@admin", "via": "permission_entry.r"}
+    slot = {"element": "UpdatePermissionEntry:entry_id", "argument": "entry_id", "a": "@manage", "via": "permission_entry.r"}
     scheme = compile_scheme(builtin_documents()["default"])
     assert scheme.describe("UpdatePermissionEntry")["requirements"][0] == slot
 
@@ -948,16 +953,16 @@ def test_rolled_back_grants_do_not_escape_when_a_later_commit_reuses_the_version
     default = Schemes(store).compiled("default")
     build(default, store, portal_facts())
     engine = engine_for(default, store)
-    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+    assert levels(engine, default, OTHER, LINEAGE) == "none"
     with pytest.raises(ValueError, match="rollback"):
         with store.transaction() as conn:
-            store.add(conn, [Entry(new_entry_id(), PERMIT, OTHER, "@admin", LINEAGE)])
+            store.add(conn, [Entry(new_entry_id(), PERMIT, OTHER, "@full", LINEAGE)])
             assert levels(engine, default, OTHER, LINEAGE) == "admin"
             raise ValueError("rollback")
     # No intervening decision at the rolled-back version.
     with store.transaction() as conn:
-        store.add(conn, [Entry(new_entry_id(), PERMIT, OTHER, "@admin", OTHER_LINEAGE)])
-    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+        store.add(conn, [Entry(new_entry_id(), PERMIT, OTHER, "@full", OTHER_LINEAGE)])
+    assert levels(engine, default, OTHER, LINEAGE) == "none"
     assert levels(engine, default, OTHER, OTHER_LINEAGE) == "admin"
 
 

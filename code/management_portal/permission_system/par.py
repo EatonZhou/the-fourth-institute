@@ -130,6 +130,21 @@ class PARPermissions:
 
         return build
 
+    def _scoped_request_builder(self, scheme, instruction, caller, arguments):
+        """Bind the same resource scopes for batch enforcement and the permission inspector."""
+        from . import resource_scopes
+
+        make_requests = self._request_builder(scheme, instruction, caller=caller)
+        users = resource_scopes.targets(instruction, arguments)
+
+        def build(args):
+            return resource_scopes.requests(
+                instruction, args, caller, users, make_requests(args),
+                actions=scheme.source.get("mailbox_todo_actions"),
+                scope=scheme.source.get("mailbox_todo_scope", "user"))
+
+        return build
+
     def _requests(self, scheme: CompiledScheme, name: str, arguments: Mapping[str, Any], *, caller: str = "") -> list[Request]:
         return self._request_builder(scheme, name, caller=caller)(arguments)
 
@@ -162,7 +177,6 @@ class PARPermissions:
     def _check(self, declaration, arguments, context, *, log: bool = True) -> list[Any]:
         """One refusal (or None) per argument set; all requests are decided in one engine call."""
         from management_portal.hatg.contracts import InstructionError, normalize_error
-        from . import resource_scopes
 
         if not arguments:
             return []
@@ -178,23 +192,18 @@ class PARPermissions:
         def key(request: Request):
             return request.action, request.resource, request.deny_only
 
-
         def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
             errors[:] = [None] * len(arguments)
             per_call.clear()
             flat.clear()
             try:
-                make_requests = self._request_builder(scheme, declaration.name, caller=context.caller)
+                make_requests = self._scoped_request_builder(scheme, declaration.name, context.caller, arguments)
             except (PermissionError, ValueError, KeyError) as exc:
                 errors[:] = [normalize_error(exc) for _ in arguments]
                 return []
-            users = resource_scopes.targets(declaration.name, arguments)
             for index, args in enumerate(arguments):
                 try:
-                    original = make_requests(args)
-                    per_call.append(resource_scopes.requests(declaration.name, args, context.caller, users, original,
-                                                             actions=scheme.source.get("mailbox_todo_actions"),
-                                                             scope=scheme.source.get("mailbox_todo_scope", "user")))
+                    per_call.append(make_requests(args))
                 except Unresolved as exc:
                     errors[index] = InstructionError("instruction.invalid_arguments", str(exc))
                     per_call.append([])

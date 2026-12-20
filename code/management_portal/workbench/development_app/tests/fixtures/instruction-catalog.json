@@ -1357,7 +1357,7 @@
         "discovery_group": "internal",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "门面本人、本 Family Steward 或拥有该门面 @admin 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
+        "description": "门面本人、本 Family Steward 或拥有该门面 @full 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
         "mutates": false,
         "streaming": false
       },
@@ -1369,7 +1369,7 @@
         "discovery_group": "internal",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "门面本人、本 Family Steward 或拥有该门面 @admin 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
+        "description": "门面本人、本 Family Steward 或拥有该门面 @full 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
         "mutates": false,
         "streaming": false
       },
@@ -1405,7 +1405,7 @@
         "discovery_group": "general",
         "owner": "entry",
         "owner_title": "入口本地",
-        "description": "读取一次指令执行的状态和业务引用；可用执行 ID，或当前调用者的原指令名与幂等键定位。查询不重执行；未找到不代表未受理。属于 Lineage 的回执按回执保存的 Lineage 判定（via: instruction_execution.lineage，默认方案要求 @viewer），调用者作用域的回执只对原调用者开放。",
+        "description": "读取一次指令执行的状态和业务引用；可用执行 ID，或当前调用者的原指令名与幂等键定位。查询不重执行；未找到不代表未受理。属于 Lineage 的回执按回执保存的 Lineage 判定（via: instruction_execution.lineage，默认方案要求 @read），调用者作用域的回执只对原调用者开放。",
         "mutates": false,
         "streaming": false
       },
@@ -4213,7 +4213,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "以 @admin 权限撤销资源登记。按资源归属先注销身份、嵌套登记和绑定，再在后台删除该资源拥有的文件；共享目录中的其他文件保留。区域内外位置不决定删除方式，文件清理失败不恢复已注销身份。",
+        "description": "撤销指定资源的登记。按资源归属先注销身份、嵌套登记和绑定，再在后台删除该资源拥有的文件；共享目录中的其他文件保留。区域内外位置不决定删除方式，文件清理失败不恢复已注销身份。",
         "mutates": true,
         "streaming": false
       },
@@ -4441,7 +4441,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "修改一条表项的 p、a、r、effect 或停用状态（disabled）；临时凭证不能修改。入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @admin）；改 r 时新的 r 也判定；表项不存在时返回不存在。调用信封的 expected_version 给表项的 version 时按它比较。",
+        "description": "修改一条表项的 p、a、r、effect 或停用状态（disabled）；临时凭证不能修改。入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @manage）；改 r 时新的 r 也判定；表项不存在时返回不存在。调用信封的 expected_version 给表项的 version 时按它比较。",
         "mutates": true,
         "streaming": false
       },
@@ -11755,7 +11755,7 @@
         "discovery_group": "internal",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "门面本人、本 Family Steward 或拥有该门面 @admin 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
+        "description": "门面本人、本 Family Steward 或拥有该门面 @full 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
         "mutates": false,
         "streaming": false,
         "parameters": [
@@ -11856,7 +11856,7 @@
         "discovery_group": "internal",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "门面本人、本 Family Steward 或拥有该门面 @admin 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
+        "description": "门面本人、本 Family Steward 或拥有该门面 @full 权限的调用者可以读取成员摘要与来源版本。读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。",
         "mutates": false,
         "streaming": false,
         "parameters": [
@@ -12063,7 +12063,7 @@
         "discovery_group": "general",
         "owner": "entry",
         "owner_title": "入口本地",
-        "description": "读取一次指令执行的状态和业务引用；可用执行 ID，或当前调用者的原指令名与幂等键定位。查询不重执行；未找到不代表未受理。属于 Lineage 的回执按回执保存的 Lineage 判定（via: instruction_execution.lineage，默认方案要求 @viewer），调用者作用域的回执只对原调用者开放。",
+        "description": "读取一次指令执行的状态和业务引用；可用执行 ID，或当前调用者的原指令名与幂等键定位。查询不重执行；未找到不代表未受理。属于 Lineage 的回执按回执保存的 Lineage 判定（via: instruction_execution.lineage，默认方案要求 @read），调用者作用域的回执只对原调用者开放。",
         "mutates": false,
         "streaming": false,
         "parameters": [
@@ -24012,7 +24012,7 @@
         "discovery_group": "general",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "以 @admin 权限撤销资源登记。按资源归属先注销身份、嵌套登记和绑定，再在后台删除该资源拥有的文件；共享目录中的其他文件保留。区域内外位置不决定删除方式，文件清理失败不恢复已注销身份。",
+        "description": "撤销指定资源的登记。按资源归属先注销身份、嵌套登记和绑定，再在后台删除该资源拥有的文件；共享目录中的其他文件保留。区域内外位置不决定删除方式，文件清理失败不恢复已注销身份。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -25122,7 +25122,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "修改一条表项的 p、a、r、effect 或停用状态（disabled）；临时凭证不能修改。入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @admin）；改 r 时新的 r 也判定；表项不存在时返回不存在。调用信封的 expected_version 给表项的 version 时按它比较。",
+        "description": "修改一条表项的 p、a、r、effect 或停用状态（disabled）；临时凭证不能修改。入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @manage）；改 r 时新的 r 也判定；表项不存在时返回不存在。调用信封的 expected_version 给表项的 version 时按它比较。",
         "mutates": true,
         "streaming": false,
         "parameters": [

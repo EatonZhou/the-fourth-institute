@@ -42527,10 +42527,6 @@
     "en": "An instance area root cannot be removed as a Workspace",
     "zh-CN": "不能通过注销 Workspace 删除实例区域根目录"
   },
-  "Workspace unregistration requires @admin": {
-    "en": "Workspace unregistration requires @admin",
-    "zh-CN": "注销 Workspace 需要 @admin 权限"
-  },
   "当前步骤，如 directory_dependencies、finalizing；结束后为 completed": {
     "en": "Current step, such as directory_dependencies or finalizing; completed after all steps finish",
     "zh-CN": "当前步骤，如 directory_dependencies、finalizing；结束后为 completed"

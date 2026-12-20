@@ -62,7 +62,7 @@ def test_owner_privacy_resident_creation_revocation_and_restrictions(active_user
         todos.search_resources("alice", user_id="bob")
     with pytest.raises(PermissionError):
         todos.get(ACTOR, item["resource_id"])
-    active_users.add((ACTOR, (("@admin", "alice"),)))
+    active_users.add((ACTOR, (("@write", "personal_space:alice"),)))
     assert todos.get(ACTOR, item["resource_id"])["created_by"] == ACTOR
     modified = todos.update(ACTOR, item["resource_id"], {"completed": True}, expected_version=1)
     todos.update(ACTOR, item["resource_id"], {"order": {"direction": "up"}}, expected_version=modified["version"])
@@ -218,7 +218,7 @@ def test_real_par_user_admin_grant_and_revoke(monkeypatch):
     item = new(ACTOR, "alice")
     with pytest.raises(PermissionError):
         todos.get(ACTOR, item["resource_id"])
-    entry = permissions.grant(ACTOR, "alice", a="@admin")
+    entry = permissions.grant(ACTOR, "personal_space:alice", a="@write")
     assert todos.get(ACTOR, item["resource_id"]) == item
     updated = todos.update(ACTOR, item["resource_id"], {"completed": True}, expected_version=1)
     with permissions.store.transaction() as connection:
@@ -236,7 +236,7 @@ def test_todo_references_use_one_authorized_row_and_recheck_revocation(active_us
 
     service = create_local_resource_service()
     ids = [new(text=f"item {i}")["resource_id"] for i in range(8)]
-    active_users.add((ACTOR, (("@admin", "alice"),)))
+    active_users.add((ACTOR, (("@write", "personal_space:alice"),)))
     batch = Mock(wraps=todos._items_by_owner)
     authorize = Mock(wraps=todos.authorize)
     monkeypatch.setattr(todos, "_items_by_owner", batch)
@@ -387,7 +387,7 @@ def test_provider_discovery_rechecks_caller_and_returns_fresh_records(active_use
     item = new()
     identifier = item["resource_id"]
     # No index adapter is needed: both discovery paths read the owner.
-    role = (ACTOR, (("@admin", "alice"),))
+    role = (ACTOR, (("@write", "personal_space:alice"),))
     active_users.add(role)
     assert service.get(identifier, actor=ACTOR)["version"] == 1
     assert service.query(actor=ACTOR, resource_types=["mailbox_todo"], user_id="alice")["total"] == 1
@@ -436,7 +436,7 @@ def test_user_todos_projection_follows_committed_owner_writes(active_users):
         todos.update("alice", ID, {"order": {"direction": "up"}}, expected_version=1)
         assert len(events) == 1
         second = new(text="next")
-        active_users.add((ACTOR, (("@admin", "alice"),)))
+        active_users.add((ACTOR, (("@write", "personal_space:alice"),)))
         provider.update(ID, {"completed": True, "expected_version": 1}, actor=ACTOR)
         todos.update("alice", second["resource_id"], {"order": {"before_id": ID}}, expected_version=1)
         with pytest.raises(KeyError):
@@ -470,7 +470,7 @@ def test_todo_content_and_search_materialize_only_the_returned_rows(active_users
         assert body.call_count == 2
     body.reset_mock()
     rid = items[0]["resource_id"]
-    active_users.add((ACTOR, (("@admin", "alice"),)))
+    active_users.add((ACTOR, (("@write", "personal_space:alice"),)))
     data, _, result = service.read_content(rid, actor=ACTOR)
     assert json.loads(data) == result["detail"] == items[0]
     assert body.call_count == 1
@@ -497,7 +497,7 @@ def test_bulk_todo_failure_rechecks_each_reader(active_users, monkeypatch):
 
     service = create_local_resource_service()
     ids = [new(text="one")["resource_id"], new(text="two")["resource_id"]]
-    active_users.add((ACTOR, (("@admin", "alice"),)))
+    active_users.add((ACTOR, (("@write", "personal_space:alice"),)))
     resolved = service.resolve(ids[0], actor=ACTOR)
     reader = service._resolvers.resolver_for("mailbox_todo").read_content
 

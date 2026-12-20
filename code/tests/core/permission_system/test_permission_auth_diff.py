@@ -53,6 +53,15 @@ def rules(scheme_id, *, workbench_under_project=True, without=()):
     document.update({"scheme_id": scheme_id, "title": scheme_id})
     if not workbench_under_project:
         document["trees"]["R"]["nodes"] = [node for node in document["trees"]["R"]["nodes"] if node["id"] != "@project_workbench"]
+    # Exercise a nontrivial access difference on this test scheme only.
+    for name, principal, action, resource in (
+        ("members_manage_projects", "@members", "@full", "@projects"),
+        ("operators_manage_projects", "@operators", "@full", "@projects"),
+        ("project_readers", "@principals", "@read", "@projects"),
+        ("public_readers", "@principals", "@read", "@public"),
+    ):
+        document["entries"].append(dict(id=name, effect="permit", p=principal, a=action, r=resource))
+    document["instructions"]["ListPosts"] = {"a": "@read", "r": "@infrastructure"}
     document["entries"] = [entry for entry in document["entries"] if entry.get("id") not in without]
     return document
 
@@ -72,7 +81,7 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
 
     call("CreatePermissionScheme", scheme_id="base", rules=rules("base", workbench_under_project=False))
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="base")
-    call("CreatePermissionEntry", scheme_id="team", p="sample_intern", a="@contributor", r=TEAM)
+    call("CreatePermissionEntry", scheme_id="team", p="sample_intern", a="@write", r=TEAM)
     call("UpdatePermissionScheme", scheme_id="base", rules=rules("base"), expected_version=1)
     found = call("GetPermissionScheme", scheme_id="team")
     merged, _conflicts = merge(found["source"]["rules"], call("GetPermissionScheme", scheme_id="base")["rules"], found["rules"])
@@ -82,18 +91,18 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
     team_workbenches = {"node": TEAM, "kinds": ["workbench"]}
     assert boxes(preview) == [
         ("tightening", {"node": "@principals", "title": "全部主体",
-                        "except": ["@members", "@portal_admins", "Team", "sample_intern"], "except_total": 4},
-         team_workbenches, ["@admin"], ["@viewer", "@message", "@use_device"], 2, 5),
-        ("tightening", {"node": "sample_intern"}, team_workbenches, ["@admin"], ["@contributor"], 1, 5),
+                        "except": ["@members", "@operators", "Team", "sample_intern"], "except_total": 4},
+         team_workbenches, ["@full"], ["@read"], 2, 5),
+        ("tightening", {"node": "sample_intern"}, team_workbenches, ["@full"], ["@write"], 1, 5),
     ]
     assert [item["lost"] for item in preview["groups"]["items"]] == [
-        ["@admin", "@contributor", "@use_backend"], ["@admin"]]
+        ["@full", "@manage", "@write", "@use", "@communicate"], ["@full", "@manage", "@use", "@communicate"]]
     assert all(item["gained"] == [] for item in preview["groups"]["items"])
     assert (preview["kind"], preview["complete"], preview["groups"]["total"]) == ("tightening", True, 2)
     assert preview["gained"] == {"triples": 0, "principals": 0, "resources": 0}
     assert preview["lost"]["principals"] == 3 and preview["lost"]["resources"] == 5
-    # Per Workbench: bob and the other Project's Resident lose three elements each, sample_intern one.
-    assert preview["lost"]["triples"] == (3 + 3 + 1) * 5
+    # Per Workbench: bob and the other Project's Resident lose five elements each, sample_intern four.
+    assert preview["lost"]["triples"] == (5 + 5 + 4) * 5
 
     limited = call("GetPermissionSchemeUpdatePreview", diff_limit=1, **arguments)["auth_diff"]
     assert limited["groups"]["total"] == 2 and boxes(limited) == boxes(preview)[:1]
@@ -113,7 +122,7 @@ def test_saving_and_activating_report_against_the_instance_they_replace(off):
     call("ActivatePermissionScheme", scheme_id="team")
     call("CreatePermissionScheme", scheme_id="strict", rules=rules("strict"))
     strict = rules("strict", without={"members_manage_projects"})
-    projects = ("tightening", {"node": "alice"}, {"node": "@projects", "title": "全部 Project"}, ["@admin"], ["@viewer", "@message", "@use_device"])
+    projects = ("tightening", {"node": "alice"}, {"node": "@projects", "title": "全部 Project"}, ["@full"], ["@read"])
 
     preview = call("GetPermissionSchemeUpdatePreview", scheme_id="strict", rules=strict)["auth_diff"]
     assert [item[:5] for item in boxes(preview)] == [projects] and preview["kind"] == "tightening"
@@ -126,24 +135,24 @@ def test_saving_and_activating_report_against_the_instance_they_replace(off):
     assert (again["kind"], again["groups"]["total"], again["remapped"]["total"]) == ("neutral", 0, 0)
 
     remapped = copy.deepcopy(strict)
-    remapped["instructions"]["ListPosts"] = {"a": "@admin", "r": "@shared"}
+    remapped["instructions"]["ListPosts"] = {"a": "@full", "r": "@infrastructure"}
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="strict", rules=remapped)
     assert report["regenerates"] is False and report["auth_diff"]["kind"] == "tightening"
     assert [item["instruction"] for item in report["auth_diff"]["remapped"]["items"]] == ["ListPosts"]
-    assert report["auth_diff"]["remapped"]["items"][0]["after"] == [{"element": "ListPosts", "a": "@admin", "resource": "@shared"}]
+    assert report["auth_diff"]["remapped"]["items"][0]["after"] == [{"element": "ListPosts", "a": "@full", "resource": "@infrastructure"}]
 
 
 def test_moving_an_instruction_element_reports_what_it_grants_and_takes_away(off):
     """改指令分类是移动 A 元素，授权随之改变：按元素报告得失，与实例变化的组一起计入类别和 diff_limit
 
-    把 DeleteLineage 从 @admin 改到 @viewer，实例不变：能查看 Lineage 但不能管理它的主体获得这条指令，报告放宽，
+    把 DeleteLineage 从 @full 改到 @read，实例不变：能查看 Lineage 但不能管理它的主体获得这条指令，报告放宽，
     每组都只有这个元素，资源只算 Lineage；保存结果与 预览 相同，remapped 照常列出。
-    固定槽 ListPosts 从 @viewer 改到 @admin 时，对“共享”没有 @admin 的主体失去它（收紧），资源是固定槽的 R 节点。
+    固定槽 ListPosts 从 @read 改到 @full 时，对“共享”没有 @full 的主体失去它（收紧），资源是固定槽的 R 节点。
     两处一起改报告混合；实例同时改变时，实例变化的组和元素的组一起排序、受 diff_limit 限制。
     """
     call("CreatePermissionScheme", scheme_id="team", rules=rules("team"))
     looser = rules("team")
-    looser["instructions"]["DeleteLineage"] = {"a": "@viewer"}
+    looser["instructions"]["DeleteLineage"] = {"a": "@read"}
 
     preview = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=looser)
     report = preview["auth_diff"]
@@ -155,13 +164,13 @@ def test_moving_an_instruction_element_reports_what_it_grants_and_takes_away(off
     for item in items:
         assert (item["kind"], item["element"], item["gained"], item["lost"]) == ("loosening", "DeleteLineage", ["DeleteLineage"], [])
         assert (item["before"], item["after"]) == ([], ["DeleteLineage"])
-        assert item["a"] == {"before": "@admin", "after": "@viewer"} and "resource" not in item
+        assert item["a"] == {"before": "@write", "after": "@read"} and "resource" not in item
     # sample_intern, bob and the other Project's Resident may view each Lineage but not manage it.
     everyone = {"node": "@principals", "title": "全部主体"}
     assert boxes(report) == [
-        ("loosening", {**everyone, "except": ["@members", "@portal_admins", OTHER], "except_total": 3},
+        ("loosening", {**everyone, "except": ["@members", "@operators", OTHER], "except_total": 3},
          {"node": OTHER_LINEAGE, "kinds": ["lineage"]}, [], ["DeleteLineage"], 3, 1),
-        ("loosening", {**everyone, "except": ["@members", "@portal_admins", TEAM], "except_total": 3},
+        ("loosening", {**everyone, "except": ["@members", "@operators", TEAM], "except_total": 3},
          {"node": LINEAGE, "kinds": ["lineage"]}, [], ["DeleteLineage"], 3, 1),
     ]
     assert report["gained"] == {"triples": 6, "principals": 4, "resources": 2}
@@ -169,25 +178,25 @@ def test_moving_an_instruction_element_reports_what_it_grants_and_takes_away(off
     assert call("UpdatePermissionScheme", scheme_id="team", rules=looser, expected_version=1)["auth_diff"] == report
 
     stricter = copy.deepcopy(looser)
-    stricter["instructions"]["ListPosts"] = {"a": "@admin", "r": "@shared"}
+    stricter["instructions"]["ListPosts"] = {"a": "@full", "r": "@infrastructure"}
     posts = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=stricter)["auth_diff"]
     assert posts["kind"] == "tightening" and posts["gained"]["triples"] == 0
     for item in posts["groups"]["items"]:
         assert (item["element"], item["lost"], item["resources"]) == ("ListPosts", ["ListPosts"], 1)
-        assert item["r"]["node"] == "@shared" and item["resource"] == {"before": "@shared", "after": "@shared"}
-        assert item["a"] == {"before": "@viewer", "after": "@admin"}
-    assert [item["p"] for item in posts["groups"]["items"]] == [{**everyone, "except": ["@portal_admins"], "except_total": 1}]
+        assert item["r"]["node"] == "@infrastructure" and item["resource"] == {"before": "@infrastructure", "after": "@infrastructure"}
+        assert item["a"] == {"before": "@read", "after": "@full"}
+    assert [item["p"] for item in posts["groups"]["items"]] == [{**everyone, "except": ["@operators"], "except_total": 1}]
     assert posts["lost"] == {"triples": 5, "principals": 5, "resources": 0}
 
     both = copy.deepcopy(rules("team"))
-    both["instructions"]["DeleteLineage"] = {"a": "@viewer"}
-    both["instructions"]["ListPosts"] = {"a": "@admin", "r": "@shared"}
+    both["instructions"]["DeleteLineage"] = {"a": "@read"}
+    both["instructions"]["ListPosts"] = {"a": "@full", "r": "@infrastructure"}
     call("UpdatePermissionScheme", scheme_id="team", rules=rules("team"), expected_version=2)
     mixed = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=both)["auth_diff"]
     assert mixed["kind"] == "mixed" and {item["element"] for item in mixed["groups"]["items"]} == {"DeleteLineage", "ListPosts"}
 
     changing = rules("team", without={"members_manage_projects"})
-    changing["instructions"]["ListPosts"] = {"a": "@admin", "r": "@shared"}
+    changing["instructions"]["ListPosts"] = {"a": "@full", "r": "@infrastructure"}
     together = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=changing)["auth_diff"]
     assert together["groups"]["total"] == len(together["groups"]["items"])
     assert {item.get("element") for item in together["groups"]["items"]} == {None, "ListPosts"}
@@ -206,8 +215,8 @@ def test_moved_place_and_via_elements_count_only_what_they_can_judge(off):
     """
     call("CreatePermissionScheme", scheme_id="team", rules=rules("team"))
     moved = rules("team")
-    moved["instructions"]["RegisterResource"] = {"a": "@viewer"}
-    moved["instructions"]["GetInstructionExecution:instruction_id"] = {"a": "@contributor"}
+    moved["instructions"]["RegisterResource"] = {"a": "@read"}
+    moved["instructions"]["GetInstructionExecution:instruction_id"] = {"a": "@write"}
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=moved, diff_limit=100)["auth_diff"]
     counted = {}
     for item in report["groups"]["items"]:
@@ -221,10 +230,10 @@ def test_moved_place_and_via_elements_count_only_what_they_can_judge(off):
 
 def test_caller_placement_diff_counts_only_each_residents_own_report_parent(off):
     original = rules("team", without={"project_members", "lineage_members"})
-    original["instructions"]["RegisterResource"] = {"a": "@admin"}
+    original["instructions"]["RegisterResource"] = {"a": "@full"}
     call("CreatePermissionScheme", scheme_id="team", rules=original)
     changed = copy.deepcopy(original)
-    changed["instructions"]["RegisterResource"] = {"a": "@viewer"}
+    changed["instructions"]["RegisterResource"] = {"a": "@read"}
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=changed, diff_limit=100)["auth_diff"]
     for resident in ("resident_000000000001", "resident_000000000002"):
         groups = [item for item in report["groups"]["items"]
@@ -239,16 +248,16 @@ def test_a_moved_place_slot_counts_only_the_class_nodes_a_registerable_type_land
 
     没有 Project 的新资源按它的类型落到分类节点：知识与 Workbench 落在“公共内容”，Project 落在“全部 Project”，
     设备落在“共享”。论文不能登记，“论文库”不计入；个人 AMA 的落点“个人”也不计入。
-    去掉“全员可管理公共内容”后，全员在这些节点上只有查看，把 RegisterResource 放到 @viewer 才在其中有变化。
+    去掉“全员可管理公共内容”后，全员在这些节点上只有查看，把 RegisterResource 放到 @read 才在其中有变化。
     """
     call("CreatePermissionScheme", scheme_id="team", rules=rules("team", without={"everyone_manages_public"}))
     moved = rules("team", without={"everyone_manages_public"})
-    moved["instructions"]["RegisterResource"] = {"a": "@viewer"}
+    moved["instructions"]["RegisterResource"] = {"a": "@read"}
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=moved, diff_limit=100)["auth_diff"]
     counted = {item["r"]["node"]: (item["kind"], item["resources"]) for item in report["groups"]["items"]
                if item["element"] == "RegisterResource"}
     assert counted == {TEAM: ("loosening", 1), OTHER: ("loosening", 1), "@public": ("loosening", 1),
-                       "@projects": ("loosening", 1), "@shared": ("loosening", 1)}
+                       "@projects": ("loosening", 1), "@directory": ("loosening", 1)}
     landed = next(item for item in report["groups"]["items"] if item["r"]["node"] == "@public")
     assert landed["r"]["title"] == "公共内容" and "kinds" not in landed["r"]
 
@@ -256,16 +265,16 @@ def test_a_moved_place_slot_counts_only_the_class_nodes_a_registerable_type_land
 def test_a_moved_slot_naming_any_node_counts_the_class_nodes(off):
     """参数槽或 via 字段不限类型时，可以指向分类节点，移动这样的元素也计入分类节点
 
-    表项的 r 可以是任何 R 节点：把 UpdatePermissionEntry:entry_id 从 @admin 放到 @viewer，全员在“共享”下
+    表项的 r 可以是任何 R 节点：把 UpdatePermissionEntry:entry_id 从 @full 放到 @read，全员在“共享”下
     能查看却不能管理的分类节点（共享、Portal 运维、全部 Project）各算一个资源；全员本就能管理的“公共内容”不变。
     """
     call("CreatePermissionScheme", scheme_id="team", rules=rules("team"))
     moved = rules("team")
-    moved["instructions"]["UpdatePermissionEntry:entry_id"] = {"a": "@viewer"}
+    moved["instructions"]["UpdatePermissionEntry:entry_id"] = {"a": "@read"}
     report = call("GetPermissionSchemeUpdatePreview", scheme_id="team", rules=moved, diff_limit=100)["auth_diff"]
     nodes = {item["r"]["node"] for item in report["groups"]["items"]
              if item["element"] == "UpdatePermissionEntry:entry_id" and item["resources"] == 1}
-    assert {"@shared", "@operations", "@projects"} <= nodes
+    assert {"@infrastructure", "@directory", "@projects"} <= nodes
     assert not {"@public", "@papers"} & nodes
     assert report["kind"] == "loosening"
 
@@ -285,11 +294,11 @@ def test_the_startup_merge_records_its_report_in_the_last_merge(off, monkeypatch
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="default")
     released = repository.builtin_documents()
     released["default"]["entries"] = [entry for entry in released["default"]["entries"]
-                                      if entry.get("id") != "members_manage_projects"]
+                                      if entry.get("id") != "project_members"]
     repository.install_published_builtins(released)
 
     report = ResourceService.merge_permission_sources(service)["team"]["auth_diff"]
-    assert report["kind"] == "tightening" and [item["p"] for item in report["groups"]["items"]] == [{"node": "alice"}]
+    assert report["kind"] == "tightening" and {item["r"]["node"] for item in report["groups"]["items"]} == {TEAM, OTHER}
     assert call("GetPermissionScheme", scheme_id="team")["source"]["last_merge"]["auth_diff"] == report
 
 
@@ -307,6 +316,8 @@ def test_a_release_that_only_reclassifies_records_what_the_moved_elements_change
     service = SimpleNamespace(permission_facts=facts)
     ResourceService.ensure_permission_instance(service)
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="default")
+    for sid in ("team", "default"):
+        call("CreatePermissionEntry", scheme_id=sid, p="bob", a="@read", r=TEAM)
     instance = {item["entry_id"] for item in call("ListPermissionEntries", scheme_id="default", r="@portal", r_scope="subtree", limit=500)["entries"]}
 
     retitled = repository.builtin_documents()
@@ -320,7 +331,7 @@ def test_a_release_that_only_reclassifies_records_what_the_moved_elements_change
     assert PARPermissions().stale_builtin() == []
 
     released = copy.deepcopy(retitled)
-    released["default"]["instructions"]["DeleteLineage"] = {"a": "@viewer"}
+    released["default"]["instructions"]["DeleteLineage"] = {"a": "@read"}
     repository.install_published_builtins(released)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
     assert PARPermissions().stale_builtin() == ["default"]
@@ -343,7 +354,7 @@ def test_a_release_that_only_reclassifies_records_what_the_moved_elements_change
 def test_a_release_that_turns_a_fixed_slot_into_an_argument_slot_follows_with_its_report(off, monkeypatch):
     """发布把固定槽改成参数槽时，内置方案照常跟随发布，last_merge 记下这个元素的授权差
 
-    RunScript 原先在“Portal 运维”上判定 @admin，发布改为对参数 lineage_id 判定 @admin。基准仍按它当时的分类
+    RunScript 原先在“Portal 运维”上判定 @full，发布改为对参数 lineage_id 判定 @full。基准仍按它当时的分类
     比较（固定在 @operations），跟随发布推进基准，记下放宽：Project 成员得到自己 Lineage 上的 RunScript，
     资源从 @operations 变为参数所指对象。仍给这个元素写 R 节点的保存规则照样载入，只是新规则不接受它。
     """
@@ -357,19 +368,20 @@ def test_a_release_that_turns_a_fixed_slot_into_an_argument_slot_follows_with_it
     ResourceService.ensure_permission_instance(service)
     instance = {item["entry_id"] for item in call("ListPermissionEntries", scheme_id="default", r="@portal", r_scope="subtree", limit=500)["entries"]}
     stale = repository.builtin_documents()["default"]
-    stale["instructions"]["RunScript"] = {"a": "@admin", "r": "@operations"}
+    stale["instructions"]["RunScript"] = {"a": "@full", "r": "@operations"}
     with off.store.transaction() as connection:
         off.store.scoped("default").set_basis(connection, stale, replace=True)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", PARPermissions())
     assert PARPermissions().stale_builtin() == ["default"]
 
     report = ResourceService.ensure_permission_instance(service)["default"]
-    assert report["instance"] is None and report["auth_diff"]["kind"] == "loosening"
+    assert report["instance"] is None and report["auth_diff"]["kind"] == "mixed"
     items = report["auth_diff"]["groups"]["items"]
     assert items and {item["element"] for item in items} == {"RunScript"}
     for item in items:
-        assert item["a"] == {"before": "@admin", "after": "@admin"} and item["resource"] == {"before": "@operations", "after": ""}
-    assert {item["r"]["node"] for item in items} <= {LINEAGE, OTHER_LINEAGE, TEAM, OTHER}
+        assert item["a"] == {"before": "@full", "after": "@use"} and item["resource"] == {"before": "@operations", "after": ""}
+    assert {(item["r"]["node"], item["kind"]) for item in items} == {
+        ("@projects", "tightening"), (LINEAGE, "loosening"), (OTHER_LINEAGE, "loosening")}
     merged = call("GetPermissionScheme", scheme_id="default")["last_merge"]
     assert (merged["merged_by"], merged["regenerated"], merged["auth_diff"]) == ("portal", False, report["auth_diff"])
     assert {item["entry_id"] for item in call("ListPermissionEntries", scheme_id="default", r="@portal", r_scope="subtree", limit=500)["entries"]} == instance

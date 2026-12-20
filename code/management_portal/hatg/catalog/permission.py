@@ -225,7 +225,7 @@ DECLARATIONS = (
         P("effect", enum=("permit", "deny"), description=_EFFECT), P("disabled", "boolean", _DISABLED),
     ), (R("scheme_id", description="写入表项的方案"), R("entry", "object", _ENTRY)), mutates=True, target="r"),
     _d("UpdatePermissionEntry", (On("entry_id", via="permission_entry.r"), On("r", optional=True)), "修改一条表项的 p、a、r、effect 或停用状态（disabled）；临时凭证不能修改。"
-       "入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @full）；"
+       "入口按表项已保存的 r 判定（声明经 permission_entry.r 取得，默认方案要求这个 r 上的 @manage）；"
        "改 r 时新的 r 也判定；表项不存在时返回不存在。"
        "调用信封的 expected_version 给表项的 version 时按它比较。", (
         P("scheme_id", description=_SCHEME_ID), R("entry_id", description="要修改的表项"),

@@ -162,28 +162,28 @@ def test_entries_are_checked_for_nodes_only(off):
     任何已登录主体都能写入、修改、停用和删除表项，返回所属方案；节点不存在时拒绝，内容相同的表项不能有两条；
     与其他表项矛盾或互相覆盖的表项照常写入。内置方案（这里是启用中的默认方案）的实例只读；临时凭证不能当作表项删除。
     """
-    assert refused("CreatePermissionEntry", p="carol", a="@admin", r="@operations").code == "instruction.conflict"
+    assert refused("CreatePermissionEntry", p="carol", a="@full", r="@operations").code == "instruction.conflict"
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
-    entry = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r="@operations")
+    entry = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@full", r="@operations")
     assert entry["scheme_id"] == "team" and (entry["entry"]["p"], entry["entry"]["version"]) == ("carol", 1)
     assert "origin" not in entry["entry"] and "rule" not in entry["entry"]
     with pytest.raises(ValueError, match="A 树"):
         call("CreatePermissionEntry", scheme_id="team", p="carol", a="admin", r="@shared")
     with pytest.raises(ValueError, match="P 树"):
-        call("CreatePermissionEntry", scheme_id="team", p="@nobody", a="@admin", r="@shared")
-    assert refused("CreatePermissionEntry", actor="", scheme_id="team", p="carol", a="@admin", r="@shared").code == "instruction.forbidden"
-    duplicate = refused("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r="@operations")
+        call("CreatePermissionEntry", scheme_id="team", p="@nobody", a="@full", r="@shared")
+    assert refused("CreatePermissionEntry", actor="", scheme_id="team", p="carol", a="@full", r="@shared").code == "instruction.forbidden"
+    duplicate = refused("CreatePermissionEntry", scheme_id="team", p="carol", a="@full", r="@operations")
     assert duplicate.code == "instruction.conflict" and entry["entry"]["entry_id"] in str(duplicate)
     # A deny over everything and a permit inside it: nothing checks what rows mean together.
     denied = call("CreatePermissionEntry", actor="bob", scheme_id="team", effect="deny", p="@principals", a="@actions", r="@shared")
-    inside = call("CreatePermissionEntry", actor="bob", scheme_id="team", p="@principals", a="@viewer", r=LINEAGE)
+    inside = call("CreatePermissionEntry", actor="bob", scheme_id="team", p="@principals", a="@read", r=LINEAGE)
     moved = call("UpdatePermissionEntry", scheme_id="team", entry_id=inside["entry"]["entry_id"], expected_version=1, r=PROJECT)
     assert (moved["entry"]["r"], moved["entry"]["version"]) == (PROJECT, 2)
     assert call("DeletePermissionEntry", scheme_id="team", entry_ids=[denied["entry"]["entry_id"], inside["entry"]["entry_id"]])[
         "deleted"] == [denied["entry"]["entry_id"], inside["entry"]["entry_id"]]
 
     store = off.schemes.store.scoped("team")
-    loan = Entry(new_entry_id(), PERMIT, "carol", "@viewer", LINEAGE, expires_at=4102444800.0)
+    loan = Entry(new_entry_id(), PERMIT, "carol", "@read", LINEAGE, expires_at=4102444800.0)
     with store.transaction() as connection:
         store.add(connection, [loan])
     assert refused("DeletePermissionEntry", scheme_id="team", entry_ids=[loan.entry_id]).code == "instruction.conflict"
@@ -196,15 +196,15 @@ def test_entries_are_listed_by_node_and_scope(off):
     SearchPermissionNodes 按 ID 或标题找类节点和对象，GetPermissionNode 列出子节点。
     """
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
-    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@contributor", r=LINEAGE)
-    assert contents("team", r=LINEAGE) == {("permit", "carol", "@contributor", LINEAGE), ("permit", LINEAGE, "@admin", LINEAGE)}
+    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@write", r=LINEAGE)
+    assert contents("team", r=LINEAGE) == {("permit", "carol", "@write", LINEAGE)}
     above = contents("team", r=LINEAGE, r_scope="ancestors")
-    assert {("permit", "@members", "@admin", "@projects"), ("permit", "carol", "@contributor", LINEAGE),
-            ("permit", PROJECT, "@admin", PROJECT)} <= above
-    assert ("permit", "carol", "@contributor", LINEAGE) in contents("team", r=PROJECT, r_scope="subtree")
-    assert ("permit", "carol", "@contributor", LINEAGE) not in contents("team", r=PROJECT)
-    assert contents("team", p="carol", a="@viewer", a_scope="subtree") == set()
-    assert contents("team", p="carol", a="@actions", a_scope="subtree", r=LINEAGE) == {("permit", "carol", "@contributor", LINEAGE)}
+    assert {("permit", "@principals", "@free", "@portal"), ("permit", "carol", "@write", LINEAGE),
+            ("permit", PROJECT, "@full", PROJECT)} <= above
+    assert ("permit", "carol", "@write", LINEAGE) in contents("team", r=PROJECT, r_scope="subtree")
+    assert ("permit", "carol", "@write", LINEAGE) not in contents("team", r=PROJECT)
+    assert contents("team", p="carol", a="@read", a_scope="subtree") == set()
+    assert contents("team", p="carol", a="@actions", a_scope="subtree", r=LINEAGE) == {("permit", "carol", "@write", LINEAGE)}
     first = call("ListPermissionEntries", scheme_id="team", limit=1, **EVERYTHING)
     page = call("ListPermissionEntries", scheme_id="team", limit=1, cursor=first["next_cursor"], **EVERYTHING)
     assert page["total"] == len(contents("team")) and len(page["entries"]) == 1
@@ -220,7 +220,7 @@ def test_entries_are_listed_by_node_and_scope(off):
     assert call("ListPermissionEntries", scheme_id="team", disabled=True, **EVERYTHING)["total"] == 0
     assert call("ListPermissionEntries", scheme_id="team", effect="deny", **EVERYTHING)["total"] == 0
     with pytest.raises(ValueError, match="至少给一个"):
-        call("ListPermissionEntries", scheme_id="team", a="@admin")
+        call("ListPermissionEntries", scheme_id="team", a="@full")
 
     found = call("SearchPermissionNodes", scheme_id="team", tree="R", query="lineage_aaaa")
     assert found["scheme_id"] == "team" and found["nodes"][0]["path"][-2:] == [PROJECT, LINEAGE]
@@ -252,12 +252,12 @@ def test_schemes_report_the_instructions_they_leave_unmapped(off):
 def test_activate_synchronizes_current_objects_atomically(off):
     """激活方案时同步现有对象，重新准备时没有新增项。"""
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
-    kept = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r=LINEAGE)["entry"]
+    kept = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@full", r=LINEAGE)["entry"]
     later = [*facts(), Fact("project", "LaterProject")]
     planned = call("ActivatePermissionScheme", scheme_id="team", objects=lambda: later)
     assert planned["activated"] is True and planned["regenerate"] is False
     assert (planned["added_nodes"], planned["removed_nodes"]) == (2, 0) and planned["added_entries"] > 0
-    assert ("permit", "LaterProject", "@admin", "LaterProject") in contents("team")
+    assert ("permit", "LaterProject", "@full", "LaterProject") in contents("team")
     assert call("GetPermissionSchemeActivationPreview", scheme_id="default")["activated"] is False
 
     assert call("GetPermissionSystem")["scheme"]["scheme_id"] == "team"
@@ -268,7 +268,7 @@ def test_activate_synchronizes_current_objects_atomically(off):
 
     report = PARPermissions().prepare_active(later)
     assert report["scheme_id"] == "team" and report["regenerate"] is False and report["added_entries"] == 0
-    assert ("permit", "LaterProject", "@admin", "LaterProject") in contents("team")
+    assert ("permit", "LaterProject", "@full", "LaterProject") in contents("team")
     assert kept["entry_id"] in {item["entry_id"] for item in call("ListPermissionEntries", scheme_id="team", p="carol")["entries"]}
 
 
@@ -290,13 +290,13 @@ def test_a_builtin_scheme_is_used_as_it_is_and_a_release_keeps_its_edits(off, mo
     generated = ResourceService.ensure_permission_instance(service)
     assert list(generated) == ["default"] and generated["default"]["instance"]["entries"] > 0
     assert ResourceService.ensure_permission_instance(service) is None
-    added = call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")["entry"]
-    [disabled] = call("ListPermissionEntries", scheme_id="default", p="@members", a="@admin", r="@projects")["entries"]
+    added = call("CreatePermissionEntry", p="carol", a="@full", r="@operations")["entry"]
+    [disabled] = call("ListPermissionEntries", scheme_id="default", p="@principals", a="@read", r="@infrastructure")["entries"]
     assert disabled["allows"] == {"UpdatePermissionEntry": True, "DeletePermissionEntry": True}
     call("UpdatePermissionEntry", scheme_id="default", entry_id=disabled["entry_id"], expected_version=1, disabled=True)
-    [deleted] = call("ListPermissionEntries", scheme_id="default", p="@principals", a="@message", r="@portal")["entries"]
+    [deleted] = call("ListPermissionEntries", scheme_id="default", p="@principals", a="@communicate", r="@personal")["entries"]
     call("DeletePermissionEntry", scheme_id="default", entry_ids=[deleted["entry_id"]])
-    loan = call("CreateTemporaryCredential", principal_id="carol", a="@viewer", resource_id=LINEAGE, expires_in_seconds=3600)
+    loan = call("CreateTemporaryCredential", principal_id="carol", a="@read", resource_id="personal_space:alice", expires_in_seconds=3600)
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="default")
     copied = off.store.scoped("team").instance()
 
@@ -310,12 +310,12 @@ def test_a_builtin_scheme_is_used_as_it_is_and_a_release_keeps_its_edits(off, mo
     repository.install_published_builtins(released)
     report = ResourceService.ensure_permission_instance(service)["default"]
     assert (report["source_scheme_id"], report["unrestored"], report["conflicts"]) == ("default", [], [])
-    assert report["deleted_again"] == [{"effect": "permit", "p": "@principals", "a": "@message", "r": "@portal"}]
+    assert report["deleted_again"] == [{"effect": "permit", "p": "@principals", "a": "@communicate", "r": "@personal"}]
     # These facts hold no public object, so taking the public rule away changes no decision.
     assert report["auth_diff"]["kind"] == "neutral"
     rows = {item["entry_id"]: item for item in call("ListPermissionEntries", scheme_id="default", **EVERYTHING, limit=500)["entries"]}
-    assert ("permit", "@principals", "@admin", "@public") not in contents("default")
-    assert ("permit", "@principals", "@message", "@portal") not in contents("default")
+    assert ("permit", "@principals", "@full", "@public") not in contents("default")
+    assert ("permit", "@principals", "@communicate", "@personal") not in contents("default")
     assert rows[added["entry_id"]]["r"] == "@operations" and rows[disabled["entry_id"]]["disabled"] is True
     assert loan["credential_id"] in rows
     merged = call("GetPermissionScheme", scheme_id="default")["last_merge"]
@@ -327,7 +327,7 @@ def test_a_builtin_scheme_is_used_as_it_is_and_a_release_keeps_its_edits(off, mo
     assert ResourceService.ensure_permission_instance(service) is None
     # The copy's instance stays as it was; it marks its source as changed, for the merge that follows.
     assert off.store.scoped("team").instance()["rules_digest"] == copied["rules_digest"]
-    assert ("permit", "@principals", "@admin", "@public") in contents("team")
+    assert ("permit", "@principals", "@full", "@public") in contents("team")
     assert PARPermissions().schemes.source("team")["outdated"] is True
 
 
@@ -345,7 +345,7 @@ def test_activating_before_the_startup_merge_keeps_the_builtin_edits(off, monkey
 
     service = SimpleNamespace(permission_facts=facts)
     ResourceService.ensure_permission_instance(service)
-    added = call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")["entry"]
+    added = call("CreatePermissionEntry", p="carol", a="@full", r="@operations")["entry"]
     released = repository.builtin_documents()
     del released["default"]["entries"][position(released["default"], "everyone_manages_public")]
     repository.install_published_builtins(released)
@@ -358,8 +358,8 @@ def test_activating_before_the_startup_merge_keeps_the_builtin_edits(off, monkey
 
     report = PARPermissions().prepare_active(facts())
     assert report["regenerate"] is True and report["unrestored"] == []
-    assert ("permit", "carol", "@admin", "@operations") in contents("default")
-    assert ("permit", "@principals", "@admin", "@public") not in contents("default")
+    assert ("permit", "carol", "@full", "@operations") in contents("default")
+    assert ("permit", "@principals", "@full", "@public") not in contents("default")
     rows = {item["entry_id"] for item in call("ListPermissionEntries", scheme_id="default", **EVERYTHING, limit=500)["entries"]}
     assert added["entry_id"] in rows
     merged = call("GetPermissionScheme", scheme_id="default")["last_merge"]
@@ -383,7 +383,7 @@ def test_activating_while_another_process_follows_the_release_brings_the_instanc
 
     service = SimpleNamespace(permission_facts=facts)
     ResourceService.ensure_permission_instance(service)
-    call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")
+    call("CreatePermissionEntry", p="carol", a="@full", r="@operations")
     released = repository.builtin_documents()
     del released["default"]["entries"][position(released["default"], "everyone_manages_public")]
     repository.install_published_builtins(released)
@@ -407,8 +407,8 @@ def test_activating_while_another_process_follows_the_release_brings_the_instanc
     report = PARPermissions().prepare_active(facts())
     assert raced[1]["instance"]["restored_entries"] == 1
     assert report["regenerate"] is False
-    assert ("permit", "carol", "@admin", "@operations") in contents("default")
-    assert ("permit", "@principals", "@admin", "@public") not in contents("default")
+    assert ("permit", "carol", "@full", "@operations") in contents("default")
+    assert ("permit", "@principals", "@full", "@public") not in contents("default")
     assert PARPermissions().stale_builtin() == []
 
 
@@ -483,13 +483,7 @@ def test_a_saved_scheme_still_loads_after_a_release_removes_an_instruction_it_ma
 
 
 def test_startup_merges_a_builtin_release_into_its_copy_and_keeps_hand_rows(off, monkeypatch):
-    """发布改变内置规则后，ResourceService 启动时三方合并到复制品，冲突保留复制品的版本，实例中的编辑写回
-
-    复制品没改过的项换成来源的新版本（改映射、新增表规则、删除节点）；两边都改了的映射保留复制品的版本，记为冲突，
-    GetPermissionScheme 的 source.last_merge 能读到。树和表规则变了，实例按新规则重新生成：实例中的编辑（加的表项、停用的行）带原 ID 写回，
-    人删掉的规则行仍然删掉，临时凭证保留；节点已不存在的编辑和临时凭证不写回，逐条报告。来源记录推进到来源现在的规则，
-    再启动一次什么也不做。
-    """
+    """自动合并遇到失效授权时回滚。处理相关表项后可以重新合并。"""
     from types import SimpleNamespace
 
     from management_portal.permission_system.scheme import repository
@@ -500,37 +494,42 @@ def test_startup_merges_a_builtin_release_into_its_copy_and_keeps_hand_rows(off,
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="default")
     call("ActivatePermissionScheme", scheme_id="team")
     mine = call("GetPermissionScheme", scheme_id="team")["rules"]
-    mine["instructions"]["ListPosts"] = {"a": "@contributor", "r": "@shared"}
+    mine["instructions"]["ListPosts"] = {"a": "@write", "r": "@shared"}
     call("UpdatePermissionScheme", scheme_id="team", rules=mine)
-    kept = [call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")["entry"],
-            call("CreatePermissionEntry", p="carol", a="@viewer", r=LINEAGE)["entry"]]
-    lost = call("CreatePermissionEntry", p="carol", a="@admin", r="@papers")["entry"]
-    [reads] = call("ListPermissionEntries", p="@principals", a="@viewer", r="@shared")["entries"]
+    kept = [call("CreatePermissionEntry", p="carol", a="@full", r="@operations")["entry"],
+            call("CreatePermissionEntry", p="carol", a="@read", r=LINEAGE)["entry"]]
+    lost = call("CreatePermissionEntry", p="carol", a="@full", r="@papers")["entry"]
+    [reads] = call("ListPermissionEntries", p="@principals", a="@read", r="@infrastructure")["entries"]
     disabled = call("UpdatePermissionEntry", entry_id=reads["entry_id"], disabled=True)["entry"]
-    [messages] = call("ListPermissionEntries", p="@principals", a="@message", r="@portal")["entries"]
+    [messages] = call("ListPermissionEntries", p="@principals", a="@communicate", r="@personal")["entries"]
     call("DeletePermissionEntry", entry_ids=[messages["entry_id"]])
     store = off.store.scoped("team")
-    loans = [Entry(new_entry_id(), PERMIT, "carol", "@viewer", resource, issued_by="alice", issued_at=1.0, expires_at=4102444800.0)
+    loans = [Entry(new_entry_id(), PERMIT, "carol", "@read", resource, issued_by="alice", issued_at=1.0, expires_at=4102444800.0)
              for resource in (LINEAGE, "@papers")]
     with store.transaction() as connection:
         store.add(connection, loans)
 
     released = repository.builtin_documents()
     default = released["default"]
-    default["instructions"]["ListPosts"] = {"a": "@admin", "r": "@shared"}
-    default["instructions"]["GetPost"] = {"a": "@contributor"}
-    default["entries"].append({"id": "members_read_public", "effect": "permit", "p": "@members", "a": "@viewer", "r": "@public"})
+    default["instructions"]["ListPosts"] = {"a": "@full", "r": "@shared"}
+    default["instructions"]["GetPost"] = {"a": "@write"}
+    default["entries"].append({"id": "members_read_public", "effect": "permit", "p": "@members", "a": "@read", "r": "@public"})
     default["trees"]["R"]["nodes"] = [node for node in default["trees"]["R"]["nodes"] if node["id"] != "@papers"]
     for node in default["trees"]["R"]["nodes"]:
         if node["id"] == "@project_paper":
             node["otherwise"] = "@public"
     repository.install_published_builtins(released)
 
+    failed = ResourceService.merge_permission_sources(service)["team"]
+    assert "SchemeConflict" in failed["error"]
+    with store.transaction() as connection:
+        ids = [lost["entry_id"], loans[1].entry_id]
+        assert len(store.entries(connection, where="entry_id = ANY(%s)", parameters=(ids,))) == 2
+        store.delete(connection, where="entry_id = ANY(%s)", parameters=(ids,))
     report = ResourceService.merge_permission_sources(service)["team"]
     assert [conflict["key"] for conflict in report["conflicts"]] == ["instruction|ListPosts"]
     assert report["conflicts"][0]["own"] == mine["instructions"]["ListPosts"]
-    assert sorted((item["entry_id"], item["missing"]) for item in report["unrestored"]) == sorted(
-        [(lost["entry_id"], ["R"]), (loans[1].entry_id, ["R"])])
+    assert report["unrestored"] == []
     rules_now = call("GetPermissionScheme", scheme_id="team")
     assert rules_now["rules"]["instructions"]["ListPosts"] == mine["instructions"]["ListPosts"]
     assert rules_now["rules"]["instructions"]["GetPost"] == default["instructions"]["GetPost"]
@@ -539,15 +538,15 @@ def test_startup_merges_a_builtin_release_into_its_copy_and_keeps_hand_rows(off,
     assert PARPermissions().schemes.source("team")["outdated"] is False
     last = rules_now["source"]["last_merge"]
     assert [conflict["key"] for conflict in last["conflicts"]] == ["instruction|ListPosts"] and last["regenerated"] is True
-    assert {item["entry_id"] for item in last["unrestored"]} == {lost["entry_id"], loans[1].entry_id}
-    message_row = {"effect": "permit", "p": "@principals", "a": "@message", "r": "@portal"}
+    assert last["unrestored"] == []
+    message_row = {"effect": "permit", "p": "@principals", "a": "@communicate", "r": "@personal"}
     assert report["deleted_again"] == last["deleted_again"] == [message_row] and last["merged_by"] == "portal"
 
     rows = {item["entry_id"]: item for item in call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"]}
     assert all(entry["entry_id"] in rows for entry in kept) and lost["entry_id"] not in rows
     assert rows[disabled["entry_id"]]["disabled"] is True and rows[disabled["entry_id"]]["version"] == disabled["version"]
-    assert ("permit", "@members", "@viewer", "@public") in contents("team")
-    assert ("permit", "@principals", "@message", "@portal") not in contents("team")
+    assert ("permit", "@members", "@read", "@public") in contents("team")
+    assert ("permit", "@principals", "@communicate", "@personal") not in contents("team")
     with store.read() as connection:
         remaining = {entry.entry_id for entry in store.entries(connection, where="expires_at IS NOT NULL")}
     assert remaining == {loans[0].entry_id}
@@ -555,25 +554,20 @@ def test_startup_merges_a_builtin_release_into_its_copy_and_keeps_hand_rows(off,
 
 
 def test_a_merge_saved_in_the_editor_keeps_hand_rows_like_an_automatic_one(off):
-    """编辑器里带 source_digest 保存的合并和自动合并同一套写回，预览 报告不能写回的表项，保存后记为 last_merge
-
-    来源删掉一个节点、加一条表规则后，复制品按三方合并的规则保存：实例中的编辑（加的表项、停用的行）带原 ID 写回，人删掉的规则行仍删掉并列在
-    deleted_again，节点已不存在的编辑不写回、列在 unrestored；预览 报告同样的结果而不写入。不带 source_digest 的保存仍按 §5.3
-    重新生成，实例中的编辑随之丢弃。
-    """
+    """编辑器先预览无法保留的授权，消除冲突后再保存并保留其余修改。"""
     from management_portal.permission_system.scheme.merge import merge
 
     call("CreatePermissionScheme", scheme_id="base", rules=rules("base"))
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="base")
-    kept = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r="@operations")["entry"]
-    lost = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r="@papers")["entry"]
-    [reads] = call("ListPermissionEntries", scheme_id="team", p="@principals", a="@viewer", r="@shared")["entries"]
+    kept = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@full", r="@operations")["entry"]
+    lost = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@full", r="@papers")["entry"]
+    [reads] = call("ListPermissionEntries", scheme_id="team", p="@principals", a="@read", r="@infrastructure")["entries"]
     disabled = call("UpdatePermissionEntry", scheme_id="team", entry_id=reads["entry_id"], disabled=True)["entry"]
-    [messages] = call("ListPermissionEntries", scheme_id="team", p="@principals", a="@message", r="@portal")["entries"]
+    [messages] = call("ListPermissionEntries", scheme_id="team", p="@principals", a="@communicate", r="@personal")["entries"]
     call("DeletePermissionEntry", scheme_id="team", entry_ids=[messages["entry_id"]])
 
     changed = rules("base")
-    changed["entries"].append({"id": "members_read_public", "effect": "permit", "p": "@members", "a": "@viewer", "r": "@public"})
+    changed["entries"].append({"id": "members_read_public", "effect": "permit", "p": "@members", "a": "@read", "r": "@public"})
     changed["trees"]["R"]["nodes"] = [node for node in changed["trees"]["R"]["nodes"] if node["id"] != "@papers"]
     for node in changed["trees"]["R"]["nodes"]:
         if node["id"] == "@project_paper":
@@ -583,32 +577,37 @@ def test_a_merge_saved_in_the_editor_keeps_hand_rows_like_an_automatic_one(off):
     merged, conflicts = merge(found["source"]["rules"], call("GetPermissionScheme", scheme_id="base")["rules"], found["rules"])
     assert conflicts == []
     arguments = {"scheme_id": "team", "rules": merged, "source_digest": found["source"]["current_digest"]}
-    message_row = {"effect": "permit", "p": "@principals", "a": "@message", "r": "@portal"}
+    message_row = {"effect": "permit", "p": "@principals", "a": "@communicate", "r": "@personal"}
 
     before = call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"]
     preview = call("GetPermissionSchemeUpdatePreview", **arguments)
     assert [(item["entry_id"], item["missing"]) for item in preview["unrestored"]] == [(lost["entry_id"], ["R"])]
     assert preview["deleted_again"] == [message_row]
     assert [item["entry"]["r"] for item in preview["diff"]["lost_edits"]["items"]] == ["@papers"]
-    assert {"effect": "permit", "p": "@members", "a": "@viewer", "r": "@public", "disabled": False} in preview["diff"]["added"]["items"]
+    assert {"effect": "permit", "p": "@members", "a": "@read", "r": "@public", "disabled": False} in preview["diff"]["added"]["items"]
     assert call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"] == before
     assert "last_merge" not in call("GetPermissionScheme", scheme_id="team")["source"]
 
+    assert refused("UpdatePermissionScheme", expected_version=found["version"], **arguments).code == "instruction.conflict"
+    assert call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"] == before
+    call("DeletePermissionEntry", scheme_id="team", entry_ids=[lost["entry_id"]])
+    preview = call("GetPermissionSchemeUpdatePreview", **arguments)
+    assert not preview["unrestored"]
     saved = call("UpdatePermissionScheme", expected_version=found["version"], **arguments)
     assert (saved["unrestored"], saved["deleted_again"]) == (preview["unrestored"], preview["deleted_again"])
     rows = {item["entry_id"]: item for item in call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"]}
     assert kept["entry_id"] in rows and lost["entry_id"] not in rows
     assert rows[disabled["entry_id"]]["disabled"] is True and rows[disabled["entry_id"]]["version"] == disabled["version"]
-    assert ("permit", "@members", "@viewer", "@public") in contents("team")
-    assert ("permit", "@principals", "@message", "@portal") not in contents("team")
+    assert ("permit", "@members", "@read", "@public") in contents("team")
+    assert ("permit", "@principals", "@communicate", "@personal") not in contents("team")
     last = call("GetPermissionScheme", scheme_id="team")["source"]["last_merge"]
     assert (last["merged_by"], last["conflicts"], last["deleted_again"]) == ("alice", [], [message_row])
-    assert [item["entry_id"] for item in last["unrestored"]] == [lost["entry_id"]]
+    assert last["unrestored"] == []
 
     plain = call("GetPermissionScheme", scheme_id="team")
     plain["rules"]["entries"] = [entry for entry in plain["rules"]["entries"] if entry.get("id") != "members_read_public"]
     call("UpdatePermissionScheme", scheme_id="team", rules=plain["rules"], expected_version=plain["version"])
-    assert kept["entry_id"] not in {item["entry_id"] for item in
+    assert kept["entry_id"] in {item["entry_id"] for item in
                                     call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"]}
 
 
@@ -627,17 +626,17 @@ def test_a_merge_of_mappings_and_descriptions_leaves_the_instance_alone(off, mon
     service = SimpleNamespace(permission_facts=facts)
     ResourceService.ensure_permission_instance(service)
     call("CreatePermissionScheme", scheme_id="team", source_scheme_id="default")
-    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r="@operations")
+    call("CreatePermissionEntry", scheme_id="team", p="carol", a="@full", r="@operations")
     before = call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"]
 
     released = repository.builtin_documents()
     released["default"]["description"] = "发布改过的说明"
-    released["default"]["instructions"]["GetPost"] = {"a": "@contributor"}
+    released["default"]["instructions"]["GetPost"] = {"a": "@write"}
     repository.install_published_builtins(released)
     report = ResourceService.merge_permission_sources(service)["team"]
     assert (report["conflicts"], report["instance"], report["unrestored"]) == ([], None, [])
     merged = call("GetPermissionScheme", scheme_id="team")["rules"]
-    assert merged["description"] == "发布改过的说明" and merged["instructions"]["GetPost"]["a"] == "@contributor"
+    assert merged["description"] == "发布改过的说明" and merged["instructions"]["GetPost"]["a"] == "@write"
     assert call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"] == before
 
     instance = off.current()[2].__class__(off.schemes.compiled("team"), off.store)
@@ -690,7 +689,7 @@ def test_completing_at_startup_and_hourly_repairs_missed_syncs_and_keeps_every_r
 
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
     call("ActivatePermissionScheme", scheme_id="team")
-    entry = call("CreatePermissionEntry", p="carol", a="@admin", r="@operations")["entry"]
+    entry = call("CreatePermissionEntry", p="carol", a="@full", r="@operations")["entry"]
     instance = off.current()[2]
     later = Fact("project", "LaterProject")
     assert instance.sync([later]) is True and instance.sync([later]) is False
@@ -701,7 +700,7 @@ def test_completing_at_startup_and_hourly_repairs_missed_syncs_and_keeps_every_r
     service = SimpleNamespace(permission_facts=lambda: live)
     report = ResourceService.complete_permission_instance(service)
     assert report["scheme_id"] == "team" and report["added_nodes"] == 2 and report["removed_nodes"] == 0
-    assert ("permit", "MissedProject", "@admin", "MissedProject") in contents("team")
+    assert ("permit", "MissedProject", "@full", "MissedProject") in contents("team")
     assert before <= contents("team")
     again = ResourceService.complete_permission_instance(service)
     assert not any(again[name] for name in ("added_nodes", "moved_nodes", "removed_nodes", "added_entries", "removed_entries"))
@@ -715,12 +714,12 @@ def test_completing_at_startup_and_hourly_repairs_missed_syncs_and_keeps_every_r
     assert contents("team") == after_missed
     live[:] = [*facts(), later]  # one object leaves, within the limit
     removed = ResourceService.complete_permission_instance(service)
-    assert removed["removed_nodes"] == 2 and ("permit", "MissedProject", "@admin", "MissedProject") not in contents("team")
+    assert removed["removed_nodes"] == 2 and ("permit", "MissedProject", "@full", "MissedProject") not in contents("team")
     assert [item["entry_id"] for item in call("ListPermissionEntries", p="carol", r="@operations")["entries"]] == [entry["entry_id"]]
 
 
-def test_creator_is_project_administrator_after_resource_sync(off):
-    """资源同步根据 Project 的创建者写入管理权限。"""
+def test_project_creation_snapshot_is_not_replayed_on_sync(off):
+    """同步历史项目不授予创建者权限。新建时写入的授权在同步后保留。"""
     from management_portal.resources import project_registry
     from management_portal.permission_system.facts import fact_from_record
 
@@ -735,8 +734,12 @@ def test_creator_is_project_administrator_after_resource_sync(off):
     assert built.prepare_active([user_fact("alice", category="intern"), fact_from_record({**saved, "resource_id": "NewProject"}, "project"),
                                  Fact("project", "OtherProject")])["regenerate"] is True
     engine = built.current()[1]
-    allowed = [decision.allowed for decision in engine.decide("alice", [("@admin", "NewProject"), ("@admin", "OtherProject")])]
-    assert allowed == [True, False]
+    allowed = [decision.allowed for decision in engine.decide("alice", [("@full", "NewProject"), ("@full", "OtherProject")])]
+    assert allowed == [False, False]
+    with built.current()[2].store.transaction() as connection:
+        built.register_project_permissions({**saved, "resource_id": "Fresh"}, None, connection=connection)
+    built.sync_resource({**saved, "resource_id": "Fresh"}, resource_type="project")
+    assert engine.decide("alice", [("@full", "Fresh")])[0].allowed
 
 
 def test_a_resident_creating_for_a_users_input_creates_for_that_user(off, monkeypatch):
@@ -769,19 +772,21 @@ def test_a_resident_creating_for_a_users_input_creates_for_that_user(off, monkey
 
     built = PARPermissions()
     objects = [user_fact("bob", category="intern"), user_fact("carol", category="intern"),
-               Fact("resident", resident, {"lineage": "lineage_000000000001"}), Fact("lineage", "lineage_000000000001"),
-               fact_from_record({"resource_id": "AskedProject", **asked}, "project"),
-               fact_from_record({"resource_id": "SelfProject", **permission_system.creation_fields(resident)}, "project")]
+               Fact("resident", resident, {"lineage": "lineage_000000000001"}), Fact("lineage", "lineage_000000000001")]
     built.prepare_active(objects)
-    with execution_scope("execution-2"):
-        assert built.sync_resource({"resource_id": "LaterProject", **permission_system.creation_fields(resident)},
-                                   resource_type="project") is True
+    with built.current()[2].store.transaction() as connection:
+        def create(project, fields):
+            built.register_project_permissions({"resource_id": project, **fields}, None, connection=connection)
+        create("AskedProject", asked)
+        create("SelfProject", permission_system.creation_fields(resident))
+        with execution_scope("execution-2"):
+            create("LaterProject", permission_system.creation_fields(resident))
     engine = built.current()[1]
 
     def admin(principal, resource):
-        return engine.decide(principal, [("@admin", resource)])[0].allowed
+        return engine.decide(principal, [("@full", resource)])[0].allowed
     assert [admin("bob", "AskedProject"), admin("bob", "SelfProject"), admin("carol", "AskedProject")] == [True, False, False]
-    assert admin(resident, "SelfProject") and admin("carol", "LaterProject") and not admin("bob", "LaterProject")
+    assert not admin(resident, "SelfProject") and admin("carol", "LaterProject") and not admin("bob", "LaterProject")
 
 
 def test_activating_with_the_permission_system_on_switches_now(monkeypatch):
@@ -795,26 +800,26 @@ def test_activating_with_the_permission_system_on_switches_now(monkeypatch):
         permissions.users("admin")
         permissions.administrator("admin")
         elsewhere = Permissions(PARPermissions())
-        assert elsewhere.holds("admin", "@admin", "@shared") and elsewhere.scheme.scheme_id == ACTIVE_COPY
+        assert elsewhere.holds("admin", "@full", "@shared") and elsewhere.scheme.scheme_id == ACTIVE_COPY
         created = permission_system.manage("CreatePermissionScheme", {"scheme_id": "team", "rules": rules()}, actor="admin",
-                                           collect_facts=lambda: [user_fact("admin")])
+                                           collect_facts=lambda: [user_fact("admin", category="portal_admin")])
         assert created["version"] == 1
         activated = permission_system.manage("ActivatePermissionScheme", {"scheme_id": "team"}, actor="admin",
-                                             collect_facts=lambda: [user_fact("admin"), Fact("project", PROJECT)])
+                                             collect_facts=lambda: [user_fact("admin", category="portal_admin"), Fact("project", PROJECT)])
         assert activated["activated"] is True and activated["regenerate"] is False and activated["added_nodes"] == 2
         assert permissions.implementation.schemes.active() == "team" and permissions.scheme.scheme_id == "team"
         assert permission_system.manage("GetPermissionSystem", {}, actor="admin")["scheme"]["scheme_id"] == "team"
-        assert permissions.holds("admin", "@admin", PROJECT)
-        scheme, _decisions = elsewhere.implementation._decide("admin", [("@admin", PROJECT)])
+        assert permissions.holds("admin", "@full", "@operations")
+        scheme, _decisions = elsewhere.implementation._decide("admin", [("@full", "@operations")])
         assert scheme.scheme_id == "team" and _decisions[0].allowed
 
         changed = rules()
-        changed["entries"][position(changed, "administrators")]["a"] = "@viewer"
+        changed["entries"][position(changed, "administrators")]["a"] = "@read"
         permission_system.manage("UpdatePermissionScheme", {"scheme_id": "team", "rules": changed}, expected_version=1,
                                  actor="admin", collect_facts=lambda: [user_fact("admin", category="portal_admin"), Fact("project", PROJECT)])
         assert permissions.implementation.schemes.version("team") == 2
-        assert not permissions.holds("admin", "@admin", PROJECT) and permissions.holds("admin", "@viewer", PROJECT)
-        assert not elsewhere.holds("admin", "@admin", PROJECT)
+        assert not permissions.holds("admin", "@full", "@operations") and permissions.holds("admin", "@read", "@operations")
+        assert not elsewhere.holds("admin", "@full", "@operations")
     finally:
         permission_system.forget_implementation()
 
