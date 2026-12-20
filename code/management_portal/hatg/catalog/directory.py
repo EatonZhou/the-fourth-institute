@@ -1,10 +1,10 @@
 """Directory ownership and the independently reported filesystem effects."""
-from ..declarations import FIXED, On, InstructionDeclaration as D, P, R
+from ..declarations import FIXED, Fixed, On, InstructionDeclaration as D, P, R
 
 
 DECLARATIONS = tuple(D(
     name=name, category='resource', owner='resource', mutates=True,
-    decides=(*FIXED, On('owner_id', 'resident', 'lineage', 'project', optional=True)),
+    decides=(Fixed(fallback_for='owner_id'), On('owner_id', 'resident', 'lineage', 'project', optional=True)),
     description=description,
     parameters=(R('path', description='区域内或区域外的绝对目录路径', max_length=4096),
                 R('operation_id', description='本次操作的稳定 ID；同一 ID 重试沿用原 Workspace', max_length=200),

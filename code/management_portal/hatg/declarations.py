@@ -166,10 +166,12 @@ class DecisionSlot:
     via: str = ""
     place: tuple[tuple[str, tuple[str, ...]], ...] = ()
     fixed: str = ""
+    # When the named optional object is absent, use this fixed decision instead.
+    fallback_for: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         if not self.argument:
-            return {"fixed": self.fixed}
+            return {"fixed": self.fixed, **({"fallback_for": self.fallback_for} if self.fallback_for else {})}
         value: dict[str, Any] = {"argument": self.argument}
         if self.via:
             value["via"] = self.via
@@ -190,10 +192,10 @@ def On(argument: str, *types: str, optional: bool = False, via: str = "",
                         place=tuple((related, tuple(paths)) for related, paths in (place or {}).items()))
 
 
-def Fixed(name: str = "fixed") -> DecisionSlot:
+def Fixed(name: str = "fixed", *, fallback_for: str = "") -> DecisionSlot:
     """A fixed slot: the scheme names the R node it asks about."""
 
-    return DecisionSlot(fixed=name)
+    return DecisionSlot(fixed=name, fallback_for=fallback_for)
 
 
 def decision_elements(name: str, decides: tuple[DecisionSlot, ...]) -> tuple[tuple[str, DecisionSlot], ...]:
@@ -354,6 +356,11 @@ class InstructionDeclaration:
         for slot in self.decides:
             if bool(slot.argument) == bool(slot.fixed):
                 raise RuntimeError(f"{self.name} 的判定槽要么指向参数，要么是固定槽")
+            if slot.fallback_for and (not slot.fixed or not any(
+                other.argument == slot.fallback_for and other.optional and not other.via and not other.place
+                for other in self.decides
+            )):
+                raise RuntimeError(f"{self.name} 的后备固定槽需要对应的可选对象参数")
             if slot.argument and slot.argument.split(".")[0] not in names:
                 raise RuntimeError(f"{self.name} 的判定槽引用了未声明参数 {slot.argument}")
             if (slot.via or slot.place) and (slot.types or (slot.via and slot.place)):

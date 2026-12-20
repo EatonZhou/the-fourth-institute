@@ -107,10 +107,14 @@ class Slot:
     via: str = ""
     place: tuple[tuple[str, tuple[str, ...]], ...] = ()
     classified: bool = True
+    fallback_for: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         if self.resource:
-            return {"element": self.element, "a": self.a, "resource": self.resource}
+            value = {"element": self.element, "a": self.a, "resource": self.resource}
+            if self.fallback_for:
+                value["fallback_for"] = self.fallback_for
+            return value
         value: dict[str, Any] = {"element": self.element, "argument": self.argument, "a": self.a}
         if self.via:
             value["via"] = self.via
@@ -416,7 +420,7 @@ def _instructions(value: Any, a_nodes, r_nodes, declared: Mapping[str, tuple[Dec
                 continue
             slots.append(Slot(element, a, slot.argument, tuple(slot.types), slot.optional,
                               resource="" if slot.argument else r, via=slot.via, place=tuple(slot.place),
-                              classified=element in classified))
+                              classified=element in classified, fallback_for=slot.fallback_for))
         result[name] = tuple(slots)
     return result
 

@@ -133,6 +133,8 @@ def requests(scheme: CompiledScheme, instruction: str, arguments: Mapping[str, A
     found: list[Request] = []
     for slot in slots:
         if slot.resource:
+            if slot.fallback_for and _resources(arguments, slot.fallback_for):
+                continue
             found.append(Request(slot.element, slot.resource, slot))
             continue
         identifiers = _resources(arguments, slot.argument)

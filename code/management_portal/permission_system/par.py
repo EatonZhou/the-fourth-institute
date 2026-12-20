@@ -342,7 +342,8 @@ class PARPermissions:
         def build(scheme: CompiledScheme) -> list[tuple[str, str]]:
             self.schemes.require_current_declaration(instruction)
             slots = scheme.slots(instruction)
-            fixed = ([(slot.element, slot.resource) for slot in slots if slot.resource] if slots
+            fixed = ([(slot.element, slot.resource) for slot in slots
+                      if slot.resource and not (slot.fallback_for and slot.fallback_for == parameter)] if slots
                      else [(instruction, scheme.unmapped_resource)])
             elements = [slot.element for slot in slots if slot.argument == parameter and not slot.via and not slot.place]
             shape.update(fixed=len(fixed), elements=len(elements))

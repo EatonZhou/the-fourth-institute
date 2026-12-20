@@ -277,3 +277,27 @@ def test_directory_instruction_descriptions_are_translated():
     for name in ('ReadResource', 'ResolveResource'):
         description = catalog[name].parameter_map['address'].description
         assert translations()[description]['en'] != description
+
+
+@pytest.mark.parametrize("instruction", ["CreateWorkspace", "RegisterWorkspace"])
+def test_workspace_permission_uses_owner_or_fixed_resource(monkeypatch, instruction):
+    from tests.support.permission_test_support import enable, Fact
+
+    permissions = enable(monkeypatch)
+    actor, team = "resident_123456789abc", "lineage_123456789abc"
+    permissions.place(Fact("project", "Alpha"), Fact("project", "Beta"),
+                      Fact("lineage", team, {"project": "Alpha"}),
+                      Fact("resident", actor, {"lineage": team}))
+    par = permissions.implementation
+    assert not permissions.holds(actor, "@admin", "@shared")
+    owners = ["Alpha", team, actor, "Beta"]
+    expected = [True, True, True, False]
+    assert par.allows_calls(actor, instruction, [{"owner_id": x} for x in owners]) == expected
+    assert list(par.permitted(actor, instruction, "owner_id", owners, batch=2)) == list(zip(owners, expected))
+    assert not par.allows(actor, instruction, {})
+    assert not par.allows(actor, instruction, {"owner_id": "  "})
+    permissions.deny(actor, "Alpha", "@contributor")
+    assert not par.allows(actor, instruction, {"owner_id": "Alpha"})
+    permissions.grant(actor, "@shared", "@admin")
+    assert par.allows(actor, instruction, {})
+    assert not par.allows(actor, instruction, {"owner_id": "Alpha"})

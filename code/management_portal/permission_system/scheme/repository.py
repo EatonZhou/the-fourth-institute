@@ -103,7 +103,7 @@ def install_published_builtins(documents, *, store=None):
 
 def published_decisions(document):
     return {name: tuple(DecisionSlot(
-        argument=item.get("argument", ""), fixed=item.get("fixed", ""),
+        argument=item.get("argument", ""), fixed=item.get("fixed", ""), fallback_for=item.get("fallback_for", ""),
         types=tuple(item.get("types", ())), optional=item.get("optional", False),
         via=item.get("via", ""), place=tuple((key, tuple(value)) for key, value in item.get("place", {}).items()))
         for item in slots) for name, slots in document.items()}
